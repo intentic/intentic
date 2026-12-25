@@ -7,7 +7,7 @@ import { operationInProgress } from "./operation.js";
 
 // What the last reflog entry was; `other` means unrecognised but still undoable, since the reflog knows the position
 // regardless.
-export type UndoKind = "commit" | "amend" | "merge" | "rebase" | "cherry-pick" | "revert" | "reset" | "pull" | "other";
+type UndoKind = "commit" | "amend" | "merge" | "rebase" | "cherry-pick" | "revert" | "reset" | "pull" | "other";
 
 export interface UndoableAction {
     readonly kind: UndoKind;
@@ -21,43 +21,25 @@ export interface UndoableAction {
     readonly changesWorkingTree: boolean;
 }
 
-const WORKING_TREE_KINDS = new Set<UndoKind>(["merge", "rebase", "cherry-pick", "revert", "reset", "pull", "other"]);
-
-// Order matters: `commit (amend)`/`commit (merge)` must be tested before the bare `commit` prefix. A branch-creation
-// entry (branch:/clone:/checkout:) has no earlier position, so it's undefined, not `other`.
-const kindOf = (subject: string): UndoKind | undefined => {
-    if (subject.startsWith("branch:") || subject.startsWith("clone:") || subject.startsWith("checkout:")) {
-        return undefined;
-    }
-    if (subject.startsWith("commit (amend)")) {
-        return "amend";
-    }
-    if (subject.startsWith("commit (merge)")) {
-        return "merge";
-    }
-    if (subject.startsWith("commit (cherry-pick)")) {
-        return "cherry-pick";
-    }
-    if (subject.startsWith("commit")) {
-        return "commit";
-    }
-    if (subject.startsWith("pull --rebase")) {
-        return "rebase";
-    }
-    for (const [prefix, kind] of [
-        ["revert", "revert"],
-        ["merge", "merge"],
-        ["rebase", "rebase"],
-        ["pull", "pull"],
-        ["reset", "reset"],
-        ["cherry-pick", "cherry-pick"],
-    ] as const) {
-        if (subject.startsWith(prefix)) {
-            return kind;
-        }
-    }
-    return "other";
-};
+// The reflog subject's first words, most specific first: `commit (amend)` before the bare `commit`. A branch-creation
+// entry has no earlier position, so it is nothing to undo, not `other`.
+const KINDS: readonly (readonly [prefix: string, kind: UndoKind | undefined])[] = [
+    ["branch:", undefined],
+    ["clone:", undefined],
+    ["checkout:", undefined],
+    ["commit (amend)", "amend"],
+    ["commit (merge)", "merge"],
+    ["commit (cherry-pick)", "cherry-pick"],
+    ["commit", "commit"],
+    ["pull --rebase", "rebase"],
+    ["revert", "revert"],
+    ["merge", "merge"],
+    ["rebase", "rebase"],
+    ["pull", "pull"],
+    ["reset", "reset"],
+    ["cherry-pick", "cherry-pick"],
+    ["", "other"],
+];
 
 // US (\x1f) between fields: a reflog subject is free text and could contain any printable separator.
 const SEP = "\x1f";
@@ -78,26 +60,20 @@ export const undoableAction = async (dir: string, git: GitRunner = defaultGit): 
     if (output === undefined) {
         return undefined;
     }
-    const entries = output.stdout
-        .split(/\r?\n/)
-        .filter((line) => line.trim() !== "")
-        .map((line) => line.split(SEP));
-
     // Each entry is the position moved TO, so the entry before current is the one to return to; a single entry means
     // the branch has never moved.
-    const [current, previous] = entries;
-    const sha = current?.[0]?.trim() ?? "";
-    const previousSha = previous?.[0]?.trim() ?? "";
-    const description = current?.[1]?.trim() ?? "";
+    const [current = "", previous = ""] = output.stdout.split("\n");
+    const [sha = "", description = ""] = current.split(SEP);
+    const [previousSha = ""] = previous.split(SEP);
     if (sha === "" || previousSha === "" || description === "" || sha === previousSha) {
         return undefined;
     }
 
-    const kind = kindOf(description);
+    const kind = KINDS.find(([prefix]) => description.startsWith(prefix))?.[1];
     if (kind === undefined) {
         return undefined;
     }
-    return { kind, description, branch, sha, previousSha, changesWorkingTree: WORKING_TREE_KINDS.has(kind) };
+    return { kind, description, branch, sha, previousSha, changesWorkingTree: kind !== "commit" && kind !== "amend" };
 };
 
 // Refused if `expectedPreviousSha` no longer matches (a stale view from another browser or an agent's land) rather than

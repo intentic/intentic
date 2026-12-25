@@ -1,4 +1,5 @@
-import { hostProblem, IDENTITY_BODY_MAX, identityFetcher } from "./s2s-wiring.js";
+import { S2S_IDENTITY_V2_MAX_BYTES } from "@intentic/sandbox-contract/schemas/s2s";
+import { hostProblem, identityFetcher } from "./s2s-wiring.js";
 
 // What the sandbox-to-sandbox layer refuses to reach (a contact's address can never aim it at its own network), and how
 // much of an identity it reads.
@@ -53,7 +54,7 @@ test("the identity fetch asks no host the policy refuses, and reads no identity 
     expect(await refused("169.254.169.254")).toEqual({ ok: false, status: 403, error: `169.254.169.254 is no address this sandbox fetches from: ${PRIVATE}` });
     expect(asked).toEqual([]);
 
-    const huge = identityFetcher(answering(`"${"x".repeat(IDENTITY_BODY_MAX)}"`), (host) => `https://${host}`);
+    const huge = identityFetcher(answering(`"${"x".repeat(S2S_IDENTITY_V2_MAX_BYTES)}"`), (host) => `https://${host}`);
     expect(await huge("a.example")).toEqual({ ok: false, error: "its identity is larger than 160 KiB, which no identity document is" });
     const small = identityFetcher(answering(`{"v":1}`), (host) => `https://${host}`);
     expect(await small("a.example")).toEqual({ ok: true, body: { v: 1 } });

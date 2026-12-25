@@ -7,6 +7,7 @@ import { ciInputOf, createCiFailureLog, vendorStatusOf } from "./logs/ci-failure
 import { CiRateLimited } from "../forge/refusals.js";
 import { forgeClientFor } from "../forge/client.js";
 import type { FetchFn } from "../forge/http.js";
+import { projectPage } from "../forge/projects.js";
 import { ciProjects, type CiProject } from "./projects.js";
 import { whileHolds, type WhileHolds } from "../seams/gates/while-holds.js";
 
@@ -22,13 +23,11 @@ import { whileHolds, type WhileHolds } from "../seams/gates/while-holds.js";
 const RECONCILE_INTERVAL_MS = 10 * 60_000;
 
 // One receiver URL per vendor host; every repo of that host shares it, and it doubles as the hook's identity.
-export const webhookUrlFor = (publicUrl: string, host: "github" | "gitlab"): string => `${publicUrl.replace(/\/+$/, "")}/ci/webhook/${host}`;
+const webhookUrlFor = (publicUrl: string, host: "github" | "gitlab"): string => `${publicUrl.replace(/\/+$/, "")}/ci/webhook/${host}`;
 
 const manualRecipe = (project: CiProject, url: string, secret: string): string => {
-    const settings =
-        project.account.provider === "github"
-            ? `https://${project.account.host}/${project.project}/settings/hooks`
-            : `${project.account.apiBase.replace(/\/api\/v4$/, "")}/${project.project}/-/hooks`;
+    const page = projectPage(project);
+    const settings = project.account.provider === "github" ? `${page}/settings/hooks` : `${page}/-/hooks`;
     const events =
         project.account.provider === "github"
             ? `content type application/json, the "Workflow runs", "Workflow jobs", "Issues", "Issue comments", "Pull requests" and "Pull request reviews" events`

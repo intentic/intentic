@@ -38,24 +38,9 @@ export const createIndexTargets = (services: Pick<Services, "git" | "agentOrigin
         const scratch = await scratchIn(repo, dir);
         return scratch.length > 0 ? { scratch } : {};
     };
-    // Stage-all uses a single-command spelling that never enumerates paths; a described target means "everything" of
-    // some kind, and what looks like scratch joins one only when picked by path. Callers must hold the repo lock. `git`
-    // is the stage run's killable runner; the plain routes leave it to the slice's own.
-    const stageTarget = async (repo: string, dir: string, target: GitTarget, git?: GitRunner): Promise<void> => {
-        if (target.paths !== undefined) {
-            await services.git.stagePaths(dir, target.paths, git);
-            return;
-        }
-        const scope = target.scope ?? {};
-        const scratch = await scratchIn(repo, dir);
-        if (isWholeRepo(scope)) {
-            await services.git.stageAll(dir, scratch, git);
-            return;
-        }
-        await services.git.stagePaths(dir, (await scopeToPaths(repo, dir, scope, STAGEABLE_SIDES)).filter((path) => !isScratch(path, scratch)), git);
-    };
-    // The paths `stageTarget` would hand git, for counting before it runs. A whole-repo stage is `add -A` less scratch,
-    // which is every stageable row the scan would list less scratch; a dependency dir is in neither, since the project
+    // The paths `stageTarget` hands git, or would: the count is taken from them before it runs. A described target means
+    // "everything" of some kind, and what looks like scratch joins one only when picked by path. For a whole repo that is
+    // `add -A` less scratch, every stageable row the scan would list; a dependency dir is in neither, since the project
     // excludes (git-layout.ts) keep it out of status altogether.
     const stagedBy = async (repo: string, dir: string, target: GitTarget): Promise<readonly string[]> => {
         if (target.paths !== undefined) {
@@ -64,18 +49,20 @@ export const createIndexTargets = (services: Pick<Services, "git" | "agentOrigin
         const scratch = await scratchIn(repo, dir);
         return (await scopeToPaths(repo, dir, target.scope ?? {}, STAGEABLE_SIDES)).filter((path) => !isScratch(path, scratch));
     };
+    // Stage-all uses a single-command spelling that never enumerates paths. Callers must hold the repo lock. `git` is the
+    // stage run's killable runner; the plain routes leave it to the slice's own.
+    const stageTarget = async (repo: string, dir: string, target: GitTarget, git?: GitRunner): Promise<void> =>
+        target.paths === undefined && isWholeRepo(target.scope ?? {})
+            ? services.git.stageAll(dir, await scratchIn(repo, dir), git)
+            : services.git.stagePaths(dir, await stagedBy(repo, dir, target), git);
     // Unstage has no single-command spelling (a bare `reset` also clears MERGE_HEAD), so it always resolves to paths.
     const unstageTarget = async (repo: string, dir: string, target: GitTarget): Promise<void> => {
         await services.git.unstagePaths(dir, target.paths ?? (await scopeToPaths(repo, dir, target.scope ?? {}, UNSTAGEABLE_SIDES)));
     };
     const discardTarget = async (repo: string, dir: string, target: GitTarget): Promise<void> => {
-        if (target.paths !== undefined) {
-            await services.git.discardPaths(dir, target.paths);
-            return;
-        }
         const scope = target.scope ?? {};
         // `undefined` means the whole repo: `reset --hard` + `clean -fd`, which also removes now-empty dirs.
-        await services.git.discardPaths(dir, isWholeRepo(scope) ? undefined : await scopeToPaths(repo, dir, scope, DISCARDABLE_SIDES));
+        await services.git.discardPaths(dir, target.paths ?? (isWholeRepo(scope) ? undefined : await scopeToPaths(repo, dir, scope, DISCARDABLE_SIDES)));
     };
     return { scopeToPaths, scratchIn, scratchRow, stageTarget, stagedBy, unstageTarget, discardTarget };
 };

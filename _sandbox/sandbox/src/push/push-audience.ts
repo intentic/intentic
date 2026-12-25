@@ -54,7 +54,7 @@ const reportsTo = (entryOf: (id: string) => PersistedAgent | undefined, entry: P
  * fresh review, whose ending wakes the conversation it reports to, which judges it and says what it ends with; nobody for
  * a conversation an outside message opened, which answers whoever wrote in. Undefined when nobody hears it.
  */
-export const finishedAudience = (entryOf: (id: string) => PersistedAgent | undefined, conversationId: string): Audience | undefined => {
+const finishedAudience = (entryOf: (id: string) => PersistedAgent | undefined, conversationId: string): Audience | undefined => {
     const entry = entryOf(conversationId);
     if (entry === undefined || supervisorOf(entry.identity) !== undefined || entry.identity.origin !== undefined) {
         return undefined;

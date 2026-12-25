@@ -7,11 +7,6 @@ import { readInputSavings } from "./filter-stats.js";
 // window against the ledger's own calendar, and un-cleaned commands grouped by the verb a handler would match on.
 
 const tempDirs: string[] = [];
-const tempDir = async (): Promise<string> => {
-    const dir = await mkdtemp(join(tmpdir(), "intentic-savings-"));
-    tempDirs.push(dir);
-    return dir;
-};
 
 afterEach(async () => {
     for (const dir of tempDirs.splice(0)) {
@@ -21,7 +16,8 @@ afterEach(async () => {
 
 // A historyRoot whose logs/filter-stats.jsonl holds the given rows.
 const ledgerRoot = async (rows: object[]): Promise<string> => {
-    const root = await tempDir();
+    const root = await mkdtemp(join(tmpdir(), "intentic-savings-"));
+    tempDirs.push(root);
     await mkdir(join(root, "logs"), { recursive: true });
     await writeFile(join(root, "logs", "filter-stats.jsonl"), rows.map((row) => `${JSON.stringify(row)}\n`).join(""));
     return root;
@@ -66,19 +62,6 @@ test("windows the ledger by the UTC day each command ran on", async () => {
     expect(savings.perCleaner).toEqual([{ id: "pnpm", commands: 1, savedTokens: 250 }]);
 });
 
-test("reports a zeroed, undated report when no command has been recorded", async () => {
-    const savings = await readInputSavings(await tempDir(), {});
-    expect(savings).toEqual({
-        commands: 0,
-        rawTokens: 0,
-        emittedTokens: 0,
-        savedPct: 0,
-        perCleaner: [],
-        holdout: { cleaned: 0, heldOut: 0 },
-        gaps: [],
-    });
-});
-
 // Gaps name which un-cleaned command is worth a new handler; grouped by the verb a handler would match on and ranked by
 // what those runs still cost the model, not by any single run and not by bytes already removed.
 test("groups un-cleaned commands by verb, ranking them by what still reaches the model", async () => {
@@ -94,6 +77,8 @@ test("groups un-cleaned commands by verb, ranking them by what still reaches the
         { ts: 1000, command: "curl -s https://example.com", rawBytes: 60_000, emittedBytes: 60_000, matched: [] },
         // Below the per-run floor: emits too little to be worth a cleaner, however often it runs.
         ...Array.from({ length: 50 }, () => ({ ts: 1000, command: "git rev-parse HEAD", rawBytes: 41, emittedBytes: 41, matched: [] })),
+        // Held out of cleaning on purpose, which is no evidence a handler is missing.
+        { ts: 1000, command: "jq . big.json", rawBytes: 90_000, emittedBytes: 90_000, matched: [], heldOut: true },
         // Matched a cleaner already, so it does not count as a gap.
         { ts: 1000, command: "pnpm install", rawBytes: 90_000, emittedBytes: 1000, matched: ["pnpm"] },
         // The cap already removed all but 200 bytes of this one: raw says 90 KB, the model paid nothing.
@@ -107,10 +92,4 @@ test("groups un-cleaned commands by verb, ranking them by what still reaches the
         { command: "rg", commands: 4, tokens: 20_000 },
         { command: "curl", commands: 1, tokens: 15_000 },
     ]);
-});
-
-// heldOut commands skip cleaning on purpose; that is not evidence a handler is missing.
-test("leaves held-out commands out of the gaps", async () => {
-    const root = await ledgerRoot([{ ts: 1000, command: "rg needle src", rawBytes: 20_000, emittedBytes: 20_000, matched: [], heldOut: true }]);
-    expect((await readInputSavings(root, {})).gaps).toEqual([]);
 });

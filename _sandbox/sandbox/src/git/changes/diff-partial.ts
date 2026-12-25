@@ -1,4 +1,5 @@
 import type { PartialFileDiff } from "@intentic/sandbox-contract/schemas/history";
+import { opt, present } from "../../opt.js";
 
 // The answer for a file too big to ship as two whole sides: git computes a unified patch of the changed regions
 // (bounded to MAX_PATCH_BYTES) instead of sending both sides whole; nothing here reads the file itself.
@@ -53,7 +54,7 @@ const clip = (body: string): { readonly patch: string; readonly more: boolean } 
 
 // What the caller's own size checks couldn't tell it: whether the file is binary, and the partial diff to send instead
 // of both sides.
-export interface PartialDiffResult {
+interface PartialDiffResult {
     readonly binary: boolean;
     readonly partial: PartialFileDiff;
 }
@@ -73,10 +74,7 @@ export const partialDiff = async (
     tail: readonly string[],
     sizes: { readonly before: number | undefined; readonly after: number | undefined },
 ): Promise<PartialDiffResult> => {
-    const bytes: PartialFileDiff = {
-        ...(sizes.before !== undefined ? { beforeBytes: sizes.before } : {}),
-        ...(sizes.after !== undefined ? { afterBytes: sizes.after } : {}),
-    };
+    const bytes: PartialFileDiff = present({ beforeBytes: sizes.before, afterBytes: sizes.after });
     let stdout: string;
     try {
         stdout = await run([...PATCH_ARGS, ...tail]);
@@ -88,5 +86,5 @@ export const partialDiff = async (
         return { binary: BINARY_LINE.test(stdout), partial: bytes };
     }
     const { patch, more } = clip(body);
-    return { binary: false, partial: { ...bytes, patch, ...(more ? { more: true } : {}) } };
+    return { binary: false, partial: { ...bytes, patch, ...opt("more", more || undefined) } };
 };

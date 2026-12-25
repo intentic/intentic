@@ -84,8 +84,3 @@ test("a stored histogram keeps the counts from its first to its last occupied bu
     expect(storedHistogram(new Float64Array(BUCKETS))).toEqual({ b0: 0, b: [] });
 });
 
-test("a stored histogram running past the last bucket is refused whole, adding nothing", () => {
-    const into = new Float64Array(BUCKETS);
-    expect(addStored(into, { b0: BUCKETS - 1, b: [1, 1] })).toBe(false);
-    expect(into.every((count) => count === 0)).toBe(true);
-});

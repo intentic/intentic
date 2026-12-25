@@ -73,7 +73,7 @@ pullRequests(states:OPEN,first:$first,orderBy:{field:UPDATED_AT,direction:DESC})
 
 // Every check on the head commit, as GitHub's rollup says it: a failure or an error fails it, anything still expected
 // or running holds it, and no check at all is none.
-export const githubChecks = (state: string | undefined): ForgeChecks => {
+const githubChecks = (state: string | undefined): ForgeChecks => {
     switch (state) {
         case "SUCCESS":
             return "success";
@@ -90,7 +90,7 @@ export const githubChecks = (state: string | undefined): ForgeChecks => {
 
 const githubMergeable = (state: string): ForgeMergeable => (state === "MERGEABLE" ? "mergeable" : state === "CONFLICTING" ? "conflicting" : "unknown");
 
-export const githubReview = (decision: string | null): ForgeReview =>
+const githubReview = (decision: string | null): ForgeReview =>
     decision === "APPROVED" ? "approved" : decision === "CHANGES_REQUESTED" ? "changes-requested" : decision === "REVIEW_REQUIRED" ? "required" : "none";
 
 // How GitHub says somebody may write to the repository, on whatever they wrote there. A member who keeps that private
@@ -182,7 +182,7 @@ const commentOf = (comment: z.infer<typeof CommentSchema>): ForgeComment => ({
 
 // The first way of merging the repository allows, in the order GitHub's own button offers them; a token that may not
 // read the repository's settings is not told them, and gets GitHub's default.
-export const githubMergeMethod = (settings: z.infer<typeof RepositorySchema>): "merge" | "squash" | "rebase" =>
+const githubMergeMethod = (settings: z.infer<typeof RepositorySchema>): "merge" | "squash" | "rebase" =>
     settings.allow_merge_commit !== false ? "merge" : settings.allow_squash_merge !== false ? "squash" : settings.allow_rebase_merge !== false ? "rebase" : "merge";
 
 // GitHub's word on a merge it refused: 405 not mergeable, 409 the head moved, 422 a request it cannot do.
@@ -195,20 +195,6 @@ export const githubItems = (fetchFn: FetchFn): ForgeItemsClient => {
     const send = async (project: ForgeProject, method: "POST" | "PATCH", path: string, body: Record<string, string>, what: string): Promise<void> => {
         await throwOn(await fetchFn(rest(project, path), { ...posted(githubHeaders(project.account.token), body), method }), what);
     };
-    // How each repository merges, kept for the process: the settings rarely change, and a merge is a person's press.
-    const methods = new Map<string, Promise<"merge" | "squash" | "rebase">>();
-    const methodOf = (project: ForgeProject): Promise<"merge" | "squash" | "rebase"> => {
-        const key = `${project.account.apiBase}\n${project.project}`;
-        const known =
-            methods.get(key) ??
-            get(project, "", RepositorySchema, "GitHub's repository settings").then(githubMergeMethod, (error: Error) => {
-                methods.delete(key);
-                throw error;
-            });
-        methods.set(key, known);
-        return known;
-    };
-
     // What is open, in one query.
     const queried = async (project: ForgeProject): Promise<ForgeItemsResponse> => {
         const [owner = "", name = ""] = project.project.split("/");
@@ -262,7 +248,7 @@ export const githubItems = (fetchFn: FetchFn): ForgeItemsClient => {
         },
         reopen: (project, kind, number) => send(project, "PATCH", `/${kind === "issue" ? "issues" : "pulls"}/${number}`, { state: "open" }, "GitHub refused to reopen it"),
         merge: async (project, number, ask: MergeAsk): Promise<ForgeMergeResponse> => {
-            const method = ask.method ?? (await methodOf(project));
+            const method = ask.method ?? githubMergeMethod(await get(project, "", RepositorySchema, "GitHub's repository settings"));
             const response = await fetchFn(rest(project, `/pulls/${number}/merge`), {
                 ...posted(githubHeaders(project.account.token), { merge_method: method, ...opt("sha", ask.sha) }),
                 method: "PUT",

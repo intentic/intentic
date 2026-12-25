@@ -30,7 +30,7 @@ interface Entry {
 }
 
 // One promise as the ledger shows it, for a log line or a test.
-export interface DiskPromise {
+interface DiskPromise {
     readonly bytes: number;
     readonly what: string;
     readonly job?: string;

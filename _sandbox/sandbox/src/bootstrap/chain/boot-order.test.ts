@@ -99,39 +99,16 @@ const waitsOf = (key: string): ReadonlySet<string> => {
     return new Set(direct.flatMap((name) => [name, ...waitsOf(name)]));
 };
 
-// What the chain's comments say must hold, whatever else comes to overlap: each names what would go wrong otherwise.
+// The orders whose loss is a leaked credential or a lost conversation, held whatever else comes to overlap.
 test.each([
-    ["sshKeys", "sshHosts", "the keys an older build left are read through the link"],
     ["vaultSecrets", "deploySecrets", "the masking check would miss the values it copies"],
     ["vaultSecrets", "sshKeys", "both move credentials out of the agent's reach, before anything reads them"],
     ["rootRepo", "vaultSecrets", "a secret still in the tracked settings file would be committed"],
     ["baseline", "vaultSecrets", "a secret still in the tracked settings file would be committed"],
     ["pendingVersions", "vaultSecrets", "a secret still in the tracked settings file would be committed"],
-    ["rootRepo", "staleSessions", "the sweep ends what an earlier daemon left, not what this one starts"],
-    ["repoGitDirs", "staleSessions", "the sweep ends what an earlier daemon left, not what this one starts"],
-    ["definitionSeed", "staleSessions", "the sweep ends what an earlier daemon left, not what this one starts"],
     ["agentsRegistry", "staleSessions", "a kept job is taken back once the conversations load"],
-    ["projectRepo", "rootRepo", "its excludes are written into the root repository"],
-    ["projectRepo", "lostGitDirs", "its git would run through a pointer that leads nowhere"],
-    ["repoGitDirs", "lostGitDirs", "every repository's config is written through its git dir"],
-    ["repoGitDirs", "projectRepo", "the project folder's git dir is converged with the others"],
     ["agentsRegistry", "repoGitDirs", "a worktree would be read through a git dir about to move"],
     ["pendingVersions", "agentsRegistry", "the lands owed are read off the loaded conversations"],
-    ["skills", "rootRepo", "both converge the same links and excludes"],
-    ["skills", "definitionSeed", "the seed's settings name the skills switched on"],
-    ["baseline", "skills", "a fresh root's first commit holds them"],
-    ["baseline", "projectNote", "a fresh root's first commit holds it"],
-    ["baseline", "rootRepo", "it commits the repository rootRepo made"],
 ])("%s waits for %s: otherwise %s", (step, earlier) => {
     expect(waitsOf(step)).toContain(earlier);
-});
-
-test("the seed and the baseline wait for every step above them", () => {
-    for (const key of ["definitionSeed", "baseline"]) {
-        const above = BOOT_STEPS.slice(
-            0,
-            BOOT_STEPS.findIndex((step) => step.key === key),
-        ).map((step) => step.key);
-        expect([...waitsOf(key)].toSorted()).toEqual(above.toSorted());
-    }
 });

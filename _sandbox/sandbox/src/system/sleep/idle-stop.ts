@@ -29,7 +29,7 @@ import { connectedCount } from "../presence.js";
 // The freshest activity stamp in a `#{session_name} #{session_activity}` listing, in ms; 0 for none. A dev server's
 // panel session is left out: its output is a server talking to itself, not a person, and a chatty one would otherwise
 // hold a machine nobody uses awake for good (a workspace app in use is seen by its connections instead). Pure.
-export const freshestPersonActivity = (listing: string): number => {
+const freshestPersonActivity = (listing: string): number => {
     const stamps = listing
         .split("\n")
         .map((line) => line.trim().split(/\s+/u))

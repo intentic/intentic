@@ -3,7 +3,7 @@ import { attestationText } from "@intentic/sandbox-contract/schemas/s2s";
 import { opt } from "../../opt.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
-import type { S2sKindOutcome, S2sKinds, S2sReceived } from "../messages/kinds.js";
+import { fromContact, type S2sKindOutcome, type S2sKinds, type S2sReceived } from "../messages/kinds.js";
 import type { NewMessage, ThreadsStore } from "../messages/threads-store.js";
 
 // ATTESTATIONS, received: a contact asking this sandbox to vouch for it
@@ -41,20 +41,7 @@ const fileInThread = async (
     return { stored: true };
 };
 
-// Who may send one: an accepted, sandbox-scoped contact. Undefined when this one may.
-const senderRefusal = (row: ContactRow | undefined): S2sKindOutcome | undefined => {
-    if (row === undefined) {
-        return { refused: "not_contact", error: "only a contact asks for or sends an attestation" };
-    }
-    return row.scope.kind === "sandbox" ? undefined : { refused: "grant", error: "an attestation is a sandbox speaking as itself: it goes between sandbox-scoped contacts only" };
-};
-
-const request = async (threads: ThreadsStore, received: S2sReceived<"attestation.request">): Promise<S2sKindOutcome> => {
-    const row = received.contact;
-    const refused = senderRefusal(row);
-    if (refused !== undefined || row === undefined) {
-        return refused ?? { refused: "not_contact", error: "no contact" };
-    }
+const request = async (threads: ThreadsStore, row: ContactRow, received: S2sReceived<"attestation.request">): Promise<S2sKindOutcome> => {
     const { claims, note } = received.payload;
     return fileInThread(threads, row, received, { ...incoming(received, "attestation.request", attestationText(claims, note)), claims });
 };
@@ -75,12 +62,7 @@ const issuedProblem = async (identity: () => S2sIdentity, received: S2sReceived<
     return check.ok ? undefined : `it does not verify against this sandbox's identity: ${check.reason}`;
 };
 
-const issued = async (threads: ThreadsStore, identity: () => S2sIdentity, received: S2sReceived<"attestation.issued">): Promise<S2sKindOutcome> => {
-    const row = received.contact;
-    const refused = senderRefusal(row);
-    if (refused !== undefined || row === undefined) {
-        return refused ?? { refused: "not_contact", error: "no contact" };
-    }
+const issued = async (threads: ThreadsStore, identity: () => S2sIdentity, row: ContactRow, received: S2sReceived<"attestation.issued">): Promise<S2sKindOutcome> => {
     const problem = await issuedProblem(identity, received);
     if (problem !== undefined) {
         return { refused: "malformed", error: problem };
@@ -90,8 +72,16 @@ const issued = async (threads: ThreadsStore, identity: () => S2sIdentity, receiv
     return fileInThread(threads, row, received, { ...incoming(received, "attestation.issued", attestationText(claims, note)), attestation });
 };
 
+// Sent by an accepted, sandbox-scoped contact only.
+const fromSandbox = <K extends Kind>(handle: (row: ContactRow, received: S2sReceived<K>) => Promise<S2sKindOutcome>) =>
+    fromContact<K>("asks for or sends an attestation", async (row, received) =>
+        row.scope.kind === "sandbox"
+            ? handle(row, received)
+            : { refused: "grant", error: "an attestation is a sandbox speaking as itself: it goes between sandbox-scoped contacts only" },
+    );
+
 /** Registers `attestation.request` and `attestation.issued` with the inbox. */
 export const registerAttestationKinds = (threads: ThreadsStore, kinds: Pick<S2sKinds, "register">, identity: () => S2sIdentity): void => {
-    kinds.register("attestation.request", async (received) => request(threads, received));
-    kinds.register("attestation.issued", async (received) => issued(threads, identity, received));
+    kinds.register("attestation.request", fromSandbox((row, received) => request(threads, row, received)));
+    kinds.register("attestation.issued", fromSandbox((row, received) => issued(threads, identity, row, received)));
 };

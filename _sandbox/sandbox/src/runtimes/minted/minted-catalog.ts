@@ -90,7 +90,7 @@ export const createMintedCatalog = (input: {
         return parsed.data.data.map((entry) => ({ id: entry.id, label: entry.display_name ?? labelFor(entry.id) }));
     };
 
-    const catalog = discoveredCatalog({
+    return discoveredCatalog({
         ttlMs: MODELS_TTL_MS,
         discover,
         idOf: (model) => model.id,
@@ -100,5 +100,4 @@ export const createMintedCatalog = (input: {
         fromLive: (models) => toCatalog(models, input.seed),
         fromStored: (models) => toCatalog(models, input.seed),
     });
-    return { models: catalog.models, forget: catalog.forget };
 };

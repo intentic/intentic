@@ -188,9 +188,9 @@ const opRows = (op: string, cells: ReadonlyMap<string, Cell>, row: (subject: str
     ];
 };
 
-export type FlushReason = "boundary" | "stop";
+type FlushReason = "boundary" | "stop";
 
-export interface RollupWindows {
+interface RollupWindows {
     readonly add: (op: string, ms: number, fields: PerfFields, failed: boolean) => void;
     /** When the window being counted ends, epoch ms. */
     readonly endsAt: () => number;

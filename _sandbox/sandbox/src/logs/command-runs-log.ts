@@ -45,7 +45,7 @@ const FailureLineSchema = z.object({
     subagent: z.literal(true).optional(),
     instead: z.string().optional(),
 });
-export type CommandFailureLine = z.infer<typeof FailureLineSchema>;
+type CommandFailureLine = z.infer<typeof FailureLineSchema>;
 
 const TurnLineSchema = z.object({
     at: z.number(),
@@ -55,7 +55,7 @@ const TurnLineSchema = z.object({
     failed: z.number(),
     ran: z.record(z.string(), z.number()),
 });
-export type CommandTurnLine = z.infer<typeof TurnLineSchema>;
+type CommandTurnLine = z.infer<typeof TurnLineSchema>;
 
 const LineSchema = z.discriminatedUnion("kind", [FailureLineSchema, TurnLineSchema]);
 export type CommandRunLine = z.infer<typeof LineSchema>;
@@ -86,13 +86,13 @@ export interface FailedCommand {
     readonly instead?: string;
 }
 
-export interface TurnCommands {
+interface TurnCommands {
     readonly failures: readonly FailedCommand[];
     readonly failed: number;
     readonly ran: Readonly<Record<string, number>>;
 }
 
-export interface CommandTurn {
+interface CommandTurn {
     readonly at: number;
     readonly conversationId?: string | undefined;
     readonly turnId?: string | undefined;

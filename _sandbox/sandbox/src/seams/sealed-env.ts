@@ -10,7 +10,7 @@
 
 // The provider keys a container may be started with, as the fallback credential of a turn no stored account serves.
 // Each belongs to exactly one runtime, which is the only thing that is handed it.
-export interface ContainerKeys {
+interface ContainerKeys {
     // Claude Code's own: an OAuth token, or a plain API key.
     readonly claude: Readonly<Record<string, string>>;
     // Native Codex's own, used when no ChatGPT account is connected.
@@ -33,7 +33,7 @@ const SEALED = "(sealed)";
 const present = (entries: Record<string, string>): Record<string, string> =>
     Object.fromEntries(Object.entries(entries).filter(([, value]) => value !== ""));
 
-export interface SealInput {
+interface SealInput {
     // Every environment name the config schema marks secret (env.config.ts CONFIG_SECRET_ENV).
     readonly secretEnv: readonly string[];
     // The values the runtimes' fallback keys are taken from, as loadConfig read them (env, the dev .env, or flags).

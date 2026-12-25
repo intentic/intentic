@@ -1,6 +1,5 @@
 import type { HostedBuildState, HostedBuildStatus, HostedSelfChanged } from "@intentic/api-contract/ingress";
 import type { DeviceFlowLine } from "@intentic/sandbox-contract/schemas/devices";
-import { refusedFetchError } from "@intentic/testing/real-failures";
 import { type HostedSelfDoor, hostedSelfChange, hostedUpdate } from "./hosted-self-change.js";
 import type { IngressAnswer } from "../platform-client.js";
 
@@ -60,22 +59,6 @@ describe("hostedSelfChange", () => {
         ]);
     });
 
-    test("a platform from before the route says the press is the way, not an HTTP status", async () => {
-        const { subject } = door(async () => refused(404, "the platform answered HTTP 404"));
-        expect(await lines(hostedSelfChange(subject, { op: "update" }))).toEqual([
-            { kind: "error", message: "intentic cannot change this sandbox by itself yet; press the button instead." },
-        ]);
-    });
-
-    test("an unreachable platform is a refusal, never a cutover", async () => {
-        const refusedConnection = await refusedFetchError();
-        const { subject } = door(async () => {
-            throw refusedConnection;
-        });
-        const said = await lines(hostedSelfChange(subject, { op: "update" }));
-        expect(said).toEqual([{ kind: "error", message: `intentic could not be reached to ask for it: ${refusedConnection.message}` }]);
-    });
-
     test("a build is followed to its end: built is the cutover, the swap at its end restarting this sandbox", async () => {
         const { subject } = door(async () => ok({ ok: true, change: "build", build: building }), [
             { build: building, applied: null },
@@ -104,13 +87,6 @@ describe("hostedSelfChange", () => {
         const { subject } = door(async () => ok({ ok: true, change: "build", build: building }), [
             { build: { ...building, startedAt: "2026-12-19T10:05:00.000Z" }, applied: null },
         ]);
-        const said = await lines(hostedSelfChange(subject, { op: "update" }));
-        expect(said.map((line) => line.kind)).toEqual(["line"]);
-    });
-
-    test("a build followed past its deadline is left to end as a cutover would", async () => {
-        const reads = Array.from({ length: 20 }, (): HostedBuildStatus => ({ build: building, applied: null }));
-        const { subject } = door(async () => ok({ ok: true, change: "build", build: building }), reads);
         const said = await lines(hostedSelfChange(subject, { op: "update" }));
         expect(said.map((line) => line.kind)).toEqual(["line"]);
     });

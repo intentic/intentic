@@ -111,8 +111,6 @@ import { checkoutStanding } from "./conversations/registry/checkout-standing.js"
 import { LeftoverRefused, trashLeftover } from "./conversations/worktrees/orphan-checkouts.js";
 import { type CheckoutActions, CheckoutActionRefused } from "./system/resources/storage/checkout-usage.js";
 import { isBuildOutputPath } from "./conversations/worktrees/build-outputs/build-outputs.js";
-import { isWarmLayer } from "./conversations/worktrees/cargo-warm.js";
-import { overlaysRoot } from "./conversations/worktrees/isolation.js";
 import { createNeedsYouRoutes } from "./system/needs-you/needs-you.routes.js";
 import { createSystemRoutes } from "./system/system.routes.js";
 import { createUndertakingsRoutes } from "./undertakings/undertakings.routes.js";
@@ -147,15 +145,13 @@ const storageReaper = (services: Services): BuildOutputReaper =>
     createBuildOutputReaper({
         archive: services,
         worktreesRoot: join(services.config.historyRoot, "worktrees"),
-        overlaysRoot: overlaysRoot(services.config.historyRoot),
         runningJobs: (id) => runningJobsOf(services.conversations, id).length,
     });
 
 // What the Storage card needs of build output in checkouts: how its scan recognises a folder as one, whether a clean may
 // take it now, and the clean itself.
 const storageBuildOutputs = (reaper: BuildOutputReaper) => ({
-    // A shared Cargo target's overlay layer is build output too (cargo-warm.ts): what one checkout compiled differently.
-    detect: async (dir: string) => (await isBuildOutputPath(dir)) || (await isWarmLayer(dir)),
+    detect: isBuildOutputPath,
     reapable: (path: string) => reaper.reapable(path, Date.now()),
     reap: async () => {
         const swept = await reaper.reapAll(Date.now());

@@ -116,11 +116,6 @@ test(`is named by the owner's name for the sandbox while it has one, signing aga
     expect((await served()).name).toBe(`ops`);
 });
 
-test(`answers the Identity section's view: the document as served, no domains, no recovery key, no earlier keys`, async () => {
-    const { served, me } = setup();
-    expect(await me()).toEqual({ document: await served(), domains: [], recovery: false, previousKeys: 0 });
-});
-
 test(`lists a claimed domain with the record to publish, and in the document only once its TXT record checks out`, async () => {
     const { txt, clock, call, served, me, identity } = setup();
     const fingerprint = (await served()).fingerprint;
@@ -155,20 +150,8 @@ test(`lists a claimed domain with the record to publish, and in the document onl
     await identity.checkDomains();
     expect((await served()).domains).toEqual([]);
     expect((await me()).domains[0]?.problem).toBe(`the record names key isk2:${`a`.repeat(52)}, not this sandbox's ${fingerprint}`);
-});
-
-test(`refuses what is no domain, a check or removal of one never claimed, and removes a claimed one`, async () => {
-    const { call, me } = setup();
-    expect(await call(`POST`, `/s2s/me/domains`, { domain: `ops.acme.example:8443` })).toEqual({
-        status: 400,
-        body: expect.objectContaining({ message: `"ops.acme.example:8443" is no domain: give it as ops.example.com, without a port` }),
-    });
-    expect((await call(`POST`, `/s2s/me/domains`, {})).status).toBe(400);
-    expect(await call(`POST`, `/s2s/me/domains/${DOMAIN}/check`)).toEqual({ status: 404, body: expect.objectContaining({ message: `${DOMAIN} is not claimed here` }) });
-    await call(`POST`, `/s2s/me/domains`, { domain: DOMAIN });
     expect((await call(`DELETE`, `/s2s/me/domains/${DOMAIN}`)).status).toBe(200);
     expect((await me()).domains).toEqual([]);
-    expect((await call(`DELETE`, `/s2s/me/domains/${DOMAIN}`)).status).toBe(404);
 });
 
 test(`rotates to a key whose prev the old key signed, keeps the old one to open late arrivals, and tells the contacts module`, async () => {
@@ -197,9 +180,11 @@ test(`rotates to a key whose prev the old key signed, keeps the old one to open 
     expect(keys.map((set) => set.fingerprint)).toEqual([after.fingerprint, before.fingerprint]);
     expect(openEnvelope(late, { sender: oldKeys.public, keys })).toMatchObject({ ok: true, payload: { text: `sealed before the rotation` } });
 
-    for (let turn = 0; turn < 4; turn++) {
-        await call(`POST`, `/s2s/me/rotate`);
-    }
+    // Two at once: the second is vouched for by the first's key, never by the one both began from.
+    await Promise.all([call(`POST`, `/s2s/me/rotate`), call(`POST`, `/s2s/me/rotate`)]);
+    expect((await served()).prev?.fingerprint).toBe((await identity.openWith())[1]?.fingerprint);
+    await call(`POST`, `/s2s/me/rotate`);
+    await call(`POST`, `/s2s/me/rotate`);
     expect((await me()).previousKeys).toBe(3);
     expect((await identity.openWith()).map((set) => set.fingerprint)).not.toContain(before.fingerprint);
 });

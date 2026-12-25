@@ -71,7 +71,7 @@ export interface Envelope {
     readonly learnedFrom: number;
 }
 
-export interface AgentEnvelope {
+interface AgentEnvelope {
     // Folds one scan in: the footprint, this minute, of each conversation with a live turn whose runtime runs here.
     readonly observe: (rows: readonly FootprintRow[], live: ReadonlySet<string>, at: number) => Promise<void>;
     readonly envelope: () => Envelope;

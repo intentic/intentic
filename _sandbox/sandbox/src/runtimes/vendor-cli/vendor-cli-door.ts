@@ -2,6 +2,7 @@ import { errorMessage } from "@intentic/base/errors";
 import type { LoginStatus, OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../../composition.js";
 import { forgetAccountState, sameAccount, signInIdentity } from "../../agent/providers/accounts/account-identity.js";
+import { signInOutcomes } from "../../agent/providers/accounts/sign-in-outcomes.js";
 import type { AccountDoor } from "../../agent/providers/provider-module.js";
 import { opt } from "../../opt.js";
 import { type CliStore, cliAccountRow, cliStoreDir } from "./vendor-cli-store.js";
@@ -14,9 +15,6 @@ import { cliAgentId, type CliIdentity, ensureCli, type VendorCli } from "./vendo
 // `complete`: the card watches the account list, and `status` says how an attempt ended. A row carries the account's last
 // reading where its CLI can be asked for one (VendorCli.usage).
 
-// How long an attempt's outcome stays readable once it ended, for a card polling it to learn how it ended.
-const OUTCOME_KEPT_MS = 15 * 60_000;
-
 // How long a forced list waits for the re-measure it asked for: a person is watching it, and the CLI may be starting.
 const FORCED_USAGE_WAIT_MS = 9_000;
 
@@ -27,33 +25,8 @@ export interface CliModelsCache {
     readonly forget: () => void;
 }
 
-// Where each sign-in attempt stands: the outcome on file while it is kept, else whether its login is still open.
-const attemptOutcomes = () => {
-    const outcomes = new Map<string, { readonly status: LoginStatus; readonly at: number }>();
-    return {
-        settled: (handshake: string, status: LoginStatus): void => {
-            const now = Date.now();
-            for (const [id, outcome] of outcomes) {
-                if (now - outcome.at > OUTCOME_KEPT_MS) {
-                    outcomes.delete(id);
-                }
-            }
-            outcomes.set(handshake, { status, at: now });
-        },
-        status: (handshake: string): LoginStatus => {
-            const outcome = outcomes.get(handshake);
-            if (outcome !== undefined) {
-                return outcome.status;
-            }
-            return cliLoginOpen(handshake)
-                ? { status: "wait" }
-                : { status: "error", error: "That sign-in has expired or was never started here: start it again." };
-        },
-    };
-};
-
 export const cliAccountDoor = (cli: VendorCli, store: CliStore, models: CliModelsCache, services: CliDoorDeps): AccountDoor => {
-    const attempts = attemptOutcomes();
+    const outcomes = signInOutcomes();
     // Re-reads one account's allowance at once, for a person watching its row.
     const measure = async (id: string, withinMs?: number): Promise<void> => {
         if (cli.usage !== undefined) {
@@ -104,16 +77,18 @@ export const cliAccountDoor = (cli: VendorCli, store: CliStore, models: CliModel
                         return { status: "error", error: errorMessage(error) || `${cli.name} did not finish signing in.` } as const;
                     }
                 })();
-                attempts.settled(handshake, { status: "wait" });
+                outcomes.settled(handshake, { status: "wait" });
                 try {
                     await releaseCliLogin(handshake);
                 } finally {
-                    attempts.settled(handshake, outcome);
+                    outcomes.settled(handshake, outcome);
                 }
             })();
             return { url: started.url, code: started.code, state: "", flow: "device", variant: cli.door, handshake, expiresAt: started.expiresAt };
         },
-        status: attempts.status,
+        status: (handshake) =>
+            outcomes.of(handshake) ??
+            (cliLoginOpen(handshake) ? { status: "wait" } : { status: "error", error: "That sign-in has expired or was never started here: start it again." }),
         cancel: (handshake) => {
             void releaseCliLogin(handshake);
         },

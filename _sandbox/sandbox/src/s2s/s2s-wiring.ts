@@ -18,9 +18,6 @@ import type { S2sFetch } from "./messages/outbox.js";
 
 const LOOPBACK = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/u;
 const IDENTITY_FETCH_MS = 15_000;
-// The most of an identity document read (S2S_IDENTITY_V2_MAX_BYTES, 160 KiB: an s2s/2 one with a recovery key's vouch and
-// four attestations comes to about 112 KB): anything past this is not one.
-export const IDENTITY_BODY_MAX = S2S_IDENTITY_V2_MAX_BYTES;
 
 // Names only a local network, this machine or a cloud's own resolver answers.
 const LOCAL_SUFFIXES = [".localhost", ".local", ".internal", ".lan", ".home.arpa"] as const;
@@ -48,7 +45,7 @@ export const hostUrl = (host: string): string => `${LOOPBACK.test(host) ? "http"
 /**
  * GET <host>/s2s/identity with a fetch of the caller's: the JSON it answered, or why not. Never follows a redirect, never
  * asks a host `problem` refuses (hostProblem, absent only behind the private-hosts switch), and reads at most
- * IDENTITY_BODY_MAX bytes of the answer.
+ * S2S_IDENTITY_V2_MAX_BYTES (160 KiB: one with a recovery key's vouch and four attestations comes to about 112 KB) of the answer.
  */
 export const identityFetcher =
     (fetcher: S2sFetch, urlOf: (host: string) => string = hostUrl, problem: (host: string) => string | undefined = () => undefined) =>
@@ -64,9 +61,9 @@ export const identityFetcher =
                 await response.body?.cancel().catch(() => undefined);
                 return { ok: false, status: response.status, error: `it answered ${response.status}` };
             }
-            const read = await readBoundedText(response, IDENTITY_BODY_MAX);
+            const read = await readBoundedText(response, S2S_IDENTITY_V2_MAX_BYTES);
             if (read.kind === "tooLarge") {
-                return { ok: false, error: `its identity is larger than ${IDENTITY_BODY_MAX / 1024} KiB, which no identity document is` };
+                return { ok: false, error: `its identity is larger than ${S2S_IDENTITY_V2_MAX_BYTES / 1024} KiB, which no identity document is` };
             }
             return { ok: true, body: read.kind === "ok" ? parseJsonOr(read.value, null) : null };
         } catch (error) {

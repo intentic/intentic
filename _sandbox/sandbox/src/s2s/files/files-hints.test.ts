@@ -1,19 +1,22 @@
 import { S2sGrantsSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { unstubbed } from "@intentic/testing";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { areasDocument } from "../../areas/areas-store.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
-import { until } from "../s2s.testing.js";
 import type { OutboxDraft, OutboxEntry } from "../messages/outbox.js";
-import { createFilesHints, HINT_GAP_MS } from "./files-hints.js";
+import { createFilesHints } from "./files-hints.js";
 
 // A contact hears `files.changed` when something under a folder it is shared moved, once however many changes, and a
 // person's contacts when that person's access here changed; nothing for a path no contact is shared.
+
+const GAP_MS = 10_000;
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => jest.useRealTimers());
 
 const row = (id: string, folders: string[] | undefined, scope: ContactRow["scope"] = { kind: "sandbox" }): ContactRow =>
     unstubbed<ContactRow>("row", { id, state: "accepted", scope, grants: S2sGrantsSchema.parse(folders === undefined ? {} : { files: { folders } }) });
 
 const hintsOver = (rows: readonly ContactRow[]) => {
-    const clock = { at: 0 };
     const sent: string[] = [];
     const waiting: OutboxEntry[] = [];
     const hints = createFilesHints({
@@ -27,14 +30,13 @@ const hintsOver = (rows: readonly ContactRow[]) => {
             list: async () => waiting,
         },
         logger: { warn: () => undefined },
-        now: () => clock.at,
     });
-    // Each step a gap apart, unless a test says otherwise.
-    const later = (): void => {
+    // Every notice delivered, and time passed.
+    const later = async (ms = GAP_MS): Promise<void> => {
         waiting.splice(0);
-        clock.at += HINT_GAP_MS;
+        await advanceTimersByTimeAsync(ms);
     };
-    return { hints, sent, waiting, clock, later };
+    return { hints, sent, later };
 };
 
 test("a path under a shared folder, or a folder above it, tells that contact once until its notice is delivered", async () => {
@@ -44,7 +46,7 @@ test("a path under a shared folder, or a folder above it, tells that contact onc
     await hints.changed(["docs/handbook/a.md"]);
     await hints.changed(["docs/handbook/b.md"]);
     expect(sent).toEqual(["docs"]);
-    later();
+    await later();
     // A folder above the shared one moved: everything under it may have.
     await hints.changed(["docs"]);
     await hints.changed(["sales/q1/plan.md"]);
@@ -55,7 +57,7 @@ test("a batch too large to name, or the areas file, tells every contact shared f
     const { hints, sent, later } = hintsOver([row("docs", ["docs"]), row("sales", ["sales"]), row("none", undefined)]);
     await hints.changed([]);
     expect(sent).toEqual(["docs", "sales"]);
-    later();
+    await later();
     await hints.changed([areasDocument.path]);
     expect(sent).toEqual(["docs", "sales", "docs", "sales"]);
 });
@@ -67,15 +69,12 @@ test("a person's access changing tells that person's own contacts alone", async 
 });
 
 test("a contact told moments ago hears again once the gap has passed, not before, and only once", async () => {
-    const { hints, sent, waiting, clock } = hintsOver([row("docs", ["docs"])]);
+    const { hints, sent, later } = hintsOver([row("docs", ["docs"])]);
     await hints.changed(["docs/a.md"]);
-    waiting.splice(0);
-    clock.at += HINT_GAP_MS / 2;
+    await later(GAP_MS / 2);
     await hints.changed(["docs/b.md"]);
     await hints.changed(["docs/c.md"]);
     expect(sent).toEqual(["docs"]);
-    clock.at += HINT_GAP_MS;
-    await until("the held notice goes", () => sent.length === 2, HINT_GAP_MS);
+    await later(GAP_MS / 2);
     expect(sent).toEqual(["docs", "docs"]);
-    hints.stop();
 });

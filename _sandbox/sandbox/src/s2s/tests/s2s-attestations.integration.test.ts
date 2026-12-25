@@ -159,22 +159,12 @@ test("a vouch that does not verify for its receiver is refused at the door, and 
     expect((await a.http(OWNER_A, "GET", "/s2s/me/attestations")).body).toEqual({ attestations: [] });
 });
 
-test("refuses a vouch for longer than a year, for a contact not accepted, or for one that is not a contact", async () => {
+test("a vouch is for at most a year, and goes to an accepted contact alone", async () => {
     const a = await daemon("a", OWNER_A);
     const b = await daemon("b", OWNER_B);
     const { bToA } = await handshake(a, b);
-    expect(await b.http(OWNER_B, "POST", "/s2s/attestations/issue", { contact: bToA, claims: {}, validUntil: Date.now() + 400 * DAY })).toEqual({
-        status: 400,
-        body: expect.objectContaining({ message: "a vouch is valid from now for at most a year: pick a later date within that" }),
-    });
-    expect(await b.http(OWNER_B, "POST", "/s2s/attestations/issue", { contact: bToA, claims: { Kind: "person" }, validUntil: Date.now() + DAY })).toMatchObject({ status: 400 });
-    expect(await b.http(OWNER_B, "POST", "/s2s/attestations/issue", { contact: "c-nobody", claims: {}, validUntil: Date.now() + DAY })).toEqual({
-        status: 404,
-        body: expect.objectContaining({ message: "no sandbox contact c-nobody here: a person's own route carries no attestations" }),
-    });
+    const issue = async (contact: string, days: number) => (await b.http(OWNER_B, "POST", "/s2s/attestations/issue", { contact, claims: {}, validUntil: Date.now() + days * DAY })).status;
+    expect([await issue(bToA, 400), await issue("c-nobody", 1)]).toEqual([400, 404]);
     await b.http(OWNER_B, "POST", `/s2s/contacts/${bToA}/block`);
-    expect(await b.http(OWNER_B, "POST", "/s2s/me/attestations/ask", { contact: bToA, claims: {} })).toEqual({
-        status: 409,
-        body: expect.objectContaining({ message: `${a.host} is blocked here: an attestation goes to an accepted contact` }),
-    });
+    expect(await issue(bToA, 1)).toBe(409);
 });

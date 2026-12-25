@@ -10,12 +10,13 @@ import type { OrpcContext } from "../app-env.js";
 import { isUnder, realPathOf, resolveRealWithin, resolveWorkspacePath } from "../workspace/files/workspace-files-paths.js";
 import { BLOCK_REASON, blockByName, listPublicFiles, publicRoot } from "./public-files.js";
 import { publicAddressOf } from "../env.config.js";
+import { opt } from "../opt.js";
 
 // The /public routes: the owner's authenticated view of the outbox; `list` reports every file with its URL or its
 // refusal reason, while the serve path answers every refusal with the same 404. `publish` copies rather than moves, so
 // republishing a path overwrites and existing links keep working.
 
-export type PublicRoutesDeps = Pick<Services, "config" | "workspace">;
+type PublicRoutesDeps = Pick<Services, "config" | "workspace">;
 
 // Percent-encodes each path segment separately, not the whole path.
 const fileUrl = (base: string | undefined, path: string): string | undefined =>
@@ -28,19 +29,15 @@ export const createPublicRoutes = (services: PublicRoutesDeps) => {
 
     return {
         list: i.list.handler(async () => ({
-            ...(base === undefined ? {} : { url: base }),
+            ...opt("url", base),
             // A conversation shared as a page before 1.470.0 is listed and withdrawn as the shared link it became
             // (share-links/share-old-pages.ts), not here.
             files: (await listPublicFiles(root))
                 .filter((entry) => !entry.path.startsWith(`${SHARE_DIR}/`))
                 .map((entry) => {
-                    const file = { path: entry.path, size: entry.size, modifiedAt: entry.modifiedAt };
+                    const { blocked, ...file } = entry;
                     // A blocked file omits its URL rather than link to a guaranteed 404.
-                    if (entry.blocked !== undefined) {
-                        return Object.assign(file, { blocked: BLOCK_REASON[entry.blocked] });
-                    }
-                    const url = fileUrl(base, entry.path);
-                    return url === undefined ? file : Object.assign(file, { url });
+                    return blocked === undefined ? { ...file, ...opt("url", fileUrl(base, file.path)) } : { ...file, blocked: BLOCK_REASON[blocked] };
                 }),
         })),
 
@@ -78,7 +75,7 @@ export const createPublicRoutes = (services: PublicRoutesDeps) => {
             // Copied from where it really is, the path just checked, so a published link is its bytes rather than a
             // link the serve path would refuse.
             await cp(resolved.real, join(root, name), { recursive: true, force: true });
-            return { path: name, ...(fileUrl(base, name) === undefined ? {} : { url: fileUrl(base, name)! }) };
+            return { path: name, ...opt("url", fileUrl(base, name)) };
         }),
 
         unpublish: i.unpublish.handler(async ({ input }) => {

@@ -1,7 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { defaultGit } from "@intentic/base/git";
 import type { ScratchPath } from "@intentic/sandbox-contract/schemas/git/git";
 import type { EditedPath } from "../../../git/ops/own-edits-subject.js";
 
@@ -20,8 +20,8 @@ export interface DirtyFile {
 
 // `--no-renames`, so a move reads as the deletion and the addition a commit of both paths records; `-uall`, so a new
 // folder reads file by file. A path ending in `/` is a nested checkout git will not look into.
-export const dirtyFiles = async (dir: string, git: GitRunner = defaultGit): Promise<DirtyFile[]> => {
-    const { stdout } = await git(dir, ["--no-optional-locks", "status", "--porcelain=v1", "-z", "-uall", "--no-renames"]);
+export const dirtyFiles = async (dir: string): Promise<DirtyFile[]> => {
+    const { stdout } = await defaultGit(dir, ["--no-optional-locks", "status", "--porcelain=v1", "-z", "-uall", "--no-renames"]);
     return stdout
         .split("\0")
         .filter((entry) => entry.length > 3)
@@ -59,4 +59,4 @@ export const signDirt = async (dir: string, files: readonly DirtyFile[]): Promis
     return new Map(signed);
 };
 
-export const signedDirt = async (dir: string, git: GitRunner = defaultGit): Promise<ReadonlyMap<string, string>> => signDirt(dir, await dirtyFiles(dir, git));
+export const signedDirt = async (dir: string): Promise<ReadonlyMap<string, string>> => signDirt(dir, await dirtyFiles(dir));

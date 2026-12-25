@@ -21,7 +21,6 @@ import { adoptDefinitionSettings } from "../definition/apply-definition.js";
 import { parseDefinitionToml } from "../definition/definition.js";
 import { gitEnv, pushToParent, type RunnerSyncDeps, type SyncSay, syncFromParent } from "./runner-sync.js";
 import { createRunnerCommands, type RunningCommands } from "./runner-command.js";
-import { offloadRootOf } from "./runners-slice.js";
 import { materializeFiles } from "./files/runner-files.js";
 import { opt } from "../opt.js";
 import type { ConversationTurn } from "../seams/turn-starter.js";
@@ -96,13 +95,13 @@ export const turnOf = (input: RunnerTurn): { turn?: ConversationTurn; refusal?: 
             harness: harness.data,
             // The parent lands, never this mirror; work stays on the branch regardless of the runner's own settings.
             autoLand: false,
-            ...(input.model !== undefined ? { model: input.model } : {}),
-            ...(input.effort !== undefined ? { effort: input.effort } : {}),
-            ...(input.thinking !== undefined ? { thinking: input.thinking } : {}),
-            ...(input.fast !== undefined ? { fast: input.fast } : {}),
-            ...(input.account !== undefined ? { account: input.account } : {}),
-            ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
-            ...(input.attachments !== undefined && input.attachments.length > 0 ? { attachments: input.attachments.map((file) => file.path) } : {}),
+            ...opt("model", input.model),
+            ...opt("effort", input.effort),
+            ...opt("thinking", input.thinking),
+            ...opt("fast", input.fast),
+            ...opt("account", input.account),
+            ...opt("sessionId", input.sessionId),
+            ...opt("attachments", input.attachments?.length ? input.attachments.map((file) => file.path) : undefined),
             // A spawned child's branch, kept by the parent on its own parent's newest work: opened as it came and pinned
             // there (worktree-placement.ts), never rebased onto this runner's main line, which that work may not stand on
             // yet (`pinned-turns`).
@@ -283,7 +282,6 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
     };
     // Lines the parent offloaded here (settings `offload` on the parent), each in the offload tree of its repo.
     const commands = createRunnerCommands({
-        offloadRoot: offloadRootOf(services.config.historyRoot),
         trees: services.offloadTrees,
         gitUrl: (repo) => runnerGitUrl(identity.parentUrl, repo),
         gitEnv: gitEnv(identity),
@@ -313,9 +311,6 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
             remoteTurns.ack(input.conversationId, input.after);
             return { ok: true };
         }),
-        // Applied by the same function a local answer takes, so a question closes identically wherever it runs. A gated
-        // credential's release cannot come this way (a known gap): the hop carries no verified identity, so it fails
-        // closed.
         reply: os.reply.handler(({ input }) => replyHere(services, input)),
         steer: os.steer.handler(({ input }) => steerHere(services, input)),
         // The parent's settings push (a REPLACE); parsed by the same strict reader as any definition, so a bad field

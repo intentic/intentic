@@ -44,8 +44,7 @@ import { linkTaskStatusMark, waitForLinkTaskStatus, wakeLinkTaskStatus } from ".
 //   not the person typing here.
 
 // Every conversation a handed-over task opens is named so, which lets a turn's ending tell one from any other without
-// reading a book. The prefixes themselves live with the ids (conversation-ids.ts).
-export { LINK_CONVERSATION_PREFIX };
+// reading a book.
 const handedOver = (conversationId: string): boolean =>
     conversationId.startsWith(LINK_CONVERSATION_PREFIX) || conversationId.startsWith(ROUTE_CONVERSATION_PREFIX);
 
@@ -55,7 +54,7 @@ const speakerToken = (link: TaskOrigin): string => (link.person === undefined ? 
 // How long a status read may be held waiting for the task to move. It is woken by what moves the task (link-task-status-
 // wait.ts), an owner's card answered here unparking the run included (noteLinkCardSettled); it no longer looks again on
 // a clock (2026-10-20 a look every five seconds, before that every second).
-export const STATUS_WAIT_MAX_S = 30;
+const STATUS_WAIT_MAX_S = 30;
 
 export interface LinkTaskDeps {
     // Where the contacts' tasks are filed (task-book.ts).

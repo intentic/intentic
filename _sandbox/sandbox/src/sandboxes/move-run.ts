@@ -52,10 +52,10 @@ export interface Moved {
     readonly note?: string;
 }
 
-export type MoveOutcome = Moved | MoveRefusal;
+type MoveOutcome = Moved | MoveRefusal;
 
 // The progress a CLI or a page may see of one flow line: private steps dropped, and any key a step carries left out.
-export const progressOf = (side: "source" | "target", line: DeviceFlowLine): MoveProgress | undefined => {
+const progressOf = (side: "source" | "target", line: DeviceFlowLine): MoveProgress | undefined => {
     if (line.kind !== "line") {
         return undefined;
     }
@@ -147,21 +147,18 @@ const prepareTarget = async (
     move: MoveStart,
     onProgress: (progress: MoveProgress) => void,
 ): Promise<{ readonly target: Watched; readonly ready: { readonly ok: Ready } | { readonly failure: string } }> => {
-    let resolveReady: (ready: Ready) => void = () => undefined;
-    const readied = new Promise<Ready>((resolve) => {
-        resolveReady = resolve;
-    });
+    const readied = Promise.withResolvers<Ready>();
     const flowMove: DeviceSandboxMove = { id: move.id, plan: move.plan };
     if (move.manager !== undefined) {
         flowMove.manager = move.manager;
     }
     const target = watch(deps.runFlow(route.target, { op: "move-prepare", slug: route.slug, move: flowMove }), "target", onProgress, (step) => {
         if (step.step === "ready" && step.publicKey !== undefined && step.port !== undefined) {
-            resolveReady({ publicKey: step.publicKey, listen: step.listen ?? [], port: step.port });
+            readied.resolve({ publicKey: step.publicKey, listen: step.listen ?? [], port: step.port });
         }
     });
     const first = await within(
-        Promise.race([readied.then((ok) => ({ ok })), target.done.then((ended) => ({ failure: ended.failure ?? "it stopped before it was ready" }))]),
+        Promise.race([readied.promise.then((ok) => ({ ok })), target.done.then((ended) => ({ failure: ended.failure ?? "it stopped before it was ready" }))]),
         READY_LIMIT_MS,
         { failure: "it did not get ready within two hours" },
         { unref: true },

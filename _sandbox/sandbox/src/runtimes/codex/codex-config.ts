@@ -9,6 +9,11 @@ import type { CodexTurn } from "./codex-app-server.js";
 // subscription, or the container's OPENAI_API_KEY with no translator. Writes config.toml: privacy hardening, plus a
 // translator model_provider (CODEX_API_KEY bearer, no websockets).
 
+/** The daemon's own environment for a Codex process, less CODEX_API_KEY: only a turn that resolves a codexEndpoint sets it, or
+ *  a daemon-side bearer would decide a native account's turn or catalog. */
+export const codexBaseEnv = (): Record<string, string> =>
+    Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== "CODEX_API_KEY"));
+
 // Privacy hardening: analytics, feedback, and the startup update probe (image-pinned CLI) have no env var, only
 // config.toml keys at $CODEX_HOME.
 const privacyConfig = (translatorSelected: boolean): string =>
@@ -42,7 +47,7 @@ const translatorProviderBlock = (translatorUrl: string): string =>
 
 // Full config.toml for the codex home. translatorUrl empty means no translator baked; Codex uses its default OpenAI
 // provider on OPENAI_API_KEY.
-export const codexConfigToml = (translatorUrl: string): string =>
+const codexConfigToml = (translatorUrl: string): string =>
     `${privacyConfig(translatorUrl !== "")}${translatorUrl !== "" ? translatorProviderBlock(translatorUrl) : ""}\n`;
 
 // Writes the codex home's config.toml, overwriting whole: the daemon owns this one home, so it's always current; no

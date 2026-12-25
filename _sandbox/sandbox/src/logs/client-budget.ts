@@ -24,7 +24,7 @@ interface Slot {
 // way to get here, and its count is not worth the memory); a sandbox has a handful of tabs, never hundreds.
 const SWEEP_ABOVE = 200;
 
-export interface ClientBudget {
+interface ClientBudget {
     /** How many of `wanted` reports from `key` may be written now, and how many earlier ones were refused unsaid. */
     take(key: string, wanted: number): { readonly allowed: number; readonly refusedEarlier: number };
 }

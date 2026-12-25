@@ -1,6 +1,5 @@
-import { HISTORY_ROOT } from "@intentic/constants";
+import { advanceTimersByTimeAsync, stubEnv, unstubAllEnvs } from "@intentic/testing/bun";
 import {
-    cgroupMountOptions,
     checkDaemonLeaf,
     checkWorkloadLeaf,
     type CgroupFiles,
@@ -9,7 +8,7 @@ import {
     workloadBounds,
     workloadLeafOf,
 } from "./daemon-cgroup.js";
-import { WORKLOAD_BOUNDS_OVERRIDE } from "./memory-records.js";
+import { SWAP_ENV, WORKLOAD_BOUNDS_OVERRIDE } from "./memory-records.js";
 
 // A cgroup filesystem in a map: a missing key is a file this kernel lacks, a `refuse` entry a write the kernel turns down.
 const fakeFiles = (texts: Record<string, string>, refuse: ReadonlySet<string> = new Set()) => {
@@ -39,7 +38,7 @@ test("only the entrypoint's daemon leaf is the daemon's to keep", () => {
 test("a leaf at the kernel's defaults gets the entrypoint's settings back, and one already right is left alone", async () => {
     const { io, writes } = fakeFiles({ [`${LEAF}/memory.swap.max`]: "max\n", [`${LEAF}/cpu.weight`]: "100\n", [`${LEAF}/io.weight`]: "default 1000\n8:0 200\n" });
     const check = await checkDaemonLeaf(LEAF, io);
-    expect(check.restored).toEqual([{ file: "memory.swap.max", was: "max" }, { file: "cpu.weight", was: "100" }]);
+    expect(check.restored).toEqual([{ file: "memory.swap.max", was: "max", now: "0" }, { file: "cpu.weight", was: "100", now: "1000" }]);
     expect(writes).toEqual([[`${LEAF}/memory.swap.max`, "0"], [`${LEAF}/cpu.weight`, "1000"]]);
     expect((await checkDaemonLeaf(LEAF, io)).restored).toEqual([]);
 });
@@ -53,56 +52,8 @@ test("a write the kernel refuses and a controller the leaf lacks are reported, n
     });
 });
 
-test("the keeper says each restore once a daemon life, however often something resets it", async () => {
-    const texts = { "/proc/self/cgroup": "0::/daemon\n", [`${LEAF}/memory.swap.max`]: "max\n", [`${LEAF}/cpu.weight`]: "1000\n" } satisfies Record<string, string>;
-    const { io } = fakeFiles(texts);
-    const warned: unknown[] = [];
-    const keeper = startDaemonCgroupKeeper({ warn: (fields: unknown) => { warned.push(fields); }, info: () => {} }, { io, intervalMs: 5, swapEnv: undefined });
-    try {
-        await new Promise((resolve) => setTimeout(resolve, 15));
-        // Reset under it, as whatever reset it the first time would.
-        texts[`${LEAF}/memory.swap.max`] = "max\n";
-        await new Promise((resolve) => setTimeout(resolve, 15));
-        expect(texts[`${LEAF}/memory.swap.max`]).toBe("0\n");
-        expect(warned).toEqual([{ leaf: LEAF, file: "memory.swap.max", was: "max", now: "0" }]);
-    } finally {
-        keeper.stop();
-    }
-    // Nothing here touches a real cgroup or the history volume.
-    expect(HISTORY_ROOT).not.toBe(LEAF);
-});
-
 // 2026-10-27: a compose sandbox's cgroup filesystem was read-only, the entrypoint made no leaf, and the daemon said nothing.
 const COMPOSE_MOUNTS = "proc /proc proc rw,nosuid 0 0\ncgroup /sys/fs/cgroup cgroup2 ro,nosuid,nodev,noexec,relatime,nsdelegate 0 0\n";
-
-test("the cgroup mount's options are read off the mount table, and only the cgroup2 one at the root counts", () => {
-    expect(cgroupMountOptions(COMPOSE_MOUNTS)).toBe("ro,nosuid,nodev,noexec,relatime,nsdelegate");
-    expect(cgroupMountOptions("cgroup /sys/fs/cgroup/memory cgroup rw 0 0\n")).toBeUndefined();
-    expect(cgroupMountOptions("")).toBeUndefined();
-});
-
-describe("a container with no daemon leaf", () => {
-    const watch = async (texts: Record<string, string>, container: boolean): Promise<unknown[]> => {
-        const warned: unknown[] = [];
-        const keeper = startDaemonCgroupKeeper({ warn: (fields: unknown, message?: string) => { warned.push({ fields, message }); }, info: () => {} }, { io: fakeFiles(texts).io, intervalMs: 5, container, swapEnv: undefined });
-        try {
-            await new Promise((resolve) => setTimeout(resolve, 20));
-        } finally {
-            keeper.stop();
-        }
-        return warned;
-    };
-
-    test("is said once a daemon life, with the mount that kept it from one", async () => {
-        const warned = await watch({ "/proc/self/cgroup": "0::/\n", "/proc/mounts": COMPOSE_MOUNTS }, true);
-        expect(warned).toEqual([{ fields: { mount: "ro,nosuid,nodev,noexec,relatime,nsdelegate" }, message: expect.stringMatching(/no daemon leaf, so nothing keeps the daemon's heap out of swap/u) }]);
-    });
-
-    test("is not a local daemon's to say, nor a guest's beside a leaf another daemon holds", async () => {
-        expect(await watch({ "/proc/self/cgroup": "0::/\n", "/proc/mounts": COMPOSE_MOUNTS }, false)).toEqual([]);
-        expect(await watch({ "/proc/self/cgroup": "0::/workload\n", "/sys/fs/cgroup/daemon/cgroup.procs": "9\n" }, true)).toEqual([]);
-    });
-});
 
 /* THE WORKLOAD LEAF'S BOUNDS (2026-11-05): a runaway grew to 17.6 GB resident and 33 GB of swap in a leaf bounded by
    neither, and the daemon it froze sat in that same leaf. */
@@ -156,89 +107,99 @@ describe("the workload leaf's bounds", () => {
     });
 });
 
-describe("the keeper and the workload leaf", () => {
-    const keep = async (texts: Record<string, string>, options: { readonly refuse?: ReadonlySet<string> } = {}) => {
-        const { io, writes } = fakeFiles(texts, options.refuse);
-        const said: { level: string; fields: unknown; message: string | undefined }[] = [];
-        const logger = {
-            warn: (fields: unknown, message?: string) => void said.push({ level: "warn", fields, message }),
-            info: (fields: unknown, message?: string) => void said.push({ level: "info", fields, message }),
-        };
-        const keeper = startDaemonCgroupKeeper(logger, { io, intervalMs: 5, container: true, swapEnv: undefined });
-        return {
-            writes,
-            said,
-            texts,
-            settle: async (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms)),
-            stop: () => keeper.stop(),
-        };
+describe("the keeper", () => {
+    const MINUTE = 60_000;
+    beforeEach(() => {
+        jest.useFakeTimers();
+        stubEnv(SWAP_ENV, undefined);
+    });
+    afterEach(() => {
+        jest.useRealTimers();
+        unstubAllEnvs();
+    });
+
+    // The keeper over a fake cgroup, its first pass done; each later one is a minute on.
+    const keep = async (texts: Record<string, string>, { refuse, container = true }: { readonly refuse?: ReadonlySet<string>; readonly container?: boolean } = {}) => {
+        const { io, writes } = fakeFiles(texts, refuse);
+        const said: { level: "warn" | "info"; fields: unknown }[] = [];
+        const keeper = startDaemonCgroupKeeper(
+            { warn: (fields: unknown) => void said.push({ level: "warn", fields }), info: (fields: unknown) => void said.push({ level: "info", fields }) },
+            { io, container },
+        );
+        await advanceTimersByTimeAsync(0);
+        const saidAt = (level: "warn" | "info") => said.filter((line) => line.level === level).map((line) => line.fields);
+        return { writes, texts, saidAt, pass: () => advanceTimersByTimeAsync(MINUTE), stop: keeper.stop };
     };
     const leaves = (self: string) =>
         ({
-        "/proc/self/cgroup": `0::${self}\n`,
-        [`${ROOT}/memory.max`]: `${18 * GIB}\n`,
-        [`${LEAF}/memory.swap.max`]: "0\n",
-        [`${LEAF}/cpu.weight`]: "1000\n",
-        [`${LEAF}/cgroup.procs`]: "7\n",
-        [`${WORKLOAD}/cgroup.procs`]: "64\n",
-        [`${WORKLOAD}/memory.max`]: "max\n",
-        [`${WORKLOAD}/memory.swap.max`]: "max\n",
-        [`${WORKLOAD}/memory.oom.group`]: "0\n",
+            "/proc/self/cgroup": `0::${self}\n`,
+            [`${ROOT}/memory.max`]: `${18 * GIB}\n`,
+            [`${LEAF}/memory.swap.max`]: "0\n",
+            [`${LEAF}/cpu.weight`]: "1000\n",
+            [`${LEAF}/cgroup.procs`]: "7\n",
+            [`${WORKLOAD}/cgroup.procs`]: "64\n",
+            [`${WORKLOAD}/memory.max`]: "max\n",
+            [`${WORKLOAD}/memory.swap.max`]: "max\n",
+            [`${WORKLOAD}/memory.oom.group`]: "0\n",
         }) satisfies Record<string, string>;
+
+    test("puts the daemon's swap bound back each minute, and says so once a daemon life", async () => {
+        const run = await keep({ "/proc/self/cgroup": "0::/daemon\n", [`${LEAF}/memory.swap.max`]: "max\n", [`${LEAF}/cpu.weight`]: "1000\n" });
+        run.texts[`${LEAF}/memory.swap.max`] = "max\n";
+        await run.pass();
+        run.stop();
+        expect(run.texts[`${LEAF}/memory.swap.max`]).toBe("0\n");
+        expect(run.saidAt("warn")).toEqual([{ leaf: LEAF, file: "memory.swap.max", was: "max", now: "0" }]);
+    });
+
+    test("a container with no daemon leaf is said once, with the mount that kept it from one; a local daemon and a guest say nothing", async () => {
+        const bare = { "/proc/self/cgroup": "0::/\n", "/proc/mounts": COMPOSE_MOUNTS };
+        const run = await keep({ ...bare });
+        await run.pass();
+        run.stop();
+        expect(run.saidAt("warn")).toEqual([{ mount: "ro,nosuid,nodev,noexec,relatime,nsdelegate" }]);
+        const local = await keep({ ...bare }, { container: false });
+        const guest = await keep({ "/proc/self/cgroup": "0::/workload\n", "/sys/fs/cgroup/daemon/cgroup.procs": "9\n" });
+        local.stop();
+        guest.stop();
+        expect([...local.saidAt("warn"), ...guest.saidAt("warn")]).toEqual([]);
+    });
 
     // Observed live on 2026-11-05: the daemon (pid 64) in `workload`, beside the runaway and under its bounds. netd moves
     // it back and says so (netd cgroup.blood `keep_in`); the daemon is no second mover, and says nothing of its own.
     test("a daemon found in the workload leaf moves nothing and says nothing, and keeps both leaves once netd puts it back", async () => {
         const run = await keep(leaves("/workload"));
-        try {
-            await run.settle();
-            expect(run.writes).toEqual([]);
-            expect(run.said).toEqual([]);
-            // netd's tick: the daemon is in its own leaf again, and the next pass keeps the workload leaf's bounds.
-            run.texts["/proc/self/cgroup"] = "0::/daemon\n";
-            await run.settle();
-            expect(run.writes.some(([path]) => path.endsWith("/cgroup.procs"))).toBe(false);
-            expect(run.texts[`${WORKLOAD}/memory.swap.max`]).toBe(`${4 * GIB}\n`);
-            expect(run.texts[`${WORKLOAD}/memory.max`]).toBe(`${14.5 * GIB}\n`);
-        } finally {
-            run.stop();
-        }
+        expect([run.writes, run.saidAt("warn"), run.saidAt("info")]).toEqual([[], [], []]);
+        // netd's tick: the daemon is in its own leaf again, and the next pass keeps the workload leaf's bounds.
+        run.texts["/proc/self/cgroup"] = "0::/daemon\n";
+        await run.pass();
+        run.stop();
+        expect(run.writes).toEqual([[`${WORKLOAD}/memory.max`, String(14.5 * GIB)], [`${WORKLOAD}/memory.swap.max`, String(4 * GIB)]]);
     });
 
     test("each bound a live reshape sets is said once, and a bound reset to the same wrong value is not said again", async () => {
         const run = await keep(leaves("/daemon"));
-        try {
-            await run.settle();
-            const set = () => run.said.filter((line) => line.level === "info").map((line) => line.fields);
-            expect(set()).toEqual([
-                { leaf: WORKLOAD, file: "memory.max", was: "max", now: String(14.5 * GIB) },
-                { leaf: WORKLOAD, file: "memory.swap.max", was: "max", now: String(4 * GIB) },
-            ]);
-            // Something resets the swap: put back, not said a second time.
-            run.texts[`${WORKLOAD}/memory.swap.max`] = "max\n";
-            await run.settle();
-            expect(run.texts[`${WORKLOAD}/memory.swap.max`]).toBe(`${4 * GIB}\n`);
-            expect(set()).toHaveLength(2);
-            // ic reshapes it live to 6 GiB: a new bound, a line of its own.
-            run.texts[WORKLOAD_BOUNDS_OVERRIDE] = '{"swapGib": 6}\n';
-            await run.settle();
-            expect(run.texts[`${WORKLOAD}/memory.swap.max`]).toBe(`${6 * GIB}\n`);
-            expect(set().at(-1)).toEqual({ leaf: WORKLOAD, file: "memory.swap.max", was: String(4 * GIB), now: String(6 * GIB) });
-        } finally {
-            run.stop();
-        }
+        const boot = [
+            { leaf: WORKLOAD, file: "memory.max", was: "max", now: String(14.5 * GIB) },
+            { leaf: WORKLOAD, file: "memory.swap.max", was: "max", now: String(4 * GIB) },
+        ];
+        expect(run.saidAt("info")).toEqual(boot);
+        // Something resets the swap: put back, not said a second time.
+        run.texts[`${WORKLOAD}/memory.swap.max`] = "max\n";
+        await run.pass();
+        expect(run.texts[`${WORKLOAD}/memory.swap.max`]).toBe(`${4 * GIB}\n`);
+        expect(run.saidAt("info")).toEqual(boot);
+        // ic reshapes it live to 6 GiB: a new bound, a line of its own.
+        run.texts[WORKLOAD_BOUNDS_OVERRIDE] = '{"swapGib": 6}\n';
+        await run.pass();
+        run.stop();
+        expect(run.saidAt("info")).toEqual([...boot, { leaf: WORKLOAD, file: "memory.swap.max", was: String(4 * GIB), now: String(6 * GIB) }]);
     });
 
     test("a swap bound the leaf refuses is said once as a warning", async () => {
         const run = await keep(leaves("/daemon"), { refuse: new Set([`${WORKLOAD}/memory.swap.max`]) });
-        try {
-            await run.settle();
-            await run.settle();
-            expect(run.said.filter((line) => line.message?.includes("writing it was refused") === true).map((line) => line.fields)).toEqual([
-                { leaf: WORKLOAD, file: "memory.swap.max", reason: "EBUSY" },
-            ]);
-        } finally {
-            run.stop();
-        }
+        await run.pass();
+        run.stop();
+        expect(run.saidAt("warn")).toEqual([{ leaf: WORKLOAD, file: "memory.swap.max", reason: "EBUSY" }]);
     });
 });

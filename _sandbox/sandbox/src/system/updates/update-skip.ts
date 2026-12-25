@@ -19,7 +19,7 @@ export const skippedUpdateDocument = defineDocument({
     schema: SkippedUpdateSchema,
 });
 
-export interface UpdateSkip {
+interface UpdateSkip {
     readonly skipped: () => Promise<string | undefined>;
     // Null offers the newest release again.
     readonly skip: (version: string | null) => Promise<void>;

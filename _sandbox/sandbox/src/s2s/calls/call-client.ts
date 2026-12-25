@@ -30,9 +30,8 @@ import type { S2sFetch } from "../messages/outbox.js";
 
 // What a call came to: the method's output, or why not. `status` 0 is no answer at all; `body` is the far side's own
 // refusal as it sent it (a fleet read's candidates, say), when it sent one.
-export type CallResult<M extends S2sCallMethod> =
-    | { readonly ok: true; readonly value: S2sCallOutput<M> }
-    | { readonly ok: false; readonly status: number; readonly message: string; readonly code?: string; readonly body?: unknown };
+export type CallResult<M extends S2sCallMethod> = { readonly ok: true; readonly value: S2sCallOutput<M> } | Failure;
+type Failure = { readonly ok: false; readonly status: number; readonly message: string; readonly code?: string; readonly body?: unknown };
 
 export type CallContact = <M extends S2sCallMethod>(row: ContactRow, method: M, input: S2sCallInput<M>, signal?: AbortSignal) => Promise<CallResult<M>>;
 
@@ -53,10 +52,10 @@ export interface CallClientDeps {
     readonly now: () => number;
     readonly random?: RandomBytes;
     // A contact whose pinned document is still s2s/1, moved onto the s2s/2 one it serves now, or why not
-    // (contacts/contact-protocol.ts); absent, a call to one fails in words.
-    readonly sealable?: (row: ContactRow) => Promise<SealableContact>;
-    // Looks for a contact that did not answer where it was (contacts/contact-whereabouts.ts); absent, it is called only there.
-    readonly locate?: (row: ContactRow, lost: Lost) => Promise<ContactRow | undefined>;
+    // (contacts/contact-protocol.ts).
+    readonly sealable: (row: ContactRow) => Promise<SealableContact>;
+    // Looks for a contact that did not answer where it was (contacts/contact-whereabouts.ts).
+    readonly locate: (row: ContactRow, lost: Lost) => Promise<ContactRow | undefined>;
 }
 
 // How long before its end a session is let go rather than used, and how long one call may take beyond what it holds.
@@ -72,8 +71,6 @@ interface OpenSession {
     readonly theirFp: string;
     readonly replay: ReplayWindow;
 }
-
-type Failure = { readonly ok: false; readonly status: number; readonly message: string; readonly code?: string; readonly body?: unknown };
 
 const RefusalBodySchema = z.looseObject({ error: z.string().optional(), message: z.string().optional() });
 
@@ -144,19 +141,10 @@ const HOLD_S = {
     "chat.typing": 0,
 } as const satisfies Record<S2sCallMethod, number>;
 
-// The contact as a session may be opened to: its pinned document s2s/2, or moved onto the s2s/2 one it serves now.
-const sealableRow = async (deps: CallClientDeps, row: ContactRow): Promise<SealableContact> => {
-    const { document } = row;
-    if (document.v === 2) {
-        return { ok: true, row: { ...row, document } };
-    }
-    return deps.sealable === undefined ? { ok: false, reason: `${row.address} was pinned under s2s/1, which this sandbox no longer calls under` } : deps.sealable(row);
-};
-
 // A session opened to the contact, under its s2s/2 key (moved onto it first when it was pinned under s2s/1), its open
 // counted once the request is made.
 const openSessionTo = async (deps: CallClientDeps, pinned: ContactRow, counted: () => void): Promise<OpenSession | Failure> => {
-    const ready = await sealableRow(deps, pinned);
+    const ready = await deps.sealable(pinned);
     if (!ready.ok) {
         return { ok: false, status: 409, message: ready.reason };
     }
@@ -252,7 +240,7 @@ export const createCallClient = (deps: CallClientDeps): CallClient => {
             return { row: known, session };
         }
         const lost = lostBy(session);
-        const row = lost === undefined ? undefined : await deps.locate?.(known, lost);
+        const row = lost === undefined ? undefined : await deps.locate(known, lost);
         if (row === undefined) {
             return session;
         }
@@ -270,7 +258,7 @@ export const createCallClient = (deps: CallClientDeps): CallClient => {
         if (first.ok || first.code !== "session") {
             if (!first.ok && first.status === 0 && signal?.aborted !== true) {
                 // For the next call: this one may have run over there.
-                void deps.locate?.(row, "silent");
+                void deps.locate(row, "silent");
             }
             return first;
         }

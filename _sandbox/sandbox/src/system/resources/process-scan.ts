@@ -54,7 +54,7 @@ export const procUnits = (): Promise<ProcUnits> =>
 
 // The stamps besides the owner (seams/workload-stamp.ts): which daemon run started it, and for a detached child of the
 // daemon's own, what it is and when it is overdue. Absent fields were not stamped.
-export interface ProcessStamps {
+interface ProcessStamps {
     readonly generation?: string;
     readonly detached?: DetachedKind;
     readonly deadlineAt?: number;
@@ -429,10 +429,10 @@ export const createProcessScanner = (
         }
         const runners = await jobRunners(runnerDirs);
         // The session first: the kernel keeps it through every fork and regrouping; the group for a session not a runner's.
-        const runnerOf = (entry: ScannedProcess): JobOf | undefined =>
-            (entry.session === undefined ? undefined : runners.get(entry.session)) ?? runners.get(entry.pgrp);
+        const ledBy = <T>(entry: ScannedProcess, leaders: ReadonlyMap<number, T>): T | undefined =>
+            (entry.session === undefined ? undefined : leaders.get(entry.session)) ?? leaders.get(entry.pgrp);
         const jobProcesses = new Map(scanned.flatMap((entry) => {
-            const runner = runnerOf(entry);
+            const runner = ledBy(entry, runners);
             return runner === undefined ? [] : [[entry.pid, runner] as const];
         }));
         if (options.remember === true) {
@@ -442,8 +442,6 @@ export const createProcessScanner = (
             remember(recentJobProcesses, jobProcesses, started, now);
         }
         const byPid = new Map(scanned.map((entry) => [entry.pid, entry]));
-        const runDirOf = (entry: ScannedProcess): string | undefined =>
-            (entry.session === undefined ? undefined : runnerDirs.get(entry.session)) ?? runnerDirs.get(entry.pgrp);
         return scanned.map((scannedEntry) => {
             const jobId = jobProcesses.get(scannedEntry.pid)?.jobId;
             const lostFrom = stamped(scannedEntry) ? undefined : ancestorOf(scannedEntry, byPid, stamped);
@@ -451,7 +449,7 @@ export const createProcessScanner = (
                 ...scannedEntry,
                 ...opt("inherited", lostFrom === undefined ? undefined : countedAs(lostFrom)),
                 ...opt("jobId", jobId),
-                ...opt("runDir", runDirOf(scannedEntry)),
+                ...opt("runDir", ledBy(scannedEntry, runnerDirs)),
             };
             if (entry.role !== "other" || !NATIVE_BUILD_STEP.test(entry.comm)) {
                 return entry;

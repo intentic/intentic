@@ -9,24 +9,15 @@ import type { MintedCredential, MintedLoginAttempt, MintedLoginContext, MintedLo
 // decides who authorizes the business API: a login call swaps the OAuth token internationally, BigModel's is accepted
 // directly.
 
-export interface ZaiLoginHosts {
-    // The ZCode CLI OAuth root (init, poll, token), which serves both estates.
-    readonly oauthBase: string;
-    // Where the international estate's business API and its Anthropic endpoint live.
-    readonly zaiBiz: string;
-    // The mainland estate's business API; its inference host (open.bigmodel.cn) is a different name, kept on the
-    // provider table instead.
-    readonly bigModelBiz: string;
-    // The mainland sign-in page the browser is sent to.
-    readonly bigModelLogin: string;
-}
-
-export const ZAI_LOGIN_HOSTS: ZaiLoginHosts = {
-    oauthBase: "https://zcode.z.ai/api/v1",
-    zaiBiz: "https://api.z.ai",
-    bigModelBiz: "https://bigmodel.cn",
-    bigModelLogin: "https://bigmodel.cn/login",
-};
+// The ZCode CLI OAuth root (init, poll, token), which serves both estates.
+const OAUTH_BASE = "https://zcode.z.ai/api/v1";
+// Where the international estate's business API and its Anthropic endpoint live.
+const ZAI_BIZ = "https://api.z.ai";
+// The mainland estate's business API; its inference host (open.bigmodel.cn) is a different name, kept on the provider
+// table instead.
+const BIGMODEL_BIZ = "https://bigmodel.cn";
+// The mainland sign-in page the browser is sent to.
+const BIGMODEL_LOGIN = "https://bigmodel.cn/login";
 
 // BigModel's redirect_uri needs to be the same string at authorize and exchange, nothing more. Nothing in the sandbox
 // binds it: a device agent or browser of the owner's watches it on their own machine where one can (loopback-bridge.ts),
@@ -77,19 +68,14 @@ const InitSchema = z.object({
     poll_interval_sec: z.number().default(2),
 });
 
-const PollSchema = z.object({
-    status: z.string().default(""),
-    token: z.string().default(""),
-    user: z.object({ email: z.string().default(""), name: z.string().default("") }).default({ email: "", name: "" }),
-    zai: z.object({ access_token: z.string().default("") }).default({ access_token: "" }),
-});
-
+const AccessSchema = z.object({ access_token: z.string().default("") }).default({ access_token: "" });
 const ExchangeSchema = z.object({
     token: z.string().default(""),
-    user: z.object({ email: z.string().default(""), name: z.string().default("") }).default({ email: "", name: "" }),
-    zai: z.object({ access_token: z.string().default("") }).default({ access_token: "" }),
-    bigmodel: z.object({ access_token: z.string().default("") }).default({ access_token: "" }),
+    user: z.object({ email: z.string().default("") }).default({ email: "" }),
+    zai: AccessSchema,
+    bigmodel: AccessSchema,
 });
+const PollSchema = ExchangeSchema.omit({ bigmodel: true }).extend({ status: z.string().default("") });
 
 const CustomerInfoSchema = z.object({
     organizations: z
@@ -177,19 +163,16 @@ const verdictOf = (poll: z.infer<typeof PollSchema> | undefined): ZaiPollVerdict
     return { kind: "ready", identity: { token: poll.token, accessToken: poll.zai.access_token, email: poll.user.email } };
 };
 
-export const zaiLoginDriver =
-    (hosts: ZaiLoginHosts = ZAI_LOGIN_HOSTS): MintedLoginDriver =>
-    async (context: MintedLoginContext): Promise<MintedLoginAttempt> =>
-        context.variant.flow === "redirect" ? startBigModel(context, hosts) : startMediated(context, hosts);
+export const zaiLoginDriver: MintedLoginDriver = async (context) => (context.variant.flow === "redirect" ? startBigModel(context) : startMediated(context));
 
 // International flow: the poll token is minted here and sent as bearer on both calls, tying a poll to the flow that
 // issued it; the server's own copy, when it sends one, is authoritative.
-const startMediated = async (context: MintedLoginContext, hosts: ZaiLoginHosts): Promise<MintedLoginAttempt> => {
+const startMediated = async (context: MintedLoginContext): Promise<MintedLoginAttempt> => {
     const { fetchImpl, signal, variant } = context;
     const pollToken = randomBytes(POLL_TOKEN_BYTES).toString("hex");
     const data = await envelope({
         fetchImpl,
-        url: `${hosts.oauthBase}/oauth/cli/init`,
+        url: `${OAUTH_BASE}/oauth/cli/init`,
         method: "POST",
         authorization: `Bearer ${pollToken}`,
         body: { provider: variant.id },
@@ -217,7 +200,7 @@ const startMediated = async (context: MintedLoginContext, hosts: ZaiLoginHosts):
                 const parsed = PollSchema.safeParse(
                     await envelope({
                         fetchImpl,
-                        url: `${hosts.oauthBase}/oauth/cli/poll/${encodeURIComponent(flow_id)}`,
+                        url: `${OAUTH_BASE}/oauth/cli/poll/${encodeURIComponent(flow_id)}`,
                         method: "GET",
                         authorization: `Bearer ${bearer}`,
                         step: "waiting for the sign-in",
@@ -241,17 +224,7 @@ const startMediated = async (context: MintedLoginContext, hosts: ZaiLoginHosts):
             if (verdict.kind === "failed") {
                 throw new Error(verdict.message);
             }
-            return await mintKey({
-                fetchImpl,
-                host: hosts.zaiBiz,
-                estate: variant.label,
-                identity: verdict.identity,
-                // Internationally the OAuth token has to be swapped for a business one first; the swap lives with the
-                // estate that needs it.
-                exchangeForBusinessToken: true,
-                secretRequired: true,
-                oauthBase: hosts.oauthBase,
-            });
+            return await mintKey({ fetchImpl, estate: variant.label, identity: verdict.identity, international: true });
         }
         throw new Error("The Z.ai sign-in expired before it was approved: start it again.");
     };
@@ -262,24 +235,15 @@ const startMediated = async (context: MintedLoginContext, hosts: ZaiLoginHosts):
 // Mainland flow: no init call, the sign-in page takes the redirect/app id/a generated state, and the grant comes back
 // through the user's clipboard. The state makes a pasted address identifiable as this attempt's, checked against our
 // own copy in minted-login.ts.
-const startBigModel = async (context: MintedLoginContext, hosts: ZaiLoginHosts): Promise<MintedLoginAttempt> => {
+const startBigModel = async (context: MintedLoginContext): Promise<MintedLoginAttempt> => {
     const { fetchImpl, variant } = context;
     const state = randomBytes(POLL_TOKEN_BYTES).toString("hex");
-    const url = `${hosts.bigModelLogin}?${new URLSearchParams({ redirect: LOOPBACK_REDIRECT, appId: BIGMODEL_APP_ID, state }).toString()}`;
+    const url = `${BIGMODEL_LOGIN}?${new URLSearchParams({ redirect: LOOPBACK_REDIRECT, appId: BIGMODEL_APP_ID, state }).toString()}`;
 
     const settle = async (): Promise<MintedCredential> => {
         const code = await context.grant();
-        const identity = await exchangeBigModelCode({ fetchImpl, hosts, code, state });
-        return await mintKey({
-            fetchImpl,
-            host: hosts.bigModelBiz,
-            estate: variant.label,
-            identity,
-            // BigModel's own OAuth token authorizes the business API directly, so there is nothing to swap.
-            exchangeForBusinessToken: false,
-            secretRequired: false,
-            oauthBase: hosts.oauthBase,
-        });
+        const identity = await exchangeBigModelCode({ fetchImpl, code, state });
+        return await mintKey({ fetchImpl, estate: variant.label, identity, international: false });
     };
 
     return {
@@ -296,7 +260,6 @@ const startBigModel = async (context: MintedLoginContext, hosts: ZaiLoginHosts):
 // transient error while validating the code upstream.
 const exchangeBigModelCode = async (input: {
     readonly fetchImpl: typeof fetch;
-    readonly hosts: ZaiLoginHosts;
     readonly code: string;
     readonly state: string;
 }): Promise<ZaiIdentity> => {
@@ -306,7 +269,7 @@ const exchangeBigModelCode = async (input: {
         () =>
             envelope({
                 fetchImpl: input.fetchImpl,
-                url: `${input.hosts.oauthBase}/oauth/token`,
+                url: `${OAUTH_BASE}/oauth/token`,
                 method: "POST",
                 body: { provider: "bigmodel", code: input.code, redirect_uri: LOOPBACK_REDIRECT, state: input.state },
                 step: "redeeming the sign-in",
@@ -330,21 +293,19 @@ const exchangeBigModelCode = async (input: {
 // not ours.
 const mintKey = async (input: {
     readonly fetchImpl: typeof fetch;
-    readonly host: string;
     readonly estate: string;
     readonly identity: ZaiIdentity;
-    readonly exchangeForBusinessToken: boolean;
-    // The international Anthropic endpoint refuses the bare key; only `<apiKey>.<secretKey>` authenticates there.
-    readonly secretRequired: boolean;
-    readonly oauthBase: string;
+    readonly international: boolean;
 }): Promise<MintedCredential> => {
-    const authorization = await businessAuthorization(input);
-    const keysUrl = await resolveKeysUrl({ fetchImpl: input.fetchImpl, host: input.host, estate: input.estate, authorization });
-    const apiKey = await findOrCreateKey({ fetchImpl: input.fetchImpl, keysUrl, authorization });
-    const secretKey = await copySecret({ fetchImpl: input.fetchImpl, keysUrl, authorization, apiKey, required: input.secretRequired });
+    const { fetchImpl, estate, identity, international } = input;
+    const host = international ? ZAI_BIZ : BIGMODEL_BIZ;
+    const authorization = international ? await consoleSession(fetchImpl, identity) : bigModelToken(identity);
+    const keysUrl = await resolveKeysUrl({ fetchImpl, host, estate, authorization });
+    const apiKey = await findOrCreateKey({ fetchImpl, keysUrl, authorization });
+    const secretKey = await copySecret({ fetchImpl, keysUrl, authorization, apiKey, required: international });
     return {
         apiKey: secretKey === "" ? apiKey : `${apiKey}.${secretKey}`,
-        ...(input.identity.email !== "" ? { email: input.identity.email } : {}),
+        ...(identity.email !== "" ? { email: identity.email } : {}),
     };
 };
 
@@ -378,33 +339,29 @@ const resolveKeysUrl = async (input: {
     return `${input.host}/api/biz/v1/organization/${organizationPath}/projects/${encodeURIComponent(project.projectId)}/api_keys`;
 };
 
-// Who the business API takes orders from on this estate: a swapped business token internationally, the OAuth token
-// itself on the mainland, sent verbatim.
-const businessAuthorization = async (input: {
-    readonly fetchImpl: typeof fetch;
-    readonly host: string;
-    readonly identity: ZaiIdentity;
-    readonly exchangeForBusinessToken: boolean;
-}): Promise<string> => {
-    if (!input.exchangeForBusinessToken) {
-        const token = input.identity.accessToken !== "" ? input.identity.accessToken : input.identity.token;
-        if (token === "") {
-            throw new Error("Signed in, but the sign-in carried no token to provision a key with.");
-        }
-        return token;
+// Who the business API takes orders from on the mainland: BigModel's own OAuth token, sent verbatim.
+const bigModelToken = ({ accessToken, token }: ZaiIdentity): string => {
+    const said = accessToken !== "" ? accessToken : token;
+    if (said === "") {
+        throw new Error("Signed in, but the sign-in carried no token to provision a key with.");
     }
+    return said;
+};
+
+// Internationally the OAuth token has to be swapped for a business one first.
+const consoleSession = async (fetchImpl: typeof fetch, { accessToken }: ZaiIdentity): Promise<string> => {
     const data = await envelope({
-        fetchImpl: input.fetchImpl,
-        url: `${input.host}/api/auth/z/login`,
+        fetchImpl,
+        url: `${ZAI_BIZ}/api/auth/z/login`,
         method: "POST",
-        body: { token: input.identity.accessToken },
+        body: { token: accessToken },
         step: "signing in to the Z.ai console",
     });
-    const parsed = z.object({ access_token: z.string().default("") }).safeParse(data);
-    if (!parsed.success || parsed.data.access_token === "") {
+    const session = AccessSchema.safeParse(data).data?.access_token ?? "";
+    if (session === "") {
         throw new Error("Signed in, but Z.ai would not open the console session a key is made through.");
     }
-    return `Bearer ${parsed.data.access_token}`;
+    return `Bearer ${session}`;
 };
 
 // A team's project, whose keys spend the team's plan and not the person's: Z.ai's own client leaves them out when it makes

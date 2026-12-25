@@ -3,7 +3,7 @@ import type { EngineId } from "@intentic/sandbox-contract/schemas/engines";
 import type { NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { engineDescriptor } from "../../engines/engine-descriptors.js";
-import { type EngineInstallOutcome, installEngine } from "../../engines/engine-install.js";
+import { installEngine } from "../../engines/engine-install.js";
 import { engineBinary, forgetEngineResolution } from "../../engines/engine-resolve.js";
 import type { AcpLaunch } from "../acp/acp-spawn.js";
 
@@ -67,14 +67,12 @@ export const cliBinary = (cli: Pick<VendorCli, "engine">): Promise<string | unde
 export const cliMissing = (cli: Pick<VendorCli, "name" | "provider">): string =>
     `${cli.name} isn't installed in this sandbox yet: connect an account for it in Sandbox ▸ Models, which installs it, or rebuild from the Environment card.`;
 
-export type CliInstall = (id: VendorCli["engine"], version: string) => Promise<EngineInstallOutcome>;
-
 // Process-wide per engine, so two tabs' Connect calls share one download; cleared on failure so Retry retries.
 const installing = new Map<string, Promise<string>>();
 
 // The binary, installing the pack's pin into the engine store first when neither the store nor the image has one: the
 // sign-in is the CLI's own, so it has to be here before an account can be.
-export const ensureCli = async (cli: Pick<VendorCli, "engine" | "name">, install: CliInstall = installEngine): Promise<string> => {
+export const ensureCli = async (cli: Pick<VendorCli, "engine" | "name">): Promise<string> => {
     const present = await cliBinary(cli);
     if (present !== undefined) {
         return present;
@@ -86,7 +84,7 @@ export const ensureCli = async (cli: Pick<VendorCli, "engine" | "name">, install
             if (version === undefined) {
                 throw new Error(`The ${cli.name} pack does not name exactly one version.`);
             }
-            const outcome = await install(cli.engine, version);
+            const outcome = await installEngine(cli.engine, version);
             if (!outcome.ok) {
                 throw new Error(`${cli.name} could not be installed: ${outcome.reason}`);
             }

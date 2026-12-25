@@ -2,7 +2,7 @@ import { type AgentCapabilities, CLAUDE_CODE } from "@intentic/sandbox-contract/
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
 import type { AgentRequest } from "../../agent/providers/agent-request.js";
-import { type EmulatedPlan, EXECUTE_PROMPT, type PlanPhaseResult, planMode } from "./plan-mode.js";
+import { type EmulatedPlan, type PlanPhaseResult, planMode } from "./plan-mode.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 
@@ -38,8 +38,8 @@ const scripted = (plans: readonly PlanPhaseResult[]) => {
             next += 1;
             return result;
         },
-        async *execute(sessionId) {
-            phases.push(`execute ${sessionId ?? "-"}`);
+        async *execute(sessionId, prompt) {
+            phases.push(`execute ${sessionId ?? "-"}: ${prompt}`);
             yield { kind: "delta", text: "done" };
         },
     };
@@ -68,116 +68,60 @@ const run = async (turn: AsyncGenerator<AgentEvent>, decisions: readonly { appro
 
 const planned = (text: string, sessionId = "s-9"): PlanPhaseResult => ({ sessionId, planText: text, errored: false });
 
-test("a runtime whose row holds approval modes plans on its own: the emulation is never built", async () => {
-    const runtime = scripted([planned("1. edit")]);
-    let built = false;
-    const frames = await run(
-        planMode(
-            CLAUDE_CODE,
-            request("plan"),
-            () => {
-                built = true;
-                return runtime.emulated;
-            },
-            runtime.direct,
-        ),
-    );
-
-    expect(built).toBe(false);
-    expect(runtime.phases).toEqual(["direct"]);
-    expect(frames).toEqual([{ kind: "delta", text: "ran" }]);
-});
-
-test("a turn not asked to plan runs once, as it is, on a runtime that lacks the modes", async () => {
-    for (const mode of [undefined, "bypassPermissions", "default"] as const) {
+test("the emulation is built only for a plan turn on a runtime that cannot plan on its own", async () => {
+    const turns: readonly [Pick<AgentCapabilities, "permissions">, PermissionMode | undefined][] = [
+        [CLAUDE_CODE, "plan"],
+        [PLAN_ONLY, undefined],
+        [PLAN_ONLY, "bypassPermissions"],
+        [PLAN_ONLY, "default"],
+    ];
+    for (const [capabilities, mode] of turns) {
         const runtime = scripted([planned("1. edit")]);
-        const frames = await run(planMode(PLAN_ONLY, request(mode), () => runtime.emulated, runtime.direct));
-
-        expect(runtime.phases, String(mode)).toEqual(["direct"]);
-        expect(frames, String(mode)).toEqual([{ kind: "delta", text: "ran" }]);
+        const unused = (): EmulatedPlan => {
+            throw new Error("built");
+        };
+        expect(await run(planMode(capabilities, request(mode), unused, runtime.direct)), String(mode)).toEqual([{ kind: "delta", text: "ran" }]);
+        expect(runtime.phases).toEqual(["direct"]);
     }
 });
 
 test("asked to plan, the plan phase's text is the card, and approval executes on the session the plan ran in", async () => {
     const runtime = scripted([planned("1. split the lexer")]);
-    const frames = await run(
-        planMode(PLAN_ONLY, request("plan"), () => runtime.emulated, runtime.direct),
-        [{ approve: true }],
-    );
+    const frames = await run(planMode(PLAN_ONLY, request("plan"), () => runtime.emulated, runtime.direct), [{ approve: true, feedback: "Keep the API" }]);
 
-    expect(runtime.phases).toEqual(["plan s-0: PLAN FIRST: tidy the parser", "execute s-9"]);
-    expect(frames).toEqual([
-        { kind: "thinking", text: "reading" },
-        { kind: "plan", requestId: expect.any(String), text: "1. split the lexer" },
-        { kind: "resolved", requestId: expect.any(String), reply: { kind: "plan", requestId: expect.any(String), approve: true } },
+    expect(runtime.phases).toEqual(["plan s-0: PLAN FIRST: tidy the parser", "execute s-9: The user approved the plan with these instructions:\nKeep the API"]);
+    expect(frames).toMatchObject([
+        { kind: "thinking" },
+        { kind: "plan", text: "1. split the lexer" },
+        { kind: "resolved", reply: { kind: "plan", approve: true } },
         { kind: "delta", text: "done" },
     ]);
 });
 
-test("a rejection plans again, told what the user said, or told only that the plan was rejected", async () => {
-    const runtime = scripted([planned("1. rewrite everything"), planned("1. rename one function"), planned("1. rename it")]);
-    await run(
-        planMode(PLAN_ONLY, request("plan"), () => runtime.emulated, runtime.direct),
-        [{ approve: false, feedback: "  smaller, please  " }, { approve: false, feedback: "   " }, { approve: true }],
-    );
+test("a rejection plans again on the same session, told what the user said; a phase that reports no session keeps the one before it", async () => {
+    const runtime = scripted([planned("1. rewrite everything"), { sessionId: undefined, planText: "1. rename one function", errored: false }]);
+    await run(planMode(PLAN_ONLY, request("plan"), () => runtime.emulated, runtime.direct), [{ approve: false, feedback: "  smaller, please  " }, { approve: true }]);
 
     expect(runtime.phases).toEqual([
         "plan s-0: PLAN FIRST: tidy the parser",
         "plan s-9: The user rejected the plan. It is not approved for execution. Feedback:\nsmaller, please",
-        "plan s-9: The user rejected the plan. It is not approved for execution.",
-        "execute s-9",
+        "execute s-9: The user approved the plan.",
     ]);
 });
 
-test("a phase that reports no session keeps the one the turn resumed", async () => {
-    const runtime = scripted([{ sessionId: undefined, planText: "1. edit", errored: false }]);
-    await run(
-        planMode(PLAN_ONLY, request("plan"), () => runtime.emulated, runtime.direct),
-        [{ approve: true }],
-    );
-
-    expect(runtime.phases).toEqual(["plan s-0: PLAN FIRST: tidy the parser", "execute s-0"]);
-});
-
-test("a planning phase that errored, or proposed nothing, shows no card and runs nothing after it", async () => {
-    for (const result of [
-        { sessionId: "s-9", planText: "1. half a plan", errored: true },
-        { sessionId: "s-9", planText: undefined, errored: false },
-        { sessionId: "s-9", planText: "  \n ", errored: false },
-    ]) {
+test("a planning phase that errored, proposed nothing or was stopped shows no card and runs nothing after it", async () => {
+    const stopped = AbortSignal.abort();
+    const phases: readonly [PlanPhaseResult, AbortSignal?][] = [
+        [{ sessionId: "s-9", planText: "1. half a plan", errored: true }],
+        [{ sessionId: "s-9", planText: undefined, errored: false }],
+        [{ sessionId: "s-9", planText: "  \n ", errored: false }],
+        [planned("1. edit"), stopped],
+    ];
+    for (const [result, signal] of phases) {
         const runtime = scripted([result]);
-        const frames = await run(planMode(PLAN_ONLY, request("plan"), () => runtime.emulated, runtime.direct));
+        const frames = await run(planMode(PLAN_ONLY, request("plan", signal), () => runtime.emulated, runtime.direct));
 
         expect(runtime.phases, JSON.stringify(result)).toEqual(["plan s-0: PLAN FIRST: tidy the parser"]);
         expect(frames, JSON.stringify(result)).toEqual([{ kind: "thinking", text: "reading" }]);
     }
-});
-
-test("a turn stopped while planning shows no card", async () => {
-    const controller = new AbortController();
-    controller.abort();
-    const runtime = scripted([planned("1. edit")]);
-    const frames = await run(planMode(PLAN_ONLY, request("plan", controller.signal), () => runtime.emulated, runtime.direct));
-
-    expect(frames).toEqual([{ kind: "thinking", text: "reading" }]);
-    expect(runtime.phases).toEqual(["plan s-0: PLAN FIRST: tidy the parser"]);
-});
-
-test("the execute phase is told the plan is approved, in so many words", () => {
-    expect(EXECUTE_PROMPT).toBe("The user approved the plan.");
-});
-
-
-test("approval notes reach the executing phase as instructions in the same decision", async () => {
-    const runtime = scripted([planned("1. edit")]);
-    const prompts: string[] = [];
-    const emulated: EmulatedPlan = {
-        ...runtime.emulated,
-        async *execute(_session, prompt) {
-            prompts.push(prompt);
-            yield { kind: "done" };
-        },
-    };
-    await run(planMode(PLAN_ONLY, request("plan"), () => emulated, runtime.direct), [{ approve: true, feedback: "Keep the API compatible" }]);
-    expect(prompts).toEqual(["The user approved the plan with these instructions:\nKeep the API compatible"]);
 });

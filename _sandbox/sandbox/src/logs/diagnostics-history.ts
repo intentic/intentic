@@ -4,7 +4,7 @@ import { type ActivityEvent, ActivityEventSchema } from "@intentic/sandbox-contr
 import type { UsageTurn } from "@intentic/sandbox-contract/schemas/providers/usage";
 import { z } from "zod";
 import { activityLogDocument } from "../activity/activity-store.js";
-import { opt } from "../opt.js";
+import { present } from "../opt.js";
 import { isJsonObject, type JsonObject } from "../store/evolution/conversions.js";
 import { openDocument } from "../store/open-document.js";
 import { bootHistoryDocument } from "../system/boot/restarts/boot-history.js";
@@ -29,7 +29,7 @@ const SAME_BOOT_MS = 120_000;
 
 // ---- restarts ----
 
-export interface BootRow {
+interface BootRow {
     readonly at: number;
     // What is known about the boot and the run before it, without its time.
     readonly text: string;
@@ -95,20 +95,7 @@ const restartText = (row: RestartRow, at: number, crashes: readonly HostCrashRow
         return `${booted}; nothing recorded about the run before.`;
     }
     const ended = endingOf(previous);
-    const run: PreviousRun = {
-        ended,
-        graceful: ended === "stopped",
-        ...opt("uptimeSeconds", previous.uptimeSeconds),
-        ...opt("signal", previous.signal),
-        ...opt("exitCode", previous.exitCode),
-        ...opt("reason", previous.reason),
-        ...opt("intent", previous.intent),
-        ...opt("fatalReports", previous.fatalReports),
-        ...opt("fatalError", previous.fatalError),
-        ...opt("containerRestarted", previous.containerRestarted),
-        ...opt("tmpCleared", previous.tmpCleared),
-        ...opt("postMortem", previous.postMortem),
-    };
+    const run: PreviousRun = { ...present(previous), ended, graceful: ended === "stopped" };
     return `${booted}; the run before ${describePreviousRun(run, crashesDuring(crashes, previous.startedAt, new Date(at).toISOString()))}.`;
 };
 
@@ -160,7 +147,7 @@ export const readRestarts = async (historyRoot: string, query: { readonly sinceM
 
 // ---- one conversation's timeline ----
 
-export interface TimelineEvent {
+interface TimelineEvent {
     readonly at: number;
     readonly source: "log" | "activity" | "turn" | "boot" | "pause";
     readonly text: string;

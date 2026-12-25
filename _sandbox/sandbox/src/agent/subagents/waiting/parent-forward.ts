@@ -4,8 +4,9 @@ import { resolve, sep } from "node:path";
 import type { RunnerSubagentResult } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { Logger } from "pino";
 import { z } from "zod";
+import { parseJsonWith } from "@intentic/base/json";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
-import { parseBody, type ParentSubagentCall, type ToolArgs } from "../../../runners/fleet/parent-subagents.js";
+import type { ParentSubagentCall, ToolArgs } from "../../../runners/fleet/parent-subagents.js";
 import { ROSTER, subagentRunning } from "../../../conversations/actor/subagent-roster.js";
 import { backgroundJobOf, runningJobsOf } from "../../tools/jobs/background-jobs.js";
 import type { ServerTool, SubagentToolsWrap } from "./subagent-wait.js";
@@ -161,7 +162,7 @@ const boundedHere = (deps: ParentSubagentsDeps, result: RunnerSubagentResult): B
     const relayed = result as ToolResult;
     const first = TextBlockSchema.safeParse(result.content[0]);
     const json = first.success ? first.data.text : undefined;
-    const said = json === undefined ? undefined : parseBody(ReportedSchema, json);
+    const said = json === undefined ? undefined : parseJsonWith(json, ReportedSchema);
     if (json === undefined || said === undefined) {
         return { result: relayed, outcome: undefined };
     }
@@ -304,7 +305,7 @@ const liveHere = (deps: ParentSubagentsDeps, name: "any" | "all"): readonly stri
 const OutcomeSchema = z.looseObject({ outcome: z.string().optional() });
 const outcomeOf = (result: ToolResult): string | undefined => {
     const first = TextBlockSchema.safeParse(result.content[0]);
-    return first.success ? parseBody(OutcomeSchema, first.data.text)?.outcome : undefined;
+    return first.success ? parseJsonWith(first.data.text, OutcomeSchema)?.outcome : undefined;
 };
 
 const PARENT_SILENT =

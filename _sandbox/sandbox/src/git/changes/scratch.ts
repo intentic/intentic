@@ -1,6 +1,7 @@
 import { lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
+import { mapPool } from "@intentic/base/async";
 import type { ScratchPath, ScratchReason } from "@intentic/sandbox-contract/schemas/git/git";
 import { STATE_DIR } from "@intentic/constants";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
@@ -127,33 +128,24 @@ const fileReason = (path: string, bytes: number, scope: ScratchScope): ScratchRe
     return scope.container && topLevel(path) && name.startsWith(".") && !KEPT_ROOT_FILES.has(name) ? "root" : undefined;
 };
 
-// Every directory from `outer` (a wholly new one) down to the one holding `path`, outermost first: all of them new.
-const newDirectoriesOn = (outer: string, path: string): string[] => {
-    const inner = path.slice(outer.length).replace(/\/$/, "").split("/").slice(0, -1);
-    return [outer, ...inner.map((_, index) => `${outer}${inner.slice(0, index + 1).join("/")}/`)];
-};
-
 const untracked = async (dir: string, args: readonly string[], git: GitRunner): Promise<string[]> =>
     materializedPaths((await git(dir, ["ls-files", "--others", "--exclude-standard", "-z", ...args])).stdout);
 
 const isDirectoryRow = (path: string): boolean => path.endsWith("/");
 
-// A file that vanished between listing and stat counts as empty rather than failing the read.
+// Bytes per file, a checkout or folder row aside. One that vanished between listing and stat counts as empty rather than
+// failing the read.
 const LSTAT_CONCURRENCY = 64;
-const sizesOfBounded = async (dir: string, paths: readonly string[]): Promise<Map<string, number>> => {
-    const files = paths.filter((path) => !isDirectoryRow(path));
-    const results: [string, number][] = [];
-    let cursor = 0;
-    await Promise.all(
-        Array.from({ length: Math.min(LSTAT_CONCURRENCY, files.length) }, async () => {
-            for (let index = cursor++; index < files.length; index = cursor++) {
-                const path = files[index] ?? "";
-                const size = (await lstat(join(dir, path)).catch(() => undefined))?.size ?? 0;
-                results.push([path, size]);
-            }
-        }),
+export const sizesOnDisk = async (dir: string, paths: readonly string[]): Promise<Map<string, number>> => {
+    const sizes = new Map<string, number>();
+    await mapPool(
+        paths.filter((path) => !isDirectoryRow(path)),
+        LSTAT_CONCURRENCY,
+        async (path) => {
+            sizes.set(path, (await lstat(join(dir, path)).catch(() => undefined))?.size ?? 0);
+        },
     );
-    return new Map(results);
+    return sizes;
 };
 
 // The collapsed listing's own rows: a wholly new directory judged by its name, a loose file by its shape. A file under
@@ -177,7 +169,7 @@ const judgeOuter = async (
             loose.push(path);
         }
     }
-    const sizes = await sizesOfBounded(dir, loose);
+    const sizes = await sizesOnDisk(dir, loose);
     for (const path of loose) {
         const reason = fileReason(path, sizes.get(path) ?? 0, scope);
         if (reason !== undefined) {
@@ -186,20 +178,22 @@ const judgeOuter = async (
     }
 };
 
+// Every ancestor directory prefix of `path`, outermost first (`a/`, `a/b/` for `a/b/c.txt`).
+const ancestorDirsOf = (path: string): string[] => {
+    const segments = path.replace(/\/$/, "").split("/");
+    const dirs: string[] = [];
+    let prefix = "";
+    for (const segment of segments.slice(0, -1)) {
+        prefix += `${segment}/`;
+        dirs.push(prefix);
+    }
+    return dirs;
+};
+
 // Every scratch-named (hidden) ancestor directory of `path`, outermost first: `.venv/` and `.venv/.cache/` for
 // `.venv/.cache/pkg/mod.py`. Read from the path itself rather than from the collapsed listing, so the verdict holds
 // whatever is already in the index.
-const hiddenAncestorsOf = (path: string): string[] => {
-    const segments = path.replace(/\/$/, "").split("/");
-    const ancestors: string[] = [];
-    for (let depth = 1; depth < segments.length; depth++) {
-        const dir = `${segments.slice(0, depth).join("/")}/`;
-        if (directoryReason(dir) !== undefined) {
-            ancestors.push(dir);
-        }
-    }
-    return ancestors;
-};
+const hiddenAncestorsOf = (path: string): string[] => ancestorDirsOf(path).filter((dir) => directoryReason(dir) !== undefined);
 
 // The hidden ancestors of `path` that can own it as scratch: those HEAD does not hold. A hidden directory the project
 // versions (`.docker/`, on no keep-list) is its own, and a new file in it is judged one by one like any other; taken for
@@ -223,31 +217,13 @@ const committedDirs = async (dir: string, outer: readonly string[], git: GitRunn
     return new Set(materializedPaths(listed.stdout).map((path) => `${path}/`));
 };
 
-// The entry holding one path found inside an open new directory: an inner directory by its name, else the path itself.
-const insideVerdict = (
-    path: string,
-    outer: string,
-    bytes: number,
-    scope: ScratchScope,
-    found: ReadonlyMap<string, ScratchReason>,
-    committed: ReadonlySet<string>,
-): readonly [string, ScratchReason] | undefined => {
-    // Every uncommitted hidden ancestor of the path, not only those below `outer`: after one file under `.venv/` is
-    // staged, `.venv/` is no longer an open directory of its own, and the rest of its tree must still be its.
-    const ancestors = scratchAncestorsOf(path, committed);
-    if (ancestors.some((directory) => found.has(directory))) {
-        return undefined;
-    }
-    for (const ancestor of ancestors) {
-        const reason = directoryReason(ancestor);
-        if (reason !== undefined) {
-            return [ancestor, reason];
-        }
-    }
-    // A new directory below `outer` that is not hidden: already judged, its contents go with it.
-    const directories = newDirectoriesOn(outer, path).filter((directory) => directory !== path);
-    if (directories.some((directory) => found.has(directory))) {
-        return undefined;
+// The entry holding one path found inside an open new directory: its outermost hidden directory, else the path itself.
+// Every uncommitted hidden ancestor counts, not only those inside the open one: after one file under `.venv/` is staged,
+// `.venv/` is no longer a new directory of its own, and the rest of its tree must still be its.
+const insideVerdict = (path: string, bytes: number, scope: ScratchScope, committed: ReadonlySet<string>): readonly [string, ScratchReason] | undefined => {
+    const [hidden] = scratchAncestorsOf(path, committed);
+    if (hidden !== undefined) {
+        return [hidden, "hidden"];
     }
     const reason = isDirectoryRow(path) ? "checkout" : fileReason(path, bytes, scope);
     return reason === undefined ? undefined : [path, reason];
@@ -266,18 +242,6 @@ const dropDeclaredSubmodules = async (dir: string, scope: ScratchScope, found: M
             found.delete(path);
         }
     }
-};
-
-// Every ancestor directory prefix of `path`, outermost first (`a/`, `a/b/` for `a/b/c.txt`).
-const ancestorDirsOf = (path: string): string[] => {
-    const segments = path.replace(/\/$/, "").split("/");
-    const dirs: string[] = [];
-    let prefix = "";
-    for (let index = 0; index < segments.length - 1; index++) {
-        prefix += `${segments[index]}/`;
-        dirs.push(prefix);
-    }
-    return dirs;
 };
 
 interface Tally {
@@ -330,16 +294,6 @@ const bulkDirsOf = (
     return bulk;
 };
 
-const underBulk = (path: string, outer: string, bulk: ReadonlySet<string>): boolean => {
-    if (bulk.size === 0) {
-        return false;
-    }
-    if (bulk.has(outer)) {
-        return true;
-    }
-    return ancestorDirsOf(path).some((dir) => bulk.has(dir));
-};
-
 // Inside the new directories no rule took whole. A checkout of its own lists as one `dir/` row git does not descend
 // into; a listing too large to read leaves them carried as they are, which is what every capture did before this.
 const judgeInside = async (
@@ -352,25 +306,12 @@ const judgeInside = async (
     git: GitRunner,
 ): Promise<void> => {
     const inside = await untracked(dir, ["--", ...open], git).catch(() => []);
-    // Prefix map: for each path, find its outer directory in O(segments) instead of O(open.length). Built once from the
-    // open list, which is always short (top-level directories), but the inside list can be huge.
-    const prefixSet = new Set(open);
-    const outerOf = (path: string): string | undefined => {
-        const segments = path.split("/");
-        let prefix = "";
-        for (let i = 0; i < segments.length - 1; i++) {
-            prefix += `${segments[i]}/`;
-            if (prefixSet.has(prefix)) {
-                return prefix;
-            }
-        }
-        return undefined;
-    };
-    const sizes = await sizesOfBounded(dir, inside);
-    const rawBulk = scope.bulk === true ? bulkDirsOf(inside, outerOf, sizes, new Set()) : new Set<string>();
+    const opened = new Set(open);
+    const outerOf = (path: string): string | undefined => ancestorDirsOf(path).find((ancestor) => opened.has(ancestor));
+    const sizes = await sizesOnDisk(dir, inside);
     let moved: ReadonlySet<string> = new Set();
-    let bulk: ReadonlySet<string> = rawBulk;
-    if (rawBulk.size > 0) {
+    let bulk: ReadonlySet<string> = scope.bulk === true ? bulkDirsOf(inside, outerOf, sizes, moved) : new Set();
+    if (bulk.size > 0) {
         const deleted = await deletedInHead();
         if (deleted.size > 0) {
             moved = await movedFolderPaths(dir, inside, sizes, deleted, git);
@@ -378,17 +319,16 @@ const judgeInside = async (
         }
     }
     for (const path of inside) {
-        const outer = outerOf(path);
-        const verdict =
-            outer === undefined || moved.has(path) || underBulk(path, outer, bulk)
-                ? undefined
-                : insideVerdict(path, outer, sizes.get(path) ?? 0, scope, found, committed);
+        if (moved.has(path) || (bulk.size > 0 && ancestorDirsOf(path).some((ancestor) => bulk.has(ancestor)))) {
+            continue;
+        }
+        const verdict = insideVerdict(path, sizes.get(path) ?? 0, scope, committed);
         if (verdict !== undefined) {
-            found.set(verdict[0], verdict[1]);
+            found.set(...verdict);
         }
     }
-    for (const dirPath of bulk) {
-        found.set(dirPath, "bulk");
+    for (const folder of bulk) {
+        found.set(folder, "bulk");
     }
 };
 
@@ -438,7 +378,7 @@ const readScratch = async (dir: string, scope: ScratchScope, git: GitRunner): Pr
 const withCounts = async (dir: string, found: ReadonlyMap<string, ScratchReason>, git: GitRunner): Promise<ScratchPath[]> => {
     const directories = [...found].filter(([path, reason]) => isDirectoryRow(path) && reason !== "checkout").map(([path]) => path);
     const listed = directories.length === 0 ? [] : await untracked(dir, ["--", ...directories], git).catch(() => undefined);
-    const sizes = await sizesOfBounded(dir, [...(listed ?? []), ...found.keys()]);
+    const sizes = await sizesOnDisk(dir, [...(listed ?? []), ...found.keys()]);
     const counted = (path: string, reason: ScratchReason): ScratchPath => {
         if (reason === "checkout" || (isDirectoryRow(path) && listed === undefined)) {
             return { path, reason };

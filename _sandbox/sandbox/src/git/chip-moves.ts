@@ -12,13 +12,13 @@ import { type IndexTargets, ownWork } from "./changes/index-targets.js";
 // A file staged by hand stands for itself: it claims nothing a writer makes.
 const HAND_STAGED = "";
 
-export interface ChipMoves {
+interface ChipMoves {
     readonly stageByHand: (repo: string, dir: string, paths: readonly string[]) => Promise<void>;
     readonly lightChip: (repo: string, dir: string, origin: string) => Promise<void>;
     readonly clearChip: (repo: string, dir: string, origin: string) => Promise<void>;
 }
 
-export interface ChipMoveDeps {
+interface ChipMoveDeps {
     readonly services: Pick<Services, "git" | "agentOrigins">;
     readonly targets: Pick<IndexTargets, "scratchIn">;
     readonly view: GitView | undefined;

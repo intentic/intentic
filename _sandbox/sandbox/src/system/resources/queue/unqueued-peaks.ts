@@ -5,6 +5,7 @@ import { LEARNED_MIN_BYTES } from "@intentic/constants/memory-room";
 import { SIGNATURE_FILE } from "./learned-lines.js";
 import { z } from "zod";
 import { type ReadText, readText } from "../cgroup.js";
+import { readSwapBytes } from "../proc-stat.js";
 import { procUnits, type ScannedProcess, scanProcesses } from "../process-scan.js";
 
 /* WHAT AN AGENT'S COMMAND TOOK THAT THE QUEUE NEVER PRICED (2026-11-25, the shinobi-society audit). In a burst of 15
@@ -38,13 +39,11 @@ const SAMPLE_MS = 3_000;
 const APPEAR_GRACE_MS = 10_000;
 // What every runner's capture dir is named for (process-scan.ts RUNNER, the reaper's tmp sweep).
 const RUN_DIR_PREFIX = "intentic-run-";
-const KIB = 1024;
 // procfs reads in flight at once, as the shared process scan reads them.
 const READ_CONCURRENCY = 8;
 
 const SignatureSchema = z.object({ key: z.string().min(1).max(600), command: z.string().min(1).max(600) });
 type Signature = z.infer<typeof SignatureSchema>;
-
 
 interface Tracked {
     // Undefined for a run whose line names no command (or was written by no agent hook): watched for nothing.
@@ -52,7 +51,7 @@ interface Tracked {
     peakBytes: number;
 }
 
-export interface UnqueuedPeaksDeps {
+interface UnqueuedPeaksDeps {
     readonly record: (key: string, command: string, peakBytes: number) => Promise<void>;
     readonly scan?: () => Promise<readonly ScannedProcess[]>;
     readonly readText?: ReadText;
@@ -82,7 +81,7 @@ const tmpRunsAppear = (heard: () => void): (() => void) | undefined => {
     }
 };
 
-export interface UnqueuedPeaks {
+interface UnqueuedPeaks {
     // One look now, as the timer takes them.
     readonly look: () => Promise<void>;
     readonly stop: () => void;
@@ -100,12 +99,6 @@ const signatureOf = (text: string | undefined): Signature | undefined => {
     }
 };
 
-// A process's swapped-out memory, from its status; 0 where it cannot be read.
-const swapBytes = async (read: ReadText, pid: number): Promise<number> => {
-    const kib = Number(/^VmSwap:\s+(\d+)\s+kB$/mu.exec((await read(`/proc/${pid}/status`)) ?? "")?.[1] ?? 0);
-    return Number.isFinite(kib) ? kib * KIB : 0;
-};
-
 /** What each runner's unqueued processes hold now, by run dir: resident memory and swap. */
 export const unqueuedBytes = async (scanned: readonly ScannedProcess[], read: ReadText, pageBytes: number): Promise<Map<string, number>> => {
     const byRun = new Map<string, number>();
@@ -117,7 +110,7 @@ export const unqueuedBytes = async (scanned: readonly ScannedProcess[], read: Re
         return entry.queued === true ? [] : [{ run: entry.runDir, pid: entry.pid, rssPages: entry.rssPages ?? 0 }];
     });
     await mapPool(members, READ_CONCURRENCY, async ({ run, pid, rssPages }) => {
-        const bytes = rssPages * pageBytes + (await swapBytes(read, pid));
+        const bytes = rssPages * pageBytes + (await readSwapBytes(read, pid));
         byRun.set(run, (byRun.get(run) ?? 0) + bytes);
     });
     return byRun;

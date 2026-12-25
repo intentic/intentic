@@ -45,7 +45,7 @@ export interface CommitDoor {
     readonly commit: (repo: string, message: string, member: string | undefined) => Promise<boolean>;
 }
 
-export interface QueuedCommitDeps {
+interface QueuedCommitDeps {
     readonly events: Pick<DomainEvents, "subscribe">;
     /** Undefined for a conversation the registry no longer holds. */
     readonly drafting: (origin: string) => DraftReading | undefined;
@@ -70,7 +70,7 @@ export interface QueueCommitRequest {
     readonly member: string | undefined;
 }
 
-export interface QueueLandingRequest extends Omit<QueueCommitRequest, "repos"> {
+interface QueueLandingRequest extends Omit<QueueCommitRequest, "repos"> {
     /** The reader's own message; undefined to wait for the one being written. */
     readonly message: string | undefined;
 }

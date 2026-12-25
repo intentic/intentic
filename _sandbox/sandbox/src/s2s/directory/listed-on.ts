@@ -19,9 +19,9 @@ import {
     ANNOUNCE_JITTER_MS,
     BACKOFF_FLOOR_MS,
     backoffMs,
-    dueTimer,
     REFUSED_RETRY_MS,
     type S2sListingService,
+    tickTimer,
 } from "./directory-listing.js";
 import type { ListedPlatform, PlatformOutcome } from "./directory-platform.js";
 import { type ListedOnFile, type ListedOnRow, openListedOnFile } from "./listed-on-store.js";
@@ -64,7 +64,7 @@ export interface ListedOnRefusal {
     readonly status: 400 | 409;
 }
 
-export const isListedOnRefusal = <T extends object>(value: T | ListedOnRefusal): value is ListedOnRefusal => "refused" in value;
+const isListedOnRefusal = <T extends object>(value: T | ListedOnRefusal): value is ListedOnRefusal => "refused" in value;
 
 export interface S2sListedOnService {
     // The home platform's row, and every other platform with where this sandbox's card stands there.
@@ -377,7 +377,7 @@ export const createListedOn = (deps: ListedOnDeps): S2sListedOnService => {
     const file = openListedOnFile(deps.path);
     const talk = talkerOf(file, deps);
     const dueAt = async (): Promise<number | undefined> => listedOnDueAt(await file.read(), deps.now());
-    const timer = dueTimer(dueAt, () => kick(), deps.now);
+    const timer = tickTimer(dueAt, () => kick(), deps.now);
 
     const tick = async (): Promise<void> => {
         try {

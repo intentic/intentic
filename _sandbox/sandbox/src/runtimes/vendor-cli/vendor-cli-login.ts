@@ -7,6 +7,7 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import { plainText } from "@intentic/base/plain-text";
 import { detachedStamp } from "../../seams/workload-stamp.js";
 import { spawnAs } from "../../workload/workload-class.js";
+import { type OutputTail, outputTail } from "../stdio/child-output.js";
 import type { CliDeviceCode, VendorCli } from "./vendor-cli.js";
 
 // A vendor CLI's device-code sign-in, driven through the CLI's own login command rather than re-implemented: the command
@@ -22,6 +23,8 @@ const CODE_WAIT_MS = 30_000;
 // How long a CLI that exited gets for its pipes to close, which is what says all it printed has been read. Bounded, since
 // anything it started that kept a pipe open would hold them open for as long as that runs.
 const LAST_WORDS_MS = 500;
+// How much of what the CLI printed is kept: its page and code are a few lines, and it may spin for the whole window.
+const OUTPUT_KEPT = 16_384;
 
 interface Attempt {
     readonly child: ChildProcessByStdio<Writable, Readable, Readable>;
@@ -29,7 +32,7 @@ interface Attempt {
     // adopting it is a rename.
     readonly dir: string;
     readonly expiresAt: number;
-    output: string;
+    readonly output: OutputTail;
 }
 
 type Offer = { readonly kind: "found"; readonly code: CliDeviceCode } | { readonly kind: "ended" } | { readonly kind: "slow" };
@@ -56,7 +59,7 @@ const offerOf = (attempt: Attempt, exited: Promise<unknown>, codeOf: (output: st
         };
         // Registered after the attempt's own listener, so each chunk is in the output by the time it is looked at.
         const look = (): void => {
-            const code = codeOf(attempt.output);
+            const code = codeOf(attempt.output.text());
             if (code !== undefined) {
                 settle({ kind: "found", code });
             }
@@ -96,12 +99,14 @@ export const deviceCodeOf = (output: string): CliDeviceCode | undefined => {
     return code === undefined || code === "" ? undefined : { url, code };
 };
 
-// The last thing the CLI said, for a refusal: its final non-empty line ("Login failed: access denied", say).
-export const lastWords = (output: string): string =>
-    plainOf(output)
+// A refusal ending on the last thing the CLI said, its final non-empty line ("Login failed: access denied", say).
+const withLastWords = (refusal: string, output: OutputTail): string => {
+    const said = plainOf(output.text())
         .split("\n")
         .map((line) => line.trim())
-        .findLast((line) => line !== "") ?? "";
+        .findLast((line) => line !== "");
+    return said === undefined ? `${refusal}.` : `${refusal}: ${said}`;
+};
 
 // The daemon's environment for the CLI, minus a display: a login that finds one opens a browser on the sandbox's own
 // desktop, where nobody is looking. The person's browser is wherever the card is.
@@ -110,7 +115,9 @@ const loginEnv = (cli: VendorCli, home: string, expiresAt: number): NodeJS.Proce
     return { ...rest, ...cli.login.env(home), BROWSER: "true", ...detachedStamp("login-browser", expiresAt) };
 };
 
-const forget = async (handshake: string): Promise<void> => {
+// Ends an attempt and removes its directory (the home is gone from it once adopted). Unknown ids are a no-op: the attempt
+// already expired or already landed, both states the caller wanted.
+export const releaseCliLogin = async (handshake: string): Promise<void> => {
     const attempt = pending.get(handshake);
     pending.delete(handshake);
     if (attempt !== undefined) {
@@ -164,31 +171,23 @@ export const startCliLogin = async (cli: VendorCli, binary: string, stagingRoot:
         detached: true,
         stdio: ["pipe", "pipe", "pipe"],
     });
-    const attempt: Attempt = { child, dir, expiresAt, output: "" };
+    const attempt: Attempt = { child, dir, expiresAt, output: outputTail(OUTPUT_KEPT) };
     pending.set(handshake, attempt);
-    const heard = (chunk: Buffer): void => {
-        attempt.output += chunk.toString("utf8");
-    };
-    child.stdout.on("data", heard);
-    child.stderr.on("data", heard);
+    attempt.output.follow(child.stdout);
+    attempt.output.follow(child.stderr);
     const exited = new Promise<number | null>((resolve) => {
         child.once("exit", (code) => resolve(code));
         child.once("error", () => resolve(null));
     });
-    const timer = setTimeout(() => void forget(handshake), Math.max(0, expiresAt - Date.now()));
+    const timer = setTimeout(() => void releaseCliLogin(handshake), LOGIN_WINDOW_MS);
     timer.unref();
     const signedIn = exited.then((code) => {
         clearTimeout(timer);
         if (code === 0 && pending.has(handshake)) {
             return home;
         }
-        const said = lastWords(attempt.output);
         throw new Error(
-            pending.has(handshake)
-                ? said === ""
-                    ? `${cli.name} did not finish signing in.`
-                    : `${cli.name} did not finish signing in: ${said}`
-                : "That sign-in has expired or was cancelled: start it again.",
+            pending.has(handshake) ? withLastWords(`${cli.name} did not finish signing in`, attempt.output) : "That sign-in has expired or was cancelled: start it again.",
         );
     });
     // allow(silent-catch): the promise is handed on whole and its owner reads the failure; this only stops one that ends
@@ -196,19 +195,12 @@ export const startCliLogin = async (cli: VendorCli, binary: string, stagingRoot:
     signedIn.catch(() => undefined);
     const offered = await offerOf(attempt, exited, cli.login.deviceCode);
     if (offered.kind === "ended") {
-        const said = lastWords(attempt.output);
-        await forget(handshake);
-        throw new Error(
-            said === "" ? `${cli.name} ended before it offered a sign-in page.` : `${cli.name} ended before it offered a sign-in page: ${said}`,
-        );
+        await releaseCliLogin(handshake);
+        throw new Error(withLastWords(`${cli.name} ended before it offered a sign-in page`, attempt.output));
     }
     if (offered.kind === "slow") {
-        await forget(handshake);
+        await releaseCliLogin(handshake);
         throw new Error(`${cli.name} did not offer a sign-in page in time.`);
     }
     return { ...offered.code, handshake, expiresAt, signedIn };
 };
-
-// Ends an attempt and removes its directory (the home is gone from it once adopted). Unknown ids are a no-op: the attempt
-// already expired or already landed, both states the caller wanted.
-export const releaseCliLogin = (handshake: string): Promise<void> => forget(handshake);

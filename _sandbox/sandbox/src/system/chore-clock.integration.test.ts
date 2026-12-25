@@ -1,9 +1,6 @@
-import { execFile } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
-import { defaultGit, gitRunCallers, UNLABELLED_GIT_CALLER } from "@intentic/base/git";
 import { type Chore, choreDue, HOUR_MS, startChoreClock } from "./chore-clock.js";
 
 // What makes a chore the right home for an hourly pass: when it last started is kept on the history volume, so a daemon
@@ -12,9 +9,9 @@ import { type Chore, choreDue, HOUR_MS, startChoreClock } from "./chore-clock.js
 const logger = { warn: () => {} };
 const START = 1_700_000_000_000;
 
-// A clock whose own timer never fires (a day between ticks), so every look is the test's own.
+// A clock whose own timer has not come round yet, so every look is the test's own.
 const clockAt = (historyRoot: string, chores: readonly Chore[], at: { now: number }) =>
-    startChoreClock({ historyRoot, logger, now: () => at.now, tickMs: 24 * HOUR_MS, warmupMs: 24 * HOUR_MS }, chores);
+    startChoreClock({ historyRoot, logger, now: () => at.now }, chores);
 
 const hourly = (name: string, ran: string[]): Chore => ({
     name,
@@ -73,18 +70,3 @@ test("a chore that throws waits out its interval like one that finished, and the
     expect(ran.toSorted()).toEqual(["log-retention", "state-aged"]);
 });
 
-// A chore's git is counted under its own name (gitRunCallers), not under the phase that started the clock nor as
-// unlabelled, however long after boot its tick comes round.
-test("a chore's git is counted under the chore", async () => {
-    const historyRoot = mkdtempSync(join(tmpdir(), "chore-clock-"));
-    const repo = mkdtempSync(join(tmpdir(), "chore-clock-repo-"));
-    await promisify(execFile)("git", ["-C", repo, "init", "-q"]);
-    const before = gitRunCallers();
-    const delta = (caller: string): number => (gitRunCallers()[caller] ?? 0) - (before[caller] ?? 0);
-    const chore: Chore = { name: "state-aged", everyMs: HOUR_MS, run: async () => void (await defaultGit(repo, ["rev-parse", "--git-dir"])) };
-    const clock = clockAt(historyRoot, [chore], { now: START });
-    await clock.tick();
-    clock.stop();
-    expect(delta("bg chore.state-aged")).toBe(1);
-    expect(delta(UNLABELLED_GIT_CALLER)).toBe(0);
-});

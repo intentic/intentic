@@ -297,7 +297,7 @@ const textCalls = (text) => {
     return found.sort((a, b) => a.start - b.start);
 };
 
-const newCallId = () => "call_" + (globalThis.crypto && typeof globalThis.crypto.randomUUID === "function" ? globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 24) : String(Math.random()).slice(2));
+const newCallId = () => "call_" + globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 24);
 
 // A message's content with the text calls cut out of its text and run as calls after it.
 const promoteCalls = (content, found) => {

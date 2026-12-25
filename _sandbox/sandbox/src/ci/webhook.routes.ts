@@ -9,6 +9,7 @@ import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { dispatchCiRun } from "./events.js";
 import { forgeClientFor as ciClientFor } from "../forge/client.js";
 import type { FetchFn } from "../forge/http.js";
+import { projectPage } from "../forge/projects.js";
 import {
     type GithubRun,
     githubRun,
@@ -126,11 +127,11 @@ const projectOf = async (services: Services, host: "github" | "gitlab", sender: 
     return candidates.find((candidate) => candidate.project.toLowerCase() === wanted);
 };
 
-// What the forge said of a job that failed, for its frame on the CI feed; undefined for any other phase or outcome, and for
+// What the forge said of a job that failed, for its frame on the CI feed; undefined for any other outcome, and for
 // a GitLab job allowed to fail, which fails nothing. A job's own webhook carries no annotations, and says nothing of what
 // set its run off, which the run's own deliveries said (`trigger`, from the runs cache).
 const githubJobFailure = (job: GithubJob): CiJobFailure | undefined => {
-    if (job.conclusion === undefined || job.conclusion === null || githubStatus("completed", job.conclusion) !== "failed") {
+    if (githubStatus("completed", job.conclusion) !== "failed") {
         return undefined;
     }
     const steps = (job.steps ?? []).filter((step) => step.conclusion === "failure").map((step) => step.name);
@@ -138,14 +139,14 @@ const githubJobFailure = (job: GithubJob): CiJobFailure | undefined => {
 };
 
 const gitlabJobFailure = (hook: GitlabJobHook): CiJobFailure | undefined =>
-    hook.build_status !== "failed" || hook.build_allow_failure === true || hook.tag === true
+    hook.build_status !== "failed" || hook.build_allow_failure === true
         ? undefined
         : { jobId: hook.build_id, ...opt("reason", hook.build_failure_reason) };
 
 // A job that ended, passed or failed, as the CI feed tells a program of it (feed/ci-feed.ts): the Deployments extension
 // deploys the moment the job publishing its images passes, before the rest of its run ends, and main's fix agent hears a
 // failed one. Only the forge's own verdicts: a job still going is not one, and a GitLab tag's job names no branch.
-type CompletedJob = Omit<Extract<CiFeedEvent, { kind: "job" }>, "kind" | "repo" | "project" | "failed">;
+type CompletedJob = Omit<Extract<CiFeedEvent, { kind: "job" }>, "kind" | "repo" | "project">;
 
 const githubCompletedJob = (job: GithubJob, webBase: string): CompletedJob | undefined =>
     job.conclusion === undefined || job.conclusion === null || job.head_sha === undefined || job.head_branch === undefined || job.head_branch === null
@@ -159,6 +160,7 @@ const githubCompletedJob = (job: GithubJob, webBase: string): CompletedJob | und
               sha: job.head_sha,
               status: githubStatus("completed", job.conclusion),
               url: job.html_url ?? `${webBase}/actions/runs/${job.run_id}/job/${job.id}`,
+              ...opt("failed", githubJobFailure(job)),
           };
 
 const GITLAB_ENDED: ReadonlySet<string> = new Set(["success", "failed", "canceled", "skipped"]);
@@ -174,6 +176,7 @@ const gitlabCompletedJob = (hook: GitlabJobHook, webBase: string): CompletedJob 
               sha: hook.sha,
               status: gitlabStatus(hook.build_status),
               url: `${hook.project.web_url ?? webBase}/-/jobs/${hook.build_id}`,
+              ...opt("failed", gitlabJobFailure(hook)),
           };
 
 // A run as the board and the automations hear of it, at every phase: what failed in it read first, so the wake payload
@@ -201,21 +204,22 @@ const announceRun = async (
     await dispatchCiRun(services, project, run, author);
 };
 
-// What a delivery says: who sent it, and a run normalizer or a job that moved (failed, perhaps); undefined for a ping or an
+// What a delivery says: who sent it, and a run normalizer or a job that moved; undefined for a ping or an
 // unconsumed event. Every phase counts (2026-10-20): an open board and a CI-shaped watch learn of a run moving from
 // these, where they once heard only of runs that ended.
 interface Understood {
     readonly sender: Sender;
     readonly author: { readonly id: string; readonly name: string };
     readonly toRun?: (project: { repo: string; project: string }) => PipelineRun;
-    readonly jobMoved: boolean;
-    // What the forge said of a job that failed, which rides its frame (`failed`).
-    readonly failure?: CiJobFailure | undefined;
-    // A job that ended, for the CI feed; its URL is the forge's, or built from the project's page once that is known.
-    readonly completedJob?: ((webBase: string) => CompletedJob | undefined) | undefined;
+    // A job that moved: its frame for the CI feed once it ended. Its URL is the forge's, or built from the project's page.
+    readonly job?: (webBase: string) => CompletedJob | undefined;
     // (2026-12-15) An issue or pull request that moved: a nudge on the CI feed, its words never carried.
     readonly item?: MovedItem | undefined;
 }
+
+// Who a delivery is laid at where the forge names nobody.
+const GITHUB = { id: "github", name: "github" } as const;
+const GITLAB = { id: "gitlab", name: "gitlab" } as const;
 
 // GitHub's issue and pull request events, the ones a hook registered by hooks.ts delivers (forge/github.ts).
 const GITHUB_ITEM_EVENTS: ReadonlySet<string> = new Set(["issues", "issue_comment", "pull_request", "pull_request_review"]);
@@ -235,7 +239,7 @@ const GITLAB_ITEM_EVENTS: ReadonlySet<string> = new Set([
     "Confidential Note Hook",
 ]);
 
-export const gitlabItemOf = (event: string, hook: GitlabItemHook): MovedItem | undefined => {
+const gitlabItemOf = (event: string, hook: GitlabItemHook): MovedItem | undefined => {
     const attributes = hook.object_attributes;
     if (event === "Note Hook" || event === "Confidential Note Hook") {
         const on = attributes?.noteable_type;
@@ -254,26 +258,19 @@ const githubDeliveryOf = (event: string | undefined, delivery: GithubDelivery): 
         return undefined;
     }
     if (event !== undefined && GITHUB_ITEM_EVENTS.has(event)) {
-        return { sender, author: { id: "github", name: "github" }, jobMoved: false, item: githubItemOf(event, delivery) };
+        return { sender, author: GITHUB, item: githubItemOf(event, delivery) };
     }
     if (event === "workflow_job" && delivery.workflow_job !== undefined) {
         const job = delivery.workflow_job;
-        return {
-            sender,
-            author: { id: "github", name: "github" },
-            jobMoved: true,
-            failure: delivery.action === "completed" ? githubJobFailure(job) : undefined,
-            completedJob: delivery.action === "completed" ? (webBase) => githubCompletedJob(job, webBase) : undefined,
-        };
+        return { sender, author: GITHUB, job: (webBase) => githubCompletedJob(job, webBase) };
     }
     if (event === "workflow_run" && delivery.workflow_run !== undefined) {
         const run = delivery.workflow_run;
         const login = run.actor?.login;
         return {
             sender,
-            author: login === undefined ? { id: "github", name: "github" } : { id: login, name: login },
+            author: login === undefined ? GITHUB : { id: login, name: login },
             toRun: (project) => githubRun(project, run),
-            jobMoved: false,
         };
     }
     return undefined;
@@ -289,7 +286,7 @@ const gitlabDeliveryOf = (
         const item = hook.project === undefined ? undefined : gitlabItemOf(event, hook);
         return hook.project === undefined || item === undefined
             ? undefined
-            : { sender: gitlabSender(hook.project), author: { id: "gitlab", name: "gitlab" }, jobMoved: false, item };
+            : { sender: gitlabSender(hook.project), author: GITLAB, item };
     }
     if (event === "Job Hook") {
         const delivery = payload as Partial<GitlabJobHook>;
@@ -297,13 +294,7 @@ const gitlabDeliveryOf = (
             return undefined;
         }
         const hook = delivery as GitlabJobHook;
-        return {
-            sender: gitlabSender(delivery.project),
-            author: { id: "gitlab", name: "gitlab" },
-            jobMoved: true,
-            failure: gitlabJobFailure(hook),
-            completedJob: (webBase) => gitlabCompletedJob(hook, webBase),
-        };
+        return { sender: gitlabSender(delivery.project), author: GITLAB, job: (webBase) => gitlabCompletedJob(hook, webBase) };
     }
     const delivery = payload as Partial<GitlabPipelineHook>;
     if (event !== "Pipeline Hook" || delivery.object_attributes === undefined || delivery.project === undefined) {
@@ -315,27 +306,26 @@ const gitlabDeliveryOf = (
         author:
             user?.name !== undefined || user?.username !== undefined
                 ? { id: user.username ?? user.name ?? "gitlab", name: user.name ?? user.username ?? "gitlab" }
-                : { id: "gitlab", name: "gitlab" },
+                : GITLAB,
         toRun: (project) => gitlabHookRun(project, delivery as GitlabPipelineHook),
-        jobMoved: false,
     };
 };
 
 // A job that ended, handed on to the CI feed, passed or failed, a failure with what the forge said of it and what set its
 // run off where the runs cache knows. Whether the delivery was one.
 const handedOffJob = (services: Services, project: CiProject, understood: Understood): boolean => {
-    const completed = understood.completedJob?.(`${project.account.scheme}://${project.account.host}/${project.project}`);
+    const completed = understood.job?.(projectPage(project));
     if (completed === undefined) {
         return false;
     }
-    const { failure } = understood;
-    const trigger = failure === undefined ? undefined : services.ciRuns.known(project.repo, completed.runId)?.trigger;
+    const { failed } = completed;
+    const trigger = failed === undefined ? undefined : services.ciRuns.known(project.repo, completed.runId)?.trigger;
     publishCiFeed({
         kind: "job",
         ...completed,
         repo: project.repo,
         project: project.project,
-        ...opt("failed", failure === undefined ? undefined : { ...failure, ...opt("trigger", trigger) }),
+        ...opt("failed", failed === undefined ? undefined : { ...failed, ...opt("trigger", trigger) }),
     });
     return true;
 };
@@ -398,7 +388,7 @@ export const createCiWebhookRoute = (services: Services, fetchFn: FetchFn = fetc
         if (understood === undefined) {
             return c.json({ ok: true, ignored: true });
         }
-        const { sender, author, toRun, jobMoved } = understood;
+        const { sender, author, toRun } = understood;
 
         const project = await projectOf(services, host, sender);
         if (project === undefined) {
@@ -420,7 +410,7 @@ export const createCiWebhookRoute = (services: Services, fetchFn: FetchFn = fetc
             publishCiFeed({ kind: "item", repo: project.repo, host, project: project.project, ...understood.item });
             return c.json({ ok: true });
         }
-        if (jobMoved) {
+        if (understood.job !== undefined) {
             // A job's phase is not in the runs cache, but an open run's job graph and a watch on it read it fresh.
             publishRuntimeChange("ci");
         }

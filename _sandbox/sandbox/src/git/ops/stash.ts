@@ -2,7 +2,8 @@ import { exitCodeOf } from "@intentic/base/errors";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { GitChange } from "@intentic/sandbox-contract/schemas/git/git";
 import type { StashEntry } from "@intentic/sandbox-contract/schemas/git/git-history";
-import { parseNameStatusZ, parseNumstatZ } from "../changes/changes-porcelain.js";
+import { opt } from "../../opt.js";
+import { parseNameStatusZ, parseNumstatZ, withStats } from "../changes/changes-porcelain.js";
 import { gitFailureReason } from "../git.js";
 
 // A stash entry is a real commit (sha, author, subject, diff) that `refs/stash` points at, so it belongs on the history
@@ -17,30 +18,26 @@ export const stashList = async (dir: string, git: GitRunner = defaultGit): Promi
     const format = `${RS}%gd${US}%H${US}%h${US}%P${US}%at${US}%gs`;
     // No stash (and an unborn HEAD) is an empty listing with exit 0; a failure is not an empty list.
     const out = await git(dir, ["stash", "list", `--pretty=format:${format}`]);
-    const entries: StashEntry[] = [];
-    for (const record of out.stdout.split(RS)) {
-        if (record === "") {
-            continue;
-        }
-        const [ref, sha, short, parents, at, ...rest] = record.split(US);
-        if (ref === undefined || sha === undefined) {
-            continue;
-        }
-        // `%gs`, the reflog subject: `WIP on main: <sha> subject` (unnamed) or `On main: message` (named); both name
-        // the branch first.
-        const raw = rest.join(US).trim();
-        const match = /^(?:WIP on|On) ([^:]+): (.*)$/s.exec(raw);
-        entries.push({
-            ref: ref.trim(),
-            sha,
-            short: short ?? "",
-            subject: match?.[2]?.trim() ?? raw,
-            ...(match?.[1] !== undefined ? { branch: match[1].trim() } : {}),
-            at: Number(at ?? "0") * 1000,
-            parents: (parents ?? "").split(" ").filter((parent) => parent !== ""),
+    // Each record opens with the separator, so the first piece is empty.
+    return out.stdout
+        .split(RS)
+        .slice(1)
+        .map((record) => {
+            const [ref = "", sha = "", short = "", parents = "", at = "0", ...rest] = record.split(US);
+            // `%gs`, the reflog subject: `WIP on main: <sha> subject` (unnamed) or `On main: message` (named); both name
+            // the branch first.
+            const raw = rest.join(US).trim();
+            const match = /^(?:WIP on|On) ([^:]+): (.*)$/s.exec(raw);
+            return {
+                ref,
+                sha,
+                short,
+                subject: match?.[2] ?? raw,
+                ...opt("branch", match?.[1]),
+                at: Number(at) * 1000,
+                parents: parents.split(" ").filter((parent) => parent !== ""),
+            };
         });
-    }
-    return entries;
 };
 
 // Same status+numstat shape as a commit's changes. Uses `stash show -u`, not a diff against `<ref>^`: untracked files
@@ -50,9 +47,7 @@ export const stashChanges = async (dir: string, ref: string, git: GitRunner = de
         git(dir, ["stash", "show", "--include-untracked", "--name-status", "-r", "-z", ref]),
         git(dir, ["stash", "show", "--include-untracked", "--numstat", "-r", "-z", ref]),
     ]);
-    const status = parseNameStatusZ(statusOut.stdout);
-    const stats = parseNumstatZ(statsOut.stdout);
-    return status.map((change) => Object.assign(change, stats.get(change.path)));
+    return withStats(parseNameStatusZ(statusOut.stdout), parseNumstatZ(statsOut.stdout));
 };
 
 // The commit `refs/stash` names, undefined when there is no stash: `rev-parse -q --verify` exits 1, silently, for a

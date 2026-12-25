@@ -1,6 +1,6 @@
 import { methods } from "@agentclientprotocol/sdk/unstable";
 import { fakeAcpAgentApp, fakeAcpConnection } from "../acp/__fixtures__/fake-acp-agent.js";
-import { CLI_OWN_PICK, cliCatalogOf, offeredModels } from "./vendor-cli-catalog.js";
+import { cliCatalogOf, offeredModels } from "./vendor-cli-catalog.js";
 
 /* A CLI's model list as its own session offers it: every model, each with the reasoning depths it takes. */
 
@@ -20,11 +20,4 @@ test("every model the session offers is listed with the depths it takes, the ses
         ],
         default: "kimi-k3",
     });
-});
-
-test("a session that offers no model option lists nothing, and the floor is the CLI's own pick", async () => {
-    const connection = fakeAcpConnection(fakeAcpAgentApp());
-    const created = await connection.agent.request(methods.agent.session.new, { cwd: "/nowhere", mcpServers: [] });
-    expect(await offeredModels(connection, created.sessionId, created.configOptions)).toEqual([]);
-    expect(cliCatalogOf([]).default).toBe(CLI_OWN_PICK);
 });

@@ -47,8 +47,8 @@ import { opt } from "../../opt.js";
 
 // What a new tree of a repo nothing has sized is taken to grow to, and a run in a warm tree of a repo whose runs nothing
 // measured: a cautious guess, corrected by the first measurement (an intentic tree is 27 GB, shinobi-society's 81).
-export const DEFAULT_TREE_BYTES = 20 * GIB;
-export const DEFAULT_TREE_RUN_BYTES = 2 * GIB;
+const DEFAULT_TREE_BYTES = 20 * GIB;
+const DEFAULT_TREE_RUN_BYTES = 2 * GIB;
 
 // The tree's size after its last run, kept in its own git dir beside the install and prepare stamps.
 const TREE_BYTES_STAMP = "intentic-offload-bytes";
@@ -76,7 +76,7 @@ const memoryCeiling = (): number => {
     return totalmem();
 };
 
-export const treesFor = (memoryBytes: number = memoryCeiling()): number => Math.max(1, Math.min(MAX_TREES, Math.floor(memoryBytes / BYTES_PER_TREE)));
+export const treesFor = (): number => Math.max(1, Math.min(MAX_TREES, Math.floor(memoryCeiling() / BYTES_PER_TREE)));
 
 export interface TreeLease {
     readonly tree: string;
@@ -160,7 +160,7 @@ const usedOnDisk = async (tree: string): Promise<number> => {
 };
 
 // No tree of the repo here, and no room for a new one: the line goes back to run on its parent (`ran: false`).
-export class TreeSpaceRefused extends Error {
+class TreeSpaceRefused extends Error {
     constructor(message: string) {
         super(message);
         this.name = "TreeSpaceRefused";
@@ -168,22 +168,22 @@ export class TreeSpaceRefused extends Error {
 }
 
 /** What a tree took after its last run, as recordTreeBytes kept it; undefined for a tree never measured. */
-export const treeBytesOf = async (tree: string): Promise<number | undefined> => {
+const treeBytesOf = async (tree: string): Promise<number | undefined> => {
     // allow(silent-catch): a tree with no stamp was never measured, which is what undefined says
     const text = await readFile(join(tree, ".git", TREE_BYTES_STAMP), "utf8").catch(() => "");
     return /^\d+$/u.test(text.trim()) ? Number(text.trim()) : undefined;
 };
 
 /** How much disk a tree takes, checkout and build outputs together; undefined when `du` cannot say within MEASURE_MS. */
-export const measureTree = async (tree: string, timeoutMs: number = MEASURE_MS): Promise<number | undefined> => {
-    const ran = await runCheck({ argv: ["du", "-sxk", tree], timeoutMs, workload: { class: "command" }, kind: "probe", captureBytes: 4096 });
+export const measureTree = async (tree: string): Promise<number | undefined> => {
+    const ran = await runCheck({ argv: ["du", "-sxk", tree], timeoutMs: MEASURE_MS, workload: { class: "command" }, kind: "probe", captureBytes: 4096 });
     // A file a build removed mid-walk makes du exit 1 with the total still printed; a timeout's partial count is no total.
     const kib = ran.ended === undefined ? /^(\d+)\s/u.exec(ran.stdout)?.[1] : undefined;
     return kib === undefined ? undefined : Number(kib) * 1024;
 };
 
 /** Keeps a tree's measured size beside it, for the next tree of its repo to be judged by. */
-export const recordTreeBytes = async (tree: string, bytes: number): Promise<void> => {
+const recordTreeBytes = async (tree: string, bytes: number): Promise<void> => {
     // allow(silent-catch): an unwritten stamp only leaves the next new tree judged by the parent's figure alone
     await writeFile(join(tree, ".git", TREE_BYTES_STAMP), String(Math.round(bytes))).catch(() => undefined);
 };
@@ -236,8 +236,8 @@ type LeaseTry =
     | { readonly kind: "refused"; readonly why: string }
     | { readonly kind: "busy" };
 
-const waitForTree = async (state: RepoTrees, signal: AbortSignal): Promise<void> => {
-    await new Promise<void>((resolve) => {
+const waitForTree = (state: RepoTrees, signal: AbortSignal): Promise<void> =>
+    new Promise<void>((resolve) => {
         const wake = (): void => {
             signal.removeEventListener("abort", wake);
             resolve();
@@ -245,7 +245,6 @@ const waitForTree = async (state: RepoTrees, signal: AbortSignal): Promise<void>
         state.waiters.push(wake);
         signal.addEventListener("abort", wake, { once: true });
     });
-};
 
 const repoStateOf = (repos: Map<string, RepoTrees>, repo: string): RepoTrees => {
     let state = repos.get(repo);
@@ -254,6 +253,15 @@ const repoStateOf = (repos: Map<string, RepoTrees>, repo: string): RepoTrees => 
         repos.set(repo, state);
     }
     return state;
+};
+
+// A slot no line holds any more. Every waiting line looks again, in the order they came: one woken alone may have been
+// stopped meanwhile, and the slot would stand free with the others still waiting for it.
+const giveBack = (state: RepoTrees, slot: number): void => {
+    state.busy.delete(slot);
+    for (const wake of state.waiters.splice(0)) {
+        wake();
+    }
 };
 
 const madeTree = (offloadRoot: string, repo: string, slot: number): boolean => existsSync(join(treeSlotPath(offloadRoot, repo, slot), ".git"));
@@ -296,9 +304,8 @@ const dropTree = async (offloadRoot: string, repos: Map<string, RepoTrees>, tree
     try {
         await rename(tree, join(offloadRoot, `${DROPPED_PREFIX}${name}-${String(Date.now())}`));
     } finally {
-        state.busy.delete(at.slot);
         state.lastUsed.delete(at.slot);
-        state.waiters.shift()?.();
+        giveBack(state, at.slot);
     }
     await removeDropped(offloadRoot);
     return true;
@@ -330,12 +337,6 @@ const pickSlot = (pool: Pool, repo: string, state: RepoTrees, warmOnly: boolean)
         )[0];
 };
 
-// A slot held for a try and given back on a refusal.
-const giveBack = (state: RepoTrees, slot: number): void => {
-    state.busy.delete(slot);
-    state.waiters.shift()?.();
-};
-
 // `fresh`: the tree is new, so what it measures after its run is all growth; else its growth is that less `before`, its
 // size measured after its last run (none for a tree never measured, whose run's growth is unknown). The disk promised to
 // the run stands until the tree is given back, after its run was measured.
@@ -361,14 +362,12 @@ const leaseOf = (pool: Pool, at: { readonly repo: string; readonly state: RepoTr
             }
         },
         release: () => {
-            if (released) {
-                return;
+            if (!released) {
+                released = true;
+                letGo();
+                state.lastUsed.set(slot, Date.now());
+                giveBack(state, slot);
             }
-            released = true;
-            letGo();
-            state.busy.delete(slot);
-            state.lastUsed.set(slot, Date.now());
-            state.waiters.shift()?.();
         },
     };
 };

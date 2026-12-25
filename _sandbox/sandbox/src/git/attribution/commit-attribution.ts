@@ -29,23 +29,17 @@ export interface MemberCommitIdentities {
     readonly set: (member: string, person: GitPerson | undefined) => Promise<void>;
 }
 
-const fileMemberCommitIdentities = (path: string): MemberCommitIdentities => {
+// Every handle on one path shares its write queue (open-document.ts), so one is opened per use.
+export const memberCommitIdentities = (services: Pick<Services, "config">): MemberCommitIdentities => {
     // Absent or unreadable reads as nobody having set one; the next answer writes a fresh file.
-    const file = openDocument(memberCommitIdentityDocument, path, { fallback: () => ({ members: {} }) });
+    const file = openDocument(memberCommitIdentityDocument, join(services.config.historyRoot, memberCommitIdentityDocument.path), { fallback: () => ({ members: {} }) });
     return {
         get: async (member) => (await file.read()).members[member],
         set: async (member, person) => {
-            await file.update((state) => {
-                const others = Object.fromEntries(Object.entries(state.members).filter(([key]) => key !== member));
-                return { members: person === undefined ? others : { ...others, [member]: { name: person.name, email: person.email } } };
-            });
+            await file.update(({ members: { [member]: _, ...others } }) => ({ members: person === undefined ? others : { ...others, [member]: { name: person.name, email: person.email } } }));
         },
     };
 };
-
-// Every handle on one path shares its write queue (open-document.ts), so one is opened per use.
-export const memberCommitIdentities = (services: Pick<Services, "config">): MemberCommitIdentities =>
-    fileMemberCommitIdentities(join(services.config.historyRoot, memberCommitIdentityDocument.path));
 
 // Whose identity a verified caller names: the person who signed in, the one person of a sandbox nobody signs in to, or
 // nobody (a program holding a token, whose commits name no person).

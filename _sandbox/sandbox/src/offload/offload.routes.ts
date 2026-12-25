@@ -36,12 +36,6 @@ export type OffloadDeps = Pick<Services, "runners" | "runnerHub" | "logger" | "h
 const RECORDS_KEPT = 40;
 const COMMAND_SHOWN = 160;
 
-// The word the owner picked the runner by: the machine that asked for it, else its own id.
-const nameOf = async (deps: OffloadDeps, runner: string): Promise<string> => {
-    const enrolled = (await deps.runners.list()).find((entry) => entry.id === runner);
-    return enrolled?.host ?? runner;
-};
-
 // A line as the question and the run name it: the rule it matched, its words, and where it runs.
 type OffloadedLine = Pick<OffloadTargetInput, "label" | "command" | "dir">;
 
@@ -102,14 +96,15 @@ const shortOf = async (deps: OffloadDeps, input: OffloadTargetInput, runner: str
         : `${name} has ${String(Math.round((facts.memoryFreeMb ?? facts.memoryMb) / 1024))} GiB free and this command needs ${String(Math.round((needs.memoryMb ?? 0) / 1024))} GiB`;
 };
 
-export const offloadTarget = async (deps: OffloadDeps, input: OffloadTargetInput): Promise<OffloadTarget> => {
+const offloadTarget = async (deps: OffloadDeps, input: OffloadTargetInput): Promise<OffloadTarget> => {
     const { runner } = input;
     if (runner === OFFLOAD_ANY_RUNNER) {
         return await anyTarget(deps, input);
     }
-    const name = await nameOf(deps, runner);
-    const enrolled = (await deps.runners.list()).some((entry) => entry.id === runner);
-    if (!enrolled) {
+    const enrolled = (await deps.runners.list()).find((entry) => entry.id === runner);
+    // The word the owner picked the runner by: the machine that asked for it, else its own id.
+    const name = enrolled?.host ?? runner;
+    if (enrolled === undefined) {
         return { runner, name, ready: false, why: `no runner "${runner}" is set up any more` };
     }
     if (deps.runnerHub.client(runner) === undefined) {

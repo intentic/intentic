@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { lstat, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
-import { errorMessage, isMissing } from "@intentic/base/errors";
+import { isMissing } from "@intentic/base/errors";
 import { sessionsDir } from "../../sessions/session-store.js";
 import { MIRRORED_DIRS } from "@intentic/constants/mirror-roots";
 import { type Fence, fenceAllows, fenceReaches, foldPath } from "@intentic/sandbox-contract/policy/fence-paths";
@@ -17,16 +17,6 @@ import { gitPointersIn, type SandboxLayout, sandboxAvailable, startSandboxAnchor
 import { withLayerRepair } from "./layers/layer-repair.js";
 import { currentBoot, OVERLAY_FS_NAME, overlayOptions, prepareLayer, probeOverlay } from "./layers/overlay-layers.js";
 import { fstabOf, layerDirOf, mountPointsOf, mountTable, SHELF } from "./mount-table.js";
-import {
-    type CargoWarmRequest,
-    cargoWarmRoot,
-    cargoWorkspaces,
-    pinWarmLower,
-    refreshWarmSnapshots,
-    targetFree,
-    type WarmMount,
-    warmTargetOf,
-} from "./cargo-warm.js";
 import { type NamespaceEntryReference, registerMountEntry } from "../../workload/namespace-entry.js";
 import {
     type NamespaceHolder,
@@ -97,10 +87,6 @@ export interface IsolationPlan {
     readonly overlays: string;
     // Absent for a conversation that may see the whole workspace, which needs none of it.
     readonly fence: FencedPlacement | undefined;
-    // The Cargo workspaces whose `target` may read through a frozen snapshot (cargo-warm.ts). Only behind the
-    // the `cargoWarm` option, for an unfenced checkout of its own where namespaces can be built; only a mount-only
-    // view mounts them (prepareMountView), so a sandbox or an agent domain leaves each target the checkout's own.
-    readonly cargoWarm?: CargoWarmRequest;
 }
 
 // One path derivation shared by the daemon (which creates and reclaims these) and the plan, so there is no second
@@ -141,31 +127,6 @@ export interface MountView {
     readonly release: () => Promise<void>;
 }
 
-// The warm Cargo layers a view mounts (cargo-warm.ts): each workspace's `target` read through its repository's frozen
-// snapshot, only where the checkout has no target of its own and a snapshot exists. Whatever goes wrong leaves that
-// target the checkout's own, as before the setting, rather than failing the turn's namespace.
-export const warmMountsOf = async (plan: IsolationPlan, boot: string | undefined): Promise<WarmMount[]> => {
-    const request = plan.cargoWarm;
-    if (request === undefined) {
-        return [];
-    }
-    const mounts: WarmMount[] = [];
-    for (const crate of request.crates) {
-        const rel = warmTargetOf(crate);
-        const layer = layerDirOf(plan, rel);
-        try {
-            const lower = (await targetFree(join(plan.worktree, rel))) ? await pinWarmLower(request.store, crate, layer) : undefined;
-            if (lower !== undefined) {
-                await prepareLayer(layer, boot);
-                mounts.push({ rel, lower });
-            }
-        } catch (error) {
-            process.emitWarning(`cargo-warm: ${rel} builds a target of its own this turn: ${errorMessage(error)}`);
-        }
-    }
-    return mounts;
-};
-
 export const prepareMountView = async (plan: IsolationPlan, options: { readonly volatile?: boolean } = {}): Promise<MountView> => {
     const [shelf, store, volatile, boot] = await Promise.all([
         isDirectory(join(plan.root, SHELF)),
@@ -173,7 +134,7 @@ export const prepareMountView = async (plan: IsolationPlan, options: { readonly 
         options.volatile ?? overlayVolatileAvailable(dirname(plan.overlays)),
         currentBoot(),
     ]);
-    const facts = { shelf, store, volatile, warm: await warmMountsOf(plan, volatile ? boot : undefined) };
+    const facts = { shelf, store, volatile };
     const table = mountTable(plan, facts);
     await Promise.all(mountPointsOf(plan, facts).map((dir) => mkdir(dir, { recursive: true })));
     const layers = await Promise.all(plan.mirrors.map((rel) => prepareLayer(layerDirOf(plan, rel), volatile ? boot : undefined)));
@@ -490,9 +451,6 @@ export interface TurnIsolationOptions {
     readonly root: string;
     readonly historyRoot: string;
     readonly logger: Logger;
-    // Whether each checkout's Cargo `target/` reads through a frozen layer (cargo-warm.ts), asked at each plan. Absent, never:
-    // a prototype no setting reaches since 2026-12-19, which the sandbox keeps off until it has been shown safe to run unasked.
-    readonly cargoWarm?: () => Promise<boolean>;
 }
 
 export const createTurnIsolation = (options: TurnIsolationOptions): TurnIsolation => {
@@ -521,24 +479,6 @@ export const createTurnIsolation = (options: TurnIsolationOptions): TurnIsolatio
         });
         return sandboxProbe;
     };
-    // Asked for only where it could be mounted: a checkout of its own, with namespaces. Freezing what main has built
-    // runs behind the plan, so a turn mounts what an earlier one froze and never waits on a copy.
-    const cargoWarmFor = async (worktree: string): Promise<CargoWarmRequest | undefined> => {
-        const wanted = await (options.cargoWarm?.() ?? Promise.resolve(false)).catch(
-            // allow(silent-catch): settings that cannot be read leave it at its default, off.
-            () => false,
-        );
-        if (!wanted || worktree === root || !(await available())) {
-            return undefined;
-        }
-        const crates = await cargoWorkspaces(worktree);
-        if (crates.length === 0) {
-            return undefined;
-        }
-        const store = cargoWarmRoot(historyRoot);
-        void refreshWarmSnapshots({ store, main: root, crates, overlays: overlaysRoot(historyRoot), logger });
-        return { store, crates };
-    };
     return {
         available,
         sandboxAvailable: sandboxReady,
@@ -548,7 +488,7 @@ export const createTurnIsolation = (options: TurnIsolationOptions): TurnIsolatio
             const mirrors = await mirroredDirs(root, worktree, { intoNestedRepos: true });
             const overlays = overlaysDir(historyRoot, basename(worktree));
             if (fence === undefined) {
-                return { worktree, root, mirrors, overlays, fence: undefined, ...opt("cargoWarm", await cargoWarmFor(worktree)) };
+                return { worktree, root, mirrors, overlays, fence: undefined };
             }
             const folders = fence.map((folder) => foldPath(folder)).filter((folder): folder is string => folder !== undefined);
             return {

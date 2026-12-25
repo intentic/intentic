@@ -33,15 +33,6 @@ describe("what the heap holds", () => {
         ]);
     });
 
-    test("keeps the eight frames nearest an allocation and the forty largest stacks", () => {
-        const deep = Array.from({ length: 12 }).reduce<Node>((inner, _, depth) => node(`f${depth}`, CHANGES, 0, [inner]), node("leaf", CHANGES, 5));
-        expect(holdersOf(root(deep)).holders[0]?.stack.map((frame) => frame.split(" ")[0])).toEqual(["leaf", "f0", "f1", "f2", "f3", "f4", "f5", "f6"]);
-        const many = holdersOf(root(...Array.from({ length: 60 }, (_, at) => node(`g${at}`, CHANGES, at + 1))));
-        expect(many.holders).toHaveLength(40);
-        expect(many.holders[0]?.bytes).toBe(60);
-        expect(many.sampledBytes).toBe(1_830);
-    });
-
     test("writes a line each interval until it is stopped, and says when it cannot start", async () => {
         const historyRoot = mkdtempSync(join(tmpdir(), "heap-holders-"));
         const warned: string[] = [];

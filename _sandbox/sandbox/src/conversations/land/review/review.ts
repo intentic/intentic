@@ -4,10 +4,9 @@ import type {
     AgentHistoryCommit,
     AgentRepoChanges,
     AgentRepoHistory,
-    OutsideCheckout,
     ScratchPath,
 } from "@intentic/sandbox-contract/schemas/git/git";
-import type { LandConflict, LandingExtensions } from "@intentic/sandbox-contract/schemas/agents";
+import type { LandConflict } from "@intentic/sandbox-contract/schemas/agents";
 import { defaultGit } from "@intentic/base/git";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
@@ -56,24 +55,13 @@ const ignoredField = (outputs: readonly { readonly repo: string; readonly output
     return some.length > 0 ? { ignored: some } : {};
 };
 
-// Read beside the rows, never in their way: a copy whose ignored files cannot be read still shows its work.
-const ignoredOf = async (deps: ReviewDeps, entry: IsolatedAgent, composed: RepoRecord): Promise<IgnoredOutputs> => {
+// A part of the review read beside its rows, never in their way: one that cannot be read is logged and shown as none.
+const beside = async <T>(deps: ReviewDeps, entry: IsolatedAgent, what: string, none: T, read: () => Promise<T>): Promise<T> => {
     try {
-        return await agentIgnoredOutputs(deps.agentWorktrees, entry, composed);
+        return await read();
     } catch (error) {
-        deps.logger.warn({ err: error, repo: composed.repo, id: entry.id }, "agents diff: ignored outputs unreadable");
-        return NO_IGNORED_OUTPUTS;
-    }
-};
-
-// Files the copy holds where it carries no checkout (outside-checkout.ts): beside the rows, never in their way, so an
-// unreadable walk still shows the work.
-const outsideOf = async (deps: ReviewDeps, entry: IsolatedAgent): Promise<OutsideCheckout[]> => {
-    try {
-        return await outsideCheckout(deps.agentWorktrees, deps.agentWorktrees.mainDir("root"), entry.id, entry.placement.repos);
-    } catch (error) {
-        deps.logger.warn({ err: error, id: entry.id }, "agents diff: files outside the checkout unreadable");
-        return [];
+        deps.logger.warn({ err: error, id: entry.id }, `agents diff: ${what} unreadable`);
+        return none;
     }
 };
 
@@ -204,27 +192,23 @@ export const reviewOf = async (
 ): Promise<AgentChanges> => {
     const [review, outputs, outside] = await Promise.all([
         core(() => reviewCore(deps, entry)),
-        Promise.all(entry.placement.repos.map(async (composed) => ({ repo: composed.repo, outputs: await ignoredOf(deps, entry, composed) }))),
-        outsideOf(deps, entry),
+        Promise.all(
+            entry.placement.repos.map(async (composed) => ({
+                repo: composed.repo,
+                outputs: await beside(deps, entry, `ignored outputs of ${composed.repo}`, NO_IGNORED_OUTPUTS, () => agentIgnoredOutputs(deps.agentWorktrees, entry, composed)),
+            })),
+        ),
+        // Files the copy holds where it carries no checkout.
+        beside(deps, entry, "files outside the checkout", [], () => outsideCheckout(deps.agentWorktrees, deps.agentWorktrees.mainDir("root"), entry.id, entry.placement.repos)),
     ]);
     // Off the memo, like the two above: the approvals it is judged against live outside every tree the memo watches.
-    const extensions = await extensionsOf(deps, entry, review);
+    const extensions = await beside(deps, entry, "the extensions this land turns on", [], () => landingExtensionsOf(deps, entry, review.repos));
     return {
         ...review,
         ...ignoredField(outputs),
         ...opt("outside", outside.length > 0 ? outside : undefined),
         ...opt("extensions", extensions.length > 0 ? extensions : undefined),
     };
-};
-
-// What landing would turn on, read beside the rows and never in their way: an unreadable approval ledger shows none.
-const extensionsOf = async (deps: ReviewDeps, entry: IsolatedAgent, review: AgentChanges): Promise<LandingExtensions> => {
-    try {
-        return await landingExtensionsOf(deps, entry, review.repos);
-    } catch (error) {
-        deps.logger.warn({ err: error, id: entry.id }, "agents diff: the extensions this land turns on are unreadable");
-        return [];
-    }
 };
 
 // Reads the same rows the review filters out to absorbed, from the same pass over the tree, so the two can't disagree.
@@ -261,28 +245,13 @@ export const historyOf = async (deps: ReviewDeps, entry: IsolatedAgent): Promise
             const byPath = new Map(absorbed.map((change) => [change.path, change]));
             const commits: AgentHistoryCommit[] = [];
             let placed = 0;
-            for (const commit of await commitsCarrying(
-                main,
-                from,
-                head,
-                absorbed.map((change) => change.path),
-            )) {
-                const rows = commit.paths.flatMap((path) => {
-                    const row = byPath.get(path);
-                    return row === undefined ? [] : [row];
-                });
+            for (const { paths, ...commit } of await commitsCarrying(main, from, head, [...byPath.keys()])) {
+                const rows = paths.flatMap((path) => byPath.get(path) ?? []);
                 if (rows.length === 0) {
                     continue;
                 }
                 placed += rows.length;
-                commits.push({
-                    sha: commit.sha,
-                    short: commit.short,
-                    subject: commit.subject,
-                    author: commit.author,
-                    at: commit.at,
-                    changes: rows,
-                });
+                commits.push({ ...commit, changes: rows });
             }
             // Absorbed but placed nowhere: reached main by a road other than a commit in this span.
             unaccounted += absorbed.length - placed;

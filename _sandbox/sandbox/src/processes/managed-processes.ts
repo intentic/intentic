@@ -269,6 +269,8 @@ const listeners = <T>() => {
 export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, options: ManagedProcessesOptions = {}): ManagedProcesses => {
     const watchPrompts = options.onPromptWatch ?? watchPromptSignals;
     const current = new Map<string, TrackedRun>();
+    // Keys whose session is being made: a second start joins the first, since a launch of its own would end that session.
+    const starting = new Map<string, Promise<void>>();
     // When each one-shot run completed, keyed like `current`: a finished run's shell sits at a prompt, so tmux alone
     // cannot tell it from a dev server nobody typed in. Bounded by the number of distinct one-shot keys a workspace
     // has (one per project per check), and a re-run replaces its own entry.
@@ -337,7 +339,6 @@ export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, op
                 continue;
             }
             if (command !== SHELL) {
-                entry.sawJob = true;
                 entry.promptStreak = 0;
                 continue;
             }
@@ -346,7 +347,7 @@ export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, op
             // commands.
             entry.promptStreak += 1;
             const graceOk = Date.now() - entry.startedAt > ONE_SHOT_GRACE_MS;
-            if ((fromPrompt && entry.sawJob && entry.promptStreak >= 1) || (entry.promptStreak >= 2 && (entry.sawJob || graceOk))) {
+            if ((fromPrompt && entry.sawJob) || (entry.promptStreak >= 2 && (entry.sawJob || graceOk))) {
                 untrack(key, true);
                 // The command is back at the prompt; anything it started that is still running is left over.
                 void runner.endLeftovers?.(panelSession(key)).catch((error: unknown) => options.logger?.warn({ err: error, key }, "managed processes: a finished run's leftovers could not be ended"));
@@ -357,34 +358,35 @@ export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, op
         }
     };
 
+    const launch = async (key: string, spec: ProcessSpec): Promise<void> => {
+        // A re-run of the same key is not the old run any more; its completion stops being a fact about now.
+        finishedRuns.delete(key);
+        const port = await freePort();
+        await runner.launch(panelSession(key), { ...(await withDesktop(key, spec, options)), port });
+        current.set(key, {
+            port,
+            oneShot: spec.oneShot,
+            startedAt: Date.now(),
+            sawJob: false,
+            promptStreak: 0,
+            cwd: spec.cwd,
+            installed: dependenciesThere(spec.cwd),
+            lastCommand: undefined,
+        });
+        // The session exists but isn't serving yet; the port sampler's later frame is what turns the row healthy.
+        publishRuntimeChange("panels", "terminals");
+        ensureWatching();
+        started.tell(key);
+    };
+
     return withSavedPanels(options, {
         start: async (key, spec) => {
             if (current.has(key)) {
                 return;
             }
-            // A re-run of the same key is not the old run any more; its completion stops being a fact about now.
-            finishedRuns.delete(key);
-            const port = await freePort();
-            const launched = await withDesktop(key, spec, options);
-            // A concurrent start of the same key won the race during the awaits; leave it be.
-            if (current.has(key)) {
-                return;
-            }
-            await runner.launch(panelSession(key), { ...launched, port });
-            current.set(key, {
-                port,
-                oneShot: spec.oneShot,
-                startedAt: Date.now(),
-                sawJob: false,
-                promptStreak: 0,
-                cwd: spec.cwd,
-                installed: dependenciesThere(spec.cwd),
-                lastCommand: undefined,
-            });
-            // The session exists but isn't serving yet; the port sampler's later frame is what turns the row healthy.
-            publishRuntimeChange("panels", "terminals");
-            ensureWatching();
-            started.tell(key);
+            const launching = starting.get(key) ?? launch(key, spec).finally(() => starting.delete(key));
+            starting.set(key, launching);
+            await launching;
         },
         onStarted: started.add,
         adopt: async (key, spec) => {

@@ -15,7 +15,7 @@ export const gitRoutesInViews = (services: Pick<Services, "agents">, routesFor: 
         if (!parsed.success) {
             throw new ORPCError("BAD_REQUEST", { message: "Invalid checkout selection." });
         }
-        const view = parsed.success ? parsed.data.view : undefined;
+        const { view } = parsed.data;
         if (view?.agent !== undefined) {
             const entry = services.agents.entry(view.agent);
             if (entry !== undefined) { refuseUnlessListed(context.identity, provenanceOf(entry)); }
@@ -25,8 +25,7 @@ export const gitRoutesInViews = (services: Pick<Services, "agents">, routesFor: 
             return next();
         }
         const routes = routesFor(view);
-        const name = path.at(-1);
-        const route = name === undefined ? undefined : getRouter(routes, [name]);
+        const route = getRouter(routes, path.slice(-1));
         if (!isProcedure(route)) {
             throw new ORPCError("NOT_FOUND");
         }

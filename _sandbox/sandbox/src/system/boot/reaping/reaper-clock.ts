@@ -48,7 +48,7 @@ export const processesLeft = (scanned: readonly Pick<ScannedProcess, "owner" | "
 export const nextPassAt = (left: PassLeft, now: number, everyMs: number): number | undefined =>
     soonest(left.held ? now + everyMs : undefined, left.dueAt === undefined ? undefined : Math.max(left.dueAt, now));
 
-export interface PassClock {
+interface PassClock {
     /** The next pass at `at`, replacing any armed; none when undefined. */
     readonly set: (at: number | undefined) => void;
     /** The next pass no later than `at`: an armed one due by then stands. */
@@ -90,7 +90,7 @@ export const createPassClock = (run: () => void): PassClock => {
 };
 
 /** The passes that changes ask for, at most one every `spacingMs`. */
-export interface SpacedPasses {
+interface SpacedPasses {
     /** A pass is beginning: what changed until now, it sees. */
     readonly began: () => void;
     /** Something changed: a pass now, or once the last one is `spacingMs` old. */

@@ -254,7 +254,7 @@ async function* runPiTurn(
         const captured = mapper.capture();
         return {
             errored: errored || captured.errored === true,
-            ...(captured.planText !== undefined ? { planText: captured.planText } : {}),
+            ...opt("planText", captured.planText),
         };
     };
 

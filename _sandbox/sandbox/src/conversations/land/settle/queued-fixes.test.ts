@@ -18,17 +18,13 @@ const theirsOnly: LandConflict[] = [{ repo: "root", clean: 0, paths: [{ path: "n
 const isolated = (id: string): PersistedAgent =>
     conversationEntry({ id, placement: { kind: "worktree", branch: `agent/${id}`, repos: [] }, profile: { provider: "claude", harness: "native", model: "opus" } });
 
-const harness = (over: { readonly conflicts?: readonly LandConflict[] } = {}) => {
+const harness = (conflicts: readonly LandConflict[] = diverged) => {
+    const entries = new Map(["a1", "a2"].map((id) => [id, isolated(id)]));
     const events = createDomainEvents(() => undefined);
     const observers = new Set<ConversationObserver>();
     const running = new Set<string>();
-    const entries = new Map<string, PersistedAgent>([
-        ["a1", isolated("a1")],
-        ["a2", isolated("a2")],
-    ]);
     const fake = fakeTurns();
-    const rejudged: string[] = [];
-    const state = { conflicts: over.conflicts ?? diverged, rejudged, changes: 0 };
+    const state = { conflicts, rejudged: Array.of<string>(), changes: 0 };
     const queue = createQueuedFixes({
         conversations: {
             observe: (listener) => {
@@ -50,7 +46,6 @@ const harness = (over: { readonly conflicts?: readonly LandConflict[] } = {}) =>
             state.changes += 1;
         },
         logger: { info: () => undefined, warn: () => undefined },
-        later: (run) => queueMicrotask(run),
     });
     // A conversation's turn ending: the actor hears it, and the bus announces the run settled.
     const endTurn = (id: string, run = "run-before"): void => {
@@ -64,144 +59,102 @@ const harness = (over: { readonly conflicts?: readonly LandConflict[] } = {}) =>
     return { queue, events, running, entries, fake, state, endTurn };
 };
 
-const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-const fixOf = (queue: { list: () => readonly QueuedFix[] }, agent: string): QueuedFix | undefined => queue.list().find((fix) => fix.agent === agent);
-const ada = { by: "ada@example.com", speaker: { kind: "person" as const, email: "ada@example.com" }, areas: undefined };
+// The check an event scheduled, and all it set off: every fake here answers at once.
+const flush = (): Promise<void> => new Promise((resolve) => void setImmediate(resolve));
+const fixOf = (queue: { list: () => readonly QueuedFix[] }): QueuedFix | undefined => queue.list().find((fix) => fix.agent === "a1");
+const ADA = { agent: "a1", by: "ada@example.com", speaker: { kind: "person" as const, email: "ada@example.com" }, areas: undefined };
 
-describe("a conflict fix queued on a turn", () => {
-    test("waits while the turn runs, and asks in the presser's words once it ends", async () => {
-        const { queue, running, fake, endTurn } = harness();
-        running.add("a1");
-        queue.queue({ agent: "a1", ...ada });
-        await flush();
-        expect(fixOf(queue, "a1")?.state).toBe("waiting");
-        expect(fake.started).toHaveLength(0);
+test("a fix waits while its conversation's turn runs, asks in the presser's words once that turn ends, and is spent when the turn it started does", async () => {
+    const { queue, running, fake, state, events, endTurn } = harness();
+    running.add("a1");
+    running.add("a2");
+    queue.queue(ADA);
+    endTurn("a2");
+    await flush();
+    expect(fixOf(queue)?.state).toBe("waiting");
+    expect(fake.started).toHaveLength(0);
+    const told = state.changes;
 
-        endTurn("a1");
-        await flush();
-        expect(fake.started).toHaveLength(1);
-        const [turn] = fake.started;
-        expect(turn).toMatchObject({ conversationId: "a1", errand: "land-conflict", speaker: { kind: "person", email: "ada@example.com" }, model: "opus" });
-        expect(isLandConflict(turn?.prompt ?? "")).toBe(true);
-        expect(fixOf(queue, "a1")?.state).toBe("asked");
-    });
+    endTurn("a1");
+    await flush();
+    expect(fake.started).toHaveLength(1);
+    const [turn] = fake.started;
+    expect(turn).toMatchObject({ conversationId: "a1", errand: "land-conflict", speaker: { kind: "person", email: "ada@example.com" }, model: "opus" });
+    expect(isLandConflict(turn?.prompt ?? "")).toBe(true);
+    expect(fixOf(queue)?.state).toBe("asked");
+    // Every window is told each time it moves.
+    expect(state.changes).toBeGreaterThan(told);
 
-    test("does not ask when another conversation's turn ends", async () => {
-        const { queue, running, fake, endTurn } = harness();
-        running.add("a1");
-        running.add("a2");
-        queue.queue({ agent: "a1", ...ada });
-        endTurn("a2");
-        await flush();
-        expect(fake.started).toHaveLength(0);
-        expect(fixOf(queue, "a1")?.state).toBe("waiting");
-    });
+    events.publish("run.settled", { conversationId: "a1", run: "run-other", actor: undefined, speaker: undefined, failure: undefined, closing: "" });
+    expect(fixOf(queue)?.state).toBe("asked");
+    endTurn("a1", "run-1");
+    expect(fixOf(queue)).toBeUndefined();
+});
 
-    test("asks at once when no turn holds the conversation", async () => {
-        const { queue, fake } = harness();
-        queue.queue({ agent: "a1", ...ada });
-        await flush();
-        expect(fake.started).toHaveLength(1);
-    });
+test("a fix asks at once when no turn holds the conversation, and cannot be taken back while it is asking", async () => {
+    const { queue, fake } = harness();
+    fake.stuck = true;
+    queue.queue(ADA);
+    await flush();
+    expect(fixOf(queue)?.state).toBe("asking");
+    expect(() => queue.drop("a1")).toThrow(QueuedFixFiring);
+});
 
-    test("is spent once the turn it started ends, and not by a turn before it", async () => {
-        const { queue, fake, events, endTurn } = harness();
-        queue.queue({ agent: "a1", ...ada });
-        await flush();
-        expect(fake.started).toHaveLength(1);
-        events.publish("run.settled", { conversationId: "a1", run: "run-other", actor: undefined, speaker: undefined, failure: undefined, closing: "" });
-        expect(fixOf(queue, "a1")?.state).toBe("asked");
-        endTurn("a1", "run-1");
-        expect(fixOf(queue, "a1")).toBeUndefined();
-    });
+test("taken back before the turn ends, it asks nothing", async () => {
+    const { queue, running, fake, endTurn } = harness();
+    running.add("a1");
+    queue.queue(ADA);
+    expect(queue.drop("a1")).toBe(true);
+    endTurn("a1");
+    await flush();
+    expect(fake.started).toHaveLength(0);
+    expect(queue.list()).toEqual([]);
+});
 
-    test("taken back before the turn ends, asks nothing", async () => {
-        const { queue, running, fake, endTurn } = harness();
-        running.add("a1");
-        queue.queue({ agent: "a1", ...ada });
-        expect(queue.drop("a1")).toBe(true);
-        endTurn("a1");
-        await flush();
-        expect(fake.started).toHaveLength(0);
-        expect(queue.list()).toEqual([]);
-    });
+test("it is withdrawn, and the stale refusal re-judged, when the clash has gone by the time the turn ends", async () => {
+    const { queue, fake, state } = harness([]);
+    queue.queue(ADA);
+    await flush();
+    expect(fake.started).toHaveLength(0);
+    expect(state.rejudged).toEqual(["a1"]);
+    expect(fixOf(queue)).toMatchObject({ state: "withdrawn", why: "resolved" });
+});
 
-    test("is withdrawn, and the stale refusal re-judged, when the clash has gone by the time the turn ends", async () => {
-        const { queue, running, fake, state, endTurn } = harness({ conflicts: [] });
-        running.add("a1");
-        queue.queue({ agent: "a1", ...ada });
-        endTurn("a1");
-        await flush();
-        expect(fake.started).toHaveLength(0);
-        expect(state.rejudged).toEqual(["a1"]);
-        expect(fixOf(queue, "a1")).toMatchObject({ state: "withdrawn", why: "resolved" });
-    });
+test("it is withdrawn when the conversation is discarded while it waits", async () => {
+    const { queue, running, fake, events, entries, endTurn } = harness();
+    running.add("a1");
+    queue.queue(ADA);
+    entries.delete("a1");
+    events.publish("conversations.forgotten", { ids: ["a1"] });
+    endTurn("a1");
+    await flush();
+    expect(fake.started).toHaveLength(0);
+    expect(fixOf(queue)).toMatchObject({ state: "withdrawn", why: "gone" });
+});
 
-    test("is withdrawn when the conversation is discarded while it waits", async () => {
-        const { queue, running, fake, events, entries, endTurn } = harness();
-        running.add("a1");
-        queue.queue({ agent: "a1", ...ada });
-        entries.delete("a1");
-        events.publish("conversations.forgotten", { ids: ["a1"] });
-        endTurn("a1");
-        await flush();
-        expect(fake.started).toHaveLength(0);
-        expect(fixOf(queue, "a1")).toMatchObject({ state: "withdrawn", why: "gone" });
-    });
+test("it fails with the sandbox's reason when the conversation takes nothing", async () => {
+    const { queue, fake } = harness();
+    // The fake refuses words in any voice but a person's once the conversation is archived.
+    fake.archived = true;
+    queue.queue({ ...ADA, by: undefined, speaker: { kind: "sandbox" } });
+    await flush();
+    expect(fixOf(queue)).toMatchObject({ state: "failed", reason: expect.stringContaining("archived") });
+});
 
-    test("is refused, and says how many files, when only the person's own edits hold the clash", async () => {
-        const { queue, running, fake, endTurn } = harness({ conflicts: theirsOnly });
-        running.add("a1");
-        queue.queue({ agent: "a1", ...ada });
-        endTurn("a1");
-        await flush();
-        expect(fake.started).toHaveLength(0);
-        expect(fixOf(queue, "a1")).toMatchObject({ state: "refused", why: "workspace", files: 1 });
-    });
+test("it is refused when only the person's own edits hold the clash, and that stands until put away by its own id", async () => {
+    const { queue, fake } = harness(theirsOnly);
+    queue.queue(ADA);
+    await flush();
+    expect(fake.started).toHaveLength(0);
+    const ended = fixOf(queue);
+    expect(ended).toMatchObject({ state: "refused", why: "workspace", files: 1 });
 
-    test("fails with the sandbox's reason when the conversation takes nothing", async () => {
-        const { queue, fake } = harness();
-        // The fake refuses words in any voice but a person's once the conversation is archived.
-        fake.archived = true;
-        queue.queue({ agent: "a1", by: undefined, speaker: { kind: "sandbox" }, areas: undefined });
-        await flush();
-        expect(fake.started).toHaveLength(0);
-        expect(fixOf(queue, "a1")).toMatchObject({ state: "failed", reason: expect.stringContaining("archived") });
-    });
-
-    test("cannot be taken back while it is asking", async () => {
-        const { queue, fake } = harness();
-        fake.stuck = true;
-        queue.queue({ agent: "a1", ...ada });
-        await flush();
-        expect(fixOf(queue, "a1")?.state).toBe("asking");
-        expect(() => queue.drop("a1")).toThrow(QueuedFixFiring);
-    });
-
-    test("keeps an ending for a window that reads later, until it is put away", async () => {
-        const { queue } = harness({ conflicts: theirsOnly });
-        queue.queue({ agent: "a2", ...ada });
-        await flush();
-        const ended = fixOf(queue, "a2");
-        expect(ended?.state).toBe("refused");
-        expect(fixOf(queue, "a2")).toEqual(ended);
-
-        // Put away by its own id only: a fix pressed again since is another one, and stays.
-        queue.queue({ agent: "a2", ...ada });
-        expect(queue.drop("a2", ended?.id)).toBe(false);
-        await flush();
-        expect(queue.drop("a2", fixOf(queue, "a2")?.id)).toBe(true);
-        expect(queue.list()).toEqual([]);
-    });
-
-    test("tells every window each time it moves", async () => {
-        const { queue, running, state, endTurn } = harness();
-        running.add("a1");
-        queue.queue({ agent: "a1", ...ada });
-        const queued = state.changes;
-        expect(queued).toBeGreaterThan(0);
-        endTurn("a1");
-        await flush();
-        expect(state.changes).toBeGreaterThan(queued);
-    });
+    // A fix pressed again since is another one, filed as the newest, and stays.
+    queue.queue({ ...ADA, agent: "a2" });
+    queue.queue(ADA);
+    expect(queue.list().map((fix) => fix.agent)).toEqual(["a2", "a1"]);
+    expect(queue.drop("a1", ended?.id)).toBe(false);
+    await flush();
+    expect(queue.drop("a1", fixOf(queue)?.id)).toBe(true);
+    expect(fixOf(queue)).toBeUndefined();
 });

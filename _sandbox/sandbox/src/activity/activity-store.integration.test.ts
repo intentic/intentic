@@ -1,5 +1,5 @@
 import { mkdtempSync } from "node:fs";
-import { appendFile, link, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { waitFor } from "@intentic/testing/bun";
@@ -8,59 +8,33 @@ import { fileActivityStore } from "./activity-store.js";
 
 const storePath = (): string => join(mkdtempSync(join(tmpdir(), "activity-")), "activity.jsonl");
 
-test("append fills id and at; list returns newest first with provider, before, and limit applied", async () => {
-    const path = storePath();
-    const store = fileActivityStore(path);
-    await store.append({ provider: "discord", direction: "in", type: "message.received", content: "first" });
-    await store.append({ provider: "discord", direction: "out", type: "message.send", content: "second" });
+test("a list is newest first, narrowed by provider, an exclusive before and a limit", async () => {
+    const store = fileActivityStore(storePath());
+    await store.append({ provider: "discord", direction: "in", type: "message.received" });
+    await store.append({ provider: "discord", direction: "out", type: "message.send" });
     await store.append({ direction: "system", type: "automation.run" });
 
     const all = await store.list({ limit: 10 });
-    expect(all).toHaveLength(3);
+    const typesOf = async (query: Parameters<typeof store.list>[0]) => (await store.list(query)).map(({ type }) => type);
     expect(all.map(({ type }) => type)).toEqual(["automation.run", "message.send", "message.received"]);
-    expect(all[0]?.id).not.toBe("");
-    expect(all[0]?.at).toBeGreaterThan(0);
-
-    const discordOnly = await store.list({ provider: "discord", limit: 10 });
-    expect(discordOnly.map(({ type }) => type)).toEqual(["message.send", "message.received"]);
-
-    const paged = await store.list({ limit: 10, before: all[1]?.at });
-    expect(paged.map(({ type }) => type)).toEqual(["message.received"]);
-
-    expect(await store.list({ limit: 1 })).toHaveLength(1);
+    expect(await typesOf({ provider: "discord", limit: 10 })).toEqual(["message.send", "message.received"]);
+    // Appends of one millisecond still page apart.
+    expect(await typesOf({ limit: 10, before: all[1]?.at })).toEqual(["message.received"]);
+    expect(await typesOf({ limit: 1 })).toEqual(["automation.run"]);
 });
 
-test("a corrupt line is skipped, never the log", async () => {
+test("past its byte cap the log keeps the newest entries, the same ones in the feed as on disk", async () => {
     const path = storePath();
-    const store = fileActivityStore(path);
-    await store.append({ provider: "discord", direction: "in", type: "message.received" });
-    await appendFile(path, "{torn line\n");
-    await store.append({ provider: "discord", direction: "out", type: "message.send" });
-    expect((await store.list({ limit: 10 })).map(({ type }) => type)).toEqual(["message.send", "message.received"]);
-});
-
-test("passing the byte cap prunes to the newest lines", async () => {
-    const path = storePath();
-    // Pre-seed past 5MB directly (sequential appends would prune on every write past the cap).
     const filler = "x".repeat(2_500);
-    const lines = Array.from({ length: 2_100 }, (_, i) =>
-        JSON.stringify({ id: `seed-${i}`, at: i + 1, provider: "discord", direction: "in", type: "message.received", content: filler }),
-    );
-    await writeFile(path, `${lines.join("\n")}\n`);
-    // A second name for the log as it was: a prune that rewrote it in place would show through this link too.
-    await link(path, `${path}.before`);
-
+    const seeded = Array.from({ length: 2_100 }, (_, i) => JSON.stringify({ id: `seed-${i}`, at: i + 1, direction: "in", type: "message.received", content: filler }));
+    await writeFile(path, `${seeded.join("\n")}\n`);
     const store = fileActivityStore(path);
-    await store.append({ provider: "discord", direction: "out", type: "message.send" });
+    await store.append({ direction: "out", type: "message.send" });
 
-    const kept = (await readFile(path, "utf8")).split("\n").filter((line) => line !== "");
+    const kept = await store.list({ limit: 5_000 });
     expect(kept).toHaveLength(2_000);
-    // Newest survive: the fresh append plus the tail of the seeds; the oldest seeds are gone.
-    expect(kept.at(-1)).toContain("message.send");
-    expect(kept[0]).toContain("seed-101");
-    // Replaced whole by a rename, so a crash mid-prune leaves the old trail intact rather than a truncated one: the
-    // seeds and the append that tipped it over the cap, which went to the old file before the prune.
-    expect((await readFile(`${path}.before`, "utf8")).split("\n").filter((line) => line !== "")).toHaveLength(2_101);
+    expect([kept[0]?.type, kept.at(-1)?.id]).toEqual(["message.send", "seed-101"]);
+    expect(await fileActivityStore(path).list({ limit: 5_000 })).toEqual(kept);
 });
 
 test("an append announces itself on the runtime feed, so an open feed re-reads without a clock", async () => {

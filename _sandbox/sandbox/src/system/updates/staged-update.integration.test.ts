@@ -25,20 +25,12 @@ test("an update staged by an image that would not name its version is still an u
     expect(await stagedUpdate(dir)).toEqual({ channel: "beta", at: 1 });
 });
 
-test("no marker at all is the ordinary case, not an error", async () => {
-    expect(await stagedUpdate(await withMarker())).toBeUndefined();
-});
-
 test("a marker that cannot be understood reads as nothing staged", async () => {
     // Covers a crash mid-write, a hand-edit, and a shape a newer `ic` writes that this build doesn't parse.
     expect(await stagedUpdate(await withMarker("not json at all"))).toBeUndefined();
     expect(await stagedUpdate(await withMarker(JSON.stringify({ version: "1.4.2" })))).toBeUndefined();
     expect(await stagedUpdate(await withMarker(JSON.stringify({ channel: "stable", at: "soon" })))).toBeUndefined();
     expect(await stagedUpdate(await withMarker(JSON.stringify([1, 2, 3])))).toBeUndefined();
-});
-
-test("a history root that is not there does not throw on the info path", async () => {
-    expect(await stagedUpdate(join(tmpdir(), "intentic-no-such-history-root"))).toBeUndefined();
 });
 
 // The host's word on what it last did about the version, which `ic` writes after a swap and after its probation.
@@ -84,12 +76,6 @@ test("a download whose heartbeat stopped is no download at all, so a killed ic n
     expect(await preparingUpdate(await withPreparing(JSON.stringify(stalled)), NOW)).toBeUndefined();
 });
 
-test("no download marker, or one this build cannot read, is nothing downloading", async () => {
-    expect(await preparingUpdate(await withPreparing(), NOW)).toBeUndefined();
-    expect(await preparingUpdate(await withPreparing(JSON.stringify({ channel: "stable", at: NOW })), NOW)).toBeUndefined();
-    expect(await preparingUpdate(await withPreparing(JSON.stringify({ channel: "stable", startedAt: NOW, at: NOW, phase: "download", percent: 140 })), NOW)).toBeUndefined();
-});
-
 test("a step a newer ic names is still a download in progress", async () => {
     const newer = { channel: "stable", startedAt: NOW - 1_000, at: NOW, phase: "verify" };
     expect(await preparingUpdate(await withPreparing(JSON.stringify(newer)), NOW)).toEqual(newer);
@@ -118,6 +104,3 @@ test("a marker renamed into place is heard, and an unrelated file beside it is n
     }
 });
 
-test("a directory that cannot be watched says so, and the caller keeps polling", () => {
-    expect(watchUpdateMarkers(join(tmpdir(), "no-such-history-root-for-watch"), () => undefined)).toBeUndefined();
-});

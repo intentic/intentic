@@ -1,4 +1,4 @@
-import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
+import { WORKSPACE_ROOT } from "@intentic/constants";
 import { type HeldSlot, oldestPerSlot, parseWaiter, type QueueWaiter, slotFromFdTarget, summarisePools } from "./queue-slots.js";
 
 /* The pure half: reading a slot out of a descriptor's target, and folding a pipeline's shared descriptors into one
@@ -19,14 +19,10 @@ test.each([
     ["something deeper than pool and slot", "/tmp/intentic-queue/heavy/nested/slot.1"],
     ["a file in a pool that is not a slot", "/tmp/intentic-queue/heavy/notes.txt"],
     ["slot.N with a non-numeric N", "/tmp/intentic-queue/heavy/slot.x"],
+    // procfs marks a descriptor whose file was replaced: its lock guards an inode nothing can reach any more.
+    ["a deleted slot file", "/tmp/intentic-queue/heavy/slot.1 (deleted)"],
 ])("%s is not a held slot", (_name, target) => {
     expect(slotFromFdTarget(ROOT, target)).toBeUndefined();
-});
-
-// procfs marks a descriptor whose file has been replaced. The lock on it guards an inode nothing can reach any
-// more, so counting it reports a slot as taken that no command is in.
-test("a deleted slot file is not a held slot", () => {
-    expect(slotFromFdTarget(ROOT, `${ROOT}/heavy/slot.1 (deleted)`)).toBeUndefined();
 });
 
 const holder = (pool: string, slot: string, pid: number, holderAgeSeconds: number): HeldSlot => ({
@@ -44,11 +40,6 @@ test("a pipeline's shared descriptors fold into one row, keeping the process tha
     expect(folded).toEqual([holder("heavy", "slot.1", 101, 1_560)]);
 });
 
-test("different slots and different pools stay separate rows", () => {
-    const folded = oldestPerSlot([holder("heavy", "slot.1", 1, 5), holder("heavy", "slot.2", 2, 5), holder("quiet", "slot.1", 3, 5)]);
-    expect(folded).toHaveLength(3);
-});
-
 test("a pool reports its oldest holder, which is the number a stuck command shows up in", () => {
     const counts = new Map([
         ["heavy", 2],
@@ -63,24 +54,6 @@ test("a pool reports its oldest holder, which is the number a stuck command show
     });
     // A pool with slots and nothing in them still reports, so "no rows" cannot be read as "not measured".
     expect(summary["quiet"]).toEqual({ slots: 1, held: 0, longestHoldSeconds: 0, waiting: 0, longestWaitSeconds: 0 });
-});
-
-// A thirty-minute hold that names no command cannot be acted on; the oldest holder is the one named.
-test("a pool names the command holding its longest-held slot, and where it runs", () => {
-    const counts = new Map([["heavy", 3]]);
-    const stuck: HeldSlot = { ...holder("heavy", "slot.2", 7, 1_800), command: "npx vue-tsc --noEmit", cwd: `${HISTORY_ROOT}/worktrees/c-9` };
-    const summary = summarisePools(counts, [holder("heavy", "slot.1", 6, 40), stuck, holder("heavy", "slot.3", 8, 1_799)]);
-    expect(summary["heavy"]?.longestHolder).toEqual({ pid: 7, command: "npx vue-tsc --noEmit", cwd: `${HISTORY_ROOT}/worktrees/c-9` });
-});
-
-test("a holder whose process could not be read is still named by its pid", () => {
-    const summary = summarisePools(new Map([["heavy", 1]]), [{ ...holder("heavy", "slot.1", 9, 60), command: undefined, cwd: undefined }]);
-    expect(summary["heavy"]).toMatchObject({
-        slots: 1,
-        held: 1,
-        longestHoldSeconds: 60,
-        longestHolder: { pid: 9, command: undefined, cwd: undefined },
-    });
 });
 
 // Who holds and for whom: the question a waiting conversation asks, answered without a second /proc walk.

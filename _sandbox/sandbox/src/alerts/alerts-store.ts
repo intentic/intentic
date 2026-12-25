@@ -41,7 +41,7 @@ export class AlertRefused extends Error {
     }
 }
 
-export interface AlertStoreDeps {
+interface AlertStoreDeps {
     readonly now?: () => number;
     /** An alert was raised, answered, ended or got its outcome. */
     readonly changed: () => void;

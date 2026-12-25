@@ -3,6 +3,7 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { AGENT_GIT_AUTHOR } from "../../git-identity.js";
 import { headSha } from "../changes/changes.js";
+import { identity } from "../git.js";
 
 // A REPOSITORY WITH NOTHING IN IT, GIVEN A COMMIT TO BRANCH FROM. A clone of an empty remote (a project just made on
 // GitLab or GitHub) arrives with an unborn HEAD, and a conversation's checkout is cut from HEAD
@@ -15,8 +16,6 @@ import { headSha } from "../changes/changes.js";
 // committing it for them would be presumption. The commit is empty and made from the empty tree rather than the index,
 // so anything staged stays staged, and `update-ref` with an empty old value refuses if HEAD was born meanwhile, so two
 // callers racing leave one commit.
-
-const firstCommitSubject = (repo: string): string => `Start ${repo}`;
 
 // Whether `dir` holds nothing but its `.git`. A folder that is gone holds nothing to commit either, but is no repository
 // to give a commit, so it reads as not empty.
@@ -37,10 +36,9 @@ export const bornIfEmpty = async (dir: string, repo: string, git: GitRunner = de
     if (!(await isEmptyUnborn(dir, git))) {
         return false;
     }
-    const identity = ["-c", `user.name=${AGENT_GIT_AUTHOR.name}`, "-c", `user.email=${AGENT_GIT_AUTHOR.email}`];
     // `/dev/null` as the tree's content: the empty tree in the repository's own object format, sha1 or sha256.
     const tree = (await git(dir, ["hash-object", "-w", "-t", "tree", "/dev/null"])).stdout.trim();
-    const commit = (await git(dir, [...identity, "commit-tree", tree, "-m", firstCommitSubject(repo)])).stdout.trim();
+    const commit = (await git(dir, [...identity(AGENT_GIT_AUTHOR), "commit-tree", tree, "-m", `Start ${repo}`])).stdout.trim();
     try {
         await git(dir, ["update-ref", "-m", "intentic: first commit of an empty repository", "HEAD", commit, ""]);
     } catch (error) {

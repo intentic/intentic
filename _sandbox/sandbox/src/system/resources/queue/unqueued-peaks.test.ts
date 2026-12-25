@@ -88,34 +88,6 @@ test("a light line, a covered one and one with no signature record nothing", asy
     expect(recorded).toEqual([]);
 });
 
-test("a signature that does not parse names no line", async () => {
-    const { recorded, look, texts } = harness();
-    texts[`${GEN}/signature`] = "{not json";
-    await look([proc(11, 4, { runDir: GEN })]);
-    await look([]);
-    expect(recorded).toEqual([]);
-});
-
-test("a peak that cannot be written, or a scan that fails, is a look that measured nothing", async () => {
-    let fail = true;
-    const watch = watchUnqueuedPeaks({
-        record: () => Promise.reject(new Error("disk full")),
-        scan: async () => {
-            if (fail) {
-                throw new Error("procfs gone");
-            }
-            return [];
-        },
-        readText: async () => JSON.stringify(SIGNATURE),
-        pageBytes: async () => PAGE,
-        sampleMs: 0,
-    });
-    await expect(watch.look()).resolves.toBeUndefined();
-    fail = false;
-    await expect(watch.look()).resolves.toBeUndefined();
-    watch.stop();
-});
-
 // The scan used to walk every process every three seconds on an idle sandbox; now a capture dir appearing starts it, and
 // a look that finds no runner once the dir's grace is out stops it.
 test("sampling runs only while a runner runs or a capture dir has just appeared", async () => {

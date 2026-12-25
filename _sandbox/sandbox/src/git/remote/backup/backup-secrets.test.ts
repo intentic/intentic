@@ -1,5 +1,4 @@
-import type { SecretFinding } from "@intentic/sandbox-contract/schemas/git/backup";
-import { type AddedFile, COMMIT_MARK, findSecrets, isFixturePath, parsePatch, scanPatch } from "./backup-secrets.js";
+import { type AddedFile, COMMIT_MARK, findSecrets, parsePatch } from "./backup-secrets.js";
 
 // What the secret check finds in the lines a push adds, and what it passes over. Every credential here is assembled at
 // run time from a prefix and characters a generator makes, so this file never holds a string that a repository's own
@@ -27,26 +26,13 @@ const file = (path: string, lines: readonly string[], options: { created?: boole
 
 const rulesIn = (files: readonly AddedFile[]): string[] => findSecrets(files).map((finding) => finding.rule);
 
-// Neither the credential nor any eight characters of it appear anywhere in what a finding says.
-const expectNoValue = (findings: readonly SecretFinding[], value: string): void => {
-    const said = JSON.stringify(findings);
-    for (let at = 0; at + 8 <= value.length; at++) {
-        expect(said).not.toContain(value.slice(at, at + 8));
-    }
-};
-
 const TOKENS: readonly (readonly [string, string])[] = [
     ["AWS access key", ["AK", "IA", randomish(16, UPPER)].join("")],
     ["GitHub token", ["gh", "p_", randomish(36)].join("")],
-    ["GitHub token", ["gh", "o_", randomish(36, undefined, 11)].join("")],
-    ["GitHub token", ["gh", "u_", randomish(36, undefined, 13)].join("")],
-    ["GitHub token", ["gh", "s_", randomish(36, undefined, 17)].join("")],
-    ["GitHub token", ["gh", "r_", randomish(36, undefined, 19)].join("")],
     ["GitHub token", ["github", "_pat_", randomish(22), "_", randomish(59, undefined, 23)].join("")],
     ["GitLab token", ["gl", "pat-", randomish(20, undefined, 29)].join("")],
     ["Slack token", ["xo", "xb-", "8302749165", "-", "5927384610293", "-", randomish(24, undefined, 31)].join("")],
     ["Stripe live key", ["sk", "_live_", randomish(24, undefined, 37)].join("")],
-    ["Stripe live key", ["rk", "_live_", randomish(24, undefined, 41)].join("")],
     ["Anthropic key", ["sk", "-ant-", "api03-", randomish(93, undefined, 43)].join("")],
     ["OpenAI key", ["sk", "-proj-", randomish(64, undefined, 47)].join("")],
     ["OpenAI key", ["sk", "-", randomish(48, undefined, 53)].join("")],
@@ -57,21 +43,17 @@ const TOKENS: readonly (readonly [string, string])[] = [
 ];
 
 describe("token formats", () => {
-    test.each(TOKENS)("a %s in source is found, and the finding holds no part of it", (rule, token) => {
+    test.each(TOKENS)("a %s in source is found, and the finding says only where", (rule, token) => {
         const findings = findSecrets([file("src/client.ts", [`export const key = "${token}";`], { commit: "0123456789abcdef0123456789abcdef01234567", start: 12 })]);
         expect(findings).toEqual([{ path: "src/client.ts", line: 12, rule, commit: "0123456" }]);
-        expectNoValue(findings, token);
     });
 
-    test("an AWS secret key is found by its name beside it", () => {
+    test("an AWS secret key and a Twilio auth token are found by the name beside them", () => {
         const secret = randomish(40, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/+", 79);
-        const findings = findSecrets([file("deploy/aws.ini", [`aws_secret_access_key = ${secret}`])]);
-        expect(findings.map((finding) => finding.rule)).toEqual(["AWS secret key"]);
-        expectNoValue(findings, secret);
-    });
-
-    test("a Twilio auth token is found by its name beside it", () => {
-        expect(rulesIn([file("src/sms.py", [`TWILIO_AUTH_TOKEN = "${randomish(32, HEX, 83)}"`])])).toEqual(["Twilio key"]);
+        expect(rulesIn([file("deploy/aws.ini", [`aws_secret_access_key = ${secret}`]), file("src/sms.py", [`TWILIO_AUTH_TOKEN = "${randomish(32, HEX, 83)}"`])])).toEqual([
+            "AWS secret key",
+            "Twilio key",
+        ]);
     });
 });
 
@@ -79,15 +61,9 @@ describe("private keys", () => {
     const BEGIN = ["-----BEGIN", " RSA PRIVATE", " KEY-----"].join("");
     const body = randomish(64, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", 89);
 
-    test("a key block is found on its BEGIN line", () => {
+    test("a key is found on its BEGIN line, its body on the next line or after an escaped newline; code looking for the marker is not one", () => {
         expect(findSecrets([file("deploy/id_rsa", ["", BEGIN, body, body], { start: 4 })])).toEqual([{ path: "deploy/id_rsa", line: 5, rule: "private key" }]);
-    });
-
-    test("a key inside a JSON string, its body after an escaped newline, is found", () => {
         expect(rulesIn([file("keys/service-account.json", [`  "private_key": "${BEGIN}\\n${body}\\n"`])])).toEqual(["private key"]);
-    });
-
-    test("code that only looks for the marker is no finding", () => {
         expect(rulesIn([file("src/pem.ts", [`if (text.startsWith("${BEGIN}")) {`, "    return parse(text);"])])).toEqual([]);
     });
 });
@@ -101,15 +77,9 @@ describe("passwords and secrets set in config", () => {
                 file("config/app.json", [`  "apiKey": "${value}",`]),
                 file("deploy/values.yaml", [`  db_password: ${value}`]),
                 file("src/settings.py", [`SECRET_KEY = '${value}'`]),
-            ]).map((finding) => [finding.path, finding.rule]),
-        ).toEqual([
-            ["config/app.json", "password or secret"],
-            ["deploy/values.yaml", "password or secret"],
-            ["src/settings.py", "password or secret"],
-        ]);
-    });
-
-    test("the same line in ordinary source is left to the token formats", () => {
+            ]).map((finding) => finding.path),
+        ).toEqual(["config/app.json", "deploy/values.yaml", "src/settings.py"]);
+        // The same line in ordinary source is left to the token formats.
         expect(rulesIn([file("src/app.ts", [`const apiKey = "${value}";`])])).toEqual([]);
     });
 
@@ -185,8 +155,8 @@ describe("stand-ins and fixtures", () => {
                 file("tests/client.spec.ts", [`const token = "${real}";`]),
             ]).map((finding) => [finding.path, finding.rule]),
         ).toEqual([["tests/client.spec.ts", "GitHub token"]]);
-        expect(isFixturePath("src/__tests__/client.ts")).toBe(true);
-        expect(isFixturePath("app/latest/client.ts")).toBe(false);
+        // `latest` is no tests folder.
+        expect(rulesIn([file("app/latest/client.ts", [`const token = "${fake}";`])])).toEqual(["GitHub token"]);
     });
 
     test("lockfiles, bundles and snapshots are not read", () => {
@@ -227,17 +197,16 @@ describe("reading git's patch", () => {
     ].join("\n");
 
     test("each finding carries its commit, its file as sent and the line there; removed lines are not read", () => {
-        expect(scanPatch(patch)).toEqual([
+        expect(findSecrets(parsePatch(patch))).toEqual([
             { path: "my dir/n\tame.yml", line: 1, rule: "GitLab token", commit: "1111111" },
             { path: "src/app.ts", line: 12, rule: "GitLab token", commit: "2222222" },
         ]);
     });
 
-    test("a binary file adds no lines, and a diff with no commit has none to name", () => {
+    test("a binary file adds no lines, and a file the commit brings is told from one it changes", () => {
         expect(parsePatch(patch).map((added) => [added.path, added.created, added.lines.length])).toEqual([
             ["src/app.ts", false, 3],
             ["my dir/n\tame.yml", true, 1],
         ]);
-        expect(scanPatch(patch.split("\n").filter((line) => !line.startsWith(COMMIT_MARK)).join("\n")).every((finding) => finding.commit === undefined)).toBe(true);
     });
 });

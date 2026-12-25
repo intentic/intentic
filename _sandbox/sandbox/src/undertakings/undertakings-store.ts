@@ -61,15 +61,6 @@ export class UndertakingRefused extends Error {
     }
 }
 
-export interface UndertakingStoreDeps {
-    /** The sandbox's clock, in milliseconds. */
-    readonly now?: () => number;
-    /** A record moved. `milestone` for a claim, a settle and an abandonment, which a reader is waiting on; a report is chatter. */
-    readonly changed: (milestone: boolean) => void;
-    /** Arms the one timer; answers its disarm. A suite hands its own clock's. */
-    readonly wake?: (afterMs: number, run: () => void) => () => void;
-}
-
 /** A request the daemon is serving for a record. Until it ends the record holds by itself; how it ends settles it. */
 export interface UndertakingServing {
     readonly key: string;
@@ -95,8 +86,6 @@ export interface UndertakingStore {
      * that lease, and the request goes on as one naming none.
      */
     readonly serve: (caller: UndertakingCaller, lease: string) => UndertakingServing | undefined;
-    /** Disarms the timer: for a suite's end, and a daemon closing. */
-    readonly close: () => void;
 }
 
 // A record as held: what every reader is shown but its own `mine`, and what only the claimant knows.
@@ -111,13 +100,6 @@ interface Held {
     // it, and its claimant's own late report or settle leaves it as it is.
     readonly served: "serving" | "settled" | undefined;
 }
-
-const defaultWake = (afterMs: number, run: () => void): (() => void) => {
-    // allow(product-polling): one timer for the soonest lease or retention deadline, armed only while a record has one
-    const timer = setTimeout(run, afterMs);
-    timer.unref();
-    return () => clearTimeout(timer);
-};
 
 // The deadline a held record next changes at by itself: its lease while it runs, its forgetting once it settled.
 const deadlineOf = (held: Held): number | undefined => held.record.leaseUntil ?? held.record.keptUntil;
@@ -212,29 +194,27 @@ const answerOf = <T>(answer: T): UndertakingOutcome => {
 };
 
 // The one timer, armed for the soonest deadline (left alone when it already fires at that one), which runs `fire`.
-const deadlineTimer = (wake: NonNullable<UndertakingStoreDeps["wake"]>, now: () => number, fire: () => void) => {
-    let disarm: (() => void) | undefined;
+const deadlineTimer = (fire: () => void): ((soonest: number | undefined) => void) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let armedAt: number | undefined;
-    const close = (): void => {
-        disarm?.();
-        disarm = undefined;
-        armedAt = undefined;
-    };
-    const arm = (soonest: number | undefined): void => {
+    return (soonest) => {
         if (soonest === armedAt) {
             return;
         }
-        close();
+        clearTimeout(timer);
         armedAt = soonest;
         if (soonest !== undefined) {
-            disarm = wake(Math.max(0, soonest - now()), () => {
-                disarm = undefined;
-                armedAt = undefined;
-                fire();
-            });
+            // allow(product-polling): one timer for the soonest lease or retention deadline, armed only while a record has one
+            timer = setTimeout(
+                () => {
+                    armedAt = undefined;
+                    fire();
+                },
+                Math.max(0, soonest - Date.now()),
+            );
+            timer.unref();
         }
     };
-    return { arm, close };
 };
 
 // The soonest deadline any record in `held` waits on.
@@ -276,22 +256,23 @@ const holdingIn = (held: ReadonlyMap<string, Held>, lease: string): Held | undef
     return undefined;
 };
 
-export const createUndertakingStore = ({ now = Date.now, changed, wake = defaultWake }: UndertakingStoreDeps): UndertakingStore => {
+/** `changed` hears a record move: `milestone` for a claim, a settle and an abandonment, which a reader is waiting on; a report is chatter. */
+export const createUndertakingStore = (changed: (milestone: boolean) => void): UndertakingStore => {
     const held = new Map<string, Held>();
     // Lets go of what ran out, then arms the timer for the next deadline. Run before every answer, so an answer never
     // shows a lease that has already run out.
     const sweep = (): void => {
-        const abandoned = lapse(held, now());
-        timer.arm(soonestOf(held));
+        const abandoned = lapse(held, Date.now());
+        armTimer(soonestOf(held));
         if (abandoned) {
             changed(true);
         }
     };
-    const timer = deadlineTimer(wake, now, sweep);
+    const armTimer = deadlineTimer(sweep);
     // Files `entry` under its key and arms the timer for it; `milestone` as `changed` takes it, undefined for no news.
     const file = (entry: Held, milestone: boolean | undefined): Held => {
         held.set(entry.record.key, entry);
-        timer.arm(soonestOf(held));
+        armTimer(soonestOf(held));
         if (milestone !== undefined) {
             changed(milestone);
         }
@@ -315,13 +296,13 @@ export const createUndertakingStore = ({ now = Date.now, changed, wake = default
     // The claimant's word on its record: moves a running one (filed with `milestone`), and leaves one a served request
     // settled as it is.
     const heard = (caller: UndertakingCaller, entry: Held, moved: (entry: Held, at: number) => Held, milestone: boolean | undefined): UndertakingHeld => ({
-        undertaking: shown(caller, entry.record.state === "running" ? file(moved(entry, now()), milestone) : entry),
+        undertaking: shown(caller, entry.record.state === "running" ? file(moved(entry, Date.now()), milestone) : entry),
     });
     // The record served under `key` as `id`, settled with `outcome` unless it already settled or was claimed again.
     const servedEnd = (key: string, id: string, outcome: (entry: Held) => UndertakingOutcome): void => {
         const entry = held.get(key);
         if (entry?.record.id === id && entry.record.state === "running") {
-            file({ ...settledAt(entry, outcome(entry), now()), served: "settled" }, true);
+            file({ ...settledAt(entry, outcome(entry), Date.now()), served: "settled" }, true);
         }
     };
 
@@ -334,7 +315,7 @@ export const createUndertakingStore = ({ now = Date.now, changed, wake = default
                     undertakings.push(shown(caller, entry));
                 }
             }
-            return { undertakings: undertakings.toSorted((a, b) => a.startedAt - b.startedAt), now: now() };
+            return { undertakings: undertakings.toSorted((a, b) => a.startedAt - b.startedAt), now: Date.now() };
         },
         claim: (caller, input) => {
             guard(caller, input.key);
@@ -346,7 +327,7 @@ export const createUndertakingStore = ({ now = Date.now, changed, wake = default
             if (going === undefined) {
                 makeRoom(held);
             }
-            const entry = file(claimedAt(caller, input, now()), true);
+            const entry = file(claimedAt(caller, input, Date.now()), true);
             return { claim: "claimed", undertaking: shown(caller, entry), lease: entry.lease, serves: true };
         },
         // A bare renewal moves nothing a reader draws, so it is no news.
@@ -373,6 +354,5 @@ export const createUndertakingStore = ({ now = Date.now, changed, wake = default
                 failed: (message) => servedEnd(key, id, (ended) => ({ state: "failed", failure: undertakingFailure(ended.failed, message) })),
             };
         },
-        close: () => timer.close(),
     };
 };

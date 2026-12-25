@@ -16,8 +16,6 @@ import { type DiagnosticsDeps, runDiagnosticsQuery } from "./diagnostics-queries
 // The diagnostics queries (diagnostics-queries.ts) as the tools a turn mounts: each tool's description, its arguments as
 // the contract spells them (schemas/diagnostics.ts), and the one answer every door gives. Read-only, every one.
 
-export type DiagnosticsToolDeps = DiagnosticsDeps;
-
 const ok = (text: string) => ({ content: [{ type: "text" as const, text }] });
 
 // What every log line is, said once in each description that reads them: agents wrote jq against `.msg` and read blanks.
@@ -25,7 +23,7 @@ const LINE_SCHEMA =
     "Lines are pino JSON: `time` (ISO), `level` (a label), `message` (not `msg`), `ctx.conversationId` and `ctx.requestId`, " +
     "`err` for an exception; jq `.message` when reading /history/logs/daemon.log yourself.";
 
-const answer = async (deps: DiagnosticsToolDeps, ask: DiagnosticsQuery) => ok(await runDiagnosticsQuery(deps, ask));
+const answer = async (deps: DiagnosticsDeps, ask: DiagnosticsQuery) => ok(await runDiagnosticsQuery(deps, ask));
 
 // The `turns` tool's description: what each field of a ledger row says, and what to read off it.
 const TURNS_DESCRIPTION =
@@ -43,7 +41,7 @@ const TURNS_DESCRIPTION =
     "waiting on subagents or a person, other tools, and the sandbox's own work, which is how a slow turn is told " +
     "apart as short of memory, of the provider, or held by the sandbox.";
 
-export const createDiagnosticsServer = (deps: DiagnosticsToolDeps): McpSdkServerConfigWithInstance =>
+export const createDiagnosticsServer = (deps: DiagnosticsDeps): McpSdkServerConfigWithInstance =>
     sdk().createSdkMcpServer({
         name: "diagnostics",
         tools: [

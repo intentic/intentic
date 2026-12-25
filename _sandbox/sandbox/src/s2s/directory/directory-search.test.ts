@@ -4,7 +4,7 @@ import type { S2sDirectoryCard, S2sDirectoryQuery, SandboxIdentityV2 } from "@in
 import type { ContactRow } from "../contacts/contacts-store.js";
 import { hostProblem } from "../s2s-wiring.js";
 import type { DirectoryPlatform, PlatformOutcome } from "./directory-platform.js";
-import { contactAt, createDirectorySearch, RESOLVE_CACHE_MS, SEARCH_CONCURRENCY } from "./directory-search.js";
+import { contactAt, createDirectorySearch } from "./directory-search.js";
 
 // A search's checks with the platform and the network faked: each card the directory answers is held against the
 // identity its own address serves. Contradicted cards are dropped and counted, unanswered addresses kept unconfirmed,
@@ -105,13 +105,12 @@ const setup = (cards: readonly S2sDirectoryCard[], answers: Readonly<Record<stri
             resolved.push(address);
             inFlight += 1;
             most = Math.max(most, inFlight);
-            await new Promise((resolve) => setTimeout(resolve, 5));
+            await new Promise((resolve) => setImmediate(resolve));
             inFlight -= 1;
             return answers[address] ?? { ok: false, code: "unreachable", message: `${address} did not answer: asleep` };
         },
         hostProblem: (host) => hostProblem(host, "sandbox.example"),
         contacts: { list: async () => rows },
-        trustedIssuers: async () => [notary.fingerprint],
         now: () => clock.now,
     });
     return { search, clock, resolved, searched, most: () => most };
@@ -124,7 +123,7 @@ test("confirms a card its address's identity stands behind, leaves this sandbox'
     expect(searched).toEqual([{ query: "tax", limit: 6 }]);
     expect(outcome).toEqual({
         kind: "ok",
-        results: { hits: [{ card: ann.card, confirmed: true, ownDomain: false, vouches: 1, trustedVouches: 1 }], dropped: 0 },
+        results: { hits: [{ card: ann.card, confirmed: true, ownDomain: false, vouches: 1, trustedVouches: 0 }], dropped: 0 },
     });
 });
 
@@ -204,38 +203,10 @@ test("reuses an address's resolution for five minutes, and checks at most four c
     );
     await search.search(QUERY, () => true);
     expect(resolved).toHaveLength(6);
-    expect(most()).toBeLessThanOrEqual(SEARCH_CONCURRENCY);
-    expect(most()).toBeGreaterThan(1);
+    expect(most()).toBe(4);
     await search.search(QUERY, () => true);
     expect(resolved).toHaveLength(6);
-    clock.now += RESOLVE_CACHE_MS;
+    clock.now += 5 * 60 * 1000;
     await search.search(QUERY, () => true);
     expect(resolved).toHaveLength(12);
-});
-
-test("answers that there is no directory when the daemon has no platform, and passes a platform's refusal on", async () => {
-    const without = createDirectorySearch({
-        identity: () => ({ document: async () => farSandbox("me").doc }),
-        platform: undefined,
-        resolve: async () => ({ ok: false, code: "unreachable", message: "unused" }),
-        hostProblem: () => undefined,
-        contacts: { list: async () => [] },
-        trustedIssuers: async () => [],
-        now: () => START,
-    });
-    expect(await without.search(QUERY, () => true)).toEqual({ kind: "no-platform" });
-    const refusing = createDirectorySearch({
-        identity: () => ({ document: async () => farSandbox("me").doc }),
-        platform: {
-            announce: async () => ({ kind: "unreachable", error: "unused" }),
-            withdraw: async () => ({ kind: "unreachable", error: "unused" }),
-            search: async () => ({ kind: "refused", status: 429, error: "too many searches" }),
-        },
-        resolve: async () => ({ ok: false, code: "unreachable", message: "unused" }),
-        hostProblem: () => undefined,
-        contacts: { list: async () => [] },
-        trustedIssuers: async () => [],
-        now: () => START,
-    });
-    expect(await refusing.search(QUERY, () => true)).toEqual({ kind: "refused", status: 429, error: "too many searches" });
 });

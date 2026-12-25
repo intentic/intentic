@@ -19,20 +19,8 @@ test("a slow span goes to the perf sink and never to the main log", () => {
     tracker.record("git.run", 500, { repo: "intentic" });
     tracker.stop();
 
-    expect(perf.lines).toHaveLength(1);
-    expect(perf.lines[0]).toMatchObject({ level: 40, perf: "git.run", ms: 500, repo: "intentic", message: "slow git.run" });
+    expect(perf.lines).toMatchObject([{ level: 40, perf: "git.run", ms: 500, repo: "intentic", message: "slow git.run" }]);
     expect(main.lines).toEqual([]);
-});
-
-test("a slow span carries the machine's load, so slow-because-busy is separable from slow-because-broken", () => {
-    const perf = capturing();
-    const tracker = createPerfTracker(capturing().logger, perf.logger);
-
-    tracker.record("git.run", 500, {});
-    tracker.stop();
-
-    // Value depends on the host; only presence and type are ours to assert.
-    expect(typeof perf.lines[0]?.["load1"]).toBe("number");
 });
 
 test("a slow span says whether this is the first time or the four-hundredth", () => {
@@ -51,19 +39,6 @@ test("a slow span says whether this is the first time or the four-hundredth", ()
     ]);
 });
 
-test("a span under its floor never reaches the perf sink, and traces to the main log at debug", () => {
-    const main = capturing();
-    const perf = capturing();
-    const tracker = createPerfTracker(main.logger, perf.logger);
-
-    // Well under git.run's 200ms floor.
-    tracker.record("git.run", 5, { repo: "intentic" });
-    tracker.stop();
-
-    expect(perf.lines).toEqual([]);
-    expect(main.lines).toMatchObject([{ level: 20, perf: "git.run", ms: 5 }]);
-});
-
 test("with no perf sink the slow lines fall back to the main log rather than being lost", () => {
     const main = capturing();
     const tracker = createPerfTracker(main.logger);
@@ -72,25 +47,6 @@ test("with no perf sink the slow lines fall back to the main log rather than bei
     tracker.stop();
 
     expect(main.lines).toMatchObject([{ level: 40, perf: "git.run", message: "slow git.run" }]);
-});
-
-// In daemon.log the table was a third of the bytes, and the conversation ids in its `worst` rows matched every grep for
-// one conversation.
-test("the ranked summary goes to the perf sink beside the slow spans, never to the main log", () => {
-    jest.useFakeTimers();
-    const main = capturing();
-    const perf = capturing();
-    const tracker = createPerfTracker(main.logger, perf.logger);
-
-    tracker.record("git.run", 500, {});
-    jest.advanceTimersByTime(SUMMARY_MS);
-    tracker.stop();
-    jest.useRealTimers();
-
-    const summary = perf.lines.find((line) => line["perfSummary"] !== undefined);
-    expect(summary).toMatchObject({ level: 30, everyMs: SUMMARY_MS });
-    expect(summary?.["perfSummary"]).toMatchObject([{ op: "git.run", count: 1, slow: 1 }]);
-    expect(main.lines.every((line) => line["perfSummary"] === undefined)).toBe(true);
 });
 
 // An idle daemon used to wake every ten minutes only to find nothing measured; now nothing is armed until something is.

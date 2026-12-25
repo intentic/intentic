@@ -48,7 +48,7 @@ export const RESTART_STORM = { boots: 3, windowMs: 30 * 60_000 } as const;
 const KEPT_MS = 24 * 60 * 60_000;
 const KEPT_COUNT = 50;
 
-export interface BootFacts {
+interface BootFacts {
     readonly bootedAt: number;
     // The boot before this one, when there was one on the record.
     readonly previousBootAt?: number;
@@ -69,11 +69,10 @@ export const keptBoots = (boots: readonly number[], now: number): number[] =>
 export const bootFactsOf = (
     earlier: readonly number[],
     now: number,
-    storm: { readonly boots: number; readonly windowMs: number } = RESTART_STORM,
     neverStarted: ReadonlySet<number> = new Set(),
 ): BootFacts => {
     const before = earlier.filter((at) => at <= now).toSorted((a, b) => a - b);
-    const inWindow = before.filter((at) => now - at <= storm.windowMs);
+    const inWindow = before.filter((at) => now - at <= RESTART_STORM.windowMs);
     const unstarted = inWindow.filter((at) => neverStarted.has(at)).length;
     const bootsInWindow = inWindow.length - unstarted + 1;
     const previousBootAt = before.at(-1);
@@ -82,7 +81,7 @@ export const bootFactsOf = (
         ...opt("previousBootAt", previousBootAt),
         bootsInWindow,
         ...opt("neverStartedInWindow", unstarted > 0 ? unstarted : undefined),
-        storm: bootsInWindow >= storm.boots,
+        storm: bootsInWindow >= RESTART_STORM.boots,
     };
 };
 
@@ -121,7 +120,7 @@ export const recordBoot = (
         if (netd.unreadable !== undefined) {
             logger.warn({ reason: netd.unreadable }, "boot: netd's record of the daemons it killed could not be read, so every boot counts towards a restart storm");
         }
-        const facts = bootFactsOf(earlier, now, RESTART_STORM, neverStartedBoots(earlier, netd.rows));
+        const facts = bootFactsOf(earlier, now, neverStartedBoots(earlier, netd.rows));
         return restartAskedAt === undefined ? facts : { ...facts, restartAskedAt };
     })();
     return recorded;
@@ -136,9 +135,9 @@ export const resetBootRecord = (): void => {
 };
 
 /** The owner's card for a storm, on the boot record's own file, for the life of this run. */
-export const restartStormProblem = (facts: BootFacts, windowMs: number = RESTART_STORM.windowMs): ManifestProblem => ({
+const restartStormProblem = (facts: BootFacts): ManifestProblem => ({
     kind: "invalidEntry",
-    detail: `The sandbox restarted ${String(facts.bootsInWindow)} times within ${String(Math.round(windowMs / 60_000))} minutes, so this start resumed none of the agent turns those restarts cut`,
+    detail: `The sandbox restarted ${String(facts.bootsInWindow)} times within ${String(RESTART_STORM.windowMs / 60_000)} minutes, so this start resumed none of the agent turns those restarts cut`,
     fix: "Each waits as interrupted in its conversation: send a message there to carry it on. If the restarts go on, the sandbox's log says what keeps ending it.",
 });
 

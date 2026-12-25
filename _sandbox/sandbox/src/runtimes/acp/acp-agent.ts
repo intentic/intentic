@@ -21,7 +21,6 @@ import {
     withTurnCap,
     expiredFrame,
 } from "../decorators/turn-watchdog.js";
-import { opt } from "../../opt.js";
 import { answerVendorAsk } from "../decorators/vendor-ask.js";
 import { withStderrTail } from "../../engines/failure-sentences.js";
 import { textPlanTurn, vendorTurn } from "../decorators/vendor-turn.js";
@@ -53,15 +52,10 @@ export interface AcpTurnOptions {
     readonly model?: string | undefined;
 }
 
-
 // The plan card is the daemon's on every ACP agent, whatever modes it advertises: the protocol has no signal that a plan
 // is ready for a yes, so the emulation (plan-mode.ts) runs the two phases, with the agent's own plan mode under the first
 // where it has one (acp-events modes.ts).
 const EMULATED_PLAN: Pick<AgentCapabilities, "permissions" | "editChecks"> = { permissions: "plan", editChecks: ACP.editChecks };
-
-
-
-
 
 // A command line as the rulebook and the dedupe read it: spacing collapsed, so one call's two spellings match.
 const normalizedProgram = (program: string): string => program.trim().replaceAll(/\s+/g, " ");

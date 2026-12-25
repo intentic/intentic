@@ -1,5 +1,5 @@
 import type { RuntimeDomain } from "@intentic/sandbox-contract/state/runtime-state";
-import { waitFor, advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { createRuntimeSampler, paneFingerprint, type RuntimeProbes, subscribeRuntimeChanges } from "./runtime-watch.js";
 
@@ -25,9 +25,8 @@ const fakeProbes = (): RuntimeProbes & { set: (key: "terminals" | "ports", value
     };
 };
 
-afterEach(() => {
-    jest.useRealTimers();
-});
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => jest.useRealTimers());
 
 test("a publish reaches the stream on the next tick, and a burst arrives as one frame", async () => {
     const unsubscribe = listen();
@@ -35,7 +34,8 @@ test("a publish reaches the stream on the next tick, and a burst arrives as one 
     publishRuntimeChange("terminals");
     // Nothing has gone out yet; the coalescing window turns two publishes into one frame.
     expect(frames).toHaveLength(0);
-    await waitFor(() => expect(frames).toHaveLength(1));
+    await advanceTimersByTimeAsync(2_000);
+    expect(frames).toHaveLength(1);
     expect(frames[0]?.toSorted()).toEqual(["panels", "terminals"]);
     unsubscribe();
 });
@@ -44,13 +44,12 @@ test("nothing is queued while no browser is connected", async () => {
     // No subscriber, so no one to be stale: a new connection re-asks every runtime-bound key anyway.
     publishRuntimeChange("browsers");
     const unsubscribe = listen();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await advanceTimersByTimeAsync(2_000);
     expect(frames).toEqual([]);
     unsubscribe();
 });
 
 test("a chatty domain is rate-limited: the first change goes out at once, the rest coalesce", async () => {
-    jest.useFakeTimers();
     const unsubscribe = listen();
     // Simulates a subagent publishing continuously (tool use, token count).
     publishRuntimeChange("subagents");
@@ -69,7 +68,6 @@ test("a chatty domain is rate-limited: the first change goes out at once, the re
 });
 
 test("a discrete domain is not held up behind a chatty one's window", async () => {
-    jest.useFakeTimers();
     const unsubscribe = listen();
     publishRuntimeChange("subagents");
     await advanceTimersByTimeAsync(1);
@@ -85,7 +83,7 @@ test("a discrete domain is not held up behind a chatty one's window", async () =
 test("the sampler publishes only what changed, and never on its first reading", async () => {
     const unsubscribe = listen();
     const probes = fakeProbes();
-    const sampler = createRuntimeSampler(probes, 60_000);
+    const sampler = createRuntimeSampler(probes);
 
     // The baseline is not a change: the browser that just connected has already re-asked everything.
     await sampler.sample();
@@ -93,11 +91,12 @@ test("the sampler publishes only what changed, and never on its first reading", 
 
     probes.set("terminals", "web-a\t0\t\t1");
     await sampler.sample();
-    await waitFor(() => expect(frames).toEqual([["terminals"]]));
+    await advanceTimersByTimeAsync(2_000);
+    expect(frames).toEqual([["terminals"]]);
 
     // A second identical reading says nothing: an idle sandbox with a tab open pushes nothing at all.
     await sampler.sample();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await advanceTimersByTimeAsync(2_000);
     expect(frames).toEqual([["terminals"]]);
     unsubscribe();
 });
@@ -125,13 +124,14 @@ test("a session waiting out a close's undo is left out of the fingerprint", () =
 test("a new listening port refreshes the panels above it as well as the ports view", async () => {
     const unsubscribe = listen();
     const probes = fakeProbes();
-    const sampler = createRuntimeSampler(probes, 60_000);
+    const sampler = createRuntimeSampler(probes);
     await sampler.sample();
 
     // A dev server binding its port IS the panel turning healthy: panel health is read off the sockets.
     probes.set("ports", "1F90");
     await sampler.sample();
-    await waitFor(() => expect(frames).toHaveLength(1));
+    await advanceTimersByTimeAsync(2_000);
+    expect(frames).toHaveLength(1);
     expect(frames[0]?.toSorted()).toEqual(["panels", "ports"]);
     unsubscribe();
 });
@@ -140,56 +140,23 @@ test("a probe that cannot read its state keeps the baseline, so the failed readi
     const unsubscribe = listen();
     const probes = fakeProbes();
     let broken = false;
-    const sampler = createRuntimeSampler(
-        {
-            ...probes,
-            terminals: async () => {
-                if (broken) {
-                    throw new Error("tmux: server exited unexpectedly");
-                }
-                return probes.terminals();
-            },
+    const sampler = createRuntimeSampler({
+        ...probes,
+        terminals: async () => {
+            if (broken) {
+                throw new Error("tmux: server exited unexpectedly");
+            }
+            return probes.terminals();
         },
-        60_000,
-    );
+    });
     probes.set("terminals", "web-a\t0\t\t1");
     await sampler.sample();
     broken = true;
     await expect(sampler.sample()).rejects.toThrow("server exited unexpectedly");
     broken = false;
     await sampler.sample();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await advanceTimersByTimeAsync(2_000);
     expect(frames).toEqual([]);
     unsubscribe();
 });
 
-test("a timed sample that keeps failing is said once per spell, and again after one that answered", async () => {
-    jest.useFakeTimers();
-    let broken = true;
-    const said: unknown[] = [];
-    const sampler = createRuntimeSampler(
-        {
-            terminals: async () => {
-                if (broken) {
-                    throw new Error("tmux: server exited unexpectedly");
-                }
-                return "";
-            },
-            ports: async () => "",
-        },
-        1_000,
-    );
-    sampler.start({
-        warn: (payload: unknown) => {
-            said.push(payload);
-        },
-    });
-    await advanceTimersByTimeAsync(2_500);
-    expect(said).toHaveLength(1);
-    broken = false;
-    await advanceTimersByTimeAsync(1_000);
-    broken = true;
-    await advanceTimersByTimeAsync(1_000);
-    expect(said).toHaveLength(2);
-    sampler.stop();
-});

@@ -48,6 +48,10 @@ const claimDerived = async (dir: string, landings: readonly Landing[], origins: 
     }
 };
 
+/** The paths `id` still claims, out of what `forRepo` answered: what a commit of its landed work carries. */
+export const claimedPaths = (origins: Readonly<Record<string, readonly string[]>>, id: string): string[] =>
+    Object.keys(origins).filter((path) => origins[path]?.includes(id) === true);
+
 export interface AgentOrigins {
     // path -> ids that landed it, newest first; empty when nothing here is attributable.
     readonly forRepo: (repo: string, dir: string, head?: string, view?: GitView) => Promise<Readonly<Record<string, readonly string[]>>>;

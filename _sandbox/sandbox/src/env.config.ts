@@ -220,7 +220,7 @@ export const loadConfig = (): Config => loadPuristicConfig(definition);
 // Every environment name a `secret: true` leaf above is read from: what boot takes out of the daemon's own environment
 // once loaded, so no child inherits it (seams/sealed-env.ts), and what the tmux server's environment is scrubbed of.
 // Derived from the schema, so marking a new leaf secret is the whole change.
-export const CONFIG_SECRET_ENV: readonly string[] = inspectSchema(configSchema)
+const CONFIG_SECRET_ENV: readonly string[] = inspectSchema(configSchema)
     .filter((leaf) => leaf.secret)
     .map((leaf) => leaf.envName);
 

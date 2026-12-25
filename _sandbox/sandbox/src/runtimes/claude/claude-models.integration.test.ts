@@ -13,517 +13,202 @@ import { CLI_PROBE_TIMEOUT_MS, createClaudeCatalog, MODELS_TTL_MS } from "./clau
 // Catalog's two-source merge (CLI aliases + REST /v1/models), falling live merge to persisted last-known-good to seed
 // floor. Every test's rule: only rows naming a version are offered; aliases are mined for effort/badges, then dropped.
 
-const emptyStore = { list: async () => [] } as unknown as ClaudeStore;
-const noContainerToken = { claudeCodeOauthToken: "" } as unknown as Config;
-// Container credential the REST rung falls to, since the store is empty.
-const containerToken = { claudeCodeOauthToken: "oauth-token" } as unknown as Config;
-// Fails the way an unreachable or unauthenticated CLI does, so every read descends past the live tier.
-const discoveryFails = async (): Promise<Model[]> => {
+type Discover = NonNullable<NonNullable<Parameters<typeof createClaudeCatalog>[4]>["discover"]>;
+interface Row {
+    readonly id: string;
+    readonly display_name: string;
+}
+
+// Fails the way an unreachable or unauthenticated CLI does.
+const cliFails: Discover = async () => {
     throw new Error("claude code cli unavailable");
 };
-// Both REST stubs keep the suite hermetic: the real fetch would reach api.anthropic.com from a unit test.
-const apiReturns = (models: { id: string; display_name: string }[]): typeof fetch =>
-    (async () => new Response(JSON.stringify({ data: models }), { status: 200 })) as unknown as typeof fetch;
-const apiFails = (async () => {
+const cliSays =
+    (...models: Model[]): Discover =>
+    async () =>
+        models;
+// Every REST stub keeps the suite hermetic: the real fetch would reach api.anthropic.com from a unit test.
+const answering = (answer: (token: string | undefined) => Response): typeof fetch =>
+    (async (_url: RequestInfo | URL, init?: RequestInit) =>
+        answer(new Headers(init?.headers).get("authorization")?.replace("Bearer ", ""))) as unknown as typeof fetch;
+const restSays = (...data: Row[]): typeof fetch => answering(() => Response.json({ data }));
+const restFails = answering(() => {
     throw new Error("network unreachable");
-}) as unknown as typeof fetch;
+});
+const refusal = (message = "no"): Response => Response.json({ error: { type: "permission_error", message } }, { status: 403 });
+const restServes = (token: string, ...data: Row[]): typeof fetch => answering((asked) => (asked === token ? Response.json({ data }) : refusal()));
 
-const catalogIn = async (persisted?: Model[]): Promise<{ models: Model[]; default: string }> => {
+const storeOf = (ids: readonly string[]): ClaudeStore =>
+    unstubbed<ClaudeStore>("claudeStore", {
+        list: async () => ids.map((id, index) => ({ id, label: id, connectedAt: index })),
+        read: async (id) => ({ id, connectedAt: 0, accessToken: `token-${id}`, refreshToken: `refresh-${id}`, expiresAt: Date.now() + 3_600_000 }),
+    });
+
+interface Setup {
+    readonly accounts?: readonly string[];
+    // The container credential REST falls to; on unless a test is about having none.
+    readonly containerToken?: boolean;
+    readonly persisted?: readonly object[];
+    readonly cli?: Discover;
+    readonly rest?: typeof fetch;
+}
+const catalogOf = async ({ accounts = [], containerToken = true, persisted, cli = cliFails, rest = restFails }: Setup) => {
     const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
     const persistPath = join(dir, "models.json");
     if (persisted !== undefined) {
         await writeFile(persistPath, JSON.stringify(persisted));
     }
-    return createClaudeCatalog(emptyStore, noContainerToken, dir, persistPath, discoveryFails, apiFails).models();
-};
-
-test("a successful discovery is written through, so the next offline read still has the new tier", async () => {
-    const live: Model[] = [
-        { id: "claude-fictional-9", label: "Claude Fictional 9", description: "A tier that postdates this build", badges: ["reasoning"] },
-    ];
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-    const persistPath = join(dir, "models.json");
-
-    // REST answers with nothing new, so the tier only the CLI names is the discovery under test.
-    const online = await createClaudeCatalog(emptyStore, containerToken, dir, persistPath, async () => live, apiReturns([])).models();
-    expect(online.models).toEqual(live);
-
-    // A separate catalog instance avoids the in-memory cache; this reads the file the first one wrote.
-    const offline = await createClaudeCatalog(emptyStore, noContainerToken, dir, persistPath, discoveryFails, apiFails).models();
-    expect(offline.models).toEqual(live);
-});
-
-test("offers the REST catalog's versioned models and no tier alias at all", async () => {
-    // An alias row can't say which version served a turn, so the picker offers only versioned rows.
-    const aliases: Model[] = [
-        { id: "default", label: "Default (recommended)", description: "Opus 4.8 with 1M context" },
-        { id: "opus[1m]", label: "Opus (1M context)" },
-        { id: "opus", label: "Opus", description: "Opus 4.8 with 1M context" },
-    ];
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-    const catalog = await createClaudeCatalog(
-        emptyStore,
-        containerToken,
-        dir,
-        join(dir, "models.json"),
-        async () => aliases,
-        apiReturns([
-            { id: "claude-opus-5", display_name: "Claude Opus 5" },
-            { id: "claude-opus-4-8", display_name: "Claude Opus 4.8" },
-        ]),
-    ).models();
-
-    // opus[1m] has a digit but no version segment, so it drops like the other aliases.
-    expect(catalog.models.map((model) => model.id)).toEqual(["claude-opus-5", "claude-opus-4-8"]);
-    expect(catalog.models.map((model) => model.label)).toEqual(["Claude Opus 5", "Claude Opus 4.8"]);
-    // Default follows the REST order (newest first), the provider's own ordering.
-    expect(catalog.default).toBe("claude-opus-5");
-});
-
-test("versioned rows inherit the effort levels and badges only the tier alias publishes", async () => {
-    // Effort levels and badges come from the alias per tier, inherited by every version; the description is not.
-    const aliases: Model[] = [
-        { id: "opus", label: "Opus", description: "Opus 4.8 with 1M context", efforts: ["low", "high", "max"], badges: ["reasoning"] },
-        { id: "haiku", label: "Haiku", efforts: ["low"], badges: ["fast"] },
-    ];
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-
-    const catalog = await createClaudeCatalog(
-        emptyStore,
-        containerToken,
-        dir,
-        join(dir, "models.json"),
-        async () => aliases,
-        apiReturns([
-            { id: "claude-opus-4-8", display_name: "Claude Opus 4.8" },
-            { id: "claude-haiku-4-5-20251001", display_name: "Claude Haiku 4.5" },
-            { id: "claude-fable-5", display_name: "Claude Fable 5" },
-        ]),
-    ).models();
-
-    expect(catalog.models).toEqual([
-        { id: "claude-opus-4-8", label: "Claude Opus 4.8", efforts: ["low", "high", "max"], badges: ["reasoning"] },
-        { id: "claude-haiku-4-5-20251001", label: "Claude Haiku 4.5", efforts: ["low"], badges: ["fast"] },
-        { id: "claude-fable-5", label: "Claude Fable 5" },
-    ]);
-});
-
-test("a REST failure descends the ladder rather than serving the aliases the CLI returned", async () => {
-    // Nothing the CLI published names a version, so the read falls to the persisted last-known-good instead.
-    const recorded: Model[] = [{ id: "claude-opus-5", label: "Claude Opus 5" }];
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-    const persistPath = join(dir, "models.json");
-    await writeFile(persistPath, JSON.stringify(recorded));
-
-    const catalog = await createClaudeCatalog(
-        emptyStore,
-        containerToken,
-        dir,
-        persistPath,
-        async () => [{ id: "opus", label: "Opus" }],
-        apiFails,
-    ).models();
-
-    expect(catalog.models).toEqual(recorded);
-});
-
-test("a REST catalog that never answers times out and descends the ladder like an unreachable one", async () => {
-    const recorded: Model[] = [{ id: "claude-opus-5", label: "Claude Opus 5" }];
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-    const persistPath = join(dir, "models.json");
-    await writeFile(persistPath, JSON.stringify(recorded));
     const warned: unknown[] = [];
+    const config = { claudeCodeOauthToken: containerToken ? "oauth-token" : "" } as unknown as Config;
     const logger = {
-        warn: (payload: unknown) => {
-            warned.push(payload);
+        warn: (fields: unknown) => {
+            warned.push(fields);
         },
     };
+    return {
+        catalog: createClaudeCatalog(storeOf(accounts), config, dir, persistPath, { discover: cli, fetchImpl: rest, logger }),
+        warned,
+        // What a restart that reaches neither source opens on: the file alone.
+        restarted: async () => (await createClaudeCatalog(storeOf([]), config, dir, persistPath, { discover: cliFails, fetchImpl: restFails }).models()).models,
+    };
+};
+const modelsOf = async (setup: Setup): Promise<readonly Model[]> => (await (await catalogOf(setup)).catalog.models()).models;
 
+const OPUS_5: Model = { id: "claude-opus-5", label: "Claude Opus 5" };
+const SONNET_5: Model = { id: "claude-sonnet-5", label: "Claude Sonnet 5" };
+const REST_OPUS_5: Row = { id: "claude-opus-5", display_name: "Claude Opus 5" };
+// The one tier the CLI publishes with a full id.
+const FABLE: Model = { id: "claude-fable-5-1", label: "Fable", efforts: ["low", "max"], badges: ["reasoning"] };
+const OPUS_ALIAS: Model = { id: "opus", label: "Opus", description: "Opus 4.8 with 1M context", efforts: ["low", "high", "max"], badges: ["reasoning"] };
+
+test("offers the REST catalog's versioned models, dressed in what only the tier alias publishes, and no alias at all", async () => {
+    const { catalog, restarted } = await catalogOf({
+        // An alias row can't say which version served a turn. opus[1m] has a digit but no version segment, so it goes too.
+        cli: cliSays({ id: "default", label: "Default (recommended)" }, { ...OPUS_ALIAS, id: "opus[1m]", label: "Opus (1M context)" }, { id: "haiku", label: "Haiku", badges: ["fast"] }, FABLE),
+        rest: restSays({ id: "claude-opus-5", display_name: "Claude Opus 5" }, { id: "claude-haiku-4-5-20251001", display_name: "Claude Haiku 4.5" }, { id: "claude-fable-5-1", display_name: "Claude Fable 5.1" }, { id: "claude-sonnet-5", display_name: "Claude Sonnet 5" }),
+    });
+    const served = await catalog.models();
+    expect(served.models).toEqual([
+        // An id both report renders once, on the row that carries the metadata.
+        FABLE,
+        // The alias's description names one version, so it is not inherited.
+        { ...OPUS_5, efforts: ["low", "high", "max"], badges: ["reasoning"] },
+        { id: "claude-haiku-4-5-20251001", label: "Claude Haiku 4.5", badges: ["fast"] },
+        SONNET_5,
+    ]);
+    // The provider's own first-listed model, never a tier matched by name.
+    expect(served.default).toBe(FABLE.id);
+    // Written through whole, so the next offline start still has it.
+    expect(await restarted()).toEqual(served.models);
+});
+
+test("serves the REST catalog alone when the CLI is unreachable, and says why the efforts are gone", async () => {
+    const { catalog, warned } = await catalogOf({ rest: restSays(REST_OPUS_5) });
+    expect((await catalog.models()).models).toEqual([OPUS_5]);
+    expect(warned).toEqual([{ err: new Error("claude code cli unavailable") }]);
+});
+
+/* With REST out, the CLI names a version for Fable alone; that one row used to be cached for the hour and persisted as
+   the whole catalog, so it is padded with what was last known, else the seed floor. */
+test.each<[string, Setup, readonly Model[]]>([
+    ["the persisted catalog where REST is unreachable", { persisted: [OPUS_5, SONNET_5], cli: cliSays(FABLE) }, [FABLE, OPUS_5, SONNET_5]],
+    ["the persisted catalog where REST answers a page that is no catalog", { persisted: [OPUS_5], cli: cliSays(FABLE), rest: answering(() => new Response("<html>sign in to the wifi</html>")) }, [FABLE, OPUS_5]],
+    ["the persisted catalog where the CLI names only aliases", { persisted: [OPUS_5], cli: cliSays(OPUS_ALIAS) }, [{ ...OPUS_5, efforts: ["low", "high", "max"], badges: ["reasoning"] }]],
+    ["the persisted catalog where neither source answers", { persisted: [{ ...OPUS_5, description: "kept", badges: ["fast"] }, SONNET_5] }, [{ ...OPUS_5, description: "kept", badges: ["fast"] }, SONNET_5]],
+    ["the seed floor where nothing was persisted", { cli: cliSays(FABLE) }, [FABLE, ...CLAUDE_SEED_MODELS]],
+    ["the seed floor before any sign-in, with no credential to ask REST with", { containerToken: false, cli: cliSays(FABLE) }, [FABLE, ...CLAUDE_SEED_MODELS]],
+    // Disk state is untrusted: a row of an older build's shape rejects the file, and an alias never comes back out of it.
+    ["the seed floor where the file is of an older build", { persisted: [{ id: "claude-fictional-9" }] }, CLAUDE_SEED_MODELS],
+    ["the versioned rows of a file that also holds aliases", { persisted: [{ id: "opus", label: "Opus" }, OPUS_5] }, [OPUS_5]],
+])("falls to %s", async (_what, setup, expected) => {
+    const { catalog, restarted } = await catalogOf(setup);
+    const served = await catalog.models();
+    expect(served.models).toEqual([...expected]);
+    expect(served.default).toBe(expected[0]!.id);
+    expect(await restarted()).toEqual([...expected]);
+});
+
+test("a source that never answers is given up on at its deadline, told to stop, and read as an unreachable one", async () => {
+    const signals: AbortSignal[] = [];
+    const hangs: Discover = (_token, _cwd, signal) => {
+        signals.push(signal);
+        return new Promise(() => {});
+    };
+    const { catalog, warned } = await catalogOf({ persisted: [OPUS_5], cli: hangs, rest: stalledFetch });
     const timeouts = expireTimeouts();
     try {
-        const catalog = await createClaudeCatalog(emptyStore, containerToken, dir, persistPath, discoveryFails, stalledFetch, logger).models();
-        expect(catalog.models).toEqual(recorded);
+        expect((await catalog.models()).models).toEqual([OPUS_5]);
         expect(timeouts.asked).toEqual([CLI_PROBE_TIMEOUT_MS, DISCOVERY_TIMEOUT_MS]);
     } finally {
         timeouts.mockRestore();
     }
-    // Logged as unreachable, with the timeout as its reason; the CLI rung failing first logs its own line.
+    expect(signals[0]?.aborted).toBe(true);
     expect(warned).toContainEqual({ error: "The operation was aborted due to timeout" });
 });
 
-test("serves the REST catalog alone when the CLI is unreachable, rather than falling to the floor", async () => {
-    // The REST rung answers over plain HTTP, so it survives the conditions that kill the CLI probe.
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-
-    const catalog = await createClaudeCatalog(
-        emptyStore,
-        containerToken,
-        dir,
-        join(dir, "models.json"),
-        discoveryFails,
-        apiReturns([{ id: "claude-opus-5", display_name: "Claude Opus 5" }]),
-    ).models();
-
-    expect(catalog.models).toEqual([{ id: "claude-opus-5", label: "Claude Opus 5" }]);
-    expect(catalog.default).toBe("claude-opus-5");
-});
-
-test("an id both sources report renders once, keeping the alias row that carries the metadata", async () => {
-    const aliases: Model[] = [{ id: "claude-opus-5", label: "Opus", description: "Opus 5", badges: ["reasoning"] }];
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-
-    const catalog = await createClaudeCatalog(
-        emptyStore,
-        containerToken,
-        dir,
-        join(dir, "models.json"),
-        async () => aliases,
-        apiReturns([{ id: "claude-opus-5", display_name: "Claude Opus 5" }]),
-    ).models();
-
-    expect(catalog.models).toEqual(aliases);
-});
-
-test("serves the persisted last-known-good catalog when discovery fails, presentation data intact", async () => {
-    const recorded: Model[] = [
-        { id: "claude-fictional-9", label: "Claude Fictional 9", description: "A tier that postdates this build", badges: ["reasoning"] },
-        { id: "claude-fictional-9-fast", label: "Claude Fictional 9 Fast", badges: ["fast"] },
-    ];
-
-    const catalog = await catalogIn(recorded);
-
-    // Persisting full records, not bare ids, lets an unhardcoded tier survive a restart with its display data.
-    expect(catalog.models).toEqual(recorded);
-    expect(catalog.default).toBe("claude-fictional-9");
-});
-
-test("falls back to the seed floor when nothing has been persisted yet", async () => {
-    const catalog = await catalogIn();
-
-    // Seed floor is versioned like every rung, so a daemon that reached neither source offers nameable models.
-    expect(catalog.models).toEqual([...CLAUDE_SEED_MODELS]);
-    expect(catalog.default).toBe(CLAUDE_SEED_MODELS[0]!.id);
-});
-
-test("treats a corrupt or older-build persisted file as absent rather than serving it half-formed", async () => {
-    // Missing label matches a pre-widening file shape; the schema parse rejects the whole file, not just the row.
-    const catalog = await catalogIn([{ id: "claude-fictional-9" } as Model]);
-
-    expect(catalog.models).toEqual([...CLAUDE_SEED_MODELS]);
-});
-
-test("a persisted file carrying tier aliases can't put an unnameable row back in the picker", async () => {
-    // Persisted disk state is untrusted, so the versioned-only rule applies on the way out too.
-    const catalog = await catalogIn([
-        { id: "opus", label: "Opus" },
-        { id: "claude-opus-5", label: "Claude Opus 5" },
-        { id: "haiku", label: "Haiku" },
-    ]);
-
-    expect(catalog.models).toEqual([{ id: "claude-opus-5", label: "Claude Opus 5" }]);
-    expect(catalog.default).toBe("claude-opus-5");
-});
-
-test("the default is the provider's own first-listed model, never a tier matched by name", async () => {
-    // Opus sits last on purpose: the default follows list order, the provider's own, not a name match.
-    const catalog = await catalogIn([
-        { id: "claude-haiku-9", label: "Claude Haiku 9" },
-        { id: "claude-opus-9", label: "Claude Opus 9" },
-    ]);
-
-    expect(catalog.default).toBe("claude-haiku-9");
-});
-
-// One account whose token the REST catalog refuses (an org that forbids OAuth REST, a revoked or rate-limited token).
-const storeOf = (...ids: string[]): ClaudeStore =>
-    ({
-        list: async () => ids.map((id, index) => ({ id, connectedAt: index })),
-        read: async (id: string) => ({ id, accessToken: `token-${id}`, refreshToken: `refresh-${id}`, expiresAt: Date.now() + 3_600_000 }),
-    }) as unknown as ClaudeStore;
-// Answers 200 for one bearer token only; every other is refused the way Anthropic refuses an org's OAuth REST.
-const apiServing = (token: string, models: { id: string; display_name: string }[]): typeof fetch =>
-    (async (_url: RequestInfo | URL, init?: RequestInit) =>
-        new Headers(init?.headers).get("authorization") === `Bearer ${token}`
-            ? new Response(JSON.stringify({ data: models }), { status: 200 })
-            : new Response(JSON.stringify({ error: { type: "permission_error" } }), { status: 403 })) as unknown as typeof fetch;
-
-test("a CLI alias carrying a versioned id can't shrink the persisted catalog while REST is refused", async () => {
-    // The CLI publishes Fable with a full id; with REST out, that one row used to be filed as the whole catalog.
-    const fable: Model = { id: "claude-fable-5-1", label: "Fable", efforts: ["low", "max"], badges: ["reasoning"] };
-    const recorded: Model[] = [
-        { id: "claude-opus-5", label: "Claude Opus 5" },
-        { id: "claude-sonnet-5", label: "Claude Sonnet 5" },
-    ];
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-    const persistPath = join(dir, "models.json");
-    await writeFile(persistPath, JSON.stringify(recorded));
-
-    const catalog = await createClaudeCatalog(emptyStore, containerToken, dir, persistPath, async () => [fable], apiFails).models();
-
-    expect(catalog.models).toEqual([fable, ...recorded]);
-    expect(catalog.default).toBe("claude-fable-5-1");
-    // The file holds the union too, so a restart doesn't open on the one row either.
-    const reread = await createClaudeCatalog(emptyStore, noContainerToken, dir, persistPath, discoveryFails, apiFails).models();
-    expect(reread.models).toEqual([fable, ...recorded]);
-});
-
-test("with nothing persisted, a refused REST read pads the CLI's versioned rows with the seed floor", async () => {
-    const fable: Model = { id: "claude-fable-5-1", label: "Fable" };
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-
-    const catalog = await createClaudeCatalog(emptyStore, containerToken, dir, join(dir, "models.json"), async () => [fable], apiFails).models();
-
-    expect(catalog.models).toEqual([fable, ...CLAUDE_SEED_MODELS]);
-});
-
-// A new sandbox opens its picker before any sign-in. With no token REST cannot be asked, and the CLI names a version
-// for Fable alone: filed as the whole catalog, that one row was cached for the hour and persisted as last-known-good.
-test("with no credential to ask REST with, the CLI's versioned rows are padded rather than filed as the catalog", async () => {
-    const fable: Model = { id: "claude-fable-5-1", label: "Fable", efforts: ["low", "max"], badges: ["reasoning"] };
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-    const persistPath = join(dir, "models.json");
-    // Every REST read that fails is logged (see below), so an empty log is REST never having been asked.
-    const warned: unknown[] = [];
-
-    const catalog = await createClaudeCatalog(emptyStore, noContainerToken, dir, persistPath, async () => [fable], apiFails, {
-        warn: (payload: unknown) => {
-            warned.push(payload);
-        },
-    }).models();
-
-    expect(catalog.models).toEqual([fable, ...CLAUDE_SEED_MODELS]);
-    expect(warned).toEqual([]);
-    // And the file a restart opens on holds the padded list, not the one row.
-    const reread = await createClaudeCatalog(emptyStore, noContainerToken, dir, persistPath, discoveryFails, apiFails).models();
-    expect(reread.models).toEqual([fable, ...CLAUDE_SEED_MODELS]);
-});
-
-// The cache is not keyed by the credential that answered, so the account door forgets it on connect: the next read
-// asks REST with the new token instead of serving the token-less answer until the window runs out.
-test("a forgotten catalog rediscovers with the account connected since, instead of serving the token-less answer", async () => {
-    const fable: Model = { id: "claude-fable-5-1", label: "Fable" };
-    // Everything the seed floor names, plus a tier only REST knows: what the new token can see and no token could.
-    const rest = [
-        { id: "claude-fictional-9", display_name: "Claude Fictional 9" },
-        ...CLAUDE_SEED_MODELS.map((model) => ({ id: model.id, display_name: model.label })),
-    ];
-    const connected: string[] = [];
-    const store = unstubbed<ClaudeStore>("claudeStore", {
-        list: async () => connected.map((id, index) => ({ id, label: id, connectedAt: index })),
-        read: async (id) => ({ id, connectedAt: 0, accessToken: `token-${id}`, refreshToken: `refresh-${id}`, expiresAt: Date.now() + 3_600_000 }),
-    });
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-    const catalog = createClaudeCatalog(store, noContainerToken, dir, join(dir, "models.json"), async () => [fable], apiServing("token-a", rest));
-
-    const before = await catalog.models();
-    expect(before.models).toEqual([fable, ...CLAUDE_SEED_MODELS]);
-
-    connected.push("a");
-    // Still the cached answer: nothing has told the catalog a credential arrived.
-    expect((await catalog.models()).models).toEqual(before.models);
-    catalog.forget();
-
-    expect((await catalog.models()).models).toEqual([fable, { id: "claude-fictional-9", label: "Claude Fictional 9" }, ...CLAUDE_SEED_MODELS]);
-});
-
 test("the REST catalog is read on the first account that answers, not only the first connected", async () => {
-    // The first-connected account's org forbids OAuth REST; the second's answers, and the catalog is the same for both.
-    const rest = [{ id: "claude-opus-5", display_name: "Claude Opus 5" }];
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-
-    const catalog = await createClaudeCatalog(
-        storeOf("forbidden-org", "personal"),
-        noContainerToken,
-        dir,
-        join(dir, "models.json"),
-        async () => [{ id: "opus", label: "Opus", efforts: ["low", "high"] }],
-        apiServing("token-personal", rest),
-    ).models();
-
-    expect(catalog.models).toEqual([{ id: "claude-opus-5", label: "Claude Opus 5", efforts: ["low", "high"] }]);
+    // The first-connected account's org forbids OAuth REST; the catalog is the same for both.
+    expect(await modelsOf({ accounts: ["forbidden-org", "personal"], containerToken: false, rest: restServes("token-personal", REST_OPUS_5) })).toEqual([OPUS_5]);
 });
 
-test("a refused REST read is logged with its status, never swallowed", async () => {
-    const warned: unknown[] = [];
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
+describe("as time passes", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const nextWindow = (): void => void jest.setSystemTime(Date.now() + MODELS_TTL_MS);
 
-    await createClaudeCatalog(storeOf("forbidden-org"), noContainerToken, dir, join(dir, "models.json"), async () => [], apiServing("other", []), {
-        warn: (payload: unknown) => {
-            warned.push(payload);
-        },
-    }).models();
-
-    expect(warned).toEqual([expect.objectContaining({ status: 403 })]);
-});
-
-test("a token whose organisation refuses OAuth REST is asked once, not on every refresh, until the accounts change", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-    const asked: string[] = [];
-    const orgRefuses = Object.assign(
-        async (_url: RequestInfo | URL, init?: RequestInit) => {
-            asked.push(new Headers(init?.headers).get("authorization") ?? "");
-            return new Response(
-                JSON.stringify({
-                    error: { type: "permission_error", message: "OAuth authentication is currently not allowed for this organization." },
-                }),
-                {
-                    status: 403,
-                },
-            );
-        },
-        { preconnect: fetch.preconnect },
-    );
-    const warned: unknown[] = [];
-    const catalog = createClaudeCatalog(storeOf("forbidden-org"), noContainerToken, dir, join(dir, "models.json"), async () => [], orgRefuses, {
-        warn: (payload: unknown) => {
-            warned.push(payload);
-        },
+    // The cache is not keyed by the credential that answered, so the account door forgets it on connect: the next read
+    // asks REST with the new token instead of serving the token-less answer until the window runs out.
+    test("a forgotten catalog rediscovers with the account connected since", async () => {
+        const accounts: string[] = [];
+        const { catalog } = await catalogOf({ accounts, containerToken: false, rest: restServes("token-a", { id: "claude-fictional-9", display_name: "Claude Fictional 9" }) });
+        const before = await catalog.models();
+        accounts.push("a");
+        // Still the cached answer: nothing has told the catalog a credential arrived.
+        expect((await catalog.models()).models).toEqual(before.models);
+        catalog.forget();
+        expect((await catalog.models()).models).toEqual([{ id: "claude-fictional-9", label: "Claude Fictional 9" }]);
     });
-    jest.useFakeTimers();
-    try {
+
+    test("a token whose organisation refuses OAuth REST is asked once, not on every refresh, until the accounts change", async () => {
+        const asked: (string | undefined)[] = [];
+        const orgRefuses = answering((token) => {
+            asked.push(token);
+            return refusal("OAuth authentication is currently not allowed for this organization.");
+        });
+        const { catalog, warned } = await catalogOf({ accounts: ["forbidden-org"], containerToken: false, cli: cliSays(), rest: orgRefuses });
         await catalog.models();
-        jest.setSystemTime(Date.now() + 2 * MODELS_TTL_MS);
+        nextWindow();
         await catalog.models();
-        expect(asked).toEqual(["Bearer token-forbidden-org"]);
+        expect(asked).toEqual(["token-forbidden-org"]);
         expect(warned).toEqual([expect.objectContaining({ status: 403, retry: "when this credential changes" })]);
         catalog.forget();
         await catalog.models();
         expect(asked).toHaveLength(2);
-    } finally {
-        jest.useRealTimers();
-    }
-});
+    });
 
-test("a failed CLI discovery is logged with its error, since every versioned row loses its efforts without it", async () => {
-    const warned: unknown[] = [];
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-
-    await createClaudeCatalog(
-        emptyStore,
-        containerToken,
-        dir,
-        join(dir, "models.json"),
-        discoveryFails,
-        apiReturns([{ id: "claude-opus-5", display_name: "Claude Opus 5" }]),
-        {
-            warn: (payload: unknown) => {
-                warned.push(payload);
-            },
-        },
-    ).models();
-
-    expect(warned).toEqual([{ err: new Error("claude code cli unavailable") }]);
-});
-
-test("an unreadable 200 from REST descends the ladder instead of filing the CLI's rows as the whole catalog", async () => {
-    const fable: Model = { id: "claude-fable-5-1", label: "Fable" };
-    const recorded: Model[] = [
-        { id: "claude-opus-5", label: "Claude Opus 5" },
-        { id: "claude-sonnet-5", label: "Claude Sonnet 5" },
-    ];
-    const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-    const persistPath = join(dir, "models.json");
-    await writeFile(persistPath, JSON.stringify(recorded));
-    const warned: unknown[] = [];
-    const captivePortal = (async () => new Response("<html>sign in to the wifi</html>", { status: 200 })) as unknown as typeof fetch;
-
-    const catalog = await createClaudeCatalog(emptyStore, containerToken, dir, persistPath, async () => [fable], captivePortal, {
-        warn: (payload: unknown) => {
-            warned.push(payload);
-        },
-    }).models();
-
-    expect(catalog.models).toEqual([fable, ...recorded]);
-    expect(warned).toEqual([expect.objectContaining({ status: 200 })]);
-});
-
-// A model Anthropic launches is listed by REST at once; the picker is behind it only by the answer's window, and that
-// window can be short because re-reading REST never respawns the CLI, whose list cannot change while the daemon runs.
-test("a model REST starts listing is offered within a minute, without probing the CLI again", async () => {
-    let clock = 1_000_000;
-    const now = jest.spyOn(Date, "now").mockImplementation(() => clock);
-    try {
-        const rest = [{ id: "claude-opus-5-5", display_name: "Claude Opus 5.5" }];
+    // A model Anthropic launches is listed by REST at once; the picker is behind it only by the answer's window, and that
+    // window can be short because re-reading REST never respawns the CLI, whose list cannot change while the daemon runs.
+    test("a model REST starts listing is offered within a window, without probing a CLI that answered again", async () => {
+        const rest = [REST_OPUS_5];
         let probes = 0;
-        const cli = async (): Promise<Model[]> => {
-            probes += 1;
-            return [{ id: "opus", label: "Opus", efforts: ["low", "max"] }];
-        };
-        const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-        const catalog = createClaudeCatalog(emptyStore, containerToken, dir, join(dir, "models.json"), cli, apiReturns(rest));
-
-        expect((await catalog.models()).models.map((model) => model.id)).toEqual(["claude-opus-5-5"]);
-        rest.unshift({ id: "claude-opus-5-6", display_name: "Claude Opus 5.6" });
-        expect((await catalog.models()).models.map((model) => model.id)).toEqual(["claude-opus-5-5"]);
-
-        clock += 60_000;
-        const after = await catalog.models();
-        expect(after.models.map((model) => model.id)).toEqual(["claude-opus-5-6", "claude-opus-5-5"]);
-        // The tier alias read once still lends its efforts to the row that arrived since.
-        expect(after.models[0]).toEqual({ id: "claude-opus-5-6", label: "Claude Opus 5.6", efforts: ["low", "max"] });
-        expect(probes).toBe(1);
-    } finally {
-        now.mockRestore();
-    }
-});
-
-// A CLI that starts and never answers once held every catalog read, and the capacity picture with them, until a restart.
-test("a CLI probe that never answers is given up on, told to stop, and tried again on the next discovery", async () => {
-    let clock = 1_000_000;
-    const now = jest.spyOn(Date, "now").mockImplementation(() => clock);
-    try {
-        const signals: AbortSignal[] = [];
-        const cli = (_token: string | undefined, _cwd: string, signal: AbortSignal): Promise<Model[]> => {
-            signals.push(signal);
-            return signals.length === 1 ? new Promise(() => {}) : Promise.resolve([{ id: "opus", label: "Opus", efforts: ["low", "max"] }]);
-        };
-        const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-        const catalog = createClaudeCatalog(emptyStore, noContainerToken, dir, join(dir, "models.json"), cli, apiFails);
-
-        const timeouts = expireTimeouts();
-        try {
-            expect((await catalog.models()).models).toEqual([...CLAUDE_SEED_MODELS]);
-            expect(timeouts.asked).toEqual([CLI_PROBE_TIMEOUT_MS]);
-        } finally {
-            timeouts.mockRestore();
-        }
-        expect(signals[0]?.aborted).toBe(true);
-
-        clock += MODELS_TTL_MS;
-        await catalog.models();
-        expect(signals).toHaveLength(2);
-    } finally {
-        now.mockRestore();
-    }
-});
-
-test("a CLI probe that failed is tried again on the next discovery rather than held for the daemon's life", async () => {
-    let clock = 1_000_000;
-    const now = jest.spyOn(Date, "now").mockImplementation(() => clock);
-    try {
-        let probes = 0;
-        const cli = async (): Promise<Model[]> => {
+        const cli: Discover = async () => {
             probes += 1;
             if (probes === 1) {
                 throw new Error("claude code cli unavailable");
             }
-            return [{ id: "opus", label: "Opus", efforts: ["low", "max"] }];
+            return [OPUS_ALIAS];
         };
-        const dir = await mkdtemp(join(tmpdir(), "claude-models-"));
-        const catalog = createClaudeCatalog(
-            emptyStore,
-            containerToken,
-            dir,
-            join(dir, "models.json"),
-            cli,
-            apiReturns([{ id: "claude-opus-5-5", display_name: "Claude Opus 5.5" }]),
-        );
+        const { catalog } = await catalogOf({ cli, rest: answering(() => Response.json({ data: rest })) });
+        expect((await catalog.models()).models).toEqual([OPUS_5]);
+        rest.unshift({ id: "claude-opus-5-6", display_name: "Claude Opus 5.6" });
+        expect((await catalog.models()).models).toEqual([OPUS_5]);
 
-        expect((await catalog.models()).models).toEqual([{ id: "claude-opus-5-5", label: "Claude Opus 5.5" }]);
-        clock += MODELS_TTL_MS;
-        expect((await catalog.models()).models).toEqual([{ id: "claude-opus-5-5", label: "Claude Opus 5.5", efforts: ["low", "max"] }]);
+        nextWindow();
+        const dressed = { efforts: OPUS_ALIAS.efforts, badges: OPUS_ALIAS.badges };
+        // The probe that failed is tried again rather than held for the daemon's life.
+        expect((await catalog.models()).models).toEqual([{ id: "claude-opus-5-6", label: "Claude Opus 5.6", ...dressed }, { ...OPUS_5, ...dressed }]);
+        nextWindow();
+        await catalog.models();
         expect(probes).toBe(2);
-    } finally {
-        now.mockRestore();
-    }
+    });
 });

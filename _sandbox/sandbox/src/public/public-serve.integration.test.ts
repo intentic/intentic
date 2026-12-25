@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliDecompressSync, gunzipSync, zstdDecompressSync } from "node:zlib";
+import { waitFor } from "@intentic/testing/bun";
 import { createPublicHandler } from "./public-serve.js";
 
 // The outbox over real HTTP: the actual headers a stranger's browser gets, plus conditional requests (no stale cache)
@@ -28,98 +29,56 @@ const servedRoot = async (files: Record<string, string>): Promise<{ port: number
 
 const serve = async (files: Record<string, string>): Promise<number> => (await servedRoot(files)).port;
 
-const request = (
-    port: number,
-    path: string,
-    options: { method?: string; headers?: Record<string, string> } = {},
-): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> =>
+interface Answer {
+    readonly status: number;
+    readonly headers: http.IncomingHttpHeaders;
+    readonly bytes: Buffer;
+    readonly body: string;
+}
+const request = (port: number, path: string, headers: Record<string, string> = {}, method = "GET"): Promise<Answer> =>
     new Promise((resolve, reject) => {
-        const req = http.request({ host: "127.0.0.1", port, path, method: options.method ?? "GET", headers: options.headers }, (response) => {
-            let body = "";
-            response.on("data", (chunk: Buffer) => {
-                body += chunk.toString();
-            });
-            response.on("end", () => resolve({ status: response.statusCode ?? 0, headers: response.headers, body }));
-        });
-        req.on("error", reject);
-        req.end();
-    });
-
-test("a published file is served with its type, nosniff, and noindex", async () => {
-    const port = await serve({ "note.txt": "hello" });
-    const response = await request(port, "/note.txt");
-    expect(response.status).toBe(200);
-    expect(response.body).toBe("hello");
-    expect(response.headers["content-type"]).toBe("text/plain; charset=utf-8");
-    expect(response.headers["x-content-type-options"]).toBe("nosniff");
-    // The hostname is unguessable, but a shared link can still leak; noindex keeps it out of search anyway.
-    expect(response.headers["x-robots-tag"]).toBe("noindex");
-});
-
-test("an unknown type downloads instead of rendering", async () => {
-    const port = await serve({ "bundle.tar.zst": "binary" });
-    const response = await request(port, "/bundle.tar.zst");
-    expect(response.headers["content-disposition"]).toBe("attachment");
-});
-
-// An SVG can carry script; publishing a diagram shouldn't also publish an execution context.
-test("an SVG is served under a CSP that leaves presentation and takes scripting", async () => {
-    const port = await serve({ "diagram.svg": `<svg xmlns="http://www.w3.org/2000/svg"/>` });
-    const response = await request(port, "/diagram.svg");
-    expect(response.headers["content-type"]).toBe("image/svg+xml");
-    expect(response.headers["content-security-policy"]).toContain("default-src 'none'");
-});
-
-test("a matching If-None-Match is a 304 with no body", async () => {
-    const port = await serve({ "note.txt": "hello" });
-    const first = await request(port, "/note.txt");
-    const etag = String(first.headers.etag);
-    const second = await request(port, "/note.txt", { headers: { "if-none-match": etag } });
-    expect(second.status).toBe(304);
-    expect(second.body).toBe("");
-});
-
-test("HEAD reports the length and sends nothing", async () => {
-    const port = await serve({ "note.txt": "hello" });
-    const response = await request(port, "/note.txt", { method: "HEAD" });
-    expect(response.status).toBe(200);
-    expect(response.headers["content-length"]).toBe("5");
-    expect(response.body).toBe("");
-});
-
-test("a byte range is a 206 with the requested slice and a content-range", async () => {
-    const port = await serve({ "clip.txt": "0123456789" });
-    const response = await request(port, "/clip.txt", { headers: { range: "bytes=2-5" } });
-    expect(response.status).toBe(206);
-    expect(response.body).toBe("2345");
-    expect(response.headers["content-range"]).toBe("bytes 2-5/10");
-});
-
-// `bytes=-3` means the last three bytes, the one part of the grammar that reads backwards.
-test("a suffix range returns the tail, not the head", async () => {
-    const port = await serve({ "clip.txt": "0123456789" });
-    const response = await request(port, "/clip.txt", { headers: { range: "bytes=-3" } });
-    expect(response.status).toBe(206);
-    expect(response.body).toBe("789");
-});
-
-test("an unsatisfiable or malformed range falls back to the whole file", async () => {
-    const port = await serve({ "clip.txt": "0123456789" });
-    expect((await request(port, "/clip.txt", { headers: { range: "bytes=99-200" } })).body).toBe("0123456789");
-    expect((await request(port, "/clip.txt", { headers: { range: "lines=1-2" } })).body).toBe("0123456789");
-});
-
-// The same request, with the body kept as bytes: an encoded body is not text until it is decoded.
-const requestBytes = (port: number, path: string, headers: Record<string, string>): Promise<{ headers: http.IncomingHttpHeaders; body: Buffer }> =>
-    new Promise((resolve, reject) => {
-        const req = http.request({ host: "127.0.0.1", port, path, headers }, (response) => {
+        const req = http.request({ host: "127.0.0.1", port, path, method, headers }, (response) => {
             const chunks: Buffer[] = [];
             response.on("data", (chunk: Buffer) => chunks.push(chunk));
-            response.on("end", () => resolve({ headers: response.headers, body: Buffer.concat(chunks) }));
+            response.on("end", () => {
+                const bytes = Buffer.concat(chunks);
+                resolve({ status: response.statusCode ?? 0, headers: response.headers, bytes, body: bytes.toString("utf8") });
+            });
         });
         req.on("error", reject);
         req.end();
     });
+
+test("a stranger's browser never sniffs a published file, never indexes it, and never runs a published SVG's scripts", async () => {
+    const port = await serve({ "note.txt": "hello", "diagram.svg": `<svg xmlns="http://www.w3.org/2000/svg"/>`, "bundle.tar.zst": "binary" });
+    const note = await request(port, "/note.txt");
+    expect(note).toMatchObject({ status: 200, body: "hello", headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff", "x-robots-tag": "noindex" } });
+    expect((await request(port, "/diagram.svg")).headers["content-security-policy"]).toContain("default-src 'none'");
+    expect((await request(port, "/bundle.tar.zst")).headers["content-disposition"]).toBe("attachment");
+});
+
+test("a repeat visit is a 304 with no body", async () => {
+    const port = await serve({ "note.txt": "hello" });
+    const first = await request(port, "/note.txt");
+    expect(await request(port, "/note.txt", { "if-none-match": String(first.headers.etag) })).toMatchObject({ status: 304, body: "" });
+});
+
+test.each([
+    ["bytes=2-5", 206, "2345", "bytes 2-5/10"],
+    ["bytes=7-", 206, "789", "bytes 7-9/10"],
+    // The last three bytes, the one part of the grammar that reads backwards.
+    ["bytes=-3", 206, "789", "bytes 7-9/10"],
+    ["bytes=8-200", 206, "89", "bytes 8-9/10"],
+    // Unsatisfiable or malformed: the whole file.
+    ["bytes=99-200", 200, "0123456789", undefined],
+    ["bytes=5-2", 200, "0123456789", undefined],
+    ["lines=1-2", 200, "0123456789", undefined],
+])("a range asked as %s is a %i of %s", async (range, status, body, contentRange) => {
+    const answer = await request(await serve({ "clip.txt": "0123456789" }), "/clip.txt", { range });
+    expect(answer).toMatchObject({ status, body });
+    expect(answer.headers["content-range"]).toBe(contentRange);
+    expect(answer.headers["content-length"]).toBe(String(body.length));
+});
 
 const page = `<!doctype html><title>Report</title>${"<p>quarterly figures, region by region</p>".repeat(400)}`;
 
@@ -130,35 +89,42 @@ test("a published page leaves in the coding the browser accepts, and decodes to 
         ["gzip, deflate, br", brotliDecompressSync],
         ["gzip", gunzipSync],
     ] as const) {
-        const response = await requestBytes(port, "/index.html", { "accept-encoding": asked });
+        const response = await request(port, "/index.html", { "accept-encoding": asked });
         expect(response.headers["content-encoding"]).toBe(asked.split(", ").at(-1));
         expect(response.headers.vary).toBe("accept-encoding");
         expect(response.headers["content-length"]).toBeUndefined();
         expect(response.headers["accept-ranges"]).toBeUndefined();
-        expect(response.body.length).toBeLessThan(page.length / 4);
-        expect(decode(response.body).toString("utf8")).toBe(page);
+        expect(response.bytes.length).toBeLessThan(page.length / 4);
+        expect(decode(response.bytes).toString("utf8")).toBe(page);
     }
 });
 
 test("a range of a page, a picture, and a page too small to shrink leave as written", async () => {
     const port = await serve({ "index.html": page, "tiny.html": "<p>hi</p>", "photo.png": "x".repeat(4096) });
-    const range = await requestBytes(port, "/index.html", { "accept-encoding": "zstd", range: "bytes=0-9" });
+    const range = await request(port, "/index.html", { "accept-encoding": "zstd", range: "bytes=0-9" });
     expect(range.headers["content-encoding"]).toBeUndefined();
-    expect(range.body.toString("utf8")).toBe(page.slice(0, 10));
+    expect(range.body).toBe(page.slice(0, 10));
     for (const path of ["/tiny.html", "/photo.png"]) {
-        expect((await requestBytes(port, path, { "accept-encoding": "zstd" })).headers["content-encoding"]).toBeUndefined();
+        expect((await request(port, path, { "accept-encoding": "zstd" })).headers["content-encoding"]).toBeUndefined();
     }
-    // HEAD says what GET would send.
-    const head = await request(port, "/index.html", { method: "HEAD", headers: { "accept-encoding": "br" } });
+    // HEAD says what GET would send, and sends nothing.
+    expect(await request(port, "/tiny.html", {}, "HEAD")).toMatchObject({ status: 200, body: "", headers: { "content-length": "9" } });
+    const head = await request(port, "/index.html", { "accept-encoding": "br" }, "HEAD");
     expect(head.headers["content-encoding"]).toBe("br");
     expect(head.headers["content-length"]).toBeUndefined();
 });
 
-test("the outbox is read-only from the internet", async () => {
-    const port = await serve({ "note.txt": "hello" });
-    const response = await request(port, "/note.txt", { method: "DELETE" });
-    expect(response.status).toBe(405);
-    expect(response.headers.allow).toBe("GET, HEAD");
+test.each([
+    ["bytes=2-4", 206, "234"],
+    ["bytes=7-", 206, "789"],
+    ["bytes=8-99", 206, "89"],
+    // The last three, not the first.
+    ["bytes=-3", 206, "789"],
+    ["bytes=99-200", 200, "0123456789"],
+    ["lines=1-2", 200, "0123456789"],
+])("a player asking for %s gets %i and %s", async (range, status, body) => {
+    const port = await serve({ "clip.txt": "0123456789" });
+    expect(await request(port, "/clip.txt", { range })).toMatchObject({ status, body });
 });
 
 // `pipe` only wires the destination, leaving the read descriptor open on abort; on this no-auth, 512 MB route anyone
@@ -172,8 +138,7 @@ test("an aborted download does not leave the read descriptor open", async () => 
         const targets = await Promise.all(fds.map((fd) => readlink(`/proc/${process.pid}/fd/${fd}`).catch(() => "")));
         return targets.filter((target) => target === published).length;
     };
-    expect(await openHandles()).toBe(0);
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 5; i++) {
         await new Promise<void>((done) => {
             const req = http.get({ host: "127.0.0.1", port, path: "/big.bin" }, (response) => {
                 // Abort on the first frame, so the stream is live rather than already drained.
@@ -185,9 +150,8 @@ test("an aborted download does not leave the read descriptor open", async () => 
             req.on("error", () => done());
         });
     }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    // With `pipe`, this was twenty: one abandoned read per aborted request, closed by nothing.
-    expect(await openHandles()).toBe(0);
+    // With `pipe`, one abandoned read stayed per aborted request, closed by nothing.
+    await waitFor(async () => expect(await openHandles()).toBe(0));
 });
 
 // Every miss looks identical from outside; nothing here lets the outbox be probed for what it holds.

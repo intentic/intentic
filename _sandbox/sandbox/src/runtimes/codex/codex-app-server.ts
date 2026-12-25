@@ -9,7 +9,8 @@ import { CODEX_BINARY_MISSING, codexBinary } from "./codex-path.js";
 import { type CodexSubagentThreads, codexSubagentThreads } from "./codex-subagents.js";
 import { opt } from "../../opt.js";
 import { publishedCommands, reviewFrames, reviewProse, reviewTargetIn, skillInput } from "./commands/codex-commands.js";
-import { jsonLines, outputTail } from "../stdio/child-output.js";
+import { jsonLines } from "@intentic/base/json-lines";
+import { outputTail } from "../stdio/child-output.js";
 import { CodexRpcError, codexSteering } from "./turn/codex-steering.js";
 import { z } from "zod";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -303,14 +304,6 @@ const string = (record: JsonObject, key: string, what: string): string => {
     return value;
 };
 
-const number = (record: JsonObject, key: string, what: string): number => {
-    const value = record[key];
-    if (typeof value !== "number") {
-        throw new Error(`Codex app-server sent invalid ${what}.${key}`);
-    }
-    return value;
-};
-
 const optionalString = (record: JsonObject, key: string, what: string): string | undefined => {
     const value = record[key];
     if (value === undefined || value === null) {
@@ -336,11 +329,8 @@ const status = (value: unknown, what: string): "in_progress" | "completed" | "fa
 };
 
 const mcpContent = (value: unknown): CodexMcpContent | undefined => {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-        return undefined;
-    }
-    const block = value as JsonObject;
-    if (typeof block["type"] !== "string") {
+    const block = maybeObject(value);
+    if (typeof block?.["type"] !== "string") {
         return undefined;
     }
     return { type: block["type"], ...(typeof block["text"] === "string" ? { text: block["text"] } : {}) };
@@ -567,6 +557,10 @@ type CodexSpawn = (binary: string, args: readonly string[], env: Record<string, 
 const spawnCodex: CodexSpawn = (binary, args, env, spawnDepth) =>
     spawnAs({ class: "agentRuntime", spawnDepth }, binary, args, { env, stdio: ["pipe", "pipe", "pipe"], detached: true });
 
+// How long an app-server whose input was closed gets to end by itself (it still writes the thread's rollout) before it is
+// stopped, so one that ignores the close is not left running after its turn.
+const CLOSE_GRACE_MS = 10_000;
+
 export const stdioConnector =
     (binaryPath: () => Promise<string | undefined> = codexBinary, spawnProcess: CodexSpawn = spawnCodex): CodexAppServerConnector =>
     async (turn) => {
@@ -585,13 +579,11 @@ export const stdioConnector =
         let ownThreadId: string | undefined;
         let active: { threadId: string; turnId: string } | undefined;
         let interrupted: string | undefined;
-        let abortTimer: ReturnType<typeof setTimeout> | undefined;
-        let stopped = false;
-        const kill = (): void => {
-            if (!stopped) {
-                stopped = true;
-                stopTree(child);
-            }
+        let stopTimer: ReturnType<typeof setTimeout> | undefined;
+        const killAfter = (graceMs: number): void => {
+            clearTimeout(stopTimer);
+            stopTimer = setTimeout(() => stopTree(child), graceMs);
+            stopTimer.unref();
         };
         const request: CodexAppServerConnection["request"] = (method, params) => {
             if (method === "turn/start" || method === "turn/steer" || method === "review/start") {
@@ -626,8 +618,8 @@ export const stdioConnector =
             }
             if (active?.turnId === turnId) {
                 active = undefined;
-                if (abortTimer !== undefined) {
-                    clearTimeout(abortTimer);
+                if (!closing) {
+                    clearTimeout(stopTimer);
                 }
             }
         };
@@ -642,13 +634,17 @@ export const stdioConnector =
         stderr.follow(child.stderr);
         child.stdin.on("error", fail);
         child.once("error", fail);
+        const died = (how: string): void => {
+            const detail = stderr.text().trim();
+            fail(new Error(`Codex app-server ${how}${detail === "" ? "" : `: ${detail}`}`));
+        };
         child.once("exit", (code, signal) => {
             if (closing) {
+                clearTimeout(stopTimer);
                 messages.end();
                 return;
             }
-            const detail = stderr.text().trim();
-            fail(new Error(`Codex app-server exited (${signal ?? code ?? "unknown"})${detail === "" ? "" : `: ${detail}`}`));
+            died(`exited (${signal ?? code ?? "unknown"})`);
         });
 
         const write = (message: unknown): void => {
@@ -701,8 +697,7 @@ export const stdioConnector =
                     }
                 }
                 if (!closing) {
-                    const detail = stderr.text().trim();
-                    fail(new Error(`Codex app-server closed its output${detail === "" ? "" : `: ${detail}`}`));
+                    died("closed its output");
                 }
             } catch (error) {
                 fail(error);
@@ -711,7 +706,7 @@ export const stdioConnector =
 
         const abort = (): void => {
             interrupt();
-            abortTimer = setTimeout(kill, 3_000);
+            killAfter(3_000);
         };
         // binaryPath() is async; an already-stopped turn still gets a bounded shutdown.
         const unwatchAbort = whenAborted(turn.signal, abort);
@@ -724,10 +719,8 @@ export const stdioConnector =
             close: () => {
                 closing = true;
                 unwatchAbort();
-                if (abortTimer !== undefined) {
-                    clearTimeout(abortTimer);
-                }
                 child.stdin.end();
+                killAfter(CLOSE_GRACE_MS);
             },
         };
     };
@@ -745,39 +738,25 @@ const turnIdFrom = (value: unknown): string => {
 const sandboxPolicy = (mode: CodexSandboxMode): JsonValue =>
     mode === "read-only" ? { type: "readOnly", networkAccess: false } : { type: "dangerFullAccess" };
 
-// One request's usage, as `last` carries it; a malformed one fails the turn, as it always has.
-const lastUsageOf = (tokenUsage: JsonObject): CodexUsage => {
-    const last = object(tokenUsage["last"], "thread/tokenUsage/updated params.tokenUsage.last");
-    return {
-        input_tokens: number(last, "inputTokens", "token usage"),
-        cached_input_tokens: number(last, "cachedInputTokens", "token usage"),
-        cache_write_input_tokens: number(last, "cacheWriteInputTokens", "token usage"),
-        output_tokens: number(last, "outputTokens", "token usage"),
-        reasoning_output_tokens: number(last, "reasoningOutputTokens", "token usage"),
-    };
-};
-
-// The thread's running total, where Codex sends a whole one; anything less leaves the turn to the sum of `last`.
-const TotalUsageSchema = z.object({
+// One usage as Codex sends it, whole or not at all.
+const UsageSchema = z.object({
     inputTokens: z.number(),
     cachedInputTokens: z.number(),
     cacheWriteInputTokens: z.number(),
     outputTokens: z.number(),
     reasoningOutputTokens: z.number(),
 });
-const totalUsageOf = (tokenUsage: JsonObject): CodexUsage | undefined => {
-    const parsed = TotalUsageSchema.safeParse(tokenUsage["total"]);
-    if (!parsed.success) {
-        return undefined;
-    }
-    const total = parsed.data;
-    return {
-        input_tokens: total.inputTokens,
-        cached_input_tokens: total.cachedInputTokens,
-        cache_write_input_tokens: total.cacheWriteInputTokens,
-        output_tokens: total.outputTokens,
-        reasoning_output_tokens: total.reasoningOutputTokens,
-    };
+const usageOf = (sent: unknown): CodexUsage | undefined => {
+    const usage = UsageSchema.safeParse(sent).data;
+    return usage === undefined
+        ? undefined
+        : {
+              input_tokens: usage.inputTokens,
+              cached_input_tokens: usage.cachedInputTokens,
+              cache_write_input_tokens: usage.cacheWriteInputTokens,
+              output_tokens: usage.outputTokens,
+              reasoning_output_tokens: usage.reasoningOutputTokens,
+          };
 };
 
 // Field by field, `left` plus or minus `right`, never below zero (a total that went backwards spent nothing).
@@ -794,15 +773,20 @@ const combined = (left: CodexUsage, right: CodexUsage, sign: 1 | -1): CodexUsage
    out while the thread's own totals moved by 6.65M in and 44.8K out (2026-10-13): every Codex figure in the ledger, the
    cards and the usage panels was its turn's final request. The thread's running `total` is the authority where Codex
    sends it, read as how far it moved since just before the turn's first request; an update without one adds its `last`. */
-export interface TurnTokens {
+interface TurnTokens {
     // The thread's total before this turn's first request; absent once an update came without a total.
     readonly baseline?: CodexUsage;
     readonly usage: CodexUsage;
 }
 
-export const turnTokensAfter = (tokens: TurnTokens | undefined, tokenUsage: JsonObject): TurnTokens => {
-    const last = lastUsageOf(tokenUsage);
-    const total = totalUsageOf(tokenUsage);
+const turnTokensAfter = (tokens: TurnTokens | undefined, tokenUsage: JsonObject): TurnTokens => {
+    // One request's usage; a malformed one fails the turn, as it always has.
+    const last = usageOf(tokenUsage["last"]);
+    if (last === undefined) {
+        throw new Error("Codex app-server sent invalid token usage");
+    }
+    // The thread's running total, where Codex sends a whole one; anything less leaves the turn to the sum of `last`.
+    const total = usageOf(tokenUsage["total"]);
     if (total !== undefined && (tokens === undefined || tokens.baseline !== undefined)) {
         const baseline = tokens?.baseline ?? combined(total, last, -1);
         return { baseline, usage: combined(total, baseline, -1) };
@@ -962,31 +946,29 @@ const skillsFrom = (result: unknown): readonly CodexSkill[] => {
     return [...found.values()];
 };
 
-// Whether a request is this turn's to answer: raised in one of its own turns, or in a thread one of its subagents runs
-// in, which on this turn's own connection is every thread but the turn's own. A subagent's command answers to the same
-// rules its parent's does.
 // Whether a request came from a thread other than the turn's own: one of its subagents'.
 const subagentAsked = (params: JsonObject | undefined, own: string): true | undefined => {
     const thread = RequestScopeSchema.safeParse(params).data?.threadId;
     return thread !== undefined && thread !== own ? true : undefined;
 };
 
+// Whether a request is this turn's to answer: raised in one of its own turns, or in a thread one of its subagents runs
+// in, which on this turn's own connection is every thread but the turn's own. A subagent's command answers to the same
+// rules its parent's does.
 const ownRequest =
     (turnIds: ReadonlySet<string>, own: string) =>
     (params: JsonObject): boolean => {
-        const scope = RequestScopeSchema.safeParse(params);
-        const { turnId, threadId } = scope.success ? scope.data : {};
+        const { turnId, threadId } = RequestScopeSchema.safeParse(params).data ?? {};
         return (turnId !== undefined && turnIds.has(turnId)) || (threadId !== undefined && threadId !== own);
     };
 
-// Questions on an item/tool/requestUserInput request; undefined for another turn's, answered empty.
-// Command on an item/commandExecution/requestApproval, or undefined for a request not this turn's or one with no
-// command text. Tolerant of anything else in the payload, since a shape surprise here must not throw the turn.
 const textField = (params: JsonObject, key: string): string | undefined => {
     const value = params[key];
     return typeof value === "string" && value.trim() !== "" ? value : undefined;
 };
 
+// Command on an item/commandExecution/requestApproval, or undefined for a request not this turn's or one with no
+// command text. Tolerant of anything else in the payload, since a shape surprise here must not throw the turn.
 const commandApprovalFrom = (
     raw: unknown,
     ours: (params: JsonObject) => boolean,
@@ -1130,6 +1112,7 @@ const elicitationAnswer = (raw: unknown): JsonValue => {
     return { action: "accept", content: null, _meta: session ? { persist: PERSIST_SESSION } : null };
 };
 
+// Questions on an item/tool/requestUserInput request; undefined for another turn's, answered empty.
 const questionsFrom = (raw: unknown, turnIds: ReadonlySet<string>): readonly CodexQuestion[] | undefined => {
     const params = object(raw, "item/tool/requestUserInput params");
     if (!turnIds.has(string(params, "turnId", "item/tool/requestUserInput params"))) {
@@ -1302,7 +1285,6 @@ async function* requestEvents(
                 answers: Object.fromEntries(Object.entries(answers).map(([id, picks]) => [id, { answers: [...picks] }])),
             }),
     };
-    return;
 }
 
 // The live-text notifications this client streams, by the channel each feeds. Raw reasoning text (item/reasoning/

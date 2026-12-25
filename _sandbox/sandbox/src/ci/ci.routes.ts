@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { type MainBaseline, mainBaselines, OUTCOMES_DIR } from "@intentic/output-cleaners/outcomes";
 import { ciContract } from "@intentic/sandbox-contract/contracts/ci.contract";
-import type { CiFailedStep, CiLocalMain, CiRepo, CiRunParam, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import type { CiLocalMain, CiRepo, CiRunParam, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { implement, ORPCError } from "@orpc/server";
 import { opt } from "../opt.js";
 import { operatorHere } from "../auth/operator.js";
@@ -14,10 +14,11 @@ import { ciInputOf, createCiFailureLog } from "./logs/ci-failure-log.js";
 import { localMainText } from "./local-main.js";
 import { mainLinesOf } from "./main-line.js";
 import { handOverRepair } from "./repair-hand-over.js";
-import { type ForgeClient as CiClient, forgeClientFor as ciClientFor, type FailedStep } from "../forge/client.js";
+import { type ForgeClient as CiClient, forgeClientFor as ciClientFor } from "../forge/client.js";
 import type { FetchFn } from "../forge/http.js";
+import { projectPage } from "../forge/projects.js";
 import { ciProjects, type CiProject } from "./projects.js";
-import { deploymentReportDeps, reportDeployment } from "../forge/forge-deployments.js";
+import { reportDeployment } from "../forge/forge-deployments.js";
 import { noteAudit } from "../audit/audit-http.js";
 import type { RunsCache } from "./runs-cache.js";
 
@@ -87,17 +88,6 @@ const sharedRunLists = (
     };
 };
 
-// A failed job as the wire carries it, its lists its own.
-const wireStep = (step: FailedStep): CiFailedStep => ({
-    job: step.job,
-    id: step.id,
-    ...opt("step", step.step),
-    ...opt("steps", step.steps === undefined ? undefined : [...step.steps]),
-    ...opt("reason", step.reason),
-    ...opt("annotations", step.annotations === undefined ? undefined : [...step.annotations]),
-    ...opt("runner", step.runner),
-});
-
 // A recorded baseline as the contract carries it.
 const localOf = (baseline: MainBaseline): CiLocalMain => ({
     repo: baseline.repo,
@@ -153,7 +143,7 @@ export const createCiRoutes = (services: Services, fetchFn: FetchFn = fetch) => 
                     repo: project.repo,
                     host: project.account.provider,
                     project: project.project,
-                    url: ciClientFor(project.account.provider, fetchFn).projectUrl(project),
+                    url: projectPage(project),
                     ...(warning !== undefined ? { hookWarning: warning.reason } : {}),
                     ...(operator && warning?.recipe !== undefined ? { hookRecipe: warning.recipe } : {}),
                 };
@@ -168,7 +158,7 @@ export const createCiRoutes = (services: Services, fetchFn: FetchFn = fetch) => 
         // (2026-11-25) A deployment told to the repository's forge, for the Deployments extension (forge/forge-deployments.ts).
         reportDeployment: i.reportDeployment.handler(async ({ input }) => {
             noteAudit({ target: `${input.repo}:${input.environment}` });
-            return await reportDeployment(deploymentReportDeps(() => ciProjects(services), fetchFn), input);
+            return await reportDeployment(await ciProjects(services), input, fetchFn);
         }),
         rerun: i.rerun.handler(onRun("rerun")),
         cancel: i.cancel.handler(onRun("cancel")),
@@ -177,10 +167,7 @@ export const createCiRoutes = (services: Services, fetchFn: FetchFn = fetch) => 
         jobs: i.jobs.handler(async ({ input }) => ({ jobs: await onProject(input.repo, (client, project) => client.allJobs(project, input.runId)) })),
         list: i.list.handler(async ({ input }) => ({ runs: await onProject(input.repo, (client, project) => client.listRuns(project, input.limit)) })),
         run: i.run.handler(async ({ input }) => ({ run: await onProject(input.repo, (client, project) => client.run(project, input.runId)) })),
-        failedSteps: i.failedSteps.handler(async ({ input }) => {
-            const steps = await onProject(input.repo, (client, project) => client.failedSteps(project, input.runId));
-            return { steps: steps.map(wireStep) };
-        }),
+        failedSteps: i.failedSteps.handler(async ({ input }) => ({ steps: await onProject(input.repo, (client, project) => client.failedSteps(project, input.runId)) })),
         passedJobs: i.passedJobs.handler(async ({ input }) => ({ jobs: await onProject(input.repo, (client, project) => client.passedJobs(project, input.runId)) })),
         workflow: i.workflow.handler(async ({ input }) => {
             const source = await onProject(input.repo, (client, project) => client.workflowSource(project, input.runId));

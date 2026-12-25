@@ -45,6 +45,16 @@ test("running() reports in-flight work per session; commands in one session run 
     expect(runner.running("job-serial")).toBe(false);
 });
 
+test("a direct command waits behind nothing in its session, a dev server still running included", async () => {
+    const runner = createTerminalRunner();
+    const server = new AbortController();
+    const serving = runner.tryRun("job-direct", "sleep 30", { cwd: tmpdir(), signal: server.signal, direct: true });
+    expect(await runner.tryRun("job-direct", "echo next", { cwd: tmpdir(), direct: true })).toEqual({ code: 0, output: "next\n" });
+    expect(runner.running("job-direct")).toBe(true);
+    server.abort();
+    await expect(serving).rejects.toThrow();
+});
+
 test("a command cancelled while it waits its turn never starts", async () => {
     const runner = createTerminalRunner();
     const cwd = mkdtempSync(join(tmpdir(), "term-run-cancel-"));

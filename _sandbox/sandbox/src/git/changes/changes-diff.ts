@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import type { FileDiff } from "@intentic/sandbox-contract/schemas/history";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { opt, present } from "../../opt.js";
 import { EMPTY_TREE } from "../../workspace/layout/git-layout.js";
 import { readWorkspaceFile, readWorkspaceFileWindow, statWorkspaceFileSize } from "../../workspace/files/workspace-files.js";
 import { additionPatch, MAX_FILE_DIFF_BYTES, MAX_PATCH_BYTES, partialDiff } from "./diff-partial.js";
@@ -15,7 +16,7 @@ import { additionPatch, MAX_FILE_DIFF_BYTES, MAX_PATCH_BYTES, partialDiff } from
 // `bytes` without `text` is too big to ship (patch stands in); `abs` marks a side that's a file, not a git object.
 interface DiffSide {
     readonly text?: string;
-    readonly binary?: boolean;
+    readonly binary?: true;
     readonly bytes?: number;
     readonly abs?: string;
 }
@@ -80,19 +81,15 @@ const composeDiff = async (
                 return { binary: true, partial: { afterBytes: after.bytes } };
             }
             const { patch, more } = additionPatch(head.content, head.offset + head.bytes >= head.size);
-            return { partial: { afterBytes: after.bytes, patch, ...(more ? { more: true } : {}) } };
+            return { partial: { afterBytes: after.bytes, patch, ...opt("more", more || undefined) } };
         }
         const { binary, partial } = await partialDiff(async (args) => (await git(dir, args)).stdout, patchTail(before, after), {
             before: before.bytes,
             after: after.bytes,
         });
-        return { ...(binary || before.binary === true || after.binary === true ? { binary: true } : {}), partial };
+        return { ...present({ binary: binary || before.binary || after.binary || undefined }), partial };
     }
-    return {
-        ...(before.text !== undefined ? { before: before.text } : {}),
-        ...(after.text !== undefined ? { after: after.text } : {}),
-        ...(before.binary === true || after.binary === true ? { binary: true } : {}),
-    };
+    return present({ before: before.text, after: after.text, binary: before.binary || after.binary });
 };
 
 // The `ref` blob (a review's base sha) vs the working tree; the only diff a never-checked-out worktree offers.

@@ -17,7 +17,7 @@ const REFRESH_MS = 60 * 60_000;
 // Most notes one card shows before pointing the reader to the changelog instead of unrolling fifty bullets.
 export const MAX_UPDATE_NOTES = 6;
 
-export interface ReleaseNotes {
+interface ReleaseNotes {
     readonly version: string;
     readonly notes: readonly string[];
     readonly breaking: readonly string[];
@@ -49,11 +49,11 @@ const sectionBullets = (body: string, heading: RegExp): string[] => {
     return notes.filter((note) => note !== "");
 };
 
-export const parseReleaseNotes = (body: string): string[] => sectionBullets(body, /^##\s+What's new\s*$/i);
+const parseReleaseNotes = (body: string): string[] => sectionBullets(body, /^##\s+What's new\s*$/i);
 
 // What a release takes away: the `Breaking-Note:` trailers publish-github.sh files under their own heading. Kept apart
 // from the notes end to end since these must reach the update card in full before the update is taken.
-export const parseBreakingNotes = (body: string): string[] => sectionBullets(body, /^##\s+Breaking changes\s*$/i);
+const parseBreakingNotes = (body: string): string[] => sectionBullets(body, /^##\s+Breaking changes\s*$/i);
 
 // Everything a sandbox on `installed` has not seen yet, newest first, deduplicated across releases in case a change
 // landed in pieces. An unknown installed version (the dev build, 0.0.0) yields nothing.
@@ -91,7 +91,7 @@ export const withdrawnRelease = (running: string): WithdrawnRelease | undefined 
 // Whether a release was withdrawn, and why: the release pipeline's rollback (rollback-stable.sh) writes a line
 // `Withdrawn: <reason>` into the notes of the release it takes back, and marks it a pre-release so nobody is offered it.
 // Undefined for a release still standing; a withdrawal that gives no reason is one all the same.
-export const parseWithdrawn = (body: string): Omit<WithdrawnRelease, "version"> | undefined => {
+const parseWithdrawn = (body: string): Omit<WithdrawnRelease, "version"> | undefined => {
     const line = body
         .split(/\r?\n/)
         .map((candidate) => candidate.trim())
@@ -111,7 +111,7 @@ export interface GithubRelease {
 }
 
 // What a page of releases says: the notes of each one offered, and each one withdrawn.
-export interface ReleasesRead {
+interface ReleasesRead {
     readonly notes: ReleaseNotes[];
     readonly withdrawn: WithdrawnRelease[];
 }

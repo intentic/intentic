@@ -4,15 +4,12 @@ import { z } from "zod";
 import { sdk } from "../../engines/claude-sdk.js";
 import { opt } from "../../opt.js";
 import type { ContactToolGroup } from "../contacts/contact-mounts.js";
+import { answer } from "../tool-answer.js";
 
 // A CONTACT'S TASK TOOLS (2026-11-27): the first group of a contact's tool server
 // (s2s/contacts/contact-mounts.ts), for a contact that says it gives this sandbox tasks. `delegate` hands it a task as a
 // `task.request`, filed as a `linked` child that `wait`, `send`, `answer` and `cancel` reach like any (links/
 // contact-children.ts). What the contact allows is the server's own `about` (s2s/contacts/contact-mounts.ts).
-
-// A tool's whole answer as one JSON text block, so the model can branch on `ok` without parsing prose.
-type ToolAnswer = { content: { type: "text"; text: string }[] };
-const answer = <Payload extends object>(payload: Payload): ToolAnswer => ({ content: [{ type: "text", text: JSON.stringify(payload) }] });
 
 const NOT_HERE =
     "This turn may not hand work on: it was started by outside content, or its role does not delegate.";

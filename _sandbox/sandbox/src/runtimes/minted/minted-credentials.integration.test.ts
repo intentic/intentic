@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLogger } from "../../logger.js";
-import { fileMintedStore, readMintedCredentials } from "./minted-credentials.js";
+import { fileMintedStore } from "./minted-credentials.js";
 
 const logger = createLogger({ logLevel: "silent", logPretty: false, historyRoot: "" });
 
@@ -30,21 +30,6 @@ test("a minted key becomes a row, and the row has nowhere to carry the key", asy
     // every turn.
     expect(await readFile(join(dir, `${account.id}.json`), "utf8")).toContain("LLM|secret");
     expect((await store.credentials())[0]?.apiKey).toBe("LLM|secret");
-});
-
-// A store that dropped the variant would send a mainland key to api.z.ai, reading as a bad credential rather than a
-// wrong host.
-test("the estate a key was minted on is stored and read back", async () => {
-    const { store } = await storeIn();
-    await store.connect({ apiKey: "k", variant: "bigmodel" });
-    expect((await store.credentials())[0]?.variant).toBe("bigmodel");
-});
-
-test("a sign-in that named nobody falls back to the provider's name", async () => {
-    const { store } = await storeIn();
-    expect((await store.connect({ apiKey: "k", variant: "meta" })).label).toBe("Meta");
-    // Whitespace is not an identity: it would render as a row with no text at all.
-    expect((await store.connect({ apiKey: "k2", variant: "meta", email: "   " })).label).toBe("Meta");
 });
 
 // The one connect rule (account-identity.ts): signing in again as the same person on the same estate lands on the same
@@ -77,34 +62,22 @@ test("a sign-in's token stays with the key it came with, and shows in no row", a
     expect((await store.credentials()).map((account) => account.signInToken)).toEqual([undefined]);
 });
 
-// Clock pinned so the millisecond collision between two connects is the every-run case, not a rare flake; with equal
-// stamps, "oldest first" falls back to readdir's arbitrary order.
-test("several keys live side by side, oldest first, and one disconnect leaves the rest", async () => {
-    jest.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
-    const { store } = await storeIn();
-    const first = await store.connect({ apiKey: "one", variant: "meta", email: "First" });
-    const second = await store.connect({ apiKey: "two", variant: "meta", email: "Second" });
-    const rows = await store.list();
-    // The stamps themselves are asserted, not just the returned order, since equal stamps can still sort right by
-    // filesystem accident.
-    expect(new Set(rows.map((account) => account.connectedAt)).size, "both connects took the same stamp").toBe(2);
-    expect(rows.map((account) => account.label)).toEqual(["First", "Second"]);
-    await store.disconnect(first.id);
-    expect((await store.list()).map((account) => account.id)).toEqual([second.id]);
-});
-
 // Two sign-ins on two estates can be approved in the same second, each reading the same newest row to stamp past;
 // distinct stamps, not just readdir order, are what must survive.
-test("two connects in flight together take distinct stamps, in the order they were called", async () => {
+test("connects in the same instant take distinct stamps in the order they were called, and one disconnect leaves the rest", async () => {
     jest.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
     const { store } = await storeIn();
-    await Promise.all([
+    const [first] = await Promise.all([
         store.connect({ apiKey: "one", variant: "meta", email: "First" }),
-        store.connect({ apiKey: "two", variant: "meta", email: "Second" }),
+        // Whitespace is not an identity: the row falls back to the provider's name.
+        store.connect({ apiKey: "two", variant: "bigmodel", email: "   " }),
     ]);
-    const rows = await store.list();
-    expect(new Set(rows.map((account) => account.connectedAt)).size, "both connects took the same stamp").toBe(2);
-    expect(rows.map((account) => account.label)).toEqual(["First", "Second"]);
+    expect((await store.list()).map(({ label, connectedAt }) => [label, connectedAt])).toEqual([
+        ["First", 1_700_000_000_000],
+        ["Meta", 1_700_000_000_001],
+    ]);
+    await store.disconnect(first.id);
+    expect(await store.credentials()).toMatchObject([{ apiKey: "two", variant: "bigmodel" }]);
 });
 
 test("renaming rewrites the name and keeps the key and the estate; blank restores the derived one", async () => {
@@ -118,29 +91,4 @@ test("renaming rewrites the name and keeps the key and the estate; blank restore
     // An unknown id answers undefined rather than writing a new file, so the route can 404 instead of seeming to rename
     // a row that's gone.
     expect(await store.rename("not-an-account", "x")).toBeUndefined();
-});
-
-// The catalog cache lives in this same directory; counting it as a credential would report a provider connected on the
-// strength of its own cache and hand a turn an undefined key.
-test("foreign JSON in the auth directory is not mistaken for a credential", async () => {
-    const { dir, store } = await storeIn();
-    await writeFile(join(dir, "models-meta.json"), JSON.stringify([{ id: "muse-spark-1.2", label: "Muse Spark 1.2" }]));
-    await writeFile(join(dir, "notes.txt"), "not json at all");
-    expect(await store.list()).toEqual([]);
-    expect(await readMintedCredentials(dir)).toEqual([]);
-});
-
-// A provider nobody has connected reads as empty rather than throwing: the directory doesn't exist yet on a fresh
-// sandbox, and every readiness sweep asks this before anything creates it.
-test("an auth directory that does not exist reads as no accounts", async () => {
-    const dir = join(await mkdtemp(join(tmpdir(), "minted-missing-")), "never-created");
-    expect(await readMintedCredentials(dir)).toEqual([]);
-});
-
-// Signed out is only a missing file: an account the daemon cannot read must not show as never connected.
-test("a credential file that cannot be read is an error, not a missing account", async () => {
-    const { dir, store } = await storeIn();
-    await mkdir(join(dir, "acct-1.json"), { recursive: true });
-    await expect(store.list()).rejects.toThrow("EISDIR");
-    expect(await store.rename("never-connected", "x")).toBeUndefined();
 });

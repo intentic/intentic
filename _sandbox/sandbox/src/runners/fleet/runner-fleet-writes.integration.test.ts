@@ -92,7 +92,7 @@ beforeEach(async () => {
 // done on the runner itself.
 const runner = (senderTurn: (id: string) => { readonly source: string | undefined } | undefined = () => ({ source: undefined })): Hono<AppEnv> => {
     const relay = {
-        runnerParent: { current: { resolve: async () => ({ ok: false, message: "unused" }), fleet: parentFleetCall({ parentUrl, id: "omen", token: "omen-token", enrolledAt: 0 }) } },
+        runnerParent: { current: { fleet: parentFleetCall({ parentUrl, id: "omen", token: "omen-token", enrolledAt: 0 }) } },
         logger: { warn: () => {} },
     };
     const app = new Hono<AppEnv>();
@@ -145,8 +145,7 @@ test("a message that waits parks at the parent and comes back with how the wait 
 test("the parent's refusals come back as its own: an unknown handle, and the sender's own conversation", async () => {
     const unknown = await message(runner(), { to: "nothing-like-this", message: "hello" });
     expect(unknown).toMatchObject({ status: 404, body: { message: expect.stringContaining("agents find") } });
-    const itself = await message(runner(), { to: PLACED, message: "note to self" });
-    expect(itself.status).toBe(400);
+    expect((await message(runner(), { to: PLACED, message: "note to self" })).status).toBe(400);
     expect(started).toEqual([]);
 });
 

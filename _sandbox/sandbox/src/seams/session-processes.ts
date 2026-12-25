@@ -36,24 +36,11 @@ export const procLink = (path: string): Promise<string | undefined> =>
         throw error;
     });
 
-// The session field of a /proc/<pid>/stat line: the fourth after the comm, which is bracketed by the first "(" and the
-// LAST ")" since a comm may itself hold either. Read here rather than through system/resources/proc-stat.ts: this is a
-// seam both the agent's jobs and the managed panels end sessions through, and a value import of platform from here
-// would close a cycle the daemon-boundaries check refuses.
-export const sessionOf = (stat: string): number | undefined => {
-    const session = Number(stat.slice(stat.lastIndexOf(")") + 1).trim().split(/\s+/u)[3]);
-    return stat === "" || !Number.isInteger(session) ? undefined : session;
-};
-
-// The parent field of a /proc/<pid>/stat line: the second after the comm, read the way `sessionOf` reads the session.
-export const parentOf = (stat: string): number | undefined => {
-    const parent = Number(stat.slice(stat.lastIndexOf(")") + 1).trim().split(/\s+/u)[1]);
-    return stat === "" || !Number.isInteger(parent) ? undefined : parent;
-};
-
 // The fields of a /proc/<pid>/stat line that place a process in its terminal: its name, its parent, its process group,
-// its session, and its terminal's foreground process group (tpgid, the field after tty_nr; -1 with no terminal). Read
-// past the LAST ")" as `sessionOf` reads it; the comm is what sits between the first "(" and that one.
+// its session, and its terminal's foreground process group (tpgid, the field after tty_nr; -1 with no terminal). The comm
+// is bracketed by the first "(" and the LAST ")", since it may itself hold either. Read here rather than through
+// system/resources/proc-stat.ts: this is a seam both the agent's jobs and the managed panels end sessions through, and a
+// value import of platform from here would close a cycle the daemon-boundaries check refuses.
 export interface ProcStat {
     readonly comm: string;
     readonly ppid: number;
@@ -79,8 +66,11 @@ export const statOf = (stat: string): ProcStat | undefined => {
     return { comm: stat.slice(open + 1, close), ppid, pgrp, session, tpgid };
 };
 
+export const sessionOf = (stat: string): number | undefined => statOf(stat)?.session;
+export const parentOf = (stat: string): number | undefined => statOf(stat)?.ppid;
+
 /** Every process in the session `leader` leads, the leader itself excluded unless `withLeader`. */
-const sessionMembers = async (leader: number, procRoot = "/proc", withLeader = false): Promise<number[]> => {
+const listMembers = async (leader: number, procRoot: string, withLeader: boolean): Promise<number[]> => {
     const members: number[] = [];
     for (const pid of await pidsOf(procRoot)) {
         if (pid === leader && !withLeader) {
@@ -91,6 +81,13 @@ const sessionMembers = async (leader: number, procRoot = "/proc", withLeader = f
         }
     }
     return members;
+};
+
+// An empty look is believed only once a second one is empty too: a shell listed, then gone before its stat was read, may
+// have started a process the listing was too early for (`(server &)`), which one look took for an ended session.
+const sessionMembers = async (leader: number, procRoot: string, withLeader: boolean): Promise<number[]> => {
+    const members = await listMembers(leader, procRoot, withLeader);
+    return members.length > 0 ? members : listMembers(leader, procRoot, withLeader);
 };
 
 const signal = (pids: readonly number[], name: NodeJS.Signals): void => {
@@ -136,5 +133,9 @@ const endMembers = async (leader: number, procRoot: string, graceMs: number, wit
         left = await sessionMembers(leader, procRoot, withLeader);
     }
     signal(left, "SIGKILL");
+    if (left.length > 0) {
+        // What one of them started between the last look and its end.
+        signal(await sessionMembers(leader, procRoot, withLeader), "SIGKILL");
+    }
     return true;
 };

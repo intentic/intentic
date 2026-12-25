@@ -92,8 +92,8 @@ export interface AdmissionDeps {
     readonly changes: ContactChanges;
     readonly now: () => number;
     // Why a host is no address this sandbox fetches from (s2s-wiring.ts hostProblem: a loopback, private or link-local one),
-    // or undefined; absent, every host is.
-    readonly hostProblem?: (host: string) => string | undefined;
+    // or undefined.
+    readonly hostProblem: (host: string) => string | undefined;
 }
 
 const isS2sCallMethod = (kind: string): kind is S2sCallMethod => Object.hasOwn(S2S_CALLS, kind);
@@ -146,7 +146,7 @@ const minuteOf = (kind: S2sPayloadKind): keyof typeof S2S_PER_MINUTE =>
 // of addresses costs memory up to here and no further. A key let go early only forgets its own window.
 const LIMITER_KEYS_MAX = 10_000;
 // How often one address's document is fetched to weigh a key it was not pinned to, at most, a minute.
-export const IDENTITY_FETCHES_PER_MINUTE = 2;
+const IDENTITY_FETCHES_PER_MINUTE = 2;
 
 // A sliding window per key, in memory: a restart forgets it, which costs at most one more window.
 export const windowLimiter = (now: () => number, windowMs: number, maxKeys = LIMITER_KEYS_MAX) => {
@@ -164,7 +164,7 @@ export const windowLimiter = (now: () => number, windowMs: number, maxKeys = LIM
             stamps.delete(key);
         }
     };
-    const limited = (key: string, max: number): boolean => {
+    return (key: string, max: number): boolean => {
         const at = now();
         const recent = (stamps.get(key) ?? []).filter((stamp) => at - stamp < windowMs);
         const over = recent.length >= max;
@@ -177,7 +177,6 @@ export const windowLimiter = (now: () => number, windowMs: number, maxKeys = LIM
         }
         return over;
     };
-    return Object.assign(limited, { size: (): number => stamps.size });
 };
 
 // Step 3's answer: who sent it as far as its keys and `as` say, before any signature is checked.
@@ -331,7 +330,7 @@ export const createAdmission = (deps: AdmissionDeps) => {
 
     /** A stranger's request, past its own signature: its address a public host, then the hour's budgets. */
     const strangerBudget = (from: string): AdmitRefusal | undefined => {
-        const problem = deps.hostProblem?.(from);
+        const problem = deps.hostProblem(from);
         if (problem !== undefined) {
             return refusal("unconfirmed", `${from} is no address this sandbox fetches from: ${problem}`);
         }
@@ -364,7 +363,7 @@ export const createAdmission = (deps: AdmissionDeps) => {
     };
 
     const steps: Steps = { contactFor, signerOf, strangerSigner, strangerBudget, grantRefusal, floorRefusal, perMinute };
-    return { contactFor, signerOf, strangerSigner, grantRefusal, floorRefusal, admit: admitWith(deps, steps), limiters: { perHour, perMinute, fetches } };
+    return { contactFor, signerOf, strangerSigner, grantRefusal, floorRefusal, admit: admitWith(deps, steps) };
 };
 
 export type S2sAdmission = ReturnType<typeof createAdmission>;

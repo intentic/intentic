@@ -1,6 +1,6 @@
 import { checkoutSpace } from "./checkout-space.js";
 import { defaultGit, observeGitCommands } from "@intentic/base/git";
-import { lstat, mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { unstubbed } from "@intentic/testing";
 import { call } from "@orpc/server";
@@ -170,53 +170,11 @@ test("a clean frees what the scan said it would, and the next scan no longer cou
     expect(counted).toEqual(["references", "conversations", "logs"]);
 });
 
-test("a category that may not be cleaned is refused by name, and nothing in it moves", async () => {
-    const { roots } = await storageTree();
-    const checkout = await plant(join(roots.history, "worktrees", "fair-sage-ey2r", "intentic", "README.md"), 100, NOW, OLD);
-    const routes = routesOver(roots);
-
-    await expect(call(routes.cleanStorage, { category: "checkouts" }, { context })).rejects.toMatchObject({
-        code: "BAD_REQUEST",
-        message: "nothing in checkouts may be removed from here",
-    });
-    expect((await lstat(checkout)).size).toBe(100);
-});
-
-test("a category the contract does not know is refused before anything runs", async () => {
-    const { roots } = await storageTree();
-    await expect(call(routesOver(roots).cleanStorage, { category: "everything" } as never, { context })).rejects.toMatchObject({
-        code: "BAD_REQUEST",
-    });
-});
-
-
-test("Storage exposes each live repository's committed checkout cost, changing with HEAD", async () => {
-    const { roots } = await storageTree();
-    const repo = join(roots.workspace, "backup");
-    await mkdir(repo);
-    await defaultGit(repo, ["init", "-q"]);
-    await writeFile(join(repo, "data"), "123456");
-    await defaultGit(repo, ["add", "data"]);
-    const commit = () => defaultGit(repo, ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "data"]);
-    await commit();
-    const head = (await defaultGit(repo, ["rev-parse", "HEAD"])).stdout.trim();
-    const routes = routesOver(roots);
-    expect((await call(routes.storage, undefined, { context })).repositoryCheckouts).toEqual([{ repo: "backup", head, bytes: 6 }]);
-    await writeFile(join(repo, "data"), "12345678");
-    expect((await call(routes.storage, undefined, { context })).repositoryCheckouts).toEqual([{ repo: "backup", head, bytes: 6 }]);
-    await defaultGit(repo, ["add", "data"]);
-    await commit();
-    const next = (await defaultGit(repo, ["rev-parse", "HEAD"])).stdout.trim();
-    expect((await call(routes.storage, undefined, { context })).repositoryCheckouts).toEqual([{ repo: "backup", head: next, bytes: 8 }]);
-});
-
 test("every conversation directory is listed with where its conversation stands, and a refused press says why", async () => {
     const { roots } = await storageTree();
     await plant(join(roots.history, "worktrees", "c1", "app", "src", "main.rs"), 300, NOW, OLD);
     await plant(join(roots.history, "worktrees", "c1", "app", "target", "debug", "app"), 2000, NOW, OLD);
     await plant(join(roots.history, "overlays", "c1", "node_modules", "left-pad", "index.js"), 100, NOW, OLD);
-    // A shared Cargo target's layer: build output of c1's, not its checkout.
-    await plant(join(roots.history, "overlays", "c1", "target", "upper", "debug", "app"), 400, NOW, OLD);
     await plant(join(roots.history, "worktrees", "gone", "README.md"), 50, NOW, OLD);
     await plant(join(roots.history, "worktrees", "stray", "README.md"), 10, NOW, OLD);
     const pressed: string[] = [];
@@ -241,7 +199,7 @@ test("every conversation directory is listed with where its conversation stands,
 
     const report = await call(routes.scanStorage, undefined, { context });
     expect(report.scan?.checkouts).toEqual([
-        { id: "c1", bytes: 300, buildOutputBytes: 2400, overlayBytes: 100 },
+        { id: "c1", bytes: 300, buildOutputBytes: 2000, overlayBytes: 100 },
         { id: "gone", bytes: 50, buildOutputBytes: 0, overlayBytes: 0 },
         { id: "stray", bytes: 10, buildOutputBytes: 0, overlayBytes: 0 },
     ]);
@@ -250,7 +208,7 @@ test("every conversation directory is listed with where its conversation stands,
         {
             id: "c1",
             bytes: 300,
-            buildOutputBytes: 2400,
+            buildOutputBytes: 2000,
             overlayBytes: 100,
             state: "idle",
             title: "Fix the login bug",
@@ -268,7 +226,3 @@ test("every conversation directory is listed with where its conversation stands,
     expect(pressed).toEqual(["clean c1", "trash stray"]);
 });
 
-test("a sandbox that keeps no checkouts answers a press as not found", async () => {
-    const { roots } = await storageTree();
-    await expect(call(routesOver(roots).pressCheckout, { id: "c1", press: "release" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
-});

@@ -15,7 +15,7 @@ import { readRunningPrograms } from "./running-programs.js";
 import { type CheckoutActions, CheckoutActionRefused, checkoutUsageOf } from "./checkout-usage.js";
 import type { StorageReport } from "@intentic/sandbox-contract/schemas/metrics";
 
-export type StorageRoutesDeps = Pick<Services, "config" | "workspace" | "logger">;
+type StorageRoutesDeps = Pick<Services, "config" | "workspace" | "logger">;
 
 // The `system.*storage*` procedures, merged into `system` by router.ts, which also hands down `prune` (the workspace
 // janitor's), the checkouts' build-output reaper, the per-conversation presses and the agents' Docker from above the

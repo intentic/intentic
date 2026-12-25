@@ -1,6 +1,6 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { lentToRunner } from "../ownership/account-holds.js";
-import { remoteFailuresHere, unbooked } from "./remote-failure.js";
+import { remoteFailuresHere } from "./remote-failure.js";
 
 /* A runner's failed turn is carried on by the parent, never relayed as a promise the parent does not keep (2026-11-11). */
 
@@ -49,9 +49,11 @@ const refused: AgentEvent = {
     autoResume: "scheduled",
 };
 
-test("a borrowed Claude token refused on the runner is held here for a re-mint, superseding the token lent there", async () => {
+// 2026-12-08 (sub-noodle-tkpu): the refused run stayed up on the runner for fifteen silent minutes, and the re-run
+// waits for it to be over.
+test("a borrowed Claude token refused on the runner is held here for a re-mint, and the run it came from is ended there", async () => {
     lentToRunner("omen", "acct-1", "token-lent");
-    const { sent, out } = await relayed([{ kind: "session", sessionId: "s1" }, { kind: "delta", text: "working" }, refused, { kind: "done" }]);
+    const { sent, out, interrupted } = await relayed([{ kind: "session", sessionId: "s1" }, { kind: "delta", text: "working" }, refused, { kind: "done" }]);
     expect(sent).toEqual([
         {
             kind: "turn-held",
@@ -59,44 +61,26 @@ test("a borrowed Claude token refused on the runner is held here for a re-mint, 
         },
     ]);
     expect(out.find((frame) => frame.kind === "error")).toMatchObject({ autoResume: "scheduled" });
+    expect(interrupted).toEqual(["omen/c1"]);
 });
 
-// 2026-12-08 (sub-noodle-tkpu): the refused run stayed up on the runner for fifteen silent minutes, and the re-run
-// waits for it to be over.
-test("the run a held refusal came from is ended on the runner, and a refusal held for nothing ends nothing", async () => {
-    expect((await relayed([{ kind: "delta", text: "working" }, refused])).interrupted).toEqual(["omen/c1"]);
-    expect((await relayed([refused], { ...turn, resume: "auth" })).interrupted).toEqual([]);
-    expect((await relayed([{ kind: "error", message: "The CLI died.", autoResume: "scheduled" }])).interrupted).toEqual([]);
-});
-
-test("the re-mint's own re-run refused before it ran is not held again, and promises nothing", async () => {
-    const { sent, out } = await relayed([refused], { ...turn, resume: "auth" });
-    expect(sent).toEqual([]);
+test("the re-mint's own re-run refused before it ran is not held again, promises nothing and ends nothing", async () => {
+    const { sent, out, interrupted } = await relayed([refused], { ...turn, resume: "auth" });
+    expect([...sent, ...interrupted]).toEqual([]);
     expect(out[0]).toMatchObject({ autoResume: "available" });
 });
 
 test("the re-mint's own re-run refused after it ran met a later rotation, so it is held for another re-mint", async () => {
     lentToRunner("omen", "acct-1", "token-reminted");
-    const { sent, out } = await relayed([{ kind: "delta", text: "hours of work" }, refused], { ...turn, resume: "auth" });
-    expect(sent).toEqual([
-        {
-            kind: "turn-held",
-            held: { input: { ...turn, resume: "auth" }, reason: "auth", ran: true, remint: { account: "acct-1", refusedToken: "token-reminted" } },
-        },
-    ]);
-    expect(out.find((frame) => frame.kind === "error")).toMatchObject({ autoResume: "scheduled" });
+    const { sent } = await relayed([{ kind: "delta", text: "hours of work" }, refused], { ...turn, resume: "auth" });
+    expect(sent).toMatchObject([{ held: { reason: "auth", ran: true, remint: { account: "acct-1", refusedToken: "token-reminted" } } }]);
 });
 
 test("a re-run the runner booked for itself is offered for a press here, never read as one coming", async () => {
     const stopped: AgentEvent = { kind: "error", message: "The CLI died.", autoResume: "scheduled", nextAt: 123 };
-    const { sent, out } = await relayed([stopped]);
-    expect(sent).toEqual([]);
+    const { sent, out, interrupted } = await relayed([stopped]);
+    expect([...sent, ...interrupted]).toEqual([]);
     expect(out[0]).toEqual({ kind: "error", message: "The CLI died.", autoResume: "available" });
-});
-
-test("a frame that promised nothing passes through untouched", () => {
-    const frame = { kind: "error" as const, message: "nope" };
-    expect(unbooked(frame)).toBe(frame);
 });
 
 // The runner files a seat refusal in its own records, about an account it does not hold; this sandbox routes the

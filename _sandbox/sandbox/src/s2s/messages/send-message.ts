@@ -1,10 +1,10 @@
 import { type RandomBytes, uuidv7 } from "@intentic/sandbox-contract/s2s";
-import { S2S_MESSAGE_BYTES_MAX, type S2sMessageSend, type S2sMessageSendOutcome, type S2sSentBy } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2S_MESSAGE_BYTES_MAX, type S2sMessageSend, type S2sMessageSendOutcome, type S2sPayload, type S2sSentBy } from "@intentic/sandbox-contract/schemas/s2s";
 import { opt } from "../../opt.js";
 import { mayUse, type S2sAsker } from "../askers.js";
-import type { ContactsStore } from "../contacts/contacts-store.js";
+import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
 import { personOf, type S2sOutbox, type Settled } from "./outbox.js";
-import { attachmentsOf, type StoredFile, type ThreadsStore } from "./threads-store.js";
+import { attachmentsOf, type NewMessage, type StoredFile, type ThreadsStore } from "./threads-store.js";
 
 // SENDING A MESSAGE: a person in the editor, or an agent through `contacts send`
 // with its turn proof, over a contact they may use. The message is filed in its thread at once, `queued`, its files
@@ -26,8 +26,9 @@ export interface SendRefusal {
 
 const TOO_MUCH = `a message carries at most ${S2S_MESSAGE_BYTES_MAX / 1024 / 1024} MB of files`;
 
-const filesOf = (input: S2sMessageSend): readonly StoredFile[] | SendRefusal => {
-    const files = input.files.map((file) => ({ name: file.name, bytes: Buffer.from(file.data, "base64") }));
+/** A message's files decoded, sent or received: each name once, within the limit, or why not. */
+export const filesOf = (sent: S2sMessageSend["files"]): readonly StoredFile[] | SendRefusal => {
+    const files = sent.map((file) => ({ name: file.name, bytes: Buffer.from(file.data, "base64") }));
     if (new Set(files.map((file) => file.name)).size !== files.length) {
         return { error: "two files share a name", status: 400 };
     }
@@ -37,6 +38,28 @@ const filesOf = (input: S2sMessageSend): readonly StoredFile[] | SendRefusal => 
 // Who here sent it, kept on the message so its thread can say so: the conversation whose turn sent it, or the person.
 const sentBy = (asker: S2sAsker): S2sSentBy | undefined =>
     asker.kind === "turn" ? { kind: "conversation", id: asker.conversationId } : asker.kind === "person" ? { kind: "person", email: asker.email } : undefined;
+
+/** Files one send in its contact's thread, `queued`, and hands it to the outbox; one the outbox refuses stays there undelivered. */
+export const fileAndQueue = async (
+    deps: Pick<SendDeps, "threads" | "outbox">,
+    contact: ContactRow,
+    thread: string | undefined,
+    message: Omit<NewMessage, "direction" | "read" | "delivery">,
+    payload: S2sPayload,
+    files: readonly StoredFile[] = [],
+): Promise<S2sMessageSendOutcome> => {
+    const { id, replyTo } = message;
+    const filed = await deps.threads.file({ contact: contact.id, thread }, { ...message, direction: "out", read: true, delivery: { state: "queued", attempts: 0 } }, files);
+    if (filed.kind !== "filed") {
+        return { state: "refused", reason: filed.reason };
+    }
+    const queued = await deps.outbox.enqueue({ id, contact, payload, thread: filed.wire, replyTo, files });
+    if ("refused" in queued) {
+        await deps.threads.changeMessage(filed.thread, id, (held) => ({ ...held, delivery: { state: "undelivered", attempts: 0, reason: queued.refused } }));
+        return { state: "refused", reason: queued.refused };
+    }
+    return { state: "queued", id, thread: filed.thread };
+};
 
 /**
  * Files one message in its thread and the outbox, or answers why not. `task` binds it to a task the contact handed this
@@ -53,7 +76,7 @@ export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMes
     if (input.wake !== undefined && row.scope.kind !== "person") {
         return { state: "refused", reason: `only a person's contact takes a message into a conversation, and ${row.address} is this sandbox's own contact: send it without wake` };
     }
-    const files = filesOf(input);
+    const files = filesOf(input.files);
     if ("error" in files) {
         return files;
     }
@@ -62,42 +85,18 @@ export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMes
         return { error: `no thread ${input.thread} with ${row.address} here`, status: 404 };
     }
     const sentAt = deps.now();
-    const id = uuidv7(sentAt, deps.random);
-    const filed = await deps.threads.file(
-        { contact: row.id, thread: thread?.id },
-        {
-            id,
-            direction: "out",
-            kind: "message",
-            ...opt("subject", input.subject),
-            text: input.text,
-            attachments: attachmentsOf(files),
-            ...opt("as", personOf(row)),
-            ...opt("replyTo", input.replyTo),
-            ...opt("task", task),
-            sentAt,
-            read: true,
-            delivery: { state: "queued", attempts: 0 },
-            ...opt("by", sentBy(asker)),
-        },
-        files,
-    );
-    if (filed.kind !== "filed") {
-        return { state: "refused", reason: filed.reason };
-    }
-    const queued = await deps.outbox.enqueue({
-        id,
-        contact: row,
-        payload: { kind: "message", ...opt("subject", input.subject), text: input.text, attachments: [], ...opt("task", task), ...opt("wake", input.wake) },
-        thread: filed.wire,
-        replyTo: input.replyTo,
-        files,
-    });
-    if ("refused" in queued) {
-        await deps.threads.changeMessage(filed.thread, id, (held) => ({ ...held, delivery: { state: "undelivered", attempts: 0, reason: queued.refused } }));
-        return { state: "refused", reason: queued.refused };
-    }
-    return { state: "queued", id, thread: filed.thread };
+    const words = { ...opt("subject", input.subject), text: input.text, ...opt("task", task) };
+    const message = {
+        ...words,
+        id: uuidv7(sentAt, deps.random),
+        kind: "message" as const,
+        attachments: attachmentsOf(files),
+        ...opt("as", personOf(row)),
+        ...opt("replyTo", input.replyTo),
+        sentAt,
+        ...opt("by", sentBy(asker)),
+    };
+    return fileAndQueue(deps, row, thread?.id, message, { kind: "message", ...words, attachments: [], ...opt("wake", input.wake) }, files);
 };
 
 /** A sent message's delivery as its thread shows it, from what the outbox's attempt came to. */

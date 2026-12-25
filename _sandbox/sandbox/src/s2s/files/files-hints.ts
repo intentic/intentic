@@ -25,13 +25,12 @@ const touches = (row: ContactRow, paths: readonly string[] | undefined): boolean
 
 // The least time between two notices to one contact: a writer busy in a shared folder costs that contact at most one
 // notice in this, never a flood against its per-minute limit (S2S_PER_MINUTE.message), which its messages share.
-export const HINT_GAP_MS = 10_000;
+const HINT_GAP_MS = 10_000;
 
 export interface FilesHintsDeps {
     readonly contacts: Pick<ContactsStore, "list">;
     readonly outbox: Pick<S2sOutbox, "enqueue" | "list">;
     readonly logger: Pick<Logger, "warn">;
-    readonly now?: () => number;
 }
 
 export interface FilesHints {
@@ -44,7 +43,6 @@ export interface FilesHints {
 }
 
 export const createFilesHints = (deps: FilesHintsDeps): FilesHints => {
-    const now = deps.now ?? Date.now;
     // One at a time, so two batches never both find no notice waiting and both send one.
     const sending = serialLock();
     const sentAt = new Map<string, number>();
@@ -56,7 +54,7 @@ export const createFilesHints = (deps: FilesHintsDeps): FilesHints => {
             deps.logger.warn({ contact: row.id, reason: sent.refused }, "contact: could not tell a contact its shared files moved");
             return;
         }
-        sentAt.set(row.id, now());
+        sentAt.set(row.id, Date.now());
     };
     const tell = (concerned: (row: ContactRow) => boolean): Promise<void> =>
         sending(async () => {
@@ -68,7 +66,7 @@ export const createFilesHints = (deps: FilesHintsDeps): FilesHints => {
                 (await deps.outbox.list()).filter((entry) => entry.state === "waiting" && entry.payload.kind === "files.changed").map((entry) => entry.contact),
             );
             for (const row of rows.filter((one) => !waiting.has(one.id) && !held.has(one.id))) {
-                const wait = (sentAt.get(row.id) ?? Number.NEGATIVE_INFINITY) + HINT_GAP_MS - now();
+                const wait = (sentAt.get(row.id) ?? Number.NEGATIVE_INFINITY) + HINT_GAP_MS - Date.now();
                 if (wait <= 0) {
                     await send(row);
                     continue;

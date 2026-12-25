@@ -1,5 +1,4 @@
 import { slugOfHostname } from "@intentic/sandbox-run/slug";
-import type { z } from "zod";
 import type { DeviceFlowLine, DeviceSandboxFlow } from "@intentic/sandbox-contract/schemas/devices";
 import { type AskDeps, askPerson, cliRefusalOf, type PersonAsk } from "../guard/ask-person.js";
 import { whyOf } from "../guard/card-offers.js";
@@ -56,15 +55,7 @@ const NO_CAPABILITY =
 // A sandbox's slug is the first label of the public hostname the platform minted for it, and that is also the name
 // docker will know its container by — which is what the device has to check is free before spending the claim.
 // Read the run contract's way, lowercased as `ic sandbox connect` names the container.
-export const slugOf = (hostname: string): string => slugOfHostname(hostname) ?? "";
-
-// A platform body read through its route's own schema, or undefined when it is not that.
-const bodyAs = <T>(schema: z.ZodType<T>, body: string): T | undefined => {
-    // A body that is not JSON (a proxy's 502 page) reads as none, which every caller refuses by name.
-    return parseJsonWith(body, schema);
-};
-
-const provisionedFrom = (body: string): ProvisionedSandbox | undefined => bodyAs(FleetProvisionedSchema, body);
+const slugOf = (hostname: string): string => slugOfHostname(hostname) ?? "";
 
 // Which machine builds it. Naming one that is not connected is refused rather than silently redirected: "somewhere
 // else entirely" is never what the asker meant.
@@ -99,9 +90,6 @@ export const withCase = (means: string, why: string | undefined): string => {
     const agentsCase = whyOf(why).why;
     return agentsCase === undefined ? means : `${means} The agent's case: ${agentsCase}`;
 };
-
-const approveDescription = (machineId: string, why: string | undefined): string =>
-    withCase(`Makes it on your intentic account and brings it up on ${machineId}. It is yours, and it outlives this conversation.`, why);
 
 // One question the owner answers before the account is touched: which exact ask, what it asks, its two buttons and what each
 // means. The create, the removal and the move (move-gate.ts) differ only in these.
@@ -139,7 +127,7 @@ const createCard = (ask: CreateAsk, machineId: string): OwnerCard => ({
     key: [ask.name, machineId, ask.definition ?? ""].join("\u0000"),
     question: `Create a new sandbox "${ask.name}" on ${machineId}?`,
     header: "New sandbox",
-    approve: { label: APPROVE, description: approveDescription(machineId, ask.why) },
+    approve: { label: APPROVE, description: withCase(`Makes it on your intentic account and brings it up on ${machineId}. It is yours, and it outlives this conversation.`, ask.why) },
     decline: { label: DECLINE, description: "Nothing is created and nothing is spent." },
     words: {
         doing: `creating the sandbox "${ask.name}" on ${machineId}`,
@@ -149,19 +137,25 @@ const createCard = (ask: CreateAsk, machineId: string): OwnerCard => ({
     },
 });
 
-// `ic sandbox connect` on the chosen machine, narrated. Every line it printed rides back whether it worked or not:
-// this flow fails in a hundred machine-specific ways, and `ic`'s own account of one is worth more than any sentence
+// One flow on a machine to its end: every line it printed, which rides back whether it worked or not, and what it failed
+// with. These flows fail in a hundred machine-specific ways, and `ic`'s own account of one is worth more than any sentence
 // written here about it.
-const buildOn = async (deps: FleetGateDeps, machineId: string, sandbox: ProvisionedSandbox): Promise<CliAnswer> => {
-    const slug = slugOf(sandbox.hostname);
+const narrated = async (flow: AsyncGenerator<DeviceFlowLine>): Promise<{ readonly lines: readonly string[]; readonly failure: string | undefined }> => {
     const lines: string[] = [];
     let failure: string | undefined;
-    for await (const line of deps.runFlow(machineId, { op: "create", slug, setupCode: sandbox.setupCode })) {
+    for await (const line of flow) {
         if (line.kind === "error") {
             failure = line.message;
         }
         lines.push(line.kind === "line" ? line.text : line.message);
     }
+    return { lines, failure };
+};
+
+// `ic sandbox connect` on the chosen machine.
+const buildOn = async (deps: FleetGateDeps, machineId: string, sandbox: ProvisionedSandbox): Promise<CliAnswer> => {
+    const slug = slugOf(sandbox.hostname);
+    const { lines, failure } = await narrated(deps.runFlow(machineId, { op: "create", slug, setupCode: sandbox.setupCode }));
     if (failure !== undefined) {
         // The row exists and the claim is what expires, so the honest report is that the NAME is taken and the build
         // is what failed — otherwise the next attempt picks the same name and meets the device's own refusal.
@@ -195,7 +189,7 @@ export const createSandboxThroughFleet = async (deps: FleetGateDeps, ask: Create
     if (minted.status !== 200) {
         return refusalAnswer(502, "provision_failed", `The platform would not create that sandbox: ${answerError(minted)}`);
     }
-    const sandbox = provisionedFrom(minted.body);
+    const sandbox = parseJsonWith(minted.body, FleetProvisionedSchema);
     return sandbox === undefined
         ? refusalAnswer(502, "provision_failed", "The platform's answer to the provision was unreadable; nothing was built.")
         : await buildOn(deps, machine.id, sandbox);
@@ -226,7 +220,7 @@ const KEEP = "Keep it";
 
 const hostOf = (url: string): string => url.toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, "").replace(/[/:?#].*$/, "");
 
-const sandboxesOf = (body: string): readonly FleetSandbox[] => bodyAs(FleetSandboxesSchema, body)?.sandboxes ?? [];
+const sandboxesOf = (body: string): readonly FleetSandbox[] => parseJsonWith(body, FleetSandboxesSchema)?.sandboxes ?? [];
 
 // Where the removal happens. A container on a machine this sandbox reaches is removed there, which takes it off the
 // account as well and keeps its files for the recovery window; anything else is the account row alone, and a container
@@ -268,16 +262,9 @@ const removeCard = (ask: RemoveAsk, sandbox: FleetSandbox, removal: Removal): Ow
     },
 });
 
-// `ic sandbox remove` on the machine, narrated as a create is: what the machine printed is the report.
+// `ic sandbox remove` on the machine.
 const removeOn = async (deps: FleetGateDeps, sandbox: FleetSandbox, removal: Extract<Removal, { kind: "machine" }>): Promise<CliAnswer> => {
-    const lines: string[] = [];
-    let failure: string | undefined;
-    for await (const line of deps.runFlow(removal.machine, { op: "remove", slug: removal.slug })) {
-        if (line.kind === "error") {
-            failure = line.message;
-        }
-        lines.push(line.kind === "line" ? line.text : line.message);
-    }
+    const { lines, failure } = await narrated(deps.runFlow(removal.machine, { op: "remove", slug: removal.slug }));
     if (failure !== undefined) {
         return jsonAnswer(502, {
             error: { type: "remove_failed", message: `"${sandbox.name}" could not be removed on ${removal.machine}: ${failure}` },
@@ -298,7 +285,7 @@ const removeRow = async (deps: FleetGateDeps, token: string, sandbox: FleetSandb
     if (removed.status !== 200) {
         return refusalAnswer(502, "remove_failed", `The platform would not remove "${sandbox.name}": ${answerError(removed)}`);
     }
-    const said = bodyAs(FleetRemovedSchema, removed.body);
+    const said = parseJsonWith(removed.body, FleetRemovedSchema);
     return jsonAnswer(
         200,
         said === undefined ? { name: sandbox.name, removed: "account" } : { name: sandbox.name, removed: "account", recoverableUntil: said.recoverableUntil },

@@ -12,11 +12,11 @@ import { EDITOR_COPY_PATH, editorCopyReady } from "../editor-copy/editor-copy.js
 // navigation goes to that copy instead (system/editor-copy/editor-copy.ts): the app's /open would only fail in the browser.
 
 // The two facts the redirect reads: which origins the app is served from, and this sandbox's public address.
-export type OpenInAppConfig = Pick<Config, "webOrigin"> & { readonly sandbox: Pick<Config["sandbox"], "publicUrl"> };
+type OpenInAppConfig = Pick<Config, "webOrigin"> & { readonly sandbox: Pick<Config["sandbox"], "publicUrl"> };
 
 // Where a navigation goes: the first origin this sandbox serves its app to. Undefined for anything but a navigation, or
 // for a sandbox with no public address to name.
-export const openInAppTarget = (config: OpenInAppConfig, accept: string | undefined): string | undefined => {
+const openInAppTarget = (config: OpenInAppConfig, accept: string | undefined): string | undefined => {
     const origin = allowedOriginsOf(config.webOrigin)[0];
     if (origin === undefined || config.sandbox.publicUrl === "" || accept?.includes("text/html") !== true) {
         return undefined;
@@ -31,7 +31,7 @@ const APP_PROBE_HELD_MS = 30_000;
 
 // Whether the app answers at `origin`: anything below 500 does (a redirect, a sign-in page); a 5xx, the edge's 530
 // for an origin that is down included, a timeout and a refused connection do not.
-export const appAnswersAt = async (origin: string): Promise<boolean> => {
+const appAnswersAt = async (origin: string): Promise<boolean> => {
     try {
         const response = await fetch(new URL("/", origin), { redirect: "manual", headers: { accept: "text/html" }, signal: AbortSignal.timeout(APP_PROBE_TIMEOUT_MS) });
         await response.body?.cancel();
@@ -43,7 +43,7 @@ export const appAnswersAt = async (origin: string): Promise<boolean> => {
 };
 
 // The app's answer, held for a while and asked once for every navigation waiting on it.
-export interface AppProbe {
+interface AppProbe {
     readonly answers: (origin: string) => Promise<boolean>;
 }
 
@@ -90,7 +90,7 @@ export const openInAppRoute = (
 };
 
 // What a link to one conversation reads: the app's origin, and this sandbox's platform id when it has one.
-export type ConversationLinkConfig = Pick<Config, "webOrigin" | "connectToken">;
+type ConversationLinkConfig = Pick<Config, "webOrigin" | "connectToken">;
 
 // A link that opens one conversation in the app, for a channel the conversation answers into (a Discord thread's
 // status card): the app's first origin, on this sandbox when the platform knows it (`?sandbox=`, which the app takes only

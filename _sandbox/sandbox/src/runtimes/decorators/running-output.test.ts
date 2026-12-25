@@ -4,6 +4,8 @@ test("a short output goes out at most four times a second, each time all of it",
     const outputs = runningOutputs();
     expect(outputs.add("c", "one\n", 1_000)).toBe("one\n");
     expect(outputs.add("c", "two\n", 1_100)).toBeUndefined();
+    // Another command keeps its own output and its own pace.
+    expect(outputs.add("d", "d1", 1_100)).toBe("d1");
     expect(outputs.add("c", "three\n", 1_250)).toBe("one\ntwo\nthree\n");
 });
 
@@ -37,12 +39,4 @@ test("what a frame did not carry is answered when the command ends, and nothing 
     expect(outputs.end("shown")).toBeUndefined();
     expect(outputs.end("held")).toBeUndefined();
     expect(outputs.end("never")).toBeUndefined();
-});
-
-test("two commands running at once keep their own output and their own pace", () => {
-    const outputs = runningOutputs();
-    expect(outputs.add("a", "a1", 1_000)).toBe("a1");
-    expect(outputs.add("b", "b1", 1_000)).toBe("b1");
-    expect(outputs.add("a", "a2", 1_001)).toBeUndefined();
-    expect(outputs.end("a")).toBe("a1a2");
 });

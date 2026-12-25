@@ -30,7 +30,7 @@ export interface RunnersSlice {
 }
 
 // Where a runner keeps its offload trees, one folder per repo and slot.
-export const offloadRootOf = (historyRoot: string): string => join(historyRoot, "offload");
+const offloadRootOf = (historyRoot: string): string => join(historyRoot, "offload");
 
 // Builds the runners slice: the same peer door as a device or a browser, with the parent left for runner mode to fill.
 const createRunnersSlice = ({ historyRoot, logger, peerTools }: PeerDoorDeps): RunnersSlice => ({

@@ -165,48 +165,31 @@ export const agentRepoChanges = async (
 const branchTip = async (main: string, entry: IsolatedAgent, git: GitRunner): Promise<string> =>
     (await branchSha(main, entry.placement.branch, git)) ?? entry.placement.branch;
 
-/** The commit a repo's outstanding change is measured from, as the land and the review measure it: for a subagent, the
- *  parent's work it was cut from (or its last land), so a check of its change is not charged with its siblings'. */
-export const agentRepoAnchor = async (worktrees: AgentWorktrees, entry: IsolatedAgent, composed: RepoRecord, git: GitRunner = defaultGit): Promise<string> => {
-    const main = worktrees.mainDir(composed.repo);
-    const dir = (await worktrees.attached(entry.id, composed.repo)) ? worktrees.worktreeDir(entry.id, composed.repo) : main;
-    return anchorOf(entry.placement, dir, main, await branchTip(main, entry, git), composed.landedTip, composed.base, git);
-};
-
-/** Where a repo's whole output starts, as the review lists it (`cumulative`): the main line under the branch, or for a
- *  subagent the parent's work it was cut from, never a land's tip. What a fresh session on this work is told to read. */
-export const agentRepoWholeAnchor = async (worktrees: AgentWorktrees, entry: IsolatedAgent, composed: RepoRecord, git: GitRunner = defaultGit): Promise<string> => {
-    const main = worktrees.mainDir(composed.repo);
-    const dir = (await worktrees.attached(entry.id, composed.repo)) ? worktrees.worktreeDir(entry.id, composed.repo) : main;
-    return anchorOf(entry.placement, dir, main, await branchTip(main, entry, git), undefined, composed.base, git);
-};
-
-// Resolves the checkout/main repo, delta anchor and scratch together, so the answers cannot diverge. Only a live copy
-// has scratch: a retired one's went with it.
-const agentRepoScope = async (
-    worktrees: AgentWorktrees,
-    entry: IsolatedAgent,
-    composed: RepoRecord,
-    span: AgentSpan,
-    git: GitRunner,
-): Promise<{ dir: string; attached: boolean; from: string; scratch: ScratchPath[] }> => {
+// The checkout a repo of a conversation is read from (its worktree while attached, else the main repo) and the anchor its
+// change is measured from, resolved together so the two cannot diverge.
+const measuredIn = async (worktrees: AgentWorktrees, entry: IsolatedAgent, composed: RepoRecord, span: AgentSpan, git: GitRunner) => {
     const main = worktrees.mainDir(composed.repo);
     const attached = await worktrees.attached(entry.id, composed.repo);
     const dir = attached ? worktrees.worktreeDir(entry.id, composed.repo) : main;
-    return {
-        dir,
-        attached,
-        from: await anchorOf(
-            entry.placement,
-            dir,
-            main,
-            await branchTip(main, entry, git),
-            span === "outstanding" ? composed.landedTip : undefined,
-            composed.base,
-            git,
-        ),
-        scratch: attached ? await scratchOf(dir, await scratchScopeOf(composed.repo, worktrees.mainDir("root")), git) : [],
-    };
+    const landedTip = span === "outstanding" ? composed.landedTip : undefined;
+    return { dir, attached, from: await anchorOf(entry.placement, dir, main, await branchTip(main, entry, git), landedTip, composed.base, git) };
+};
+
+/** The commit a repo's outstanding change is measured from, as the land and the review measure it: for a subagent, the
+ *  parent's work it was cut from (or its last land), so a check of its change is not charged with its siblings'. */
+export const agentRepoAnchor = async (worktrees: AgentWorktrees, entry: IsolatedAgent, composed: RepoRecord, git: GitRunner = defaultGit): Promise<string> =>
+    (await measuredIn(worktrees, entry, composed, "outstanding", git)).from;
+
+/** Where a repo's whole output starts, as the review lists it (`cumulative`): the main line under the branch, or for a
+ *  subagent the parent's work it was cut from, never a land's tip. What a fresh session on this work is told to read. */
+export const agentRepoWholeAnchor = async (worktrees: AgentWorktrees, entry: IsolatedAgent, composed: RepoRecord, git: GitRunner = defaultGit): Promise<string> =>
+    (await measuredIn(worktrees, entry, composed, "cumulative", git)).from;
+
+// The same with the scratch held out of the rows. Only a live copy has any: a retired one's went with it.
+const agentRepoScope = async (worktrees: AgentWorktrees, entry: IsolatedAgent, composed: RepoRecord, span: AgentSpan, git: GitRunner) => {
+    const measured = await measuredIn(worktrees, entry, composed, span, git);
+    const scratch: ScratchPath[] = measured.attached ? await scratchOf(measured.dir, await scratchScopeOf(composed.repo, worktrees.mainDir("root")), git) : [];
+    return { ...measured, scratch };
 };
 
 // The ignored files a repo's live copy holds that the main tree lacks or holds differently (ignored-outputs.ts); none
@@ -325,7 +308,7 @@ const manifestAdditions = async (
 // any, by path. Only the manifests among `rows` are read, two reads each, so the ordinary review costs nothing extra.
 // `tip` is the rev holding the current file, undefined to read the checkout's own file on disk (uncommitted work
 // included, as the rows are).
-export const addedDependenciesOf = async (
+const addedDependenciesOf = async (
     dir: string,
     from: string,
     tip: string | undefined,

@@ -17,7 +17,7 @@ const HandoverSchema = z.object({
     conversation: z.string(),
     at: z.number(),
 });
-export type HandoverRecord = z.infer<typeof HandoverSchema>;
+type HandoverRecord = z.infer<typeof HandoverSchema>;
 
 const HandoversFileSchema = z.object({ handovers: z.array(HandoverSchema) });
 type HandoversFile = z.infer<typeof HandoversFileSchema>;
@@ -87,24 +87,6 @@ export const fileHandoverLedger = (historyRoot: string): HandoverLedger => {
             if ((await file.read()).handovers.some((record) => record.repo === repo)) {
                 await file.update((current) => ({ handovers: current.handovers.filter((record) => record.repo !== repo) }));
             }
-        },
-    };
-};
-
-/** The same ledger held in memory, for a caller with nowhere to keep it (tests). */
-export const memoryHandoverLedger = (): HandoverLedger & { readonly records: () => readonly HandoverRecord[] } => {
-    let records: HandoverRecord[] = [];
-    return {
-        records: () => records,
-        find: async (key) => records.find((record) => sameKey(record, key)),
-        add: async (record) => {
-            records = withRecord(records, record);
-        },
-        remove: async (key) => {
-            records = records.filter((record) => !sameKey(record, key));
-        },
-        forget: async (repo) => {
-            records = records.filter((record) => record.repo !== repo);
         },
     };
 };

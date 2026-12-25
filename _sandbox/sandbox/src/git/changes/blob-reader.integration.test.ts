@@ -1,51 +1,34 @@
-import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { promisify } from "node:util";
+import { spawnSync } from "node:child_process";
+import { commit, newRepo, sh, tempDir, write } from "../git.testing.js";
 import { readObject } from "./blob-reader.js";
 
 // The resident reader against a real repository: the bytes git has, nothing for a missing or oversized object, and an
 // index spec read afresh, since a long-lived reader would answer it from the index it started with.
 
-const exec = promisify(execFile);
-const sh = async (cwd: string, ...args: string[]): Promise<string> => (await exec("git", ["-C", cwd, ...args])).stdout.trim();
+const text = async (dir: string, spec: string): Promise<string | undefined> => (await readObject(dir, spec, 1024))?.toString("utf8");
 
-let dir: string;
-beforeAll(async () => {
-    dir = await mkdtemp(join(tmpdir(), "intentic-blob-reader-"));
-    await sh(dir, "init", "-q");
-    await writeFile(join(dir, "a.txt"), "first\n");
-    await writeFile(join(dir, "big.bin"), Buffer.alloc(4096, 7));
-    await sh(dir, "add", "-A");
-    await sh(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one");
-});
-afterAll(async () => {
-    await rm(dir, { recursive: true, force: true });
-});
-
-test("reads blobs and committed paths by name, many at once, byte for byte", async () => {
-    const commit = await sh(dir, "rev-parse", "HEAD");
+test("reads blobs and committed paths many at once, and nothing for a missing object or one past the cap", async () => {
+    const dir = await newRepo(await tempDir());
+    const head = await commit(dir, { "a.txt": "first\n", "big.txt": "x".repeat(4096) });
     const blob = await sh(dir, "rev-parse", "HEAD:a.txt");
-    const reads = await Promise.all(Array.from({ length: 20 }, (_, index) => readObject(dir, index % 2 === 0 ? blob : `${commit}:a.txt`, 1024)));
-    expect(reads.every((bytes) => bytes?.toString("utf8") === "first\n")).toBe(true);
-    expect((await readObject(dir, `${commit}:big.bin`, 8192))?.equals(Buffer.alloc(4096, 7))).toBe(true);
+    const reads = await Promise.all(Array.from({ length: 20 }, (_, index) => text(dir, index % 2 === 0 ? blob : `${head}:a.txt`)));
+    expect(new Set(reads)).toEqual(new Set(["first\n"]));
+    expect(await Promise.all([`${head}:nope.txt`, "0".repeat(40), `${head}:big.txt`].map((spec) => text(dir, spec)))).toEqual([undefined, undefined, undefined]);
+    expect((await readObject(dir, `${head}:big.txt`, 8192))?.toString("utf8")).toBe("x".repeat(4096));
+
+    for (const staged of ["staged\n", "staged again\n"]) {
+        await write(dir, { "a.txt": staged });
+        await sh(dir, "add", "a.txt");
+        expect(await text(dir, ":0:a.txt")).toBe(staged);
+    }
 });
 
-test("answers nothing for a missing object or one past the cap", async () => {
-    const commit = await sh(dir, "rev-parse", "HEAD");
-    expect(await readObject(dir, `${commit}:nope.txt`, 1024)).toBeUndefined();
-    expect(await readObject(dir, "0".repeat(40), 1024)).toBeUndefined();
-    expect(await readObject(dir, `${commit}:big.bin`, 100)).toBeUndefined();
-    // The reader still answers after refusing.
-    expect((await readObject(dir, `${commit}:a.txt`, 1024))?.toString("utf8")).toBe("first\n");
-});
-
-test("an index spec follows the index as it moves", async () => {
-    await writeFile(join(dir, "a.txt"), "staged\n");
-    await sh(dir, "add", "a.txt");
-    expect((await readObject(dir, ":0:a.txt", 1024))?.toString("utf8")).toBe("staged\n");
-    await writeFile(join(dir, "a.txt"), "staged again\n");
-    await sh(dir, "add", "a.txt");
-    expect((await readObject(dir, ":0:a.txt", 1024))?.toString("utf8")).toBe("staged again\n");
+test("a reader whose git was killed costs the read in flight, never the daemon, and the next read starts another", async () => {
+    const dir = await newRepo(await tempDir());
+    const spec = `${await sh(dir, "rev-parse", "HEAD")}:readme.md`;
+    expect(await text(dir, spec)).toBe("v1\n");
+    // Synchronous, so the read after it is written before this process can have seen the exit.
+    expect(spawnSync("pkill", ["-9", "-f", `${dir} cat-file`]).status).toBe(0);
+    await text(dir, spec);
+    expect(await text(dir, spec)).toBe("v1\n");
 });

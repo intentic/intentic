@@ -5,66 +5,24 @@ import type { AppEnv } from "../../app-env.js";
 import { publishCiFeed } from "../../seams/ci-feed-bus.js";
 import { ciFeedRoute } from "./ci-feed.js";
 
-// The CI feed as a program reads it (ci-feed.ts): Server-Sent Events, a comment as it opens, one `data:` line of JSON per
-// frame in the order published, a comment on a beat while nothing is said, and nothing kept for a reader once it lets go.
+const JOB: CiFeedEvent = { kind: "job", repo: "web", host: "github", project: "acme/web", runId: 7, job: "publish", branch: "main", sha: "abc", status: "success", url: "u" };
 
-const JOB: CiFeedEvent = {
-    kind: "job",
-    repo: "web",
-    host: "github",
-    project: "acme/web",
-    runId: 7,
-    workflow: "CI",
-    job: "publish-images",
-    branch: "main",
-    sha: "abc1234def",
-    status: "success",
-    url: "https://github.com/acme/web/actions/runs/7/job/70",
-};
-
-// The stream on a beat short enough to hear, and what it has said so far as text.
-const open = async (keepAliveMs: number) => {
+test("the feed opens with a comment, says each frame as one data line in order, and a keep-alive while nothing moves", async () => {
     const app = new Hono<AppEnv>();
-    app.get("/ci/feed", ciFeedRoute(keepAliveMs));
+    app.get("/ci/feed", ciFeedRoute(20));
     const response = await app.request("/ci/feed");
-    const reader = response.body?.getReader();
-    if (reader === undefined) {
-        throw new Error("the feed answered no body");
-    }
-    let said = "";
-    const decoder = new TextDecoder();
-    const reading = (async () => {
-        for (;;) {
-            const { done, value } = await reader.read();
-            if (done) {
-                return;
-            }
-            said += decoder.decode(value);
-        }
-    })();
-    return { response, said: () => said, close: async () => {
-        await reader.cancel();
-        await reading;
-    } };
-};
-
-test("a frame published while a reader is subscribed reaches it as one data line, after the opening comment", async () => {
-    const feed = await open(60_000);
-    expect(feed.response.headers.get("content-type")).toContain("text/event-stream");
-    await waitFor(() => expect(feed.said()).toBe(": ci feed\n\n"), SETTLES);
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    const { value: opening } = await reader.read();
+    expect(opening).toBe(": ci feed\n\n");
     const failed: CiFeedEvent = { ...JOB, job: "verify", status: "failed" };
     publishCiFeed(JOB);
     publishCiFeed(failed);
-    await waitFor(() => expect(feed.said()).toBe(`: ci feed\n\ndata: ${JSON.stringify(JOB)}\n\ndata: ${JSON.stringify(failed)}\n\n`), SETTLES);
-    await feed.close();
-});
-
-test("an idle stream says a keep-alive comment on its beat, and a reader that let go is told nothing more", async () => {
-    const feed = await open(20);
-    await waitFor(() => expect(feed.said()).toContain(": keep-alive\n\n"), SETTLES);
-    await feed.close();
-    const before = feed.said();
-    publishCiFeed(JOB);
-    expect(feed.said()).toBe(before);
-    expect(before).not.toContain("data:");
+    let said = "";
+    await waitFor(async () => {
+        said += (await reader.read()).value ?? "";
+        expect(said).toContain(": keep-alive\n\n");
+        expect(said.replaceAll(": keep-alive\n\n", "")).toBe(`data: ${JSON.stringify(JOB)}\n\ndata: ${JSON.stringify(failed)}\n\n`);
+    }, SETTLES);
+    await reader.cancel();
 });

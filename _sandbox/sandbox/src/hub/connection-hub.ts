@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { serialLock } from "@intentic/base/async";
 import {
     type HubSaved,
     type HubState,
@@ -102,10 +103,12 @@ const takeFromHub = async (deps: HubDeps, reconcile: () => Promise<void>, want: 
 };
 
 export const createConnectionHub = (deps: HubDeps): ConnectionHub => {
-    const reconcile = createHubReconciler(deps);
+    const alone = serialLock();
+    const reconcile = createHubReconciler(deps, alone);
     return {
         state: () => hubState(deps),
-        save: (target, machine) => saveToHub(deps, target, machine),
+        // Alone, because the computer's answer sets off a pass before the save is on file: it would make the entry here again.
+        save: (target, machine) => alone(() => saveToHub(deps, target, machine)),
         take: (want, why) => takeFromHub(deps, reconcile, want, why),
         reconcile,
         start: () => {

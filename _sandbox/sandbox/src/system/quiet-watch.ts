@@ -76,7 +76,7 @@ const unconfirmed = ({ quietSince: _was, unattendedSince: _unattended, ...held }
 const connectedOnly = ({ quietSince: _was, ...held }: QuietReading): QuietReading => held;
 
 // What one pass saw.
-export interface QuietPass {
+interface QuietPass {
     readonly at: number;
     // Settings or a receiver keep it awake.
     readonly kept: boolean;
@@ -93,15 +93,15 @@ export interface QuietPass {
 }
 
 // When each streak began, undefined while something needs the sandbox.
-export interface QuietStreaks {
+interface QuietStreaks {
     readonly quiet: number | undefined;
     readonly unattended: number | undefined;
 }
 
-export const NO_STREAKS: QuietStreaks = { quiet: undefined, unattended: undefined };
+const NO_STREAKS: QuietStreaks = { quiet: undefined, unattended: undefined };
 
 // One pass's outcome: the streaks it leaves, and the part of the reading they certify.
-export interface QuietVerdict {
+interface QuietVerdict {
     readonly streaks: QuietStreaks;
     readonly certified: Pick<QuietReading, "quietSince" | "unattendedSince">;
 }
@@ -110,7 +110,7 @@ export interface QuietVerdict {
 // unattendedSince from the other, moved forward by any activity (`activeAt`); both by work seen since the last pass. The
 // unattended streak is not broken by a connection, so an editor left alone counts from when somebody was last at it, not
 // from when it closes. Pure.
-export const streaksAfter = (pass: QuietPass, was: QuietStreaks, activeAt: number): QuietVerdict => {
+const streaksAfter = (pass: QuietPass, was: QuietStreaks, activeAt: number): QuietVerdict => {
     if (pass.kept || pass.needed) {
         return { streaks: NO_STREAKS, certified: {} };
     }
@@ -127,7 +127,7 @@ export const streaksAfter = (pass: QuietPass, was: QuietStreaks, activeAt: numbe
 
 export const startQuietWatch = (
     probes: QuietProbes,
-    options: { readonly logger: Pick<Logger, "warn">; readonly onChange?: () => void; readonly checkMs?: number; readonly now?: () => number },
+    options: { readonly logger: Pick<Logger, "warn">; readonly onChange?: () => void; readonly now?: () => number },
 ): QuietWatch => {
     const now = options.now ?? Date.now;
     let streaks = NO_STREAKS;
@@ -204,7 +204,7 @@ export const startQuietWatch = (
     };
     const pass = (): void => void check().catch((error: unknown) => options.logger.warn({ err: error }, "quiet watch: a check failed"));
     // allow(product-polling): terminal typing (tmux activity) and apps in use (socket tables) push nothing; the keeper reads this on the work signal's beat, and the sleep socket asks a fresh pass before any stop.
-    const timer = setInterval(pass, options.checkMs ?? CHECK_INTERVAL_MS);
+    const timer = setInterval(pass, CHECK_INTERVAL_MS);
     // A watchdog must never hold the event loop open on its own.
     timer.unref();
     pass();

@@ -6,6 +6,7 @@ import { requireOwnedSandbox, requireUser } from "../guards.js";
 import { isFlyGone, stopMachine } from "./hosted/fly/fly.js";
 import { type HostedProvisionArgs, provisionHosted, refreshHosted, slotsMessage } from "./hosted/hosted.js";
 import type { HostedImageKept } from "./hosted/gate/state-gate.js";
+import type { StoredShape } from "./hosted/hosted-shape.js";
 import { withHostedAppLock } from "./hosted/hosted-app-lock.js";
 import { hostedSlotUse } from "./hosted/plan/hosted-plan.js";
 import { assertHostedSource, HostedSourceCapped } from "./hosted/abuse/hosted-source.js";
@@ -55,7 +56,7 @@ export const keptVersion = async (
 export const restartOrRebuild = async (
     context: HostedChangeContext,
     args: HostedProvisionArgs,
-    hosted: {
+    hosted: StoredShape & {
         id: string;
         appName: string;
         machineId: string;

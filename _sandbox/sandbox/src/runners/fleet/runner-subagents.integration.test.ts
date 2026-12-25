@@ -1,6 +1,7 @@
 import { type ServerType, serve } from "@hono/node-server";
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { unstubbed } from "@intentic/testing";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { Hono } from "hono";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server,type AddressInfo } from "node:net";
@@ -52,6 +53,7 @@ let parentFleet: ReturnType<typeof memoryFleet>;
 let parentSpawns: ChildSpawnAsk[];
 // The children the parent was told to send words to.
 let parentSends: string[];
+let parentWaitsBegun: number;
 let parentWaitsEnded: number;
 const LONG_REPORT = `Done.\n${"line of the report\n".repeat(2_000)}The end.`;
 
@@ -88,6 +90,7 @@ const parentTools = (conversationId: string, signal: AbortSignal, callId?: strin
             ? {
                   ...tool,
                   handler: async (args, extra) => {
+                      parentWaitsBegun += 1;
                       try {
                           return await tool.handler(args, extra);
                       } finally {
@@ -130,6 +133,7 @@ beforeEach(() => {
     parentFleet = memoryFleet();
     parentSpawns = [];
     parentSends = [];
+    parentWaitsBegun = 0;
     parentWaitsEnded = 0;
     logsDir = mkdtempSync(join(tmpdir(), "intentic-runner-logs-"));
 });
@@ -233,12 +237,15 @@ const runnerTurn = async (conversationId: string, url = parentUrl, toldOld = new
     return { call: await connect(server), fleet, localSpawns, localSends, warned, stop: () => turn.abort() };
 };
 
-// Polls `ready` for up to two seconds.
-const until = async (ready: () => boolean): Promise<void> => {
-    for (let tries = 0; !ready() && tries < 100; tries += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+// A turn that spawned CHILD at the parent and waits: resolves once that wait is parked at the parent.
+const waitingOn = async (args: object, runner?: RunnerTurn): Promise<{ readonly runner: RunnerTurn; readonly waiting: Promise<Record<string, unknown>> }> => {
+    const turn = runner ?? (await runnerTurn(PLACED));
+    await turn.call("spawn", SPAWN);
+    const waiting = turn.call("wait", { timeoutSeconds: 30, ...args }).then(([answer]) => json(answer));
+    await waitFor(() => expect(parentWaitsBegun).toBe(1), SETTLES);
+    return { runner: turn, waiting };
 };
+const parentWaitEnds = () => waitFor(() => expect(parentWaitsEnded).toBe(1), SETTLES);
 
 const SPAWN = { prompt: "Fix the flaky test", provider: "claude", model: "opus", description: "flaky test" };
 // SAFETY: every tool here answers one JSON text block; toMatchObject checks each field read.
@@ -256,12 +263,9 @@ test("a spawn from a turn the parent placed on the runner is the parent's child,
 });
 
 test("a wait on that child parks at the parent and hands its report over, bounded on the runner where the rest is kept", async () => {
-    const runner = await runnerTurn(PLACED);
-    await runner.call("spawn", SPAWN);
-    const waiting = runner.call("wait", { target: CHILD, timeoutSeconds: 30 });
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    const { waiting } = await waitingOn({ target: CHILD });
     settleSpawnedChild(parentFleet.conversations, CHILD, { status: "completed", report: "Done." });
-    const answer = json((await waiting)[0]);
+    const answer = await waiting;
     expect(answer).toMatchObject({ outcome: "finished", agent: { id: CHILD, status: "completed" } });
     const report = String(answer["report"]);
     // Cut on the runner, with a handle under the runner's own logs, never the parent's.
@@ -270,51 +274,64 @@ test("a wait on that child parks at the parent and hands its report over, bounde
     expect(report.length).toBeLessThan(LONG_REPORT.length);
 });
 
-test("words said into the runner's turn hand a forwarded wait back, and the dropped request ends the wait at the parent", async () => {
-    const runner = await runnerTurn(PLACED);
-    await runner.call("spawn", SPAWN);
-    const waiting = runner.call("wait", { target: CHILD, timeoutSeconds: 30 });
-    const steer = runner.fleet.conversations.holdings(STEER_HEARD);
-    await until(() => steer.of(PLACED).length > 0);
-    for (const heard of steer.of(PLACED)) {
+test("words said into the runner's turn, or its stop, hand a forwarded wait back and end it at the parent", async () => {
+    const steered = await waitingOn({ target: CHILD });
+    for (const heard of steered.runner.fleet.conversations.holdings(STEER_HEARD).of(PLACED)) {
         heard();
     }
-    expect(json((await waiting)[0])).toMatchObject({ outcome: "message" });
-    await until(() => parentWaitsEnded > 0);
-    expect(parentWaitsEnded).toBe(1);
+    expect(await steered.waiting).toMatchObject({ outcome: "message" });
+    await parentWaitEnds();
+    parentWaitsBegun = 0;
+    parentWaitsEnded = 0;
+    const stopped = await waitingOn({ target: CHILD });
+    stopped.runner.stop();
+    expect(await stopped.waiting).toMatchObject({ outcome: "aborted" });
+    await parentWaitEnds();
 });
 
-test("a stopped runner turn ends its wait parked at the parent", async () => {
-    const runner = await runnerTurn(PLACED);
-    await runner.call("spawn", SPAWN);
-    const waiting = runner.call("wait", { target: CHILD, timeoutSeconds: 30 });
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    runner.stop();
-    expect(json((await waiting)[0])).toMatchObject({ outcome: "aborted" });
-    await until(() => parentWaitsEnded > 0);
-    expect(parentWaitsEnded).toBe(1);
-});
-
-test("a wait on a background command the turn runs on the runner is waited on there", async () => {
-    const runner = await runnerTurn(PLACED);
-    const job = openBackgroundJob({ conversationId: PLACED, profile: {}, conversations: runner.fleet.conversations }, { command: "build", session: "agent-x", toolUseId: "build-call" });
+// A background command this runner's turn runs, by the id its Bash call returned; finish() writes its exit.
+const commandOn = (runner: RunnerTurn, id: string) => {
+    const job = openBackgroundJob({ conversationId: PLACED, profile: {}, conversations: runner.fleet.conversations }, { command: "build", session: "agent-x", toolUseId: `${id}-call` });
     if (job === undefined) {
         throw new Error("job not filed");
     }
-    try {
-        noteJobShell(runner.fleet.conversations, "build-call", "bash-build");
-        writeFileSync(join(job.dir, "status"), "0\n");
-        expect(json((await runner.call("wait", { target: "bash-build", timeoutSeconds: 5 }))[0])).toMatchObject({ outcome: "finished", job: { id: "bash-build", exitCode: 0 } });
-        expect(parentWaitsEnded).toBe(0);
-    } finally {
-        rmSync(job.dir, { recursive: true, force: true });
-    }
+    noteJobShell(runner.fleet.conversations, `${id}-call`, id);
+    return { finish: () => writeFileSync(join(job.dir, "status"), "0\n"), [Symbol.dispose]: () => rmSync(job.dir, { recursive: true, force: true }) };
+};
+
+test("a wait on a background command the turn runs on the runner is waited on there", async () => {
+    const runner = await runnerTurn(PLACED);
+    using build = commandOn(runner, "bash-build");
+    build.finish();
+    expect(json((await runner.call("wait", { target: "bash-build", timeoutSeconds: 5 }))[0])).toMatchObject({ outcome: "finished", job: { id: "bash-build", exitCode: 0 } });
+    expect(parentWaitsBegun).toBe(0);
 });
 
-test("a conversation the parent did not place on this runner keeps its subagents on the runner", async () => {
-    const runner = await runnerTurn("runner-own-convo");
-    expect(json((await runner.call("spawn", SPAWN))[0])).toMatchObject({ ok: true, child: RUNNER_CHILD });
-    expect(runner.localSpawns).toHaveLength(1);
+test.each<[string, object, object]>([
+    ["any", { target: "any" }, { job: { id: "bash-build", exitCode: 0 } }],
+    ["both by name", { targets: ["bash-build", CHILD] }, { jobs: [{ id: "bash-build", exitCode: 0 }] }],
+])("a wait on a command here and the parent's child, %s, ends with the command and lets the parent's wait go", async (_how, targets, ended) => {
+    const runner = await runnerTurn(PLACED);
+    using build = commandOn(runner, "bash-build");
+    const { waiting } = await waitingOn(targets, runner);
+    build.finish();
+    expect(await waiting).toMatchObject({ outcome: "finished", ...ended });
+    await parentWaitEnds();
+});
+
+test("a wait on \"any\" with a command running here answers when the parent's child ends first", async () => {
+    const runner = await runnerTurn(PLACED);
+    using build = commandOn(runner, "bash-build");
+    const { waiting } = await waitingOn({ target: "any" }, runner);
+    settleSpawnedChild(parentFleet.conversations, CHILD, { status: "completed", report: "Done." });
+    expect(await waiting).toMatchObject({ outcome: "finished", agent: { id: CHILD } });
+    build.finish();
+});
+
+test("a conversation the parent did not place on this runner, or a token it refuses, keeps the subagents on the runner", async () => {
+    for (const runner of [await runnerTurn("runner-own-convo"), await runnerTurn(PLACED, parentUrl, new Set(), "revoked")]) {
+        expect(json((await runner.call("spawn", SPAWN))[0])).toMatchObject({ ok: true, child: RUNNER_CHILD });
+    }
     expect(parentSpawns).toEqual([]);
 });
 
@@ -329,12 +346,6 @@ test("a parent too old for the door leaves the tools on the runner, and the turn
     expect(second).toHaveLength(1);
     expect(runner.localSpawns).toHaveLength(2);
     expect(runner.warned).toHaveLength(2);
-});
-
-test("a token the parent refuses leaves the tools on the runner, as before the door", async () => {
-    const runner = await runnerTurn(PLACED, parentUrl, new Set(), "revoked");
-    expect(json((await runner.call("spawn", SPAWN))[0])).toMatchObject({ ok: true, child: RUNNER_CHILD });
-    expect(parentSpawns).toEqual([]);
 });
 
 test("a parent out of reach, or a link dropped mid-call, is said as such and nothing is done on the runner in its place", async () => {
@@ -358,62 +369,6 @@ test("each call gives the parent its own wait's time and a margin to answer", ()
     expect(callDeadlineMs("wait", { timeoutSeconds: 99_999 })).toBe(1_860_000);
     expect(callDeadlineMs("fanout_status", { waitSeconds: 30 })).toBe(90_000);
     expect(callDeadlineMs("spawn", {})).toBe(300_000);
-});
-
-// A background command this runner's turn runs, by the id its Bash call returned; finish() writes its exit.
-const commandOn = (runner: RunnerTurn, id: string) => {
-    const job = openBackgroundJob({ conversationId: PLACED, profile: {}, conversations: runner.fleet.conversations }, { command: "build", session: "agent-x", toolUseId: `${id}-call` });
-    if (job === undefined) {
-        throw new Error("job not filed");
-    }
-    noteJobShell(runner.fleet.conversations, `${id}-call`, id);
-    return { finish: () => writeFileSync(join(job.dir, "status"), "0\n"), clean: () => rmSync(job.dir, { recursive: true, force: true }) };
-};
-
-test("a wait on \"any\" with a command running here answers when the command ends, and lets the parent's wait go", async () => {
-    const runner = await runnerTurn(PLACED);
-    await runner.call("spawn", SPAWN);
-    const build = commandOn(runner, "bash-build");
-    try {
-        const waiting = runner.call("wait", { target: "any", timeoutSeconds: 30 });
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        build.finish();
-        expect(json((await waiting)[0])).toMatchObject({ outcome: "finished", job: { id: "bash-build", exitCode: 0 } });
-        await until(() => parentWaitsEnded > 0);
-        expect(parentWaitsEnded).toBe(1);
-    } finally {
-        build.clean();
-    }
-});
-
-test("a wait on \"any\" with a command running here answers when the parent's child ends first", async () => {
-    const runner = await runnerTurn(PLACED);
-    await runner.call("spawn", SPAWN);
-    const build = commandOn(runner, "bash-build");
-    try {
-        const waiting = runner.call("wait", { target: "any", timeoutSeconds: 30 });
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        settleSpawnedChild(parentFleet.conversations, CHILD, { status: "completed", report: "Done." });
-        expect(json((await waiting)[0])).toMatchObject({ outcome: "finished", agent: { id: CHILD } });
-    } finally {
-        build.clean();
-    }
-});
-
-test("a wait naming a command here and the parent's child together sends only the child to the parent", async () => {
-    const runner = await runnerTurn(PLACED);
-    await runner.call("spawn", SPAWN);
-    const build = commandOn(runner, "bash-build");
-    try {
-        const waiting = runner.call("wait", { targets: ["bash-build", CHILD], timeoutSeconds: 30 });
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        build.finish();
-        expect(json((await waiting)[0])).toMatchObject({ outcome: "finished", jobs: [{ id: "bash-build", exitCode: 0 }] });
-        await until(() => parentWaitsEnded > 0);
-        expect(parentWaitsEnded).toBe(1);
-    } finally {
-        build.clean();
-    }
 });
 
 test("a child the runner spawned itself under an older parent is still sent to on the runner once the parent has the door", async () => {

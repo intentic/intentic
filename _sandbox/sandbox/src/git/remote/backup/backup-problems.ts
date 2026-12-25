@@ -1,6 +1,5 @@
 import type { Logger } from "pino";
 import type { BackupProblem } from "@intentic/sandbox-contract/schemas/git/backup";
-import { retriesByItself } from "@intentic/sandbox-contract/schemas/git/backup-problem";
 import { opt } from "../../../opt.js";
 
 // The problem each repository of the main tree is in, if any (backup-status.ts), and the people and agents told of it.
@@ -36,9 +35,6 @@ export type MetProblem = Omit<BackupProblem, "since" | "at" | "fixing" | "handed
 export interface BackupProblemEvent {
     readonly repo: string;
     readonly problem: BackupProblem;
-    // Whether the engine tries again by itself (schemas/git/backup-problem.ts retriesByItself): a listener handing problems to
-    // an agent may let these run their backoff first.
-    readonly retries: boolean;
 }
 
 /** What meeting a problem makes of the one standing, and whether it is a new one. */
@@ -84,14 +80,19 @@ export interface ProblemBookDeps {
     readonly now: () => number;
 }
 
-const tell = (listeners: ReadonlySet<(event: BackupProblemEvent) => void>, event: BackupProblemEvent, logger: Logger): void => {
+const tell = <T>(listeners: ReadonlySet<(news: T) => void>, news: T, logger: Logger): void => {
     for (const listener of listeners) {
         try {
-            listener(event);
+            listener(news);
         } catch (error) {
-            logger.warn({ err: error, repo: event.repo }, "backup: a problem listener failed");
+            logger.warn({ err: error, news }, "backup: a listener failed");
         }
     }
+};
+
+const subscribed = <T>(listeners: Set<(news: T) => void>, listener: (news: T) => void): (() => void) => {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
 };
 
 // `deps.logger` is read per use, never here: the daemon's is a getter onto services finished after this is built.
@@ -111,7 +112,7 @@ export const createProblemBook = (deps: ProblemBookDeps): ProblemBook => {
             replace(repo, { problem, source, head, settings });
             if (fresh) {
                 deps.logger.info({ repo, kind: problem.kind, reason: problem.reason, source }, "backup: a problem stops it");
-                tell(listeners, { repo, problem, retries: retriesByItself(problem.kind) }, deps.logger);
+                tell(listeners, { repo, problem }, deps.logger);
             }
             return fresh;
         },
@@ -121,13 +122,7 @@ export const createProblemBook = (deps: ProblemBookDeps): ProblemBook => {
                 deps.logger.info({ repo, kind: standing.problem.kind }, "backup: the problem is over");
                 held.delete(repo);
                 publish();
-                for (const listener of clearListeners) {
-                    try {
-                        listener(repo);
-                    } catch (error) {
-                        deps.logger.warn({ err: error, repo }, "backup: a clear listener failed");
-                    }
-                }
+                tell(clearListeners, repo, deps.logger);
             }
         },
         markFixing: (repo, conversation) => {
@@ -156,17 +151,7 @@ export const createProblemBook = (deps: ProblemBookDeps): ProblemBook => {
             }
             return true;
         },
-        onProblem: (listener) => {
-            listeners.add(listener);
-            return () => {
-                listeners.delete(listener);
-            };
-        },
-        onCleared: (listener) => {
-            clearListeners.add(listener);
-            return () => {
-                clearListeners.delete(listener);
-            };
-        },
+        onProblem: (listener) => subscribed(listeners, listener),
+        onCleared: (listener) => subscribed(clearListeners, listener),
     };
 };

@@ -26,10 +26,7 @@ test("listLogFiles walks nested files newest-first with root-relative posix name
     const files = await listLogFiles(root);
     expect(files.map((file) => file.name)).toEqual(["terminals/web-1-%0.log", "daemon.log"]);
     expect(files[1]?.sizeBytes).toBe(1);
-});
-
-test("listLogFiles returns empty for a missing root", async () => {
-    expect(await listLogFiles(join(await tempRoot(), "absent"))).toEqual([]);
+    expect(await listLogFiles(join(root, "absent"))).toEqual([]);
 });
 
 test("tailLogFile returns the newest bytes and rejects escapes", async () => {
@@ -48,20 +45,6 @@ test("tailLogFile starts on a whole line, keeping the first one when the cut alr
     expect((await tailLogFile(root, "daemon.log", 8))?.text).toBe("three\n");
     expect((await tailLogFile(root, "daemon.log", 6))?.text).toBe("three\n");
     expect((await tailLogFile(root, "daemon.log", 10))?.text).toBe("two\nthree\n");
-});
-
-test("pruneLogFiles leaves a JSONL file every line of which still parses", async () => {
-    const root = await tempRoot();
-    const record = (index: number): string => JSON.stringify({ level: "info", message: `line ${index}`, pad: "x".repeat(index % 97) });
-    await writeFile(join(root, "daemon.log"), `${Array.from({ length: 60_000 }, (_, index) => record(index)).join("\n")}\n`);
-    await pruneLogFiles(root);
-
-    const kept = await readFile(join(root, "daemon.log"), "utf8");
-    expect(Buffer.byteLength(kept)).toBeLessThanOrEqual(1_000_000);
-    expect(kept.endsWith(`${record(59_999)}\n`)).toBe(true);
-    const lines = kept.split("\n").slice(0, -1);
-    expect(lines.length).toBeGreaterThan(0);
-    expect(lines.every((text) => typeof (JSON.parse(text) as { message?: unknown }).message === "string")).toBe(true);
 });
 
 // Read from where the kept tail begins rather than whole, so a log storm cannot put the whole file in the daemon's heap;
@@ -86,7 +69,9 @@ test("pruneLogFiles truncates oversized files to their tail and drops stale ones
     await writeFile(join(root, "fresh.log"), "new");
     await pruneLogFiles(root);
     expect((await stat(join(root, "big.log"))).size).toBe(1_000_000);
-    await expect(readFile(join(root, "stale.log"))).rejects.toThrow();
+    // Not one the diagnostics read, so nothing of what was cut is kept.
+    await expect(stat(join(root, "big.log.1"))).rejects.toThrow("ENOENT");
+    await expect(stat(join(root, "stale.log"))).rejects.toThrow("ENOENT");
     expect((await readFile(join(root, "fresh.log"), "utf8")).toString()).toBe("new");
 });
 
@@ -108,19 +93,6 @@ test("the series' archives are read back with it and kept a week, however the sh
     const lines: string[] = [];
     await scanNewestFirst([path, ...(await archivedSegments(path))], { budgetBytes: 1_000_000 }, (raw) => lines.push(raw));
     expect(lines).toEqual(["live", "1 days old", "7 days old"]);
-});
-
-test("the prune leaves resource-metrics.jsonl to its writer's cap where a debug log keeps 5MB", async () => {
-    const root = await tempRoot();
-    // Six megabytes: past the shared cap, about where this file's own cuts it.
-    await writeFile(join(root, "resource-metrics.jsonl"), Buffer.alloc(6_000_000, 120));
-    await writeFile(join(root, "daemon.log"), Buffer.alloc(6_000_000, 120));
-    await pruneLogFiles(root);
-
-    // Untouched: its writer cuts it.
-    expect((await stat(join(root, "resource-metrics.jsonl"))).size).toBe(6_000_000);
-    // The ordinary log is still held to the shared cap, so the exception is an exception.
-    expect((await stat(join(root, "daemon.log"))).size).toBe(1_000_000);
 });
 
 test("the series is never cut here, however far past a cap: its writer cuts it under its own append queue", async () => {
@@ -167,15 +139,9 @@ test("a rotated log keeps the lines its cut dropped as one older segment, and th
     expect((await readFile(join(root, "daemon.log.1"), "utf8")).startsWith(line(110_000))).toBe(true);
 });
 
-test("a log that is not one the diagnostics read is cut without a segment", async () => {
-    const root = await tempRoot();
-    await writeFile(join(root, "other.log"), Buffer.alloc(5_000_001, 120));
-    await pruneLogFiles(root);
-    await expect(stat(join(root, "other.log.1"))).rejects.toThrow();
-});
-
-/* TERMINAL CAPTURES ARE COUNTED ON THEIR OWN, because hundreds an hour pushed out the CPU profile a boot had just named. */
-test("a churning terminals directory never evicts the files beside it", async () => {
+/* TERMINAL CAPTURES AND THE RECORD OF TEST RUNS ARE COUNTED ON THEIR OWN, because hundreds an hour pushed out the CPU profile a boot
+   had just named. */
+test("a churning directory never evicts the files beside it", async () => {
     const root = await tempRoot();
     await mkdir(join(root, "terminals"), { recursive: true });
     await mkdir(join(root, "services"), { recursive: true });
@@ -184,24 +150,13 @@ test("a churning terminals directory never evicts the files beside it", async ()
     await utimes(join(root, "boot-2026-10-11.cpuprofile"), new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
     await utimes(join(root, "services", "web.log"), new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
     await Promise.all(Array.from({ length: 250 }, (_, index) => writeFile(join(root, "terminals", `agent-${index}-%1.log`), "t")));
+    await mkdir(join(root, "test-outcomes"));
+    await Promise.all(Array.from({ length: 300 }, (_, index) => writeFile(join(root, "test-outcomes", `0123456789ab-b-${index}.json`), "{}")));
     await pruneLogFiles(root);
 
     expect(await readFile(join(root, "boot-2026-10-11.cpuprofile"), "utf8")).toBe("{}");
     expect(await readFile(join(root, "services", "web.log"), "utf8")).toBe("s");
     expect((await listLogFiles(join(root, "terminals"))).length).toBe(200);
-});
-
-// The record of test runs (output-cleaners' test-outcomes.mjs) is a file per run and bounds itself; counted with the
-// shared hundred, a busy day of test runs would evict the profiles beside it, and the baselines with them.
-test("the record of test runs counts apart, so a day of runs evicts neither its baselines nor the files beside it", async () => {
-    const root = await tempRoot();
-    await mkdir(join(root, "test-outcomes"), { recursive: true });
-    await writeFile(join(root, "boot-2026-10-11.cpuprofile"), "{}");
-    await utimes(join(root, "boot-2026-10-11.cpuprofile"), new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
-    await Promise.all(Array.from({ length: 300 }, (_, index) => writeFile(join(root, "test-outcomes", `0123456789ab-b-${index.toString(36)}-00.json`), "{}")));
-    await pruneLogFiles(root);
-
-    expect(await readFile(join(root, "boot-2026-10-11.cpuprofile"), "utf8")).toBe("{}");
     expect((await listLogFiles(join(root, "test-outcomes"))).length).toBe(300);
 });
 

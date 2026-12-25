@@ -21,9 +21,9 @@ import { opt } from "../opt.js";
 // How long a platform socket may stay quiet before the exchange is cut, unless a caller asks for less: every call gets
 // one, since a platform that accepts the connection and never answers would otherwise hold its caller (a report loop
 // that schedules its next attempt only after this one) for good.
-export const PLATFORM_IDLE_MS = 60_000;
+const PLATFORM_IDLE_MS = 60_000;
 
-export interface PlatformExchange {
+interface PlatformExchange {
     readonly method: "GET" | "POST";
     readonly path: string;
     readonly headers: Readonly<Record<string, string>>;
@@ -166,9 +166,9 @@ export const callIngress = async <K extends DaemonIngressRoute>(config: Config, 
  * this sandbox's, so its routes take none, the body being the whole proof (a card and the identity document it verifies
  * against, or a statement signed under the sandbox's key). Called at that platform's api origin, never the home's. */
 
-export type ListedIngressRoute = "listedAnnounce" | "listedWithdraw";
+type ListedIngressRoute = "listedAnnounce" | "listedWithdraw";
 
-export interface ListedIngressCall<K extends ListedIngressRoute> {
+interface ListedIngressCall<K extends ListedIngressRoute> {
     readonly route: K;
     readonly input: IngressInput<K>;
     readonly signal?: AbortSignal;
@@ -189,7 +189,7 @@ export const callListedIngress = async <K extends ListedIngressRoute>(platform: 
 };
 
 // A status is the platform's verdict, an error that it was unreachable; never rejects, since its callers retry.
-export type PlatformReport = { readonly status: number } | { readonly error: string };
+type PlatformReport = { readonly status: number } | { readonly error: string };
 
 export const reportToPlatform = <K extends DaemonIngressRoute>(config: Config, route: K, input: IngressInput<K>): Promise<PlatformReport> =>
     callIngress(config, { route, input }).then(

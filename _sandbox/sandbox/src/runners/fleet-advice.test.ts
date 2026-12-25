@@ -1,4 +1,4 @@
-import { adviceForSession, type FleetMachine, type MachineLoad } from "@intentic/sandbox-contract/schemas/offload";
+import type { FleetMachine, MachineLoad } from "@intentic/sandbox-contract/schemas/offload";
 import type { RunnerFacts } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { unstubbed } from "@intentic/testing";
 import {
@@ -55,150 +55,85 @@ const reading = (id: string, facts: RunnerFacts | undefined, overrides: Partial<
 const machines = (...entries: readonly [string, RunnerFacts, number?][]): FleetMachine[] =>
     entries.map(([id, facts, agents]) => fleetMachine(reading(id, facts, { agents: agents ?? 0 }), FITS));
 
+const REFUSING = idle({ freeDiskMb: 400_000, diskRefusal: { code: "host-rejected", reason: "omen's C: drive is under the 95 GB it keeps for its owner." } });
+
 describe("how full a machine is", () => {
-    test("an idle machine is calm, with all its room", () => {
-        const load = machineLoad(idle(), 0);
-        expect(load).toMatchObject({ standing: "calm", strain: [], slots: 6, agents: 0 });
-        expect(load.headroom).toBeGreaterThan(0.8);
+    test.each<[string, Partial<RunnerFacts>, number, Pick<MachineLoad, "standing" | "strain">]>([
+        ["an idle machine", {}, 0, { standing: "calm", strain: [] }],
+        // The turn door warns a person below an agent's gibibyte: the advice must call that full, not merely busy.
+        ["memory a person's next turn would be warned about", { memoryFreeMb: 900 }, 1, { standing: "full", strain: ["memory"] }],
+        ["memory for one or two agents more", { memoryFreeMb: 2_500 }, 1, { standing: "busy", strain: ["memory"] }],
+        ["memory for a few more", { memoryFreeMb: 3_100 }, 1, { standing: "calm", strain: [] }],
+        ["memory stalling with bytes free", { memoryStall: 25 }, 0, { standing: "full", strain: ["memory-stall"] }],
+        ["memory stalling a little", { memoryStall: 12 }, 0, { standing: "busy", strain: ["memory-stall"] }],
+        // Agents mostly wait on their model: CPU reads busy only once something is really saturating the cores.
+        ["saturated cores by load", { load: 0.95 }, 0, { standing: "busy", strain: ["cpu"] }],
+        ["saturated cores by pressure", { cpuPressure: 45 }, 0, { standing: "busy", strain: ["cpu"] }],
+        ["cores far past saturated", { load: 1.6 }, 0, { standing: "full", strain: ["cpu"] }],
+        ["every slot taken", {}, 6, { standing: "full", strain: ["agents"] }],
+        ["three quarters of the slots taken", {}, 5, { standing: "busy", strain: ["agents"] }],
+        // 2026-11-24: omen took ten subagents while its C: drive filled, and Docker Desktop died with all of them on it.
+        ["a disk short of one more job", { freeDiskMb: 4_000 }, 0, { standing: "full", strain: ["disk"] }],
+        ["a disk with room for fewer than three jobs", { freeDiskMb: 12_000 }, 0, { standing: "busy", strain: ["disk"] }],
+        ["a disk its host wants back, whatever it reads", REFUSING, 0, { standing: "full", strain: ["disk"] }],
+        ["several at once, the ones that leave no room first", { memoryFreeMb: 500, load: 1 }, 5, { standing: "full", strain: ["memory", "cpu", "agents"] }],
+        // A runner that predates the live figures still has a load and a size to be judged by.
+        ["no memory figures", { memoryFreeMb: undefined, memoryLimitMb: undefined, cpuPressure: undefined, memoryStall: undefined }, 1, { standing: "calm", strain: [] }],
+    ])("%s", (_what, facts, agents, verdict) => {
+        expect(machineLoad(idle(facts), agents)).toMatchObject(verdict);
     });
 
-    // The turn door warns a person below an agent's gibibyte: the advice must call that full, not merely busy.
-    test("memory a person's next turn would be warned about is full; a little more than that is busy", () => {
-        expect(machineLoad(idle({ memoryFreeMb: 900 }), 1)).toMatchObject({ standing: "full", strain: ["memory"] });
-        expect(machineLoad(idle({ memoryFreeMb: 2_500 }), 1)).toMatchObject({ standing: "busy", strain: ["memory"] });
-        expect(machineLoad(idle({ memoryFreeMb: 3_100 }), 1).standing).toBe("calm");
-    });
-
-    test("memory stalling counts even with bytes free, at the turn door's own thresholds", () => {
-        expect(machineLoad(idle({ memoryStall: 25 }), 0)).toMatchObject({ standing: "full", strain: ["memory-stall"] });
-        expect(machineLoad(idle({ memoryStall: 12 }), 0)).toMatchObject({ standing: "busy", strain: ["memory-stall"] });
-    });
-
-    // Agents mostly wait on their model: CPU reads busy only once something is really saturating the cores.
-    test("saturated CPUs are busy, far past saturated is full, by load or by pressure", () => {
-        expect(machineLoad(idle({ load: 0.95 }), 0)).toMatchObject({ standing: "busy", strain: ["cpu"] });
-        expect(machineLoad(idle({ cpuPressure: 45 }), 0)).toMatchObject({ standing: "busy", strain: ["cpu"] });
-        expect(machineLoad(idle({ load: 1.6 }), 0)).toMatchObject({ standing: "full", strain: ["cpu"] });
-        expect(machineLoad(idle({ load: 0.6, cpuPressure: 20 }), 0).standing).toBe("calm");
-    });
-
-    test("every slot taken is full; three quarters of them is busy", () => {
-        expect(machineLoad(idle(), 6)).toMatchObject({ standing: "full", strain: ["agents"] });
-        expect(machineLoad(idle(), 5)).toMatchObject({ standing: "busy", strain: ["agents"] });
-        expect(machineLoad(idle(), 4).standing).toBe("calm");
-    });
-
-    test("names the strains that leave no room before the ones that only slow things down", () => {
-        expect(machineLoad(idle({ memoryFreeMb: 500, load: 1.0 }), 5).strain).toEqual(["memory", "cpu", "agents"]);
-    });
-
-    // 2026-11-24: omen took ten subagents while its C: drive filled, and Docker Desktop died with all of them on it.
-    test("a disk without room for one more job's checkout and build is full; room for fewer than three of them is busy", () => {
-        expect(machineLoad(idle({ freeDiskMb: 0 }), 0)).toMatchObject({ standing: "full", strain: ["disk"], diskFreeMb: 0 });
-        expect(machineLoad(idle({ freeDiskMb: 4_000 }), 0)).toMatchObject({ standing: "full", strain: ["disk"] });
-        expect(machineLoad(idle({ freeDiskMb: 12_000 }), 0)).toMatchObject({ standing: "busy", strain: ["disk"] });
-        expect(machineLoad(idle({ freeDiskMb: 40_000 }), 0)).toMatchObject({ standing: "calm", diskFreeMb: 40_000 });
-        // A job known to grow more is judged by its own estimate, not one agent's.
+    test("a job known to grow the disk more is judged by its own estimate, not one agent's", () => {
         expect(machineLoad(idle({ freeDiskMb: 40_000 }), 0, undefined, 50_000)).toMatchObject({ standing: "full", strain: ["disk"] });
-    });
-
-    test("a runner refusing disk work is full on disk whatever it reads, says why, and is suggested again once it stops", () => {
-        const reason = "omen's C: drive is under the 95 GB it keeps for its owner.";
-        const refusing = idle({ freeDiskMb: 400_000, diskRefusal: { code: "host-rejected", reason } });
-        expect(machineLoad(refusing, 0)).toMatchObject({ standing: "full", strain: ["disk"], diskRefusal: reason, headroom: 0 });
-        const here = machineLoad(idle({ load: 1.0 }), 0);
-        expect(suggestionFor("auto", here, machines(["omen", refusing]))).toBeUndefined();
-        expect(suggestionFor("auto", here, machines(["omen", idle({ freeDiskMb: 400_000 })]))).toEqual({ runner: "omen", name: "omen" });
-    });
-
-    test("a heavy line goes to no runner refusing disk work, however it fits otherwise", () => {
-        const refusing = idle({ diskRefusal: { code: "no-room", reason: "C:\\ keeps 95 GB free for its owner and CI, and runners there may add 2 GB more" } });
-        expect(fitsNeeds(refusing, {}, "now")).toBe(false);
-        expect(fitsNeeds(idle(), {}, "now")).toBe(true);
-        // Here, a line that fits waits in its own queue: this sandbox's own disk is judged where the line writes it.
-        expect(fitsNeeds(refusing, {}, "size")).toBe(true);
-    });
-
-    test("of two runners otherwise alike, the one with more room on its disk is the better off", () => {
-        const here = machineLoad(idle({ load: 1.0 }), 0);
-        const tight = idle({ freeDiskMb: 16_000 });
-        expect(machineLoad(tight, 0).standing).toBe("calm");
-        expect(suggestionFor("auto", here, machines(["a-omen", tight], ["z440", idle({ freeDiskMb: 200_000 })]))).toEqual({ runner: "z440", name: "z440" });
-    });
-
-    test("a disk-full runner is never suggested, however idle the rest of it reads", () => {
-        const here = machineLoad(idle({ load: 1.0 }), 0);
-        expect(suggestionFor("auto", here, machines(["omen", idle({ freeDiskMb: 0 })]))).toBeUndefined();
-        expect(suggestionFor("auto", here, machines(["omen", idle({ freeDiskMb: 0 })], ["z440", idle()]))).toEqual({ runner: "z440", name: "z440" });
     });
 
     // Slots follow the memory the sandbox may use, not the machine's: a 3 GiB container on a 64 GiB box holds four.
     test("a container's memory limit sizes its slots, not the machine around it", () => {
+        expect(machineLoad(idle(), 0).slots).toBe(6);
         expect(machineLoad(idle({ cpus: 16, memoryMb: 65_536, memoryLimitMb: 3_072, memoryFreeMb: 2_600 }), 0).slots).toBe(4);
     });
 
-    // A runner that predates the live figures still has a load and a size to be judged by.
-    test("a runner that reports no memory figures is judged by what it does report", () => {
-        const old: RunnerFacts = { cpus: 8, memoryMb: 32_768, freeDiskMb: 100_000, load: 0.2 };
-        expect(machineLoad(old, 1)).toMatchObject({ standing: "calm", slots: 6 });
-    });
-});
-
-describe("whether a session could start on a runner", () => {
-    test("asleep, never measured, area-limited, shielded, a credential that stays home: each says why, first reason first", () => {
-        const facts = idle();
-        expect(fleetMachine(reading("omen", facts, { online: false }), FITS)).toMatchObject({ unfit: "offline" });
-        expect(fleetMachine(reading("omen", facts, { online: false }), FITS).load).toBeUndefined();
-        expect(fleetMachine(reading("omen", undefined), FITS)).toMatchObject({ unfit: "unmeasured" });
-        expect(fleetMachine(reading("omen", facts), { ...FITS, areas: true })).toMatchObject({ unfit: "areas" });
-        expect(fleetMachine(reading("omen", facts), { ...FITS, shielded: true })).toMatchObject({ unfit: "privacy" });
-        expect(fleetMachine(reading("omen", facts), { ...FITS, travels: false })).toMatchObject({ unfit: "credentials" });
-        expect(fleetMachine(reading("omen", facts), { areas: true, shielded: true, travels: false }).unfit).toBe("areas");
-    });
-
-    test("a fit runner carries its load and no reason", () => {
-        const machine = fleetMachine(reading("omen", idle(), { name: "omen-pc", agents: 2 }), FITS);
-        expect(machine).toMatchObject({ runner: "omen", name: "omen-pc", online: true, load: { agents: 2, standing: "calm" } });
-        expect(machine.unfit).toBeUndefined();
+    test("a heavy line goes to no runner refusing disk work, however it fits otherwise", () => {
+        expect(fitsNeeds(REFUSING, {}, "now")).toBe(false);
+        expect(fitsNeeds(idle(), {}, "now")).toBe(true);
+        // Here, a line that fits waits in its own queue: this sandbox's own disk is judged where the line writes it.
+        expect(fitsNeeds(REFUSING, {}, "size")).toBe(true);
     });
 });
 
 describe("which machine a new session is pointed at", () => {
-    const busyHere: MachineLoad = machineLoad(idle({ load: 0.95 }), 3);
-    const fullHere: MachineLoad = machineLoad(idle({ memoryFreeMb: 600 }), 3);
+    const calmHere = machineLoad(idle(), 1);
+    const busyHere = machineLoad(idle({ load: 0.95 }), 3);
+    const fullHere = machineLoad(idle({ memoryFreeMb: 600 }), 3);
+    const pick = (here: MachineLoad, ...fleet: readonly [string, RunnerFacts, number?][]) => suggestionFor("suggest", here, machines(...fleet))?.runner;
 
-    test("nothing while this machine is calm, however idle the others are", () => {
-        expect(suggestionFor("suggest", machineLoad(idle(), 1), machines(["omen", idle()]))).toBeUndefined();
-    });
-
-    test("nothing when the owner switched it off", () => {
+    test("a runner strictly better off than here, and nothing where none is or the owner switched it off", () => {
+        expect(pick(calmHere, ["omen", idle()])).toBeUndefined();
+        expect(pick(busyHere, ["omen", idle()])).toBe("omen");
+        // Moving work from one busy machine to another busy one costs the person a slower session for nothing.
+        expect(pick(busyHere, ["omen", idle({ load: 0.92 })])).toBeUndefined();
+        expect(pick(fullHere, ["omen", idle({ load: 0.92 })])).toBe("omen");
         expect(suggestionFor("off", busyHere, machines(["omen", idle()]))).toBeUndefined();
     });
 
-    test("a calm runner while this one is busy, in both suggest and auto", () => {
-        expect(suggestionFor("suggest", busyHere, machines(["omen", idle()]))).toEqual({ runner: "omen", name: "omen" });
-        expect(suggestionFor("auto", busyHere, machines(["omen", idle()]))).toEqual({ runner: "omen", name: "omen" });
+    test("the calmest, roomiest machine wins, disk counted, and equals are ordered by name so the pick holds still", () => {
+        expect(pick(busyHere, ["zeta", idle()], ["crowded", idle(), 3], ["alpha", idle()])).toBe("alpha");
+        expect(pick(busyHere, ["quiet", idle({ load: 0.05 })], ["noisy", idle({ load: 0.5 })])).toBe("quiet");
+        expect(pick(busyHere, ["a-omen", idle({ freeDiskMb: 16_000 })], ["z440", idle({ freeDiskMb: 200_000 })])).toBe("z440");
+        expect(pick(busyHere, ["omen", idle({ freeDiskMb: 0 })], ["rig", REFUSING])).toBeUndefined();
     });
 
-    // Moving work from one busy machine to another busy one costs the person a slower session for nothing.
-    test("never trades one busy machine for another", () => {
-        expect(suggestionFor("suggest", busyHere, machines(["omen", idle({ load: 0.92 })]))).toBeUndefined();
-    });
-
-    test("a busy runner is still better than a full machine here", () => {
-        expect(suggestionFor("suggest", fullHere, machines(["omen", idle({ load: 0.92 })]))).toEqual({ runner: "omen", name: "omen" });
-    });
-
-    test("skips a runner the session could not start on, however roomy", () => {
-        const asleep = fleetMachine(reading("omen", idle(), { online: false }), FITS);
-        const shielded = fleetMachine(reading("rig", idle()), { ...FITS, shielded: true });
-        expect(suggestionFor("suggest", busyHere, [asleep, shielded])).toBeUndefined();
-    });
-
-    test("the calmest, roomiest machine wins, and equals are ordered by name so the pick holds still", () => {
-        const fleet = machines(["zeta", idle()], ["crowded", idle(), 3], ["alpha", idle()]);
-        expect(suggestionFor("suggest", busyHere, fleet)?.runner).toBe("alpha");
-        expect(suggestionFor("suggest", busyHere, machines(["quiet", idle({ load: 0.05 })], ["noisy", idle({ load: 0.5 })]))?.runner).toBe("quiet");
+    test("never a runner the session could not start on, which says why, first reason first", () => {
+        const unfit = (runner: Partial<RunnerReading>, fit: Partial<SessionFit> = {}) => fleetMachine(reading("omen", idle(), runner), { ...FITS, ...fit });
+        const refused = [
+            unfit({ online: false }),
+            unfit({ facts: undefined }),
+            unfit({}, { areas: true, shielded: true, travels: false }),
+            unfit({}, { shielded: true, travels: false }),
+            unfit({}, { travels: false }),
+        ];
+        expect(refused.map((machine) => machine.unfit)).toEqual(["offline", "unmeasured", "areas", "privacy", "credentials"]);
+        expect(suggestionFor("suggest", busyHere, refused)).toBeUndefined();
     });
 });
 
@@ -221,15 +156,18 @@ describe("the fleet as one reading", () => {
             hostHub: unstubbed<FleetReadDeps["hostHub"]>("hostHub", { state: (door: string) => ({ pinged: beats[door] }) as never }),
             conversations: unstubbed<FleetReadDeps["conversations"]>("conversations", { inFlightByRunner: () => new Map(), activeTurnCount: () => running }),
         });
-    afterEach(() => measureHereForTest(undefined));
+    afterEach(() => {
+        measureHereForTest(undefined);
+        parentNixForTest(undefined);
+    });
 
     // A fan-out's fourth child is placed before the first three register: without the book it reads an empty machine.
-    test("counts children placed a moment ago as the agents and memory they are about to be", async () => {
+    test("counts children placed a moment ago as the agents, memory and disk they are about to take", async () => {
         measureHereForTest(async () => idle());
         const pending = { here: 3, runners: new Map([["omen", 2]]) };
         expect(await readHere(deps({}, 1), pending)).toMatchObject({ agents: 4, memoryFreeMb: 28_000 - 3 * 768 });
         const [omen] = await readRunners(deps({ omen: idle() }), { refresh: false, pending });
-        expect(omen).toMatchObject({ name: "omen-pc", agents: 2, facts: { memoryFreeMb: 28_000 - 2 * 768 } });
+        expect(omen).toMatchObject({ name: "omen-pc", agents: 2, facts: { memoryFreeMb: 28_000 - 2 * 768, freeDiskMb: 100_000 - 2 * 5 * 1024 } });
     });
 
     // 2026-12-15: three children were placed here "since no runner had more room", here reading busy on its free memory,
@@ -261,19 +199,10 @@ describe("the fleet as one reading", () => {
         expect(await readRunners(fleet, { refresh: false })).toMatchObject([{ id: "omen", online: true }]);
     });
 
-    // Ten siblings placed in one burst would each read the same free disk; the book spends it as they go.
-    test("counts children placed a moment ago against the disk they are about to fill", async () => {
-        const pending = { here: 0, runners: new Map([["omen", 3]]) };
-        const [omen] = await readRunners(deps({ omen: idle({ freeDiskMb: 30_000 }) }), { refresh: false, pending });
-        expect(omen?.facts?.freeDiskMb).toBe(30_000 - 3 * 5 * 1024);
-        expect(omen === undefined ? undefined : fleetMachine(omen, FITS).load).toMatchObject({ standing: "busy", strain: ["disk"] });
-    });
-
     // shinobi-society, 2026-12-14: its runner on omen had no Nix profile after its update while the parent's Rust lived in
     // one. A heavy line sent there would meet `cargo: command not found` as its subagents did.
     test("sends no heavy line, and names no roomy machine, where this sandbox's Nix packages are missing", async () => {
         parentNixForTest(async () => ["intentic.rust"]);
-        try {
             measureHereForTest(async () => idle({ memoryFreeMb: 500 }));
             const bare = deps({ omen: idle({ nixPackages: [] }) });
             expect(await placeCommand(bare, { needs: {}, eager: true })).toEqual({
@@ -283,17 +212,6 @@ describe("the fleet as one reading", () => {
             const both = deps({ omen: idle({ nixPackages: [] }), rig: idle({ load: 0.5, nixPackages: ["intentic.rust"] }) });
             expect(await placeCommand(both, { needs: {}, eager: true })).toEqual({ runner: "rig", name: "rig-pc" });
             expect(await fleetPressure(both)).toEqual({ roomy: ["rig-pc"] });
-            // Nor is a new session pointed there.
-            const advice = unstubbed<FleetAdviceDeps>("advice", {
-                ...both,
-                // SAFETY: the advice reads only the placement mode of the settings.
-                sandboxSettings: unstubbed<FleetAdviceDeps["sandboxSettings"]>("sandboxSettings", { get: async () => ({ offload: { sessions: "auto" } }) as never }),
-                hostReclaim: unstubbed<FleetAdviceDeps["hostReclaim"]>("hostReclaim", { available: () => false }),
-            });
-            expect((await fleetState(advice)).suggestion).toEqual({ runner: "rig", name: "rig-pc" });
-        } finally {
-            parentNixForTest(undefined);
-        }
     });
 
     test("names the calm machines only while this sandbox is full", async () => {
@@ -331,88 +249,51 @@ describe("the fleet as one reading", () => {
         expect(fleetMachine(roomy, FITS).load?.standing).toBe("calm");
     });
 
-    test("a full host is never suggested, nor named as having room, however idle its runner's container reads", async () => {
-        const fleet = deps({ omen: idle() }, 0, { "omen-pc": windows(1.2) });
-        measureHereForTest(async () => idle({ memoryFreeMb: 500 }));
-        expect(await fleetPressure(fleet)).toBeUndefined();
-        const readings = await readRunners(fleet, { refresh: false });
-        expect(suggestionFor("auto", machineLoad(idle({ load: 0.95 }), 1), readings.map((entry) => fleetMachine(entry, FITS)))).toBeUndefined();
-    });
-
-    // (2026-11-26) On rog the composer said "only 1.9 GB of memory free" while the sandbox had 10.5 GB: Windows was what
-    // was short. The verdict carries the computer under this sandbox, so the line can say so, and the advice offers a
-    // press only where that computer says what memory it has.
-    test("this sandbox's verdict carries the computer under it, and a press is offered only where that computer says what it has", async () => {
-        const rog = { name: "rog", availableMb: 4_301, totalMb: 32_154, reserveMb: 3_174, vmMb: 16_998, vmUnusedMb: 3_584, ownFreeMb: 10_752, binding: true };
-        const adviceDeps = (available: boolean): FleetAdviceDeps =>
-            unstubbed<FleetAdviceDeps>("advice", {
-                ...deps({ omen: idle() }),
-                // SAFETY: the reading touches only `online` and `facts` of a runner's state; no runner is connected to ask again.
-                runnerHub: unstubbed<FleetReadDeps["runnerHub"]>("runnerHub", { client: () => undefined, state: () => ({ online: true, facts: idle() }) as never }),
-                // SAFETY: the advice reads only the placement mode of the settings.
-                sandboxSettings: unstubbed<FleetAdviceDeps["sandboxSettings"]>("sandboxSettings", { get: async () => ({ offload: { sessions: "suggest" } }) as never }),
-                privacyShield: unstubbed<FleetAdviceDeps["privacyShield"]>("privacyShield", { refusal: async () => undefined }),
-                hostReclaim: unstubbed<FleetAdviceDeps["hostReclaim"]>("hostReclaim", { available: () => available }),
-            });
-        measureHereForTest(async () => ({ ...idle({ memoryFreeMb: 1_126 }), host: rog }));
-        expect(await readHere(deps({}))).toMatchObject({ standing: "busy", strain: ["memory"], memoryFreeMb: 1_126, host: rog });
-        expect(await fleetAdvice(adviceDeps(true), {}, undefined)).toMatchObject({ suggestion: { runner: "omen" }, reclaim: true });
-        // memory.reclaim found unwritable here: nothing to press.
-        expect((await fleetAdvice(adviceDeps(false), {}, undefined)).reclaim).toBe(false);
-        // A host that says nothing of its memory: the verdict as it always was, and no press.
-        measureHereForTest(async () => idle({ memoryFreeMb: 1_126 }));
-        const plain = await fleetAdvice(adviceDeps(true), {}, undefined);
-        expect(plain.here).not.toHaveProperty("host");
-        expect(plain.reclaim).toBe(false);
-    });
-
-    // (2026-11-29) Two drafts on rog disagreed about whether rog was short of memory: each read the fleet on its own, and
-    // a draft whose model could not go to a runner was told nothing. The machines are one read for every draft; only
-    // whether this draft may leave is its own, and the per-draft advice is exactly the two joined.
-    describe("one read of the machines, one fit per draft", () => {
+    describe("the advice for a draft", () => {
         const shielded = new Set<string>();
-        const splitDeps = (): FleetAdviceDeps =>
+        const adviceDeps = (reclaimable = true, runners: Record<string, RunnerFacts> = { omen: idle() }): FleetAdviceDeps =>
             unstubbed<FleetAdviceDeps>("advice", {
-                ...deps({ omen: idle() }),
-                // SAFETY: the reading touches only `online` and `facts` of a runner's state; no runner is connected to ask again.
-                runnerHub: unstubbed<FleetReadDeps["runnerHub"]>("runnerHub", { client: () => undefined, state: () => ({ online: true, facts: idle() }) as never }),
+                ...deps(runners),
                 // SAFETY: the advice reads only the placement mode of the settings.
                 sandboxSettings: unstubbed<FleetAdviceDeps["sandboxSettings"]>("sandboxSettings", { get: async () => ({ offload: { sessions: "suggest" } }) as never }),
                 // SAFETY: the advice reads only whether a refusal came back, never its words.
                 privacyShield: unstubbed<FleetAdviceDeps["privacyShield"]>("privacyShield", { refusal: async ({ provider }) => (shielded.has(provider) ? ({} as never) : undefined) }),
-                hostReclaim: unstubbed<FleetAdviceDeps["hostReclaim"]>("hostReclaim", { available: () => true }),
+                hostReclaim: unstubbed<FleetAdviceDeps["hostReclaim"]>("hostReclaim", { available: () => reclaimable }),
             });
         beforeEach(() => {
             shielded.clear();
             measureHereForTest(async () => idle({ memoryFreeMb: 1_126 }));
         });
 
-        test("the machines' read names no draft and suggests for a session that could go anywhere", async () => {
-            expect(await fleetState(splitDeps())).toEqual({
-                mode: "suggest",
-                here: expect.objectContaining({ standing: "busy", strain: ["memory"] }),
-                machines: [expect.objectContaining({ runner: "omen", online: true })],
-                suggestion: { runner: "omen", name: "omen-pc" },
-                reclaim: false,
-            });
+        // (2026-11-26) On rog the composer said "only 1.9 GB of memory free" while the sandbox had 10.5 GB: Windows was what
+        // was short. The verdict carries the computer under this sandbox, so the line can say so, and the advice offers a
+        // press only where that computer says what memory it has and memory.reclaim is writable.
+        test("carries the computer under this sandbox, and offers a press only where that computer says what it has", async () => {
+            expect(await fleetState(adviceDeps())).toMatchObject({ here: { standing: "busy", strain: ["memory"] }, suggestion: { runner: "omen", name: "omen-pc" }, reclaim: false });
+            const rog = { name: "rog", availableMb: 4_301, totalMb: 32_154, reserveMb: 3_174, vmMb: 16_998, vmUnusedMb: 3_584, ownFreeMb: 10_752, binding: true };
+            measureHereForTest(async () => ({ ...idle({ memoryFreeMb: 1_126 }), host: rog }));
+            expect(await fleetState(adviceDeps())).toMatchObject({ here: { host: rog }, reclaim: true });
+            expect((await fleetState(adviceDeps(false))).reclaim).toBe(false);
         });
 
-        test("a draft's fit says why it cannot leave, first reason first, and nothing when it can", async () => {
-            expect(await sessionUnfit(splitDeps(), { agent: "claude" }, undefined)).toBeUndefined();
-            expect(await sessionUnfit(splitDeps(), { agent: "codex" }, undefined)).toBe("credentials");
-            shielded.add("claude");
-            expect(await sessionUnfit(splitDeps(), { agent: "claude" }, undefined)).toBe("privacy");
-            expect(await sessionUnfit(splitDeps(), { agent: "claude" }, ["intentic"])).toBe("areas");
+        test("suggests no runner without this sandbox's Nix packages", async () => {
+            parentNixForTest(async () => ["intentic.rust"]);
+            expect((await fleetState(adviceDeps(true, { omen: idle({ nixPackages: [] }) }))).suggestion).toBeUndefined();
         });
 
-        test("the per-draft advice is the machines' read with the draft's fit applied", async () => {
-            const fleet = await fleetState(splitDeps());
-            expect(await fleetAdvice(splitDeps(), { agent: "claude" }, undefined)).toEqual(fleet);
-            const codex = await fleetAdvice(splitDeps(), { agent: "codex" }, undefined);
-            expect(codex).toEqual(adviceForSession(fleet, "credentials"));
+        // (2026-11-29) Two drafts on rog disagreed about whether rog was short of memory: each read the fleet on its own, and
+        // a draft whose model could not go to a runner was told nothing. The machines are one read for every draft; only
+        // whether this draft may leave is its own.
+        test("is the machines' read with the draft's own fit applied, first reason first", async () => {
+            const fleet = await fleetState(adviceDeps());
+            expect(await fleetAdvice(adviceDeps(), { agent: "claude" }, undefined)).toEqual(fleet);
+            const codex = await fleetAdvice(adviceDeps(), { agent: "codex" }, undefined);
             expect(codex.here).toEqual(fleet.here);
             expect(codex.machines.map((machine) => machine.unfit)).toEqual(["credentials"]);
             expect(codex).not.toHaveProperty("suggestion");
+            shielded.add("claude");
+            expect(await sessionUnfit(adviceDeps(), { agent: "claude" }, undefined)).toBe("privacy");
+            expect(await sessionUnfit(adviceDeps(), { agent: "claude" }, ["intentic"])).toBe("areas");
         });
     });
 

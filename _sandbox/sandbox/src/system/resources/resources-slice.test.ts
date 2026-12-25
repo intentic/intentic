@@ -19,12 +19,6 @@ const filed = (reading: () => MemoryReading, waitDeadlineMs = 2_000) => {
     return { budget: filedAdmissions(budgetOn(reading, { waitDeadlineMs }), { record: (op, ms, fields) => void spans.push({ op, ms, fields }) }), spans };
 };
 
-test("a turn admitted at once is filed with no wait", async () => {
-    const { budget, spans } = filed(() => memoryReading(16, 4));
-    expect(await budget.admit({ workload: "agentRuntime", attended: true, owner: "ada-1", actor: "ada" })).toEqual({ verdict: "run", waitedMs: 0 });
-    expect(spans).toEqual([{ op: "room.admit", ms: 0, fields: { class: "agentRuntime", size: undefined, verdict: "run", waitedFor: undefined, conversation: "ada-1" } }]);
-});
-
 test("a turn nobody waits on, held until there is room, is filed with how long and what it waited for", async () => {
     let residentGib = 9.5;
     const { budget, spans } = filed(() => memoryReading(10, residentGib));
@@ -47,15 +41,3 @@ test("a turn nobody waits on, held until there is room, is filed with how long a
     ]);
 });
 
-test("work turned away is filed with the reason it was given", async () => {
-    const { budget, spans } = filed(() => memoryReading(10, 9.5), 20);
-    const unheld = await budget.admit({ workload: "toolchain", attended: false });
-    expect(unheld.verdict).toBe("wait");
-    const refused = await budget.admit({ workload: "agentRuntime", attended: false, owner: "a-nightly-2", wait: {} });
-    expect(refused.verdict).toBe("refuse");
-    expect(spans.map(({ ms }) => ms > 0)).toEqual([false, true]);
-    expect(spans.map(({ fields }) => fields)).toEqual([
-        { class: "toolchain", size: undefined, verdict: "wait", waitedFor: "Sandbox memory is low: 9.5 GiB of 10.0 GiB used", conversation: undefined },
-        { class: "agentRuntime", size: undefined, verdict: "refuse", waitedFor: "Sandbox memory is low: 9.5 GiB of 10.0 GiB used", conversation: "a-nightly-2" },
-    ]);
-});

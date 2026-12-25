@@ -18,7 +18,7 @@ import type { AutomationRecord } from "../../automations/automations-store.js";
  * The list is rebuilt at every sleep, so a door goes with the automation that opened it; the composition root reads
  * the sources (bootstrap/platform-presence.ts `wakeDoorsFor`). */
 
-export interface WakeDoorExtension {
+interface WakeDoorExtension {
     readonly id: string;
     // The provider its listener owns, when it owns one.
     readonly provider?: string | undefined;

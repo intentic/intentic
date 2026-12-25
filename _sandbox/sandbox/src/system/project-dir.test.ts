@@ -18,22 +18,10 @@ const refusal = (value: string): string =>
     `workspace root, whose name starts with a letter or digit, holds only letters, digits, '.', '_' and '-', is at most ` +
     `64 characters long, and is none of the names the daemon keeps for itself (${RESERVED_PROJECT_DIR_NAMES.join(", ")})`;
 
-test("a sandbox given no project folder has none, and has nothing to refuse", () => {
-    const config = withProjectDir("");
-    expect(projectDirOf(config)).toBeUndefined();
-    expect(projectDirComplaint(config)).toBeUndefined();
-});
-
 test("a folder directly under the workspace root is the project, named relative to it", () => {
     const config = withProjectDir(under("/my-app"));
     expect(projectDirOf(config)).toBe("my-app");
     expect(projectDirComplaint(config)).toBeUndefined();
-});
-
-test("a name of 64 characters is a project folder, and one of 65 is refused", () => {
-    const longest = "a".repeat(64);
-    expect(projectDirOf(withProjectDir(under(`/${longest}`)))).toBe(longest);
-    expect(projectDirComplaint(withProjectDir(under(`/${longest}a`)))).toBe(refusal(under(`/${longest}a`)));
 });
 
 // Each is somewhere the owner's folder must never land: the root itself, a name the daemon keeps for its own, a path
@@ -49,6 +37,7 @@ test.each([
     under("/-rf"),
     under("/my app"),
     under("/my-app/src"),
+    under(`/${"a".repeat(65)}`),
     "/home/me/my-app",
     "my-app",
 ])("SANDBOX_PROJECT_DIR=%s is refused, naming the value and the rule", (value) => {

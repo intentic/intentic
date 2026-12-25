@@ -2,7 +2,7 @@ import { mapPool } from "@intentic/base/async";
 import { type ReadText, readText } from "../cgroup.js";
 import { listPids, procUnits } from "../process-scan.js";
 import { type ReadStats, readStats, statsThrough } from "../proc/proc-table.js";
-import { type ParsedProcStat, parseProcStat } from "../proc-stat.js";
+import { type ParsedProcStat, parseProcStat, readSwapBytes } from "../proc-stat.js";
 
 /* HOW MUCH MEMORY ONE QUEUED HEAVY COMMAND HELD AT ITS PEAK (2026-11-22, the shinobi-society audit), for the price the
    memory gate gives its next run (command-peaks.ts, @intentic/constants memory-room `learnedCostBytes`). The process
@@ -34,7 +34,7 @@ export interface PeakProc {
 
 const LIVE_PROC: PeakProc = { listPids, readText, readStats, pageBytes: async () => (await procUnits()).pageBytes };
 
-export interface PeakWatch {
+interface PeakWatch {
     // The pid this daemon sees for a process memory-room named by `pid` and `startTicks` from its own pid namespace: the
     // same pid when the two agree, the process with that start whose innermost pid is `pid` for a turn in a namespace of
     // its own, undefined when neither is found.
@@ -79,10 +79,6 @@ const treeOf = (one: Watched, stats: ReadonlyMap<number, ParsedProcStat>, childr
     return members;
 };
 
-// A process's swapped-out memory, from its status; 0 where it cannot be read.
-const swapOf = async (proc: PeakProc, pid: number): Promise<number> =>
-    Number(/^VmSwap:\s+(\d+)\s+kB$/mu.exec((await proc.readText(`/proc/${pid}/status`)) ?? "")?.[1] ?? 0) * 1024;
-
 const statOf = async (proc: PeakProc, pid: number): Promise<ParsedProcStat | undefined> => {
     const text = await proc.readText(`/proc/${pid}/stat`);
     return text === undefined ? undefined : parseProcStat(text);
@@ -110,7 +106,9 @@ const sampleTrees = async (proc: PeakProc, sampling: readonly Watched[]): Promis
         const pages = members.reduce((sum, pid) => sum + (stats.get(pid)?.rssPages ?? 0), 0);
         let swapped = 0;
         await mapPool(members, READ_CONCURRENCY, async (pid) => {
-            swapped += await swapOf(proc, pid);
+            // Read first, added after: `+= await` takes the sum as it stood before the read, losing what the others added.
+            const bytes = await readSwapBytes(proc.readText, pid);
+            swapped += bytes;
         });
         one.peakBytes = Math.max(one.peakBytes, pages * pageBytes + swapped);
     }

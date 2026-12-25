@@ -350,14 +350,9 @@ const connect = async (
     };
 
     proc.child.on("exit", (code) => {
-        dead = true;
         // A leader that exited on its own leaves its children in its group; stamped as the daemon's, nothing else
         // would ever end them.
-        stopAcpProcess(proc);
-        reaper.stop();
-        if (published !== undefined && pool.get(id)?.connection === published) {
-            pool.delete(id);
-        }
+        kill();
         logger.info({ agent: id, code }, "acp: agent process exited");
     });
 

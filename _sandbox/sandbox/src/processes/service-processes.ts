@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { type Backoff, createBackoff } from "@intentic/base/async";
 import { freePort } from "@intentic/base/fs";
 import type { Logger } from "pino";
+import { opt } from "../opt.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { SERVICE_SESSION_PREFIX } from "../terminal/terminal-session.js";
 import { killGroup } from "../workload/process-group.js";
@@ -17,9 +18,9 @@ import { killGroup } from "../workload/process-group.js";
 export const serviceSession = (key: string): string => `${SERVICE_SESSION_PREFIX}${key}`;
 
 // Stamped into every child's env so a later boot can find one orphaned by an unclean daemon death.
-export const SERVICE_ENV = "INTENTIC_SERVICE";
+const SERVICE_ENV = "INTENTIC_SERVICE";
 
-export interface ServiceSpec {
+interface ServiceSpec {
     // Runs via `sh -c` in `cwd` with PORT (stable across respawns) and `env`; PATH gets node_modules/.bin.
     readonly command: string;
     readonly cwd: string;
@@ -56,7 +57,7 @@ export interface ServiceProcesses {
     readonly stopAll: () => void;
 }
 
-export interface ServiceTiming {
+interface ServiceTiming {
     readonly backoffStartMs: number;
     readonly backoffCapMs: number;
     // A child that stayed up at least this long ran; its next crash starts the backoff ladder over.
@@ -202,7 +203,7 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
         list: () => [...current.entries()].map(([key, entry]) => status(key, entry)),
         logPathOf: (key) => (current.has(key) ? logPath(key) : undefined),
         stopAll: () => {
-            for (const [, entry] of current) {
+            for (const entry of current.values()) {
                 clearTimeout(entry.retry);
                 if (entry.child !== undefined) {
                     killGroup(entry.child, timing.termGraceMs);
@@ -223,7 +224,7 @@ const status = (key: string, entry: Entry): ServiceStatus => ({
     port: entry.port,
     restarts: entry.restarts,
     since: entry.since,
-    ...(entry.lastExitCode === undefined ? {} : { lastExitCode: entry.lastExitCode }),
+    ...opt("lastExitCode", entry.lastExitCode),
     cwd: entry.spec.cwd,
 });
 

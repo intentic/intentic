@@ -16,7 +16,7 @@ import { cleanCategory } from "./storage-clean.js";
    `pnpm store prune`, which removes what no registered project's node_modules uses, and none while any pnpm runs, since
    an install links from the store as it goes. A pass that met an install leaves every store for the next day. */
 
-export interface PackageStoresDeps {
+interface PackageStoresDeps {
     // The volumes as the Storage scan resolves them (disk-storage.ts resolveStorageRoots), read at each run.
     readonly roots: () => Promise<StorageRoots>;
     // A store handed to its own tool's prune (state-janitor.ts pruneStore); resolves whether that ran.

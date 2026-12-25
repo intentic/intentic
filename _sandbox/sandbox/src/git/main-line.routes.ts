@@ -13,28 +13,27 @@ import { healSharedCheckoutLinks, holdersOf, releaseBranch } from "../workspace/
 
 type GitImplementer = ReturnType<typeof gitImplementer>;
 
-export interface MainLineRouteDeps {
+interface MainLineRouteDeps {
     readonly services: Services;
     readonly repoDir: (repo: string) => Promise<string>;
     readonly onRepo: <T>(repo: string, task: (dir: string) => Promise<T>) => Promise<T>;
-    readonly invalidateScan: () => void;
-    readonly checkpoint?: (dir: string, label: string) => Promise<void>;
-    readonly notifyWrite?: () => void;
-    readonly fixedCheckout?: boolean;
+    readonly checkpoint: (dir: string, label: string) => Promise<void>;
+    // A move of the worktree, said to the scan and the history (git.routes.ts).
+    readonly moved: () => void;
+    // A view's checkout is the branch it shows, so nothing here moves it.
+    readonly fixedCheckout: boolean;
 }
 
 /** The scan's question, asked of every repo on every poll: the branch it belongs on when it stands anywhere else, else
  *  undefined. The latch is kept while the repo's config file is unchanged (main-line-lock.ts latchedMainBranch). */
-export const createOffMainLine =
-    () =>
-    async (dir: string, branch: string | undefined): Promise<string | undefined> => {
-        // allow(silent-catch): a repo git cannot read locks nothing; the scan reports that repo's own error on its row.
-        const locked = await latchedMainBranch(dir).catch(() => undefined);
-        return locked === undefined || branch === locked ? undefined : locked;
-    };
+export const offMainLine = async (dir: string, branch: string | undefined): Promise<string | undefined> => {
+    // allow(silent-catch): a repo git cannot read locks nothing; the scan reports that repo's own error on its row.
+    const locked = await latchedMainBranch(dir).catch(() => undefined);
+    return branch === locked ? undefined : locked;
+};
 
 // Why the way back failed while another checkout still holds the main line, said as what it means and what to do.
-export const heldElsewhereReason = (locked: string, holder: string): string =>
+const heldElsewhereReason = (locked: string, holder: string): string =>
     `\`${locked}\` is still checked out at ${holder}, so the workspace cannot take it back. Stop or archive the conversation working there, then try again.`;
 
 // Back onto the main line. When the switch fails, git's own listing (worktree-links.ts holdersOf) says whether a
@@ -52,14 +51,9 @@ const switchBack = async (services: Services, dir: string, locked: string): Prom
 };
 
 export const mainLineRoutes = (i: GitImplementer, deps: MainLineRouteDeps) => {
-    const { services, onRepo, invalidateScan } = deps;
-    const checkpoint = deps.checkpoint ?? (async (_dir: string, label: string) => { await services.history.snapshot("user", label); });
+    const { services, onRepo, checkpoint, moved } = deps;
     const refuseSwitch = (): void => {
-        if (deps.fixedCheckout === true) { throw new ORPCError("PRECONDITION_FAILED", { message: "Select a different branch in the workspace to switch checkouts." }); }
-    };
-    const moved = (): void => {
-        invalidateScan();
-        if (deps.notifyWrite === undefined) { services.history.notifyUserWrite(); } else { deps.notifyWrite(); }
+        if (deps.fixedCheckout) { throw new ORPCError("PRECONDITION_FAILED", { message: "Select a different branch in the workspace to switch checkouts." }); }
     };
     return {
         // Said as an outcome the switcher shows rather than as a breakage, before any checkpoint is taken.
@@ -79,18 +73,18 @@ export const mainLineRoutes = (i: GitImplementer, deps: MainLineRouteDeps) => {
         // Non-destructive unless it also checks out, which in a shared checkout is a move off its main line.
         createBranchAt: i.createBranchAt.handler(async ({ input }) => {
             const dir = await deps.repoDir(input.repo);
-            if (input.checkout === true) { refuseSwitch(); }
-            const locked = input.checkout === true ? await lockedBranchOf(dir) : undefined;
+            if (input.checkout !== true) {
+                await services.git.createBranch(dir, input.name, input.start, false);
+                return { ok: true } as const;
+            }
+            refuseSwitch();
+            const locked = await lockedBranchOf(dir);
             if (locked !== undefined) {
                 throw new ORPCError("PRECONDITION_FAILED", { message: mainLineRefusal(locked, input.name) });
             }
-            if (input.checkout === true) {
-                await checkpoint(dir, `before new branch ${input.name}`);
-            }
-            await services.git.createBranch(dir, input.name, input.start, input.checkout === true);
-            if (input.checkout === true) {
-                moved();
-            }
+            await checkpoint(dir, `before new branch ${input.name}`);
+            await services.git.createBranch(dir, input.name, input.start, true);
+            moved();
             return { ok: true } as const;
         }),
         // The way back for a checkout something moved anyway (a raw git that went around every door). git's refusal to

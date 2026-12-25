@@ -52,7 +52,7 @@ export class IndexRunBusy extends Error {
     }
 }
 
-export interface IndexRuns {
+interface IndexRuns {
     // Resolves with the run as published (its id, `running`), not when it finishes. Throws IndexRunBusy.
     readonly start: (repo: string, request: IndexRunRequest) => IndexRun;
     readonly state: (repo: string) => IndexRun;

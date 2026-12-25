@@ -31,7 +31,8 @@ export interface TerminalRunOptions {
     // Called when the wrapper is spawned, not queued; announcing too early names a tab tmux hasn't made yet.
     readonly onStarted?: () => void;
     // The command already runs itself through bin/tmux-run in the session (the one command runner's rewrite,
-    // runtimes/decorators/shell-line.ts), so it is run as written rather than wrapped in a second window.
+    // runtimes/decorators/shell-line.ts), so it is run as written rather than wrapped in a second window, and at once: an
+    // agent's dev server must not hold back its next command.
     readonly direct?: boolean;
 }
 
@@ -77,7 +78,7 @@ export const directExec: ExecInTerminal = (file, args) => execFileAsync(file, [.
 export const createTerminalRunner = (): TerminalRunner => {
     const visible = existsSync(TMUX_RUN_BIN);
     const inFlight = new Map<string, number>();
-    // A session is a FIFO queue, one command at a time: a caller's choice of session is a choice of whose commands it waits behind.
+    // A session is a FIFO queue of the runner's own windows, one command at a time: a caller's choice of session is a choice of whose commands it waits behind.
     const inTurn = keyedLock<string>();
 
     const execute = async (session: string, command: string, options: TerminalRunOptions): Promise<TerminalRunResult> => {
@@ -127,7 +128,8 @@ export const createTerminalRunner = (): TerminalRunner => {
 
     const tryRun = (session: string, command: string, options: TerminalRunOptions): Promise<TerminalRunResult> => {
         inFlight.set(session, (inFlight.get(session) ?? 0) + 1);
-        const turn = inTurn(session, () => execute(session, command, options));
+        const start = (): Promise<TerminalRunResult> => execute(session, command, options);
+        const turn = options.direct === true ? start() : inTurn(session, start);
         const settle = (): void => {
             const count = (inFlight.get(session) ?? 1) - 1;
             if (count <= 0) {

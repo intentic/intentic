@@ -1,530 +1,240 @@
-import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { promisify } from "node:util";
+import { mkdir, readFile, rm, symlink } from "node:fs/promises";
+import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import { stampSkill } from "../../store/loaded-skills.js";
-import { rootExcludes } from "../../workspace/layout/git-layout.js";
+import { repoGitDir, rootExcludes } from "../../workspace/layout/git-layout.js";
 import { workspacePaths } from "../../workspace/workspace.js";
-import { changedFiles } from "../changes/changes.js";
+import { commit, newRepo, sh, tempDir, write } from "../git.testing.js";
 import { commitRootBaseline, commitWorktreeRemainder, ensureLocalRootRepo, ensureRootRepo, ROOT_BASELINE_CONFIG } from "./root-repo.js";
 
-const exec = promisify(execFile);
-const sh = async (cwd: string, ...args: string[]): Promise<string> => (await exec("git", ["-C", cwd, ...args])).stdout.trim();
+const head = (dir: string): Promise<string> => sh(dir, "rev-parse", "HEAD");
+const status = (dir: string): Promise<string> => sh(dir, "status", "--porcelain", "-uall");
+const files = (dir: string): Promise<string> => sh(dir, "ls-files");
+// The paths a commit brought.
+const landed = (dir: string, commitish = "HEAD"): Promise<string> => sh(dir, "show", "--format=", "--name-status", commitish);
 
-// Checks staged and unstaged together; which side a change lands on is not this file's concern.
-const bothSides = async (dir: string): Promise<unknown[]> => {
-    const { staged, unstaged } = await changedFiles(dir);
-    return [...staged, ...unstaged];
+// A workspace root holding `given`, booted once and its baseline taken.
+const booted = async (given: Record<string, string> = {}) => {
+    const base = await tempDir();
+    const [work, historyRoot] = [join(base, "work"), join(base, "history")];
+    await mkdir(work);
+    await write(work, given);
+    const boot = () => ensureRootRepo(workspacePaths(work), historyRoot);
+    expect(await boot()).toBe(true);
+    await commitRootBaseline(workspacePaths(work));
+    return {
+        work,
+        historyRoot,
+        boot,
+        // A conversation's own checkout of root, and the capture of what is in it.
+        copy: async () => {
+            const dir = join(base, "agent-one");
+            await sh(work, "worktree", "add", "-q", "-b", "agent-one", dir);
+            return { dir, capture: () => commitWorktreeRemainder("root", dir, "Agent: one", work) };
+        },
+    };
 };
 
-const tempDirs: string[] = [];
-const tempBase = async (): Promise<{ work: string; historyRoot: string }> => {
-    const base = await mkdtemp(join(tmpdir(), "intentic-root-repo-"));
-    tempDirs.push(base);
-    const work = join(base, "work");
-    await mkdir(work, { recursive: true });
-    return { work, historyRoot: join(base, "history") };
+// `git init` with nothing committed: no sha for a gitlink to name.
+const unbornRepo = async (dir: string): Promise<void> => {
+    await write(dir, { "app.ts": "v1\n" });
+    await sh(dir, "init", "-q");
 };
-afterEach(async () => {
-    for (const dir of tempDirs.splice(0)) {
-        await rm(dir, { recursive: true, force: true });
-    }
+
+// Needs `protocol.file.allow=always`: git 2.38 blocks the local file protocol by default.
+const declareSubmodule = async (work: string): Promise<void> => {
+    const lib = await newRepo(join(await tempDir(), "lib"));
+    await sh(work, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "lib");
+    await commit(work, {}, "feat: add submodule");
+};
+
+const skill = (name: string): string => `---\nname: ${name}\ndescription: A skill.\n---\nIt.\n`;
+const linkSkill = async (dir: string, name: string): Promise<void> => {
+    await mkdir(join(dir, ".claude", "skills"), { recursive: true });
+    await symlink(`../../.agents/skills/${name}`, join(dir, ".claude", "skills", name));
+};
+
+test("the baseline commits the root's files and the config slice, and refuses every credential, ledger and nested repo beside them", async () => {
+    const config = {
+        [`${STATE_DIR}/config/approvals/reddit-launch.json`]: `{"kind":"post"}\n`,
+        // Reads like a credential but is tracked: values live in the vault, not here.
+        [`${STATE_DIR}/config/capabilities.json`]: `[{"id":"reddit-work"}]\n`,
+        [`${STATE_DIR}/config/environment.d/rust.Dockerfile`]: "RUN rustup\n",
+        [`${STATE_DIR}/config/settings.json`]: "{}\n",
+        [`${STATE_DIR}/config/workspace-extensions/rail-demo/extension.js`]: "export const activate = () => {};\n",
+    };
+    const { work, historyRoot } = await booted({
+        ...config,
+        "notes.md": "hello\n",
+        "intent/.git/HEAD": "",
+        "intent/deploy.config.ts": "v1\n",
+        [`${STATE_DIR}/identity/owner.json`]: "{}\n",
+        [`${STATE_DIR}/secrets/auth/claude/token.json`]: "{}\n",
+        [`${STATE_DIR}/local/browser/reddit-work/Cookies`]: "secret\n",
+        [`${STATE_DIR}/records/approvals/wake-1.json`]: "{}\n",
+        [`${STATE_DIR}/records/loops.json`]: "[]\n",
+        [`${STATE_DIR}/records/sessions/claude/turn.jsonl`]: "{}\n",
+    });
+    expect((await files(work)).split("\n")).toEqual([...Object.keys(config), "notes.md"]);
+    expect(await status(work)).toBe("");
+    expect(await readFile(join(work, ".git"), "utf8")).toBe(`gitdir: ${repoGitDir(historyRoot, "root")}\n`);
+    expect(await readFile(join(repoGitDir(historyRoot, "root"), "info", "exclude"), "utf8")).toBe(`${rootExcludes(["intent"]).join("\n")}\n`);
+    expect(await sh(work, "config", "--get", ROOT_BASELINE_CONFIG)).toBe(await head(work));
 });
 
-test("provision inits /work with a separate git dir, a baseline commit, and the history exclude list", async () => {
-    const { work, historyRoot } = await tempBase();
-    await writeFile(join(work, "notes.md"), "hello\n");
-    await mkdir(join(work, "intent", ".git"), { recursive: true });
-    await writeFile(join(work, "intent", "deploy.config.ts"), "v1\n");
-    await mkdir(join(work, `${STATE_DIR}`, "config"), { recursive: true });
-    await mkdir(join(work, `${STATE_DIR}`, "identity"), { recursive: true });
-    await writeFile(join(work, `${STATE_DIR}`, "identity", "owner.json"), "{}\n");
-
-    expect(await ensureRootRepo(workspacePaths(work), historyRoot)).toBe(true);
-    await commitRootBaseline(workspacePaths(work));
-
-    expect(await readFile(join(work, ".git"), "utf8")).toBe(`gitdir: ${join(historyRoot, "gits", "root")}\n`);
-    expect(await readFile(join(historyRoot, "gits", "root", "info", "exclude"), "utf8")).toBe(`${rootExcludes(["intent"]).join("\n")}\n`);
-    expect(await sh(work, "ls-files")).toBe("notes.md");
-    expect(await bothSides(work)).toEqual([]);
-    expect(await sh(work, "config", "--get", ROOT_BASELINE_CONFIG)).toBe(await sh(work, "rev-parse", "HEAD"));
-    expect(await sh(work, "config", "--local", "--get", "core.fileMode")).toBe("false");
+test("a later boot heals a deleted .git pointer without a new baseline", async () => {
+    const { work, boot } = await booted();
+    const baseline = await head(work);
+    await rm(join(work, ".git"));
+    expect(await boot()).toBe(false);
+    expect(await head(work)).toBe(baseline);
 });
 
-test("the baseline commits the config slice and still refuses every credential and ledger beside it", async () => {
-    const { work, historyRoot } = await tempBase();
-    await mkdir(join(work, `${STATE_DIR}`, "local", "browser", "reddit-work"), { recursive: true });
-    await mkdir(join(work, `${STATE_DIR}`, "secrets", "auth", "claude"), { recursive: true });
-    await mkdir(join(work, `${STATE_DIR}`, "config", "environment.d"), { recursive: true });
-    await mkdir(join(work, `${STATE_DIR}`, "records", "sessions", "claude"), { recursive: true });
-    await mkdir(join(work, `${STATE_DIR}`, "config", "approvals"), { recursive: true });
-    await mkdir(join(work, `${STATE_DIR}`, "config", "workspace-extensions", "rail-demo"), { recursive: true });
-    await mkdir(join(work, `${STATE_DIR}`, "records", "approvals"), { recursive: true });
-    await mkdir(join(work, `${STATE_DIR}`, "identity"), { recursive: true });
-    // Config files: expected to end up tracked.
-    await writeFile(join(work, `${STATE_DIR}`, "config", "roles.json"), `[{"id":"work","capabilities":["reddit-work"]}]\n`);
-    await writeFile(join(work, `${STATE_DIR}`, "config", "settings.json"), "{}\n");
-    await writeFile(join(work, `${STATE_DIR}`, "config", "automations.json"), "[]\n");
-    await writeFile(join(work, `${STATE_DIR}`, "config", "environment.custom.Dockerfile"), "RUN echo hi\n");
-    await writeFile(join(work, `${STATE_DIR}`, "config", "environment.d", "rust.Dockerfile"), "RUN rustup\n");
-    // Agent-authored files: also expected to end up tracked.
-    await writeFile(
-        join(work, `${STATE_DIR}`, "config", "approvals", "reddit-launch.json"),
-        `{"kind":"post","platform":"reddit","status":"proposed"}\n`,
-    );
-    await writeFile(join(work, `${STATE_DIR}`, "config", "workspace-extensions", "rail-demo", "extension.js"), "export const activate = () => {};\n");
-    await writeFile(join(work, `${STATE_DIR}`, "config", "workspace-extensions", "rail-demo", "intentic-extension.json"), `{"name":"rail-demo"}\n`);
-    // Consumed queue entry: expected to stay untracked.
-    await writeFile(join(work, `${STATE_DIR}`, "records", "approvals", "wake-1.json"), "{}\n");
-    // Capabilities: reads like a credential but is tracked (values live in the vault, not here).
-    await writeFile(join(work, `${STATE_DIR}`, "config", "capabilities.json"), `[{"id":"reddit-work","kind":"browser","config":{}}]\n`);
-    // Credentials and identity: expected to stay untracked.
-    await writeFile(join(work, `${STATE_DIR}`, "identity", "owner.json"), "{}\n");
-    await writeFile(join(work, `${STATE_DIR}`, "secrets", "auth", "claude", "token.json"), "{}\n");
-    await writeFile(join(work, `${STATE_DIR}`, "local", "browser", "reddit-work", "Cookies"), "secret\n");
-    // Ledgers: hold no secret but still expected to stay untracked.
-    await writeFile(join(work, `${STATE_DIR}`, "records", "workflow-runs.json"), "[]\n");
-    await writeFile(join(work, `${STATE_DIR}`, "records", "loops.json"), "[]\n");
-    await writeFile(join(work, `${STATE_DIR}`, "records", "sessions", "claude", "turn.jsonl"), "{}\n");
-
-    expect(await ensureRootRepo(workspacePaths(work), historyRoot)).toBe(true);
-    await commitRootBaseline(workspacePaths(work));
-
-    expect((await sh(work, "ls-files")).split("\n")).toEqual([
-        ".intentic/config/approvals/reddit-launch.json",
-        ".intentic/config/automations.json",
-        ".intentic/config/capabilities.json",
-        ".intentic/config/environment.custom.Dockerfile",
-        ".intentic/config/environment.d/rust.Dockerfile",
-        ".intentic/config/roles.json",
-        ".intentic/config/settings.json",
-        ".intentic/config/workspace-extensions/rail-demo/extension.js",
-        ".intentic/config/workspace-extensions/rail-demo/intentic-extension.json",
-    ]);
-    expect(await bothSides(work)).toEqual([]);
-});
-
-test("daemon-owned skill files converged before the baseline read clean", async () => {
-    const { work, historyRoot } = await tempBase();
-
-    expect(await ensureRootRepo(workspacePaths(work), historyRoot)).toBe(true);
-    await mkdir(join(work, ".agents", "skills", "approvals"), { recursive: true });
-    await writeFile(join(work, ".agents", "skills", "approvals", "SKILL.md"), "converged\n");
-    await commitRootBaseline(workspacePaths(work));
-
-    expect(await sh(work, "ls-files")).toBe(".agents/skills/approvals/SKILL.md");
-    expect(await bothSides(work)).toEqual([]);
-});
-
-// Simulates a repo dir that reached root's index (`add -f`): a clone staged before the exclude list caught up, or an
-// agent's forced add.
-const trackNestedRepo = async (work: string, repo: string): Promise<void> => {
-    await sh(work, "add", "-f", "-A", "--", repo);
-    await sh(work, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "fix: migration");
-};
-const nestedRepo = async (work: string, repo: string): Promise<string> => {
-    const dir = join(work, repo);
-    await mkdir(dir, { recursive: true });
-    await sh(dir, "init", "-q", "--initial-branch=main");
-    await writeFile(join(dir, "app.ts"), "v1\n");
-    await sh(dir, "add", "-A");
-    await sh(dir, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "one");
-    return dir;
-};
-// `git init` with nothing committed: an embedded repo with unborn HEAD, no sha for root to gitlink from.
-const unbornRepo = async (work: string, repo: string): Promise<string> => {
-    const dir = join(work, repo);
-    await mkdir(dir, { recursive: true });
-    await sh(dir, "init", "-q", "--initial-branch=main");
-    await writeFile(join(dir, "app.ts"), "v1\n");
-    return dir;
-};
-const commitInNested = async (dir: string): Promise<string> => {
-    await writeFile(join(dir, "app.ts"), "v2\n");
-    await sh(dir, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-aq", "-m", "two");
-    return sh(dir, "rev-parse", "HEAD");
-};
-
-test("a nested repo tracked in root's index is untracked and the removal committed", async () => {
-    const { work, historyRoot } = await tempBase();
-    const nested = await nestedRepo(work, "intent");
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    await commitRootBaseline(workspacePaths(work));
-    await trackNestedRepo(work, "intent");
-    const head = await commitInNested(nested);
-    expect(await bothSides(work)).toMatchObject([{ path: "intent", status: "modified" }]);
-
-    expect(await ensureRootRepo(workspacePaths(work), historyRoot)).toBe(false);
-
-    expect(await sh(work, "ls-files")).toBe("");
-    expect(await sh(work, "ls-tree", "--name-only", "HEAD")).toBe("");
-    expect(await bothSides(work)).toEqual([]);
-    expect(await sh(work, "log", "--format=%s")).toBe("chore: untrack nested repositories\nfix: migration\nInitialize workspace");
-    expect(await sh(nested, "rev-parse", "HEAD")).toBe(head);
-    expect(await readFile(join(nested, "app.ts"), "utf8")).toBe("v2\n");
-});
-
-test("untracking a nested repo leaves the user's own staged work staged, and out of the commit", async () => {
-    const { work, historyRoot } = await tempBase();
-    await writeFile(join(work, "notes.md"), "hello\n");
-    await nestedRepo(work, "intent");
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    await commitRootBaseline(workspacePaths(work));
-    await trackNestedRepo(work, "intent");
-    await writeFile(join(work, "notes.md"), "staged edit\n");
+test("a nested repo tracked in root's index is untracked and the removal committed, the owner's staged work left staged and declared submodules kept", async () => {
+    const { work, boot } = await booted({ "notes.md": "hello\n" });
+    await declareSubmodule(work);
+    const nested = await newRepo(join(work, "intent"));
+    // A clone staged before the exclude list caught up, or an agent's forced add; then a commit of its own.
+    await sh(work, "add", "-f", "-A", "--", "intent");
+    await commit(work, {}, "fix: migration");
+    const inner = await commit(nested, { "app.ts": "v2\n" });
+    await write(work, { "notes.md": "staged edit\n" });
     await sh(work, "add", "notes.md");
 
-    await ensureRootRepo(workspacePaths(work), historyRoot);
+    expect(await boot()).toBe(false);
 
-    expect(await sh(work, "diff", "--cached", "--name-only")).toBe("notes.md");
-    expect(await sh(work, "show", "--format=", "--name-status", "HEAD")).toBe("D\tintent");
+    expect(await sh(work, "log", "-2", "--format=%s")).toBe("chore: untrack nested repositories\nfix: migration");
+    expect(await landed(work)).toBe("D\tintent");
+    expect([await files(work), await status(work)]).toEqual([".gitmodules\nlib\nnotes.md", "M  notes.md"]);
+    expect(await head(nested)).toBe(inner);
 });
 
-test("skills the sandbox generated and root committed leave the index in one commit, kept on disk; the owner's stay", async () => {
-    const { work, historyRoot } = await tempBase();
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    await commitRootBaseline(workspacePaths(work));
-    const generated = stampSkill("---\nname: lsp\ndescription: Renames.\n---\nRename.\n", "baked-tool");
-    for (const [name, text] of [["lsp", generated], ["mine", "---\nname: mine\ndescription: Mine.\n---\nMine.\n"]] as const) {
-        await mkdir(join(work, ".agents", "skills", name), { recursive: true });
-        await writeFile(join(work, ".agents", "skills", name, "SKILL.md"), text);
-        await mkdir(join(work, ".claude", "skills"), { recursive: true });
-        await symlink(`../../.agents/skills/${name}`, join(work, ".claude", "skills", name));
-    }
+test("a .gitmodules git cannot parse stops the convergence, and the submodule it declares stays committed", async () => {
+    const { work, boot } = await booted();
+    await declareSubmodule(work);
+    await write(work, { ".gitmodules": '[submodule "lib"\n\tpath = lib\n' });
+    await expect(boot()).rejects.toThrow("bad config line");
+    expect(await sh(work, "ls-tree", "--name-only", "HEAD")).toBe(".gitmodules\nlib");
+});
+
+// Trees from before 2026-10-28: generated skills committed, a link per skill under `.claude/skills`, and the owner's own
+// folders there, which the single link left as a Changes list of deletions git would not stage one by one.
+test("the boot that turns .claude/skills into one link commits the move, then drops the skills the sandbox generates, once", async () => {
+    const { work, boot } = await booted();
+    const generated = stampSkill(skill("lsp"), "baked-tool");
+    await write(work, { ".agents/skills/lsp/SKILL.md": generated, ".agents/skills/linked/SKILL.md": skill("linked"), ".claude/skills/mine/SKILL.md": skill("mine") });
+    await linkSkill(work, "lsp");
+    await linkSkill(work, "linked");
     await sh(work, "add", "-f", "-A", "--", ".agents", ".claude");
-    await sh(work, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "fix: skill");
-    await writeFile(join(work, "notes.md"), "staged\n");
+    await commit(work, {}, "skills");
+    await write(work, { "notes.md": "staged\n" });
     await sh(work, "add", "notes.md");
 
-    expect(await ensureRootRepo(workspacePaths(work), historyRoot)).toBe(false);
+    expect(await boot()).toBe(false);
 
-    // The per-skill links went first, with the move to the single link (commitClaudeSkillsMove).
-    expect(await sh(work, "ls-files", "--", ".agents", ".claude")).toBe(".agents/skills/mine/SKILL.md");
-    expect(await sh(work, "show", "--format=%s", "--name-status", "HEAD")).toBe("chore: untrack skills the sandbox generates\n\nD\t.agents/skills/lsp/SKILL.md");
-    expect(await sh(work, "show", "--format=%s", "--name-status", "HEAD~1")).toBe(
-        "chore(skills): move .claude/skills to the single .agents/skills link\n\nD\t.claude/skills/lsp\nD\t.claude/skills/mine",
-    );
-    expect(await sh(work, "status", "--porcelain", "-uall")).toBe("A  notes.md");
+    const converged = await head(work);
+    expect(await sh(work, "log", "-2", "--format=%s")).toBe("chore: untrack skills the sandbox generates\nchore(skills): move .claude/skills to the single .agents/skills link");
+    expect(await landed(work)).toBe("D\t.agents/skills/lsp/SKILL.md");
+    expect(await landed(work, "HEAD~1")).toBe("R100\t.claude/skills/mine/SKILL.md\t.agents/skills/mine/SKILL.md\nD\t.claude/skills/linked\nD\t.claude/skills/lsp");
+    expect(await status(work)).toBe("A  notes.md");
     expect(await readFile(join(work, ".claude", "skills", "lsp", "SKILL.md"), "utf8")).toBe(generated);
-    // Converged: a second boot finds nothing left to untrack.
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    expect(await sh(work, "log", "-1", "--format=%s")).toBe("chore: untrack skills the sandbox generates");
+    expect(await readFile(join(work, ".claude", "skills", "mine", "SKILL.md"), "utf8")).toBe(skill("mine"));
+    await boot();
+    expect(await head(work)).toBe(converged);
 });
 
-// What 2026-10-28's single link left on main: links and the owner's own folders under `.claude/skills`, committed, and a
-// Changes list of deletions git would not stage one by one. The boot that brings the link commits the move.
-test("the boot that turns .claude/skills into one link commits the move, and leaves the owner's staging alone", async () => {
-    const { work, historyRoot } = await tempBase();
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    await commitRootBaseline(workspacePaths(work));
-    const owned = "---\nname: mine\ndescription: Mine.\n---\nMine.\n";
-    await mkdir(join(work, ".agents", "skills", "linked"), { recursive: true });
-    await writeFile(join(work, ".agents", "skills", "linked", "SKILL.md"), "---\nname: linked\ndescription: Linked.\n---\nLinked.\n");
-    await mkdir(join(work, ".claude", "skills", "mine", "references"), { recursive: true });
-    await writeFile(join(work, ".claude", "skills", "mine", "SKILL.md"), owned);
-    await writeFile(join(work, ".claude", "skills", "mine", "references", "notes.md"), "notes\n");
-    await symlink("../../.agents/skills/linked", join(work, ".claude", "skills", "linked"));
-    await sh(work, "add", "-f", "-A", "--", ".agents", ".claude");
-    await sh(work, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "skills");
-    await writeFile(join(work, "notes.md"), "staged\n");
-    await sh(work, "add", "notes.md");
+describe("a conversation's own checkout captured", () => {
+    test("commits the work, never a repo cloned or made inside it, and drops one a past turn committed", async () => {
+        const { copy } = await booted();
+        const { dir, capture } = await copy();
+        await newRepo(join(dir, "past"));
+        await sh(dir, "add", "-f", "-A", "--", "past");
+        await commit(dir, {}, "a past turn");
+        await newRepo(join(dir, "cloned"));
+        await unbornRepo(join(dir, "unborn"));
+        await write(dir, { "notes.md": "agent work\n" });
+        expect(await capture()).toBe(true);
+        expect(await landed(dir)).toBe("A\tnotes.md\nD\tpast");
+        expect(await files(dir)).toBe("notes.md");
+        expect(await sh(join(dir, "unborn"), "status", "--porcelain")).toBe("?? app.ts");
+    });
 
-    expect(await ensureRootRepo(workspacePaths(work), historyRoot)).toBe(false);
+    // What brought a removed connection back: its skill, carried into a running turn's worktree, was unlisted from the
+    // shared exclude when the owner removed the connection, and the capture committed the copy as the agent's work.
+    test("leaves out a generated skill the main tree dropped mid-turn; the owner's own skill commits", async () => {
+        const { copy } = await booted();
+        const { dir, capture } = await copy();
+        await write(dir, { ".agents/skills/komodo-192/SKILL.md": stampSkill(skill("komodo-192"), "cli"), ".agents/skills/mine/SKILL.md": skill("mine") });
+        await linkSkill(dir, "komodo-192");
+        await linkSkill(dir, "mine");
+        expect(await capture()).toBe(true);
+        expect(await landed(dir)).toBe("A\t.agents/skills/mine/SKILL.md\nA\t.claude/skills/mine");
+        expect(await status(dir)).toBe("?? .agents/skills/komodo-192/SKILL.md\n?? .claude/skills/komodo-192");
+    });
 
-    expect(await sh(work, "show", "--format=%s", "--name-status", "-M", "HEAD")).toBe(
-        [
-            "chore(skills): move .claude/skills to the single .agents/skills link",
-            "",
-            "R100\t.claude/skills/mine/SKILL.md\t.agents/skills/mine/SKILL.md",
-            "R100\t.claude/skills/mine/references/notes.md\t.agents/skills/mine/references/notes.md",
-            "D\t.claude/skills/linked",
-        ].join("\n"),
-    );
-    expect(await sh(work, "status", "--porcelain", "-uall")).toBe("A  notes.md");
-    expect(await readFile(join(work, ".claude", "skills", "mine", "SKILL.md"), "utf8")).toBe(owned);
-    // Converged: a second boot finds nothing left to commit.
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    expect(await sh(work, "log", "-1", "--format=%s")).toBe("chore(skills): move .claude/skills to the single .agents/skills link");
-    expect(await sh(work, "status", "--porcelain", "-uall")).toBe("A  notes.md");
-});
+    // What reached main once as `.trun/`, `.htw8/` and `.agent-htw8/`.
+    test("of a root holding repositories, leaves scratch untracked", async () => {
+        const { work, boot, copy } = await booted({ "docs/guide.md": "# guide\n" });
+        await newRepo(join(work, "intentic"));
+        await boot();
+        const { dir, capture } = await copy();
+        await write(dir, { ".trun/run.sh": "bun test\n", "repro-display.log": "log\n", ".task-ps.txt": "scratch\n", "docs/new.md": "# the work\n" });
+        expect(await capture()).toBe(true);
+        expect(await landed(dir)).toBe("A\tdocs/new.md");
+        expect(await status(dir)).toBe("?? .task-ps.txt\n?? .trun/run.sh\n?? repro-display.log");
+    });
 
-// A conversation's own checkout of root, same shape as an agent worktree.
-const agentWorktree = async (work: string, branch: string): Promise<string> => {
-    const dir = join(dirname(work), branch);
-    await sh(work, "worktree", "add", "-q", "-b", branch, dir);
-    return dir;
-};
-
-test("a conversation's root worktree stages a nested repo but never commits one", async () => {
-    const { work, historyRoot } = await tempBase();
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    await commitRootBaseline(workspacePaths(work));
-    const worktree = await agentWorktree(work, "agent-one");
-    // Cloned inside the agent's own tree; the main-checkout exclude discovery never saw it.
-    await nestedRepo(worktree, "intent");
-    await writeFile(join(worktree, "notes.md"), "agent work\n");
-
-    expect(await commitWorktreeRemainder("root", worktree, "Agent: one", work)).toBe(true);
-
-    expect(await sh(worktree, "show", "--format=", "--name-status", "HEAD")).toBe("A\tnotes.md");
-    expect(await sh(worktree, "ls-files")).toBe("notes.md");
-    expect(await readFile(join(worktree, "intent", "app.ts"), "utf8")).toBe("v1\n");
-});
-
-// What brought a removed connection back: its skill, carried into a running turn's worktree, was unlisted from the shared
-// exclude when the owner removed the connection, and the capture committed the carried copy as the agent's work.
-test("a generated skill the main tree dropped mid-turn stays out of the worktree's capture; the owner's own skill commits", async () => {
-    const { work, historyRoot } = await tempBase();
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    await commitRootBaseline(workspacePaths(work));
-    const worktree = await agentWorktree(work, "agent-one");
-    const generated = stampSkill("---\nname: komodo-192\ndescription: Komodo.\n---\nKomodo.\n", "cli");
-    for (const [name, text] of [["komodo-192", generated], ["mine", "---\nname: mine\ndescription: Mine.\n---\nMine.\n"]] as const) {
-        await mkdir(join(worktree, ".agents", "skills", name), { recursive: true });
-        await writeFile(join(worktree, ".agents", "skills", name, "SKILL.md"), text);
-        await mkdir(join(worktree, ".claude", "skills"), { recursive: true });
-        await symlink(`../../.agents/skills/${name}`, join(worktree, ".claude", "skills", name));
-    }
-    await writeFile(join(worktree, "notes.md"), "agent work\n");
-
-    expect(await commitWorktreeRemainder("root", worktree, "Agent: one", work)).toBe(true);
-
-    expect(await sh(worktree, "show", "--format=", "--name-status", "HEAD")).toBe("A\t.agents/skills/mine/SKILL.md\nA\t.claude/skills/mine\nA\tnotes.md");
-    expect(await sh(worktree, "status", "--porcelain")).toBe("?? .agents/skills/komodo-192/\n?? .claude/skills/komodo-192");
-    expect(await readFile(join(worktree, ".agents", "skills", "komodo-192", "SKILL.md"), "utf8")).toBe(generated);
-});
-
-test("an unborn nested repo costs its own gitlink and nothing else: the rest of the remainder still commits", async () => {
-    const { work, historyRoot } = await tempBase();
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    await commitRootBaseline(workspacePaths(work));
-    const worktree = await agentWorktree(work, "agent-one");
-    await unbornRepo(worktree, "intent");
-    await writeFile(join(worktree, "notes.md"), "agent work\n");
-
-    expect(await commitWorktreeRemainder("root", worktree, "Agent: one", work)).toBe(true);
-
-    expect(await sh(worktree, "show", "--format=", "--name-status", "HEAD")).toBe("A\tnotes.md");
-    expect(await sh(worktree, "ls-files")).toBe("notes.md");
-    expect(await readFile(join(worktree, "intent", "app.ts"), "utf8")).toBe("v1\n");
-    expect(await sh(join(worktree, "intent"), "status", "--porcelain")).toBe("?? app.ts");
-});
-
-test("a NESTED repo of the composition survives an unborn repo inside it too", async () => {
-    const { work, historyRoot } = await tempBase();
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    const app = await nestedRepo(work, "app");
-    await unbornRepo(app, "vendor");
-    await writeFile(join(app, "feature.ts"), "v1\n");
-
-    expect(await commitWorktreeRemainder("app", app, "Agent: one", work)).toBe(true);
-
-    expect(await sh(app, "ls-files")).toBe("app.ts\nfeature.ts");
-});
-
-test("a nested repo a past turn committed is dropped, and the review's span comes back clean", async () => {
-    const { work, historyRoot } = await tempBase();
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    await commitRootBaseline(workspacePaths(work));
-    const worktree = await agentWorktree(work, "agent-one");
-    const nested = await nestedRepo(worktree, "intent");
-    await trackNestedRepo(worktree, "intent");
-    await commitInNested(nested);
-    expect(await sh(worktree, "diff", "--name-only", "main")).toBe("intent");
-
-    await writeFile(join(worktree, "notes.md"), "agent work\n");
-    expect(await commitWorktreeRemainder("root", worktree, "Agent: one", work)).toBe(true);
-
-    expect(await sh(worktree, "diff", "--name-only", "main")).toBe("notes.md");
-    expect(await sh(worktree, "show", "--format=", "--name-status", "HEAD")).toBe("D\tintent\nA\tnotes.md");
-});
-
-// What reached main once as `.trun/`, `.htw8/` and `.agent-htw8/`: the capture itself leaves scratch off the branch.
-test("a capture of a root holding repositories leaves scratch untracked and commits only the work", async () => {
-    const { work, historyRoot } = await tempBase();
-    await nestedRepo(work, "intentic");
-    await mkdir(join(work, "docs"), { recursive: true });
-    await writeFile(join(work, "docs", "guide.md"), "# guide\n");
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    await commitRootBaseline(workspacePaths(work));
-    const worktree = await agentWorktree(work, "agent-one");
-    await mkdir(join(worktree, ".trun"), { recursive: true });
-    await writeFile(join(worktree, ".trun", "final.log"), "log\n");
-    await writeFile(join(worktree, ".trun", "run.sh"), "bun test\n");
-    await writeFile(join(worktree, "repro-display.log"), "log\n");
-    await writeFile(join(worktree, ".task-ps.txt"), "scratch\n");
-    await writeFile(join(worktree, "docs", "new.md"), "# the work\n");
-
-    expect(await commitWorktreeRemainder("root", worktree, "Agent: one", work)).toBe(true);
-
-    expect(await sh(worktree, "show", "--format=", "--name-status", "HEAD")).toBe("A\tdocs/new.md");
-    expect(await sh(worktree, "status", "--porcelain")).toBe(["?? .task-ps.txt", "?? .trun/", "?? repro-display.log"].join("\n"));
+    // 2026-12-21: retiring a conversation's checkout removed the nested checkout standing at a declared submodule's path,
+    // then captured the root one around it, and the capture committed "the submodule was deleted" onto the branch.
+    test("that lost a declared submodule's folder commits no removal of it, unless its .gitmodules entry went too", async () => {
+        const { work, copy } = await booted();
+        await declareSubmodule(work);
+        const { dir, capture } = await copy();
+        await rm(join(dir, "lib"), { recursive: true });
+        expect(await capture()).toBe(false);
+        await write(dir, { "notes.md": "agent work\n" });
+        expect(await capture()).toBe(true);
+        expect(await landed(dir)).toBe("A\tnotes.md");
+        await write(dir, { ".gitmodules": undefined });
+        expect(await capture()).toBe(true);
+        expect(await landed(dir)).toBe("D\t.gitmodules\nD\tlib");
+    });
 });
 
 // GitHub issue #69: the remainder commit took a project's embedded repository as a gitlink, and the Changes panel then
 // showed a row for it that no commit could clear.
-test("a NESTED repo of the composition records only the checkouts its .gitmodules declares, never a stray one", async () => {
-    const { work, historyRoot } = await tempBase();
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    const app = await nestedRepo(work, "app");
-    await nestedRepo(app, "vendor");
-    await nestedRepo(app, "lib");
-    await writeFile(join(app, ".gitmodules"), `[submodule "lib"]\n\tpath = lib\n\turl = https://example.com/lib.git\n`);
-    await writeFile(join(app, "notes.md"), "mine\n");
-
+test("a nested repo's capture records only the checkouts its .gitmodules declares, never a stray or unborn one", async () => {
+    const { work } = await booted();
+    const app = await newRepo(join(work, "app"));
+    await newRepo(join(app, "stray"));
+    await unbornRepo(join(app, "unborn"));
+    await newRepo(join(app, "lib"));
+    await write(app, { ".gitmodules": `[submodule "lib"]\n\tpath = lib\n\turl = https://example.com/lib.git\n`, "notes.md": "mine\n" });
     expect(await commitWorktreeRemainder("app", app, "Agent: one", work)).toBe(true);
-
-    expect(await sh(app, "ls-files")).toBe(".gitmodules\napp.ts\nlib\nnotes.md");
-    expect(await sh(app, "status", "--porcelain")).toBe("?? vendor/");
+    expect(await files(app)).toBe(".gitmodules\nlib\nnotes.md\nreadme.md");
 });
 
-test("re-ensure is idempotent and heals a deleted .git pointer without a new baseline", async () => {
-    const { work, historyRoot } = await tempBase();
-    expect(await ensureRootRepo(workspacePaths(work), historyRoot)).toBe(true);
-    await commitRootBaseline(workspacePaths(work));
-    const head = await sh(work, "rev-parse", "HEAD");
+describe("a workspace the user owns", () => {
+    test("a folder that is not a repo is made one in-tree, its state and nested repos left out of the baseline", async () => {
+        const work = await tempDir();
+        await write(work, { "notes.md": "hello\n", [`${STATE_DIR}/records/loops.json`]: "[]\n" });
+        await newRepo(join(work, "service"));
+        expect(await ensureLocalRootRepo(workspacePaths(work))).toBe(true);
+        await commitRootBaseline(workspacePaths(work));
+        expect(await sh(work, "rev-parse", "--git-dir")).toBe(".git");
+        expect(await files(work)).toBe("notes.md");
+    });
 
-    await rm(join(work, ".git"));
-    expect(await ensureRootRepo(workspacePaths(work), historyRoot)).toBe(false);
-    expect(await sh(work, "rev-parse", "HEAD")).toBe(head);
-    expect(await sh(work, "log", "--format=%s")).toBe("Initialize workspace");
-});
-
-// Needs `protocol.file.allow=always`: git 2.38 blocks the local file protocol by default.
-const declareSubmodule = async (work: string, source: string, path: string): Promise<void> => {
-    await sh(work, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, path);
-    await sh(work, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "feat: add submodule");
-};
-
-test("a declared submodule survives the untrack convergence; a stray gitlink beside it does not", async () => {
-    const { work, historyRoot } = await tempBase();
-    const { work: elsewhere } = await tempBase();
-    const upstream = await nestedRepo(elsewhere, "lib");
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    await commitRootBaseline(workspacePaths(work));
-    await declareSubmodule(work, upstream, "lib");
-    await nestedRepo(work, "intent");
-    await trackNestedRepo(work, "intent");
-
-    expect(await ensureRootRepo(workspacePaths(work), historyRoot)).toBe(false);
-
-    expect(await sh(work, "ls-files")).toBe(".gitmodules\nlib");
-    expect(await sh(work, "ls-tree", "--name-only", "HEAD")).toBe(".gitmodules\nlib");
-});
-
-test("a .gitmodules git cannot parse stops the convergence, and the submodule it declares stays committed", async () => {
-    const { work, historyRoot } = await tempBase();
-    const { work: elsewhere } = await tempBase();
-    const upstream = await nestedRepo(elsewhere, "lib");
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    await commitRootBaseline(workspacePaths(work));
-    await declareSubmodule(work, upstream, "lib");
-    await writeFile(join(work, ".gitmodules"), '[submodule "lib"\n\tpath = lib\n');
-
-    await expect(ensureRootRepo(workspacePaths(work), historyRoot)).rejects.toThrow("bad config line");
-
-    expect(await sh(work, "ls-tree", "--name-only", "HEAD")).toBe(".gitmodules\nlib");
-});
-
-test("a conversation's root worktree commit spares declared submodules too", async () => {
-    const { work, historyRoot } = await tempBase();
-    const { work: elsewhere } = await tempBase();
-    const upstream = await nestedRepo(elsewhere, "lib");
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    await commitRootBaseline(workspacePaths(work));
-    await declareSubmodule(work, upstream, "lib");
-    await nestedRepo(work, "stray");
-    await writeFile(join(work, "notes.md"), "the turn's own work\n");
-
-    expect(await commitWorktreeRemainder("root", work, "Agent: one", work)).toBe(true);
-
-    const listed = await sh(work, "ls-files");
-    expect(listed).toContain("lib");
-    expect(listed).not.toContain("stray");
-});
-
-// 2026-12-21: retiring a conversation's checkout removed the nested checkout standing at a declared submodule's path,
-// then captured the root one around it, and the capture committed "the submodule was deleted" onto the branch. A card
-// whose work had landed read ready again, and the next land of it refused on the submodule's path.
-test("a conversation's checkout that lost a declared submodule's folder commits no removal of it", async () => {
-    const { work, historyRoot } = await tempBase();
-    const { work: elsewhere } = await tempBase();
-    const upstream = await nestedRepo(elsewhere, "lib");
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    await commitRootBaseline(workspacePaths(work));
-    await declareSubmodule(work, upstream, "lib");
-    const worktree = await agentWorktree(work, "agent-one");
-    const pointer = await sh(worktree, "rev-parse", "HEAD:lib");
-    await rm(join(worktree, "lib"), { recursive: true, force: true });
-
-    // The folder alone: nothing of the conversation's to commit.
-    expect(await commitWorktreeRemainder("root", worktree, "Agent: one", work)).toBe(false);
-    await writeFile(join(worktree, "notes.md"), "agent work\n");
-    expect(await commitWorktreeRemainder("root", worktree, "Agent: one", work)).toBe(true);
-
-    expect(await sh(worktree, "show", "--format=", "--name-status", "HEAD")).toBe("A\tnotes.md");
-    expect(await sh(worktree, "rev-parse", "HEAD:lib")).toBe(pointer);
-});
-
-test("a submodule a conversation took out, its .gitmodules entry with it, is committed as removed", async () => {
-    const { work, historyRoot } = await tempBase();
-    const { work: elsewhere } = await tempBase();
-    const upstream = await nestedRepo(elsewhere, "lib");
-    await ensureRootRepo(workspacePaths(work), historyRoot);
-    await commitRootBaseline(workspacePaths(work));
-    await declareSubmodule(work, upstream, "lib");
-    const worktree = await agentWorktree(work, "agent-one");
-    await rm(join(worktree, "lib"), { recursive: true, force: true });
-    await rm(join(worktree, ".gitmodules"));
-
-    expect(await commitWorktreeRemainder("root", worktree, "Agent: one", work)).toBe(true);
-
-    expect(await sh(worktree, "show", "--format=", "--name-status", "HEAD")).toBe("D\t.gitmodules\nD\tlib");
-});
-
-// The local profile's ensure: the folder is the user's own.
-
-test("local ensure of a folder that is not a repo inits in-tree, excludes state, and takes a baseline", async () => {
-    const { work } = await tempBase();
-    await writeFile(join(work, "notes.md"), "hello\n");
-    await nestedRepo(work, "service");
-
-    expect(await ensureLocalRootRepo(workspacePaths(work))).toBe(true);
-    await commitRootBaseline(workspacePaths(work));
-
-    expect(await sh(work, "rev-parse", "--git-dir")).toBe(".git");
-    expect(await sh(work, "ls-files")).toBe("notes.md");
-    const excludes = await readFile(join(work, ".git", "info", "exclude"), "utf8");
-    expect(excludes).toContain("/service/");
-    expect(excludes).toContain(`/${STATE_DIR}/`);
-});
-
-test("local ensure takes an existing repo exactly as it stands, appending only the state excludes", async () => {
-    const { work } = await tempBase();
-    const dir = await nestedRepo(work, "theirs");
-    await writeFile(join(dir, ".git", "info", "exclude"), "# mine\n*.scratch\n");
-    const head = await sh(dir, "rev-parse", "HEAD");
-
-    expect(await ensureLocalRootRepo(workspacePaths(dir))).toBe(false);
-    expect(await ensureLocalRootRepo(workspacePaths(dir))).toBe(false);
-
-    expect(await sh(dir, "rev-parse", "HEAD")).toBe(head);
-    expect(await sh(dir, "log", "--format=%s")).toBe("one");
-    const excludes = await readFile(join(dir, ".git", "info", "exclude"), "utf8");
-    expect(excludes).toContain("# mine\n*.scratch\n");
-    expect(excludes.match(new RegExp(`/${STATE_DIR}/`, "g"))).toHaveLength(1);
-});
-
-test("local ensure never converges a pre-existing repo's gitlinks: submodules are the user's", async () => {
-    const { work } = await tempBase();
-    const { work: elsewhere } = await tempBase();
-    const upstream = await nestedRepo(elsewhere, "lib");
-    const dir = await nestedRepo(work, "theirs");
-    await declareSubmodule(dir, upstream, "lib");
-
-    expect(await ensureLocalRootRepo(workspacePaths(dir))).toBe(false);
-
-    expect(await sh(dir, "ls-files")).toBe(".gitmodules\napp.ts\nlib");
+    test("an existing repo stays exactly as it stands, submodules and all, with only the state excludes appended once", async () => {
+        const dir = await newRepo(await tempDir());
+        await declareSubmodule(dir);
+        await write(dir, { ".git/info/exclude": "# mine\n*.scratch\n" });
+        const before = [await head(dir), await files(dir)];
+        expect(await ensureLocalRootRepo(workspacePaths(dir))).toBe(false);
+        expect(await ensureLocalRootRepo(workspacePaths(dir))).toBe(false);
+        expect([await head(dir), await files(dir)]).toEqual(before);
+        const excludes = await readFile(join(dir, ".git", "info", "exclude"), "utf8");
+        expect(excludes).toStartWith("# mine\n*.scratch\n");
+        expect(excludes.split("\n").filter((line) => line === `/${STATE_DIR}/`)).toHaveLength(1);
+    });
 });

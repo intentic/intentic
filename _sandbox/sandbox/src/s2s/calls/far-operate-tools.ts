@@ -4,6 +4,7 @@ import { sleep } from "@intentic/base/async";
 import { z } from "zod";
 import { sdk } from "../../engines/claude-sdk.js";
 import { opt } from "../../opt.js";
+import { answer, signalOf, type ToolAnswer } from "../tool-answer.js";
 
 // OPERATING ANOTHER SANDBOX, the asking side's tools: `run_command`, `read_file` and `write_file` on that sandbox's tool
 // server, beside `delegate`. They act over there as its owner does in their own terminal, in its main checkout, which a
@@ -32,11 +33,6 @@ export interface FarWords {
     readonly allowed: string;
 }
 
-// A type, not an interface: the SDK's result type wants the implicit index signature only an alias carries.
-type ToolAnswer = { content: { type: "text"; text: string }[] };
-
-const answer = <Payload extends object>(payload: Payload): ToolAnswer => ({ content: [{ type: "text", text: JSON.stringify(payload) }] });
-
 // What one stream of a command is shown as: its end, since that is where a failure says what it was.
 const STREAM_SHOWN = 15_000;
 // A read answered at length is cut so the answer stays readable; `offset` reads on.
@@ -45,8 +41,6 @@ const CONTENT_SHOWN = 30_000;
 const FOLLOW_GRACE_S = 30;
 // How many times in a row a read of a running command may find the far side unreachable before the tool gives up on it.
 const UNREACHED_TRIES = 3;
-
-const CallExtraSchema = z.object({ signal: z.instanceof(AbortSignal) });
 
 const tail = (text: string, chars: number): string => (text.length > chars ? `… (${text.length - chars} characters cut)\n${text.slice(-chars)}` : text);
 
@@ -129,7 +123,7 @@ export const farOperateTools = (far: FarOperate, words: FarWords, conversationId
                 if (!may()) {
                     return answer({ ok: false, message: NOT_HERE });
                 }
-                const signal = CallExtraSchema.safeParse(extra).data?.signal;
+                const signal = signalOf(extra);
                 const timeoutS = timeoutSeconds ?? LINK_EXEC_TIMEOUT_S_DEFAULT;
                 const started = await far.exec({ command, ...opt("cwd", cwd), timeoutS, waitS: LINK_OPERATE_WAIT_S_MAX, from }, signal);
                 if (!started.ok) {
@@ -153,7 +147,7 @@ export const farOperateTools = (far: FarOperate, words: FarWords, conversationId
                 if (!may()) {
                     return answer({ ok: false, message: NOT_HERE });
                 }
-                const read = await far.read({ path, ...opt("offset", offset), ...opt("limit", limit), from }, CallExtraSchema.safeParse(extra).data?.signal);
+                const read = await far.read({ path, ...opt("offset", offset), ...opt("limit", limit), from }, signalOf(extra));
                 if (!read.ok) {
                     return refusal(read.message);
                 }
@@ -178,7 +172,7 @@ export const farOperateTools = (far: FarOperate, words: FarWords, conversationId
                 if (!may()) {
                     return answer({ ok: false, message: NOT_HERE });
                 }
-                const written = await far.write({ path, content, from }, CallExtraSchema.safeParse(extra).data?.signal);
+                const written = await far.write({ path, content, from }, signalOf(extra));
                 return written.ok ? answer({ ok: true, ...written.value }) : refusal(written.message);
             },
             { annotations: toolAnnotations("destructive") },

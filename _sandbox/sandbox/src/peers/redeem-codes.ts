@@ -13,9 +13,8 @@ import type { SyncMode } from "./enrollment.js";
 // In memory, like the pairings the codes stand for: a daemon restart loses both, which costs a fresh command. Never
 // logged, never written to /history.
 
-// Crockford base32: no I, L, O or U, so a code read aloud or retyped from a screen has no look-alikes (the contract's).
-export const CODE_ALPHABET = SHORT_CODE_ALPHABET;
-// 8 characters of 32: 40 bits, walked only through the rate limit below.
+// 8 characters of the contract's alphabet (Crockford base32: no I, L, O or U, so a code read aloud or retyped from a
+// screen has no look-alikes): 40 bits, walked only through the rate limit below.
 const CODE_LENGTH = 8;
 
 // What a code hands its redeemer. Each kind is one card's command: a device's install, a folder's sync.
@@ -45,10 +44,10 @@ export const normalizeCode = (presented: string): string | undefined => {
         return undefined;
     }
     const read = `${match[1]}${match[2]}`.replaceAll(/[IL]/g, "1").replaceAll("O", "0");
-    return [...read].every((char) => CODE_ALPHABET.includes(char)) ? read : undefined;
+    return [...read].every((char) => SHORT_CODE_ALPHABET.includes(char)) ? read : undefined;
 };
 
-const freshCode = (): string => Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
+const freshCode = (): string => Array.from({ length: CODE_LENGTH }, () => SHORT_CODE_ALPHABET[randomInt(SHORT_CODE_ALPHABET.length)]).join("");
 
 export const redeemCodes = (now: () => number = Date.now): RedeemCodes => {
     const live = new Map<string, { readonly grant: CodeGrant; readonly expiresAt: number; readonly onRedeem?: (() => void) | undefined }>();
@@ -86,7 +85,7 @@ export const redeemCodes = (now: () => number = Date.now): RedeemCodes => {
 };
 
 // The answer's body: `KEY=value` lines, the format the platform's setup-code claim answers in and `ic`'s kv_lines reads.
-export const grantLines = (grant: CodeGrant, sandboxUrl: string): string => {
+const grantLines = (grant: CodeGrant, sandboxUrl: string): string => {
     const lines: [string, string][] = [
         ["KIND", grant.kind],
         ["SANDBOX_URL", sandboxUrl],
@@ -117,12 +116,10 @@ const TOO_MANY = "Too many invalid codes were tried: wait a minute, then get a n
 
 // The failure counts behind the limits above, in memory. A caller no proxy named (undefined) counts against everyone's
 // alone: under a name they all shared, the first to guess would shut out the rest.
-export interface RedeemLimits {
+interface RedeemLimits {
     // Whether this caller, or everyone together, is already over a limit.
     readonly exhausted: (caller: string | undefined, at: number) => boolean;
     readonly fail: (caller: string | undefined, at: number) => void;
-    // How many callers are held: what a test reads to see it stays bounded.
-    readonly size: () => number;
 }
 
 export const redeemLimits = (): RedeemLimits => {
@@ -136,7 +133,6 @@ export const redeemLimits = (): RedeemLimits => {
             }
             everyone.spend("all", at);
         },
-        size: callers.size,
     };
 };
 
@@ -146,13 +142,10 @@ export const redeemLimits = (): RedeemLimits => {
 export const createRedeemRoute = (deps: {
     readonly codes: RedeemCodes;
     readonly sandboxUrl: () => string;
-    readonly now?: () => number;
-    readonly limits?: RedeemLimits;
 }) => {
-    const now = deps.now ?? Date.now;
-    const limits = deps.limits ?? redeemLimits();
+    const limits = redeemLimits();
     return (c: Context<AppEnv>): Response => {
-        const at = now();
+        const at = Date.now();
         const caller = callerOf(c);
         const plain = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" };
         if (limits.exhausted(caller, at)) {

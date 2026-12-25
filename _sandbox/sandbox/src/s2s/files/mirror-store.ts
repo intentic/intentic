@@ -21,7 +21,7 @@ const WrittenSchema = z.object({
 });
 export type WrittenFile = z.infer<typeof WrittenSchema>;
 
-export const MirrorRecordSchema = z.object({
+const MirrorRecordSchema = z.object({
     contact: z.string(),
     // The grant (their side's `files`) the last sync ran under: a different one makes the mirror sync again.
     grant: S2sFilesGrantSchema.optional(),

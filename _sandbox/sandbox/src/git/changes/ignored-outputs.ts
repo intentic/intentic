@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import { copyFile, type FileHandle, lstat, mkdir, open, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
+import { mapPool } from "@intentic/base/async";
 import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { IGNORED_OUTPUTS_LISTED, type IgnoredOutput } from "@intentic/sandbox-contract/schemas/git/git";
@@ -9,6 +10,7 @@ import { REFERENCE_DIR } from "@intentic/workspace-ignore";
 import { currentRepos } from "../../workspace/watch/repo-watch.js";
 import { resolveRealWithin, resolveWithin } from "../../workspace/files/workspace-files-paths.js";
 import { readOnFeed } from "../feed/checkout-feed.js";
+import { materializedPaths } from "./changes-porcelain.js";
 import { isByproductName } from "./scratch.js";
 
 // What a conversation made for its owner that the repository's ignore rules exclude: the render in `out/`, the report as
@@ -49,7 +51,7 @@ const DELIVERABLE_EXTENSIONS = new Set([
 const DELIVERABLE_SUFFIXES = [".tar.gz", ".tar.xz", ".tar.zst"];
 
 // Whether a file name is of a type a person opens (DELIVERABLE_EXTENSIONS).
-export const isDeliverableName = (name: string): boolean => {
+const isDeliverableName = (name: string): boolean => {
     const lower = name.toLowerCase();
     return DELIVERABLE_EXTENSIONS.has(extname(lower)) || DELIVERABLE_SUFFIXES.some((suffix) => lower.endsWith(suffix));
 };
@@ -66,19 +68,19 @@ const WALK_MAX = 5_000;
 const COMPARE_BUDGET = 256 * 1024 * 1024;
 const COMPARE_CHUNK = 1024 * 1024;
 // Files judged at once: each costs two lstats, and a few a read.
-const JUDGE_BATCH = 32;
+const JUDGES = 32;
 
 // Whether a repository-relative path can hold or be an output at all: every segment a plain name (nothing hidden,
 // nothing that climbs), outside every cache folder, and not a log or dump. Hidden files are config or secrets (`.env`),
 // whose copy would replace the owner's own. Said of folders too; a file is offered only when its type is also a
 // deliverable's (isOutputFile).
-export const isOutputPath = (path: string): boolean => {
+const isOutputPath = (path: string): boolean => {
     const segments = path.split("/");
     return segments.every((segment) => segment !== "" && !segment.startsWith(".") && !CACHE_DIRS.has(segment)) && !isByproductName(segments.at(-1) ?? "");
 };
 
 // Whether a repository-relative file path is one the review offers: a possible output, of a type a person opens.
-export const isOutputFile = (path: string): boolean => isOutputPath(path) && isDeliverableName(basename(path));
+const isOutputFile = (path: string): boolean => isOutputPath(path) && isDeliverableName(basename(path));
 
 // Folders of the repository that belong to someone else: a repository nested inside it, and at the workspace's top the
 // reference shelf, whose clones are reading material rather than work. Relative to the repository, each without a slash.
@@ -104,10 +106,7 @@ const ignoredRows = (dir: string, git: GitRunner): Promise<string[]> => readOnFe
 
 const readIgnoredRows = async (dir: string, git: GitRunner): Promise<string[]> => {
     const { stdout } = await git(dir, ["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--no-renames"]);
-    return stdout
-        .split("\0")
-        .filter((record) => record.startsWith("!! "))
-        .map((record) => Buffer.from(record.slice(3), "utf8").toString("utf8"));
+    return materializedPaths(stdout).flatMap((record) => (record.startsWith("!! ") ? [record.slice(3)] : []));
 };
 
 interface FolderEntries {
@@ -254,16 +253,13 @@ const judge = async (dir: string, main: string, path: string, budget: { left: nu
     return { path, kind: "changed", bytes: own.size };
 };
 
-const isOutput = (verdict: IgnoredOutput | "same" | undefined): verdict is IgnoredOutput => typeof verdict === "object";
+type Verdict = Awaited<ReturnType<typeof judge>>;
 
-const judgeAll = async (dir: string, main: string, paths: readonly string[], budget: { left: number }): Promise<IgnoredOutput[]> => {
-    const judged: IgnoredOutput[] = [];
-    for (let at = 0; at < paths.length; at += JUDGE_BATCH) {
-        // batched, so a listing of thousands never opens them all at once
-        const batch = await Promise.all(paths.slice(at, at + JUDGE_BATCH).map((path) => judge(dir, main, path, budget)));
-        judged.push(...batch.filter(isOutput));
-    }
-    return judged;
+// Each path's verdict, a few at a time so a listing of thousands never opens them all at once.
+const judgeAll = async (dir: string, main: string, paths: readonly string[], budget: { left: number }): Promise<(readonly [string, Verdict])[]> => {
+    const verdicts = new Map<string, Verdict>();
+    await mapPool(paths, JUDGES, async (path) => void verdicts.set(path, await judge(dir, main, path, budget)));
+    return paths.map((path) => [path, verdicts.get(path)]);
 };
 
 export interface IgnoredOutputs {
@@ -280,7 +276,7 @@ export const NO_IGNORED_OUTPUTS: IgnoredOutputs = { paths: [], more: 0 };
 // `skip` names folders that are another repository's (ignoredSkipOf).
 export const ignoredOutputsOf = async (dir: string, main: string, skip: readonly string[], git: GitRunner = defaultGit): Promise<IgnoredOutputs> => {
     const paths = await candidatesOf(dir, skip, git);
-    const judged = await judgeAll(dir, main, paths, { left: COMPARE_BUDGET });
+    const judged = (await judgeAll(dir, main, paths, { left: COMPARE_BUDGET })).flatMap(([, verdict]) => (typeof verdict === "object" ? [verdict] : []));
     return { paths: judged.slice(0, IGNORED_OUTPUTS_LISTED), more: Math.max(0, judged.length - IGNORED_OUTPUTS_LISTED) };
 };
 
@@ -332,22 +328,16 @@ export const namedIgnoredOutputs = async (
     }
     // The runner reads every name after `--` literally, so a name holding `*` or `[` is that file, not a pattern.
     const { stdout } = await git(dir, ["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", ...inside]);
-    const ignored = new Set(stdout.split("\0").filter((path) => path !== ""));
+    const ignored = new Set(stdout.split("\0"));
+    result.not.push(...inside.filter((path) => !ignored.has(path)));
     // No budget: a press names its files, and each is compared in full rather than guessed at.
-    const budget = { left: Number.POSITIVE_INFINITY };
-    for (let at = 0; at < inside.length; at += JUDGE_BATCH) {
-        const batch = inside.slice(at, at + JUDGE_BATCH);
-        // batched, so a press of a thousand never opens them all at once
-        const verdicts = await Promise.all(batch.map(async (path) => (ignored.has(path) ? await judge(dir, main, path, budget) : undefined)));
-        for (const [index, path] of batch.entries()) {
-            const verdict = verdicts[index];
-            if (verdict === "same") {
-                result.same.push(path);
-            } else if (verdict === undefined) {
-                result.not.push(path);
-            } else {
-                result.named.push(verdict);
-            }
+    for (const [path, verdict] of await judgeAll(dir, main, inside.filter((name) => ignored.has(name)), { left: Number.POSITIVE_INFINITY })) {
+        if (verdict === "same") {
+            result.same.push(path);
+        } else if (verdict === undefined) {
+            result.not.push(path);
+        } else {
+            result.named.push(verdict);
         }
     }
     return result;

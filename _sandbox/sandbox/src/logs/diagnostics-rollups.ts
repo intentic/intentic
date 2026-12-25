@@ -12,7 +12,7 @@ import { type ScanCoverage, scanNewestFirst } from "./log-read.js";
 // them stays reachable.
 const ROLLUP_BUDGET_BYTES = 64_000_000;
 
-export interface RollupGroup {
+interface RollupGroup {
     readonly key: string;
     readonly count: number;
     readonly totalMs: number;

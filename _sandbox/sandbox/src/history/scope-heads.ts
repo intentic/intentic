@@ -3,8 +3,7 @@ import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { storeRefFromFiles } from "../store/git/head-files.js";
 import type { HistoryGitRunner } from "./history-git.js";
-import type { Scope } from "./history-scopes.js";
-import type { BareRun } from "./restore-point-retention.js";
+import type { BareRun, Scope } from "./history-scopes.js";
 
 // Each scope's newest snapshot, as its next one asks after it: the commit to follow, the tree to differ from, and whether
 // the snapshot index still stands as that snapshot left it. 3,000 checkouts were swept in a day for 97 snapshots taken,
@@ -22,7 +21,7 @@ interface Recorded {
     readonly index: string | undefined;
 }
 
-export interface ScopeHeads {
+interface ScopeHeads {
     // The newest snapshot, undefined for a scope with none.
     readonly head: (scope: Scope) => Promise<string | undefined>;
     readonly treeOf: (scope: Scope, commit: string) => Promise<string | undefined>;

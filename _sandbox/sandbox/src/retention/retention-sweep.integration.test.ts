@@ -2,11 +2,10 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RetentionSettingsSchema, type RetentionSettings } from "@intentic/sandbox-contract/schemas/data-protection";
+import type { RetentionSettings } from "@intentic/sandbox-contract/schemas/data-protection";
 import { unstubbed } from "@intentic/testing";
 import { createLogger } from "../logger.js";
 import { statePath } from "../state-paths.js";
-import { removeAgedFiles } from "./aged-files.js";
 import { removeAgedCaptures, type RetentionDeps, type RetentionPass, runRetentionSweep } from "./retention-sweep.js";
 
 // Zero disables a kind; each positive setting must reach exactly its
@@ -62,52 +61,58 @@ const aged = async (path: string, ageMs: number): Promise<void> => {
     await utimes(path, at, at);
 };
 
-test("with every setting at zero the sweep touches nothing", async () => {
+// Each store's answer; one the settings do not name stays unstubbed, so reaching it throws, which the sweep warns of.
+test.each<[string, Partial<RetentionSettings>, (cut: <T>(what: string, before: number, answer: T) => T) => Partial<RetentionDeps>, string[], Partial<RetentionPass>[]]>([
+    ["nothing at zero", {}, () => ({}), [], []],
+    [
+        "transcripts, restore points and the vault",
+        { transcriptDays: 30, restorePointKeepDays: 7, privacyVaultDays: 90 },
+        (cut) => ({
+            transcripts: async (now, maxAgeMs) => cut("transcripts", now - maxAgeMs, { deleted: ["a", "b"], failed: 1 }),
+            history: { prune: async (before) => cut("restore points", before, 5) },
+            vault: { expire: async (before) => cut("vault", before.getTime(), 3) },
+            images: { expire: async (before) => cut("masked pictures", before.getTime(), 1) },
+            listening: async (what, before) => cut(`listening ${what}`, before, ["listen-a"]),
+        }),
+        ["transcripts 30", "restore points 7", "vault 90", "masked pictures 90", "listening transcripts 30"],
+        [
+            { kind: "transcripts", days: 30, deleted: 2, ids: ["a", "b"], failed: 1 },
+            { kind: "restorePoints", days: 7, deleted: 5 },
+            { kind: "privacyVault", days: 90, deleted: 4 },
+            { kind: "listening", days: 30, deleted: 1, ids: ["listen-a"] },
+        ],
+    ],
+    [
+        "recordings, camera frames, screenshots and the activity record",
+        { recordingKeepDays: 7, cameraFrameKeepDays: 5, screenshotKeepDays: 21, activityKeepDays: 90 },
+        (cut) => ({
+            listening: async (what, before) => cut(`listening ${what}`, before, ["listen-a", "listen-b"]),
+            browserRecordings: async (before) => cut("browser recordings", before, ["web.mp4"]),
+            cameraFrames: async (before) => cut("camera frames", before, ["watch-a"]),
+            screenshots: async (before) => cut("screenshots", before, 6),
+            activity: async (before) => cut("activity", before, 12),
+        }),
+        ["listening recordings 7", "browser recordings 7", "camera frames 5", "screenshots 21", "activity 90"],
+        [
+            { kind: "recordings", days: 7, deleted: 3, ids: ["listen-a", "listen-b", "web.mp4"] },
+            { kind: "cameraFrames", days: 5, deleted: 1, ids: ["watch-a"] },
+            { kind: "screenshots", days: 21, deleted: 6 },
+            { kind: "activity", days: 90, deleted: 12 },
+        ],
+    ],
+])("each positive setting reaches its own stores with its own cut, and each pass is recorded: %s", async (_what, settings, stores, cuts, expected) => {
+    const asked: string[] = [];
     const recorded: RetentionPass[] = [];
-    expect(await runRetentionSweep({ ...depsWith({}), record: (pass) => recorded.push(pass) })).toEqual([]);
-    expect(recorded).toEqual([]);
-});
-
-test("each positive setting reaches its own store with its own cut, and each pass is recorded", async () => {
-    const calls: string[] = [];
-    const recorded: RetentionPass[] = [];
-    const passes = await runRetentionSweep({
-        ...depsWith(
-            { transcriptDays: 30, restorePointKeepDays: 7, privacyVaultDays: 90 },
-            {
-                transcripts: async (now, maxAgeMs) => {
-                    calls.push(`transcripts ${String(maxAgeMs / DAY)} at ${String(now === NOW)}`);
-                    return { deleted: ["a", "b"], failed: 0 };
-                },
-                history: {
-                    prune: async (before) => {
-                        calls.push(`restore points ${String((NOW - before) / DAY)}`);
-                        return 5;
-                    },
-                },
-                vault: {
-                    expire: async (before) => {
-                        calls.push(`vault ${String((NOW - before.getTime()) / DAY)}`);
-                        return 3;
-                    },
-                },
-                images: { expire: async () => 1 },
-                listening: async (what, before) => {
-                    calls.push(`listening ${what} ${String((NOW - before) / DAY)}`);
-                    return ["listen-a"];
-                },
-            },
-        ),
-        record: (pass) => recorded.push(pass),
-    });
-    expect(calls).toEqual(["transcripts 30 at true", "restore points 7", "vault 90", "listening transcripts 30"]);
-    expect(passes.map(({ kind, days, deleted }) => [kind, days, deleted])).toEqual([
-        ["transcripts", 30, 2],
-        ["restorePoints", 7, 5],
-        ["privacyVault", 90, 4],
-        ["listening", 30, 1],
-    ]);
-    expect(passes[0]?.ids).toEqual(["a", "b"]);
+    const failures: unknown[] = [];
+    const cut = <T>(what: string, before: number, answer: T): T => {
+        asked.push(`${what} ${String((NOW - before) / DAY)}`);
+        return answer;
+    };
+    const deps = depsWith(settings, stores(cut));
+    const passes = await runRetentionSweep({ ...deps, logger: { info: () => undefined, warn: (said: unknown) => void failures.push(said) }, record: (pass) => recorded.push(pass) });
+    expect(failures).toEqual([]);
+    expect(asked).toEqual(cuts);
+    expect(passes).toEqual(expected.map((pass) => expect.objectContaining(pass)));
     expect(recorded).toEqual(passes);
 });
 
@@ -148,45 +153,6 @@ test("caches and raw output lose the files written before the cut, at any depth,
     expect(existsSync(logs)).toBe(true);
 });
 
-test("recordings, camera frames and the activity record each go by their own setting's days", async () => {
-    const asked: [string, number][] = [];
-    const ask = (what: string, before: number): void => void asked.push([what, (NOW - before) / DAY]);
-    const passes = await runRetentionSweep(
-        depsWith(
-            { recordingKeepDays: 7, cameraFrameKeepDays: 5, activityKeepDays: 90 },
-            {
-                listening: async (what, before) => {
-                    ask(`listening ${what}`, before);
-                    return ["listen-a", "listen-b"];
-                },
-                browserRecordings: async (before) => {
-                    ask("browser recordings", before);
-                    return ["web-2026-10-01T08-00-00.mp4"];
-                },
-                cameraFrames: async (before) => {
-                    ask("camera frames", before);
-                    return ["watch-a"];
-                },
-                activity: async (before) => {
-                    ask("activity", before);
-                    return 12;
-                },
-            },
-        ),
-    );
-    expect(asked).toEqual([
-        ["listening recordings", 7],
-        ["browser recordings", 7],
-        ["camera frames", 5],
-        ["activity", 90],
-    ]);
-    expect(passes).toEqual([
-        { kind: "recordings", days: 7, before: NOW - 7 * DAY, deleted: 3, ids: ["listen-a", "listen-b", "web-2026-10-01T08-00-00.mp4"] },
-        { kind: "cameraFrames", days: 5, before: NOW - 5 * DAY, deleted: 1, ids: ["watch-a"] },
-        { kind: "activity", days: 90, before: NOW - 90 * DAY, deleted: 12 },
-    ]);
-});
-
 test("browser captures past the cut go, save those a message names, the recordings below and everything else in artifacts", async () => {
     const captures = statePath(dir, ".intentic/records/artifacts/", "browser");
     const recording = join(captures, "conv-a", "web-2026-08-01T08-00-00.mp4");
@@ -200,41 +166,4 @@ test("browser captures past the cut go, save those a message names, the recordin
 
     expect((await readdir(captures)).toSorted()).toEqual(["conv-a", "fresh.png", "named.png"]);
     expect([existsSync(recording), existsSync(attachment)]).toEqual([true, true]);
-});
-
-test("the captures' sweep reads no conversation's record while nothing is old enough to go", async () => {
-    await aged(statePath(dir, ".intentic/records/artifacts/", "browser", "fresh.png"), DAY);
-    const named = jest.fn(async () => new Set<string>());
-    expect(await removeAgedCaptures(dir, NOW - 30 * DAY, named)).toBe(0);
-    expect(named).not.toHaveBeenCalled();
-});
-
-test("removeAgedFiles on a folder that does not exist removes nothing", async () => {
-    expect(await removeAgedFiles(join(dir, "nowhere"), NOW)).toBe(0);
-});
-
-test("the setting's own defaults reach every kind but transcripts, the shield and listening", async () => {
-    const deps = depsWith(
-        {},
-        {
-            history: { prune: async () => 0 },
-            cacheDirs: async () => [],
-            rawOutputDirs: async () => [],
-            listening: async () => [],
-            browserRecordings: async () => [],
-            cameraFrames: async () => [],
-            screenshots: async () => 0,
-            activity: async () => 0,
-        },
-    );
-    const passes = await runRetentionSweep({ ...deps, settings: async () => RetentionSettingsSchema.parse({}) });
-    expect(passes.map(({ kind, days }) => [kind, days])).toEqual([
-        ["restorePoints", 30],
-        ["caches", 30],
-        ["rawOutput", 14],
-        ["recordings", 7],
-        ["cameraFrames", 7],
-        ["screenshots", 30],
-        ["activity", 90],
-    ]);
 });

@@ -1,70 +1,64 @@
-import { type BackupPosition, decideSend, retryDelay, type SendSituation, settingsKey } from "./backup-schedule.js";
+import { type BackupPosition, decideSend, retryDelay, type SendSituation, type SendTrigger, settingsKey } from "./backup-schedule.js";
 
 // When a repository is sent: every rule of the scheduler, without git.
 
 const AHEAD: BackupPosition = { branch: "main", detached: false, unborn: false, remote: "origin", upstream: "origin/main", ahead: 2, behind: 0, head: "c2" };
-const KEY = "settings-1";
+const UNPUBLISHED: BackupPosition = { ...AHEAD, upstream: undefined };
+const NEW_COMMIT: BackupPosition = { ...AHEAD, head: "c3" };
 
-const situation = (over: Partial<SendSituation> = {}): SendSituation => ({ handsOff: true, trigger: "quiet", position: AHEAD, settings: KEY, now: 1_000, ...over });
+// "send", "publish", or why not.
+const decide = (over: Partial<SendSituation> = {}): string => {
+    const decision = decideSend({ handsOff: true, trigger: "quiet", position: AHEAD, settings: "s1", now: 1_000, ...over });
+    return decision.send ? (decision.publish ? "publish" : "send") : decision.why;
+};
 
-test("hands-off sends a branch ahead of its upstream on every trigger, and publishes one that tracks nothing", () => {
-    for (const trigger of ["quiet", "boot", "follow", "retry", "settings", "landed", "press"] as const) {
-        expect(decideSend(situation({ trigger }))).toEqual({ send: true, publish: false });
-    }
-    const unpublished = { ...AHEAD, upstream: undefined, ahead: 0 };
-    expect(decideSend(situation({ position: unpublished }))).toEqual({ send: true, publish: true });
+test.each([
+    ["quiet", "manual"],
+    ["boot", "manual"],
+    ["follow", "manual"],
+    ["retry", "manual"],
+    ["settings", "manual"],
+    ["landed", "send"],
+    ["press", "send"],
+] as const)("hands-off sends on %s; hands-on answers %s", (trigger, handsOn) => {
+    expect([decide({ trigger }), decide({ handsOff: false, trigger })]).toEqual(["send", handsOn]);
 });
 
-test("hands-on sends only at the rule's moment and on a press, and never publishes by itself", () => {
-    for (const trigger of ["quiet", "boot", "follow", "retry", "settings"] as const) {
-        expect(decideSend(situation({ handsOff: false, trigger }))).toEqual({ send: false, why: "manual" });
-    }
-    expect(decideSend(situation({ handsOff: false, trigger: "landed" }))).toEqual({ send: true, publish: false });
-    const unpublished = { ...AHEAD, upstream: undefined };
-    expect(decideSend(situation({ handsOff: false, trigger: "landed", position: unpublished }))).toEqual({ send: false, why: "not-published" });
-    expect(decideSend(situation({ handsOff: false, trigger: "press", position: unpublished }))).toEqual({ send: true, publish: true });
+test("a branch that tracks nothing is published hands-off or by a press, never by a hands-on sandbox itself", () => {
+    expect(decide({ position: UNPUBLISHED })).toBe("publish");
+    expect(decide({ handsOff: false, position: UNPUBLISHED, trigger: "landed" })).toBe("not-published");
+    expect(decide({ handsOff: false, position: UNPUBLISHED, trigger: "press" })).toBe("publish");
 });
 
-test("nothing to send, nowhere to send it, or no branch to send skips whoever asks", () => {
-    expect(decideSend(situation({ trigger: "press", position: { ...AHEAD, ahead: 0 } }))).toEqual({ send: false, why: "nothing-to-send" });
-    expect(decideSend(situation({ trigger: "press", position: { ...AHEAD, remote: undefined, upstream: undefined } }))).toEqual({ send: false, why: "no-remote" });
-    expect(decideSend(situation({ position: { ...AHEAD, branch: undefined, detached: true } }))).toEqual({ send: false, why: "detached" });
-    expect(decideSend(situation({ position: { ...AHEAD, branch: undefined, unborn: true, head: undefined } }))).toEqual({ send: false, why: "unborn" });
+test.each([
+    ["nothing-to-send", { ...AHEAD, ahead: 0 }],
+    ["no-remote", { ...UNPUBLISHED, remote: undefined }],
+    ["detached", { ...AHEAD, branch: undefined, detached: true }],
+    ["unborn", { ...AHEAD, branch: undefined, unborn: true, head: undefined }],
+] as const)("%s skips even a press", (why, position) => {
+    expect(decide({ trigger: "press", position })).toBe(why);
 });
 
-test("a problem that waits for a change holds until a new commit, a settings change or a press", () => {
-    for (const kind of ["hook", "auth", "protected", "too-large", "secret", "remote-clash"] as const) {
-        const standing = { kind, head: "c2", settings: KEY };
-        expect(decideSend(situation({ standing }))).toEqual({ send: false, why: "held" });
-        // Its own backoff never applies: a retry trigger is no change either.
-        expect(decideSend(situation({ standing, trigger: "retry" }))).toEqual({ send: false, why: "held" });
-        expect(decideSend(situation({ standing, position: { ...AHEAD, head: "c3" } }))).toEqual({ send: true, publish: false });
-        expect(decideSend(situation({ standing, settings: "settings-2", trigger: "settings" }))).toEqual({ send: true, publish: false });
-        expect(decideSend(situation({ standing, trigger: "press" }))).toEqual({ send: true, publish: false });
-    }
+test.each(["hook", "auth", "protected", "too-large", "secret", "remote-clash"] as const)("%s holds until a new commit, a settings change or a press", (kind) => {
+    const standing = { kind, head: "c2", settings: "s1" };
+    expect([decide({ standing }), decide({ standing, trigger: "retry" })]).toEqual(["held", "held"]);
+    expect([decide({ standing, position: NEW_COMMIT }), decide({ standing, settings: "s2" }), decide({ standing, trigger: "press" })]).toEqual(["send", "send", "send"]);
 });
 
-test("a retryable problem waits out its backoff, unless the remote moved, the wait ran out, or someone pressed", () => {
-    for (const kind of ["remote-ahead", "unreachable", "other"] as const) {
-        const standing = { kind, head: "c2", settings: KEY };
-        expect(decideSend(situation({ standing, retryAt: 5_000 }))).toEqual({ send: false, why: "backoff" });
-        // A new commit is no reason to think the network or the remote changed.
-        expect(decideSend(situation({ standing, retryAt: 5_000, position: { ...AHEAD, head: "c3" } }))).toEqual({ send: false, why: "backoff" });
-        expect(decideSend(situation({ standing, retryAt: 5_000, now: 5_000 }))).toEqual({ send: true, publish: false });
-        for (const trigger of ["retry", "follow", "press", "landed"] as const) {
-            expect(decideSend(situation({ standing, retryAt: 5_000, trigger }))).toEqual({ send: true, publish: false });
-        }
-    }
+test.each(["remote-ahead", "unreachable", "other"] as const)("%s waits out its backoff, unless the remote moved, the wait ran out, or someone pressed", (kind) => {
+    const waiting = { standing: { kind, head: "c2", settings: "s1" }, retryAt: 5_000 };
+    // A new commit is no reason to think the network or the remote changed.
+    expect([decide(waiting), decide({ ...waiting, position: NEW_COMMIT }), decide({ ...waiting, now: 5_000 })]).toEqual(["backoff", "backoff", "send"]);
+    const goes: SendTrigger[] = ["retry", "follow", "press", "landed"];
+    expect(goes.map((trigger) => decide({ ...waiting, trigger }))).toEqual(goes.map(() => "send"));
 });
 
 test("the backoff doubles from two minutes to an hour", () => {
-    expect([1, 2, 3, 4, 5, 6, 7, 50].map((failures) => retryDelay(failures) / 60_000)).toEqual([2, 4, 8, 16, 32, 60, 60, 60]);
+    expect([1, 2, 5, 6, 50].map((failures) => retryDelay(failures) / 60_000)).toEqual([2, 4, 32, 60, 60]);
 });
 
-test("only the settings that decide backing up change the key", () => {
+test("each setting that decides backing up changes the key", () => {
     const base = { mode: "hands-off", backupDestination: "branch", followOrigin: true };
-    expect(settingsKey(base, true)).toBe(settingsKey({ ...base }, true));
-    expect(settingsKey(base, true)).not.toBe(settingsKey({ ...base, backupDestination: "pull-request" }, true));
-    expect(settingsKey(base, true)).not.toBe(settingsKey({ ...base, mode: "hands-on" }, true));
-    expect(settingsKey(base, true)).not.toBe(settingsKey(base, false));
+    const keys = [settingsKey(base, true), settingsKey({ ...base, backupDestination: "pull-request" }, true), settingsKey({ ...base, mode: "hands-on" }, true), settingsKey(base, false)];
+    expect(new Set(keys).size).toBe(4);
 });

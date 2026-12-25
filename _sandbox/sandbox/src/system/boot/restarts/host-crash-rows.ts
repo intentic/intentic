@@ -9,7 +9,7 @@ import { HOST_CRASHES_FILE } from "./restart-record.js";
 // HOST_CRASHES_FILE's rows: what the computer this sandbox runs on reported of its own crashes and GPU resets, written by
 // hosts/gpu/host-crashes.ts and read here and by the diagnostics `restarts` tool, which explains a run killed without
 // warning by them. One event, the machine card that said it, and when this daemon first heard it.
-export const HostCrashRowSchema = HostCrashEventSchema.extend({ host: z.string(), heardAt: z.string() });
+const HostCrashRowSchema = HostCrashEventSchema.extend({ host: z.string(), heardAt: z.string() });
 export type HostCrashRow = z.infer<typeof HostCrashRowSchema>;
 
 // Rows from a file another build wrote: a line that does not parse is skipped, never the file.

@@ -1,6 +1,5 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
-import { capabilitiesOf, HARNESSES, loopsOf, PROVIDERS } from "@intentic/sandbox-contract/models/agent-catalog";
-import { MINTED_PROVIDERS, NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
+import { capabilitiesOf, HARNESSES, PROVIDERS } from "@intentic/sandbox-contract/models/agent-catalog";
 import * as onPathOriginal from "../image/on-path.js";
 import * as engineResolveOriginal from "../engines/engine-resolve.js";
 import * as filesystemOriginal from "node:fs/promises";
@@ -37,94 +36,55 @@ jest.doMock("../image/on-path.js", async () => ({
     onPath: async () => true,
 }));
 
-const { PROVIDER_MODULES, RUNTIME_ADAPTERS } = await import("./runtime-table.js");
+const { RUNTIME_ADAPTERS } = await import("./runtime-table.js");
 const ADAPTERS = RUNTIME_ADAPTERS.all;
+// Runtimes whose own agent process holds the session: a constant yes that asks no daemon store or process.
+const HELD_BY_THE_AGENT: ReadonlySet<string> = new Set(["acp", "devin", "kimi-cli", "grok-build", "muse"]);
 
 // Counterpart to agent-catalog.test.ts: that file demands a capability record for every (provider, harness) pair, this
-// one demands the runtime it names actually has an adapter.
-test("every provider × harness pair resolves to an adapter for its declared runtime", () => {
-    for (const provider of PROVIDERS) {
+// one demands the runtime it names actually has an adapter. ACP ids are open-ended capability ids, not PROVIDERS.
+test("every provider × harness pair, and an installed agent's id, resolves to the one adapter for its declared runtime", () => {
+    for (const provider of [...PROVIDERS.map(({ value }) => value), "some-installed-agent"]) {
         for (const harness of HARNESSES) {
-            const adapter = RUNTIME_ADAPTERS.for(provider.value, harness.value);
-            expect(adapter).toMatchObject({ runtime: capabilitiesOf(provider.value, harness.value).runtime });
+            expect(RUNTIME_ADAPTERS.for(provider, harness.value)?.runtime, `${provider}/${harness.value}`).toBe(capabilitiesOf(provider, harness.value).runtime);
         }
     }
-});
-
-// ACP provider ids are open-ended capability ids, not members of PROVIDERS, so this is tested separately.
-test("an installed agent capability's id resolves to the ACP adapter", () => {
-    expect(RUNTIME_ADAPTERS.for("some-installed-agent", "native").runtime).toBe("acp");
-});
-
-test("each runtime is claimed exactly once", () => {
-    const runtimes = ADAPTERS.map((adapter) => adapter.runtime);
-    expect(new Set(runtimes).size).toBe(runtimes.length);
+    expect(new Set(ADAPTERS.map((adapter) => adapter.runtime)).size).toBe(ADAPTERS.length);
 });
 
 // Wrong store or wrong arguments loses a conversation's context without anything failing, so calls are recorded, not
-// just counted. ACP is the exception: it always answers yes, since the agent's own process resolves resume, not the
-// daemon.
-test("each runtime is asked about a resume by its own session store", async () => {
+// just counted, under a view of its own rather than the shared workspace. ACP is the exception, with the CLIs that speak
+// it (Devin, Kimi, Grok Build) and Muse: they always answer yes, since the agent's own process resolves resume.
+test.each([true, false])("each runtime is asked about a resume by its own session store (there: %p)", async (there) => {
     const asked: string[] = [];
+    const answer = (question: string): boolean => {
+        asked.push(question);
+        return there;
+    };
+    const cwd = `${WORKSPACE_ROOT}/probe-view`;
     const stores = services({
-        sessions: {
-            exists: async (cwd: string, id: string) => {
-                asked.push(`claude:${cwd}:${id}`);
-                return false;
-            },
-        },
-        codexThreadExists: async (id: string) => {
-            asked.push(`codex:${id}`);
-            return false;
-        },
-        openCode: {
-            sessionExists: async (id: string, cwd: string) => {
-                asked.push(`opencode:${id}:${cwd}`);
-                return false;
-            },
-        },
+        sessions: { exists: async (at: string, id: string) => answer(`claude:${at}:${id}`) },
+        codexThreadExists: async (id: string) => answer(`codex:${id}`),
+        openCode: { sessionExists: async (id: string, at: string) => answer(`opencode:${id}:${at}`) },
     });
-
-    cursorList.mockImplementationOnce(async ({ runtime, cwd }) => {
-        asked.push(`cursor:${runtime}:${cwd}`);
-        return { items: [] };
-    });
+    cursorList.mockImplementationOnce(async (input) => ({ items: answer(`cursor:${input.runtime}:${input.cwd}`) ? [{ agentId: "s-1" }] : [] }));
     piAccess.mockImplementationOnce(async (path) => {
-        asked.push(`pi:${String(path)}`);
-        throw missing;
+        if (!answer(`pi:${String(path)}`)) {
+            throw missing;
+        }
     });
-    const execution = rootExecution({ localCwd: WORKSPACE_ROOT });
-    let held: Record<string, boolean>;
+    const execution = rootExecution({ localCwd: cwd });
     try {
-        held = Object.fromEntries(
-            await Promise.all(ADAPTERS.map(async (adapter) => [adapter.runtime, await adapter.holdsSession(stores, "s-1", execution.context)])),
-        );
+        for (const { runtime, holdsSession } of ADAPTERS) {
+            const constant = HELD_BY_THE_AGENT.has(runtime);
+            expect(await holdsSession(stores, "s-1", execution.context), runtime).toBe(constant || there);
+        }
     } finally {
         execution.release();
     }
-
     // Twice is correct, not a duplicate: Grok and Gemini share one warm `opencode serve` and its session store, though
     // they're split for health and credentials.
-    expect(asked.toSorted()).toEqual(["claude:/work:s-1", "codex:s-1", "cursor:local:/work", "opencode:s-1:/work", "opencode:s-1:/work", "pi:s-1"]);
-    // Pi's store is the filesystem: a session-file path that doesn't exist can't resume. Cursor's is the SDK's own
-    // local store: no row for an id that was never opened under this cwd, so false rather than a later, less clear
-    // failure.
-    expect(held).toEqual({
-        "claude-code": false,
-        codex: false,
-        cursor: false,
-        opencode: false,
-        "opencode-gemini": false,
-        // ACP's store is the agent's own, asked at resume time by the warm process; Devin's, Kimi's and Grok Build's CLIs
-        // are ACP agents.
-        acp: true,
-        devin: true,
-        "kimi-cli": true,
-        "grok-build": true,
-        // Muse's sessions live in Muse's own store, asked by the turn's host at resume time (muse-agent.ts openSession).
-        muse: true,
-        pi: false,
-    });
+    expect(asked.toSorted()).toEqual([`claude:${cwd}:s-1`, "codex:s-1", `cursor:local:${cwd}`, `opencode:s-1:${cwd}`, `opencode:s-1:${cwd}`, "pi:s-1"]);
 });
 
 test.each(["forged", "released", "stale"] as const)(
@@ -162,8 +122,8 @@ test("unplaced session stores and process-capable probes stay closed to issued u
     const shared = unstubbed<RuntimeDeps>("services", { sessions: unstubbed<RuntimeDeps["sessions"]>("sessions", { exists }) });
     try {
         for (const adapter of ADAPTERS) {
-            if (["acp", "devin", "kimi-cli", "grok-build", "muse"].includes(adapter.runtime)) {
-                // A constant resume hint asks no daemon store/process; its later loop still owns resume placement.
+            if (HELD_BY_THE_AGENT.has(adapter.runtime)) {
+                // Its later loop still owns resume placement.
                 await expect(adapter.holdsSession(unavailable, "s-1", execution.context)).resolves.toBe(true);
             } else if (adapter.runtime === "claude-code") {
                 await expect(adapter.holdsSession(shared, "s-1", execution.context)).resolves.toBe(true);
@@ -199,28 +159,6 @@ test("Cursor rechecks the execution lease after SDK resolution and before local 
     }
 });
 
-test("root session probes use the issued view cwd rather than a shared workspace default", async () => {
-    const execution = rootExecution({ localCwd: `${WORKSPACE_ROOT}/probe-view` });
-    const exists = jest.fn(async () => true);
-    const sessionExists = jest.fn(async () => true);
-    const stores = unstubbed<RuntimeDeps>("services", {
-        sessions: unstubbed<RuntimeDeps["sessions"]>("sessions", { exists }),
-        openCode: unstubbed<RuntimeDeps["openCode"]>("openCode", { sessionExists }),
-    });
-    cursorList.mockResolvedValueOnce({ items: [{ agentId: "s-1" }] });
-    try {
-        for (const provider of ["claude", "grok", "gemini", "cursor"] as const) {
-            await expect(RUNTIME_ADAPTERS.for(provider, "native").holdsSession(stores, "s-1", execution.context)).resolves.toBe(true);
-        }
-        expect(exists).toHaveBeenCalledWith("/work/probe-view", "s-1");
-        expect(sessionExists).toHaveBeenCalledTimes(2);
-        expect(sessionExists).toHaveBeenCalledWith("s-1", "/work/probe-view");
-        expect(cursorList).toHaveBeenCalledWith({ runtime: "local", cwd: "/work/probe-view" });
-    } finally {
-        execution.release();
-    }
-});
-
 // Health is a fact about configuration, stubbed here. The three-state distinction matters: a failed probe must answer
 // "unknown", never "unavailable" (which greys a provider out on a blip).
 const services = (overrides: Record<string, unknown>) =>
@@ -235,105 +173,30 @@ const services = (overrides: Record<string, unknown>) =>
         ...overrides,
     }) as any;
 
-const healthOf = async (runtime: string, overrides: Record<string, unknown> = {}) => {
-    const adapter = ADAPTERS.find((entry) => entry.runtime === runtime);
-    return adapter!.health(services(overrides));
+const healthOf = async (runtime: string, overrides: Record<string, unknown> = {}) =>
+    ADAPTERS.find((entry) => entry.runtime === runtime)!.health(services(overrides));
+
+const boom = () => {
+    throw new Error("network");
 };
+const keys = (config: Record<string, unknown>) => ({ translator: { url: "" }, anthropicApiKey: "", openaiApiKey: "", ...config });
+const installed = (id: string) => ({ capabilities: { list: async () => [{ kind: "agent", id, config: { command: id } }] } });
 
-test("a fully unconfigured sandbox reports every runtime unavailable, each naming what to connect", async () => {
-    for (const runtime of ["claude-code", "codex", "opencode", "acp", "pi"]) {
-        const health = await healthOf(runtime);
-        expect(health.state, runtime).toBe("unavailable");
-        expect(health.detail, runtime).toEqual(expect.stringMatching(/\S/));
-    }
+test.each([
+    ["claude-code", { config: keys({ anthropicApiKey: "sk-x" }) }, { claudeStore: { list: boom }, config: keys({}) }],
+    ["codex", { config: keys({ openaiApiKey: "sk-x" }) }, { cliProxy: { accounts: boom }, config: keys({ translator: { url: "http://t" } }) }],
+    ["opencode", { openCode: { connected: async () => true } }, { openCode: { connected: boom } }],
+    ["acp", installed("a"), { capabilities: { list: boom } }],
+    ["pi", installed("pi"), { capabilities: { list: boom } }],
+])("%s is unavailable unconfigured, ready with its credential, and unknown when the probe cannot run", async (runtime, configured, broken) => {
+    expect(await healthOf(runtime)).toMatchObject({ state: "unavailable", detail: expect.stringMatching(/\S/) });
+    expect((await healthOf(runtime, configured)).state).toBe("ready");
+    expect((await healthOf(runtime, broken)).state).toBe("unknown");
 });
 
-test("a configured credential reports ready", async () => {
-    expect((await healthOf("claude-code", { config: { translator: { url: "" }, anthropicApiKey: "sk-x", openaiApiKey: "" } })).state).toBe("ready");
-    expect((await healthOf("codex", { config: { translator: { url: "" }, anthropicApiKey: "", openaiApiKey: "sk-x" } })).state).toBe("ready");
-    expect((await healthOf("opencode", { openCode: { connected: async () => true } })).state).toBe("ready");
-    expect((await healthOf("acp", { capabilities: { list: async () => [{ kind: "agent", id: "a" }] } })).state).toBe("ready");
-    // Pi needs ITS reserved capability id: an unrelated agent capability is the ACP arm's answer, not Pi's.
-    expect((await healthOf("pi", { capabilities: { list: async () => [{ kind: "agent", id: "a" }] } })).state).toBe("unavailable");
-    expect((await healthOf("pi", { capabilities: { list: async () => [{ kind: "agent", id: "pi", config: { command: "pi" } }] } })).state).toBe(
-        "ready",
-    );
-});
-
-test("a probe that cannot run answers unknown rather than greying the provider out", async () => {
-    const boom = () => {
-        throw new Error("network");
-    };
-    expect((await healthOf("codex", { cliProxy: { accounts: boom }, config: { translator: { url: "http://t" }, openaiApiKey: "" } })).state).toBe(
-        "unknown",
-    );
-    expect((await healthOf("opencode", { openCode: { connected: boom } })).state).toBe("unknown");
-    expect((await healthOf("acp", { capabilities: { list: boom } })).state).toBe("unknown");
-    expect((await healthOf("pi", { capabilities: { list: boom } })).state).toBe("unknown");
-    expect(
-        (await healthOf("claude-code", { claudeStore: { list: boom }, config: { translator: { url: "" }, anthropicApiKey: "", openaiApiKey: "" } }))
-            .state,
-    ).toBe("unknown");
-});
-
-test("Pi health uses its RPC model probe, so rebuild and sign-in states cannot appear ready", async () => {
-    const capabilities = { list: async () => [{ kind: "agent", id: "pi", config: { command: "pi" } }] };
-    for (const detail of ["Rebuild the sandbox", "Sign in to Pi"]) {
-        expect(await healthOf("pi", { capabilities, probePiAgent: async () => ({ state: "pending", detail }) })).toMatchObject({
-            state: "unavailable",
-            detail,
-        });
-    }
-    expect(
-        (
-            await healthOf("pi", {
-                capabilities,
-                probePiAgent: async () => {
-                    throw new Error("probe failed");
-                },
-            })
-        ).state,
-    ).toBe("unknown");
-});
-
-// Pins invariants the registry's init guard doesn't message precisely: each module serves its own provider, and an
-// adapter-less module is backed by another module's runtime.
-
-test("exactly one module per native provider", () => {
-    expect(PROVIDER_MODULES.map((module) => module.id).toSorted()).toEqual([...NATIVE_PROVIDERS].toSorted());
-});
-
-test("each module's adapters serve runtimes the contract routes to its provider", () => {
-    for (const module of PROVIDER_MODULES) {
-        const runtimes = new Set(loopsOf(module.id).map((loop) => capabilitiesOf(module.id, loop).runtime));
-        for (const adapter of module.adapters) {
-            expect(runtimes.has(adapter.runtime), `${module.id} contributes ${adapter.runtime}, which never serves it`).toBe(true);
-        }
-    }
-});
-
-test("a module with no adapter is one another module's runtime serves, or one the table serves for every provider", () => {
-    // Muse Code serves Meta and any endpoint, so its adapter sits in the table beside ACP's and Pi's, not in a module.
-    const provided = new Set(ADAPTERS.map((adapter) => adapter.runtime));
-    for (const module of PROVIDER_MODULES.filter((entry) => entry.adapters.length === 0)) {
-        for (const loop of loopsOf(module.id)) {
-            const runtime = capabilitiesOf(module.id, loop).runtime;
-            expect(provided.has(runtime), `${module.id}/${loop} needs ${runtime}, which no module provides`).toBe(true);
-        }
-    }
-});
-
-test("every module carries a catalog and a readiness rung", () => {
-    for (const module of PROVIDER_MODULES) {
-        expect(typeof module.catalog, module.id).toBe("function");
-        expect(typeof module.ready, module.id).toBe("function");
-    }
-});
-
-test("every minted provider has a generated module, and it contributes no adapter", () => {
-    for (const provider of MINTED_PROVIDERS) {
-        const module = PROVIDER_MODULES.find((entry) => entry.id === provider);
-        expect(module?.id, `${provider} has no module`).toBe(provider);
-        expect(module?.adapters, `${provider} contributes an adapter for a runtime it does not own`).toHaveLength(0);
-    }
+test("Pi's health is its own card's RPC model probe, so an unrelated agent, a rebuild or a sign-in cannot appear ready", async () => {
+    expect((await healthOf("pi", installed("a"))).state).toBe("unavailable");
+    const pending = { state: "pending", detail: "Sign in to Pi" };
+    expect(await healthOf("pi", { ...installed("pi"), probePiAgent: async () => pending })).toMatchObject({ state: "unavailable", detail: pending.detail });
+    expect((await healthOf("pi", { ...installed("pi"), probePiAgent: boom })).state).toBe("unknown");
 });

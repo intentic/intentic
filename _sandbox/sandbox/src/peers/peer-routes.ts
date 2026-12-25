@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { upgradeWebSocket, type WebSocketLike } from "@hono/node-server";
 import { errorMessage } from "@intentic/base/errors";
+import { parseJsonOr } from "@intentic/base/json";
 import { PEER_TRY_AGAIN, PEER_UNAUTHORIZED } from "@intentic/sandbox-contract/peer-dial";
 import { converterReadable, MCP_PROTOCOL_VERSION } from "@intentic/sandbox-contract/peer-mcp-server";
 import { createORPCClient } from "@orpc/client";
@@ -127,7 +128,7 @@ export const scopesOf = async <Scopes>(services: Pick<Services, "capabilities">,
 // socket 1008, which ends the far end's dial loop for good and costs someone a walk to that machine — so it is
 // reserved for the one refusal that is genuinely about the credential.
 // A refusal names the enrollment and card when the token resolved to one, so its log line says which machine it was.
-export type PeerAdmission<Scopes> =
+type PeerAdmission<Scopes> =
     | { readonly id: string; readonly scopes: Scopes | undefined }
     | { readonly refusal: string; readonly retry: boolean; readonly id?: string; readonly card?: string };
 
@@ -169,10 +170,10 @@ const tokenFingerprint = (token: string): string => createHash("sha256").update(
 // A refused peer redials every 30 seconds, so one enrollment with no card wrote its door's refusal 1,444 times in five
 // days without saying which machine it was. Each peer's refusal is written when it changes, then hourly with the count
 // it folded, and once more when that peer is let in.
-export const createRefusalLog = (logger: Pick<Services["logger"], "warn" | "info">, slug: string, now: () => number = Date.now) => {
-    const gate = createRepeatGate({ now });
+export const createRefusalLog = (logger: Pick<Services["logger"], "warn" | "info">, slug: string) => {
+    const gate = createRepeatGate();
     const lines = allowance(STRANGER_LINES, STRANGER_LINE_EVERY_MS, 1);
-    const worthTelling = (): boolean => lines.spend("stranger", now());
+    const worthTelling = (): boolean => lines.spend("stranger", Date.now());
     return {
         // What went wrong on a socket, a peer's or one nobody has claimed yet.
         trouble: (isPeer: boolean, what: object, said: string): void => {
@@ -202,13 +203,7 @@ export const createRefusalLog = (logger: Pick<Services["logger"], "warn" | "info
 
 // A socket's first message as its door's hello, or why it is not one.
 const helloIn = <Hello>(schema: z.ZodType<Hello>, data: unknown): z.ZodSafeParseResult<Hello> => {
-    let raw: unknown;
-    try {
-        raw = JSON.parse(String(data));
-    } catch {
-        raw = undefined;
-    }
-    return schema.safeParse(raw);
+    return schema.safeParse(parseJsonOr(String(data), undefined));
 };
 
 // Tells a just-attached peer its grant, then asks what it is. Never rejects: nothing awaits a socket handler's promise,
@@ -443,7 +438,7 @@ export const createPeerRoutes = <
         }
         const gated = await throughGate(deps.beforeCall, routed, { id, conversationId: call.conversationId });
         if ("refusal" in gated) {
-            return { jsonrpc: "2.0", id: routed.id ?? null, result: { content: [{ type: "text", text: gated.refusal }], isError: true } };
+            return refusedCall(routed, gated.refusal);
         }
         const { message } = gated;
         if (message.id === undefined) {
@@ -483,7 +478,7 @@ export type PeerRoutes = ReturnType<typeof createPeerRoutes>;
 
 // One peer door's own two routes, each under its declaration; one table ensures a door's socket and enroll route share
 // the same slug. The MCP bridge is not among them: it is reached through the daemon's one MCP door.
-export type PeerRouteKey<S extends PeerSlug> =
+type PeerRouteKey<S extends PeerSlug> =
     | `POST /system/${S}/enroll`
     | `GET /system/${S}/connect`;
 

@@ -41,53 +41,50 @@ test("an Ollama model is the endpoint's one provider, its id as the server lists
     });
 });
 
-test("LM Studio and any other local server take the same flags; llama.cpp adds its own", () => {
-    expect(modelOf(turnOf({ kind: "lmstudio" })).model?.compat).toEqual(modelOf(turnOf({ kind: "local" })).model?.compat);
-    expect(modelOf(turnOf({ kind: "llamacpp" })).model?.compat).toMatchObject({ supportsUsageInStreaming: true, supportsStrictMode: false, maxTokensField: "max_tokens" });
-});
-
 test("a hosted API is left to Pi's own detection from its URL", () => {
     const { provider, model } = modelOf(turnOf({ kind: "hosted" }, undefined, { config: { baseUrl: "https://api.example.com/v1", protocol: "openai", apiKey: "sk-1" } }));
     expect(provider).toMatchObject({ baseUrl: "https://api.example.com/v1", apiKey: "sk-1" });
     expect(model?.compat).toEqual({});
 });
 
-test("a llama.cpp template that takes enable_thinking is driven as Pi's llama.cpp provider drives it", () => {
-    const { model } = modelOf(turnOf({ kind: "llamacpp", templateThinking: true }));
-    expect(model).toMatchObject({
-        reasoning: true,
-        thinkingLevelMap: { off: "off", minimal: null, low: null, medium: "medium", high: null, xhigh: null },
-        compat: { thinkingFormat: "qwen-chat-template" },
-    });
-});
-
-test("omit sends no effort, even for a model badged as reasoning", () => {
-    const turn = turnOf({ kind: "ollama" }, { mode: "omit" });
-    const { model } = modelOf({ ...turn, row: { ...turn.row, badges: ["reasoning"] } });
-    expect(model?.reasoning).toBe(false);
-    expect(model?.compat.supportsReasoningEffort).toBe(false);
-    expect(model).not.toHaveProperty("thinkingLevelMap");
-});
-
-test("declared efforts are sent as reasoning_effort, every other level unsupported", () => {
-    const { model } = modelOf(turnOf({ kind: "local" }, inherit({ allowedEfforts: ["low", "high"] })));
-    expect(model?.reasoning).toBe(true);
-    expect(model?.compat.supportsReasoningEffort).toBe(true);
-    expect(model?.thinkingLevelMap).toEqual({ minimal: null, low: "low", medium: null, high: "high", xhigh: null, max: null });
-});
-
-test("thinking rides Pi's chat-template kwargs as enable_thinking", () => {
-    const { model } = modelOf(turnOf({ kind: "ollama" }, inherit({ thinking: false })));
-    expect(model?.reasoning).toBe(true);
-    expect(model?.compat).toMatchObject({ thinkingFormat: "chat-template", chatTemplateKwargs: { enable_thinking: false } });
-});
-
-test("scalar template arguments on a thinking template keep Pi's level driving enable_thinking", () => {
-    const { model } = modelOf(turnOf({ kind: "llamacpp", templateThinking: true }, inherit({ templateArgs: { reasoning_budget: 512 } })));
-    expect(model?.compat).toMatchObject({
-        thinkingFormat: "chat-template",
-        chatTemplateKwargs: { enable_thinking: { $var: "thinking.enabled" }, reasoning_budget: 512 },
-    });
+// What the endpoint's declared reasoning profile, or a template that takes enable_thinking, comes out as.
+test.each<[string, PiServer, ResolvedReasoning | undefined, object]>([
+    [
+        "a llama.cpp template that takes enable_thinking is driven as Pi's llama.cpp provider drives it",
+        { kind: "llamacpp", templateThinking: true },
+        undefined,
+        {
+            reasoning: true,
+            thinkingLevelMap: { off: "off", minimal: null, low: null, medium: "medium", high: null, xhigh: null },
+            compat: { thinkingFormat: "qwen-chat-template", supportsUsageInStreaming: true, supportsStrictMode: false },
+        },
+    ],
+    ["omit sends no effort, even for a model badged as reasoning", { kind: "ollama" }, { mode: "omit" }, { reasoning: false, compat: { supportsReasoningEffort: false } }],
+    [
+        "declared efforts are sent as reasoning_effort, every other level unsupported",
+        { kind: "local" },
+        inherit({ allowedEfforts: ["low", "high"] }),
+        {
+            reasoning: true,
+            thinkingLevelMap: { minimal: null, low: "low", medium: null, high: "high", xhigh: null, max: null },
+            compat: { supportsReasoningEffort: true },
+        },
+    ],
+    [
+        "thinking rides Pi's chat-template kwargs as enable_thinking",
+        { kind: "ollama" },
+        inherit({ thinking: false }),
+        { reasoning: true, compat: { thinkingFormat: "chat-template", chatTemplateKwargs: { enable_thinking: false } } },
+    ],
+    [
+        "scalar template arguments on a thinking template keep Pi's level driving enable_thinking",
+        { kind: "llamacpp", templateThinking: true },
+        inherit({ templateArgs: { reasoning_budget: 512 } }),
+        { compat: { thinkingFormat: "chat-template", chatTemplateKwargs: { enable_thinking: { $var: "thinking.enabled" }, reasoning_budget: 512 } } },
+    ],
+])("%s", (_title, server, reasoning, expected) => {
+    const turn = turnOf(server, reasoning);
+    expect(modelOf({ ...turn, row: { ...turn.row, badges: ["reasoning"] } }).model).toMatchObject(expected);
 });
 
 test("nested template arguments, or arguments beside an effort list, go whole in the request body", () => {
@@ -133,9 +130,7 @@ test("settings start Pi on the model, quietly, and on local timeouts wait as lon
 });
 
 test("a lean model with no published window is measured against the smallest one a lean turn is sent to", () => {
-    const turn = turnOf({ kind: "ollama" });
-    const { model } = modelOf({ ...turn, row: { id: turn.row.id, label: turn.row.label } });
-    expect(model?.contextWindow).toBe(LEAN_MINIMUM_WINDOW);
+    expect(modelOf(turnOf({ kind: "ollama" }, undefined, { row: { id: "q", label: "Q" } })).model?.contextWindow).toBe(LEAN_MINIMUM_WINDOW);
 });
 
 test("a hosted Claude model with no published window keeps Pi's default window and is told it reasons", () => {

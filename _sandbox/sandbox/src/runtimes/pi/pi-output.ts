@@ -27,12 +27,6 @@ import { PI_OUTPUT_TEXT_SOURCE } from "./pi-output-text.js";
 const PI_OUTPUT_HOOKS_SOURCE = String.raw`
 // What the model writes, mended before Pi acts on it (src/runtimes/pi/pi-output.ts).
 
-// What each outputRepair level runs.
-const REPAIRS = {
-    light: { names: true, promote: false, think: false, empty: false, stall: false, repeats: false, runaway: false },
-    full: { names: true, promote: true, think: true, empty: true, stall: true, repeats: true, runaway: true },
-};
-
 // The nudges, each one short imperative sentence, and the counter each one bumps.
 const NUDGES = {
     textCall: "You wrote a tool call as text; call the tool instead.",
@@ -45,9 +39,7 @@ const NUDGE_LIMIT = 2;
 // Calls to tools that do not exist, per prompt, before the run is stopped.
 const UNKNOWN_STRIKES = 3;
 
-
 const freshPrompt = () => ({
-    strikes: 0,
     unknownNames: [],
     // Each call to an unknown tool, by its id, with what its result says in place of Pi's "not found".
     unknown: new Map(),
@@ -59,9 +51,10 @@ const freshPrompt = () => ({
     flagged: new Set(),
 });
 
-// The repairs one level runs, as handlers for Pi's hooks. tools() names the tools the model may call; report(kind)
-// counts an intervention; notify(ctx, text) says a stop to the person.
-const createRepair = ({ repairs, tools, report, notify }) => {
+// The repairs as handlers for Pi's hooks: every one on a full turn, the names and the text-call nudge on a light one.
+// tools() names the tools the model may call; report(kind) counts an intervention; notify(ctx, text) says a stop to the
+// person.
+const createRepair = ({ full, tools, report, notify }) => {
     let prompt = freshPrompt();
     let reports = [];
     const count = (kind) => {
@@ -100,7 +93,7 @@ const createRepair = ({ repairs, tools, report, notify }) => {
         let content = message.content;
         let stopReason = message.stopReason;
         prompt.pendingNudge = undefined;
-        if (repairs.runaway) {
+        if (full) {
             const cut = cutRunaway(content, prompt.flagged);
             if (cut !== undefined) {
                 content = cut;
@@ -114,14 +107,14 @@ const createRepair = ({ repairs, tools, report, notify }) => {
         if (stopReason === "error" || stopReason === "aborted" || prompt.halted) {
             return { content, stopReason };
         }
-        if (repairs.think) {
+        if (full) {
             const stripped = stripThinkBlocks(content);
             if (stripped !== undefined) {
                 content = stripped;
                 count("thinkStripped");
             }
         }
-        if (repairs.names && allowed.length > 0) {
+        if (allowed.length > 0) {
             let renamed = false;
             const named = content.map((block) => {
                 if (!isCall(block) || allowed.includes(block.name)) {
@@ -134,7 +127,6 @@ const createRepair = ({ repairs, tools, report, notify }) => {
                     return { ...block, name: fixed };
                 }
                 count("toolNameUnknown");
-                prompt.strikes++;
                 prompt.unknownNames.push(String(block.name).slice(0, 40));
                 prompt.unknown.set(block.id, unknownToolText(block.name, allowed));
                 return block;
@@ -152,7 +144,7 @@ const createRepair = ({ repairs, tools, report, notify }) => {
             }
             const all = [...found.values()].flat();
             if (all.length > 0) {
-                if (repairs.promote && all.every((call) => allowed.includes(call.name) && isObject(call.args))) {
+                if (full && all.every((call) => allowed.includes(call.name) && isObject(call.args))) {
                     content = promoteCalls(content, found);
                     stopReason = "toolUse";
                     for (const _call of all) {
@@ -164,16 +156,16 @@ const createRepair = ({ repairs, tools, report, notify }) => {
             }
         }
         const calls = content.filter(isCall);
-        if (prompt.strikes >= UNKNOWN_STRIKES && calls.some((call) => prompt.unknown.has(call.id))) {
+        if (prompt.unknownNames.length >= UNKNOWN_STRIKES && calls.some((call) => prompt.unknown.has(call.id))) {
             count("toolNameStop");
             content = stop(
                 ctx,
                 content,
-                "Stopped: the model called tools that do not exist " + prompt.strikes + " times (" + prompt.unknownNames.join(", ") + "). Send a message to continue",
+                "Stopped: the model called tools that do not exist " + prompt.unknownNames.length + " times (" + prompt.unknownNames.join(", ") + "). Send a message to continue",
             );
             return { content, stopReason: "stop" };
         }
-        const looping = repairs.repeats ? calls.find((call) => loopsTooOften(prompt.history, signatureOf(call.name, call.arguments))) : undefined;
+        const looping = full ? calls.find((call) => loopsTooOften(prompt.history, signatureOf(call.name, call.arguments))) : undefined;
         if (looping !== undefined) {
             count("repeatStop");
             content = stop(ctx, content, "Stopped: the model kept repeating a call that failed the same way (" + String(looping.name).slice(0, 40) + "). Send a message to continue");
@@ -189,10 +181,10 @@ const createRepair = ({ repairs, tools, report, notify }) => {
             return left("textCall");
         }
         const text = visibleText(message);
-        if (repairs.empty && text === "") {
+        if (full && text === "") {
             return left("empty");
         }
-        if (repairs.stall && message.stopReason === "stop" && stalls(text)) {
+        if (full && message.stopReason === "stop" && stalls(text)) {
             return left("stall");
         }
         return undefined;
@@ -210,7 +202,7 @@ const createRepair = ({ repairs, tools, report, notify }) => {
         },
         streamed: async (event, ctx) => {
             const update = event && event.assistantMessageEvent;
-            if (!repairs.runaway || prompt.halted || !update || (update.type !== "text_delta" && update.type !== "thinking_delta") || typeof update.delta !== "string") {
+            if (!full || prompt.halted || !update || (update.type !== "text_delta" && update.type !== "thinking_delta") || typeof update.delta !== "string") {
                 return undefined;
             }
             const index = typeof update.contentIndex === "number" ? update.contentIndex : -1;
@@ -260,7 +252,7 @@ const createRepair = ({ repairs, tools, report, notify }) => {
                 if (unknown !== undefined) {
                     content = [{ type: "text", text: unknown }];
                 }
-                if (repairs.repeats) {
+                if (full) {
                     const call = calls.get(result.toolCallId);
                     prompt.history.push({
                         sig: signatureOf(call ? call.name : result.toolName, call ? call.arguments : undefined),
@@ -300,12 +292,11 @@ const createRepair = ({ repairs, tools, report, notify }) => {
 
 // Every finished assistant message and every turn through the repairs, on a turn whose profile asks for them.
 const mendOutput = (pi) => {
-    const repairs = Object.hasOwn(REPAIRS, String(turn.outputRepair)) ? REPAIRS[turn.outputRepair] : undefined;
-    if (typeof pi.on !== "function" || repairs === undefined) {
+    if (turn.outputRepair !== "light" && turn.outputRepair !== "full") {
         return;
     }
     const repair = createRepair({
-        repairs,
+        full: turn.outputRepair === "full",
         tools: () => (typeof pi.getActiveTools === "function" ? pi.getActiveTools() : []),
         report: (kind) => ask("/repair", { kind }),
         notify: (ctx, text) => {

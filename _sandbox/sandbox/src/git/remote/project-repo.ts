@@ -3,13 +3,12 @@ import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { pathExists } from "@intentic/base/fs";
 import { defaultGit, gitInit, type GitRunner } from "@intentic/base/git";
-import { AGENT_GIT_AUTHOR } from "../../git-identity.js";
 import { repoGitDir, syncRootExcludes } from "../../workspace/layout/git-layout.js";
 import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
 import type { WorkspacePaths } from "../../workspace/workspace.js";
 import { headSha } from "../changes/changes.js";
 import { configIdentity } from "../main-line-lock.js";
-import { commitWorktreeRemainder } from "./root-repo.js";
+import { bornCommit } from "./root-repo.js";
 
 // A project folder as a repo in the daemon's own layout, like one it cloned or created: a project sandbox's one folder
 // (system/project-dir.ts). It gets its git dir on /history and a `.git` pointer in the folder, so the Changes review,
@@ -72,7 +71,7 @@ const readMark = async (dir: string, git: GitRunner): Promise<boolean> => {
 };
 
 // What this boot did, for its log line; "already a repo" is the steady state that changed nothing.
-export type ProjectRepoOutcome = "created" | "pointer restored" | "already a repo" | "left to relocation" | "first commit taken";
+type ProjectRepoOutcome = "created" | "pointer restored" | "already a repo" | "left to relocation" | "first commit taken";
 
 export const initialSubject = (name: string): string => `Your ${name} folder, as this sandbox received it`;
 
@@ -86,10 +85,7 @@ const bornHead = async (workspace: WorkspacePaths, name: string, dir: string, gi
     if ((await headSha(dir, git)) !== undefined) {
         return false;
     }
-    const subject = initialSubject(name);
-    if (!(await commitWorktreeRemainder(name, dir, subject, workspace.root, git))) {
-        await git(dir, ["-c", `user.name=${AGENT_GIT_AUTHOR.name}`, "-c", `user.email=${AGENT_GIT_AUTHOR.email}`, "commit", "-q", "--allow-empty", "-m", subject]);
-    }
+    await bornCommit(name, dir, initialSubject(name), workspace.root, git);
     return true;
 };
 

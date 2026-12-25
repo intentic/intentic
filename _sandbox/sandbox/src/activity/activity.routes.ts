@@ -6,6 +6,7 @@ import type { Provenance } from "../auth/fleet-scope.js";
 import { implement } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
+import { opt } from "../opt.js";
 import { listenerProvidersOf } from "../capabilities/extension-inventory/installed-extensions.js";
 import { listenerState } from "../extensions/listener/listener-state.js";
 import { listenerStatus } from "../capabilities/status/listener-status.js";
@@ -17,7 +18,7 @@ type ActivityConnection = ActivityStatus["connections"][number];
 export const resolveConnections = (connections: ActivityConnection[], idle: boolean, lastError: string | undefined): ActivityConnection[] =>
     connections.map((connection) => {
         const gateway = idle ? "idle" : connection.gateway;
-        return { ...connection, gateway, ...(gateway === "disconnected" && lastError !== undefined ? { lastError } : {}) };
+        return { ...connection, gateway, ...opt("lastError", gateway === "disconnected" ? lastError : undefined) };
     });
 
 // One provider's live picture: what its gateway last pushed, resolved against whether it has anything to connect for
@@ -32,10 +33,10 @@ const providerStatus = async (services: ActivityRoutesDeps, provider: string): P
     // Newest system-error in the log (login failures arrive via /failure), scanned per provider since bots share it.
     const recent = await services.activity.list({ provider, limit: 100 });
     const lastError = recent.find((event) => event.direction === "system" && event.error !== undefined)?.error;
-    return { connections: resolveConnections(status.connections, idle, lastError), ...(status.voice !== undefined ? { voice: status.voice } : {}) };
+    return { connections: resolveConnections(status.connections, idle, lastError), ...opt("voice", status.voice) };
 };
 
-export type ActivityRoutesDeps = Pick<Services, "activity" | "agents" | "automations" | "capabilities" | "config" | "files" | "workspace">;
+type ActivityRoutesDeps = Pick<Services, "activity" | "agents" | "automations" | "capabilities" | "config" | "files" | "workspace">;
 
 // What of the log one caller may read: an entry carries the prompt that woke a turn and the message it sent, so it is
 // read as its conversation is (conversation-reader.ts). Undefined reads everything.
@@ -67,7 +68,7 @@ export const createActivityRoutes = (services: ActivityRoutesDeps) => {
             );
             // Voice is one session at a time (ext-discord holds it); the first provider reporting one owns the card.
             const voice = reported.find((status) => status.voice !== undefined)?.voice;
-            return { connections: reported.flatMap((status) => status.connections), ...(voice !== undefined ? { voice } : {}) };
+            return { connections: reported.flatMap((status) => status.connections), ...opt("voice", voice) };
         }),
     };
 };

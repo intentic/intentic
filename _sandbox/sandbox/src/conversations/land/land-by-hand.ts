@@ -18,6 +18,7 @@ import { syncBeforeLand } from "./sync.js";
 import { settleLandingInBackground, versionCommitsSettled, versionProjectFolders } from "./version-landed.js";
 import { type BranchLines, branchLinesOf } from "./branch/branch-land.js";
 import { mainTreeRepos } from "./branch/branch-repos.js";
+import { inWorkspace } from "./branch/unlanded-paths.js";
 import { widenedSpan } from "./patch/whole-branch.js";
 
 // A land a person pressed: the same pre-land rebase an automatic land takes, then the installed tree reconciled behind
@@ -73,13 +74,13 @@ export type LandPress = "approver" | "other" | "parent-merge";
 export const landPressOf = (identity: { readonly tier: string } | undefined): LandPress =>
     identity?.tier === "owner" || identity?.tier === "maintainer" ? "approver" : "other";
 
-export const landByHand = async (
+const landByHand = async (
     services: LandByHandDeps,
     entry: IsolatedAgent,
     mode: LandMode,
     rung: AgentSpan,
     target: LandTarget,
-    press: LandPress = "other",
+    press: LandPress,
 ): Promise<LandResult> => {
     const time = landTimings(services.perf, entry.id);
     const into = intoOf(target);
@@ -126,7 +127,7 @@ export const landByHand = async (
         void reportChildConflict(
             services,
             entry.id,
-            (result.conflicts ?? []).flatMap(({ repo, paths }) => paths.map(({ path }) => (repo === "root" ? path : `${repo}/${path}`))),
+            (result.conflicts ?? []).flatMap(({ repo, paths }) => paths.map(({ path }) => inWorkspace(repo, path))),
         );
     }
     // Only on a resting agent: a running turn would have its mutex freed and its ending overwritten. The announcement does

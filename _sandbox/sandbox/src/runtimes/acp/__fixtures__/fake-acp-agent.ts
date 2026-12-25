@@ -1,4 +1,3 @@
-import { WORKSPACE_ROOT } from "@intentic/constants";
 import {
     agent,
     type AgentApp,
@@ -57,13 +56,6 @@ const postureBehaviour = async (
         ctx.notify(methods.client.session.update, { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: said } } });
     if (text.includes("refuse")) {
         return { stopReason: "refusal" };
-    }
-    // Devin's own words for a spent allowance (error-frames.test.ts, 2026-10-28), and a bare 429, which shows nothing spent.
-    if (text.includes("spent-allowance")) {
-        throw new Error("Your weekly usage quota has been exhausted. Visit https://app.devin.ai/settings/usage to purchase on-demand usage or turn on auto-reload.");
-    }
-    if (text.includes("rate-limited")) {
-        throw new Error("429 Too Many Requests: rate limit exceeded");
     }
     if (text.includes("which-mode")) {
         await say(`mode:${state.mode.get(sessionId) ?? state.options.modes?.[0]?.id ?? "none"}`);
@@ -231,41 +223,17 @@ export const fakeAcpAgentApp = (
                 await new Promise<void>((resolve) => stalled.set(params.sessionId, resolve));
                 return { stopReason: "cancelled" };
             }
-            if (text.includes("tool")) {
-                await push({
-                    sessionUpdate: "tool_call",
-                    toolCallId: "t1",
-                    title: "Edit",
-                    kind: "edit",
-                    status: "in_progress",
-                    locations: [{ path: `${WORKSPACE_ROOT}/src/app.ts`, line: 3 }],
-                    content: [{ type: "diff", path: `${WORKSPACE_ROOT}/src/app.ts`, oldText: "a", newText: "b" }],
-                });
-                await push({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" });
-            }
-            if (text.includes("checklist")) {
-                await push({ sessionUpdate: "plan", entries: [{ content: "step 1", priority: "high", status: "in_progress" }] });
-            }
             if (text.includes("ask-and-report")) {
                 // Asks, then says how it was answered in the stop reason, for a caller that hears no session update.
                 const response = await ctx.request(methods.client.session.requestPermission, forcePush(params.sessionId));
                 return { stopReason: response.outcome.outcome === "cancelled" ? "cancelled" : "end_turn" };
             }
-            if (text.includes("ask-permission")) {
-                const response = await ctx.request(methods.client.session.requestPermission, {
-                    sessionId: params.sessionId,
-                    toolCall: { toolCallId: "p1", kind: "execute", title: "Bash" },
-                    options: [
-                        { optionId: "allow", name: "Allow", kind: "allow_once" },
-                        { optionId: "deny", name: "Deny", kind: "reject_once" },
-                    ],
-                });
-                const outcome = response.outcome.outcome === "selected" ? response.outcome.optionId : "cancelled";
-                await push({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `permission:${outcome}` } });
-                return { stopReason: "end_turn" };
-            }
-            if (text.includes("ask-to-force-push")) {
-                const response = await ctx.request(methods.client.session.requestPermission, forcePush(params.sessionId));
+            if (text.includes("ask-permission") || text.includes("ask-to-force-push")) {
+                const held = forcePush(params.sessionId);
+                const response = await ctx.request(
+                    methods.client.session.requestPermission,
+                    text.includes("ask-permission") ? { ...held, toolCall: { toolCallId: "p1", kind: "execute", title: "Bash" } } : held,
+                );
                 const outcome = response.outcome.outcome === "selected" ? response.outcome.optionId : "cancelled";
                 await push({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `permission:${outcome}` } });
                 return { stopReason: "end_turn" };
@@ -275,11 +243,6 @@ export const fakeAcpAgentApp = (
                 void ctx.request(methods.client.session.requestPermission, forcePush(params.sessionId)).then((response) => {
                     options.answered?.(response.outcome.outcome === "selected" ? response.outcome.optionId : "cancelled");
                 });
-                return { stopReason: "end_turn" };
-            }
-            if (text.includes("plan the work")) {
-                // A planning-phase prompt (the emulation preamble is upstream): the reply IS the plan.
-                await push({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "1. do the thing" } });
                 return { stopReason: "end_turn" };
             }
             if (text.includes("approved the plan")) {

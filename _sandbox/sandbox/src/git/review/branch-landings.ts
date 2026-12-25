@@ -3,6 +3,7 @@ import { ConversationIdSchema } from "@intentic/sandbox-contract/schemas/agent";
 import type { BranchLanding, BranchLandings } from "@intentic/sandbox-contract/schemas/git/branch-landings";
 import { ORPCError } from "@orpc/server";
 import { CONVERSATION_TRAILER } from "../../git-identity.js";
+import { opt } from "../../opt.js";
 import { isAncestor } from "../agent-refs.js";
 import { lockedBranchOf } from "../main-line-lock.js";
 
@@ -26,20 +27,10 @@ export const branchLandings = async (dir: string, main: string, before?: string,
         `${mainHead}..${before ?? head}`, "--",
     ]);
     const fields = stdout.split("\0");
-    const commits: BranchLanding[] = [];
-    let last: string | undefined;
-    const records = Math.floor(fields.length / 5);
-    for (let index = 0; index < Math.min(records, PAGE_SIZE); index += 1) {
-        const offset = index * 5;
-        const sha = fields[offset]!;
-        last = sha;
-        const agent = ConversationIdSchema.safeParse(fields[offset + 3]?.trim());
-        if (agent.success) {
-            commits.push({ sha, short: fields[offset + 1]!, at: Number(fields[offset + 2]) * 1000, agent: agent.data, subject: fields[offset + 4]! });
-        }
-    }
-    if (records > PAGE_SIZE && last !== undefined) {
-        return { mainBranch, commits, next: last };
-    }
-    return { mainBranch, commits };
+    const records = Array.from({ length: Math.floor(fields.length / 5) }, (_, index) => fields.slice(index * 5, index * 5 + 5));
+    const commits = records.slice(0, PAGE_SIZE).flatMap(([sha = "", short = "", at, conversation, subject = ""]): BranchLanding[] => {
+        const agent = ConversationIdSchema.safeParse(conversation?.trim());
+        return agent.success ? [{ sha, short, at: Number(at) * 1000, agent: agent.data, subject }] : [];
+    });
+    return { mainBranch, commits, ...opt("next", records.length > PAGE_SIZE ? records[PAGE_SIZE - 1]?.[0] : undefined) };
 };

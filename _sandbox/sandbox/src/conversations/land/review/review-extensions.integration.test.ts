@@ -1,6 +1,3 @@
-import { mkdtempSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
 import { unstubbed } from "@intentic/testing";
@@ -9,6 +6,7 @@ import { approveExtension } from "../../../capabilities/extension-inventory/exte
 import type { Services } from "../../../composition.js";
 import { stateRelPath } from "../../../state-paths.js";
 import type { IsolatedAgent } from "../../registry/agents-store.js";
+import { tempDir, write } from "../tests/land-workspace.testing.js";
 import { landingExtensionsOf } from "./review-extensions.js";
 
 // The review says, before the press, which workspace extensions landing turns on: read from the conversation's own copy
@@ -22,11 +20,9 @@ const rowsOf = (...paths: string[]) => [{ repo: "root", changes: paths.map((path
 
 // The conversation's copy of the root repository holding `manifest`, and an approval ledger beside it.
 const copyWith = async (manifest: object) => {
-    const copy = mkdtempSync(join(tmpdir(), "review-ext-copy-"));
-    const historyRoot = mkdtempSync(join(tmpdir(), "review-ext-history-"));
-    const dir = join(workspaceExtensionsRoot(copy), "toolbox");
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "intentic-extension.json"), JSON.stringify(manifest));
+    const copy = await tempDir();
+    const historyRoot = await tempDir();
+    await write(join(workspaceExtensionsRoot(copy), "toolbox"), { "intentic-extension.json": JSON.stringify(manifest) });
     const deps = {
         agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { worktreeDir: () => copy }),
         config: { historyRoot },

@@ -72,7 +72,7 @@ export interface SandboxKeeper extends LinkKeeper {
     readonly visitors: ShareKeeper;
 }
 
-export interface SandboxKeeperDeps {
+interface SandboxKeeperDeps {
     readonly historyRoot: string;
     // The address its links are made on; absent on a sandbox with none.
     readonly origin: string | undefined;

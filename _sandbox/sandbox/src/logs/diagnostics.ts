@@ -50,7 +50,7 @@ export const logPaths = async (historyRoot: string, name: string): Promise<strin
     return [path, rotatedSegment(path), ...(await archivedSegments(path))];
 };
 
-export interface LogLineQuery {
+interface LogLineQuery {
     readonly file: string;
     // Inclusive floor: "warn" returns warn, error and fatal.
     readonly level?: LevelName | undefined;
@@ -66,7 +66,7 @@ export interface LogLineQuery {
 }
 
 // Lines that share a message once ids and numbers are taken out of it.
-export interface LineGroup {
+interface LineGroup {
     readonly template: string;
     count: number;
     readonly newestAt: number | undefined;
@@ -83,10 +83,6 @@ export interface LogLineResult {
     // Every match, grouped by message shape, most frequent first.
     readonly groups: readonly LineGroup[];
     readonly coverage: ScanCoverage;
-    // The file exists and this many bytes of it were read.
-    readonly readBytes: number;
-    // True when the budget ran out inside the window: older matches may be missing even though the answer is empty.
-    readonly windowTruncated: boolean;
 }
 
 const groupLine = (groups: Map<string, LineGroup>, line: JsonObject, at: number | undefined): void => {
@@ -132,8 +128,6 @@ export const readLogLines = async (historyRoot: string, query: LogLineQuery): Pr
         matched,
         groups: [...groups.values()].toSorted((a, b) => b.count - a.count),
         coverage,
-        readBytes: coverage.readBytes,
-        windowTruncated: coverage.ended === "budget",
     };
 };
 
@@ -168,7 +162,7 @@ const subjectOf = (span: JsonObject): string | undefined => {
 
 export type SpanGrouping = "op" | "op+path";
 
-export interface SpanGroup {
+interface SpanGroup {
     readonly key: string;
     readonly count: number;
     readonly p50: number;
@@ -234,7 +228,7 @@ export const readSlowSpans = async (
 
 // One field of the resource series, picked by dotted path so any nested field (event loop delay, OOM kills, per-role
 // memory) is reachable without enumerating them upfront.
-export interface MetricPoint {
+interface MetricPoint {
     readonly at: string;
     readonly value: number;
 }
@@ -288,7 +282,7 @@ const thin = (points: readonly MetricPoint[], limit: number) => {
 
 export const readMetricSeries = async (
     historyRoot: string,
-    query: { readonly field: string; readonly sinceMs?: number | undefined; readonly limit: number; readonly budgetBytes?: number | undefined },
+    query: { readonly field: string; readonly sinceMs?: number | undefined; readonly limit: number },
 ): Promise<MetricSeries> => {
     const path = query.field.split(".").filter((part) => part !== "");
     const newestFirst: MetricPoint[] = [];
@@ -296,7 +290,7 @@ export const readMetricSeries = async (
     let newest: { readonly at: string; readonly sample: JsonObject } | undefined;
     const coverage = await scanNewestFirst(
         await logPaths(historyRoot, RESOURCE_METRICS_FILE),
-        { sinceMs: query.sinceMs, budgetBytes: query.budgetBytes ?? SERIES_BUDGET_BYTES },
+        { sinceMs: query.sinceMs, budgetBytes: SERIES_BUDGET_BYTES },
         (raw) => {
             const sample = parseRecord(raw);
             const stamp = sample?.["at"];

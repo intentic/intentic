@@ -32,7 +32,7 @@ const ask = (path: string): Promise<string> => new Promise((resolve, reject) => 
 
 test("the private socket confirms a new booking and a retiming without waiting for the minute poll", async () => {
     let at = 0;
-    watch = startQuietWatch(quietProbesOf({ nextWakeAt: async () => at }), { logger, now: () => 1_000, checkMs: 1e9 });
+    watch = startQuietWatch(quietProbesOf({ nextWakeAt: async () => at }), { logger, now: () => 1_000 });
     await watch.check();
     const path = join(dir, "sleep.sock");
     server = await startSleepSocket(watch, () => 0, logger, path);
@@ -51,7 +51,7 @@ test("a failed fresh clock read returns an error instead of the previous quiet c
     watch = startQuietWatch(quietProbesOf({ nextWakeAt: async () => {
         if (failed) { throw new Error("unreadable"); }
         return 9_000_000;
-    } }), { logger, now: () => 1_000, checkMs: 1e9 });
+    } }), { logger, now: () => 1_000 });
     await watch.check();
     const path = join(dir, "sleep.sock");
     server = await startSleepSocket(watch, () => 0, logger, path);
@@ -66,7 +66,7 @@ test("an editor left alone lets the unattended answer stand; somebody back at it
     const MIN = 60_000;
     let clock = 0;
     let atIt = false;
-    watch = startQuietWatch(quietProbesOf({ connected: () => 1, editorActiveAt: (now) => (atIt ? now : 5 * MIN) }), { logger, now: () => clock, checkMs: 1e9 });
+    watch = startQuietWatch(quietProbesOf({ connected: () => 1, editorActiveAt: (now) => (atIt ? now : 5 * MIN) }), { logger, now: () => clock });
     clock = 6 * MIN;
     await watch.check();
     const path = join(dir, "sleep.sock");

@@ -41,7 +41,6 @@ export interface BackupDeps {
     readonly runFlow: (id: string, flow: DeviceSandboxFlow) => AsyncGenerator<DeviceFlowLine>;
     /** When the platform last heard from the sandbox with this platform id, if it says (the account's sandbox list). */
     readonly lastSeen: (platformId: string) => Promise<number | undefined>;
-    readonly now?: () => number;
 }
 
 // A sandbox the platform heard from this recently is running somewhere: its announce comes every few minutes.
@@ -99,7 +98,7 @@ const backupLineOf = (text: string): SandboxBackupLine | undefined => {
 };
 
 /** How one sandbox's flow ended, as the page's line. Pure. */
-export const sandboxLineOf = (slug: string, outcome: { readonly result?: string | undefined; readonly error?: string | undefined }): SandboxBackupLine => {
+const sandboxLineOf = (slug: string, outcome: { readonly result?: string | undefined; readonly error?: string | undefined }): SandboxBackupLine => {
     if (outcome.error !== undefined) {
         return { kind: "sandbox", slug, result: "failed", reason: outcome.error };
     }
@@ -151,7 +150,7 @@ export const backupsInFolder = async (deps: BackupDeps, hostId: string, folder: 
 };
 
 /** The kit's file name: the computer and its UTC day, in what a file name holds anywhere. Pure. */
-export const kitFileName = (label: string, at: number): string => {
+const kitFileName = (label: string, at: number): string => {
     const computer =
         label
             .toLowerCase()
@@ -167,7 +166,7 @@ export const makeKit = async (deps: BackupDeps, hostId: string, passphrase: stri
     if (lineOf(content, RecoveryKitSchema) === undefined) {
         throw new ORPCError("BAD_GATEWAY", { message: "The computer answered with something that is not a recovery kit." });
     }
-    return { fileName: kitFileName(device.label, deps.now?.() ?? Date.now()), content: `${content}\n` };
+    return { fileName: kitFileName(device.label, Date.now()), content: `${content}\n` };
 };
 
 /** `sandboxBackups.openKit`: its keys written on the computer. */
@@ -185,7 +184,7 @@ export const openKit = async (deps: BackupDeps, hostId: string, content: string,
 };
 
 /** Where the sandbox answers now, said for the refusal, if anywhere. */
-export const answersElsewhere = async (deps: BackupDeps, found: DriveBackupFound, hostId: string): Promise<string | undefined> => {
+const answersElsewhere = async (deps: BackupDeps, found: DriveBackupFound, hostId: string): Promise<string | undefined> => {
     const devices = await deps.devices();
     const running = devices.find(
         (device) =>
@@ -199,7 +198,7 @@ export const answersElsewhere = async (deps: BackupDeps, found: DriveBackupFound
         return undefined;
     }
     const seen = await deps.lastSeen(found.platformId);
-    const now = deps.now?.() ?? Date.now();
+    const now = Date.now();
     if (seen !== undefined && now - seen < SEEN_RECENTLY_MS) {
         return `it answered the platform ${Math.max(1, Math.round((now - seen) / 60_000))} minute(s) ago, so it is running somewhere`;
     }

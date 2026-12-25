@@ -100,7 +100,7 @@ export const prepareDaemonProcess = (config: Config, traits: ProfileTraits): Log
  * after any end, a wake from sleep included, finds it. */
 export const COMPILE_CACHE_ENV = "NODE_COMPILE_CACHE";
 
-export const forgetCompileCacheEnv = (env: NodeJS.ProcessEnv = process.env): void => {
+const forgetCompileCacheEnv = (env: NodeJS.ProcessEnv = process.env): void => {
     delete env[COMPILE_CACHE_ENV];
 };
 
@@ -127,9 +127,9 @@ export const forgetAllocatorEnv = (env: NodeJS.ProcessEnv = process.env): void =
 };
 
 // Never throws: a cache that cannot be written only means the next start compiles what it does not find.
-export const keepCompiledCode = (logger: Pick<Logger, "debug">, flush: () => void = flushCompileCache): void => {
+export const keepCompiledCode = (logger: Pick<Logger, "debug">): void => {
     try {
-        flush();
+        flushCompileCache();
     } catch (error) {
         logger.debug({ err: error }, "compile cache: the daemon's compiled code could not be written; the next start compiles it again");
     }

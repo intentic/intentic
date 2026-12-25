@@ -27,9 +27,9 @@ export const trashedAt = (name: string, times: { readonly mtimeMs: number; reado
 
 // Whether an entry set aside at `at` has been kept its while by `now`; one stamped in the future (a clock stepped back)
 // stays.
-export const trashExpired = (at: number, now: number, keepMs: number = TRASH_KEEP_MS): boolean => now - at > keepMs;
+export const trashExpired = (at: number, now: number): boolean => now - at > TRASH_KEEP_MS;
 
-export interface TrashPass {
+interface TrashPass {
     // Entry names removed for good this pass.
     readonly removed: readonly string[];
     // Entries still inside their keeping.
@@ -69,7 +69,7 @@ export const sweepTrash = async (historyRoot: string, now: number): Promise<Tras
     return { removed, kept, failed };
 };
 
-export interface TrashSweepDeps {
+interface TrashSweepDeps {
     readonly historyRoot: string;
     // services.conversationUnits: the quarantine's own prune, under its own holds.
     readonly units: Pick<ConversationUnits, "prune">;

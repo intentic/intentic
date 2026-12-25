@@ -101,7 +101,7 @@ const undertakingsOf = (services: Services): UndertakingStore => {
     if (known !== undefined) {
         return known;
     }
-    const store = createUndertakingStore({ changed: (milestone) => (milestone ? publishRuntimeMilestone("undertakings") : publishRuntimeChange("undertakings")) });
+    const store = createUndertakingStore((milestone) => (milestone ? publishRuntimeMilestone("undertakings") : publishRuntimeChange("undertakings")));
     stores.set(services, store);
     return store;
 };

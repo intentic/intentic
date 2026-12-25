@@ -26,7 +26,7 @@ const COPY_CAP = 8 * GIB;
 const SEED_DEADLINE_MS = 10 * 60 * 1000;
 // Other conversations' checkouts looked at as sources, most recently touched first.
 const SIBLINGS_READ = 48;
-// Folders walked for Cargo manifests, as deep as cargo-warm.ts walks for workspaces.
+// Folders walked for Cargo manifests.
 const WALK_DEPTH = 4;
 const WALK_BUDGET = 5_000;
 // A staging folder no seed finished: one older than this belongs to a daemon that stopped mid-copy.

@@ -36,13 +36,9 @@ const commit = async (checkout: string, file: string): Promise<string> => {
     return await git(checkout, ["rev-parse", "HEAD"]);
 };
 
-test("a checkout with no work of its own is the parent's already", async () => {
-    const { checkout } = await mirror();
-    expect(await workHandedBack(checkout, ID)).toBe(true);
-});
-
 test("a commit the parent never received, or an edit not yet committed, keeps the checkout", async () => {
     const { checkout } = await mirror();
+    expect(await workHandedBack(checkout, ID)).toBe(true);
     const tip = await commit(checkout, "work.md");
     expect(await workHandedBack(checkout, ID)).toBe(false);
     // Delivered: the push moved the delivered ref onto the tip.

@@ -17,34 +17,54 @@ export type RunnerSockets = Pick<RunnerHub, "client" | "offline">;
 const RUNNER_LIST_MS = 4000;
 
 // Whether a call failed only because the runner is older than the door: its procedure is not there.
-export const olderRunner = (error: Error): boolean => error instanceof ORPCError && error.code === "NOT_FOUND";
+export const olderRunner = (error: unknown): boolean => error instanceof ORPCError && error.code === "NOT_FOUND";
 
-// Every enrolled runner holding a socket now, with its client.
-const onlineRunners = async (
-    runners: RunnerRoster,
-    hub: Pick<RunnerHub, "client">,
-): Promise<{ readonly id: string; readonly client: RunnerClient }[]> =>
-    (await runners.list()).flatMap((runner) => {
-        const client = hub.client(runner.id);
-        return client === undefined ? [] : [{ id: runner.id, client }];
-    });
+/** One act on a runner a person named; a clear refusal when it is away, or older than `what` it is asked for. */
+export const actOnRunner = async <C, T>(
+    hub: { readonly client: (id: string) => C | undefined; readonly offline: (id: string) => string },
+    runner: string,
+    what: string,
+    act: (client: C) => Promise<T>,
+): Promise<T> => {
+    const client = hub.client(runner);
+    if (client === undefined) {
+        throw new ORPCError("SERVICE_UNAVAILABLE", { message: hub.offline(runner) });
+    }
+    try {
+        return await act(client);
+    } catch (error) {
+        if (olderRunner(error)) {
+            throw new ORPCError("PRECONDITION_FAILED", { message: `The runner "${runner}" runs a build older than ${what}; update the runner.` });
+        }
+        throw error;
+    }
+};
+
+/** Throws unless `runner` is enrolled here. */
+export const assertEnrolled = async (runners: RunnerRoster, runner: string): Promise<void> => {
+    if (!(await runners.list()).some((enrolled) => enrolled.id === runner)) {
+        throw new ORPCError("NOT_FOUND", { message: `"${runner}" is not one of this sandbox's runners` });
+    }
+};
 
 // One read from each online runner, each bounded by RUNNER_LIST_MS; a runner that is older, slow or failing is left out.
 export const fromEachRunner = async <T>(
     runners: RunnerRoster,
     hub: Pick<RunnerHub, "client">,
     read: (client: RunnerClient, signal: AbortSignal) => Promise<T>,
-    warn?: (runner: string, error: Error) => void,
+    warn: (runner: string, error: Error) => void,
 ): Promise<{ readonly runner: string; readonly value: T }[]> => {
-    const online = await onlineRunners(runners, hub);
     const answers = await Promise.all(
-        online.map(async ({ id, client }) => {
+        (await runners.list()).map(async ({ id }) => {
+            const client = hub.client(id);
+            if (client === undefined) {
+                return undefined;
+            }
             try {
                 return { runner: id, value: await read(client, AbortSignal.timeout(RUNNER_LIST_MS)) };
             } catch (error) {
-                const failure = error instanceof Error ? error : new Error(String(error));
-                if (!olderRunner(failure)) {
-                    warn?.(id, failure);
+                if (!olderRunner(error)) {
+                    warn(id, error instanceof Error ? error : new Error(String(error)));
                 }
                 return undefined;
             }

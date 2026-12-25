@@ -2,11 +2,11 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { writeFileAtomicSync } from "@intentic/base/fs";
-import type { BootProgress } from "@intentic/sandbox-contract/events/system-events";
 import type { Logger } from "pino";
 import { z } from "zod";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { version } from "../../version.js";
+import type { BootTracker } from "./boot.js";
 import { type Teardown, tearDown } from "./restarts/daemon-stop.js";
 
 // Why the last boot on this volume failed before it could serve, left by the daemon that failed just before it exits
@@ -22,7 +22,7 @@ const BootFailureSchema = z.object({
     // The boot step (or, before the steps, the stage of boot) it failed in, when known.
     step: z.string().optional(),
 });
-export type BootFailure = z.infer<typeof BootFailureSchema>;
+type BootFailure = z.infer<typeof BootFailureSchema>;
 export const bootFailureDocument = defineDocument({
     root: "history",
     path: "boot-failure.json",
@@ -35,18 +35,12 @@ export const bootFailureDocument = defineDocument({
 const STACK_LINES = 6;
 
 // The message and the first lines of the stack under it (a V8 stack starts with the message).
-export const describeBootError = (error: Error): string => {
+const describeBootError = (error: Error): string => {
     const stack = error.stack ?? `${error.name}: ${error.message}`;
     return stack
         .split("\n")
         .slice(0, 1 + STACK_LINES)
         .join("\n");
-};
-
-// Synchronous, since the process exits right after; written beside and renamed over, so the host never reads half.
-// Into the history volume as it is: a root that does not exist is no volume a host reads, so none is made for it.
-export const recordBootFailure = (historyRoot: string, failure: BootFailure): void => {
-    writeFileAtomicSync(join(historyRoot, bootFailureDocument.path), `${JSON.stringify(failure, undefined, 2)}\n`);
 };
 
 // Never throws: the boot this follows has already succeeded, and a record left behind is only stale news.
@@ -68,23 +62,18 @@ export interface BootAttempt {
     // Unset until the container is claimed: a failure before that is the host's own daemon's.
     role?: { readonly container: boolean };
     // The boot chain's tracker, once the services exist: it names the step that failed.
-    services?: { readonly boot: { readonly progress: () => BootProgress; readonly stoppedBy?: () => string | undefined } };
+    services?: { readonly boot: Pick<BootTracker, "stoppedBy"> };
     // What had started, stopped before the exit as a SIGTERM would.
     shutdown?: Teardown;
 }
-
-// The boot step that stopped the chain, when its tracker saw it: more exact than the stage around it. Asked of the tracker,
-// since steps overlap and a tolerated one can read failed on either side of it.
-const failedStep = (attempt: BootAttempt): string | undefined => {
-    const boot = attempt.services?.boot;
-    return boot?.stoppedBy?.() ?? boot?.progress().steps.findLast((step) => step.state === "failed")?.label;
-};
 
 // Records why this boot failed where the host looks, logs it, and exits non-zero so netd restarts the daemon with
 // backoff. Only the daemon that owns the container records anything: a second daemon sharing the volume is not the one
 // the host started. What had started is stopped first, so a restart finds nothing of it running.
 export const failBoot = async (attempt: BootAttempt, error: Error, exit: (code: number) => never = process.exit): Promise<never> => {
-    const step = failedStep(attempt) ?? attempt.stage;
+    // The boot step that stopped the chain, when its tracker saw it: more exact than the stage around it. Never one that
+    // merely reads failed, which a tolerated step does beside a boot that stopped elsewhere.
+    const step = attempt.services?.boot.stoppedBy() ?? attempt.stage;
     const { logger } = attempt;
     // Before the logger exists (a configuration that would not load), stderr is what `docker logs` keeps.
     const say = (message: string, detail: string): void => {
@@ -101,7 +90,10 @@ export const failBoot = async (attempt: BootAttempt, error: Error, exit: (code: 
     }
     if (attempt.historyRoot !== "" && attempt.role?.container !== false) {
         try {
-            recordBootFailure(attempt.historyRoot, { at: Date.now(), version, error: describeBootError(error), step });
+            const failure: BootFailure = { at: Date.now(), version, error: describeBootError(error), step };
+            // Synchronous, since the process exits right after; written beside and renamed over, so the host never reads half.
+            // Into the history volume as it is: a root that does not exist is no volume a host reads, so none is made for it.
+            writeFileAtomicSync(join(attempt.historyRoot, bootFailureDocument.path), `${JSON.stringify(failure, undefined, 2)}\n`);
         } catch (recordError) {
             say("boot: the failure could not be recorded on the history volume", errorMessage(recordError));
         }

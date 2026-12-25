@@ -1,7 +1,8 @@
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { GitPublishFileResult } from "@intentic/sandbox-contract/schemas/git/git-history";
 import { AGENT_GIT_AUTHOR } from "../../git-identity.js";
-import { gitFailureReason, identity } from "../git.js";
+import { commitOnly } from "../changes/changes-index.js";
+import { gitFailureReason } from "../git.js";
 import { operationInProgress } from "./operation.js";
 import { pushBranch, remoteState } from "../remote/remote.js";
 
@@ -27,18 +28,10 @@ export const defaultBranchOf = async (dir: string, remote: string, git: GitRunne
     }
     const remoteRead = await git(dir, ["ls-remote", "--symref", remote, "HEAD"]).catch(() => undefined);
     // `ref: refs/heads/main\tHEAD` on the first line, when the remote advertises a symref at all.
-    const advertised = /^ref:\s+refs\/heads\/(\S+)\s+HEAD$/m.exec(remoteRead?.stdout ?? "")?.[1];
-    return advertised === undefined || advertised === "" ? undefined : advertised;
+    return /^ref:\s+refs\/heads\/(\S+)\s+HEAD$/m.exec(remoteRead?.stdout ?? "")?.[1];
 };
 
-// Does the worktree differ from HEAD at this path? Checked after the write, so a repeat click or an already-committed
-// file still reaches the push instead of failing on "nothing to commit".
-const pathIsDirty = async (dir: string, path: string, git: GitRunner): Promise<boolean> => {
-    const { stdout } = await git(dir, ["status", "--porcelain", "--untracked-files=all", "--", path]);
-    return stdout.trim() !== "";
-};
-
-export interface PublishFileInput {
+interface PublishFileInput {
     readonly path: string;
     readonly content: string;
     readonly message: string;
@@ -84,19 +77,13 @@ export const publishFile = async (
     const at = { wrote: true, branch: state.branch, ...(defaultBranch !== undefined ? { defaultBranch } : {}) };
     await write(file.content);
 
-    // Nothing dirty after the write means the file is already committed (a second click, or a retry after a failed
-    // push); both must reach the push, not die on git's "nothing to commit".
-    let committed = false;
-    if (await pathIsDirty(dir, file.path, git)) {
-        try {
-            // `--only` commits just this path, leaving other staged work untouched (why this skips the panel's
-            // whole-index commit route). `add` first is required: `--only` refuses a path git's never heard of.
-            await git(dir, ["add", "--", file.path]);
-            await git(dir, [...identity(AGENT_GIT_AUTHOR), "commit", "-q", "--only", "-m", file.message, "--", file.path]);
-            committed = true;
-        } catch (error) {
-            return { ...idle, ...at, reason: gitFailureReason(error, `git refused to commit the file`) };
-        }
+    // This path alone, leaving other staged work untouched. Nothing committed means the file already was (a second click,
+    // or a retry after a failed push), and goes on to the push.
+    let committed: boolean;
+    try {
+        committed = await commitOnly(dir, [file.path], file.message, AGENT_GIT_AUTHOR, git);
+    } catch (error) {
+        return { ...idle, ...at, reason: gitFailureReason(error, `git refused to commit the file`) };
     }
 
     const pushed = await pushBranch(dir, { branch: state.branch }, git);

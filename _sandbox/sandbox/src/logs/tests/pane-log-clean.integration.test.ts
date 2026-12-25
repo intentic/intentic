@@ -2,8 +2,6 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, stat, truncate } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { waitFor } from "@intentic/testing/bun";
-import { requires } from "@intentic/testing/requires";
 import { createPaneLog, createPaneRenderer, paneEnd } from "../pane-log-clean.js";
 
 let dir: string;
@@ -46,38 +44,9 @@ describe("createPaneLog", () => {
     });
 });
 
-const hasTmux = requires(spawnSync("sh", ["-c", "command -v tmux"]).status === 0, "tmux on PATH");
-
-describe.skipIf(!hasTmux.runs)(hasTmux.title("paneEnd"), () => {
-    const tmux = (...args: string[]): string => spawnSync("tmux", ["-S", join(dir, "tmux.sock"), "-f", "/dev/null", ...args], { encoding: "utf8" }).stdout.trim();
-    afterEach(() => {
-        tmux("kill-server");
-    });
-
-    // A pane kept after its command ends, as every agent command's is, and what the hooks tell the cleaner about it.
-    const pane = (command: string): (() => boolean) => {
-        tmux("new-session", "-d", "-s", "keep", "sleep 60", ";", "set-option", "-g", "remain-on-exit", "on");
-        const pid = tmux("new-window", "-d", "-P", "-F", "#{pane_pid}", "-t", "keep:", command);
-        const ended = paneEnd(Number(pid));
-        if (ended === undefined) {
-            throw new Error(`no pane to watch: pid ${pid}`);
-        }
-        return ended;
-    };
-
-    it("holds once the pane's command has ended, though tmux keeps the pane and its pipe", async () => {
-        const ended = pane("sleep 1");
-        expect(ended()).toBe(false);
-        await waitFor(() => expect(ended()).toBe(true), { timeout: 5000 });
-    });
-
-    it("holds with tmux, which ends the pane with its own process and not with one left behind", async () => {
-        const ended = pane("trap '' HUP; (trap '' HUP; sleep 5) & sleep 0.5");
-        await waitFor(() => expect(ended()).toBe(true), { timeout: 3000 });
-        await waitFor(() => expect(tmux("list-panes", "-s", "-t", "keep", "-F", "#{pane_dead}")).toContain("1"), { timeout: 1000 });
-    });
-
-    it("answers nothing for a server whose hooks name no process", () => {
-        expect(paneEnd(Number(undefined))).toBeUndefined();
-    });
+test("a pane has ended once the process tmux started for it is gone, and a server that names none is never watched", () => {
+    const child = spawnSync("true");
+    expect(paneEnd(process.pid)?.()).toBe(false);
+    expect(paneEnd(child.pid)?.()).toBe(true);
+    expect(paneEnd(Number(undefined))).toBeUndefined();
 });

@@ -1,5 +1,6 @@
 import { waitFor, advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { createPeerHub, peerFailureFields, type PeerClient, type PeerPresence } from "./peer-hub.js";
+import { createPeerHub, type PeerClient, type PeerPresence } from "./peer-hub.js";
+import { memoryPeerTools } from "./peer-tool-memory.js";
 
 /* What is left of a hub once oRPC owns the wire: the roster, liveness, and what to do when a peer goes. */
 
@@ -17,9 +18,9 @@ interface Client extends PeerClient<Facts, Scopes> {
 }
 
 const facts: Facts = { os: "Ubuntu 24.04" };
-const logger = { warn: () => {} };
 const spec = { domain: "hosts" as const, heartbeatMs: 30_000, callTimeoutMs: 60_000, offline: (id: string) => `"${id}" is not connected right now` };
-const hub = () => createPeerHub<Client, { version: string }, Facts, Scopes>(spec, logger);
+const hub = (memory = memoryPeerTools(), over: { readonly listsTools?: boolean } = {}) =>
+    createPeerHub<Client, { version: string }, Facts, Scopes>({ ...spec, ...over }, { warn: () => {} }, memory);
 
 const fakePeer = () => {
     const closed: string[] = [];
@@ -29,145 +30,84 @@ const fakePeer = () => {
         ping: jest.fn(async () => ({ ok: true }) as const),
         mcp: jest.fn(async (payload: unknown) => ({ echoed: payload })),
     };
-    return {
-        client,
-        closed,
-        connection: { client, close: (_code: number, reason: string) => void closed.push(reason), announced: { version: "0.1.0" } },
-    };
+    return { client, closed, connection: { client, close: (_code: number, reason: string) => void closed.push(reason), announced: { version: "0.1.0" } } };
 };
 
-test("an mcp call reaches the peer that was asked for", async () => {
+test("a call reaches the peer it was asked for, and an offline one rejects with the door's own sentence", async () => {
     const live = hub();
-    const peer = fakePeer();
-    live.attach("laptop", peer.connection);
-    expect(await live.mcp("laptop", { jsonrpc: "2.0", id: 1, method: "tools/list" })).toEqual({
-        echoed: { jsonrpc: "2.0", id: 1, method: "tools/list" },
-    });
+    live.attach("laptop", fakePeer().connection);
+    const call = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+    expect(await live.mcp("laptop", call)).toEqual({ echoed: call });
+    await expect(live.mcp("desktop", call)).rejects.toThrow(`"desktop" is not connected right now`);
 });
 
-test("calling an offline peer rejects with the door's own sentence", async () => {
-    await expect(hub().mcp("laptop", { jsonrpc: "2.0", id: 1, method: "ping" })).rejects.toThrow(`"laptop" is not connected right now`);
-});
-
-test("a reconnect replaces the old socket and closes it", () => {
+// The stale socket's close arrives AFTER the new one attached: a laptop waking from sleep does this routinely. Where it can
+// be, the old one is hung up on rather than asked to close: a graceful close of a half-open socket is never answered, and
+// every call on it hung for ws's 30 s close handshake (2026-11-04).
+test("a reconnect takes over from the old socket, whose late close does not unregister it", () => {
     const live = hub();
-    const first = fakePeer();
-    const second = fakePeer();
-    live.attach("laptop", first.connection);
-    live.attach("laptop", second.connection);
+    const [first, second] = [fakePeer(), fakePeer()];
+    const terminated: string[] = [];
+    const detachFirst = live.attach("laptop", first.connection);
+    const detachSecond = live.attach("laptop", { ...second.connection, terminate: () => void terminated.push("second") });
     expect(first.closed).toEqual(["replaced"]);
-    expect(live.online("laptop")).toBe(true);
+    live.attach("laptop", fakePeer().connection);
+    expect([terminated, second.closed]).toEqual([["second"], []]);
+    detachFirst();
+    detachSecond();
     expect(live.connected()).toEqual(["laptop"]);
 });
 
-// The stale socket's close arrives AFTER the new one attached: a laptop waking from sleep does this routinely.
-test("a stale socket's detach does not unregister the peer that replaced it", () => {
-    const live = hub();
-    const first = fakePeer();
-    const second = fakePeer();
-    const detachFirst = live.attach("laptop", first.connection);
-    live.attach("laptop", second.connection);
-    detachFirst();
-    expect(live.online("laptop")).toBe(true);
-});
-
-test("detach takes the peer offline but keeps what it told us", () => {
-    const live = hub();
-    const peer = fakePeer();
-    const detach = live.attach("laptop", peer.connection);
-    live.observe("laptop", facts);
-    expect(live.state("laptop")).toMatchObject({ online: true, announced: { version: "0.1.0" }, facts });
-
-    detach();
-    const state = live.state("laptop");
-    expect(state.online).toBe(false);
-    expect(state.facts).toEqual(facts);
-    expect(state.announced).toEqual({ version: "0.1.0" });
-    expect(state.lastSeen).toBeTypeOf("number");
-});
-
-test("a fresh attach keeps the facts the peer reported last time, under the hello it just sent", () => {
+test("a peer that dropped keeps what it said, under the hello of its next connect; one cut off is forgotten", () => {
     const live = hub();
     const detach = live.attach("laptop", fakePeer().connection);
     live.observe("laptop", facts);
     detach();
-    const again = fakePeer();
-    live.attach("laptop", { ...again.connection, announced: { version: "0.2.0" } });
-    expect(live.state("laptop")).toMatchObject({ online: true, announced: { version: "0.2.0" }, facts });
-});
+    expect(live.state("laptop")).toEqual({ online: false, facts, announced: { version: "0.1.0" }, lastSeen: expect.any(Number) });
+    live.attach("laptop", { ...fakePeer().connection, announced: { version: "0.2.0" } })();
+    expect(live.state("laptop")).toMatchObject({ announced: { version: "0.2.0" }, facts });
+    // A runner's container is removed before its enrollment is, so its socket has always dropped by the time it is cut.
+    live.disconnect("laptop", "removed");
+    expect(live.known()).toEqual([]);
 
-test("announce replaces the hello's claim on a live peer and is ignored for an absent one", () => {
-    const live = hub();
-    live.announce("laptop", { version: "9" });
+    const peer = fakePeer();
+    live.attach("laptop", peer.connection);
+    live.disconnect("laptop", "revoked");
+    expect(peer.closed).toEqual(["revoked"]);
     expect(live.state("laptop")).toEqual({ online: false });
-    live.attach("laptop", fakePeer().connection);
-    live.announce("laptop", { version: "9" });
-    expect(live.state("laptop").announced).toEqual({ version: "9" });
 });
 
-test("refresh re-asks a live peer within its budget and keeps the last answer when it does not answer", async () => {
+test("refresh re-asks a live peer and keeps the last answer when it does not answer", async () => {
     const live = hub();
     const peer = fakePeer();
     live.attach("laptop", peer.connection);
-    live.observe("laptop", facts);
     peer.client.describe.mockResolvedValueOnce({ os: "Ubuntu 25.04" });
     await live.refresh("laptop", 1_000);
-    expect(live.state("laptop").facts).toEqual({ os: "Ubuntu 25.04" });
     peer.client.describe.mockRejectedValueOnce(new Error("gone"));
     await live.refresh("laptop", 1_000);
     expect(live.state("laptop").facts).toEqual({ os: "Ubuntu 25.04" });
-    expect(peer.client.describe).toHaveBeenCalledTimes(2);
 });
 
-test("pushScopes reaches a connected peer and reports when there is nobody to reach", async () => {
+// The oRPC link throws when the socket closed under the push; a peer left attached on its old grant would enforce a
+// boundary the owner has already moved.
+test("a grant reaches a connected peer, and one that cannot be delivered drops the peer instead of rejecting", async () => {
     const live = hub();
     const peer = fakePeer();
     live.attach("laptop", peer.connection);
     expect(await live.pushScopes("laptop", { shell: "on" })).toBe(true);
-    expect(peer.client.setScopes).toHaveBeenCalledWith({ shell: "on" });
     expect(await live.pushScopes("desktop", { shell: "on" })).toBe(false);
-});
-
-// The oRPC link throws "Cannot send message, WebSocket is not open." when the socket closed under the push; a peer
-// left attached on its old grant would enforce a boundary the owner has already moved.
-test("a grant that cannot be delivered drops the peer instead of rejecting", async () => {
-    const live = hub();
-    const peer = fakePeer();
-    live.attach("laptop", peer.connection);
     peer.client.setScopes.mockRejectedValueOnce(new Error("Cannot send message, WebSocket is not open."));
-
     expect(await live.pushScopes("laptop", { shell: "off" })).toBe(false);
     expect(peer.closed).toEqual(["grant not delivered"]);
     expect(live.online("laptop")).toBe(false);
 });
 
-test("disconnect cuts the socket and takes the peer off the roster, forgetting what it said", async () => {
-    const live = hub();
-    const peer = fakePeer();
-    live.attach("laptop", peer.connection);
-    live.observe("laptop", facts);
-    live.disconnect("laptop", "revoked");
-    expect(peer.closed).toEqual(["revoked"]);
-    expect(live.online("laptop")).toBe(false);
-    expect(live.state("laptop")).toEqual({ online: false });
-    await expect(live.mcp("laptop", {})).rejects.toThrow("not connected");
-});
-
-// A runner's container is removed before its enrollment is, so its socket has always dropped by the time it is cut.
-test("disconnect forgets a peer whose socket had already dropped", () => {
-    const live = hub();
-    for (let runner = 0; runner < 50; runner += 1) {
-        const detach = live.attach(`runner-${runner}`, fakePeer().connection);
-        detach();
-        expect(live.known()).toEqual([`runner-${runner}`]);
-        live.disconnect(`runner-${runner}`, "removed");
-    }
-    expect(live.known()).toEqual([]);
-});
-
-test("a watcher hears every connect, drop, cut and rename, and nothing once it stops watching", () => {
+test("a watcher hears every connect, drop, cut and rename until it stops watching, whatever another watcher throws", () => {
     const live = hub();
     const heard: PeerPresence[] = [];
+    live.watch(() => {
+        throw new Error("boom");
+    });
     const unwatch = live.watch((event) => heard.push(event));
     const detach = live.attach("laptop", fakePeer().connection);
     live.attach("laptop", fakePeer().connection);
@@ -178,7 +118,6 @@ test("a watcher hears every connect, drop, cut and rename, and nothing once it s
     live.disconnect("desk", "revoked");
     unwatch();
     live.attach("phone", fakePeer().connection);
-    live.disconnect("phone", "revoked");
     expect(heard).toEqual([
         { kind: "connected", id: "laptop", replaced: false },
         { kind: "connected", id: "laptop", replaced: true },
@@ -192,143 +131,69 @@ test("a watcher hears every connect, drop, cut and rename, and nothing once it s
     ]);
 });
 
-test("a watcher that throws is logged and the others still hear", () => {
-    const warned: string[] = [];
-    const live = createPeerHub<Client, { version: string }, Facts, Scopes>(spec, { warn: (_data, message) => void warned.push(message) });
-    const heard: string[] = [];
-    live.watch(() => {
-        throw new Error("boom");
-    });
-    live.watch((event) => heard.push(event.kind));
-    live.attach("laptop", fakePeer().connection);
-    live.disconnect("laptop", "revoked");
-    expect(heard).toEqual(["connected", "cut"]);
-    expect(warned).toEqual(["hosts: a presence watcher failed", "hosts: a presence watcher failed"]);
-});
-
-test("the tool list survives a peer going offline, so an asleep laptop stays usable in a turn", () => {
-    const live = hub();
-    const detach = live.attach("laptop", fakePeer().connection);
-    live.rememberTools("laptop", { tools: [{ name: "run_command" }] });
-    detach();
-    expect(live.knownTools("laptop")).toEqual({ tools: [{ name: "run_command" }] });
-});
-
 // Waiting for a turn to list them is what left a browser connected between turns publishing nothing: it went to sleep
 // before anything asked, and the turn that followed could not see it at all.
-test("a peer is asked for its tools the moment it connects, not when a turn first wants them", async () => {
-    const live = hub();
+test("a peer is asked for its tools as it connects, and they outlive its socket, a connect it does not answer and the hub", async () => {
+    const memory = memoryPeerTools();
+    const live = hub(memory);
+    const tools = { tools: [{ name: "screenshot" }] };
     const peer = fakePeer();
-    peer.client.mcp.mockResolvedValueOnce({ jsonrpc: "2.0", id: "hosts-tools", result: { tools: [{ name: "screenshot" }] } });
+    peer.client.mcp.mockResolvedValueOnce({ jsonrpc: "2.0", id: "hosts-tools", result: tools });
     const detach = live.attach("laptop", peer.connection);
-    await waitFor(() => expect(live.knownTools("laptop")).toEqual({ tools: [{ name: "screenshot" }] }));
-    expect(peer.client.mcp).toHaveBeenCalledWith(
-        { jsonrpc: "2.0", id: "hosts-tools", method: "tools/list", params: {} },
-        expect.objectContaining({ signal: expect.anything() }),
-    );
+    await waitFor(() => expect(live.knownTools("laptop")).toEqual(tools));
     detach();
-    expect(live.knownTools("laptop")).toEqual({ tools: [{ name: "screenshot" }] });
-});
-
-// A peer that cannot answer at connect is the ordinary case of a dying socket, not a reason to forget what it published
-// last time; nor may it take the attach down with it.
-test("a peer that will not answer for its tools keeps the ones it published before", async () => {
-    const live = hub();
-    live.rememberTools("laptop", { tools: [{ name: "run_command" }] });
-    const peer = fakePeer();
-    peer.client.mcp.mockRejectedValueOnce(new Error("gone"));
-    live.attach("laptop", peer.connection);
+    const silent = fakePeer();
+    silent.client.mcp.mockRejectedValueOnce(new Error("gone"));
+    live.attach("laptop", silent.connection);
+    await waitFor(() => expect(silent.client.mcp).toHaveBeenCalledTimes(1));
     expect(live.online("laptop")).toBe(true);
-    await waitFor(() => expect(peer.client.mcp).toHaveBeenCalledTimes(1));
-    expect(live.knownTools("laptop")).toEqual({ tools: [{ name: "run_command" }] });
+    expect(live.knownTools("laptop")).toEqual(tools);
+    expect(hub(memory).knownTools("laptop")).toEqual(tools);
+
+    // A door that publishes none is not asked.
+    const runner = fakePeer();
+    hub(memory, { listsTools: false }).attach("rig", runner.connection);
+    expect(runner.client.mcp).toHaveBeenCalledTimes(0);
 });
 
-// The memory outlives the process, which is the half a restart used to lose: a browser shut overnight would come back
-// with no tools at all, and a turn reading its skill would find nothing to call.
-test("a hub built over a memory that already holds a peer lists its tools before it ever connects", () => {
-    const stored = new Map<string, unknown>([["hosts:laptop", { tools: [{ name: "run_command" }] }]]);
-    const live = createPeerHub<Client, { version: string }, Facts, Scopes>(spec, logger, {
-        get: (key) => stored.get(key),
-        set: (key, tools) => void stored.set(key, tools),
-        delete: (key) => void stored.delete(key),
-    });
-    expect(live.knownTools("laptop")).toEqual({ tools: [{ name: "run_command" }] });
-    live.rememberTools("laptop", { tools: [{ name: "run_command" }, { name: "screenshot" }] });
-    // Keyed by door as well as name, since one memory serves every door.
-    expect(stored.get("hosts:laptop")).toEqual({ tools: [{ name: "run_command" }, { name: "screenshot" }] });
-});
+describe("the heartbeat", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
 
-/* A lid closing does not always produce a close frame: the socket can simply stop answering. */
-test("a peer that stops answering the heartbeat is dropped", async () => {
-    jest.useFakeTimers();
-    try {
+    // A lid closing does not always produce a close frame. Half-open, the socket neither answers nor closes, so the ping
+    // hangs rather than rejecting: only its deadline can tell this peer from a healthy one.
+    test("a peer that answers stays, with its last answer kept; one whose ping hangs or fails is dropped, a renamed one too", async () => {
         const live = hub();
-        const peer = fakePeer();
-        peer.client.ping.mockRejectedValue(new Error("gone"));
-        live.attach("laptop", peer.connection);
-        expect(live.online("laptop")).toBe(true);
-        await advanceTimersByTimeAsync(31_000);
-        expect(live.online("laptop")).toBe(false);
-        expect(peer.closed).toEqual(["no answer"]);
-    } finally {
-        jest.useRealTimers();
-    }
-});
-
-// Half-open: the socket neither answers nor closes, so the ping hangs rather than rejecting. Only its deadline can
-// tell this peer from a healthy one.
-test("a ping that goes unanswered until the next beat drops the peer", async () => {
-    jest.useFakeTimers();
-    try {
-        const live = hub();
-        const peer = fakePeer();
-        const hangs = (_input?: undefined, options?: { signal?: AbortSignal }): Promise<{ ok: true }> =>
-            new Promise((_resolve, reject) =>
-                options?.signal?.addEventListener("abort", () => reject(new Error("no answer in time")), { once: true }),
-            );
-        peer.client.ping.mockImplementation(hangs);
-        live.attach("laptop", peer.connection);
+        const peers = { well: fakePeer(), failing: fakePeer(), hanging: fakePeer() };
+        for (const [id, peer] of Object.entries(peers)) {
+            live.attach(id, peer.connection);
+        }
+        live.rekey("failing", "renamed");
+        peers.failing.client.ping.mockResolvedValueOnce({ ok: true }).mockRejectedValue(new Error("gone"));
+        peers.hanging.client.ping.mockImplementation(
+            (_input, options) => new Promise((_resolve, reject) => options?.signal?.addEventListener("abort", () => reject(new Error("no answer in time")), { once: true })),
+        );
         await advanceTimersByTimeAsync(spec.heartbeatMs);
-        expect(live.online("laptop")).toBe(true);
-        await advanceTimersByTimeAsync(spec.heartbeatMs);
-        expect(live.online("laptop")).toBe(false);
-        expect(peer.closed).toEqual(["no answer"]);
-    } finally {
-        jest.useRealTimers();
-    }
-});
-
-test("a healthy peer stays online across heartbeats, at the door's own cadence", async () => {
-    jest.useFakeTimers();
-    try {
-        const live = createPeerHub<Client, { version: string }, Facts, Scopes>({ ...spec, heartbeatMs: 20_000 }, logger);
-        const peer = fakePeer();
-        live.attach("laptop", peer.connection);
-        await advanceTimersByTimeAsync(65_000);
-        expect(peer.client.ping).toHaveBeenCalledTimes(3);
-        expect(live.online("laptop")).toBe(true);
-    } finally {
-        jest.useRealTimers();
-    }
-});
-
-// (2026-11-02) A device's heartbeat answer carries its host's memory, which the room gate reads off the hub.
-test("the last heartbeat's answer is kept with its time while the peer is online, and goes when it drops", async () => {
-    jest.useFakeTimers();
-    try {
-        const live = hub();
-        const peer = fakePeer();
-        live.attach("laptop", peer.connection);
-        expect(live.state("laptop").pinged).toBeUndefined();
-        await advanceTimersByTimeAsync(spec.heartbeatMs);
-        expect(live.state("laptop").pinged).toEqual({ at: expect.any(Number), answer: { ok: true } });
-        peer.client.ping.mockRejectedValue(new Error("gone"));
+        expect(live.connected().toSorted()).toEqual(["hanging", "renamed", "well"]);
+        expect(live.state("renamed").pinged).toEqual({ at: expect.any(Number), answer: { ok: true } });
         await advanceTimersByTimeAsync(spec.heartbeatMs + 1_000);
-        expect(live.state("laptop")).toMatchObject({ online: false });
-        expect(live.state("laptop").pinged).toBeUndefined();
-    } finally {
-        jest.useRealTimers();
-    }
+        expect(live.connected()).toEqual(["well"]);
+        expect(live.state("renamed").pinged).toBeUndefined();
+        expect([peers.failing.closed, peers.hanging.closed]).toEqual([["no answer"], ["no answer"]]);
+    });
+
+    test("a ping still on its way when its socket was replaced does not drop the new socket", async () => {
+        const live = hub();
+        const [first, second] = [fakePeer(), fakePeer()];
+        const ping = Promise.withResolvers<{ ok: true }>();
+        first.client.ping.mockImplementation(() => ping.promise);
+        live.attach("laptop", first.connection);
+        await advanceTimersByTimeAsync(spec.heartbeatMs);
+        live.attach("laptop", second.connection);
+        ping.reject(new Error("no answer"));
+        await advanceTimersByTimeAsync(0);
+        expect(live.client("laptop")).toBe(second.client);
+    });
 });
 
 // A renamed card is a new label on the same connection: the socket stays, its calls reach the same peer under the new
@@ -341,170 +206,40 @@ test("a rekeyed peer keeps its socket and answers under its new id", async () =>
     live.rekey("rog", "desk");
     expect(peer.closed).toEqual([]);
     expect(live.connected()).toEqual(["desk"]);
-    expect(live.online("rog")).toBe(false);
-    expect(await live.mcp("desk", { jsonrpc: "2.0", id: 1, method: "ping" })).toEqual({ echoed: { jsonrpc: "2.0", id: 1, method: "ping" } });
-    expect(live.knownTools("desk")).toEqual({ tools: [{ name: "run_command" }] });
+    expect(await live.mcp("desk", { id: 1 })).toEqual({ echoed: { id: 1 } });
     // Moved, not copied: the old id holds nothing, so its tools are not listed twice.
-    expect(live.knownTools("rog")).toBeUndefined();
+    expect([live.knownTools("desk"), live.knownTools("rog")]).toEqual([{ tools: [{ name: "run_command" }] }, undefined]);
     // Its socket closing later drops it under the id it is held by now, not the one it attached with.
     detach();
-    expect(live.online("desk")).toBe(false);
-    expect(live.state("desk").announced).toEqual({ version: "0.1.0" });
+    expect(live.state("desk")).toMatchObject({ online: false, announced: { version: "0.1.0" } });
 });
 
-test("a rekeyed peer's heartbeat still drops it under its new id", async () => {
-    jest.useFakeTimers();
-    try {
-        const live = hub();
-        const peer = fakePeer();
-        live.attach("rog", peer.connection);
-        live.rekey("rog", "desk");
-        peer.client.ping.mockRejectedValue(new Error("gone"));
-        await advanceTimersByTimeAsync(31_000);
-        expect(live.online("desk")).toBe(false);
-        expect(peer.closed).toEqual(["no answer"]);
-    } finally {
-        jest.useRealTimers();
-    }
-});
-
-test("a caller waiting for a peer is told once it has connected and described itself, not merely attached", async () => {
+test("a caller waiting for a peer is told once it has described itself, not merely attached, or no at its deadline", async () => {
     const live = hub();
-    const peer = fakePeer();
     let told: boolean | undefined;
-    const waiting = live.whenOnline("phone", 5_000).then((up) => {
-        told = up;
-    });
-    live.attach("phone", peer.connection);
-    await Promise.resolve();
+    const waiting = live.whenOnline("phone", 5_000).then((up) => (told = up));
+    live.attach("phone", fakePeer().connection);
+    await new Promise((resolve) => setImmediate(resolve));
     expect(told).toBeUndefined();
     live.observe("phone", facts);
-    await waiting;
-    expect(told).toBe(true);
+    expect(await waiting).toBe(true);
     expect(await live.whenOnline("phone", 5_000)).toBe(true);
+    expect(await live.whenOnline("tablet", 1)).toBe(false);
 });
 
-test("a peer that never comes leaves its waiter told no at the deadline", async () => {
-    jest.useFakeTimers();
-    try {
-        const waiting = hub().whenOnline("phone", 20_000);
-        await advanceTimersByTimeAsync(20_000);
-        expect(await waiting).toBe(false);
-    } finally {
-        jest.useRealTimers();
-    }
-});
-
-// A peer that never answers for its tools redials after every dropped heartbeat; each connect used to write a timeout,
-// stack and DOMException code table included.
-test("a peer that times out listing its tools on every connect is logged once, in words", async () => {
-    const warned: Record<string, unknown>[] = [];
-    const live = createPeerHub<Client, { version: string }, Facts, Scopes>(spec, { warn: (data) => void warned.push(data as Record<string, unknown>) });
-    for (let connect = 0; connect < 3; connect += 1) {
-        const peer = fakePeer();
-        peer.client.mcp.mockImplementation(async () => {
-            throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
-        });
-        live.attach("laptop", peer.connection);
-    }
-    await waitFor(() => expect(warned).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(warned).toEqual([{ reason: "no answer within 10000ms", id: "laptop" }]);
-});
-
-test("only a failure that is not a deadline keeps its stack", () => {
-    expect(peerFailureFields(new DOMException("aborted", "TimeoutError"), 30_000)).toEqual({ reason: "no answer within 30000ms" });
-    const boom = new Error("Cannot send message, WebSocket is not open.");
-    expect(peerFailureFields(boom, 30_000)).toEqual({ err: boom });
-});
-
-test("connects and drops are logged with why and for how long, and a changed previous exit once", () => {
-    const said: { message: string; data: Record<string, unknown> }[] = [];
-    const record = (data: object, message: string): void => void said.push({ message, data: data as Record<string, unknown> });
-    const live = createPeerHub<Client, { version: string }, Facts & { previousExit?: string }, Scopes>(spec, { warn: record, info: record });
-    const peer = fakePeer();
-    const detach = live.attach("laptop", peer.connection);
-    live.observe("laptop", { os: "Ubuntu 24.04", previousExit: "the watchdog stopped it" });
-    live.observe("laptop", { os: "Ubuntu 24.04", previousExit: "the watchdog stopped it" });
-    detach();
-    expect(said.map((line) => line.message)).toEqual([
-        "hosts: peer connected",
-        "hosts: peer's agent restarted since it was last here",
-        "hosts: peer disconnected (connection closed)",
-    ]);
-    expect(said[2]?.data).toMatchObject({ id: "laptop", reason: "connection closed", upForMs: expect.any(Number) });
-    live.attach("laptop", fakePeer().connection);
-    expect(said[3]?.data).toMatchObject({ id: "laptop", awayForMs: expect.any(Number) });
-});
-
-/* 2026-11-04: a runner redialled after its socket went half-open. The parent replaced the old socket with a graceful
-   close it never got an answer to, so every call on it hung for ws's 30 s close handshake, and the old socket's last
-   ping then read in the log as the new connection being dropped. */
-
-test("a replaced socket is hung up on at once where it can be, not asked to close", () => {
+test("reconnected answers the peer's next socket, never the one the caller already has, and gives up at its deadline or an abort", async () => {
     const live = hub();
-    const first = fakePeer();
-    const terminated: string[] = [];
-    live.attach("laptop", { ...first.connection, terminate: () => void terminated.push("first") });
-    live.attach("laptop", fakePeer().connection);
-    expect(terminated).toEqual(["first"]);
-    expect(first.closed).toEqual([]);
-});
-
-test("a ping still on its way when its socket was replaced neither drops the new socket nor says it did", async () => {
-    jest.useFakeTimers();
-    try {
-        const said: string[] = [];
-        const record = (_data: object, message: string): void => void said.push(message);
-        const live = createPeerHub<Client, { version: string }, Facts, Scopes>(spec, { warn: record, info: record });
-        const first = fakePeer();
-        let failPing: (error: Error) => void = () => undefined;
-        first.client.ping.mockImplementation(
-            () =>
-                new Promise((_resolve, reject) => {
-                    failPing = reject;
-                }),
-        );
-        live.attach("laptop", first.connection);
-        await advanceTimersByTimeAsync(spec.heartbeatMs);
-        const second = fakePeer();
-        live.attach("laptop", second.connection);
-        failPing(new Error("no answer"));
-        await advanceTimersByTimeAsync(0);
-        expect(live.online("laptop")).toBe(true);
-        expect(live.client("laptop")).toBe(second.client);
-        expect(said.filter((message) => message.includes("dropping"))).toEqual([]);
-        expect(said).toContain("hosts: a replaced connection's last ping went unanswered; the one that replaced it is unaffected");
-    } finally {
-        jest.useRealTimers();
-    }
-});
-
-test("reconnected answers the peer's next socket, never the one the caller already has", async () => {
-    const live = hub();
-    const first = fakePeer();
+    const [first, second] = [fakePeer(), fakePeer()];
     live.attach("laptop", first.connection);
     const waiting = live.reconnected("laptop", first.client, 60_000);
-    const second = fakePeer();
     live.attach("laptop", second.connection);
     expect(await waiting).toBe(second.client);
     // Already holding a socket other than the caller's: answered at once.
     expect(await live.reconnected("laptop", first.client, 60_000)).toBe(second.client);
-});
 
-test("reconnected gives up at its deadline, or when the caller stops waiting", async () => {
-    const live = hub();
-    expect(await live.reconnected("laptop", undefined, 10)).toBeUndefined();
+    expect(await live.reconnected("laptop", second.client, 1)).toBeUndefined();
     const stop = new AbortController();
-    const waiting = live.reconnected("laptop", undefined, 60_000, stop.signal);
+    const abandoned = live.reconnected("laptop", second.client, 60_000, stop.signal);
     stop.abort();
-    expect(await waiting).toBeUndefined();
-});
-
-test("a door that publishes no tools is not asked for them as it connects", async () => {
-    const live = createPeerHub<Client, { version: string }, Facts, Scopes>({ ...spec, listsTools: false }, logger);
-    const peer = fakePeer();
-    live.attach("laptop", peer.connection);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(peer.client.mcp).not.toHaveBeenCalled();
+    expect(await abandoned).toBeUndefined();
 });

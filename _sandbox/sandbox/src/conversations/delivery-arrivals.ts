@@ -30,6 +30,8 @@ export const waitingLands = (deps: WaitingLandsDeps): WaitingLands => {
     let seen: ReadonlySet<string> = new Set();
     let retriedAt = 0;
     let checking = false;
+    // A machine that arrived while a retry ran, which had already found it away: tried again as that retry ends.
+    let missed = false;
     let started = false;
     let retry: { readonly at: number; readonly timer: NodeJS.Timeout } | undefined;
     const look = (): void => {
@@ -54,8 +56,9 @@ export const waitingLands = (deps: WaitingLandsDeps): WaitingLands => {
     };
     async function check(): Promise<void> {
         const ready = new Set(deps.ready());
-        const arrived = [...ready].some((host) => !seen.has(host));
+        const arrived = missed || [...ready].some((host) => !seen.has(host));
         seen = ready;
+        missed = checking && arrived;
         if (checking || deps.waiting() === 0) {
             return;
         }
@@ -67,7 +70,11 @@ export const waitingLands = (deps: WaitingLandsDeps): WaitingLands => {
         retriedAt = deps.now();
         await deps.retry().finally(() => {
             checking = false;
-            waitingAgain();
+            if (missed) {
+                look();
+            } else {
+                waitingAgain();
+            }
         });
     }
     return {

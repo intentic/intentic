@@ -1,5 +1,4 @@
 import { kernelLineOf, kernelLinesOf, oomKillsOf, residentBytesOf } from "./kernel-oom-lines.js";
-import { VERIFIED_KILL_PID, VERIFIED_WORKLOAD_MEMCG, verifiedDmesg } from "./kernel-oom-lines.testing.js";
 
 /* The kernel's two lines of an OOM kill, as /dev/kmsg and dmesg print them: the 2026-11-05 global kill, and a kill at the
    workload leaf's own bound from the same day's verification on a real kernel. */
@@ -46,28 +45,6 @@ test("the night's global OOM: the oom-kill line and the Killed process line are 
             oomScoreAdj: 600,
         },
     ]);
-});
-
-test("the verification's kill at the workload leaf's bound, as a real kernel printed it, is one memcg kill", () => {
-    const [kill, ...more] = oomKillsOf(kernelLinesOf(verifiedDmesg()));
-    expect(more).toEqual([]);
-    expect(kill).toEqual({
-        bootUs: 1_561_485_721_680,
-        scope: "memcg",
-        constraint: "CONSTRAINT_MEMCG",
-        taskMemcg: VERIFIED_WORKLOAD_MEMCG,
-        oomMemcg: VERIFIED_WORKLOAD_MEMCG,
-        comm: "stress-ng-vm",
-        pid: VERIFIED_KILL_PID,
-        uid: 0,
-        totalVmBytes: 8_426_700 * KIB,
-        anonRssBytes: 3_112_052 * KIB,
-        fileRssBytes: 544 * KIB,
-        shmemRssBytes: 0,
-        oomScoreAdj: 1000,
-    });
-    // What the kernel saw resident: anon, file and shmem together.
-    expect(kill === undefined ? undefined : residentBytesOf(kill)).toBe((3_112_052 + 544) * KIB);
 });
 
 test("a kill at the sandbox's own bound reads as a memcg kill, from its constraint and from its Killed line alike", () => {

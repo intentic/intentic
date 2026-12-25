@@ -40,7 +40,7 @@ const CLAUDE_NAMES: ReadonlyMap<string, string> = new Map([
     ["ls", "LS"],
 ]);
 
-export const piToolName = (tool: string): string => CLAUDE_NAMES.get(tool) ?? tool;
+const piToolName = (tool: string): string => CLAUDE_NAMES.get(tool) ?? tool;
 
 // Pi's Windows shell, which the gate's shell table does not name: its command is handed over as the program outright,
 // so the rules read it rather than wave it through as a tool that runs nothing.
@@ -120,7 +120,7 @@ export interface PiHooksOptions {
 }
 
 /** The id Pi's session file names (`<timestamp>_<uuid>.jsonl`): its uuid, which the panel's session name is cut from. */
-export const piSessionKey = (sessionFile: string): string => {
+const piSessionKey = (sessionFile: string): string => {
     const base = sessionFile.slice(sessionFile.lastIndexOf("/") + 1).replace(/\.jsonl$/u, "");
     return base.slice(base.lastIndexOf("_") + 1);
 };

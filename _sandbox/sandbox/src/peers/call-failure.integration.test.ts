@@ -6,8 +6,12 @@ import { failureOf, orpcLink } from "./orpc-link.testing.js";
 // side of a websocket, a peer dialling in and serving the router, as the hub and a runner or device are wired. A new
 // oRPC that rejects a dropped call differently fails here, not in an agent re-running a command that already ran.
 
+let reached = (): void => undefined;
 const router = {
-    hang: os.handler(async () => await new Promise<never>(() => undefined)),
+    hang: os.handler(async () => {
+        reached();
+        return await new Promise<never>(() => undefined);
+    }),
     refuse: os.handler(() => {
         throw new ORPCError("BAD_REQUEST", { message: "socket hang up while it ran its own command" });
     }),
@@ -21,8 +25,9 @@ const kindOf = (error: Error): string => callFailure("device", "laptop", "run_co
 test("a peer whose socket goes away mid-call is said as dropped", async () => {
     const { client, peer, close } = await linked();
     try {
+        const running = new Promise<void>((resolve) => (reached = resolve));
         const pending = failureOf(client.hang());
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await running;
         peer.terminate();
         expect(kindOf(await pending)).toBe("dropped");
         // The next call finds the socket closed: oRPC's link refuses the send outright.

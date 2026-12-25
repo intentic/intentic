@@ -64,7 +64,7 @@ export type ContactToolGroup = (contact: MountedContact, turn: ContactTurn) => r
 const CONTACT_CLIENT_TIMEOUT_MS = (LINK_EXEC_TIMEOUT_S_MAX + 5 * 60) * 1_000;
 
 /** Every group a contact's server is composed from, in the order its tools are listed. */
-export const CONTACT_TOOL_GROUPS: readonly ContactToolGroup[] = [contactTaskTools, contactCallTools, contactFilesTools];
+const CONTACT_TOOL_GROUPS: readonly ContactToolGroup[] = [contactTaskTools, contactCallTools, contactFilesTools];
 
 // What the layer above fills in: the turn engine's half (its supervisors, and the door an in-process server is served
 // through), so this module stands below it (_sandbox/sandbox/layers.json).
@@ -100,7 +100,7 @@ const SUFFIXES_MAX = 20;
  * Each contact its server name, never a daemon server's, nor one a granted card or any other server the turn mounts
  * already holds, nor another contact's: the first free of its name, `-2`, `-3`… in the contacts' order.
  */
-export const contactServerNames = (rows: readonly ContactRow[], taken: ReadonlySet<string>): ReadonlyMap<string, string> => {
+const contactServerNames = (rows: readonly ContactRow[], taken: ReadonlySet<string>): ReadonlyMap<string, string> => {
     const used = new Set([...RESERVED_MCP_SERVER_NAMES, ...taken]);
     const names = new Map<string, string>();
     for (const row of rows) {
@@ -181,7 +181,6 @@ export const contactMountsOf = async (
     lease: Pick<TurnLease, "open">,
     conversationId: string | undefined,
     taken: ReadonlySet<string> = new Set(),
-    groups: readonly ContactToolGroup[] = CONTACT_TOOL_GROUPS,
 ): Promise<AgentTool[]> => {
     if (conversationId === undefined) {
         return [];
@@ -189,7 +188,7 @@ export const contactMountsOf = async (
     const turn: ContactTurn = { conversationId, supervisor: () => deps.supervisorOf(conversationId) };
     const names = new Set([...taken, ...granted.map((capability) => capability.id)]);
     return named(await deps.usable(conversationId), names, deps).flatMap((contact) => {
-        const tools = groups.flatMap((group) => group(contact, turn));
+        const tools = CONTACT_TOOL_GROUPS.flatMap((group) => group(contact, turn));
         return tools.length === 0
             ? []
             : [

@@ -32,7 +32,7 @@ const flushDisks = async (logger: Pick<Logger, "warn">): Promise<void> => {
     }
 };
 
-export interface HostedSuspendDeps {
+interface HostedSuspendDeps {
     readonly phase: Pick<BootPhase, "config" | "logger" | "services">;
     readonly tunnel: TunnelDoor;
     readonly alarm: Pick<HostedSleep, "resumed" | "afterSleep" | "bootFacts">;

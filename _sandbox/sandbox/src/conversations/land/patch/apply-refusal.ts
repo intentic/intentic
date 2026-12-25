@@ -44,7 +44,7 @@ export interface DeltaChange {
 
 // A `--name-status` row's path set; `from` is git's rename source. A copy carries none (parseNameStatusZ reports it as
 // a plain add).
-export const deltaChangeOf = (change: GitChange): DeltaChange => ({
+const deltaChangeOf = (change: GitChange): DeltaChange => ({
     path: change.path,
     paths: change.from === undefined ? [change.path] : [change.from, change.path],
     removes: change.status === "deleted" ? [change.path] : change.from === undefined ? [] : [change.from],

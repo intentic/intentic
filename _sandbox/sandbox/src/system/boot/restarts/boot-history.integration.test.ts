@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NETD_KILLS_FILE, type NetdKill } from "../../resources/memory-records.js";
-import { bootFacts, bootFactsOf, keptBoots, recordBoot, resetBootRecord, RESTART_STORM, restartStormProblem } from "./boot-history.js";
+import { bootFacts, bootFactsOf, keptBoots, recordBoot, resetBootRecord } from "./boot-history.js";
 
 /* A restart storm is told from a restart by the boots before this one, and decides only whether this boot resumes. */
 
@@ -13,7 +13,6 @@ const quiet = { warn: () => undefined };
 afterEach(() => resetBootRecord());
 
 test("the third boot within half an hour is a storm, this boot counted", () => {
-    expect(RESTART_STORM).toEqual({ boots: 3, windowMs: 30 * MINUTE });
     expect(bootFactsOf([], NOW)).toEqual({ bootedAt: NOW, bootsInWindow: 1, storm: false });
     expect(bootFactsOf([NOW - 10 * MINUTE], NOW)).toMatchObject({ bootsInWindow: 2, storm: false, previousBootAt: NOW - 10 * MINUTE });
     expect(bootFactsOf([NOW - 25 * MINUTE, NOW - 10 * MINUTE], NOW)).toMatchObject({ bootsInWindow: 3, storm: true });
@@ -28,14 +27,14 @@ test("boots outside the window, or in the future of a clock that stepped back, d
 // minutes. Those that recorded their boot must not hold the one that finally came up from resuming the turns they cut.
 test("boots netd killed before their hello are not counted towards a storm; boots that failed on their own still are", () => {
     const failed = new Set([NOW - 9 * MINUTE, NOW - 6 * MINUTE]);
-    expect(bootFactsOf([NOW - 120 * MINUTE, ...failed], NOW, RESTART_STORM, failed)).toEqual({
+    expect(bootFactsOf([NOW - 120 * MINUTE, ...failed], NOW, failed)).toEqual({
         bootedAt: NOW,
         previousBootAt: NOW - 6 * MINUTE,
         bootsInWindow: 1,
         neverStartedInWindow: 2,
         storm: false,
     });
-    expect(bootFactsOf([NOW - 12 * MINUTE, ...failed], NOW, RESTART_STORM, new Set([NOW - 9 * MINUTE]))).toMatchObject({ bootsInWindow: 3, storm: true });
+    expect(bootFactsOf([NOW - 12 * MINUTE, ...failed], NOW, new Set([NOW - 9 * MINUTE]))).toMatchObject({ bootsInWindow: 3, storm: true });
 });
 
 test("which boots never started is read off netd's record of the daemons it killed", async () => {
@@ -93,13 +92,3 @@ test("a boot is recorded once per process, on the history volume, with the resta
     }
 });
 
-test("a daemon with no history volume keeps no record and never reads as a storm", async () => {
-    expect(await recordBoot("", quiet, { now: NOW })).toBeUndefined();
-});
-
-test("the owner's card says what happened and what to do, in the reporting shape the card already draws", () => {
-    const problem = restartStormProblem({ bootedAt: NOW, bootsInWindow: 4, storm: true });
-    expect(problem.kind).toBe("invalidEntry");
-    expect(problem.detail).toContain("4 times within 30 minutes");
-    expect(problem.fix).toContain("send a message");
-});

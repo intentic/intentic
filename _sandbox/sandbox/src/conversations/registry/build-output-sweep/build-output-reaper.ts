@@ -1,4 +1,4 @@
-import { join, relative, sep } from "node:path";
+import { relative, sep } from "node:path";
 import {
     type AgentArchiveDeps,
     type BuildOutputQuiet,
@@ -40,9 +40,6 @@ export interface BuildOutputReaperDeps {
     // The registry, conversations and worktrees the sweep reads (the composition's services, as archive.ts takes them).
     readonly archive: AgentArchiveDeps;
     readonly worktreesRoot: string;
-    // Where conversations' overlay layers are (isolation.ts overlaysRoot): a shared Cargo target's writes live there
-    // (cargo-warm.ts). Absent, only the checkouts themselves are swept.
-    readonly overlaysRoot?: string;
     readonly runningJobs: RunningJobs;
     // The hourly sweep's clock, read each pass; NORMAL_QUIET where nothing sets it (a test's lever).
     readonly quiet?: () => Promise<BuildOutputQuiet>;
@@ -53,19 +50,11 @@ export const createBuildOutputReaper = (deps: BuildOutputReaperDeps): BuildOutpu
     // Which checkouts were already emptied at which card state, for the daemon's life (archive.ts PrunedAt).
     const prunedAt: PrunedAt = new Map();
     const remove = deps.remove ?? removeQuietly;
-    const { overlaysRoot } = deps;
-    const overlaysOf = overlaysRoot === undefined ? undefined : (id: string) => join(overlaysRoot, id);
-    const layers = overlaysOf === undefined ? {} : { overlaysOf };
-    // The conversation a path inside one of its checkouts or overlay layers belongs to.
+    // The conversation a path inside one of its checkouts belongs to.
     const ownerOf = (path: string): string | undefined => {
-        for (const root of [deps.worktreesRoot, ...(overlaysRoot === undefined ? [] : [overlaysRoot])]) {
-            const rel = relative(root, path);
-            const id = rel.split(sep)[0];
-            if (id !== undefined && id !== "" && id !== ".." && !rel.startsWith(`..${sep}`)) {
-                return id;
-            }
-        }
-        return undefined;
+        const rel = relative(deps.worktreesRoot, path);
+        const id = rel.split(sep)[0];
+        return id === "" || id === ".." ? undefined : id;
     };
     return {
         sweep: async (now) =>
@@ -76,13 +65,12 @@ export const createBuildOutputReaper = (deps: BuildOutputReaperDeps): BuildOutpu
                 prunedAt,
                 paceMs: PACE_MS,
                 remove,
-                ...layers,
             }),
         reapUnderPressure: (now, enough) =>
-            sweepBuildOutputs(deps.archive, { now, quiet: NO_QUIET, runningJobs: deps.runningJobs, prunedAt, paceMs: PRESSED_PACE_MS, enough, remove, ...layers }),
+            sweepBuildOutputs(deps.archive, { now, quiet: NO_QUIET, runningJobs: deps.runningJobs, prunedAt, paceMs: PRESSED_PACE_MS, enough, remove }),
         reapAll: (now) =>
-            sweepBuildOutputs(deps.archive, { now, quiet: NO_QUIET, runningJobs: deps.runningJobs, prunedAt: new Map(), paceMs: PRESSED_PACE_MS, remove, ...layers }),
-        reapOne: (id) => reapOneBuildOutput(deps.archive, deps.runningJobs, id, remove, overlaysOf),
+            sweepBuildOutputs(deps.archive, { now, quiet: NO_QUIET, runningJobs: deps.runningJobs, prunedAt: new Map(), paceMs: PRESSED_PACE_MS, remove }),
+        reapOne: (id) => reapOneBuildOutput(deps.archive, deps.runningJobs, id, remove),
         reapable: (path, now) => {
             const id = ownerOf(path);
             if (id === undefined) {

@@ -8,7 +8,7 @@ import type { PeerStoreSpec } from "./peer.js";
 // The bearer doors' half of the rule the socket is held to (peer-routes.ts): a token nobody holds is the caller's
 // problem, a manifest this daemon could not read is its own. They differ in who has to act, which is why answering
 // the second as the first sends a peer off to re-pair a credential that was never withdrawn.
-export const refusePresented = (c: Context, refused: Exclude<Presented, { readonly kind: "enrolled" }>): Response =>
+const refusePresented = (c: Context, refused: Exclude<Presented, { readonly kind: "enrolled" }>): Response =>
     refused.kind === "unreadable"
         ? c.json({ error: `this sandbox cannot read its enrollment manifest right now (${refused.detail})` }, 503)
         : c.json({ error: "unauthorized" }, 401);

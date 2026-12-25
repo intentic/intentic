@@ -1,14 +1,13 @@
 import type { InvariantCheck } from "../invariants/invariants.js";
-import { claimHolder, type ContainerRole, type DaemonRoots } from "./boot/container-owner.js";
+import { claimHolder, type ContainerRole } from "./boot/container-owner.js";
 import { processIdentity, type ProcessIdentity } from "./resources/proc-stat.js";
 
 // Re-checks at runtime whether the boot-time container claim (container-owner.ts) still holds: HOME convergence, the
 // leftover sweep, and every singleton trust that one-time answer forever. The claim is a file a second daemon's boot
 // can overwrite, so it can go stale while the original daemon keeps acting on it.
 
-export interface ContainerClaimDeps {
+interface ContainerClaimDeps {
     readonly role: ContainerRole;
-    readonly roots: DaemonRoots;
     // Overridden only by tests; production reads the process's real HOME, where the claim lives.
     readonly home?: string;
     readonly identity?: ProcessIdentity;
@@ -16,7 +15,7 @@ export interface ContainerClaimDeps {
 
 export const owner = "platform";
 
-export const checks = ({ role, roots, home, identity = processIdentity() }: ContainerClaimDeps): readonly InvariantCheck[] => [
+export const checks = ({ role, home, identity = processIdentity() }: ContainerClaimDeps): readonly InvariantCheck[] => [
     {
         name: "container-claim-matches-role",
         // Boot too, not only the sweep: a claim taken during startup is the tightest race there is.
@@ -45,8 +44,6 @@ export const checks = ({ role, roots, home, identity = processIdentity() }: Cont
                     `this daemon (pid ${identity.pid}) is running as a guest but holds the container claim: the sandbox's own daemon will refuse to converge behind it`,
                 );
             }
-            // A guest on other roots, or on ours but not the holder (a settled restart), needs no complaint.
-            void roots;
         },
     },
 ];

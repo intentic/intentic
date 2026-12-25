@@ -1,7 +1,7 @@
 import type { PushNotification, WebPushChannel } from "@intentic/sandbox-contract/schemas/push";
 // allow(crypto-primitives): Web Push (RFC 8291, RFC 8292): VAPID and the payload encryption are P-256, which the browsers' push services fix
 import webpush, { WebPushError } from "web-push";
-import { DEAD, type ChannelSend } from "./send.js";
+import { type ChannelSend, DEAD, SEND_TIMEOUT_MS } from "./send.js";
 
 /* Web push sends encrypted payloads with the sandbox VAPID key. */
 
@@ -17,7 +17,7 @@ export const sendWebPush =
         webpush.setVapidDetails("mailto:agent@intentic.dev", keys.publicKey, keys.privateKey);
         try {
             const { endpoint, keys: encryption } = channel;
-            await webpush.sendNotification({ endpoint, keys: encryption }, JSON.stringify(notification), { TTL: 600 });
+            await webpush.sendNotification({ endpoint, keys: encryption }, JSON.stringify(notification), { TTL: 600, timeout: SEND_TIMEOUT_MS });
             return { delivered: true };
         } catch (error) {
             if (error instanceof WebPushError && DEAD.has(error.statusCode)) {

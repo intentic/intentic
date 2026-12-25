@@ -8,7 +8,7 @@ import { type DaemonIngressRoute, exchangeWithPlatform, type IngressCall, ingres
 // connect token names this SANDBOX and reaches only its own routes; a provisioning token, handed in as `bearer`, names
 // the owner's ACCOUNT and reaches only /fleet. Disjoint on purpose, so a leaked credential is bounded by the door it was
 // minted for rather than by what the holder thinks to try.
-export interface PlatformCall<K extends DaemonIngressRoute> extends Pick<IngressCall<K>, "route" | "input" | "bearer"> {
+interface PlatformCall<K extends DaemonIngressRoute> extends Pick<IngressCall<K>, "route" | "input" | "bearer"> {
     // What a dead or absent platform did NOT do, in the caller's own words: the sentence is read by a person deciding
     // whether to retry, and "nothing was charged" and "nothing was created" settle different worries.
     readonly unreached: string;

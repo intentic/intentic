@@ -16,12 +16,6 @@ import { CiRateLimited, CiRefused } from "./refusals.js";
    remembered: a refusal is answered in the forge's own words, with what to give the token when the forge said it may
    not (401, 403 or 404 on a token without the scope). (2026-11-25) Moved here from the daemon's own deploy engine. */
 
-export interface DeploymentReportDeps {
-    // The repository's CI project, with its connection's API base and token; undefined when none is connected.
-    readonly projectOf: (repo: string) => Promise<ForgeProject | undefined>;
-    readonly fetch: FetchFn;
-}
-
 // What the owner gives the token, per forge, when the forge said it may not.
 const SCOPE = {
     github: "Give the GitHub token Deployments: write",
@@ -40,8 +34,9 @@ const forgeWords = (body: string): string => {
     }
 };
 
-export const reportDeployment = async (deps: DeploymentReportDeps, report: CiDeploymentReport): Promise<CiDeploymentAnswer> => {
-    const project = await deps.projectOf(report.repo);
+/** Tells `report` to the forge of the repository's project among the CI board's `projects`. */
+export const reportDeployment = async (projects: readonly ForgeProject[], report: CiDeploymentReport, fetchFn: FetchFn): Promise<CiDeploymentAnswer> => {
+    const project = projects.find((candidate) => candidate.repo === report.repo);
     if (project === undefined) {
         throw new ORPCError("PRECONDITION_FAILED", {
             message: `"${report.repo}" has no remote on a connected GitHub or GitLab account: connect the one it is pushed to (Connections), and its deploys show there.`,
@@ -49,7 +44,7 @@ export const reportDeployment = async (deps: DeploymentReportDeps, report: CiDep
     }
     const host = project.account.provider;
     try {
-        return await forgeClientFor(host, deps.fetch).reportDeployment(project, report);
+        return await forgeClientFor(host, fetchFn).reportDeployment(project, report);
     } catch (error) {
         if (error instanceof CiRefused) {
             const words = `${error.what} (${error.status}): ${forgeWords(error.body)}`;
@@ -62,9 +57,3 @@ export const reportDeployment = async (deps: DeploymentReportDeps, report: CiDep
         throw new ORPCError("BAD_GATEWAY", { message: errorMessage(error) });
     }
 };
-
-// The report as the route composes it: the repository's project among the CI board's.
-export const deploymentReportDeps = (projects: () => Promise<readonly ForgeProject[]>, fetchFn: FetchFn): DeploymentReportDeps => ({
-    projectOf: async (repo) => (await projects()).find((project) => project.repo === repo),
-    fetch: fetchFn,
-});

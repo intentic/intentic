@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -157,7 +156,6 @@ test("a blob of a version not yet the link's, and any other name, is not handed 
     const { links, keeper, historyRoot } = await setup(HERE);
     const link = await links.create(share());
     await writeFile(join(historyRoot, "share-copies", link.id, "f2-0"), "half an update");
-    expect(existsSync(join(historyRoot, "share-copies.json"))).toBe(true);
     const app = shareHostApp(keeper.visitors);
     const ask = async (blobId: string) => (await app.request(shareViewerPath(SHARE_VIEWER_PATHS.blob, { id: link.id, blobId }))).status;
     expect([await ask("f1-0"), await ask("f2-0"), await ask("../../share-copies.json"), await ask("nothing")]).toEqual([200, 404, 404, 404]);

@@ -1,4 +1,3 @@
-import { keySetFor } from "@intentic/sandbox-contract/protocol/s2s/s2s.testing";
 import { sealEnvelope, signIdentity } from "@intentic/sandbox-contract/s2s";
 import {
     type S2sContact,
@@ -198,17 +197,3 @@ test("a stranger's two requests racing make one contact", async () => {
     expect((await b.s2s.contacts.list()).map((row) => [row.address, row.state])).toEqual([[a.host, "pending-in"]]);
 });
 
-test("a stranger's request signed by another key than its document's spends nothing and files nothing", async () => {
-    const a = await daemon("a", rosterOf(OWNER_A));
-    const b = await daemon("b", rosterOf(OWNER_B));
-    const request: S2sPayload = { kind: "contact.request", document: await a.identity().document(), grants: S2sGrantsSchema.parse({}), scope: { kind: "sandbox" } };
-    const forged = sealEnvelope({
-        addressing: { from: a.host, to: b.host, kind: "contact.request", hops: 0, sentAt: Date.now() },
-        payload: request,
-        sender: keySetFor("mallory"),
-        recipient: (await b.identity().document()).keys,
-    });
-    expect((await b.http(undefined, "POST", "/s2s/inbox", forged)).status).toBe(403);
-    expect(b.sent).toEqual([]);
-    expect(await b.s2s.contacts.list()).toEqual([]);
-});

@@ -56,6 +56,8 @@ export type RequestBody = Parameters<typeof JSON.stringify>[0];
 
 const quietLogger = { info: () => undefined, warn: () => undefined };
 
+type Intercept = (url: string) => Response | Promise<Response> | undefined;
+
 export interface S2sDaemon {
     readonly name: string;
     // Where it answers now.
@@ -68,7 +70,7 @@ export interface S2sDaemon {
     // How many times it said what the Messages page shows moved (the daemon pushes each as the `messages` domain).
     readonly changes: number;
     // Answers an outgoing request instead of the network when it returns a response.
-    intercept: ((url: string) => Response | undefined) | undefined;
+    intercept: Intercept | undefined;
     // The owner's guardrails an agent's send is held to: Comfort until a suite sets its own.
     guardrails: Partial<Guardrails>;
     // A request to this daemon as the person named (or nobody), JSON both ways.
@@ -135,7 +137,7 @@ const askersFor = (options: S2sDaemonOptions): AskerDeps => {
 
 // What a suite steers from outside: the requests going out, and the owner's guardrails; and what it counts.
 interface Hooks {
-    intercept: ((url: string) => Response | undefined) | undefined;
+    intercept: Intercept | undefined;
     guardrails: Partial<Guardrails>;
     readonly sent: string[];
     changes: number;

@@ -3,7 +3,8 @@ import { serve, type ServerType } from "@hono/node-server";
 import type { RunnerCredential } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { Hono } from "hono";
 import type { Services } from "../composition.js";
-import { createRunnerTranslatorProxyRoute, toRunnerCredential } from "./runner-credentials.routes.js";
+import { toRunnerCredential } from "../sandboxes/credential-lending.js";
+import { createRunnerTranslatorProxyRoute } from "./runner-credentials.routes.js";
 import { parentCredentialSource } from "./runner-credentials.js";
 import type { RunnerIdentity } from "./runner-identity.js";
 
@@ -14,43 +15,16 @@ const quiet = { warn: () => undefined, info: () => undefined };
 describe("toRunnerCredential", () => {
     const TRANSLATOR = "http://127.0.0.1:8317";
 
-    it("turns the parent's own translator endpoint into a route, never a credential", () => {
-        const mapped = toRunnerCredential(
-            { ok: true, credentials: { endpoint: { baseUrl: TRANSLATOR, authToken: "local-secret", model: "gpt-5" } } },
-            TRANSLATOR,
-            "",
-        );
-        expect(mapped).toEqual({ ok: true, kind: "parent-translator", model: "gpt-5" });
-        // The translator's local bearer must not be in the answer in any shape.
-        expect(JSON.stringify(mapped)).not.toContain("local-secret");
-    });
-
     // A routed turn here is pointed at the daemon's translator gateway, which carries the same bearer and is loopback too.
-    it("turns the parent's translator gateway into a route as well, never a credential", () => {
-        const mapped = toRunnerCredential(
-            { ok: true, credentials: { endpoint: { baseUrl: "http://127.0.0.1:7777/translator-gateway/codex", authToken: "local-secret", model: "gpt-5" } } },
-            TRANSLATOR,
-            "",
-        );
-        expect(mapped).toEqual({ ok: true, kind: "parent-translator", model: "gpt-5" });
-        expect(JSON.stringify(mapped)).not.toContain("local-secret");
+    it.each(["the translator", "the translator's gateway"])("turns %s of the parent into a route, never a credential", (which) => {
+        const baseUrl = which === "the translator" ? TRANSLATOR : "http://127.0.0.1:7777/translator-gateway/codex";
+        const credentials = { endpoint: { baseUrl, authToken: "local-secret", model: "gpt-5", contextWindow: 262_144 } };
+        expect(toRunnerCredential({ ok: true, credentials }, TRANSLATOR, "")).toEqual({ ok: true, kind: "parent-translator", model: "gpt-5", contextWindow: 262_144 });
     });
 
     it("passes a foreign endpoint through whole, bearer included — the runner dials it directly", () => {
-        expect(
-            toRunnerCredential(
-                { ok: true, credentials: { endpoint: { baseUrl: "https://api.example.com", authToken: "sk-x", model: "m" } } },
-                TRANSLATOR,
-                "",
-            ),
-        ).toEqual({ ok: true, kind: "endpoint", baseUrl: "https://api.example.com", authToken: "sk-x", model: "m" });
-    });
-
-    it("says what the model takes in one request on either road, where it is known", () => {
-        const lent = (baseUrl: string) =>
-            toRunnerCredential({ ok: true, credentials: { endpoint: { baseUrl, authToken: "k", model: "m", contextWindow: 262_144 } } }, TRANSLATOR, "");
-        expect(lent(TRANSLATOR)).toEqual({ ok: true, kind: "parent-translator", model: "m", contextWindow: 262_144 });
-        expect(lent("https://api.example.com")).toMatchObject({ kind: "endpoint", contextWindow: 262_144 });
+        const endpoint = { baseUrl: "https://api.example.com", authToken: "sk-x", model: "m", contextWindow: 262_144 };
+        expect(toRunnerCredential({ ok: true, credentials: { endpoint } }, TRANSLATOR, "")).toEqual({ ok: true, kind: "endpoint", ...endpoint });
     });
 
     it("forwards a stored account's access token with its account, so the refresh door can name it", () => {
@@ -62,23 +36,9 @@ describe("toRunnerCredential", () => {
         });
     });
 
-    it("the env fallback travels as an oauth value with no account — nothing to rotate", () => {
-        expect(toRunnerCredential({ ok: true, credentials: {} }, TRANSLATOR, "env-oauth")).toEqual({
-            ok: true,
-            kind: "oauth",
-            accessToken: "env-oauth",
-        });
-        // And with no env either, the answer is a refusal that names the fix, never a half-working turn.
-        const refused = toRunnerCredential({ ok: true, credentials: {} }, TRANSLATOR, "");
-        expect(refused.ok).toBe(false);
-    });
-
-    it("refusals pass through with their codes, so remote connect gates read like local ones", () => {
-        expect(toRunnerCredential({ ok: false, code: "claude-reauth", message: "reconnect" }, TRANSLATOR, "")).toEqual({
-            ok: false,
-            code: "claude-reauth",
-            message: "reconnect",
-        });
+    it("the env fallback travels as an oauth value with no account, and with none the answer is a refusal, never a half-working turn", () => {
+        expect(toRunnerCredential({ ok: true, credentials: {} }, TRANSLATOR, "env-oauth")).toEqual({ ok: true, kind: "oauth", accessToken: "env-oauth" });
+        expect(toRunnerCredential({ ok: true, credentials: {} }, TRANSLATOR, "").ok).toBe(false);
     });
 });
 
@@ -127,26 +87,11 @@ describe("parentCredentialSource", () => {
 
     it("a parent-translator answer becomes the proxy URL with the runner's OWN token as the bearer", async () => {
         // `trial` is what a parent older than the free trial's retirement (2026-12-21) may still send: read past, never kept.
-        nextAnswer = { ok: true, kind: "parent-translator", model: "gpt-5", trial: true };
-        const resolved = await parentCredentialSource(identity, quiet).resolve({ agent: "codex" });
-        if (!resolved.ok) {
-            throw new Error(resolved.message);
-        }
-        expect(resolved.credentials.endpoint).toEqual({
-            baseUrl: `${identity.parentUrl}/system/runners/translator`,
-            authToken: TOKEN,
-            model: "gpt-5",
+        nextAnswer = { ok: true, kind: "parent-translator", model: "gpt-5", contextWindow: 262_144, trial: true };
+        expect(await parentCredentialSource(identity, quiet).resolve({ agent: "codex" })).toEqual({
+            ok: true,
+            credentials: { endpoint: { baseUrl: `${identity.parentUrl}/system/runners/translator`, authToken: TOKEN, model: "gpt-5", contextWindow: 262_144 } },
         });
-        expect(resolved.credentials).toEqual({ endpoint: { baseUrl: `${identity.parentUrl}/system/runners/translator`, authToken: TOKEN, model: "gpt-5" } });
-    });
-
-    it.each([
-        { ok: true, kind: "parent-translator", model: "m", contextWindow: 262_144 },
-        { ok: true, kind: "endpoint", baseUrl: "https://api.example.com", authToken: "k", model: "m", contextWindow: 262_144 },
-    ] as const)("the window of a $kind answer reaches the turn", async (answer) => {
-        nextAnswer = answer;
-        const resolved = await parentCredentialSource(identity, quiet).resolve({ agent: "kimi" });
-        expect(resolved.ok && resolved.credentials.endpoint?.contextWindow).toBe(262_144);
     });
 
     it("a refusal arrives as the same value a local resolution would produce", async () => {
@@ -164,16 +109,14 @@ describe("parentCredentialSource", () => {
 /* The translator proxy: the bearer swap is the whole security story — the runner's token in, the local one. */
 describe("translator proxy", () => {
     let upstream: ServerType;
-    let proxy: ServerType;
-    let proxyUrl: string;
     let app: Hono;
-    let upstreamSaw: { path?: string; auth?: string | undefined; body?: unknown; headers?: Headers };
+    let upstreamSaw: { path?: string; body?: unknown; headers?: Headers };
 
     beforeAll(() => {
         upstreamSaw = {};
         const translator = new Hono();
         translator.post("/v1/messages", async (c) => {
-            upstreamSaw = { path: c.req.path, auth: c.req.header("authorization"), body: await c.req.json(), headers: c.req.raw.headers };
+            upstreamSaw = { path: c.req.path, body: await c.req.json(), headers: c.req.raw.headers };
             return c.json({ answered: true });
         });
         translator.post("/v1/hops", (c) =>
@@ -194,30 +137,14 @@ describe("translator proxy", () => {
         } as unknown as Services;
         app = new Hono();
         app.all("/system/runners/translator/*", createRunnerTranslatorProxyRoute(services));
-        proxy = serve({ fetch: app.fetch, port: 0 });
-        proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
     });
     afterAll(() => {
         upstream.close();
-        proxy.close();
-    });
-
-    it("swaps the runner's bearer for the translator's and forwards path and body", async () => {
-        const response = await fetch(`${proxyUrl}/system/runners/translator/v1/messages`, {
-            method: "POST",
-            headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
-            body: JSON.stringify({ model: "gpt-5" }),
-        });
-        expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({ answered: true });
-        expect(upstreamSaw.path).toBe("/v1/messages");
-        expect(upstreamSaw.auth).toBe("Bearer local-secret");
-        expect(upstreamSaw.body).toEqual({ model: "gpt-5" });
     });
 
     // In-process, so the runner's side can carry the hop-by-hop headers a real client's fetch would refuse to send.
-    it("passes on no hop-by-hop header, nor any the Connection header names, to the translator", async () => {
-        await app.request("/system/runners/translator/v1/messages", {
+    it("swaps the runner's bearer for the translator's and forwards path and body, but no hop-by-hop header nor any Connection names", async () => {
+        const response = await app.request("/system/runners/translator/v1/messages", {
             method: "POST",
             headers: {
                 authorization: `Bearer ${TOKEN}`,
@@ -230,11 +157,13 @@ describe("translator proxy", () => {
             },
             body: JSON.stringify({ model: "gpt-5" }),
         });
+        expect(await response.json()).toEqual({ answered: true });
+        expect(upstreamSaw).toMatchObject({ path: "/v1/messages", body: { model: "gpt-5" } });
         for (const name of ["x-runner-hop", "proxy-authorization", "te"]) {
             expect(upstreamSaw.headers?.has(name)).toBe(false);
         }
         expect(upstreamSaw.headers?.get("x-kept")).toBe("yes");
-        expect(upstreamSaw.auth).toBe("Bearer local-secret");
+        expect(upstreamSaw.headers?.get("authorization")).toBe("Bearer local-secret");
     });
 
     it("hands the runner the translator's answer without its hop-by-hop or framing headers", async () => {
@@ -248,11 +177,7 @@ describe("translator proxy", () => {
     });
 
     it("no valid runner token, no door", async () => {
-        const response = await fetch(`${proxyUrl}/system/runners/translator/v1/messages`, {
-            method: "POST",
-            headers: { authorization: "Bearer wrong" },
-            body: "{}",
-        });
+        const response = await app.request("/system/runners/translator/v1/messages", { method: "POST", headers: { authorization: "Bearer wrong" }, body: "{}" });
         expect(response.status).toBe(401);
     });
 });

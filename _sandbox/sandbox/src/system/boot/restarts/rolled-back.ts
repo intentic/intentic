@@ -13,7 +13,7 @@ import { bootHistoryDocument } from "./boot-history.js";
 const ROLLED_BACK_ENV = "INTENTIC_ROLLED_BACK";
 
 const BuildSchema = z.object({ hash: z.string(), builtAt: z.number() });
-export const RolledBackSchema = z.object({
+const RolledBackSchema = z.object({
     at: z.number(),
     from: BuildSchema,
     to: BuildSchema,
@@ -21,13 +21,13 @@ export const RolledBackSchema = z.object({
     error: z.string().optional(),
     step: z.string().optional(),
 });
-export type RolledBack = z.infer<typeof RolledBackSchema>;
+type RolledBack = z.infer<typeof RolledBackSchema>;
 
 // Read when this module loads, before the netd door forgets the daemon-only variables (daemon-env.ts).
 const told = process.env[ROLLED_BACK_ENV];
 
 /** What netd said, when this daemon runs the kept build; undefined otherwise or when it cannot be read. */
-export const rolledBackOf = (raw: string | undefined): RolledBack | undefined => {
+const rolledBackOf = (raw: string | undefined): RolledBack | undefined => {
     if (raw === undefined || raw === "") {
         return undefined;
     }
@@ -40,7 +40,7 @@ const builtAt = (at: number): string => new Date(at).toISOString().replace(/\.\d
 const firstLine = (error: string | undefined): string | undefined => error?.split("\n")[0]?.trim() || undefined;
 
 /** The owner's card for a boot on the kept build. */
-export const rolledBackProblem = (rolled: RolledBack): ManifestProblem => {
+const rolledBackProblem = (rolled: RolledBack): ManifestProblem => {
     const error = firstLine(rolled.error);
     return {
         kind: "invalidEntry",

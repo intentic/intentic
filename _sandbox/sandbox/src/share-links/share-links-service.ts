@@ -1,5 +1,6 @@
+import { keyedLock } from "@intentic/base/async";
 import type { ShareListAnswer, ShareSettingsBody } from "@intentic/api-contract/ingress";
-import { bytesToBase64Url, newLinkSecret, newShareId, type RandomSource } from "@intentic/sandbox-contract/crypto";
+import { bytesToBase64Url, newLinkSecret, newShareId } from "@intentic/sandbox-contract/crypto";
 import type {
     ShareLink,
     ShareLinkCreate,
@@ -25,7 +26,6 @@ export interface ShareLinksDeps extends Pick<LinkContext, "store" | "keepers" | 
     // The pages an older build shared conversations as, taken over before each list and withdrawn with their link.
     readonly pages?: OldPages;
     readonly now?: () => number;
-    readonly random?: RandomSource;
 }
 
 export interface ShareLinksService {
@@ -150,14 +150,14 @@ const keeperFor = async ({ keepers }: LinkContext, input: ShareLinkCreate): Prom
     }
 };
 
-const createLink = async (context: LinkContext, input: ShareLinkCreate, serially: Serial): Promise<ShareLink> => {
+const createLink = async (context: LinkContext, input: ShareLinkCreate, serially: ReturnType<typeof keyedLock<string>>): Promise<ShareLink> => {
     const created = context.now();
-    const id = newShareId(context.random);
+    const id = newShareId();
     const keptBy = await keeperFor(context, input);
     // Refusals first (a path, a size), before anything is made at the keeper.
     const snapshot = await snapshotWithin(context, { source: input.source, keptBy }, input.title);
-    const secret = newLinkSecret(context.random);
-    const keys = await accessKeys(id, secret, input.access, context.random);
+    const secret = newLinkSecret();
+    const keys = await accessKeys(id, secret, input.access);
     const expiresAt = expiresAtOf(input.expiry, created);
     const answer = await context.keepers[keptBy].create({ id, access: keys.enforced, expiresAt, notifyLabel: input.notify ? input.title : null });
     const link: StoredLink = {
@@ -249,7 +249,7 @@ const changeSettings = async (context: LinkContext, input: ShareLinkSettings): P
     const title = input.title ?? link.title;
     const body = settingsBody(link, input, context.now());
     if (input.access !== undefined && rekeys(link, input)) {
-        const keys = await accessKeys(link.id, secretOf(link), input.access, context.random);
+        const keys = await accessKeys(link.id, secretOf(link), input.access);
         if (link.manifest !== undefined && link.version > 0) {
             // The copy already shared, under the new key: an edit made since is not published until Update says so.
             link = await resealManifest(context, link, title, keys);
@@ -291,30 +291,10 @@ const removeLink = async (context: LinkContext, id: string, pages: OldPages | un
 
 /* the service */
 
-type Serial = <T>(id: string, work: () => Promise<T>) => Promise<T>;
-
-// One change at a time per link: two at once would take the same version, and the second's blobs would be refused.
-const serialPerLink = (): Serial => {
-    const running = new Map<string, Promise<unknown>>();
-    return <T>(id: string, work: () => Promise<T>): Promise<T> => {
-        const next = (running.get(id) ?? Promise.resolve()).then(work, work);
-        const settled = next.then(
-            () => undefined,
-            () => undefined,
-        );
-        running.set(id, settled);
-        void settled.then(() => {
-            if (running.get(id) === settled) {
-                running.delete(id);
-            }
-        });
-        return next;
-    };
-};
-
 export const createShareLinksService = (deps: ShareLinksDeps): ShareLinksService => {
-    const context: LinkContext = { store: deps.store, keepers: deps.keepers, snapshot: deps.snapshot, now: deps.now ?? Date.now, random: deps.random };
-    const serially = serialPerLink();
+    const context: LinkContext = { store: deps.store, keepers: deps.keepers, snapshot: deps.snapshot, now: deps.now ?? Date.now };
+    // One change at a time per link: two at once would take the same version, and the second's blobs would be refused.
+    const serially = keyedLock<string>();
     return {
         get: (id) => deps.store.get(id),
         list: async () => {

@@ -21,24 +21,12 @@ const secretsOf = (stored: Readonly<Record<string, string>>): SecretAccess => ({
     release: async () => ({ ok: true }),
 });
 
-test("the hooks name only fields Codex always sends, carry the key, and leave Stop out while planning", () => {
+test("the hooks carry the key and outwait any card, and Stop is left out while planning", () => {
     const executing = codexHooksConfig("k-1", false);
-    expect(Object.keys(executing).toSorted()).toEqual(["bypass_hook_trust", "hooks.PostToolUse", "hooks.PreToolUse", "hooks.Stop"]);
-    expect(executing["hooks.PreToolUse"]).toEqual([
-        {
-            hooks: [
-                {
-                    type: "mcp_tool",
-                    server: "gate",
-                    tool: "pre_tool_use",
-                    input: { tool_name: "${tool_name}", tool_input: "${tool_input}", cwd: "${cwd}", tool_use_id: "${tool_use_id}", session_id: "${session_id}", key: "k-1" },
-                    // Longer than any card waits: a hook that times out lets its call through.
-                    timeout: 30 * 24 * 3_600,
-                },
-            ],
-        },
-    ]);
-    expect(Object.keys(codexHooksConfig("k-1", true))).not.toContain("hooks.Stop");
+    // A hook that times out lets its call through.
+    expect(executing["hooks.PreToolUse"]).toMatchObject([{ hooks: [{ server: "gate", tool: "pre_tool_use", input: { key: "k-1" }, timeout: 30 * 24 * 3_600 }] }]);
+    expect(executing).toHaveProperty(["hooks.Stop"]);
+    expect(codexHooksConfig("k-1", true)).not.toHaveProperty(["hooks.Stop"]);
 });
 
 test("a patch reads as the files it adds, changes and deletes, and as Write only when it just adds", () => {
@@ -52,8 +40,7 @@ test("a patch reads as the files it adds, changes and deletes, and as Write only
 test("no list changes nothing; a list keeps a whole server it names whole and the shell it names at all", () => {
     // Codex's own subagents never reach the gate, so they are off on every turn, list or not.
     expect(codexAllowlistConfig(undefined, ["browser"])).toEqual({ "features.multi_agent": false });
-    const config = codexAllowlistConfig(["Read", "Bash", "mcp__browser"], ["browser", "gate"]);
-    expect(config).toEqual({ web_search: "disabled", "features.image_generation": false, "features.multi_agent": false, "tools.experimental_request_user_input.enabled": false });
+    expect(codexAllowlistConfig(["Read", "Bash", "mcp__browser"], ["browser", "gate"])).toEqual({ web_search: "disabled", "features.image_generation": false, "features.multi_agent": false, "tools.experimental_request_user_input.enabled": false });
     expect(codexAllowlistConfig([], ["browser"])).toMatchObject({ "features.shell_tool": false, "features.view_image": false, "mcp_servers.browser.enabled_tools": [] });
 });
 

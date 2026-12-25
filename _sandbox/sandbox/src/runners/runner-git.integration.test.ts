@@ -27,20 +27,31 @@ const git = async (cwd: string, args: string[]): Promise<string> =>
 const TOKEN = "irt_test-token";
 let parentWork: string;
 let parentHistory: string;
-let runnerWork: string;
-let runnerHistory: string;
 let mainBranch: string;
+let app: Hono;
 let server: ServerType;
 let identity: RunnerIdentity;
 
 const worktreesStub = { attached: async () => false, worktreeDir: () => "", withRepoLock: (_repo: string, task: () => Promise<unknown>) => task() } as unknown as AgentWorktrees;
-const lines: string[] = [];
+
+// The parent's git doors, over a repository on its history root or in its workspace.
+const doors = (historyRoot: string, root: string): Hono => {
+    const services = {
+        config: { historyRoot },
+        workspace: { root },
+        logger: { warn: () => undefined, info: () => undefined },
+        runners: { verify: async (presented: string) => (presented === TOKEN ? { kind: "enrolled", id: "test-runner" } : { kind: "unknown" }) },
+    } as unknown as Services;
+    const routes = new Hono();
+    routes.get("/system/runners/git/:repo/info/refs", createRunnerGitRefsRoute(services));
+    routes.post("/system/runners/git/:repo/git-upload-pack", createRunnerGitRpcRoute(services, "git-upload-pack"));
+    routes.post("/system/runners/git/:repo/git-receive-pack", createRunnerGitRpcRoute(services, "git-receive-pack"));
+    return routes;
+};
 
 beforeAll(async () => {
     parentWork = mkdtempSync(join(tmpdir(), "runner-parent-work-"));
     parentHistory = mkdtempSync(join(tmpdir(), "runner-parent-hist-"));
-    runnerWork = mkdtempSync(join(tmpdir(), "runner-work-"));
-    runnerHistory = mkdtempSync(join(tmpdir(), "runner-hist-"));
     await mkdir(join(parentHistory, "gits"), { recursive: true });
     await git(parentWork, ["init", "--separate-git-dir", join(parentHistory, "gits", "root")]);
     await writeFile(join(parentWork, "readme.md"), "hello from the parent\n");
@@ -49,15 +60,7 @@ beforeAll(async () => {
     mainBranch = await git(parentWork, ["symbolic-ref", "--short", "HEAD"]);
     await git(parentWork, ["branch", "agent/conv1"]);
 
-    const services = {
-        config: { historyRoot: parentHistory },
-        logger: { warn: () => undefined, info: () => undefined },
-        runners: { verify: async (presented: string) => (presented === TOKEN ? { kind: "enrolled", id: "test-runner" } : { kind: "unknown" }) },
-    } as unknown as Services;
-    const app = new Hono();
-    app.get("/system/runners/git/:repo/info/refs", createRunnerGitRefsRoute(services));
-    app.post("/system/runners/git/:repo/git-upload-pack", createRunnerGitRpcRoute(services, "git-upload-pack"));
-    app.post("/system/runners/git/:repo/git-receive-pack", createRunnerGitRpcRoute(services, "git-receive-pack"));
+    app = doors(parentHistory, parentWork);
     server = serve({ fetch: app.fetch, port: 0 });
     const port = (server.address() as AddressInfo).port;
     identity = { parentUrl: `http://127.0.0.1:${port}`, id: "test-runner", token: TOKEN, enrolledAt: 0 };
@@ -74,54 +77,55 @@ const sync = (op: "pull" | "push") => ({
     repos: [{ repo: "root", dir: "", mainBranch }],
 });
 
-test("a wrong token is a refused door, for the advertisement already", async () => {
-    const wrong = { ...identity, token: "not-it" };
-    await expect(
-        syncFromParent({ workspaceRoot: runnerWork, historyRoot: runnerHistory, worktrees: worktreesStub }, wrong, sync("pull"), () => undefined),
-    ).rejects.toThrow();
-});
-
-test("pull materializes the mirror: main line checked out, branch landed, git dir on the history root", async () => {
-    await syncFromParent({ workspaceRoot: runnerWork, historyRoot: runnerHistory, worktrees: worktreesStub }, identity, sync("pull"), (line) =>
-        lines.push(line),
-    );
-    expect(existsSync(join(runnerWork, "readme.md"))).toBe(true);
-    expect(await git(runnerWork, ["symbolic-ref", "--short", "HEAD"])).toBe(mainBranch);
-    // The real git dir lives on /history; the working dir just holds a pointer to it.
-    expect(existsSync(join(runnerHistory, "gits", "root"))).toBe(true);
-    expect(await git(runnerWork, ["rev-parse", "agent/conv1"])).toBe(await git(parentWork, ["rev-parse", "agent/conv1"]));
-    expect(lines.some((line) => line.includes("up to date"))).toBe(true);
-});
-
 const freshRunner = (): { workspaceRoot: string; historyRoot: string; worktrees: AgentWorktrees } => ({
     workspaceRoot: mkdtempSync(join(tmpdir(), "runner-work-")),
     historyRoot: mkdtempSync(join(tmpdir(), "runner-hist-")),
     worktrees: worktreesStub,
 });
 
+test("a wrong token is a refused door, for the advertisement already", async () => {
+    await expect(syncFromParent(freshRunner(), { ...identity, token: "not-it" }, sync("pull"), () => undefined)).rejects.toThrow();
+});
+
+// A runner whose link dropped raised one uncaught error per chunk still to come in the daemon, and a git that ended
+// before it read the whole request raised a write EPIPE.
+test("a runner that hangs up mid-answer, or sends more than git reads, raises nothing in the daemon", async () => {
+    const raised: unknown[] = [];
+    const note = (error: unknown) => void raised.push(error);
+    process.on("uncaughtException", note);
+    try {
+        const headers = { authorization: `Bearer ${TOKEN}` };
+        const advertised = await app.request("/system/runners/git/root/info/refs?service=git-upload-pack", { headers });
+        await advertised.body?.cancel();
+        const refused = await app.request("/system/runners/git/root/git-upload-pack", { method: "POST", headers, body: "not a pkt-line".repeat(500_000) });
+        expect(await refused.text()).toBe("");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(raised).toEqual([]);
+    } finally {
+        process.off("uncaughtException", note);
+    }
+});
+
 // The parent says where its lines are as it asks (RunnerSync mainTip, branchTip): two fetches per repo per turn otherwise.
-test("a pull whose tips the runner's copy already reads fetches nothing, and one whose main moved fetches it", async () => {
+test("a pull makes the mirror, fetches nothing while its tips are the parent's, and follows a main line that moved", async () => {
     const runner = freshRunner();
     const tips = async () => [{ repo: "root", dir: "", mainBranch, mainTip: await git(parentWork, ["rev-parse", mainBranch]), branchTip: await git(parentWork, ["rev-parse", "agent/conv1"]) }];
     await syncFromParent(runner, identity, { ...sync("pull"), repos: await tips() }, () => undefined);
+    expect(await git(runner.workspaceRoot, ["symbolic-ref", "--short", "HEAD"])).toBe(mainBranch);
+    // The real git dir lives on /history; the working dir just holds a pointer to it.
+    expect(existsSync(join(runner.historyRoot, "gits", "root"))).toBe(true);
+    expect(await git(runner.workspaceRoot, ["rev-parse", "agent/conv1"])).toBe(await git(parentWork, ["rev-parse", "agent/conv1"]));
 
-    // Nothing reaches the git door: a token it would refuse goes through, and nothing is said of a fetch.
-    const said: string[] = [];
-    await syncFromParent(runner, { ...identity, token: "not-it" }, { ...sync("pull"), repos: await tips() }, (line) => said.push(line));
-    expect(said.some((line) => line.includes("fetching from the parent"))).toBe(false);
-    expect(said).toContain("root: up to date");
+    // Nothing reaches the git door: a token it would refuse goes through.
+    await syncFromParent(runner, { ...identity, token: "not-it" }, { ...sync("pull"), repos: await tips() }, () => undefined);
 
     await writeFile(join(parentWork, "moved.md"), "main moved on\n");
     await git(parentWork, ["add", "moved.md"]);
     await git(parentWork, ["commit", "-m", "moved"]);
-    try {
-        const moved = await tips();
-        await syncFromParent(runner, identity, { ...sync("pull"), repos: moved }, () => undefined);
-        expect(await git(runner.workspaceRoot, ["rev-parse", "HEAD"])).toBe(moved[0]?.mainTip ?? "");
-        expect(existsSync(join(runner.workspaceRoot, "moved.md"))).toBe(true);
-    } finally {
-        await git(parentWork, ["reset", "--hard", "HEAD~1"]);
-    }
+    const moved = await tips();
+    await syncFromParent(runner, identity, { ...sync("pull"), repos: moved }, () => undefined);
+    expect(await git(runner.workspaceRoot, ["rev-parse", "HEAD"])).toBe(moved[0]?.mainTip ?? "");
+    expect(existsSync(join(runner.workspaceRoot, "moved.md"))).toBe(true);
 });
 
 test("a conversation branch the parent has not created yet starts at main", async () => {
@@ -154,73 +158,17 @@ test("concurrent pulls into one mirror all succeed", async () => {
     }
 });
 
-test("push lands on the incoming ref, and the checked-out main branch refuses a push outright", async () => {
-    await git(runnerWork, ["switch", "agent/conv1"]);
-    await writeFile(join(runnerWork, "work.md"), "what the runner did\n");
-    await git(runnerWork, ["add", "."]);
-    await git(runnerWork, ["commit", "-m", "runner work"]);
-    const tip = await git(runnerWork, ["rev-parse", "HEAD"]);
-    await pushToParent({ workspaceRoot: runnerWork, historyRoot: runnerHistory, worktrees: worktreesStub }, identity, sync("push"), () => undefined);
-    expect(await git(parentWork, ["rev-parse", runnerIncomingRef("conv1")])).toBe(tip);
-    const env = { ...process.env, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "http.extraHeader", GIT_CONFIG_VALUE_0: `Authorization: Bearer ${TOKEN}` };
-    await expect(
-        execFileAsync("git", ["push", `${identity.parentUrl}/system/runners/git/root`, `+agent/conv1:refs/heads/${mainBranch}`], {
-            cwd: runnerWork,
-            env,
-        }),
-    ).rejects.toThrow();
-});
-
 // A local-profile parent keeps no gits/<id> on its history root; the door must ask git where the repo actually lives.
-test("the door also serves a parent whose repo keeps its in-tree .git (the local profile)", async () => {
-    const localWork = mkdtempSync(join(tmpdir(), "runner-local-work-"));
-    const localHistory = mkdtempSync(join(tmpdir(), "runner-local-hist-"));
-    await git(localWork, ["init", "-q"]);
-    await writeFile(join(localWork, "local.md"), "a repo the user owns\n");
-    await git(localWork, ["add", "."]);
-    await git(localWork, ["commit", "-m", "local"]);
-
-    const services = {
-        config: { historyRoot: localHistory },
-        workspace: { root: localWork },
-        logger: { warn: () => undefined, info: () => undefined },
-        runners: { verify: async (presented: string) => (presented === TOKEN ? { kind: "enrolled", id: "test-runner" } : { kind: "unknown" }) },
-    } as unknown as Services;
-    const app = new Hono();
-    app.get("/system/runners/git/:repo/info/refs", createRunnerGitRefsRoute(services));
-    app.post("/system/runners/git/:repo/git-upload-pack", createRunnerGitRpcRoute(services, "git-upload-pack"));
-    const local = serve({ fetch: app.fetch, port: 0 });
-    try {
-        const url = `http://127.0.0.1:${(local.address() as AddressInfo).port}`;
-        const response = await fetch(`${url}/system/runners/git/root/info/refs?service=git-upload-pack`, {
-            headers: { authorization: `Bearer ${TOKEN}` },
-        });
-        expect(response.status).toBe(200);
-        expect(await response.text()).toContain("service=git-upload-pack");
-        // A repo id that climbs out of the workspace (`../../etc`) is nobody's repository.
-        const escaped = await fetch(`${url}/system/runners/git/${encodeURIComponent("../../etc")}/info/refs?service=git-upload-pack`, {
-            headers: { authorization: `Bearer ${TOKEN}` },
-        });
-        expect(escaped.status).toBe(404);
-    } finally {
-        local.close();
-    }
-});
-
-test("a second pull is incremental and reconciles the branch onto what the parent has", async () => {
-    await writeFile(join(parentWork, "second.md"), "the parent moved\n");
-    await git(parentWork, ["add", "."]);
-    await git(parentWork, ["commit", "-m", "second"]);
-    // The runner's checkout sits back on the main branch between turns, as the real flow leaves it.
-    await git(runnerWork, ["switch", mainBranch]);
-    await syncFromParent(
-        { workspaceRoot: runnerWork, historyRoot: runnerHistory, worktrees: worktreesStub },
-        identity,
-        sync("pull"),
-        () => undefined,
-    );
-    expect(await git(runnerWork, ["rev-parse", mainBranch])).toBe(await git(parentWork, ["rev-parse", mainBranch]));
-    expect(existsSync(join(runnerWork, "second.md"))).toBe(true);
+test("the door also serves a parent whose repo keeps its in-tree .git, and nothing outside its workspace", async () => {
+    const work = mkdtempSync(join(tmpdir(), "runner-local-work-"));
+    await git(work, ["init", "-q"]);
+    const local = doors(mkdtempSync(join(tmpdir(), "runner-local-hist-")), work);
+    const refsOf = (repo: string) =>
+        local.request(`/system/runners/git/${encodeURIComponent(repo)}/info/refs?service=git-upload-pack`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    const response = await refsOf("root");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("service=git-upload-pack");
+    expect((await refsOf("../../etc")).status).toBe(404);
 });
 
 // A runner with conversation `id`'s branch pulled and checked out in a worktree of its own, as a turn there leaves it.
@@ -332,17 +280,11 @@ test("a push of a branch the parent already has makes no push", async () => {
 // 2026-11-23: a failed or stopped turn never reaches the land that commits a checkout's leftovers, so its push carried
 // the branch's tip alone, and the next pull moved its edits to a rescue ref on the runner. The push commits them first.
 test("a push commits what the turn left uncommitted in its checkout before delivering the branch", async () => {
-    await git(parentWork, ["branch", "-f", "agent/conv4", mainBranch]);
-    const runner = freshRunner();
-    const conv4 = { ...sync("pull"), conversationId: "conv4", branch: "agent/conv4" };
-    await syncFromParent(runner, identity, conv4, () => undefined);
-    const checkout = join(mkdtempSync(join(tmpdir(), "runner-checkout-")), "conv4");
-    await git(runner.workspaceRoot, ["worktree", "add", checkout, "agent/conv4"]);
-    const attached = { ...runner, worktrees: { ...worktreesStub, attached: async () => true, worktreeDir: () => checkout }, titleOf: () => "Fix the readme" };
+    const { runner, checkout, push } = await checkedOut("conv4", "Fix the readme");
     await writeFile(join(checkout, "readme.md"), "edited by a turn that failed\n");
     await writeFile(join(checkout, "new.md"), "untracked\n");
 
-    await pushToParent(attached, identity, { ...conv4, op: "push" }, () => undefined);
+    await pushToParent(runner, identity, push, () => undefined);
 
     const delivered = runnerIncomingRef("conv4");
     expect(await git(parentWork, ["show", `${delivered}:readme.md`])).toBe("edited by a turn that failed");
@@ -351,16 +293,21 @@ test("a push commits what the turn left uncommitted in its checkout before deliv
     expect(await git(checkout, ["status", "--porcelain"])).toBe("");
 });
 
+test("the checked-out main branch refuses a push outright", async () => {
+    const { checkout } = await checkedOut("conv11");
+    await writeFile(join(checkout, "work.md"), "what the runner did\n");
+    await git(checkout, ["add", "."]);
+    await git(checkout, ["commit", "-m", "runner work"]);
+    const env = { ...process.env, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "http.extraHeader", GIT_CONFIG_VALUE_0: `Authorization: Bearer ${TOKEN}` };
+    await expect(execFileAsync("git", ["push", `${identity.parentUrl}/system/runners/git/root`, `+HEAD:refs/heads/${mainBranch}`], { cwd: checkout, env })).rejects.toThrow(
+        "refusing to update checked out branch",
+    );
+});
+
 // Review, 2026-11-23: a push while the runner's turn is still running (the parent stopped following it, or its link
 // dropped) must not commit the checkout mid-write: the branch's tip goes alone, and the edits stay where they are.
 test("a push while the runner's turn still runs delivers the branch's tip alone and leaves the checkout as it is", async () => {
-    await git(parentWork, ["branch", "-f", "agent/conv5", mainBranch]);
-    const runner = freshRunner();
-    const conv5 = { ...sync("pull"), conversationId: "conv5", branch: "agent/conv5" };
-    await syncFromParent(runner, identity, conv5, () => undefined);
-    const checkout = join(mkdtempSync(join(tmpdir(), "runner-checkout-")), "conv5");
-    await git(runner.workspaceRoot, ["worktree", "add", checkout, "agent/conv5"]);
-    const attached = { ...runner, worktrees: { ...worktreesStub, attached: async () => true, worktreeDir: () => checkout } };
+    const { runner, checkout, push } = await checkedOut("conv5");
     await writeFile(join(checkout, "done.md"), "committed by the turn\n");
     await git(checkout, ["add", "."]);
     await git(checkout, ["commit", "-m", "the turn's commit"]);
@@ -368,7 +315,7 @@ test("a push while the runner's turn still runs delivers the branch's tip alone 
     const tip = await git(checkout, ["rev-parse", "HEAD"]);
     const live = { held: () => ({ state: "live" as const, events: 1, acked: 0 }), settle: async () => undefined, delivered: () => undefined };
 
-    for await (const line of syncHeld(live, attached, identity, { ...conv5, op: "push" })) {
+    for await (const line of syncHeld(live, runner, identity, push)) {
         void line;
     }
 

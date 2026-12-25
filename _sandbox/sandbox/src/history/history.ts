@@ -19,11 +19,9 @@ import { COMMON_EXCLUDES, EMPTY_TREE, repoGitDir, syncRootExcludes } from "../wo
 import { createGitDirReaper } from "./git-dir-reaper.js";
 import { hidesFromTheFeed, largeFilesConfig, leaveOutOfSnapshot } from "./large-files.js";
 import { collectScopes, cutScopes, retentionBases } from "./restore-point-retention.js";
-import { defaultRunner, type HistoryGitRunner, type WorkspaceHistoryOptions } from "./history-git.js";
+import { defaultRunner, type WorkspaceHistoryOptions } from "./history-git.js";
 import { bareIn, sanitizeLabel, type Scope, type ScopeCommit, scopeNamer } from "./history-scopes.js";
 import { createScopeHeads, snapshotIndex } from "./scope-heads.js";
-
-export type { HistoryGitRunner, WorkspaceHistoryOptions } from "./history-git.js";
 
 // Daemon-owned workspace history: each scope (/work root or a discovered repo) gets a bare git dir under
 // <historyRoot>/scopes via a private index; the agent's repos, branches and HEAD are never touched. The timeline shows
@@ -120,11 +118,7 @@ const changeSweeps = (changes: ChangeFeed, sweep: () => Promise<void>, failed: (
     };
 };
 
-export const createWorkspaceHistory = (
-    options: WorkspaceHistoryOptions,
-    git: HistoryGitRunner = defaultRunner,
-): WorkspaceHistory => {
-    const { workspace, historyRoot, logger } = options;
+export const createWorkspaceHistory = ({ workspace, historyRoot, logger }: WorkspaceHistoryOptions, git = defaultRunner): WorkspaceHistory => {
     const scopesRoot = join(historyRoot, "scopes");
 
     const scopeOf = scopeNamer(scopesRoot, workspace);
@@ -252,16 +246,12 @@ export const createWorkspaceHistory = (
         readonly commits: Map<string, string>;
     }
 
-    interface HistoryIndex {
-        // Every snapshot group, newest first, hidden interval captures included (restore/stateAt need them).
-        readonly groups: SnapshotGroup[];
-    }
-
     // Caches historyIndex() while `indexRead` is fresh: `indexRead.changed()` (a change, a restore, a cut) or INDEX_MAX_MS ends it.
-    let indexCache: HistoryIndex | undefined;
+    let indexCache: SnapshotGroup[] | undefined;
     const indexRead = freshness({ maxAgeMs: INDEX_MAX_MS });
 
-    const historyIndex = async (): Promise<HistoryIndex> => {
+    // Every snapshot group, newest first, hidden interval captures included (restore/stateAt need them).
+    const historyIndex = async (): Promise<SnapshotGroup[]> => {
         if (indexCache !== undefined && indexRead.fresh()) {
             return indexCache;
         }
@@ -269,7 +259,7 @@ export const createWorkspaceHistory = (
         indexRead.taken();
         // Per scope, each snapshot id's place in that scope's log, newest first: 0 is its head.
         const positions: Map<string, number>[] = [];
-        const byId = new Map<string, { id: string; at: number; trigger: SnapshotTrigger; label?: string; commits: Map<string, string> }>();
+        const byId = new Map<string, SnapshotGroup & { at: number }>();
         for (const scope of await knownScopes()) {
             const log = await scopeLog(scope);
             positions.push(new Map(log.map((commit, index) => [commit.id, index])));
@@ -300,12 +290,12 @@ export const createWorkspaceHistory = (
             }
             return b.at - a.at;
         };
-        indexCache = { groups: [...byId.values()].toSorted(newestFirst) };
+        indexCache = [...byId.values()].toSorted(newestFirst);
         return indexCache;
     };
 
     // The checkpoint timeline, what list/diff/restore expose; interval captures never surface here.
-    const visibleGroups = async (): Promise<SnapshotGroup[]> => (await historyIndex()).groups.filter((group) => VISIBLE_TRIGGERS.has(group.trigger));
+    const visibleGroups = async (): Promise<SnapshotGroup[]> => (await historyIndex()).filter((group) => VISIBLE_TRIGGERS.has(group.trigger));
 
     const findGroup = async (id: string): Promise<SnapshotGroup | undefined> => (await visibleGroups()).find((group) => group.id === id);
 
@@ -323,9 +313,15 @@ export const createWorkspaceHistory = (
         if (own !== undefined) {
             return own;
         }
-        const { groups } = await historyIndex();
+        const groups = await historyIndex();
         const position = groups.findIndex((candidate) => candidate.id === group.id);
         return position === -1 ? undefined : groups.slice(position + 1).find((older) => older.commits.has(scope.name))?.commits.get(scope.name);
+    };
+
+    // The two commits a checkpoint's diff of a scope pairs: its state at the previous visible checkpoint, and at this one.
+    const sidesAt = async (scope: Scope, group: SnapshotGroup): Promise<{ from: string | undefined; to: string | undefined }> => {
+        const base = await previousVisible(group);
+        return { from: base && (await stateAt(scope, base)), to: await stateAt(scope, group) };
     };
 
     const STATUS_BY_LETTER: Record<string, SnapshotChange["status"]> = { A: "added", M: "modified", D: "deleted", T: "type-changed" };
@@ -476,18 +472,12 @@ export const createWorkspaceHistory = (
             if (group === undefined) {
                 return undefined;
             }
-            const base = await previousVisible(group);
             const changes: SnapshotChange[] = [];
             for (const scope of await knownScopes()) {
-                const to = await stateAt(scope, group);
-                if (to === undefined) {
-                    continue;
+                const { from, to } = await sidesAt(scope, group);
+                if (to !== undefined && from !== to) {
+                    changes.push(...(await scopeDiff(scope, from ?? EMPTY_TREE, to)));
                 }
-                const from = base !== undefined ? await stateAt(scope, base) : undefined;
-                if (from === to) {
-                    continue;
-                }
-                changes.push(...(await scopeDiff(scope, from ?? EMPTY_TREE, to)));
             }
             return changes;
         },
@@ -497,12 +487,10 @@ export const createWorkspaceHistory = (
                 return undefined;
             }
             const scope = scopeOf(scopeName);
-            const to = await stateAt(scope, group);
+            const { from, to } = await sidesAt(scope, group);
             if (to === undefined) {
                 return undefined;
             }
-            const base = await previousVisible(group);
-            const from = base !== undefined ? await stateAt(scope, base) : undefined;
             const before = from !== undefined ? await fileAt(scope, from, path) : undefined;
             const after = await fileAt(scope, to, path);
             const flagged = before?.binary === true || after?.binary === true;
@@ -529,13 +517,9 @@ export const createWorkspaceHistory = (
                 return undefined;
             }
             const scope = scopeOf(scopeName);
-            if (side === "after") {
-                const to = await stateAt(scope, group);
-                return to === undefined ? undefined : { dir: scope.gitDir, spec: `${to}:${path}` };
-            }
-            const base = await previousVisible(group);
-            const from = base !== undefined ? await stateAt(scope, base) : undefined;
-            return from === undefined ? undefined : { dir: scope.gitDir, spec: `${from}:${path}` };
+            const { from, to } = await sidesAt(scope, group);
+            const sha = side === "after" ? to : from;
+            return sha === undefined ? undefined : { dir: scope.gitDir, spec: `${sha}:${path}` };
         },
         restore: async (id) => {
             const group = await findGroup(id);
@@ -549,11 +533,11 @@ export const createWorkspaceHistory = (
             // The cut under the lock (a failed one can still have moved the boundary, so the list is read again); the gc
             // after it, outside: pruned with a grace, it never takes what a snapshot beside it is writing.
             const cut = await serialize(async () => {
-                const outcome = await cutScopes({ git, logger, scopes: await knownScopes(), bareOf: bare }, before);
+                const outcome = await cutScopes({ git, logger, bareOf: bare }, await knownScopes(), before);
                 indexRead.changed();
                 return outcome;
             });
-            await collectScopes({ git, logger, bareOf: bare, graceMs: options.retentionGraceMs, now: options.now }, cut.collect);
+            await collectScopes({ git, logger, bareOf: bare }, cut.collect);
             return cut.removed;
         },
     };

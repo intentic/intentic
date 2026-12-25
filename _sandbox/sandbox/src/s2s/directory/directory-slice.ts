@@ -27,10 +27,6 @@ export interface S2sDirectorySlice {
     readonly s2sDirectory: S2sDirectory;
 }
 
-// The daemon trusts no attestation issuer of its own yet: an issuer list is the network extension's setting, not one the
-// daemon reads, so every hit's `trustedVouches` is 0 until a sandbox-wide setting exists.
-const NO_TRUSTED_ISSUERS = async (): Promise<readonly string[]> => [];
-
 export const s2sDirectorySlice = defineSlice<S2sDirectorySlice>({
     build: ({ config, logger, whole }: Pick<CompositionCore, "config" | "logger" | "whole">) => {
         const { problem, addressIo } = daemonAddressing(config);
@@ -43,7 +39,6 @@ export const s2sDirectorySlice = defineSlice<S2sDirectorySlice>({
             resolve: async (address) => resolveAddress(address, addressIo),
             hostProblem: problem,
             contacts: { list: async () => whole().s2s.contacts.list() },
-            trustedIssuers: NO_TRUSTED_ISSUERS,
             now: Date.now,
         });
         const changed = (): void => publishRuntimeChange("directory");

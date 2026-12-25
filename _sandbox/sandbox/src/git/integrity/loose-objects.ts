@@ -49,7 +49,7 @@ export interface LooseScan {
 }
 
 /** Reads every loose object under `commonDir`, until `deadline` (epoch ms). */
-export const scanLooseObjects = async (commonDir: string, deadline: number, now: () => number = Date.now): Promise<LooseScan> => {
+export const scanLooseObjects = async (commonDir: string, deadline: number): Promise<LooseScan> => {
     const objects = join(commonDir, "objects");
     const fanouts = (await namesIn(objects)).filter((name) => FANOUT.test(name)).toSorted();
     const bad: BadObject[] = [];
@@ -57,7 +57,7 @@ export const scanLooseObjects = async (commonDir: string, deadline: number, now:
     for (const fanout of fanouts) {
         const names = (await namesIn(join(objects, fanout))).filter((name) => REST.test(name));
         for (const name of names) {
-            if (now() > deadline) {
+            if (Date.now() > deadline) {
                 return { scanned, bad, cut: true };
             }
             const path = join("objects", fanout, name);

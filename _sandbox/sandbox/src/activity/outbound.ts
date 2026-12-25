@@ -137,7 +137,7 @@ export const sniffedCommands = (services: Pick<Services, "outwardActions" | "log
         },
     );
 
-export interface OutboundSniffer {
+interface OutboundSniffer {
     readonly observe: (event: AgentEvent) => void;
     // Record calls whose results never arrived (aborted turns).
     readonly flush: () => void;

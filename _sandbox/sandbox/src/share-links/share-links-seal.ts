@@ -1,6 +1,6 @@
 import type { FileHandle } from "node:fs/promises";
 import { blockByHead, contentTypeOf } from "../public/public-files.js";
-import { ISHARE_CHUNK_BYTES, ishareBlobSize, ishareChunkCount, type IshareSealer, ishareSealer, type RandomSource } from "@intentic/sandbox-contract/crypto";
+import { ISHARE_CHUNK_BYTES, ishareBlobSize, ishareChunkCount, type IshareSealer, ishareSealer } from "@intentic/sandbox-contract/crypto";
 import { withRegularFile } from "../store/plain-files/regular-file.js";
 import { type LinkKeeper, LinkKeeperError } from "./link-keeper.js";
 import { type SnapshotFile, SnapshotRefusal } from "./share-links-snapshot.js";
@@ -48,12 +48,11 @@ export interface SealTarget {
     readonly id: string;
     // What the blob is sealed under: the link's master for a manifest, the version's content key for a file.
     readonly key: Uint8Array;
-    readonly random?: RandomSource | undefined;
 }
 
 // Seals and uploads bytes as one blob.
 export const uploadBytes = async (target: SealTarget, blobId: string, bytes: Uint8Array): Promise<void> => {
-    const sealer = ishareSealer(target.key, blobId, target.random);
+    const sealer = ishareSealer(target.key, blobId);
     await target.keeper.blob(target.id, blobId, { length: ishareBlobSize(bytes.length), chunks: sealedFromBytes(sealer, bytes) });
 };
 
@@ -69,7 +68,7 @@ export const uploadFile = async (target: SealTarget, blobId: string, file: Snaps
         if (info.size !== file.size) {
             return undefined;
         }
-        const sealer = ishareSealer(target.key, blobId, target.random);
+        const sealer = ishareSealer(target.key, blobId);
         await target.keeper.blob(target.id, blobId, { length: ishareBlobSize(info.size), chunks: sealedFromHandle(sealer, handle, file) });
         return info.size;
     }).catch((error: Error) => {

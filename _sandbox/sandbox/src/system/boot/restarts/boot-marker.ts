@@ -16,6 +16,7 @@ import { pruneDiagnosticReports } from "./diagnostic-reports.js";
 import { type Assembled, collectPostMortem, notePostMortem, postMortemForRecord, type PostMortemSources } from "./post-mortem.js";
 import {
     describePreviousRun,
+    type EndedRun,
     endedUncleanly,
     type EndFacts,
     type PreviousRun,
@@ -38,21 +39,9 @@ import {
 
 export const MARKER_FILE = "daemon-exit.json";
 
-export interface ExitMarker extends ProcessIdentity {
-    readonly state: "running" | "exited";
-    readonly startedAt: number;
-    readonly endedAt?: number;
-    readonly exitCode?: number;
-    // The build this run was (build-info.ts), so the next boot can say which one ended.
-    readonly version?: string;
-    readonly commit?: string;
+export interface ExitMarker extends ProcessIdentity, EndedRun {
     // PID 1's start, by which the next boot tells a daemon restart from a container restart.
     readonly containerStartTicks?: number;
-    // Set on exit: whether the run went through the daemon's stop (daemon-stop.ts announceStop), the signal that asked
-    // for it, and its initiator in words. An exit without the stop (an uncaught exception, a fatal boot) is not graceful.
-    readonly graceful?: boolean;
-    readonly signal?: string;
-    readonly stopReason?: string;
 }
 
 // Diagnostic reports --report-on-fatalerror (and --report-on-signal) write next to the logs, named report.<date>.<time>.<pid>.<thread>.<sequence>.json
@@ -133,7 +122,7 @@ export const previousRunDied = (): boolean => previousDied;
 
 // The one stop under way (daemon-stop.ts announceStop), for the exit marker to record: absent means the process ended
 // without going through the stop, which the next boot reads as a crash.
-export interface NotedStop {
+interface NotedStop {
     readonly signal?: string;
     readonly reason: string;
 }
@@ -172,7 +161,7 @@ export const previousRun = (): PreviousRun | undefined => lastPrevious;
 // which a restart that only restarted the container does not do.
 const TMP_MARKER = join(tmpdir(), ".intentic-daemon-run");
 
-export interface ClaimOptions {
+interface ClaimOptions {
     readonly now?: number;
     readonly tmpMarker?: string;
     // Where an unclean stop's post-mortem reads the kernel's log and the memory records; a test hands its own.
@@ -362,7 +351,7 @@ export const writeRestartIntent = (logsDir: string, intent: Omit<RestartIntent, 
  * Appends one boot's record, keeping the newest RESTARTS_KEPT. Synchronous, as the boot marker is: claimBootMarker files
  * it from prepareDaemonProcess, which runs before the boot awaits anything.
  */
-export const appendRestart = (logsDir: string, record: RestartRecord): void => {
+const appendRestart = (logsDir: string, record: RestartRecord): void => {
     const path = join(logsDir, RESTARTS_FILE);
     let kept: string[] = [];
     try {

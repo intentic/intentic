@@ -81,13 +81,9 @@ const optionsOf = async (input: RoutedAgentTurn, sealed = false): Promise<AcpTur
 };
 
 // On 2026-11-22 a Qwen Code subagent spawned on `qwen4-max` ran on the agent's own default: the arm never passed it on.
-test("a turn naming a model asks the agent's session for it, sealed or not", async () => {
+// The picker offers an installed agent no model list and sends its row's empty id.
+test("a turn naming a model asks the agent's session for it, sealed or not; the picker's empty one leaves the agent its own pick", async () => {
     expect(await optionsOf(turn({ model: "qwen4-max" }))).toEqual({ model: "qwen4-max" });
     expect(await optionsOf(turn({ model: "qwen4-max" }), true)).toEqual({ model: "qwen4-max" });
-});
-
-// The picker offers an installed agent no model list and sends its row's empty id.
-test("a turn naming no model, or the picker's empty one, leaves the agent its own pick", async () => {
-    expect(await optionsOf(turn())).toEqual({});
     expect(await optionsOf(turn({ model: "" }))).toEqual({});
 });

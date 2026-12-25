@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { ToolCallContent } from "@intentic/sandbox-contract/events/requests";
 import { displayNameOf } from "@intentic/agent-context/tool-calls";
@@ -16,38 +17,19 @@ const num = (value: unknown): number => (typeof value === "number" ? value : 0);
 // Structured diffs from a Pi edit/write input, in Pi's own argument spelling (`edit`: {path, edits: [{oldText,
 // newText}]}, `write`: {path, content}); the shared editDiffContent only reads the Claude/OpenCode spellings.
 // Unrecognized shapes degrade to undefined, never throw.
+const EditArgs = z.object({ path: z.string(), edits: z.array(z.unknown()) });
+const HunkSchema = z.object({ oldText: z.string(), newText: z.string() });
+const WriteArgs = z.object({ path: z.string(), content: z.string() });
 const piEditDiffs = (name: string, args: unknown, cwd: string): ToolCallContent[] | undefined => {
-    if (typeof args !== "object" || args === null) {
-        return undefined;
-    }
-    const record = args as Record<string, unknown>;
-    const rawPath = record["path"];
-    if (typeof rawPath !== "string") {
-        return undefined;
-    }
-    const path = workspacePath(rawPath, cwd) ?? rawPath;
-    if (name === "Edit") {
-        const edits = record["edits"];
-        if (!Array.isArray(edits)) {
-            return undefined;
-        }
-        const hunks = edits.flatMap((entry): ToolCallContent[] => {
-            const edit = entry as Record<string, unknown>;
-            const oldText = edit["oldText"];
-            const newText = edit["newText"];
-            return typeof oldText === "string" && typeof newText === "string" ? [diffContent(path, oldText, newText)] : [];
-        });
-        return hunks.length > 0 ? hunks : undefined;
-    }
+    const placed = (path: string) => workspacePath(path, cwd) ?? path;
     if (name === "Write") {
-        const content = record["content"];
-        return typeof content === "string" ? [diffContent(path, undefined, content)] : undefined;
+        const { data } = WriteArgs.safeParse(args);
+        return data && [diffContent(placed(data.path), undefined, data.content)];
     }
-    return undefined;
+    const edit = name === "Edit" ? EditArgs.safeParse(args).data : undefined;
+    const hunks = (edit?.edits ?? []).flatMap((entry) => HunkSchema.safeParse(entry).data ?? []);
+    return edit === undefined || hunks.length === 0 ? undefined : hunks.map((hunk) => diffContent(placed(edit.path), hunk.oldText, hunk.newText));
 };
-
-// The provider's sentence, as Pi's own client passes it on; read where every runtime's is (codedFailure).
-const failureFrame = (message: string): AgentEvent => ({ kind: "error", message });
 
 // The assistant's prose as frames: streamed, or accumulated into the capture while a plan phase holds text back (that
 // text is the plan), with leaked reasoning streamed as thinking where `thinkTags` asks for it (pi-think.ts).
@@ -120,7 +102,8 @@ export const createPiEventMapper = (cwd: string, holdText = false, thinkTags = f
                 }
                 if (message["stopReason"] === "error") {
                     capture.errored = true;
-                    return [failureFrame(str(message["errorMessage"]) ?? "The model call failed.")];
+                    // The provider's sentence as Pi's own client passes it on; read where every runtime's is (codedFailure).
+                    return [{ kind: "error", message: str(message["errorMessage"]) ?? "The model call failed." }];
                 }
                 return [];
             }
@@ -183,7 +166,7 @@ export const createPiEventMapper = (cwd: string, holdText = false, thinkTags = f
                 }
                 capture.errored = true;
                 // Pi rode the provider's errors out until its retries ran out; the last of them says why.
-                return [failureFrame(str(event["finalError"]) ?? "The provider kept failing and Pi gave up retrying.")];
+                return [{ kind: "error", message: str(event["finalError"]) ?? "The provider kept failing and Pi gave up retrying." }];
             }
             case "compaction_end": {
                 const result = event["result"] as Record<string, unknown> | null | undefined;

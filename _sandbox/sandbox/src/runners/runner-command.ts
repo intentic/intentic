@@ -1,15 +1,17 @@
-import { execFile, spawn } from "node:child_process";
+import { type ChildProcessByStdio, execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { promisify } from "node:util";
+import { whenAborted } from "@intentic/base/async";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import type { RunnerCommand, RunnerCommandAttach, RunnerCommandFrame, RunnerCommandStart } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { endSession } from "../seams/session-processes.js";
 import { opt } from "../opt.js";
-import { createTreePool, measureTree, offloadTreeRoom, treeSlotPath, treesFor, type TreeLease, type TreePool } from "./offload/offload-trees.js";
+import { measureTree, type TreeLease, type TreePool } from "./offload/offload-trees.js";
 import { HeldCommand } from "./offload/held-commands.js";
 import { expandOutputs, NO_OUTPUTS, type OutputFile, planOutputs } from "./offload/runner-outputs.js";
 import { watchSessionPeak } from "./offload/session-memory.js";
@@ -63,16 +65,13 @@ const PREPARED_STAMP = "intentic-offload-prepared";
 const PREPARE_SCRIPT = "offload:prepare";
 
 export interface RunnerCommandDeps {
-    // Where offload trees live, one per repo.
-    readonly offloadRoot: string;
     // The parent's git door for a repo, and the environment that authenticates a fetch through it.
     readonly gitUrl: (repo: string) => string;
     readonly gitEnv: NodeJS.ProcessEnv;
     // Runs a line under this runner's heavy table (agent-terminals.ts queueWhole): its heavy programs queue here as they start.
     readonly queue: (line: string) => Promise<string>;
-    // The trees lines run in, leased one per run; by default as many as the runner's memory holds builds for, each new one
-    // only where the disk holds it. The daemon's own (runners-slice.ts), which its idle reclaim also reads.
-    readonly trees?: TreePool;
+    // The trees lines run in, leased one per run: the daemon's own (runners-slice.ts), which its idle reclaim also reads.
+    readonly trees: TreePool;
     // How long a run nobody follows waits for its parent (held-commands.ts COMMAND_UNFOLLOWED_MS unless a test says).
     readonly unfollowedMs?: number;
     // How much of a run's output it keeps for a parent to read on (held-commands.ts COMMAND_FRAMES_BUDGET_BYTES unless a
@@ -84,9 +83,6 @@ const gitIn = async (deps: RunnerCommandDeps, cwd: string, args: readonly string
     const { stdout } = await execFileAsync("git", [...args], { cwd, env: { ...deps.gitEnv, ...env }, maxBuffer: 256 * 1024 * 1024, encoding: "utf8" });
     return stdout;
 };
-
-// A repo's first tree, the one a runner used before trees were pooled.
-export const offloadTreeOf = (offloadRoot: string, repo: string): string => treeSlotPath(offloadRoot, repo, 0);
 
 // Ends a line started in a session of its own: the leader too, which endSession spares (it is a job pane's runner
 // there), since `bash -c` execs its last command in place and the leader is often the very process to stop.
@@ -105,6 +101,19 @@ const endLine = async (pid: number): Promise<void> => {
     }
 };
 
+// Ends a line once `signal` aborts, or now if it already has: a stop can come while the tree is being made ready. Its
+// pipes are let go after it, so a process that left the session (a server that called setsid) cannot hold the run, and
+// its tree, open for as long as it lives. Answers how to stop listening.
+const endOnAbort = (child: ChildProcessByStdio<null, Readable, Readable>, signal: AbortSignal): (() => void) =>
+    whenAborted(signal, () => {
+        if (child.pid !== undefined) {
+            void endLine(child.pid).finally(() => {
+                child.stdout.destroy();
+                child.stderr.destroy();
+            });
+        }
+    });
+
 // Runs one setup line in the tree (an install, the prepare script), its output narrated as status; throws on failure.
 const setupLine = (cwd: string, line: string, say: (text: string) => void, signal: AbortSignal): Promise<void> =>
     new Promise((resolve, reject) => {
@@ -121,15 +130,10 @@ const setupLine = (cwd: string, line: string, say: (text: string) => void, signa
         };
         child.stdout.on("data", read);
         child.stderr.on("data", read);
-        const stop = (): void => void (child.pid === undefined ? undefined : endLine(child.pid));
-        signal.addEventListener("abort", stop, { once: true });
-        // A stop that came while the tree was being made ready fires no listener added after it.
-        if (signal.aborted) {
-            stop();
-        }
+        const unlisten = endOnAbort(child, signal);
         child.on("error", reject);
         child.on("close", (code) => {
-            signal.removeEventListener("abort", stop);
+            unlisten();
             if (code === 0) {
                 resolve();
             } else {
@@ -241,17 +245,12 @@ const runLine = async (line: string, cwd: string, env: NodeJS.ProcessEnv, push: 
             }
         });
     }
-    const stop = (): void => void (child.pid === undefined ? undefined : endLine(child.pid));
-    signal.addEventListener("abort", stop, { once: true });
-    // A stop that came while the tree was being made ready (a fetch takes no signal) fires no listener added after it.
-    if (signal.aborted) {
-        stop();
-    }
+    const unlisten = endOnAbort(child, signal);
     const exit = await new Promise<{ code: number; signal?: string }>((resolve) => {
         child.on("error", () => resolve({ code: 127 }));
         child.on("close", (code, killed) => resolve(killed === null ? { code: code ?? 1 } : { code: 128 + 15, signal: killed }));
     });
-    signal.removeEventListener("abort", stop);
+    unlisten();
     const durationMs = Date.now() - startedAt;
     const peakMemoryMb = peak?.stop();
     // The line is back, so nothing it started should outlive it here either.
@@ -285,7 +284,7 @@ const endingOf = async (
     }
     const tooBig = Buffer.byteLength(patch) > PATCH_CEILING_BYTES;
     if (tooBig) {
-        say(`the line changed ${String(Math.round(Buffer.byteLength(patch) / 1024 / 1024))} MB of tracked files; too much to be an edit, so it stays on this runner`);
+        say(`the line changed ${String(Math.round(Buffer.byteLength(patch) / MB))} MB of tracked files; too much to be an edit, so it stays on this runner`);
     }
     const outputs = input.outputs.length === 0 ? { files: [], missing: [] } : await expandOutputs(tree, input.outputs);
     // What another tree of this work would grow to, kept for the next job here (offload-trees.ts) and sent to the
@@ -319,7 +318,6 @@ const finalExit = (done: Ending, tooBig: readonly string[]): ExitFrame => ({
 
 export const createRunnerCommands = (deps: RunnerCommandDeps): RunningCommands => {
     const held = new Map<string, HeldCommand>();
-    const trees = deps.trees ?? createTreePool(deps.offloadRoot, treesFor(), offloadTreeRoom(deps.offloadRoot));
 
     // Leases a tree, brings it to the snapshot, runs the line and reads what it left. Never throws: every way it ends is
     // an Ending.
@@ -328,7 +326,7 @@ export const createRunnerCommands = (deps: RunnerCommandDeps): RunningCommands =
         let tree: string;
         let lease: TreeLease;
         try {
-            lease = await trees.acquire(input.repo, signal, say, input.diskMb === undefined ? undefined : input.diskMb * MB);
+            lease = await deps.trees.acquire(input.repo, signal, say, input.diskMb && input.diskMb * MB);
             holder.lease = lease;
             tree = await prepareTree(deps, lease.tree, input, say, signal);
         } catch (error) {

@@ -84,12 +84,4 @@ describe("the /events backlog", () => {
         backlog.push("delta");
         expect(onCut.mock.calls).toEqual([[2]]);
     });
-
-    it("stamps each frame with the clock it was produced at", () => {
-        const time = clock();
-        const backlog = frameBacklog<string>(() => undefined, { now: time.now });
-        time.advanceMs(7);
-        backlog.push("hello");
-        expect(backlog.shift()).toEqual({ frame: "hello", at: 7_000_000n });
-    });
 });

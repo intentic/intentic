@@ -69,7 +69,7 @@ const shaOf = async (dir: string, ref: string, git: GitRunner): Promise<string> 
     (await git(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])).stdout.trim();
 
 // The merged tree, or the paths that clash. `merge-tree` exits 1 on a conflict with the tree and the conflicted paths
-// on stdout; any other failure is not an answer and propagates.
+// on stdout (`-z`, since a name with a letter outside ASCII is quoted otherwise); any other failure is not an answer and propagates.
 const mergedTree = async (
     dir: string,
     ours: string,
@@ -77,18 +77,14 @@ const mergedTree = async (
     git: GitRunner,
 ): Promise<{ readonly tree: string } | { readonly conflicted: readonly string[] }> => {
     try {
-        const { stdout } = await git(dir, ["merge-tree", "--write-tree", "--name-only", "--no-messages", ours, theirs]);
-        return { tree: stdout.split("\n")[0]?.trim() ?? "" };
+        const { stdout } = await git(dir, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs]);
+        return { tree: stdout.split("\0")[0] ?? "" };
     } catch (cause) {
         const failure = GitFailureSchema.safeParse(cause);
         if (!failure.success || failure.data.code !== 1) {
             throw cause;
         }
-        const paths = failure.data.stdout
-            .split("\n")
-            .slice(1)
-            .map((line) => line.trim())
-            .filter((line) => line !== "");
+        const paths = failure.data.stdout.split("\0").slice(1).filter((path) => path !== "");
         return { conflicted: [...new Set(paths)] };
     }
 };
@@ -144,7 +140,7 @@ export const integrateUpstream = async (
 };
 
 // Integrates what `fetchTracked` last brought in, under the same lock as `integrateUpstream`.
-export const followTracked = async (dir: string, tracked: Tracked, options: FollowOptions, git: GitRunner = defaultGit): Promise<FollowOutcome> => {
-    const { ahead, behind } = await upstreamOf(dir, tracked.branch, git);
-    return behind === 0 ? { status: "current", ahead } : integrateUpstream(dir, tracked.upstream, { ahead, behind }, options, git);
+export const followTracked = async (dir: string, tracked: Tracked, options: FollowOptions): Promise<FollowOutcome> => {
+    const { ahead, behind } = await upstreamOf(dir, tracked.branch);
+    return behind === 0 ? { status: "current", ahead } : integrateUpstream(dir, tracked.upstream, { ahead, behind }, options);
 };

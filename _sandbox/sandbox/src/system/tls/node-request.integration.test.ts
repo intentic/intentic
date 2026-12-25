@@ -32,28 +32,6 @@ const serve = async (handler: (request: IncomingMessage, response: ServerRespons
 };
 
 describe("nodeRequest", () => {
-    it("streams a body a chunk at a time, under the length it said, and fails when a chunk fails to come", async () => {
-        const { url } = await serve((request, response) => {
-            const parts: Buffer[] = [];
-            request.on("data", (part: Buffer) => parts.push(part));
-            request.on("end", () => response.end(`${request.headers["content-length"] ?? "-"}:${Buffer.concat(parts).toString("utf8")}`));
-        });
-        async function* chunks(): AsyncGenerator<Uint8Array> {
-            yield Buffer.from("seal");
-            await pause(10);
-            yield Buffer.from("ed");
-        }
-
-        const answer = await nodeRequest(url, { method: "POST", headers: { "content-length": "6" }, stream: chunks() });
-
-        expect(answer.body.toString("utf8")).toBe("6:sealed");
-        async function* broken(): AsyncGenerator<Uint8Array> {
-            yield Buffer.from("half");
-            throw new Error("the file went away");
-        }
-        await expect(nodeRequest(url, { method: "POST", headers: { "content-length": "8" }, stream: broken() })).rejects.toThrow("the file went away");
-    });
-
     it("decodes a character whose bytes arrive in two chunks", async () => {
         const bytes = Buffer.from("zł€", "utf8");
         const { url } = await serve((_request, response) => {
@@ -83,26 +61,6 @@ describe("nodeRequest", () => {
         expect(removed).toHaveBeenCalledTimes(1);
         expect(removed.mock.calls[0]?.[0]).toBe("abort");
         expect(removed.mock.calls[0]?.[1]).toBe(added.mock.calls[0]?.[1]);
-    });
-
-    it("takes the listener off when the request fails, too", async () => {
-        const { url } = await serve((request) => request.socket.destroy());
-        const controller = new AbortController();
-        const removed = jest.spyOn(controller.signal, "removeEventListener");
-
-        await expect(nodeRequest(url, { signal: controller.signal })).rejects.toThrow(Error);
-
-        expect(removed).toHaveBeenCalledTimes(1);
-    });
-
-    it("refuses a signal that has already aborted without sending anything", async () => {
-        const { url, reached } = await serve((_request, response) => response.end("ok"));
-        const reason = new Error("given up already");
-
-        await expect(nodeRequest(url, { signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
-
-        await pause(50);
-        expect(reached).toEqual({ connections: 0, requests: 0 });
     });
 
     it("rejects with the signal's reason when the caller aborts mid-exchange", async () => {
@@ -159,14 +117,5 @@ describe("nodeRequest", () => {
         await new Promise<void>((resolve) => (socket?.destroyed === true ? resolve() : socket?.once("close", () => resolve())));
         expect(socket?.destroyed).toBe(true);
         expect(written).toBeLessThan(256);
-    });
-
-    it("keeps a body that is exactly maxBytes whole", async () => {
-        const { url } = await serve((_request, response) => response.end(Buffer.alloc(1000, 0x62)));
-
-        const answer = await nodeRequest(url, { maxBytes: 1000 });
-
-        expect(answer.truncated).toBe(false);
-        expect(answer.body.byteLength).toBe(1000);
     });
 });

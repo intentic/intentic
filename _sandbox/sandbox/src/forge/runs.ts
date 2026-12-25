@@ -1,5 +1,6 @@
 import { forgeAccount, forgeForkOwner, forgeRepository, type InputParameter } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import { isPipelineInFlight, type PipelineRun, type PipelineStatus } from "@intentic/sandbox-contract/schemas/ci";
+import { opt } from "../opt.js";
 import type { ForgeProject } from "./projects.js";
 
 export const epoch = (iso: string | undefined | null): number => {
@@ -7,8 +8,13 @@ export const epoch = (iso: string | undefined | null): number => {
     return Number.isNaN(parsed) ? 0 : parsed;
 };
 
-// Whether a run/job is over; only then is the span between its timestamps a duration, not elapsed-so-far or queue wait.
-export const isSettled = (status: PipelineStatus): boolean => !isPipelineInFlight(status);
+// How long a run or job took: the span between its timestamps once it is over, before which it is elapsed-so-far or queue
+// wait.
+export const spanned = (status: PipelineStatus, from: number, to: number): number | undefined =>
+    isPipelineInFlight(status) || to <= from ? undefined : Math.round((to - from) / 1000);
+
+// A field the forge gave a name to: an empty one is left out as an absent one is.
+const named = <K extends string>(key: K, value: string | null | undefined) => opt(key, value === "" || value === null ? undefined : value);
 
 // ---- github: Actions workflow runs ----
 
@@ -96,11 +102,11 @@ export const githubRun = (project: Pick<ForgeProject, "repo" | "project">, run: 
         host: "github",
         project: project.project,
         runId: run.id,
-        ...(run.display_title !== undefined && run.display_title !== "" ? { title: run.display_title } : {}),
-        ...(run.actor?.login !== undefined && run.actor.login !== "" ? { authorName: run.actor.login } : {}),
-        ...(run.actor?.avatar_url !== undefined && run.actor.avatar_url !== "" ? { authorAvatarUrl: run.actor.avatar_url } : {}),
-        ...(run.event !== undefined && run.event !== "" ? { trigger: run.event } : {}),
-        ...(run.name !== undefined && run.name !== "" ? { workflow: run.name } : {}),
+        ...named("title", run.display_title),
+        ...named("authorName", run.actor?.login),
+        ...named("authorAvatarUrl", run.actor?.avatar_url),
+        ...named("trigger", run.event),
+        ...named("workflow", run.name),
         branch: run.head_branch ?? "",
         ...(fork ? { fork: true } : {}),
         parameters: githubRunParameters(project, run, fork),
@@ -108,7 +114,7 @@ export const githubRun = (project: Pick<ForgeProject, "repo" | "project">, run: 
         status,
         url: run.html_url,
         createdAt: epoch(run.created_at),
-        ...(isSettled(status) && ended > started ? { durationSeconds: Math.round((ended - started) / 1000) } : {}),
+        ...opt("durationSeconds", spanned(status, started, ended)),
     };
 };
 
@@ -161,24 +167,24 @@ export const gitlabRun = (project: Pick<ForgeProject, "repo" | "project">, pipel
     const created = epoch(pipeline.created_at);
     const updated = epoch(pipeline.updated_at);
     // A named pipeline takes priority; fall back to the commit subject only when unnamed.
-    const title = pipeline.name !== undefined && pipeline.name !== null && pipeline.name !== "" ? pipeline.name : meta.title;
+    const title = pipeline.name === "" ? meta.title : (pipeline.name ?? meta.title);
     const trigger = pipeline.source ?? meta.trigger;
     return {
         repo: project.repo,
         host: "gitlab",
         project: project.project,
         runId: pipeline.id,
-        ...(title !== undefined && title !== "" ? { title } : {}),
-        ...(meta.authorName !== undefined && meta.authorName !== "" ? { authorName: meta.authorName } : {}),
-        ...(meta.authorAvatarUrl !== undefined && meta.authorAvatarUrl !== "" ? { authorAvatarUrl: meta.authorAvatarUrl } : {}),
-        ...(trigger !== undefined && trigger !== "" ? { trigger } : {}),
+        ...named("title", title),
+        ...named("authorName", meta.authorName),
+        ...named("authorAvatarUrl", meta.authorAvatarUrl),
+        ...named("trigger", trigger),
         branch: pipeline.ref,
         parameters: gitlabRunParameters(project, undefined),
         sha: pipeline.sha,
         status,
         url: pipeline.web_url,
         createdAt: created,
-        ...(isSettled(status) && updated > created ? { durationSeconds: Math.round((updated - created) / 1000) } : {}),
+        ...opt("durationSeconds", spanned(status, created, updated)),
     };
 };
 
@@ -223,15 +229,15 @@ export const gitlabHookRun = (project: Pick<ForgeProject, "repo" | "project">, h
         host: "gitlab",
         project: project.project,
         runId: attributes.id,
-        ...(title !== undefined && title !== null && title !== "" ? { title } : {}),
-        ...(author !== undefined && author !== "" ? { authorName: author } : {}),
-        ...(hook.user?.avatar_url !== undefined && hook.user.avatar_url !== "" ? { authorAvatarUrl: hook.user.avatar_url } : {}),
+        ...named("title", title),
+        ...named("authorName", author),
+        ...named("authorAvatarUrl", hook.user?.avatar_url),
         branch: attributes.ref,
         parameters: gitlabRunParameters(project, hook.user),
         sha: attributes.sha,
         status: gitlabStatus(attributes.status),
         url: attributes.url ?? `${hook.project.web_url}/-/pipelines/${attributes.id}`,
         createdAt: epoch(attributes.created_at),
-        ...(attributes.duration !== undefined && attributes.duration !== null ? { durationSeconds: attributes.duration } : {}),
+        ...opt("durationSeconds", attributes.duration ?? undefined),
     };
 };

@@ -4,7 +4,7 @@ import type { HeadroomReading, HeadroomSource, HeadroomTarget } from "../../usag
 import { readMuseUsage } from "../../usage/muse/muse-usage.js";
 import { readZaiUsage } from "../../usage/zai/zai-usage.js";
 import { opt } from "../../opt.js";
-import { META_LOGIN_HOSTS, MUSE_USER_AGENT } from "./meta-login.js";
+import { META_KEY_URL, MUSE_USER_AGENT } from "./meta-login.js";
 import type { StoredKeyAccount } from "./minted-credentials.js";
 import type { MintedSlice } from "./minted-provider.js";
 
@@ -32,7 +32,7 @@ const USAGE: Record<MintedProvider, MintedUsage> = {
         reader: ({ signInToken }, access) =>
             signInToken === undefined
                 ? undefined
-                : () => readMuseUsage({ signInToken, url: META_LOGIN_HOSTS.mint, userAgent: MUSE_USER_AGENT, ...access }),
+                : () => readMuseUsage({ signInToken, url: META_KEY_URL, userAgent: MUSE_USER_AGENT, ...access }),
     },
     zai: {
         reader: ({ apiKey, variant }, access) => {

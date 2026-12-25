@@ -583,10 +583,10 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         whole,
         ...turnEngineOf(whole),
         previousRunDied,
-        cardSettled: (requestId, conversationId) => void whole().pushSender.withdraw(awaitingResolved(conversationId, `awaiting-${requestId}`)),
+        cardSettled: (requestId, conversationId) => void whole().pushSender.withdraw(awaitingResolved(conversationId, requestId)),
         away: sandboxAwayAnswers(whole),
     });
-    const { agents, conversations, cards } = conversationsParts.slice;
+    const { agents, conversations } = conversationsParts.slice;
     const invariants = createInvariantRegistry(logger);
     const processesSlice = createProcessesSlice({ config, logger, desktopEnv });
     // The ACP connection pool implements ACP terminal/* over the processes' terminal runner, so both share one instance.
@@ -847,11 +847,6 @@ export const wireReactions = (services: Services): void => {
     );
     services.events.subscribe("turn.finished", (finished) => notifyTurnFinished(services, finished));
     services.events.subscribe("run.started", (started) => mentionsOfRun(services, started));
-    // Each card's own push is replaced as it settles (conversations-slice.ts); this is the conversation-wide tag an ask
-    // goes out under when its card could not be read, which nothing but the turn's end can say is over.
-    services.events.subscribe("turn.finished", ({ conversationId }) =>
-        services.pushSender.withdraw(awaitingResolved(conversationId, `awaiting-${conversationId}`)),
-    );
     services.events.subscribe("tree.changed", ({ label }) =>
         services.history.snapshot("turn", label).catch((error: unknown) => services.logger.warn({ err: error }, "history: turn snapshot failed")),
     );

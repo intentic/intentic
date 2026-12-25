@@ -1,4 +1,4 @@
-import { mapPool } from "@intentic/base/async";
+import { mapPool, serialLock } from "@intentic/base/async";
 import { exitCodeOf } from "@intentic/base/errors";
 import { type RunnerSync, runnerGitUrl, runnerIncomingRef } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { ROOT_REPO } from "../workspace/layout/repo-discovery.js";
@@ -30,13 +30,7 @@ export { gitEnv, type RunnerSyncDeps, type SyncSay } from "./mirror/mirror-git.j
 // One sync at a time on this runner. Every pull moves the same parking refs and checks out the same main line in the
 // shared working dir, so two conversations dispatched here together (a fan-out) would otherwise race on the repo's
 // index.lock and on each other's parked refs, failing one turn before it starts.
-let gitWork: Promise<unknown> = Promise.resolve();
-const exclusively = <T>(work: () => Promise<T>): Promise<T> => {
-    const run = gitWork.then(work, work);
-    // allow(silent-catch): the failure is the caller's, through `run`; the chain only needs to know this one is over.
-    gitWork = run.catch(() => undefined);
-    return run;
-};
+const exclusively = serialLock();
 
 // How many of a sync's repos are worked at once. They share nothing but the link: one at a time, an eleven-repo
 // workspace spent ~45 s on every push and pull (ginger-v2nz, 2026-11-24), most of it on repos the turn never touched.

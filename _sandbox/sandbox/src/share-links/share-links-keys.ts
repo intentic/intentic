@@ -7,7 +7,6 @@ import {
     isharePasswordCheckDigest,
     isharePasswordKey,
     newPasswordSalt,
-    type RandomSource,
 } from "@intentic/sandbox-contract/crypto";
 import type { ShareLinkAccess, ShareLinkAccessInput } from "@intentic/sandbox-contract/schemas/share-link";
 import type { StoredLink } from "./share-links-store.js";
@@ -29,17 +28,17 @@ export interface AccessKeys {
 // Invitees as the platform keys them: trimmed, lower-cased, once each.
 export const inviteEmails = (emails: readonly string[]): string[] => [...new Set(emails.map((email) => email.trim().toLowerCase()))];
 
-const passwordKeys = async (id: string, secret: Uint8Array, password: string, random: RandomSource | undefined): Promise<AccessKeys> => {
-    const salt = newPasswordSalt(random);
+const passwordKeys = async (id: string, secret: Uint8Array, password: string): Promise<AccessKeys> => {
+    const salt = newPasswordSalt();
     const passwordKey = await isharePasswordKey({ id, password, salt });
     const checkDigest = Buffer.from(isharePasswordCheckDigest(isharePasswordCheck(id, passwordKey))).toString("hex");
     const master = ishareMasterKey({ id, secret, passwordKey });
     return { enforced: { kind: "password", salt: bytesToBase64Url(salt), checkDigest }, stored: { kind: "password" }, master, masterKey: bytesToBase64Url(master) };
 };
 
-export const accessKeys = async (id: string, secret: Uint8Array, access: ShareLinkAccessInput, random: RandomSource | undefined): Promise<AccessKeys> => {
+export const accessKeys = async (id: string, secret: Uint8Array, access: ShareLinkAccessInput): Promise<AccessKeys> => {
     if (access.kind === "password") {
-        return passwordKeys(id, secret, access.password, random);
+        return passwordKeys(id, secret, access.password);
     }
     const master = ishareMasterKey({ id, secret });
     if (access.kind === "invite") {

@@ -1,6 +1,7 @@
 import { startPeriodic } from "@intentic/base/async";
 import type { DiskPressure, DiskPressureLevel, StorageScan } from "@intentic/sandbox-contract/schemas/metrics";
 import type { Logger } from "pino";
+import { present } from "../../../opt.js";
 import type { HistorySpace } from "./checkout-space.js";
 
 // THE DISK-PRESSURE WATCH (2026-11-03). On 11-02 shinobi's history volume went from 4% free to nothing in seventeen
@@ -72,7 +73,7 @@ export interface DiskPressureDeps {
     readonly now: () => number;
 }
 
-export interface DiskPressureWatch {
+interface DiskPressureWatch {
     readonly tick: () => Promise<void>;
     readonly state: () => DiskPressure;
 }
@@ -106,13 +107,6 @@ const relieve = async (
 
 const UNMEASURED: DiskPressure = { level: "ok", freeBytes: 0, totalBytes: 0, measuredAt: 0, using: [] };
 
-const withHostLimit = (state: DiskPressure, space: HistorySpace): DiskPressure => {
-    if (space.limitedBy !== undefined) {
-        state.limitedBy = space.limitedBy;
-    }
-    return state;
-};
-
 export const createDiskPressureWatch = (deps: DiskPressureDeps): DiskPressureWatch => {
     let state: DiskPressure = UNMEASURED;
     // The worst level the owner was told of since the disk last had room.
@@ -141,7 +135,7 @@ export const createDiskPressureWatch = (deps: DiskPressureDeps): DiskPressureWat
             }
         }
         const moved = level !== state.level || reaped !== state.reaped || state.limitedBy?.drive !== space.limitedBy?.drive;
-        const next = withHostLimit({
+        state = {
             level,
             freeBytes: space.freeBytes,
             totalBytes: space.totalBytes,
@@ -152,11 +146,8 @@ export const createDiskPressureWatch = (deps: DiskPressureDeps): DiskPressureWat
                     return undefined;
                 }),
             ),
-        }, space);
-        if (reaped !== undefined) {
-            next.reaped = reaped;
-        }
-        state = next;
+            ...present({ limitedBy: space.limitedBy, reaped }),
+        };
         if (pressureLevel(space, reapBelow) === "ok") {
             told = "ok";
         } else if ((level === "low" || level === "critical") && RANK[level] > RANK[told]) {

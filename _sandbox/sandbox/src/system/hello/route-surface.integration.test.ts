@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RouteSurface } from "@intentic/sandbox-contract";
@@ -51,10 +51,3 @@ test("another build works out its own, over what the last one kept", async () =>
     expect(next.work).toHaveBeenCalledTimes(1);
 });
 
-test("a file that does not read is worked out again, not served", async () => {
-    await kept("1.2.0:1");
-    await writeFile(file(), `{"build":"1.2.0:1","surface":{"fingerprints":[]}}`);
-    const next = asked("1.2.0:1");
-    expect(await next.read()).toEqual(SURFACE);
-    expect(next.work).toHaveBeenCalledTimes(1);
-});

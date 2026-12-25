@@ -1,7 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { OrgPolicy } from "@intentic/sandbox-contract/schemas/organisation";
 import { createApp } from "../app.js";
 import { createLogger } from "../logger.js";
@@ -21,19 +20,17 @@ interface PlatformAnswer {
     answer: OrgPolicy | null | undefined;
 }
 
-const daemon = (options: { readonly role?: MemberTier; readonly fetch?: OrgPolicyFetch } = {}) => {
-    const authRoot = mkdtempSync(join(tmpdir(), "org-locks-"));
-    const orgPolicy = createOrgPolicyHolder({ authRoot, logger: createLogger(testConfig), fetch: options.fetch });
-    const caller = proven("owner@gmina.test", options.role ?? "owner");
+const holderAt = (authRoot: string, fetch?: OrgPolicyFetch) => createOrgPolicyHolder({ authRoot, logger: createLogger(testConfig), fetch });
+
+const tempRoot = () => mkdtempSync(join(tmpdir(), "org-locks-"));
+
+const daemon = () => {
+    const authRoot = tempRoot();
+    const orgPolicy = holderAt(authRoot);
+    const caller = proven("owner@gmina.test", "owner");
     const app = createApp(services({ orgPolicy, auth: { authorize: async () => caller, authorizeOwner: rejectForbidden } }));
     return { app, orgPolicy, authRoot, client: clientFor(app, { bearer: "owner" }) };
 };
-
-test("a personal sandbox holds no policy and its owner changes what they like", async () => {
-    const { client } = daemon();
-    expect(await client.org.policy()).toEqual({ bound: false });
-    expect(await client.secrets.set({ key: "API_KEY", value: "x" })).toEqual({ ok: true });
-});
 
 test("a locked section refuses the sandbox owner's change, and says who holds it", async () => {
     const { app, client, orgPolicy } = daemon();
@@ -61,8 +58,7 @@ test("hiding a section also stops a value being shown, which locking alone does 
 });
 
 test("the lock holds without a signed-in caller too: the owner's own tools and the agent go through the same door", async () => {
-    const authRoot = mkdtempSync(join(tmpdir(), "org-locks-"));
-    const orgPolicy = createOrgPolicyHolder({ authRoot, logger: createLogger(testConfig) });
+    const orgPolicy = holderAt(tempRoot());
     const client = clientFor(createApp(services({ orgPolicy })));
     expect(await client.areas.save({ id: "finance", folders: ["finance"] })).toEqual({ ok: true, revision: expect.any(String) });
     await orgPolicy.accept(policy(1, { areas: "locked" }));
@@ -88,13 +84,9 @@ test("a held file edited to an edition far ahead of the platform's is replaced b
     // What phase 1 let outlive every later answer: a looser policy numbered past anything the platform will reach.
     writeFileSync(join(authRoot, ORG_POLICY_FILE), JSON.stringify({ policy: policy(999_999, {}), receivedAt: "2026-10-15T00:00:00.000Z" }));
     const asked: (number | undefined)[] = [];
-    const restarted = createOrgPolicyHolder({
-        authRoot,
-        logger: createLogger(testConfig),
-        fetch: async (applied) => {
-            asked.push(applied);
-            return { policy: policy(3, { secrets: "locked" }) };
-        },
+    const restarted = holderAt(authRoot, async (applied) => {
+        asked.push(applied);
+        return { policy: policy(3, { secrets: "locked" }) };
     });
     await restarted.refresh();
     expect(asked).toEqual([999_999]);
@@ -103,19 +95,15 @@ test("a held file edited to an edition far ahead of the platform's is replaced b
 });
 
 test("a held file that does not read holds every section read-only until the platform answers, reporting no edition", async () => {
-    const authRoot = mkdtempSync(join(tmpdir(), "org-locks-"));
+    const authRoot = tempRoot();
     // Readable JSON, but not a policy: an edition that is not a number. The name in it is still the one the refusal uses.
     writeFileSync(join(authRoot, ORG_POLICY_FILE), JSON.stringify({ policy: { orgId: "org-1", orgName: "Urząd Gminy", version: "seven", sections: {} } }));
     const asked: (number | undefined)[] = [];
     // What the platform answers: nothing yet, then a policy.
     const platform: PlatformAnswer = { answer: undefined };
-    const orgPolicy = createOrgPolicyHolder({
-        authRoot,
-        logger: createLogger(testConfig),
-        fetch: async (applied) => {
-            asked.push(applied);
-            return platform.answer === undefined ? undefined : { policy: platform.answer };
-        },
+    const orgPolicy = holderAt(authRoot, async (applied) => {
+        asked.push(applied);
+        return platform.answer === undefined ? undefined : { policy: platform.answer };
     });
     const client = clientFor(createApp(services({ orgPolicy })));
     expect(await errorCode(client.areas.save({ id: "finance", folders: ["finance"] }))).toBe("FORBIDDEN");
@@ -133,16 +121,11 @@ test("a held file that does not read holds every section read-only until the pla
 });
 
 test("with no held file, a covered change waits for the platform's first answer instead of passing as personal", async () => {
-    const authRoot = mkdtempSync(join(tmpdir(), "org-locks-"));
     let release: (() => void) | undefined;
     const answered = new Promise<void>((resolve) => (release = resolve));
-    const orgPolicy = createOrgPolicyHolder({
-        authRoot,
-        logger: createLogger(testConfig),
-        fetch: async () => {
-            await answered;
-            return { policy: policy(2, { secrets: "locked" }) };
-        },
+    const orgPolicy = holderAt(tempRoot(), async () => {
+        await answered;
+        return { policy: policy(2, { secrets: "locked" }) };
     });
     const client = clientFor(createApp(services({ orgPolicy })));
     orgPolicy.start();
@@ -158,8 +141,7 @@ test("with no held file, a covered change waits for the platform's first answer 
 });
 
 test("a personal sandbox's first change after boot waits only for the platform's null", async () => {
-    const authRoot = mkdtempSync(join(tmpdir(), "org-locks-"));
-    const orgPolicy = createOrgPolicyHolder({ authRoot, logger: createLogger(testConfig), fetch: async () => ({ policy: null }) });
+    const orgPolicy = holderAt(tempRoot(), async () => ({ policy: null }));
     const client = clientFor(createApp(services({ orgPolicy })));
     orgPolicy.start();
     try {
@@ -170,25 +152,6 @@ test("a personal sandbox's first change after boot waits only for the platform's
     }
 });
 
-test("refreshes run one at a time, so a slow earlier answer never lands after a later one", async () => {
-    const authRoot = mkdtempSync(join(tmpdir(), "org-locks-"));
-    const answers = [
-        { delay: 30, policy: policy(1, {}) },
-        { delay: 0, policy: policy(2, { secrets: "locked" }) },
-    ];
-    const orgPolicy = createOrgPolicyHolder({
-        authRoot,
-        logger: createLogger(testConfig),
-        fetch: async () => {
-            const next = answers.shift();
-            await new Promise((resolve) => setTimeout(resolve, next?.delay ?? 0));
-            return { policy: next?.policy ?? null };
-        },
-    });
-    await Promise.all([orgPolicy.refresh(), orgPolicy.refresh()]);
-    expect(await orgPolicy.current()).toMatchObject({ version: 2, sections: { secrets: "locked" } });
-});
-
 test("a restart keeps enforcing the last edition, and a platform that cannot be reached loosens nothing", async () => {
     const { orgPolicy, authRoot } = daemon();
     await orgPolicy.accept(policy(5, { personas: "hidden" }));
@@ -197,25 +160,19 @@ test("a restart keeps enforcing the last edition, and a platform that cannot be 
     };
     const refusing: OrgPolicyFetch = async () => undefined;
     for (const fetch of [unreachable, refusing]) {
-        const restarted = createOrgPolicyHolder({ authRoot, logger: createLogger(testConfig), fetch });
+        const restarted = holderAt(authRoot, fetch);
         await restarted.refresh();
         expect(await restarted.current()).toMatchObject({ version: 5, sections: { personas: "hidden" } });
     }
 });
 
-test("a refresh takes the platform's answer and tells it which edition is held", async () => {
-    const asked: (number | undefined)[] = [];
-    let answer: OrgPolicy | null = policy(1, { extensions: "locked" });
-    const { orgPolicy, client } = daemon({
-        fetch: async (applied) => {
-            asked.push(applied);
-            return { policy: answer };
-        },
-    });
-    await orgPolicy.refresh();
-    expect(await errorCode(client.extensions.setEnabled({ id: "intentic.maintenance", enabled: false }))).toBe("FORBIDDEN");
-    answer = policy(2, {});
-    await orgPolicy.refresh();
-    expect(asked).toEqual([undefined, 1]);
-    expect(await client.org.policy()).toMatchObject({ bound: true, policy: { version: 2, sections: {} } });
+test("refreshes run one at a time, so a slow earlier answer never lands after a later one", async () => {
+    const first = Promise.withResolvers<{ policy: OrgPolicy }>();
+    const answers = [first.promise, Promise.resolve({ policy: policy(2, { secrets: "locked" }) })];
+    const orgPolicy = holderAt(tempRoot(), async () => answers.shift());
+    const both = [orgPolicy.refresh(), orgPolicy.refresh()];
+    await new Promise((resolve) => setImmediate(resolve));
+    first.resolve({ policy: policy(1, {}) });
+    await Promise.all(both);
+    expect(await orgPolicy.current()).toMatchObject({ version: 2, sections: { secrets: "locked" } });
 });

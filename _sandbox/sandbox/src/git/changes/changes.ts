@@ -1,13 +1,15 @@
 import { join } from "node:path";
+import { mapPool } from "@intentic/base/async";
 import { type GitChange, isScratch, type ScratchPath } from "@intentic/sandbox-contract/schemas/git/git";
 import { defaultGit, type GitRunner, politeGit } from "@intentic/base/git";
 import { EMPTY_TREE } from "../../workspace/layout/git-layout.js";
 import { readOnFeed, STATUS_AGE_MS } from "../feed/checkout-feed.js";
 import { headShaFromFiles } from "../../store/git/head-files.js";
 import { readWorkspaceFile, statWorkspaceFileSize } from "../../workspace/files/workspace-files.js";
-import { parseNameStatusZ, parseNumstatZ, parseStatusV2 } from "./changes-porcelain.js";
+import { type LineStats, parseNameStatusZ, parseNumstatZ, parseStatusV2, withStats } from "./changes-porcelain.js";
 import { gitlinkKinds } from "../gitlinks/gitlinks.js";
 import { MAX_FILE_DIFF_BYTES } from "./diff-partial.js";
+import { present } from "../../opt.js";
 
 // Working-tree review: uncommitted changes (status vs HEAD) and the cumulative delta of an agent's checkout or branch.
 // Rest of the review sits beside this file: porcelain parsers, index moves, diffs, and the commit graph.
@@ -53,12 +55,7 @@ const withLineStats = async (dir: string, scope: readonly string[], changes: Git
     if (changes.length === 0) {
         return changes;
     }
-    const { stdout } = await git(dir, ["diff", "--numstat", "-z", "--find-renames", ...scope]);
-    const stats = parseNumstatZ(stdout);
-    return changes.map((change) => {
-        const stat = stats.get(change.path);
-        return stat === undefined ? change : { ...change, ...stat };
-    });
+    return withStats(changes, parseNumstatZ((await git(dir, ["diff", "--numstat", "-z", "--find-renames", ...scope])).stdout));
 };
 
 // An untracked file has no blob either side, so numstat never names it; counted the way git counts a file.
@@ -78,41 +75,24 @@ const untrackedLineStats = async (dir: string, path: string): Promise<{ addition
     return { additions: content === "" ? 0 : content.split("\n").length - (content.endsWith("\n") ? 1 : 0), deletions: 0 };
 };
 
-// Thousands of untracked paths would hold every file in memory at once; read a few at a time off a shared cursor.
+// Thousands of untracked paths would hold every file in memory at once; read a few at a time.
 // Files not in `untracked` are left exactly as the numstat pass returned them. `limit` caps how many untracked files
 // are read for line counts, for a reader whose rows are cut to a cap anyway (the working-tree scan); a delta whose
 // counts are totalled (changesAgainstBase: the review, a land's stats, the fleet card) counts every one.
 const UNTRACKED_READ_CONCURRENCY = 8;
 const withUntrackedLineStats = async (dir: string, untracked: readonly string[], changes: GitChange[], limit?: number): Promise<GitChange[]> => {
-    if (untracked.length === 0) {
-        return changes;
-    }
-    // Only count lines for the first `limit` untracked files; the rest ship without counts (truncated away by the cap).
-    const toCount = limit !== undefined && limit < untracked.length ? untracked.slice(0, limit) : untracked;
-    const stats = new Map<string, { additions: number; deletions: number }>();
-    let cursor = 0;
-    await Promise.all(
-        Array.from({ length: Math.min(UNTRACKED_READ_CONCURRENCY, toCount.length) }, async () => {
-            for (let index = cursor++; index < toCount.length; index = cursor++) {
-                const path = toCount[index] ?? "";
-                const stat = await untrackedLineStats(dir, path);
-                if (stat !== undefined) {
-                    stats.set(path, stat);
-                }
-            }
-        }),
-    );
-    return changes.map((change) => {
-        const stat = stats.get(change.path);
-        return stat === undefined ? change : { ...change, ...stat };
+    const stats: LineStats = new Map();
+    await mapPool(untracked.slice(0, limit), UNTRACKED_READ_CONCURRENCY, async (path) => {
+        stats.set(path, (await untrackedLineStats(dir, path)) ?? {});
     });
+    return withStats(changes, stats);
 };
 
 // Uncommitted work split as git and VSCode's SCM view model it: conflicted, staged (vs HEAD), unstaged (+ untracked).
 // Staged and unstaged stay separate: a path can hold both with different statuses (a staged rename, then edited).
 // Conflicts are their own list, never staged: an unmerged path has no stage 0, and git refuses to commit one.
 // Three spawns, not seven: --no-optional-locks (skip index.lock), -uall (untracked dirs), --find-renames (renames).
-export interface ChangedFiles {
+interface ChangedFiles {
     branch?: string;
     head?: string;
     conflicted: GitChange[];
@@ -154,7 +134,7 @@ const readChangedFiles = async (dir: string, git: GitRunner): Promise<ChangedFil
         withLineStats(dir, [], unstagedNames, git).then((changes) => withUntrackedLineStats(dir, untracked, changes, MAX_REPO_CHANGES)),
     ]);
     // `head` rides along free from the status read; other readers would each spend a rev-parse for the same sha.
-    return { ...(branch !== undefined ? { branch } : {}), ...(head !== undefined ? { head } : {}), conflicted, staged, unstaged, blobs };
+    return { ...present({ branch, head }), conflicted, staged, unstaged, blobs };
 };
 
 // Cumulative delta vs a fixed base sha: committed work since base, plus staged/unstaged, merged with untracked files.

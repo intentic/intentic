@@ -1,5 +1,6 @@
 import type { Options, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { sdk } from "../../engines/claude-sdk.js";
+import { whenAborted } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { CLAUDE_SEED_MODELS } from "@intentic/sandbox-contract/models/agent-catalog";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
@@ -41,14 +42,7 @@ const withTierCapabilities = (model: Model, aliases: readonly Model[]): Model =>
         return model;
     }
     const alias = aliases.find((candidate) => segmentsOf(model.id).includes(tierOf(candidate)));
-    if (alias === undefined) {
-        return model;
-    }
-    return {
-        ...model,
-        ...(alias.efforts !== undefined ? { efforts: alias.efforts } : {}),
-        ...(alias.badges !== undefined ? { badges: alias.badges } : {}),
-    };
+    return { ...model, ...opt("efforts", alias?.efforts), ...opt("badges", alias?.badges) };
 };
 
 const ANTHROPIC_MODELS_URL = "https://api.anthropic.com/v1/models?limit=100";
@@ -58,13 +52,7 @@ const RestCatalogSchema = z.object({ data: z.array(z.object({ id: z.string().min
 // Stays open, yielding nothing, until aborted. supportedModels() is a control request available only while streaming
 // input, so the session must be kept open without a user turn.
 async function* pendingInput(signal: AbortSignal): AsyncGenerator<SDKUserMessage> {
-    await new Promise<void>((resolve) => {
-        if (signal.aborted) {
-            resolve();
-            return;
-        }
-        signal.addEventListener("abort", () => resolve(), { once: true });
-    });
+    await new Promise<void>((resolve) => whenAborted(signal, resolve));
     // Nothing is ever sent; the empty delegation just satisfies the generator contract.
     yield* [];
 }
@@ -74,21 +62,13 @@ async function* pendingInput(signal: AbortSignal): AsyncGenerator<SDKUserMessage
 export const CLI_PROBE_TIMEOUT_MS = 20_000;
 
 // Rejects with the signal's reason once it aborts; never resolves.
-const abortedBy = (signal: AbortSignal): Promise<never> =>
-    new Promise((_, reject) => {
-        const fail = (): void => reject(signal.reason);
-        if (signal.aborted) {
-            fail();
-            return;
-        }
-        signal.addEventListener("abort", fail, { once: true });
-    });
+const abortedBy = (signal: AbortSignal): Promise<never> => new Promise((_, reject) => whenAborted(signal, () => reject(signal.reason)));
 
 // Asks the CLI for its models over a throwaway streaming session, then disposes it. Throws on start/auth failure, so
 // the caller falls back to the persisted catalog, then the aliases. `signal` ends the session, and its process, early.
 const discoverClaudeModels = async (oauthToken: string | undefined, cwd: string, signal: AbortSignal): Promise<Model[]> => {
     const abort = new AbortController();
-    signal.addEventListener("abort", () => abort.abort(), { once: true });
+    whenAborted(signal, () => abort.abort());
     const options: Options = {
         cwd,
         abortController: abort,
@@ -115,23 +95,19 @@ const discoverClaudeModels = async (oauthToken: string | undefined, cwd: string,
                 builtin: command.builtin === true,
             })),
         );
-        return models.map((model) => {
-            const entry: Model = { id: model.value, label: model.displayName };
-            if (model.supportedEffortLevels !== undefined) {
-                entry.efforts = model.supportedEffortLevels;
-            }
-            if (model.description !== "") {
-                entry.description = model.description;
-            }
+        return models.map((model): Model => {
             // Badges come only from capability flags the SDK reports; a model with neither flag has none.
             const badges: ModelBadge[] = [
                 ...(model.supportsAdaptiveThinking === true ? (["reasoning"] as const) : []),
                 ...(model.supportsFastMode === true ? (["fast"] as const) : []),
             ];
-            if (badges.length > 0) {
-                entry.badges = badges;
-            }
-            return entry;
+            return {
+                id: model.value,
+                label: model.displayName,
+                ...opt("efforts", model.supportedEffortLevels),
+                ...opt("description", model.description || undefined),
+                ...opt("badges", badges.length > 0 ? badges : undefined),
+            };
         });
     } finally {
         abort.abort();
@@ -142,9 +118,6 @@ const discoverClaudeModels = async (oauthToken: string | undefined, cwd: string,
 // Which token a refusal belongs to, without holding the token: a refreshed or replaced token is a new key, asked afresh.
 const tokenKey = (oauthToken: string): string => createHash("sha256").update(oauthToken).digest("hex").slice(0, 16);
 
-// What each token's REST reads last failed with (retry/failure-backoff.ts). One account whose organisation forbids OAuth
-// REST was asked on every refresh, five minutes apart, and wrote its 403 105 times in a week: that refusal is permanent
-// for the token, so the token is not asked again until it changes; any other failure is written once per outage.
 // What a failed read's line carries besides its message.
 interface RestFailureFields {
     readonly status?: number;
@@ -156,6 +129,10 @@ interface RestFailureFields {
 interface RestRead {
     readonly fetchImpl: typeof fetch;
     readonly logger: Pick<Logger, "warn">;
+    // What each token's REST reads last failed with (retry/failure-backoff.ts). One account whose organisation forbids
+    // OAuth REST was asked on every refresh, five minutes apart, and wrote its 403 105 times in a week: that refusal is
+    // permanent for the token, so the token is not asked again until it changes; any other failure is written once per
+    // outage.
     readonly failures: FailureTracker;
 }
 
@@ -245,22 +222,25 @@ export const MODELS_TTL_MS = 60_000;
 // renames its flagship; list order is the only thing that stays correct.
 const withDefault = (models: readonly Model[]): { models: Model[]; default: string } => ({ models: [...models], default: models[0]!.id });
 
-// discover and fetchImpl are injectable: the real discovery spawns the CLI, which inherits the ambient environment, so
-// withholding a token alone doesn't stop a test reaching a live CLI.
+interface CatalogOptions {
+    // Injectable with fetchImpl: the real discovery spawns the CLI, which inherits the ambient environment, so
+    // withholding a token alone doesn't stop a test reaching a live CLI.
+    readonly discover?: (oauthToken: string | undefined, cwd: string, signal: AbortSignal) => Promise<Model[]>;
+    readonly fetchImpl?: typeof fetch;
+    readonly logger?: Pick<Logger, "warn">;
+}
+
 export const createClaudeCatalog = (
     claudeStore: ClaudeStore,
     config: Config,
     cwd: string,
     persistPath: string,
-    discover: (oauthToken: string | undefined, cwd: string, signal: AbortSignal) => Promise<Model[]> = discoverClaudeModels,
-    fetchImpl: typeof fetch = fetch,
-    logger: Pick<Logger, "warn"> = { warn: () => {} },
+    { discover = discoverClaudeModels, fetchImpl = fetch, logger = { warn: () => {} } }: CatalogOptions = {},
 ): ClaudeCatalog => {
     // Every usable credential, the asked-for (else first-connected) account first, the container token last.
     const oauthTokens = async (accountId?: string): Promise<string[]> => {
         const accounts = await claudeStore.list();
-        const ordered =
-            accountId === undefined ? accounts : [...accounts.filter((a) => a.id === accountId), ...accounts.filter((a) => a.id !== accountId)];
+        const ordered = [...accounts.filter((a) => a.id === accountId), ...accounts.filter((a) => a.id !== accountId)];
         const tokens: string[] = [];
         for (const account of ordered) {
             const token = await ensureFreshToken(claudeStore, account.id).catch(() => undefined);

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { defaultGit, GIT_GLOBAL_ARGS, type GitRunner } from "@intentic/base/git";
+import { defaultGit, GIT_GLOBAL_ARGS } from "@intentic/base/git";
 import type { Logger } from "pino";
 import { type Chore, DAY_MS } from "../../system/chore-clock.js";
 import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
@@ -15,14 +15,12 @@ import { carriedRef, droppedRef, parkedAgentRefs, parkedRefOf } from "../../git/
 // registry does not know stays, and is counted: a registry that lost rows is not a list of things to destroy.
 // Un-archiving one past the retention starts its checkout afresh from the main line.
 
-// The clock's unit, spelled here: a value import from system/ would close a cycle (system/ reaches conversations/).
-
 export const PARKED_REF_RETENTION_MS = 90 * DAY_MS;
 
 // Refs deleted per transaction, each under its repo's lock, so a turn that starts meanwhile waits for one batch at most.
 const BATCH = 200;
 
-export interface ParkedRefVerdicts {
+interface ParkedRefVerdicts {
     // Archived longer ago than the retention: these go.
     readonly drop: readonly string[];
     // Live, or archived within the retention.
@@ -33,11 +31,10 @@ export interface ParkedRefVerdicts {
 
 // Which parked conversations' refs go, from what the registry says of each at `now`; an archive time in the future (a
 // clock stepped back) is within the retention.
-export const judgeParkedRefs = (
+const judgeParkedRefs = (
     ids: readonly string[],
     entryOf: (id: string) => { readonly archivedAt?: number | undefined } | undefined,
     now: number,
-    retentionMs: number = PARKED_REF_RETENTION_MS,
 ): ParkedRefVerdicts => {
     const drop: string[] = [];
     const kept: string[] = [];
@@ -46,7 +43,7 @@ export const judgeParkedRefs = (
         const entry = entryOf(id);
         if (entry === undefined) {
             unknown.push(id);
-        } else if (entry.archivedAt !== undefined && now - entry.archivedAt > retentionMs) {
+        } else if (entry.archivedAt !== undefined && now - entry.archivedAt > PARKED_REF_RETENTION_MS) {
             drop.push(id);
         } else {
             kept.push(id);
@@ -57,9 +54,7 @@ export const judgeParkedRefs = (
 
 // Deletes refs in one transaction, each only if it still names the sha it was read at: one that moved fails the whole
 // batch, which then deletes nothing. One packed-refs rewrite for the batch, where `update-ref -d` rewrites it per ref.
-export type RefDeleter = (dir: string, refs: readonly { readonly ref: string; readonly sha: string }[]) => Promise<void>;
-
-export const deleteRefsAtomically: RefDeleter = (dir, refs) =>
+export const deleteRefsAtomically = (dir: string, refs: readonly { readonly ref: string; readonly sha: string }[]): Promise<void> =>
     new Promise((resolve, reject) => {
         const child = execFile("git", [...GIT_GLOBAL_ARGS, "-C", dir, "update-ref", "--stdin"], (error, _stdout, stderr) =>
             error === null ? resolve() : reject(Object.assign(error, { stderr })),
@@ -69,23 +64,21 @@ export const deleteRefsAtomically: RefDeleter = (dir, refs) =>
         child.stdin?.end(refs.map(({ ref, sha }) => `delete ${ref} ${sha}\n`).join(""));
     });
 
-export interface ParkedRefRetentionDeps {
+interface ParkedRefRetentionDeps {
     readonly workspace: WorkspacePaths;
     readonly agents: { readonly entry: (id: string) => { readonly archivedAt?: number | undefined } | undefined };
     readonly agentWorktrees: Pick<AgentWorktrees, "mainDir" | "withRepoLock">;
     readonly conversations: { readonly liveSessionIds: () => readonly string[] };
     readonly logger: Pick<Logger, "info" | "warn">;
-    readonly git?: GitRunner;
-    readonly deleteRefs?: RefDeleter;
     readonly now?: () => number;
 }
 
 const idle = (deps: ParkedRefRetentionDeps): boolean => deps.conversations.liveSessionIds().length === 0;
 
 // What each of these refs names, for those that exist.
-const refTips = async (main: string, git: GitRunner, refs: readonly string[]): Promise<Map<string, string>> => {
+const refTips = async (main: string, refs: readonly string[]): Promise<Map<string, string>> => {
     const tips = new Map<string, string>();
-    const { stdout } = await git(main, ["for-each-ref", "--format=%(objectname) %(refname)", ...refs]);
+    const { stdout } = await defaultGit(main, ["for-each-ref", "--format=%(objectname) %(refname)", ...refs]);
     for (const line of stdout.split("\n")) {
         const [sha, ref] = line.split(" ");
         if (sha !== undefined && ref !== undefined) {
@@ -106,10 +99,9 @@ interface RepoTally {
 // One batch under the repo's lock, judged again from the refs and the registry as they stand now: a conversation
 // un-archived since the first read, or a ref that moved, is not this pass's to delete.
 const dropBatch = async (repo: string, batch: readonly string[], deps: ParkedRefRetentionDeps, tally: RepoTally): Promise<void> => {
-    const git = deps.git ?? defaultGit;
     const main = deps.agentWorktrees.mainDir(repo);
     await deps.agentWorktrees.withRepoLock(repo, async () => {
-        const parked = await parkedAgentRefs(main, git, batch);
+        const parked = await parkedAgentRefs(main, defaultGit, batch);
         const { drop } = judgeParkedRefs([...parked.keys()], deps.agents.entry, (deps.now ?? Date.now)());
         if (drop.length === 0) {
             return;
@@ -118,7 +110,6 @@ const dropBatch = async (repo: string, batch: readonly string[], deps: ParkedRef
         // same commits alive.
         const markers = await refTips(
             main,
-            git,
             drop.flatMap((id) => [carriedRef(`agent/${id}`), droppedRef(`agent/${id}`)]),
         );
         const doomed = [...parked].filter(([id]) => drop.includes(id)).map(([id, sha]) => ({ ref: parkedRefOf(id), sha }));
@@ -126,7 +117,7 @@ const dropBatch = async (repo: string, batch: readonly string[], deps: ParkedRef
             doomed.push({ ref, sha });
         }
         try {
-            await (deps.deleteRefs ?? deleteRefsAtomically)(main, doomed);
+            await deleteRefsAtomically(main, doomed);
             tally.dropped += drop.length;
         } catch (error) {
             tally.failed += drop.length;
@@ -136,7 +127,7 @@ const dropBatch = async (repo: string, batch: readonly string[], deps: ParkedRef
 };
 
 const retainIn = async (repo: string, deps: ParkedRefRetentionDeps): Promise<RepoTally | undefined> => {
-    const parked = await parkedAgentRefs(deps.agentWorktrees.mainDir(repo), deps.git ?? defaultGit);
+    const parked = await parkedAgentRefs(deps.agentWorktrees.mainDir(repo), defaultGit);
     if (parked.size === 0) {
         return undefined;
     }

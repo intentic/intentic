@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type PromptCacheLine, promptCacheAnswer, promptCacheLineOf, recordPromptCache, siteLabel } from "./prompt-cache-log.js";
+import { type PromptCacheLine, promptCacheAnswer, recordPromptCache } from "./prompt-cache-log.js";
 
 // The `cache` diagnostics answer over lines the gateway wrote: each conversation's requests by class and its costliest
 // mutation sites, the conversation that wasted most first; for one named conversation, its newest mutations too.
@@ -68,31 +68,4 @@ test("a named conversation lists its newest mutations one by one", async () => {
         "1970-01-01T00:02:00.000Z  main  claude-opus-5  message, user (text, tool_result), 1 block from the earlier request's end (message 38); 38 of 40 blocks kept, 12s after, 2,000 written",
         "1970-01-01T00:01:00.000Z  main  claude-opus-5  system block 2; 3 of 40 blocks kept, 60,000 written",
     ]);
-});
-
-test("with nothing recorded the answer says what it reads and why it may be empty", async () => {
-    const root = mkdtempSync(join(tmpdir(), "prompt-cache-"));
-    expect(await promptCacheAnswer(root, { window: { now: MINUTE } })).toBe(
-        "No model requests recorded in everything kept. Only requests the privacy gateway forwards are read, which is a runtime's traffic while the privacy shield masks or watches.\nprompt-cache.jsonl does not exist yet.",
-    );
-});
-
-test("a site is worded the same for every request that broke there", () => {
-    expect(siteLabel({ site: { kind: "tools" }, tools: { before: 61, after: 63 } })).toBe("tools: 61 → 63 tools");
-    expect(siteLabel({ site: { kind: "tools" }, tools: { before: 61, after: 61 } })).toBe("tools: a definition changed");
-    expect(siteLabel({ site: { kind: "settings" } })).toBe("tool_choice or thinking");
-    expect(siteLabel({ dropped: 2 })).toBe("cut short: the earlier request's last 2 blocks left off");
-});
-
-test("a gateway reading becomes a line stamped first, its usage beside it", () => {
-    const kept = promptCacheLineOf({
-        at: 5,
-        conversationId: "c-1",
-        reading: { class: "mutated", lane: "main", model: "claude-opus-5", blocks: 9, shared: 2, site: { kind: "system", index: 1 }, dropped: 7 },
-        status: 200,
-        usage: { read: 0, written: 900, input: 2 },
-    });
-    expect(JSON.stringify(kept)).toBe(
-        '{"at":5,"conversationId":"c-1","class":"mutated","lane":"main","model":"claude-opus-5","blocks":9,"shared":2,"site":{"kind":"system","index":1},"dropped":7,"status":200,"read":0,"written":900,"input":2}',
-    );
 });

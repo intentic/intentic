@@ -49,23 +49,21 @@ test("the directory is the one the input names, read against the base when relat
     expect(where({ directory: "video" })).toBeUndefined();
 });
 
-test("with no gate, or one that does not enforce, the standing yes may be a lasting one and nothing is consulted", async () => {
-    expect(await answerVendorAsk(undefined, ASK)).toEqual({ allow: true, lasting: true, asked: false });
-    const lax = unstubbed<CommandGuard>("gate", { enforcing: false });
-    expect(await answerVendorAsk({ gate: lax, push: () => {} }, ASK)).toEqual({ allow: true, lasting: true, asked: false });
-});
-
-test("an enforcing gate never gets a lasting yes, even for an ask it is not consulted on", async () => {
-    const strict = unstubbed<CommandGuard>("gate", { enforcing: true });
-    const judge = { gate: strict, push: () => {} };
-    expect(await answerVendorAsk(judge, { ...ASK, program: undefined })).toEqual({ allow: true, lasting: false, asked: false });
-    expect(await answerVendorAsk(judge, { ...ASK, canRefuse: false })).toEqual({ allow: true, lasting: false, asked: false });
-});
-
-test("a command the rulebook allows is allowed for this call only, and the check is told where it runs", async () => {
+test("a lasting yes is given only where no rule is watching; an enforcing gate answers for this call alone, told where it runs", async () => {
+    const push = () => {};
+    const lasting = { allow: true, lasting: true, asked: false } as const;
+    expect(await answerVendorAsk(undefined, ASK)).toEqual(lasting);
+    expect(await answerVendorAsk({ gate: unstubbed<CommandGuard>("gate", { enforcing: false }), push }, ASK)).toEqual(lasting);
+    // Even for an ask it is not consulted on.
     const { gate, where } = recording({ allow: true });
-    expect(await answerVendorAsk({ gate, push: () => {} }, ASK)).toEqual({ allow: true, lasting: false, asked: false });
+    const once = { ...lasting, lasting: false };
+    expect(await answerVendorAsk({ gate, push }, { ...ASK, program: undefined })).toEqual(once);
+    expect(await answerVendorAsk({ gate, push }, { ...ASK, canRefuse: false })).toEqual(once);
+    expect(where).toEqual([]);
+    expect(await answerVendorAsk({ gate, push }, ASK)).toEqual(once);
     expect(where).toEqual([{ cwd: "/srv/repo/sub" }]);
+    const refusing = recording({ allow: false, reason: "Discards commits the remote has." });
+    expect(await answerVendorAsk({ gate: refusing.gate, push }, ASK)).toEqual({ allow: false, reason: "Discards commits the remote has." });
 });
 
 test("a call the rulebook put to a person on its own card is said to have been, so nobody asks them again", async () => {
@@ -94,11 +92,6 @@ test("an ask inside a loop that yields has its frames out while it waits, and it
     expect(await asked.next()).toEqual({ done: false, value: { kind: "delta", text: "two" } });
     expect(await asked.next()).toEqual({ done: true, value: "yes" });
     await expect(yielding(() => Promise.reject(new Error("the card store is gone"))).next()).rejects.toThrow("the card store is gone");
-});
-
-test("a refusal carries the rulebook's reason", async () => {
-    const { gate } = recording({ allow: false, reason: "Discards commits the remote has." });
-    expect(await answerVendorAsk({ gate, push: () => {} }, ASK)).toEqual({ allow: false, reason: "Discards commits the remote has." });
 });
 
 test("a check that throws is a refusal, never an allow, and the hold is released either way", async () => {

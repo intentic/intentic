@@ -2,7 +2,7 @@ import { keyedLock } from "@intentic/base/async";
 import { type S2sContactNotice, S2sGrantsSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { opt } from "../../opt.js";
 import type { S2sHearing } from "../heard.js";
-import type { S2sKindOutcome, S2sKinds, S2sReceived } from "../messages/kinds.js";
+import { fromContact, type S2sKindOutcome, type S2sKinds, type S2sReceived } from "../messages/kinds.js";
 import { learn } from "./contact-whereabouts.js";
 import { type ContactsCore, sendAccept } from "./contacts.js";
 import { cleared, contactOf, type ContactRow } from "./contacts-store.js";
@@ -100,12 +100,6 @@ const rotated = async (core: ContactsCore, row: ContactRow, received: S2sReceive
     return problem?.later === true ? { refused: "unready", error: `your new address could not be confirmed yet: ${problem.why}` } : STORED;
 };
 
-// Each kind handled only for a contact; a stranger reaches only contact.request (admission says so).
-const forContact =
-    <K extends "contact.accept" | "contact.update" | "contact.remove" | "identity.rotated">(handle: (row: ContactRow, received: S2sReceived<K>) => Promise<S2sKindOutcome>) =>
-    async (received: S2sReceived<K>): Promise<S2sKindOutcome> =>
-        received.contact === undefined ? { refused: "not_contact", error: "only a contact sends this" } : handle(received.contact, received);
-
 /** Registers the handshake's kinds and the rotation notice with the inbox. */
 export const registerContactKinds = (core: ContactsCore, kinds: Pick<S2sKinds, "register">, heard: S2sHearing): void => {
     const strangers = keyedLock<"strangers">();
@@ -121,8 +115,8 @@ export const registerContactKinds = (core: ContactsCore, kinds: Pick<S2sKinds, "
                 : { refused: "unready", error: "another request from this address is being filed under another key: ask again shortly" };
         });
     kinds.register("contact.request", async (received) => (received.contact === undefined ? fromStranger(received) : knownRequest(core, received.contact, received, heard)));
-    kinds.register("contact.accept", forContact((row, received) => accept(core, row, received)));
-    kinds.register("contact.update", forContact((row, received) => update(core, row, received)));
-    kinds.register("contact.remove", forContact((row) => remove(core, row)));
-    kinds.register("identity.rotated", forContact((row, received) => rotated(core, row, received)));
+    kinds.register("contact.accept", fromContact("sends this", (row, received) => accept(core, row, received)));
+    kinds.register("contact.update", fromContact("sends this", (row, received) => update(core, row, received)));
+    kinds.register("contact.remove", fromContact("sends this", (row) => remove(core, row)));
+    kinds.register("identity.rotated", fromContact("sends this", (row, received) => rotated(core, row, received)));
 };

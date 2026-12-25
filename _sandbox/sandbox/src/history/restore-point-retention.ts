@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { pathExists, writeFileAtomic } from "@intentic/base/fs";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import type { Logger } from "pino";
-import type { HistoryGitRunner } from "./history.js";
+import type { HistoryGitRunner } from "./history-git.js";
+import type { BareRun, Scope } from "./history-scopes.js";
 
 // RESTORE-POINT RETENTION (2026-10-13). Restore points older than settings.retention.restorePointKeepDays are cut off with
 // git's own shallow boundary rather than by rewriting the chain. The newest snapshot before the cut stays as the
@@ -27,36 +28,23 @@ const COLLECTION_BUDGET_MS = 2 * 60 * 60_000;
 // The pending mark: written by a cut that left objects to collect, holding when the first collection of them ran.
 const PENDING_MARK = "retention-gc-pending";
 
-export interface RetentionScope {
-    readonly name: string;
-    readonly gitDir: string;
-    readonly worktree: string;
-}
-
 // The bases of a scope, by commit sha: the commits the timeline shows as no checkpoint.
 export const retentionBases = async (gitDir: string): Promise<Set<string>> => {
     const text = (await readFile(join(gitDir, "shallow"), "utf8").catch(undefinedIfMissing)) ?? "";
     return new Set(text.split("\n").filter((line) => line !== ""));
 };
 
-// A tree-only git command's place: the history root, with the scope's bare git dir.
-export interface BareRun {
-    readonly cwd: string;
-    readonly env: Record<string, string>;
-}
-
-interface PruneDeps {
+interface RetentionDeps {
     readonly git: HistoryGitRunner;
-    readonly scope: RetentionScope;
-    // How to run a tree-only command against the scope's bare git dir.
-    readonly bare: BareRun;
-    readonly logger: Pick<Logger, "info" | "warn">;
+    readonly logger: Logger;
+    // How to run a tree-only command against a scope's bare git dir.
+    readonly bareOf: (scope: Scope) => BareRun;
 }
 
 // Cuts a scope's snapshots taken before `before` (epoch ms) off its timeline; returns how many it took off. The objects
 // they held go with the collection (`collectScopes`), which a cut that left any marks as pending.
-const cutScope = async (deps: PruneDeps, before: number): Promise<number> => {
-    const { git, scope, bare, logger } = deps;
+const cutScope = async ({ git, logger, bareOf }: RetentionDeps, scope: Scope, before: number): Promise<number> => {
+    const bare = bareOf(scope);
     if (!(await pathExists(join(scope.gitDir, "refs")))) {
         return 0;
     }
@@ -99,23 +87,20 @@ const cutScope = async (deps: PruneDeps, before: number): Promise<number> => {
     return behind + (hidden ? 0 : 1);
 };
 
-export interface CutOutcome {
+interface CutOutcome {
     // Snapshots taken off the timeline.
     readonly removed: number;
     // Scopes holding objects a cut left for the collection, this pass's or an earlier one's.
-    readonly collect: readonly RetentionScope[];
+    readonly collect: readonly Scope[];
 }
 
 // The quick half, under the history lock: every scope's cut in turn; one that fails is logged and the rest still go.
-export const cutScopes = async (
-    deps: Omit<PruneDeps, "scope" | "bare"> & { readonly scopes: readonly RetentionScope[]; readonly bareOf: (scope: RetentionScope) => BareRun },
-    before: number,
-): Promise<CutOutcome> => {
+export const cutScopes = async (deps: RetentionDeps, scopes: readonly Scope[], before: number): Promise<CutOutcome> => {
     let removed = 0;
-    const collect: RetentionScope[] = [];
-    for (const scope of deps.scopes) {
+    const collect: Scope[] = [];
+    for (const scope of scopes) {
         try {
-            removed += await cutScope({ git: deps.git, logger: deps.logger, scope, bare: deps.bareOf(scope) }, before);
+            removed += await cutScope(deps, scope, before);
         } catch (error) {
             deps.logger.warn({ err: error, scope: scope.name }, "history: pruning restore points failed");
         }
@@ -133,19 +118,8 @@ const lastCollection = async (mark: string): Promise<number | undefined> => {
     return said === undefined ? undefined : Number(said);
 };
 
-export interface CollectDeps {
-    readonly git: HistoryGitRunner;
-    readonly logger: Pick<Logger, "info" | "warn">;
-    readonly bareOf: (scope: RetentionScope) => BareRun;
-    // RETENTION_GRACE_MS unless a test needs `--prune=now`.
-    readonly graceMs?: number | undefined;
-    readonly now?: (() => number) | undefined;
-}
-
 // The slow half, OUTSIDE the history lock: each pending scope's gc, pruned with the grace, under one budget for all.
-export const collectScopes = async (deps: CollectDeps, scopes: readonly RetentionScope[]): Promise<void> => {
-    const graceMs = deps.graceMs ?? RETENTION_GRACE_MS;
-    const now = deps.now ?? Date.now;
+export const collectScopes = async (deps: RetentionDeps, scopes: readonly Scope[]): Promise<void> => {
     const signal = AbortSignal.timeout(COLLECTION_BUDGET_MS);
     for (const scope of scopes) {
         if (signal.aborted) {
@@ -153,11 +127,10 @@ export const collectScopes = async (deps: CollectDeps, scopes: readonly Retentio
             return;
         }
         const mark = join(scope.gitDir, PENDING_MARK);
-        const started = now();
+        const started = Date.now();
         try {
             // A cruft pack would keep what the cut left unreachable; with it off, `-A` drops what is past the grace.
-            const prune = graceMs === 0 ? "now" : `${String(Math.ceil(graceMs / 1000))}.seconds.ago`;
-            await deps.git(["-c", "gc.cruftPacks=false", "gc", `--prune=${prune}`, "-q"], { ...deps.bareOf(scope), signal });
+            await deps.git(["-c", "gc.cruftPacks=false", "gc", `--prune=${String(RETENTION_GRACE_MS / 1000)}.seconds.ago`, "-q"], { ...deps.bareOf(scope), signal });
         } catch (error) {
             deps.logger.warn({ err: error, scope: scope.name }, "history: collecting pruned restore points failed; the next pass tries again");
             continue;
@@ -165,7 +138,7 @@ export const collectScopes = async (deps: CollectDeps, scopes: readonly Retentio
         // Done once a collection has started a grace after the first since the cut (above), which only loosened: every
         // object the cut left is then loose and no newer than that first one.
         const first = await lastCollection(mark);
-        if (graceMs === 0 || (first !== undefined && started - graceMs >= first)) {
+        if (first !== undefined && started - RETENTION_GRACE_MS >= first) {
             await rm(mark, { force: true });
         } else if (first === undefined && (await pathExists(mark))) {
             await writeFileAtomic(mark, `gc ${String(started)}\n`);

@@ -12,9 +12,16 @@ import { type PiLaunch, piSpawner, type PiProcess, type PiStarted, versionAtLeas
 
 const FAKE_PI = `
 if (process.argv.includes("--version")) {
+    // A Node crash signs its trace with Node's own version.
+    if (process.env.FAKE_PI_VERSION === "crash") {
+        process.stderr.write("SyntaxError\\n\\nNode.js v24.1.0\\n");
+        process.exit(1);
+    }
     process.stdout.write(process.env.FAKE_PI_VERSION ?? "");
     process.exit(0);
 }
+// Noise on stdout that happens to be JSON is not a frame.
+process.stdout.write("null\\n");
 const held = [];
 const seen = [];
 let buffer = "";
@@ -53,10 +60,9 @@ const start = async (launch: Omit<PiLaunch, "cwd"> = {}, env = ""): Promise<void
     });
 };
 
-beforeEach(async () => {
+beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "pi-rpc-"));
     writeFileSync(join(dir, "fake-pi.mjs"), FAKE_PI);
-    await start();
 });
 
 afterEach(async () => {
@@ -66,6 +72,7 @@ afterEach(async () => {
 });
 
 test("a request whose signal aborts rejects with its reason, and the answer that comes later reaches nobody", async () => {
+    await start();
     const controller = new AbortController();
     const held = proc.request({ type: "hold" }, controller.signal);
     controller.abort(new Error("gave up"));
@@ -74,13 +81,10 @@ test("a request whose signal aborts rejects with its reason, and the answer that
     expect(await proc.request({ type: "release" })).toEqual({ success: true });
 });
 
-test("a request whose signal had already aborted is never written", async () => {
-    await expect(proc.request({ type: "never" }, AbortSignal.abort(new Error("stopped first")))).rejects.toThrow("stopped first");
-    expect(await proc.request({ type: "seen" })).toEqual({ success: true, data: ["seen"] });
-});
-
 // A caller's signal can outlive many requests (a turn's), so an answered one must take its listener off it.
-test("an answered request leaves no listener on its signal", async () => {
+test("a request whose signal had already aborted is never written, and an answered one leaves no listener on its signal", async () => {
+    await start();
+    await expect(proc.request({ type: "never" }, AbortSignal.abort(new Error("stopped first")))).rejects.toThrow("stopped first");
     const controller = new AbortController();
     expect(await proc.request({ type: "seen" }, controller.signal)).toEqual({ success: true, data: ["seen"] });
     expect(getEventListeners(controller.signal, "abort")).toEqual([]);
@@ -90,8 +94,6 @@ test("an answered request leaves no listener on its signal", async () => {
 const after = (argv: readonly string[], flag: string): string | undefined => argv[argv.indexOf(flag) + 1];
 
 test("a turn's Pi reads the daemon's instructions and skills from its flags, its own discovery off", async () => {
-    proc.kill();
-    await exited;
     await start({ instructions: { replace: "You are terse.", append: "Be brief." }, skills: [join(WORKSPACE_ROOT, ".agents", "skills", "github")] });
     // SAFETY: the fake answers `argv` with its own process.argv tail, an array of strings.
     const argv = (await proc.request({ type: "argv" })).data as string[];
@@ -104,24 +106,18 @@ test("a turn's Pi reads the daemon's instructions and skills from its flags, its
 
 const TOOLS = [{ name: "omen", url: "http://127.0.0.1:4000/mcp/omen", token: "lease" }];
 
-test("a Pi too old for built-in MCP is handed no servers, and says so", async () => {
-    proc.kill();
-    await exited;
-    await start({ tools: TOOLS }, "FAKE_PI_VERSION=0.84.4");
-    expect(proc).toMatchObject({ version: "0.84.4", mcpMounted: false });
+test.each([
+    ["0.84.4", "0.84.4", []],
+    ["crash", undefined, []],
+    ["1.2.0", "1.2.0", TOOLS],
+])("a Pi answering --version with %s gets the turn's servers only where it has built-in MCP, and says which it is", async (answers, version, mounted) => {
+    await start({ tools: TOOLS }, `FAKE_PI_VERSION=${answers}`);
+    expect([proc.version, proc.mcpMounted]).toEqual([version, mounted.length > 0]);
     // SAFETY: the fake answers `env` with the variable's value, which the spawner always sets.
     const file = (await proc.request({ type: "env", name: "INTENTIC_PI_TURN" })).data as string;
-    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ mcp: [] });
-});
-
-test("a Pi with built-in MCP gets the turn's servers through the per-turn file", async () => {
-    proc.kill();
-    await exited;
-    await start({ tools: TOOLS }, "FAKE_PI_VERSION=1.2.0");
-    expect(proc.mcpMounted).toBe(true);
-    // SAFETY: the fake answers `env` with the variable's value, which the spawner always sets.
-    const file = (await proc.request({ type: "env", name: "INTENTIC_PI_TURN" })).data as string;
-    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ mcp: TOOLS });
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ mcp: mounted });
+    // On the card's own sign-in Pi keeps its own config directory.
+    expect((await proc.request({ type: "env", name: "PI_CODING_AGENT_DIR" })).data).toBe(process.env["PI_CODING_AGENT_DIR"]);
 });
 
 test("an endpoint turn's Pi reads a config directory of the turn's own, lists only the tools it was given, and stays offline", async () => {
@@ -148,11 +144,6 @@ test("an endpoint turn's Pi reads a config directory of the turn's own, lists on
     expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ outputRepair: "full" });
 });
 
-test("a turn on the card's own sign-in keeps Pi's own config directory", async () => {
-    const config = (await proc.request({ type: "env", name: "PI_CODING_AGENT_DIR" })).data;
-    expect(config).toBe(process.env["PI_CODING_AGENT_DIR"]);
-});
-
 // What the extension does with the socket the turn file names: one POST, one JSON answer back.
 const post = (socketPath: string, path: string, body: object): Promise<object> =>
     new Promise((resolve, reject) => {
@@ -167,8 +158,6 @@ const post = (socketPath: string, path: string, body: object): Promise<object> =
     });
 
 test("the turn's hook socket is open before Pi starts, named in the per-turn file, and closed with the process", async () => {
-    proc.kill();
-    await exited;
     await start({ hooks: { "/tool-call": { answer: () => ({ block: true, reason: "no" }), unreadable: { block: true } } } });
     // SAFETY: the fake answers `env` with the variable's value, which the spawner always sets.
     const file = (await proc.request({ type: "env", name: "INTENTIC_PI_TURN" })).data as string;
@@ -178,12 +167,13 @@ test("the turn's hook socket is open before Pi starts, named in the per-turn fil
     proc.kill();
     await exited;
     await expect(post(socket, "/tool-call", { tool: "bash" })).rejects.toThrow();
-    await start();
 });
 
-test("versions compare part by part", () => {
-    expect(versionAtLeast("0.99.0", [0, 99, 0])).toBe(true);
-    expect(versionAtLeast("pi 1.0.3", [0, 99, 0])).toBe(true);
-    expect(versionAtLeast("0.98.12", [0, 99, 0])).toBe(false);
-    expect(versionAtLeast(undefined, [0, 99, 0])).toBe(false);
+test.each([
+    ["0.99.0", true],
+    ["pi 1.0.3", true],
+    ["0.98.12", false],
+    [undefined, false],
+])("%s is at or past 0.99.0: %p", (version, past) => {
+    expect(versionAtLeast(version, [0, 99, 0])).toBe(past);
 });

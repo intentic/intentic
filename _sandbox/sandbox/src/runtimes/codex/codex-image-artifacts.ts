@@ -12,14 +12,7 @@ interface CodexImageResult {
     readonly saved_path?: string;
 }
 
-const safeFilename = (id: string): string => {
-    const safe = id
-        .slice(0, 128)
-        .split("")
-        .map((character) => (/[A-Za-z0-9_-]/.test(character) ? character : "_"))
-        .join("");
-    return safe === "" ? "generated_image" : safe;
-};
+const safeFilename = (id: string): string => id.slice(0, 128).replace(/[^A-Za-z0-9_-]/g, "_") || "generated_image";
 
 // Strictly under `root`: the folder itself is never the file or folder asked for.
 const isInside = (root: string, path: string): boolean => (insideRel(root, path) ?? "") !== "";

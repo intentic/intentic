@@ -4,11 +4,11 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { chunkPaths } from "../changes/changes-index.js";
 import { headSha } from "../changes/changes.js";
+import { parseRawRows } from "../changes/changes-porcelain.js";
 
 // Detects untracked files that are the destination of a tracked file or folder move against HEAD, so a save that
 // commits the deletion of the old path never leaves the moved copy out as bulk or oversized scratch (GitHub issue #76).
 
-const ZERO_SHA = /^0+$/;
 // Maximum deleted paths sharing one lookup key before we skip voting on that key to avoid O(N*M) on generic names.
 const MAX_KEY_FANOUT = 8;
 // Candidate folder moves evaluated per scan, most voted first.
@@ -56,16 +56,7 @@ export const deletedFromHead = async (dir: string, git: GitRunner = defaultGit):
         return new Map();
     }
     const { stdout } = await git(dir, ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", "--diff-filter=D", head]);
-    const deleted = new Map<string, string>();
-    const fields = stdout.split("\0");
-    for (let index = 0; index + 1 < fields.length; index += 2) {
-        const [, , before, , status] = (fields[index] ?? "").split(" ");
-        const path = fields[index + 1] ?? "";
-        if (status === "D" && before !== undefined && !ZERO_SHA.test(before) && path !== "") {
-            deleted.set(path, before);
-        }
-    }
-    return deleted;
+    return new Map(parseRawRows(stdout).map(({ path, srcSha }) => [path, srcSha]));
 };
 
 const hashFiles = async (dir: string, paths: readonly string[], git: GitRunner): Promise<ReadonlyMap<string, string>> => {
@@ -76,25 +67,16 @@ const hashFiles = async (dir: string, paths: readonly string[], git: GitRunner):
         if (result === undefined) {
             continue;
         }
-        const lines = result.stdout.trim().split("\n");
-        if (lines.length === chunk.length) {
-            chunk.forEach((path, index) => {
-                const hash = lines[index];
-                if (hash !== undefined && hash !== "") {
-                    hashes.set(path, hash);
-                }
-            });
-        }
+        // One hash per path, in order.
+        result.stdout.trim().split("\n").forEach((hash, index) => hashes.set(chunk[index]!, hash));
     }
     return hashes;
 };
 
 const addBounded = (map: Map<string, string[]>, key: string, value: string): void => {
-    const existing = map.get(key);
-    if (existing === undefined) {
-        map.set(key, [value]);
-    } else if (existing.length <= MAX_KEY_FANOUT) {
-        existing.push(value);
+    const existing = map.get(key) ?? [];
+    if (existing.length <= MAX_KEY_FANOUT) {
+        map.set(key, [...existing, value]);
     }
 };
 
@@ -252,13 +234,7 @@ export const movedBlobPaths = async (
     const deletedSizes = await headBlobSizes(dir, [...deleted.keys()], git);
     const sized = await Promise.all(paths.map(async (path) => [path, (await stat(join(dir, path)).catch(undefinedIfMissing))?.size] as const));
     const candidates = sized.filter(([, size]) => size !== undefined && deletedSizes.has(size)).map(([path]) => path);
-    if (candidates.length === 0) {
-        return new Set();
-    }
     const deletedShas = new Set(deleted.values());
     const hashes = await hashFiles(dir, candidates, git);
-    return new Set(candidates.filter((path) => {
-        const hash = hashes.get(path);
-        return hash !== undefined && deletedShas.has(hash);
-    }));
+    return new Set(candidates.filter((path) => deletedShas.has(hashes.get(path) ?? "")));
 };

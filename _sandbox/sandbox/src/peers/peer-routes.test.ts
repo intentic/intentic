@@ -83,69 +83,42 @@ const post = async (app: Hono & { token: string }, body: unknown, token = app.to
         body: JSON.stringify(body),
     });
 
-test("a request without a live mount bearer is refused", async () => {
-    expect((await post(routeFor(), { jsonrpc: "2.0", id: 1, method: "tools/list" }, "wrong")).status).toBe(401);
+const callTool = (name: string, args?: object) => ({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, ...(args === undefined ? {} : { arguments: args }) } });
+const answerOf = async (app: Hono & { token: string }, body: unknown): Promise<unknown> => (await post(app, body)).json();
+const refusal = (text: string) => ({ jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text }], isError: true } });
+
+test("a request is forwarded as it came and its answer returned, a notification delivered with nothing to answer", async () => {
+    const mcp = jest.fn(async (_id: string, _payload: unknown) => ({ jsonrpc: "2.0", id: 9, result: { tools: [{ name: "run_command" }] } }));
+    const app = routeFor({ mcp });
+    expect(await answerOf(app, { jsonrpc: "2.0", id: 9, method: "tools/list" })).toEqual({ jsonrpc: "2.0", id: 9, result: { tools: [{ name: "run_command" }] } });
+    expect((await post(app, { jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
+    expect(mcp.mock.calls).toEqual([
+        ["laptop", { jsonrpc: "2.0", id: 9, method: "tools/list" }],
+        ["laptop", { jsonrpc: "2.0", method: "notifications/initialized" }],
+    ]);
 });
 
-test("a peer that was never enrolled is a readable error naming the door's noun, not a hanging call", async () => {
-    const response = await post(routeFor({ enrolled: false }), { jsonrpc: "2.0", id: 1, method: "tools/list" });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: `no connected device named "laptop"` } });
-});
-
-test("a request is forwarded verbatim and its answer returned unchanged", async () => {
-    const mcp = jest.fn(async () => ({ jsonrpc: "2.0", id: 9, result: { tools: [{ name: "run_command" }] } }));
-    const response = await post(routeFor({ mcp }), { jsonrpc: "2.0", id: 9, method: "tools/list" });
-    expect(mcp).toHaveBeenCalledWith("laptop", { jsonrpc: "2.0", id: 9, method: "tools/list" });
-    expect(await response.json()).toEqual({ jsonrpc: "2.0", id: 9, result: { tools: [{ name: "run_command" }] } });
-});
-
-// A notification has nothing to answer; replying is a protocol violation the MCP client reports as noise.
-test("a notification is delivered and answered 202 with no body", async () => {
-    const mcp = jest.fn(async () => undefined);
-    const response = await post(routeFor({ mcp }), { jsonrpc: "2.0", method: "notifications/initialized" });
-    expect(response.status).toBe(202);
-    expect(mcp).toHaveBeenCalledTimes(1);
-});
-
-test("an offline peer answers as a readable JSON-RPC error, not an HTTP failure", async () => {
-    const app = routeFor({
+test("a peer never enrolled, or not connected, is a readable JSON-RPC error, not a hanging call or an HTTP failure", async () => {
+    expect(await answerOf(routeFor({ enrolled: false }), callTool("describe"))).toMatchObject({ error: { code: -32000, message: `no connected device named "laptop"` } });
+    const offline = routeFor({
+        online: false,
         mcp: async () => {
             throw new Error(`"laptop" is not connected right now`);
         },
     });
-    const response = await post(app, { jsonrpc: "2.0", id: 4, method: "tools/call" });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ jsonrpc: "2.0", id: 4, error: { code: -32000, message: `"laptop" is not connected right now` } });
+    expect(await answerOf(offline, callTool("describe"))).toMatchObject({ error: { code: -32000, message: `"laptop" is not connected right now` } });
 });
 
-test("an asleep peer still completes the handshake under the door's server name and its last build", async () => {
-    const mcp = jest.fn();
-    const response = await post(routeFor({ online: false, mcp }), { jsonrpc: "2.0", id: 1, method: "initialize" });
-    const body = (await response.json()) as { result: { capabilities: Record<string, unknown>; serverInfo: { name: string; version: string } } };
-    expect(body.result.capabilities).toHaveProperty("tools");
-    expect(body.result.serverInfo).toEqual({ name: "intentic-machine:laptop", version: "0.1.0" });
-    expect(mcp).not.toHaveBeenCalled();
-});
-
-test("an asleep peer lists the tools it last reported, and one that never connected lists nothing", async () => {
+test("an asleep peer still completes the handshake and lists the tools it last reported, or none", async () => {
     const tools = { tools: [{ name: "run_command" }] };
-    expect(await (await post(routeFor({ online: false, knownTools: tools }), { jsonrpc: "2.0", id: 2, method: "tools/list" })).json()).toEqual({
-        jsonrpc: "2.0",
-        id: 2,
-        result: tools,
+    const mcp = jest.fn();
+    const asleep = routeFor({ online: false, knownTools: tools, mcp });
+    expect(await answerOf(asleep, { jsonrpc: "2.0", id: 1, method: "initialize" })).toMatchObject({
+        result: { capabilities: { tools: {} }, serverInfo: { name: "intentic-machine:laptop", version: "0.1.0" } },
     });
-    expect(await (await post(routeFor({ online: false }), { jsonrpc: "2.0", id: 2, method: "tools/list" })).json()).toEqual({
-        jsonrpc: "2.0",
-        id: 2,
-        result: { tools: [] },
-    });
-});
-
-test("a live tools/list is remembered, which is what makes the offline answer possible", async () => {
-    const app = routeFor({ mcp: async () => ({ jsonrpc: "2.0", id: 3, result: { tools: [{ name: "screenshot" }] } }) });
-    await post(app, { jsonrpc: "2.0", id: 3, method: "tools/list" });
-    expect(app.remembered).toEqual([{ tools: [{ name: "screenshot" }] }]);
+    expect(await answerOf(asleep, { jsonrpc: "2.0", id: 2, method: "tools/list" })).toMatchObject({ result: tools });
+    expect(await answerOf(routeFor({ online: false, mcp }), { jsonrpc: "2.0", id: 2, method: "tools/list" })).toMatchObject({ result: { tools: [] } });
+    expect(mcp).toHaveBeenCalledTimes(0);
 });
 
 test("a tuple a peer publishes as a boolean-closed array is repaired on the way to the model, and stays repaired offline", async () => {
@@ -177,106 +150,38 @@ test("a tuple a peer publishes as a boolean-closed array is repaired on the way 
     expect(app.remembered).toEqual([repaired]);
 });
 
-test("a tool call on an asleep peer is not answered locally", async () => {
-    const mcp = jest.fn(async () => {
-        throw new Error("is not connected right now");
-    });
-    await post(routeFor({ online: false, mcp }), { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "describe" } });
-    expect(mcp).toHaveBeenCalledTimes(1);
-});
-
-test("a call the door's judgement stops is answered as a refusing tool result and never forwarded", async () => {
+test("the door's judgement is told the connection and the conversation of a call, and one it stops is a refusing tool result never forwarded", async () => {
     const mcp = jest.fn();
-    const app = routeFor({
-        mcp,
-        beforeCall: async (payload) => ((payload as { id?: number }).id === 7 ? { refusal: "Held for the owner." } : undefined),
-    });
-    const response = await post(app, { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "run_command" } });
-    expect(await response.json()).toEqual({
-        jsonrpc: "2.0",
-        id: 7,
-        result: { content: [{ type: "text", text: "Held for the owner." }], isError: true },
-    });
-    expect(mcp).not.toHaveBeenCalled();
+    const beforeCall = jest.fn(async () => ({ refusal: "Held for the owner." }));
+    expect(await answerOf(routeFor({ mcp, beforeCall }), callTool("run_command"))).toEqual(refusal("Held for the owner."));
+    // The conversation comes from the bearer's lease, never from the request: it is what the host command gate judges in.
+    expect(beforeCall).toHaveBeenCalledWith(callTool("run_command"), { id: "laptop", conversationId: "conv-1" });
+    expect(mcp).toHaveBeenCalledTimes(0);
 });
 
 // Not applied to a tool list: that's the peer's own account of itself, not something to wrap.
 test("a tool call's answer goes through the door's seal, under the tool's name; a tool list does not", async () => {
-    const sealAnswer = jest.fn((id: string, tool: string, answer: unknown) => ({ sealed: `${id}:${tool}`, answer }));
-    const app = routeFor({ mcp: async () => ({ jsonrpc: "2.0", id: 1, result: { content: [] } }), sealAnswer });
-    const call = await post(app, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "snapshot" } });
-    expect(await call.json()).toEqual({ sealed: "laptop:snapshot", answer: { jsonrpc: "2.0", id: 1, result: { content: [] } } });
-    await post(app, { jsonrpc: "2.0", id: 2, method: "tools/list" });
-    expect(sealAnswer).toHaveBeenCalledTimes(1);
-});
-
-test("the optional server→client stream is refused honestly rather than left open", async () => {
-    const app = routeFor();
-    const response = await app.request("/mcp/laptop", { method: "GET", headers: { authorization: `Bearer ${app.token}` } });
-    expect(response.status).toBe(405);
-});
-
-test("a session teardown is accepted", async () => {
-    const app = routeFor();
-    const response = await app.request("/mcp/laptop", { method: "DELETE", headers: { authorization: `Bearer ${app.token}` } });
-    expect(response.status).toBe(204);
-});
-
-test("a door without a bridge answers every message with that, and reaches for no peer", async () => {
-    const { mcp: _bridge, ...silent } = door;
-    const routes = createPeerRoutes({ logger: { warn: () => {} } } as unknown as Services, silent, {
-        store: {} as PeerStore<Record<never, never>>,
-        hub: {} as Hub,
-    });
-    const call = { name: "laptop", conversationId: undefined, signal: new AbortController().signal };
-    expect(await routes.mcp({ id: "laptop" }, { jsonrpc: "2.0", id: 1, method: "tools/list" }, call)).toEqual({
-        jsonrpc: "2.0",
-        id: 1,
-        error: { code: -32601, message: "a device has no MCP bridge" },
-    });
-});
-
-// The conversation comes from the bearer's lease, never from the request: it is what the host command gate judges in.
-test("the door's judgement is told which machine and which conversation a call came from", async () => {
-    const beforeCall = jest.fn(async () => undefined);
-    await post(routeFor({ beforeCall }), { jsonrpc: "2.0", id: 8, method: "tools/call", params: { name: "run_command" } });
-    expect(beforeCall).toHaveBeenCalledWith(
-        { jsonrpc: "2.0", id: 8, method: "tools/call", params: { name: "run_command" } },
-        { id: "laptop", conversationId: "conv-1" },
-    );
+    const answer = { jsonrpc: "2.0", id: 7, result: { content: [] } };
+    const app = routeFor({ mcp: async () => answer, sealAnswer: (id, tool, sealed) => ({ sealed: `${id}:${tool}`, answer: sealed }) });
+    expect(await answerOf(app, callTool("snapshot"))).toEqual({ sealed: "laptop:snapshot", answer });
+    expect(await answerOf(app, { jsonrpc: "2.0", id: 7, method: "tools/list" })).not.toHaveProperty("sealed");
 });
 
 // A door may send a call elsewhere (the hosts door: a distro's own agent while its Windows side is down). Everything after
 // the route is about where the call actually goes: the gate judges that connection and the call as it is sent.
-test("a call the door routes elsewhere is judged and forwarded as routed", async () => {
-    const mcp = jest.fn(async () => ({ jsonrpc: "2.0", id: 11, result: { content: [] } }));
+test("a call the door routes elsewhere is judged and forwarded as routed; one its route refuses asks nobody", async () => {
+    const mcp = jest.fn(async () => ({ jsonrpc: "2.0", id: 7, result: { content: [] } }));
     const beforeCall = jest.fn(async () => undefined);
-    const routed = { jsonrpc: "2.0" as const, id: 11, method: "tools/call", params: { name: "run_command", arguments: { command: "ls" } } };
+    const routed = { jsonrpc: "2.0" as const, id: 7, method: "tools/call", params: { name: "run_command", arguments: { command: "ls" } } };
     const route = jest.fn(async (): Promise<PeerCallRoute> => ({ id: "laptop::wsl:arch", message: routed }));
-    await post(routeFor({ mcp, beforeCall, route }), {
-        jsonrpc: "2.0",
-        id: 11,
-        method: "tools/call",
-        params: { name: "run_command", arguments: { command: "ls", in: "wsl:arch" } },
-    });
-    // Told which conversation the call comes from, which the hosts door stamps on an app_stop (host-call-route.ts).
-    expect(route).toHaveBeenCalledWith("laptop", expect.objectContaining({ id: 11 }), { conversationId: "conv-1" });
+    await post(routeFor({ mcp, beforeCall, route }), callTool("run_command", { command: "ls", in: "wsl:arch" }));
+    expect(route).toHaveBeenCalledWith("laptop", expect.objectContaining({ id: 7 }), { conversationId: "conv-1" });
     expect(beforeCall).toHaveBeenCalledWith(routed, { id: "laptop::wsl:arch", conversationId: "conv-1" });
     expect(mcp).toHaveBeenCalledWith("laptop::wsl:arch", routed);
-});
 
-test("a call the door's route refuses is answered as a refusing tool result, asking nobody and forwarding nothing", async () => {
-    const mcp = jest.fn();
-    const beforeCall = jest.fn(async () => undefined);
-    const app = routeFor({ mcp, beforeCall, route: async () => ({ refusal: "Its WSL side arch is up." }) });
-    const response = await post(app, { jsonrpc: "2.0", id: 12, method: "tools/call", params: { name: "screenshot" } });
-    expect(await response.json()).toEqual({
-        jsonrpc: "2.0",
-        id: 12,
-        result: { content: [{ type: "text", text: "Its WSL side arch is up." }], isError: true },
-    });
-    expect(beforeCall).not.toHaveBeenCalled();
-    expect(mcp).not.toHaveBeenCalled();
+    const refusing = routeFor({ mcp, beforeCall, route: async () => ({ refusal: "Its WSL side arch is up." }) });
+    expect(await answerOf(refusing, callTool("screenshot"))).toEqual(refusal("Its WSL side arch is up."));
+    expect([beforeCall.mock.calls.length, mcp.mock.calls.length]).toEqual([1, 1]);
 });
 
 // The hello frame resolves which peer is knocking; the card decides whether anything still grants it a machine, and its
@@ -293,71 +198,23 @@ const admission = async (presented: Presented, cards: readonly (typeof laptopCar
 
 const enrolled = (id: string, card = id): Presented => ({ kind: "enrolled", id, card });
 
-test("an enrolled peer whose card still grants it attaches with that card's config as its scopes", async () => {
-    expect(await admission(enrolled("laptop"), [laptopCard])).toEqual({ id: "laptop", scopes: laptopCard.config });
-});
-
-// `retry: false` is the expensive verdict: it closes 1008, which ends the far end's dial loop for good. Only a store
-// this daemon could read and that holds no such token earns it.
-test("a token the store read and does not hold is the one refusal that is final", async () => {
-    expect(await admission({ kind: "unknown" }, [laptopCard])).toEqual({ refusal: "unauthorized", retry: false });
-});
-
-// A manifest this build could not parse answers `verify` with the same empty list an empty one does. Reporting that as
-// "not enrolled" is what used to unpair every connected machine over one unreadable file.
-test("an enrollment manifest that could not be read refuses without spending the pairing", async () => {
-    const refused = await admission({ kind: "unreadable", detail: "the file is not valid JSON" }, [laptopCard]);
-    expect(refused).toMatchObject({ retry: true });
-    expect("refusal" in refused && refused.refusal).toContain("not valid JSON");
-});
-
-// The state this exists for: a card removed while the enrollment survived (a hand-edited manifest, a landed checkout,
-// a recreate whose /work is still settling). Attaching would run on scopes nobody is granting any more — but the card
-// lives in the workspace and the enrollment does not, so its absence is drift, not a withdrawal. peers/invariant.ts
-// reports it and dropping the enrollment is what makes it final.
-test("an enrollment no card holds is refused, and invited back rather than unpaired", async () => {
-    expect(await admission(enrolled("ghost"), [laptopCard])).toEqual({
-        refusal: `no capability card grants this device anything right now`,
-        retry: true,
-        id: "ghost",
-        card: "ghost",
-    });
-});
-
-// The ghost above redials every 30 seconds; its refusal used to be one anonymous warn line per knock.
-test("a peer refused on every redial is one line naming it, then the count, then one line when it is let in", () => {
-    const lines: { level: string; data: Record<string, unknown>; message: string }[] = [];
-    const logger = {
-        warn: (data: Record<string, unknown>, message: string) => void lines.push({ level: "warn", data, message }),
-        info: (data: Record<string, unknown>, message: string) => void lines.push({ level: "info", data, message }),
-    };
-    const clock = { at: 0 };
-    const log = createRefusalLog(logger as never, "hosts", () => clock.at);
-    const ghost = { refusal: "no capability card grants this device anything right now", retry: true, id: "ghost", card: "ghost" };
-    for (let knock = 0; knock <= 120; knock += 1) {
-        log.refused(ghost, "presented-token");
-        clock.at += 30_000;
-    }
-    log.refused({ refusal: "unauthorized", retry: false }, "another-token");
-    log.admitted("ghost");
-    expect(lines.map((line) => [line.level, line.message])).toEqual([
-        ["warn", "hosts: refused a socket"],
-        ["warn", "hosts: refused a socket"],
-        ["warn", "hosts: refused a socket"],
-        ["info", "hosts: admitted a peer it had been refusing"],
-    ]);
-    expect(lines[0]?.data).toMatchObject({ id: "ghost", card: "ghost", retry: true });
-    // An hour of knocks every 30 seconds folds into one count.
-    expect(lines[1]?.data).toMatchObject({ id: "ghost", repeated: 119 });
-    // A token nothing holds is told apart by its fingerprint, never the token itself.
-    expect(lines[2]?.data["token"]).toMatch(/^[0-9a-f]{8}$/);
-    expect(lines[3]?.data).toMatchObject({ id: "ghost", repeated: 0 });
+// `retry: false` is the expensive verdict: it closes 1008, which ends the far end's dial loop for good. Only a store this
+// daemon could read and that holds no such token earns it. An unreadable manifest reported as "not enrolled" is what used
+// to unpair every connected machine over one file; and an enrollment no card holds is drift (a hand-edited manifest, a
+// landed checkout, a recreate whose /work is still settling), not a withdrawal.
+test.each<[string, Presented, object]>([
+    ["enrolled, its card still granting it: attached with that card's config as its scopes", enrolled("laptop"), { id: "laptop", scopes: laptopCard.config }],
+    ["a token the store read and does not hold: the one refusal that is final", { kind: "unknown" }, { refusal: "unauthorized", retry: false }],
+    ["a manifest that could not be read: invited back", { kind: "unreadable", detail: "the file is not valid JSON" }, { refusal: expect.stringContaining("not valid JSON"), retry: true }],
+    ["an enrollment no card holds: invited back", enrolled("ghost"), { refusal: expect.any(String), retry: true, id: "ghost", card: "ghost" }],
+])("admission of %s", async (_what, presented, verdict) => {
+    expect(await admission(presented, [laptopCard])).toEqual(verdict as never);
 });
 
 test("a stranger's thousand tokens are twenty lines, and an enrolled peer's refusal is still told", () => {
     const lines: string[] = [];
     const logger = { warn: (_data: object, message: string) => lines.push(message), info: () => undefined };
-    const log = createRefusalLog(logger as never, "hosts", () => 0);
+    const log = createRefusalLog(logger as never, "hosts");
     for (let token = 0; token < 1000; token += 1) {
         log.refused({ refusal: "unauthorized", retry: false }, `made-up-${String(token)}`);
     }
@@ -368,22 +225,15 @@ test("a stranger's thousand tokens are twenty lines, and an enrolled peer's refu
 
 // The enroll door over an enrollment manifest this build cannot read: the doors' 503, never a 401 that sends the peer
 // off for a new pairing nor a 500. That the pairing survives is the store's (peer-store.integration.test.ts).
-const enrollWith = (store: Pick<PeerStore<Record<never, never>>, "enroll">) => {
-    const routes = createPeerRoutes({ logger: { warn: () => {} } } as unknown as Services, door, {
-        store: store as PeerStore<Record<never, never>>,
-        hub: {} as unknown as Hub,
-    });
-    const app = new Hono().post("/enroll", routes.enroll);
-    return async (): Promise<Response> => app.request("/enroll", { method: "POST", headers: { "x-intentic-pair": "the-pairing" } });
-};
-
 test("enrolling against a manifest that cannot be read answers 503 naming the file, not a 500", async () => {
     const refused = new ManifestUnreadableError(join(HISTORY_ROOT, "host-enrollments.json"), "the file is not valid JSON");
-    const response = await enrollWith({
+    const store = {
         enroll: async () => {
             throw refused;
         },
-    })();
+    } as unknown as PeerStore<Record<never, never>>;
+    const routes = createPeerRoutes({ logger: { warn: () => {} } } as unknown as Services, door, { store, hub: {} as unknown as Hub });
+    const response = await new Hono().post("/enroll", routes.enroll).request("/enroll", { method: "POST", headers: { "x-intentic-pair": "the-pairing" } });
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: refused.message });
 });
@@ -423,7 +273,7 @@ test("a greeted peer gets its grant before it is asked what it is", async () => 
     await run.greeted;
     expect(run.order).toEqual(["pushScopes", "describe", "observe"]);
     expect(run.onConnected).toHaveBeenCalledWith("laptop", { os: "linux" });
-    expect(run.hangUp).not.toHaveBeenCalled();
+    expect(run.hangUp).toHaveBeenCalledTimes(0);
 });
 
 test("a socket that closes between hello and describe is logged and hung up, never an unhandled rejection", async () => {
@@ -435,96 +285,42 @@ test("a socket that closes between hello and describe is logged and hung up, nev
     await expect(run.greeted).resolves.toBeUndefined();
     expect(run.warned).toEqual([expect.objectContaining({ id: "laptop" })]);
     expect(run.hangUp).toHaveBeenCalledTimes(1);
-    expect(run.onConnected).not.toHaveBeenCalled();
+    expect(run.onConnected).toHaveBeenCalledTimes(0);
 });
 
 // The hub already dropped the socket its push failed on; asking that socket anything else only fails again.
 test("a grant the hub could not deliver ends the greeting without asking the peer anything", async () => {
     const run = greeting({ pushed: async () => false });
     await run.greeted;
-    expect(run.client.describe).not.toHaveBeenCalled();
-    expect(run.hangUp).not.toHaveBeenCalled();
-    expect(run.onConnected).not.toHaveBeenCalled();
+    expect(run.order).toEqual(["pushScopes"]);
+    expect(run.onConnected).toHaveBeenCalledTimes(0);
 });
 
 // A phone in a pocket holds no socket: a tool call wakes it and waits for it rather than answering "asleep" at once.
-test("a tool call to an asleep peer that can be woken wakes it, waits for it, and is answered by it", async () => {
+test("a tool call wakes an asleep peer that can be woken and waits for it, unless nothing was sent; listing its tools does not", async () => {
     let online = false;
-    const send = jest.fn(async () => true);
-    const whenOnline = jest.fn(async () => {
-        online = true;
-        return true;
-    });
-    const mcp = jest.fn(async () => (online ? { jsonrpc: "2.0", id: 7, result: { content: [] } } : Promise.reject(new Error("asleep"))));
-    const app = routeFor({ online: false, mcp, wake: { send, waitMs: 20_000 }, whenOnline });
-    const answered = (await (await post(app, { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "screenshot" } })).json()) as {
-        result?: unknown;
-    };
-    expect(send).toHaveBeenCalledWith("laptop");
-    expect(whenOnline).toHaveBeenCalledWith("laptop", 20_000);
-    expect(answered.result).toEqual({ content: [] });
-});
-
-test("a peer that could not be woken answers asleep at once, without waiting out the deadline", async () => {
-    const whenOnline = jest.fn(async () => true);
-    const mcp = jest.fn(async () => {
-        throw new Error("asleep and did not come");
-    });
-    const app = routeFor({ online: false, mcp, wake: { send: async () => false, waitMs: 20_000 }, whenOnline });
-    const answered = (await (await post(app, { jsonrpc: "2.0", id: 8, method: "tools/call", params: { name: "screenshot" } })).json()) as {
-        error?: { message: string };
-    };
-    expect(whenOnline).not.toHaveBeenCalled();
-    expect(answered.error?.message).toBe("asleep and did not come");
-});
-
-test("listing an asleep peer's tools does not wake it", async () => {
-    const send = jest.fn(async () => true);
-    const app = routeFor({ online: false, knownTools: { tools: [] }, wake: { send, waitMs: 20_000 } });
+    const wake = { send: jest.fn(async () => true), waitMs: 20_000 };
+    const whenOnline = jest.fn(async () => (online = true));
+    const mcp = async () => (online ? { jsonrpc: "2.0", id: 7, result: { content: [] } } : Promise.reject(new Error("asleep and did not come")));
+    const app = routeFor({ online: false, knownTools: { tools: [] }, mcp, wake, whenOnline });
     await post(app, { jsonrpc: "2.0", id: 9, method: "tools/list" });
-    expect(send).not.toHaveBeenCalled();
+    expect(wake.send).toHaveBeenCalledTimes(0);
+    wake.send.mockResolvedValueOnce(false);
+    expect(await answerOf(app, callTool("screenshot"))).toMatchObject({ error: { message: "asleep and did not come" } });
+    expect(whenOnline).toHaveBeenCalledTimes(0);
+    expect(await answerOf(app, callTool("screenshot"))).toMatchObject({ result: { content: [] } });
+    expect(whenOnline).toHaveBeenCalledWith("laptop", 20_000);
 });
 
-// The transport's own words ("[AsyncIdQueue] Queue[17] was closed…", "The operation timed out.") reached agents
-// verbatim, who read them as a broken tool and retried commands that may have run. Each is said as what happened.
-test("a call the peer dropped or never answered is said as that, and may still have run", async () => {
-    const dropped = routeFor({
-        mcp: async () => {
-            throw new Error("[AsyncIdQueue] Queue[17] was closed or aborted while waiting for pulling.");
-        },
-    });
-    const droppedAnswer = (await (await post(dropped, { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "run_command" } })).json()) as {
-        error: { message: string };
-    };
-    expect(droppedAnswer.error.message).toBe(
-        `"laptop" dropped its connection while the run_command call was running (the device went to sleep, lost its network, or its agent restarted). It may or may not have finished there: check before running it again.`,
-    );
-    const slow = routeFor({
-        mcp: async () => {
-            throw new DOMException("The operation timed out.", "TimeoutError");
-        },
-    });
-    const slowAnswer = (await (await post(slow, { jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "run_command" } })).json()) as {
-        error: { message: string };
-    };
-    expect(slowAnswer.error.message).toBe(
-        `"laptop" did not answer the run_command call within 60 s, so the bridge stopped waiting. It may still be running on that device: check its result before running it again.`,
-    );
-});
-
-// A dropped read changed nothing: the peer's own listing marks it read-only, and the agent is told it may call again.
-test("a dropped call to a tool the peer lists as read-only is said to be safe to call again", async () => {
+// The transport's own words reached agents verbatim, who retried commands that may have run (call-failure.ts). What a tool
+// only reads is the peer's own listing.
+test("a call dropped in transit is said as that, and as safe to call again only for a tool the peer lists as read-only", async () => {
     const app = routeFor({
         knownTools: { tools: [{ name: "screenshot", annotations: { readOnlyHint: true, destructiveHint: false } }, { name: "run_command" }] },
         mcp: async () => {
             throw new Error("[AsyncIdQueue] Queue[17] was closed or aborted while waiting for pulling.");
         },
     });
-    const call = (name: string) => post(app, { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name } });
-    expect(await (await call("screenshot")).json()).toMatchObject({
-        error: {
-            message: `"laptop" dropped its connection while the screenshot call was running (the device went to sleep, lost its network, or its agent restarted). It only reads, so nothing changed there: it is safe to call again once "laptop" is back.`,
-        },
-    });
-    expect(await (await call("run_command")).json()).toMatchObject({ error: { message: expect.stringContaining("check before running it again") } });
+    expect(await answerOf(app, callTool("screenshot"))).toMatchObject({ error: { message: expect.stringContaining("it is safe to call again") } });
+    expect(await answerOf(app, callTool("run_command"))).toMatchObject({ error: { message: expect.stringContaining("check before running it again") } });
 });

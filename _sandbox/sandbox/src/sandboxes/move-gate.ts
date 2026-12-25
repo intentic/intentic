@@ -93,7 +93,7 @@ export interface MoveLedger {
     readonly relayed: (route: MoveRoute) => boolean;
 }
 
-export const createMoveLedger = (now: () => number = Date.now): MoveLedger => {
+export const createMoveLedger = (): MoveLedger => {
     const moving = new Map<string, MoveRoute>();
     const relayedAt = new Map<string, number>();
     const pair = (route: MoveRoute): string => `${route.source}\u0000${route.target}`;
@@ -117,12 +117,12 @@ export const createMoveLedger = (now: () => number = Date.now): MoveLedger => {
             if (direct) {
                 relayedAt.delete(pair(route));
             } else {
-                relayedAt.set(pair(route), now());
+                relayedAt.set(pair(route), Date.now());
             }
         },
         relayed: (route) => {
             const at = relayedAt.get(pair(route));
-            return at !== undefined && now() - at < RELAYED_KEEP_MS;
+            return at !== undefined && Date.now() - at < RELAYED_KEEP_MS;
         },
     };
 };
@@ -142,14 +142,13 @@ export interface MoveGateDeps {
     /** Pumps bytes between two computers' loopback ports through `devices reach` tunnels; `close` ends it. */
     readonly relay: (from: RelayEnd, to: RelayEnd) => Promise<{ readonly close: () => Promise<void> }>;
     readonly ledger: MoveLedger;
-    readonly moveId?: () => string;
 }
 
 /** The CLI's path adds the owner's card. */
 export type MoveCardDeps = MoveGateDeps & AskDeps;
 
 /** The one switch or update that would let a refused move go ahead, and on which computer (SandboxMovePlanAnswer). */
-export type MoveFix = NonNullable<Extract<SandboxMovePlanAnswer, { ok: false }>["fix"]>;
+type MoveFix = NonNullable<Extract<SandboxMovePlanAnswer, { ok: false }>["fix"]>;
 
 /** Why a move does not go ahead: the sentence both paths say, the type a script branches on, and apart from the sentence
  * what an agent does next (`next`, the CLI's alone), which computer's switch or update fixes it (`fix`, the editor's)
@@ -196,7 +195,7 @@ export const selfRelayRefusal = (route: MoveRoute, known: boolean): MoveRefusal 
             `Nothing was stopped; it keeps running on ${route.source}. Move it from another sandbox linked to both computers, or let ${route.source} reach ${route.target} directly (one network, or a firewall on ${route.target} that lets the connection in).`,
     );
 
-const gigabytes = (bytes: number): string => `${(bytes / 1_000_000_000).toFixed(1)} GB`;
+export const gigabytes = (bytes: number): string => `${(bytes / 1_000_000_000).toFixed(1)} GB`;
 
 const doorsWith = (devices: readonly Device[], name: string): { readonly device: Device; readonly box: DeviceSandbox }[] => {
     const wanted = name.trim().toLowerCase();
@@ -354,7 +353,7 @@ export const warmBetween = (source: Device, target: Device): boolean => movesWar
 /** Whether the target still keeps this sandbox's stopped copy from an earlier move, which only the changes since cross onto. */
 export const keepsCopy = (target: Device, slug: string): boolean => (target.movedAway ?? []).some((copy) => copy.slug === slug);
 
-export const newMoveId = (deps: Pick<MoveGateDeps, "moveId">): string => deps.moveId?.() ?? randomBytes(8).toString("hex");
+export const newMoveId = (): string => randomBytes(8).toString("hex");
 
 /** The source's own plan, read before the card or the press so both name the size. Nothing is touched by it. */
 export const planMove = async (deps: Pick<MoveGateDeps, "runFlow">, route: MoveRoute, id: string): Promise<{ readonly plan: DeviceMovePlan } | MoveRefusal> => {
@@ -413,7 +412,7 @@ export const approveMove = async (
         return refusalCliAnswer(resolved);
     }
     const { route } = resolved;
-    const id = newMoveId(deps);
+    const id = newMoveId();
     const planned = await planMove(deps, route, id);
     if (isRefusal(planned)) {
         return refusalCliAnswer(planned);

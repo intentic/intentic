@@ -78,7 +78,7 @@ const isSkippedPath = (path: string): boolean => {
 const FIXTURE_DIRS = new Set(["test", "tests", "__tests__", "spec", "specs", "fixture", "fixtures", "__fixtures__", "testdata", "test-data", "mocks", "__mocks__"]);
 const FIXTURE_NAME = /(?:\.(?:test|spec|fixture|mock)s?\.[a-z0-9]+$|^test_[^/]*\.py$|_test\.(?:go|py)$)/i;
 
-export const isFixturePath = (path: string): boolean => {
+const isFixturePath = (path: string): boolean => {
     const segments = path.toLowerCase().split("/");
     return segments.slice(0, -1).some((segment) => FIXTURE_DIRS.has(segment)) || FIXTURE_NAME.test(segments.at(-1) ?? "");
 };
@@ -281,14 +281,12 @@ const fileFindings = (file: AddedFile): SecretFinding[] => {
 export const findSecrets = (files: readonly AddedFile[]): SecretFinding[] => {
     const found: SecretFinding[] = [];
     for (const file of files) {
-        for (const finding of fileFindings(file)) {
-            if (found.length >= MAX_FINDINGS) {
-                break;
-            }
-            found.push(finding);
+        found.push(...fileFindings(file));
+        if (found.length >= MAX_FINDINGS) {
+            break;
         }
     }
-    return found.toSorted((a, b) => (a.path === b.path ? (a.line ?? 0) - (b.line ?? 0) : a.path < b.path ? -1 : 1));
+    return found.slice(0, MAX_FINDINGS).toSorted((a, b) => (a.path === b.path ? (a.line ?? 0) - (b.line ?? 0) : a.path < b.path ? -1 : 1));
 };
 
 // The mark the gate's `git log --format` opens each commit with, before the commit's full sha.
@@ -387,6 +385,3 @@ export const parsePatch = (patch: string): AddedFile[] => {
     close();
     return files;
 };
-
-/** The findings of a patch as text. */
-export const scanPatch = (patch: string): SecretFinding[] => findSecrets(parsePatch(patch));

@@ -5,7 +5,7 @@ import type { ProcessRole } from "@intentic/sandbox-contract/schemas/metrics";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
 import type { DetachedKind } from "../../seams/workload-stamp.js";
-import { flatKeyed, parsePressure, type ReadText, readText } from "./cgroup.js";
+import { cgroupNumber, flatKeyed, parsePressure, type ReadText, readText } from "./cgroup.js";
 import { workloadLeafOf } from "./daemon-cgroup.js";
 import { type KernelLine, type KernelOomKill, kernelLinesOf, oomKillsOf, residentBytesOf } from "./kernel-oom-lines.js";
 import type { MemoryKill, Psi } from "./memory-records.js";
@@ -36,7 +36,7 @@ export type KernelLog = () => readonly KernelLine[] | undefined;
 // kernel that never says EAGAIN from holding the loop.
 const MOST_RECORDS = 20_000;
 
-export interface KernelLogReader {
+interface KernelLogReader {
     readonly read: KernelLog;
     readonly close: () => void;
 }
@@ -119,26 +119,12 @@ export interface KnownProcess {
 }
 
 /** What the detector keeps of one of the sampler's rows (resource-metrics.ts ProcessRow). */
-export const knownOf = (row: {
-    readonly pid: number;
-    readonly name: string;
-    readonly program?: string | undefined;
-    readonly detached?: DetachedKind | undefined;
-    readonly role?: ProcessRole | undefined;
-    readonly queued?: boolean | undefined;
-    readonly owner?: string | undefined;
-    readonly jobId?: string | undefined;
-    readonly argv?: string | undefined;
-    readonly pgrp?: number | undefined;
-    readonly rssBytes: number;
-    readonly rssHighWaterBytes?: number | undefined;
-    readonly swapBytes: number;
-    readonly startTimeTicks?: number | undefined;
-}): KnownProcess => ({ ...row, pgrp: row.pgrp ?? row.pid, rssHighWaterBytes: row.rssHighWaterBytes ?? row.rssBytes });
+export const knownOf = (
+    row: Omit<KnownProcess, "pgrp" | "rssHighWaterBytes"> & { readonly pgrp?: number | undefined; readonly rssHighWaterBytes?: number | undefined },
+): KnownProcess => ({ ...row, pgrp: row.pgrp ?? row.pid, rssHighWaterBytes: row.rssHighWaterBytes ?? row.rssBytes });
 
 const GIB = 1024 ** 3;
 const sized = (bytes: number | undefined): string => (bytes === undefined ? "no bound" : `${(bytes / GIB).toFixed(1)} GiB`);
-const numeric = (text: string | undefined): number | undefined => (/^\d+$/u.test((text ?? "").trim()) ? Number((text ?? "").trim()) : undefined);
 
 // When the kernel made the kill, from its microseconds since boot and /proc/uptime; the moment it was seen where the two
 // clocks disagree past reason (a VM that slept counts the sleep in one and not the other).
@@ -150,7 +136,7 @@ const killedAt = (usec: number, uptime: string | undefined, now: number, notBefo
 
 // What one look found, for naming its kills: the kernel's lines since the last look (undefined where the log cannot be
 // read), how far the counter moved, the processes the last scan saw that are gone now, and the leaf's state for the reason.
-export interface LookFacts {
+interface LookFacts {
     readonly leaf: string;
     readonly lines: readonly KernelLine[] | undefined;
     readonly counted: number;
@@ -238,7 +224,7 @@ const nameKills = (facts: LookFacts): MemoryKill[] => {
     }));
 };
 
-export interface OomDetectorDeps {
+interface OomDetectorDeps {
     // The workload leaf's directory, or undefined where this daemon has none (a local daemon, a guest).
     readonly leaf: () => Promise<string | undefined>;
     readonly read?: ReadText;
@@ -307,7 +293,7 @@ export const createOomDetector = (deps: OomDetectorDeps): OomDetector => {
             lines,
             counted: kills - previous,
             vanished,
-            bounds: `memory.max ${sized(numeric(memoryMax))}, swap ${sized(numeric(swapMax))}`,
+            bounds: `memory.max ${sized(cgroupNumber(memoryMax))}, swap ${sized(cgroupNumber(swapMax))}`,
             psi: psi === undefined ? undefined : { someAvg10: psi.some, fullAvg10: psi.full },
             at: (usec) => killedAt(usec, uptime, seenAt, since),
             now: seenAt,
@@ -357,7 +343,7 @@ const watchOomEvents = (leaf: string, look: () => void): (() => void) => {
     return () => watcher?.close();
 };
 
-export interface DaemonOomDetector {
+interface DaemonOomDetector {
     readonly detector: OomDetector;
     readonly stop: () => void;
 }

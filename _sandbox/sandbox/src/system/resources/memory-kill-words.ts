@@ -41,7 +41,7 @@ const originOf = (kill: MemoryKill): string => {
 };
 
 /** What only the post-mortem knows of a kill, and what a sentence naming several leaves out. */
-export interface KillWording {
+interface KillWording {
     // The victim was a daemon (the post-mortem tells by its cgroup or its pid), not a process of the workload.
     readonly daemon?: boolean;
     // A kernel kill no sample of netd's attributed: its pid is the machine's, not one any file in the sandbox uses.

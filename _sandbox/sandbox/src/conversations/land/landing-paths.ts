@@ -1,5 +1,6 @@
 import type { Services } from "../../composition.js";
 import { agentRepoChanges } from "./agent-changes.js";
+import { inWorkspace } from "./branch/unlanded-paths.js";
 import type { IsolatedAgent } from "../registry/agents-store.js";
 
 // Workspace-relative, not repo-relative: git answers per repo, so joining onto the repo id (its own directory) is what
@@ -17,7 +18,7 @@ export const landingPaths = async (
             }
             try {
                 const changes = await agentRepoChanges(services.agentWorktrees, agent, composed, "outstanding");
-                return changes.map((change) => (repo === "root" ? change.path : `${repo}/${change.path}`));
+                return changes.map((change) => inWorkspace(repo, change.path));
             } catch (error) {
                 // No paths for an unreadable repo: every condition fails, holding work the owner can release by hand.
                 services.logger.warn({ err: error, repo, agent: agent.id }, "landing paths: repo unreadable, treating as no match");

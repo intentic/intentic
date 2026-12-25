@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HISTORY_ROOT } from "@intentic/constants";
 import { unstubbed } from "@intentic/testing";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { isolatedAgent } from "../agents-store.testing.js";
@@ -163,44 +162,6 @@ describe("incremental first", () => {
         await sweepBuildOutputs(sweepDeps([card({ status: "idle" })]), pass({ now: INCREMENTAL_QUIET_MS }));
         expect(existsSync(join(dir, "app", "build", "intermediates"))).toBe(true);
         expect(existsSync(join(dir, "target", "debug", "incremental"))).toBe(false);
-    });
-});
-
-describe("a shared Cargo target's layers (cargo-warm.ts)", () => {
-    // A checkout whose `target` is only the overlay's mount point, and the layer under overlays/<id> holding what its
-    // builds wrote over the snapshot.
-    const overlaid = async (id: string): Promise<{ dir: string; layer: string; overlaysOf: (one: string) => string }> => {
-        const dir = checkout(id);
-        rmSync(join(dir, "target"), { recursive: true });
-        mkdirSync(join(dir, "target"));
-        const overlays = join(root, ".overlays");
-        const layer = join(overlays, id, "target");
-        mkdirSync(join(layer, "upper", "debug", "incremental", "app-1x2y"), { recursive: true });
-        mkdirSync(join(layer, "upper", "debug", "deps"), { recursive: true });
-        mkdirSync(join(layer, "work"), { recursive: true });
-        writeFileSync(join(layer, "warm-lower"), `${HISTORY_ROOT}/cargo-warm/%2F/1700000000000-aaaaaaaaaaaa-bbbbbbbb\n`);
-        return { dir, layer, overlaysOf: (one) => join(overlays, one) };
-    };
-
-    it("frees the layer with the checkout, and leaves the empty mount point where it stands", async () => {
-        const { dir, layer, overlaysOf } = await overlaid("c1");
-        expect(await sweepBuildOutputs(sweepDeps([card()]), pass({ overlaysOf }))).toEqual([{ id: "c1", removed: ["target"] }]);
-        expect(existsSync(join(dir, "target"))).toBe(true);
-        expect(existsSync(join(layer, "upper"))).toBe(false);
-        expect(existsSync(join(layer, "warm-lower"))).toBe(false);
-    });
-
-    it("names a layer's path reapable by the conversation that owns it", () => {
-        // Siblings, as worktrees/ and overlays/ are on the history volume.
-        const overlays = join(root, "overlays");
-        const reaper = createBuildOutputReaper({
-            archive: sweepDeps([card({ id: "settled" })]),
-            worktreesRoot: join(root, "worktrees"),
-            overlaysRoot: overlays,
-            runningJobs: () => 0,
-        });
-        expect(reaper.reapable(join(overlays, "settled", "target"), 0)).toBe(true);
-        expect(reaper.reapable(join(overlays, "unknown", "target"), 0)).toBe(false);
     });
 });
 

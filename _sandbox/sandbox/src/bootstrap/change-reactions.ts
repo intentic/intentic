@@ -12,7 +12,7 @@ import { settlePendingExtensions } from "../extensions/unasked-extensions.js";
 import { onListenerStatusMoved } from "../capabilities/status/listener-status.js";
 import { settingsDocument } from "../settings/settings-store.js";
 import { startRefWatch, subscribeRefChanges } from "../git/remote/ref-watch.js";
-import { ignoreFileMode } from "../git/remote/repo-git-dirs.js";
+import { convergeSharedConfig } from "../git/remote/repo-git-dirs.js";
 import { nixDeclarationFollower } from "../runners/runner-nix.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { batchMatters, gitMatters } from "../workspace/watch/batch-relevance.js";
@@ -131,13 +131,13 @@ export const startChangeReactions = ({ logger, role, services, shutdown, traits 
     if (role.container && traits.ownsMainLines) {
         shutdown.push(inBackground("work-overlap", () => startWorkOverlap(services, subscribeRefChanges)).stop);
     }
-    // A repo cloned mid-session gets the file-mode rule boot gave the rest, not a boot later.
+    // A repo cloned mid-session gets the settings boot gave the rest, not a boot later.
     if (traits.relocateGitDirs) {
         shutdown.push(
             subscribeRepoChanges((repos) => {
                 for (const repo of repos) {
-                    void ignoreFileMode(join(services.workspace.root, repo)).catch((error: unknown) =>
-                        logger.warn({ err: error, repo }, "could not persist core.fileMode=false, a terminal's git may see mode-only edits"),
+                    void convergeSharedConfig(join(services.workspace.root, repo)).catch((error: unknown) =>
+                        logger.warn({ err: error, repo }, "could not converge a repository's shared config, a terminal's git may see mode-only edits"),
                     );
                 }
             }),

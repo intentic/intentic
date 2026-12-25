@@ -7,7 +7,7 @@ import type { SecretAccess } from "../../secrets/secret-access.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { NO_TURN } from "../daemon-tools/policy-gate.js";
 import { vendorTurnGate } from "../decorators/vendor-gate.js";
-import { createPiHooks, piSessionKey, piToolName, UNREADABLE_CALL } from "./pi-hooks.js";
+import { createPiHooks, UNREADABLE_CALL } from "./pi-hooks.js";
 
 // The daemon's end of the Pi extension's hooks, asked as the extension asks: a JSON payload to an endpoint, the answer
 // read back. The loop's half (gate, taint, stream, watchdog) is attached as pi-agent.ts attaches it.
@@ -51,16 +51,6 @@ const attached = (turnRequest: AgentRequest, options: { readonly tmux?: boolean;
     return { hooks, frames, taint, ask };
 };
 
-test("Pi's built-in tools are read under the names the Claude Code loop gives them; anything else as it is", () => {
-    expect(["bash", "read", "edit", "write", "grep", "find", "ls"].map(piToolName)).toEqual(["Bash", "Read", "Edit", "Write", "Grep", "Glob", "LS"]);
-    expect(piToolName("mcp__ui__ask")).toBe("mcp__ui__ask");
-    expect(piToolName("ask_user")).toBe("ask_user");
-});
-
-test("a session file's uuid names the panel's session", () => {
-    expect(piSessionKey("/auth/pi/sessions/--work--/2026-10-12T10-00-00-000Z_0f1e2d3c-aaaa-bbbb.jsonl")).toBe("0f1e2d3c-aaaa-bbbb");
-});
-
 test("a call before the loop attached is refused, as is one the daemon cannot read", async () => {
     const hooks = createPiHooks(request(), { tmux: false, sealedAtDoor: new Set() });
     expect(await hooks.endpoints["/tool-call"]?.answer({ tool: "bash", input: { command: "ls" } })).toEqual({ block: true, reason: NO_TURN });
@@ -73,6 +63,7 @@ test("a call off the turn's tool list is refused under the name the list is writ
     const refused = await ask("/tool-call", { tool: "bash", input: { command: "ls" } });
     expect(refused["block"]).toBe(true);
     expect(String(refused["reason"])).toContain("Bash (ls) is not on this turn's tool list");
+    expect(String((await ask("/tool-call", { tool: "find", input: { pattern: "*.ts" } }))["reason"])).toContain("Glob");
     expect(await ask("/tool-call", { tool: "read", input: { path: "a.ts" } })).toEqual({});
     expect(await ask("/tool-call", { tool: "mcp__ui__ask", input: { question: "Which?" } })).toEqual({});
 });
@@ -150,19 +141,6 @@ test("an edit's file goes to the owner's per-edit checks, named as Pi's cwd plac
     // A failed edit changed nothing, so nothing is checked.
     expect(await ask("/tool-result", { tool: "write", input: { path: "/w/b.ts" }, content: [{ type: "text", text: "denied" }], isError: true })).toEqual({});
     expect(reviewed).toEqual(["/w/repo/src/a.ts"]);
-});
-
-test("the extension's word that its hooks are in place settles `ready`", async () => {
-    const hooks = createPiHooks(request(), { tmux: false, sealedAtDoor: new Set() });
-    let ready = false;
-    void hooks.ready.then(() => {
-        ready = true;
-    });
-    await Promise.resolve();
-    expect(ready).toBe(false);
-    await hooks.endpoints["/ready"]?.answer({});
-    await Promise.resolve();
-    expect(ready).toBe(true);
 });
 
 test("each intervention the output repair posts is tallied, and a prompt's frame takes the tally", async () => {

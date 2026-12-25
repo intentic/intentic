@@ -25,7 +25,7 @@ export const runnerIdentityDocument = defineDocument({
     schema: RunnerIdentitySchema,
 });
 
-export const runnerIdentityPath = (historyRoot: string): string => join(historyRoot, runnerIdentityDocument.path);
+const runnerIdentityPath = (historyRoot: string): string => join(historyRoot, runnerIdentityDocument.path);
 
 const identityFile = (historyRoot: string) =>
     openDocument<typeof runnerIdentityDocument, RunnerIdentity | undefined>(runnerIdentityDocument, runnerIdentityPath(historyRoot), {

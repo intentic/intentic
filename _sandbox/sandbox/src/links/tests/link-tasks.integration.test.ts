@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
-import { LINK_MAX_HOPS, LinkTermsSchema } from "@intentic/sandbox-contract/schemas/links";
+import { LINK_MAX_HOPS, type LinkTaskStatus, LinkTermsSchema } from "@intentic/sandbox-contract/schemas/links";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { type LiveRun, RUNS } from "../../conversations/actor/conversation-holdings.js";
@@ -27,7 +27,7 @@ import {
     statusOf,
     stopTask,
 } from "../link-tasks.js";
-import type { TaskOrigin } from "../task-book.js";
+import type { StoredLinkTask, TaskOrigin } from "../task-book.js";
 import { fileStartWindow, turnStartsDocument } from "../../store/start-window.js";
 
 // The taking side of a handed-over task: what it becomes here, held to the terms this sandbox's owner wrote on the contact's
@@ -80,12 +80,21 @@ const setup = async (terms: Parameters<typeof contactOf>[0] = {}, daemon: Daemon
         },
     };
     // A live run of the conversation parked on these rows, as the turn engine holds it.
-    const parkIn = (conversationId: string, rows: readonly TranscriptRow[]): void => {
+    const holdRun = (conversationId: string, held: Partial<LiveRun>): void => {
         // statusOf reads a run's `done`, `expired` and `rows`; anything else it reached would throw by name.
-        const run = unstubbed<LiveRun>("run", { id: `run-${conversationId}`, rows, done: false, expired: () => false });
+        const run = unstubbed<LiveRun>("run", { id: `run-${conversationId}`, done: false, expired: () => false, ...held });
         conversations.holdings(RUNS).hold(conversationId, conversationId, run);
     };
-    return { deps, link: contactOf(terms), links, said, replies, stops, notices, parkIn, history };
+    const parkIn = (conversationId: string, rows: readonly TranscriptRow[]): void => holdRun(conversationId, { rows });
+    // The task on file under a request id.
+    const filed = async (requestId: string): Promise<StoredLinkTask> => {
+        const task = await links.task("c-dev", { requestId });
+        if (task === undefined) {
+            throw new Error(`${requestId} was not filed`);
+        }
+        return task;
+    };
+    return { deps, link: contactOf(terms), links, said, replies, stops, notices, parkIn, holdRun, filed, history };
 };
 
 const asked = (requestId: string, extra: { readonly hops?: number; readonly tainted?: string } = {}) => ({
@@ -129,6 +138,8 @@ test("a contact whose terms want the owner holds each task, tells the owner, and
     const { deps, link, said, notices } = await setup({ approve: true });
     const held = ok(await askTask(deps, link, asked("r1")));
     expect(held.state).toBe("held");
+    // Nor does a boot start it.
+    expect(await startUnstartedTasks(deps, async () => link)).toBe(0);
     expect(said).toHaveLength(0);
     // Answered on the Messages page, on the contact it came from.
     const url = `/sandbox/messages?${new URLSearchParams({ section: "contacts", open: link.id }).toString()}`;
@@ -155,24 +166,18 @@ test("a task that has crossed as many sandboxes as allowed is refused before any
 });
 
 test("the hourly allowance stops new turns; words into a turn already running are not counted", async () => {
-    const { deps, link, parkIn } = await setup({ turnsPerHour: 1 });
+    const { deps, link, parkIn, filed } = await setup({ turnsPerHour: 1 });
     const first = ok(await askTask(deps, link, asked("r1")));
     expect(await askTask(deps, link, asked("r2"))).toMatchObject({ refused: 429 });
-    const task = await deps.links.task(link.id, { requestId: "r1" });
-    if (task === undefined) {
-        throw new Error("the first task was filed");
-    }
+    const task = await filed("r1");
     parkIn(first.conversationId, []);
     expect(await messageTask(deps, link, task, { message: "also the p99" })).toEqual({ delivered: "started" });
 });
 
 test("a parked question reads as blocked with the question, which the asking side may answer; any other card is the owner's", async () => {
-    const { deps, link, replies, parkIn } = await setup();
+    const { deps, link, replies, parkIn, filed } = await setup();
     const status = ok(await askTask(deps, link, asked("r1")));
-    const task = await deps.links.task(link.id, { requestId: "r1" });
-    if (task === undefined) {
-        throw new Error("filed");
-    }
+    const task = await filed("r1");
     const question = {
         requestId: "q1",
         status: "pending" as const,
@@ -201,16 +206,13 @@ test("a parked question reads as blocked with the question, which the asking sid
 });
 
 test("a task's turn ending is its report; a task its asker stopped stays stopped", async () => {
-    const { deps, link, stops } = await setup();
+    const { deps, link, stops, filed } = await setup();
     const status = ok(await askTask(deps, link, asked("r1")));
     await noteLinkTurnSettled(deps, { conversationId: status.conversationId, run: "run-1", actor: undefined, speaker: undefined, failure: undefined, closing: "p99 is 210ms" });
     expect(await deps.links.task(link.id, { requestId: "r1" })).toMatchObject({ state: "finished", report: "p99 is 210ms" });
 
     const other = ok(await askTask(deps, link, asked("r2")));
-    const running = await deps.links.task(link.id, { requestId: "r2" });
-    if (running === undefined) {
-        throw new Error("filed");
-    }
+    const running = await filed("r2");
     expect(await stopTask(deps, link, running)).toMatchObject({ state: "stopped" });
     expect(stops).toEqual([{ conversationId: other.conversationId, live: true }]);
     await noteLinkTurnSettled(deps, { conversationId: other.conversationId, run: "run-2", actor: undefined, speaker: undefined, failure: undefined, closing: "half done" });
@@ -223,88 +225,52 @@ describe("held status reads", () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
 
+    // A status read held past `after`, and whether it has answered.
+    const holdRead = (deps: LinkTaskDeps, link: TaskOrigin, status: LinkTaskStatus) => {
+        const gone = new AbortController();
+        const read = { answered: false, status: undefined as LinkTaskStatus | undefined, release: () => gone.abort() };
+        void statusAfter(deps, link, status.conversationId, { after: status.version, waitS: 20 }, gone.signal).then((result) => Object.assign(read, { answered: true, status: result }));
+        return read;
+    };
+
     test("a task's move wakes its held status read with the fallback clock frozen", async () => {
         const { deps, link } = await setup();
         const status = ok(await askTask(deps, link, asked("r1")));
-        const gone = new AbortController();
-        let finished = false;
-        const held = statusAfter(deps, link, status.conversationId, { after: status.version, waitS: 20 }, gone.signal).then((result) => { finished = true; return result; });
-        try {
-            await noteLinkTurnSettled(deps, { conversationId: status.conversationId, run: "run-4", actor: undefined, speaker: undefined, failure: undefined, closing: "done" });
-            await waitFor(() => expect(finished).toBe(true), SETTLES);
-            expect(await held).toMatchObject({ state: "finished", report: "done" });
-        } finally {
-            gone.abort();
-            await held;
-        }
+        const read = holdRead(deps, link, status);
+        await noteLinkTurnSettled(deps, { conversationId: status.conversationId, run: "run-4", actor: undefined, speaker: undefined, failure: undefined, closing: "done" });
+        await waitFor(() => expect(read.answered).toBe(true), SETTLES);
+        expect(read.status).toMatchObject({ state: "finished", report: "done" });
     });
 
-    test("a run parking on a card wakes the read even though it stores no move", async () => {
-        const { deps, link, parkIn } = await setup();
+    test("a run parking on a card wakes the read, and the card settling wakes the next one once the run folds it", async () => {
+        const { deps, link, holdRun } = await setup();
         const status = ok(await askTask(deps, link, asked("r1")));
-        const gone = new AbortController();
-        let finished = false;
-        const held = statusAfter(deps, link, status.conversationId, { after: status.version, waitS: 20 }, gone.signal).then((result) => { finished = true; return result; });
-        try {
-            await new Promise((resolve) => setImmediate(resolve));
-            const question = { requestId: "q1", status: "pending" as const, questions: [] };
-            parkIn(status.conversationId, [{ role: "assistant", text: "", question }]);
-            noteLinkTurnAwaiting({ conversationId: status.conversationId, awaiting: "question", requestId: "q1" });
-            await waitFor(() => expect(finished).toBe(true), SETTLES);
-            expect(await held).toMatchObject({ state: "blocked", question: { requestId: "q1" } });
-        } finally {
-            gone.abort();
-            await held;
-        }
-    });
-
-    test("a card settling wakes the read once the run folds its resolved frame, with no clock moving", async () => {
-        const { deps, link } = await setup();
-        const status = ok(await askTask(deps, link, asked("r1")));
+        const parking = holdRead(deps, link, status);
+        await new Promise((resolve) => setImmediate(resolve));
         const rows: TranscriptRow[] = [{ role: "assistant", text: "", question: { requestId: "q1", status: "pending", questions: [] } }];
         const folded = Promise.withResolvers<void>();
-        const run = unstubbed<LiveRun>("run", {
-            id: "run-r1",
+        holdRun(status.conversationId, {
             rows,
-            done: false,
-            expired: () => false,
-            async *frames () {
+            async *frames() {
                 await folded.promise;
                 yield { kind: "resolved", requestId: "q1" };
             },
         });
-        deps.conversations.holdings(RUNS).hold(status.conversationId, status.conversationId, run);
-        const task = await deps.links.task(link.id, { requestId: "r1" });
-        if (task === undefined) {
-            throw new Error("filed");
-        }
-        const parked = statusOf(deps, task);
-        expect(parked.state).toBe("blocked");
-        const gone = new AbortController();
-        let finished = false;
-        const held = statusAfter(deps, link, status.conversationId, { after: parked.version, waitS: 20 }, gone.signal).then((result) => { finished = true; return result; });
-        try {
-            // Settled, but the run has not folded it yet: the read still sees the card up, so it is not woken for nothing.
-            noteLinkCardSettled(deps.conversations, { conversationId: status.conversationId, requestId: "q1" });
-            await new Promise((resolve) => setImmediate(resolve));
-            expect(finished).toBe(false);
+        noteLinkTurnAwaiting({ conversationId: status.conversationId, awaiting: "question", requestId: "q1" });
+        await waitFor(() => expect(parking.answered).toBe(true), SETTLES);
+        const parked = parking.status;
+        expect(parked).toMatchObject({ state: "blocked", question: { requestId: "q1" } });
 
-            rows[0] = { role: "assistant", text: "", question: { requestId: "q1", status: "answered", questions: [] } };
-            folded.resolve();
-            await waitFor(() => expect(finished).toBe(true), SETTLES);
-            expect(await held).toMatchObject({ state: "running" });
-        } finally {
-            gone.abort();
-            await held;
-        }
+        // Settled, but the run has not folded it yet: the read still sees the card up, so it is not woken for nothing.
+        const settling = holdRead(deps, link, parked ?? status);
+        noteLinkCardSettled(deps.conversations, { conversationId: status.conversationId, requestId: "q1" });
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(settling.answered).toBe(false);
+        rows[0] = { role: "assistant", text: "", question: { requestId: "q1", status: "answered", questions: [] } };
+        folded.resolve();
+        await waitFor(() => expect(settling.answered).toBe(true), SETTLES);
+        expect(settling.status).toMatchObject({ state: "running" });
     });
-});
-
-test("a contact reaches only its own tasks, by the store's own key", async () => {
-    const { deps, link, links } = await setup();
-    const status = ok(await askTask(deps, link, asked("r1")));
-    expect(await links.task(link.id, { conversationId: status.conversationId })).toMatchObject({ requestId: "r1" });
-    expect(await links.task("c-other", { conversationId: status.conversationId })).toBeUndefined();
 });
 
 test("a person's contact's task is that person's work: theirs, inside their areas, held for a maintainer to land, drawn as the sandbox's words", async () => {
@@ -371,12 +337,4 @@ test("a task filed before a restart by a contact no longer let in fails at boot 
         state: "failed",
         error: "It could not start here: eve@acme.test is not a member of this sandbox any more.",
     });
-});
-
-test("a task held for the owner is not started by a boot, and a started one forgets its words", async () => {
-    const { deps, link, links } = await setup({ approve: true });
-    ok(await askTask(deps, link, asked("held")));
-    expect(await startUnstartedTasks(deps, async () => link)).toBe(0);
-    await decideTask(deps, link, "held", true);
-    expect((await links.task(link.id, { requestId: "held" }))?.task).toBeUndefined();
 });

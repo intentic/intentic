@@ -4,18 +4,14 @@
    (privacy/gateway/current-credential.ts). What is kept is the token last lent to each runner per account, which a turn
    refused there anyway was holding, for the auth re-run to supersede (held-turns/remote-failure.ts). */
 
-// The access token last lent to each runner, per account.
-const lent = new Map<string, Map<string, string>>();
+// The access token last lent, per runner and account.
+const lent = new Map<string, string>();
+const keyOf = (runnerId: string, account: string): string => JSON.stringify([runnerId, account]);
 
 /** The credential door lent `token` of Claude account `account` to `runnerId`. */
 export const lentToRunner = (runnerId: string, account: string, token: string): void => {
-    let accounts = lent.get(runnerId);
-    if (accounts === undefined) {
-        accounts = new Map();
-        lent.set(runnerId, accounts);
-    }
-    accounts.set(account, token);
+    lent.set(keyOf(runnerId, account), token);
 };
 
 /** The token last lent to `runnerId` for `account`, which a turn refused there was holding; undefined if none was. */
-export const lastLentToRunner = (runnerId: string, account: string): string | undefined => lent.get(runnerId)?.get(account);
+export const lastLentToRunner = (runnerId: string, account: string): string | undefined => lent.get(keyOf(runnerId, account));

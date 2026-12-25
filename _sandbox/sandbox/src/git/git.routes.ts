@@ -32,7 +32,7 @@ import { gitImplementer, indexRoutes } from "./index.routes.js";
 import type { RepoLockMode } from "../store/git/repo-lock.js";
 import type { QueuedCommits } from "./ops/queued-commits.js";
 import { commitDoor, createGitQueuedCommits, queuedCommitRoutes } from "./queued-commits.routes.js";
-import { createOffMainLine, mainLineRoutes } from "./main-line.routes.js";
+import { mainLineRoutes, offMainLine } from "./main-line.routes.js";
 import { opt } from "../opt.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { branchLandings } from "./review/branch-landings.js";
@@ -41,8 +41,6 @@ import { callerFence } from "../areas/area-scope.js";
 import { conversationReader, registryProvenance } from "../auth/scope/conversation-reader.js";
 import { sharedTitleOf } from "../conversations/seal/seal-family.js";
 import { fenceOpens, refuseFenced } from "../workspace/layout/workspace-fence.js";
-
-export { MAX_REPO_CHANGES };
 
 // Splits MAX_REPO_CHANGES across staged/unstaged (conflicts always pass through); `truncated` per side is what fell off
 // each (0/0 = shipped whole).
@@ -55,8 +53,8 @@ export const capRepoChanges = (
     const unstagedBudget = Math.max(0, stagedBudget - staged.length);
     return {
         conflicted,
-        staged: staged.length > stagedBudget ? staged.slice(0, stagedBudget) : staged,
-        unstaged: unstaged.length > unstagedBudget ? unstaged.slice(0, unstagedBudget) : unstaged,
+        staged: staged.slice(0, stagedBudget),
+        unstaged: unstaged.slice(0, unstagedBudget),
         truncated: { staged: Math.max(0, staged.length - stagedBudget), unstaged: Math.max(0, unstaged.length - unstagedBudget) },
     };
 };
@@ -152,6 +150,11 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
     if (view === undefined) {
         pushRuns.onSettled((run) => run.status === "passed" && invalidateScan());
     }
+    // The worktree changed: the scan is stale, and the history records it like any other user write.
+    const moved = (): void => {
+        invalidateScan();
+        notifyWrite();
+    };
     // A sequence/HEAD-moving op: checkpoints the tree first (so even a rewrite stays reversible), runs it, and records
     // the result on a clean apply.
     const guarded = (repo: string, label: string, run: (dir: string) => Promise<ActionResult>): Promise<ActionResult> =>
@@ -159,13 +162,10 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
             await checkpoint(dir, label);
             const result = await run(dir);
             if (result.ok) {
-                invalidateScan();
-                notifyWrite();
+                moved();
             }
             return result;
         });
-    const offMainLine = createOffMainLine();
-    const mainBranchOf = (dir: string, branch?: string) => view === undefined ? offMainLine(dir, branch) : Promise.resolve(undefined);
     // Repo dirs the last scan walked; the real driver behind scan latency.
     let scannedRepos = 0;
     // One repo's review row, used both by the workspace scan and by the commit route re-reading the repo it just wrote
@@ -187,7 +187,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
                 // Everything the row says beyond the status needs only the status, so none of it waits for another.
                 const [scratch, mainBranch, countedConflicted, countedStaged, countedUnstaged, remote, landed] = await Promise.all([
                     targets.scratchRow(repo, dir, worktree),
-                    mainBranchOf(dir, branch),
+                    view === undefined ? offMainLine(dir, branch) : undefined,
                     // Code-only +/- per row (code-counts.ts), computed here so a badge never moves after it's drawn.
                     // Done after the cap (uncounted rows aren't shipped) and per side (a partial file has two diffs).
                     withCodeCounts(dir, capped.conflicted, conflictedSides(dir, head)),
@@ -232,10 +232,10 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
                     );
                     return {
                         repo,
-                        ...(branch !== undefined ? { branch } : {}),
+                        ...opt("branch", branch),
                         ...opt("mainBranch", mainBranch),
                         conflicted: countedConflicted,
-                        ...(operation !== undefined ? { operation } : {}),
+                        ...opt("operation", operation),
                         staged: countedStaged,
                         unstaged: countedUnstaged,
                         ...(capped.truncated.staged + capped.truncated.unstaged > 0 ? { truncated: capped.truncated } : {}),
@@ -265,12 +265,13 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
         services.agentOrigins.identify(new Set(repos.flatMap((scanned) => Object.values(scanned.origins ?? {}).flat())));
 
     const scanAll = async (): Promise<GitChanges> => {
-        if (view !== undefined) {
-            const scanned = await mapBounded(gitViewRepos(services, view), SCAN_CONCURRENCY, async (repo) => scanRepo(repo, await repoDir(repo)));
-            const repos = scanned.filter((repo) => repo !== undefined);
-            const originAgents = identifyOrigins(repos);
-            return { repos, ...(Object.keys(originAgents).length > 0 ? { originAgents } : {}) };
-        }
+        const scanned = await (view === undefined ? scanWorkspace() : mapBounded(gitViewRepos(services, view), SCAN_CONCURRENCY, async (repo) => scanRepo(repo, await repoDir(repo))));
+        const repos = scanned.filter((repo) => repo !== undefined);
+        const originAgents = identifyOrigins(repos);
+        return { repos, ...(Object.keys(originAgents).length > 0 ? { originAgents } : {}) };
+    };
+
+    const scanWorkspace = async (): Promise<(RepoChanges | undefined)[]> => {
         const repoIds = await services.perf.track("git.discover", {}, () => currentRepos(services.workspace.root));
         // A project folder mid-copy waits for the commit that files it as received (remote/project-arrival.ts): no phantom 99+.
         const candidates = [
@@ -281,13 +282,10 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
         // Each candidate has its own .git, so scans run concurrently, up to SCAN_CONCURRENCY at once. Each repo's excludes
         // are converged ahead of its own status and no other's: the root's on the repo set, so a fresh clone isn't swept
         // into the root scope; a project's on the heavy dirs, so a fresh pip install doesn't show 50k changes.
-        const scanned = await mapBounded(candidates, SCAN_CONCURRENCY, async ({ repo, dir }) => {
+        return mapBounded(candidates, SCAN_CONCURRENCY, async ({ repo, dir }) => {
             await (repo === "root" ? syncRootExcludes(services.config.historyRoot, repoIds) : syncProjectExclude(dir));
             return scanRepo(repo, dir);
         });
-        const repos = scanned.filter((repo) => repo !== undefined);
-        const originAgents = identifyOrigins(repos);
-        return { repos, ...(Object.keys(originAgents).length > 0 ? { originAgents } : {}) };
     };
 
     const changesNow = async (): Promise<GitChanges> => ({ ...(await scans.read()), ...runningNow() });
@@ -343,15 +341,15 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
                 ids.map(async (repo) => {
                     const dir = repo === `root` ? services.workspace.root : join(services.workspace.root, repo);
                     const found = await services.git.remoteProjectOf(dir).catch(() => undefined);
-                    return found === undefined ? undefined : { repo, host: found.host, project: found.project };
+                    return found && { repo, host: found.host, project: found.project };
                 }),
             );
-            return { repos: entries.filter((entry): entry is { repo: string; host: string; project: string } => entry !== undefined) };
+            return { repos: entries.filter((entry) => entry !== undefined) };
         }),
         log: i.log.handler(async ({ input }) => {
             // Default page size when none is given: a small repo arrives whole, a large one isn't fully paid for.
             const { branch, commits, hasMore } = await services.git.commitLog(await repoDir(input.repo), input.limit ?? 300, input.skip ?? 0).catch(historyUnread);
-            return { repo: input.repo, ...(branch !== undefined ? { branch } : {}), commits: commits.map((commit) => withRequester(services, commit)), hasMore };
+            return { repo: input.repo, ...opt("branch", branch), commits: commits.map((commit) => withRequester(services, commit)), hasMore };
         }),
         commitDiff: i.commitDiff.handler(async ({ input }) => ({ files: await services.git.commitChanges(await repoDir(input.repo), input.sha) })),
         commitFileDiff: i.commitFileDiff.handler(async ({ input }) => {
@@ -364,8 +362,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
         // What the worktree is halted in, if anything; a plain read kept outside `onRepo`'s lock, so explaining a stuck
         // repo never queues behind what's stuck it.
         operation: i.operation.handler(async ({ input }) => {
-            const operation = await services.git.operationInProgress(await repoDir(input.repo));
-            return { repo: input.repo, ...(operation !== undefined ? { operation } : {}) };
+            return { repo: input.repo, ...opt("operation", await services.git.operationInProgress(await repoDir(input.repo))) };
         }),
         // Checkpoints first since an abort throws away real conflict-resolution work; returns `ok: false` (not a throw)
         // when nothing is in progress, since a second Abort is ordinary.
@@ -377,28 +374,20 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
                 }
                 await checkpoint(dir, `before aborting ${operation} in ${input.repo}`);
                 await services.git.abortOperation(dir, operation);
-                invalidateScan();
-                notifyWrite();
+                moved();
                 return { ok: true };
             }),
         ),
         // Read-only and outside the lock, like `operation`: a toolbar uses this to decide whether to offer Undo.
         undoable: i.undoable.handler(async ({ input }) => {
-            const action = await services.git.undoableAction(await repoDir(input.repo));
-            return { repo: input.repo, ...(action !== undefined ? { action } : {}) };
+            return { repo: input.repo, ...opt("action", await services.git.undoableAction(await repoDir(input.repo))) };
         }),
         // Checkpoints first: a hard undo discards the worktree, a soft one still moves the branch. Refusals (nothing to
         // undo, repo moved) come back as `ok: false`, not a throw.
         undo: i.undo.handler(({ input }) =>
-            onRepo(input.repo, async (dir) => {
-                await checkpoint(dir, `before undo in ${input.repo}`);
+            guarded(input.repo, `before undo in ${input.repo}`, async (dir) => {
                 const result = await services.git.undoLastAction(dir, input.previousSha, input.discardChanges === true);
-                if (!result.ok) {
-                    return { ok: false, reason: result.reason };
-                }
-                invalidateScan();
-                notifyWrite();
-                return { ok: true };
+                return result.ok ? { ok: true } : result;
             }),
         ),
         // The stash list, and one entry's files diffed against the commit it was taken on.
@@ -413,8 +402,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
                     ...opt("includeUntracked", input.includeUntracked),
                 });
                 if (result.ok) {
-                    invalidateScan();
-                    notifyWrite();
+                    moved();
                 }
                 return result;
             }),
@@ -457,8 +445,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
             onRepo(input.repo, async (dir) => {
                 await checkpoint(dir, `before reset --${input.mode}`);
                 await services.git.resetTo(dir, input.sha, input.mode);
-                invalidateScan();
-                notifyWrite();
+                moved();
                 return { ok: true } as const;
             }),
         ),
@@ -485,7 +472,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
         // A commit pressed before its message exists, made once it is (queued-commits.routes.ts).
         ...queuedCommitRoutes(i, { services, queued, view, repoDir }),
         // Checkout, branch-and-switch and the way back: the shared checkout stays on its main line (main-line.routes.ts).
-        ...mainLineRoutes(i, { services, repoDir, onRepo, invalidateScan, checkpoint, notifyWrite, fixedCheckout: view !== undefined }),
+        ...mainLineRoutes(i, { services, repoDir, onRepo, checkpoint, moved, fixedCheckout: view !== undefined }),
         unstage: i.unstage.handler(({ input }) =>
             onRepo(
                 input.repo,
@@ -514,17 +501,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
             }
             return result;
         }),
-        pull: i.pull.handler(({ input }) =>
-            onRepo(input.repo, async (dir) => {
-                await checkpoint(dir, "before pull");
-                const result = await services.git.pullRemote(dir, AGENT_GIT_AUTHOR);
-                if (result.ok) {
-                    invalidateScan();
-                    notifyWrite();
-                }
-                return result;
-            }),
-        ),
+        pull: i.pull.handler(({ input }) => guarded(input.repo, "before pull", (dir) => services.git.pullRemote(dir, AGENT_GIT_AUTHOR))),
         // A second press on the same target joins the first (discard-runs.ts). The restore point is taken twice: first
         // outside the repo lock, where waiting on a snapshot already hashing holds up no land or turn (189 s once), then
         // under it, quick by then, so nothing written in between goes unrecorded.
@@ -537,9 +514,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
                     // Named before the tree moves, so landed work going with it is read as this person's doing, not an agent's.
                     services.agents.noteRemover({ kind: "person", ...opt("email", context.identity?.email), ...opt("name", context.identity?.name) });
                     await targets.discardTarget(input.repo, dir, input);
-                    invalidateScan();
-                    // Worktree changed, so record it like any other user write.
-                    notifyWrite();
+                    moved();
                 });
             });
             return { ok: true } as const;
@@ -563,8 +538,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
         }),
         writeFile: i.writeFile.handler(async ({ input }) => {
             await services.files.write(await guards.file(await repoDir(input.repo), input.path), input.content);
-            invalidateScan();
-            notifyWrite();
+            moved();
             return { ok: true } as const;
         }),
         // Write + single-path commit + push, under the repo lock and committing flag like the commit route (a land
@@ -580,8 +554,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
                 ),
             );
             if (result.wrote) {
-                invalidateScan();
-                notifyWrite();
+                moved();
             }
             return result;
         }),

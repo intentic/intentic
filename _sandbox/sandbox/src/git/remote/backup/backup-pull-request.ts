@@ -1,5 +1,5 @@
 import type { PullRequestRef } from "@intentic/sandbox-contract/schemas/git/backup";
-import { type Engine, recordOf, situationOf, touch } from "./backup-engine.js";
+import { type Engine, positionOf, recordOf, situationOf, touch } from "./backup-engine.js";
 import { remoteUrlOf } from "./backup-position.js";
 import { compareRef, laneOf, pendingReview, pullRequestText } from "./backup-review.js";
 
@@ -16,8 +16,8 @@ const needed = async (engine: Engine, repo: string): Promise<PullRequestRef | un
     if (settings.backupDestination !== "pull-request") {
         return undefined;
     }
-    const dir = engine.mainDir(repo);
-    const lane = laneOf(await engine.position(dir, true));
+    const dir = engine.deps.mainDir(repo);
+    const lane = laneOf(await positionOf(dir, true));
     if (lane === undefined) {
         return undefined;
     }
@@ -27,7 +27,7 @@ const needed = async (engine: Engine, repo: string): Promise<PullRequestRef | un
         return undefined;
     }
     const ask = { remoteUrl, branch: lane.review, base: lane.base, ...pullRequestText(pending) };
-    return engine.pullRequests === undefined ? compareRef(ask) : engine.pullRequests(ask);
+    return (engine.wiring.pullRequests ?? compareRef)(ask);
 };
 
 /**

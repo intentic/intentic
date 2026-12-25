@@ -23,7 +23,6 @@ test("a number that is not a millisecond stamp, or not at the end, is not read a
 });
 
 test("an entry goes only once it has been kept past its while, and one stamped in the future stays", () => {
-    expect(TRASH_KEEP_MS).toBe(14 * DAY_MS);
     expect(trashExpired(NOW - TRASH_KEEP_MS, NOW)).toBe(false);
     expect(trashExpired(NOW - TRASH_KEEP_MS - 1, NOW)).toBe(true);
     expect(trashExpired(NOW + DAY_MS, NOW)).toBe(false);

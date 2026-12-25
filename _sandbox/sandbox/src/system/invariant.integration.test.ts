@@ -1,69 +1,41 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
 import { checks } from "./invariant.js";
 import type { ProcessIdentity } from "./resources/proc-stat.js";
 
-/* 2026-07-31, from the survivor's side. */
+// 2026-07-31: a second daemon took the container claim, and the first went on converging HOME as if it held it.
+
+const SELF = { pid: 4242, startTimeTicks: 10 };
+const OTHER = { pid: 9001, startTimeTicks: 20 };
 
 const fail = (message: string): never => {
     throw new Error(message);
 };
 
-const ROOTS = { workspaceRoot: "/work", historyRoot: "/history" };
-const homes: string[] = [];
-
-afterEach(() => {
-    for (const home of homes.splice(0)) {
-        rmSync(home, { recursive: true, force: true });
-    }
-});
-
-const homeWith = (claim?: ProcessIdentity): string => {
+const look = (container: boolean, claim: ProcessIdentity | undefined): void => {
     const home = mkdtempSync(join(tmpdir(), "claim-"));
-    homes.push(home);
     if (claim !== undefined) {
-        writeFileSync(join(home, ".intentic-daemon.json"), JSON.stringify({ ...claim, ...ROOTS }));
+        writeFileSync(join(home, ".intentic-daemon.json"), JSON.stringify({ ...claim, workspaceRoot: "/work", historyRoot: "/history" }));
     }
-    return home;
+    for (const check of checks({ role: { container, roots: true }, home, identity: SELF })) {
+        void check.run({ moment: "sweep", fail });
+    }
 };
 
-const run = (role: { container: boolean; roots: boolean }, home: string, identity: ProcessIdentity): void => {
-    const [check] = checks({ role, roots: ROOTS, home, identity });
-    check?.run({ moment: "sweep", fail });
-};
-
-test("the holder still naming this process reports nothing", () => {
-    expect(() => run({ container: true, roots: true }, homeWith({ pid: 4242, startTimeTicks: 10 }), { pid: 4242, startTimeTicks: 10 })).not.toThrow();
+test.each<[string, boolean, ProcessIdentity | undefined, RegExp]>([
+    ["the owner's claim taken by another daemon, with the pid that took it", true, OTHER, /claim now names process 9001:20/u],
+    ["the claim file gone under its owner", true, undefined, /claim file is gone/u],
+    ["a guest holding the claim, which locks the sandbox's own daemon out", false, SELF, /running as a guest but holds the container claim/u],
+])("reports %s", (_what, container, claim, says) => {
+    expect(() => look(container, claim)).toThrow(says);
 });
 
-test("the claim taken by another daemon is reported, with the pid that took it", () => {
-    expect(() => run({ container: true, roots: true }, homeWith({ pid: 9001, startTimeTicks: 20 }), { pid: 4242, startTimeTicks: 10 })).toThrow(
-        /claim now names process 9001:20/,
-    );
-});
-
-test("the claim file disappearing under a container owner is reported too", () => {
-    expect(() => run({ container: true, roots: true }, homeWith(), { pid: 4242, startTimeTicks: 10 })).toThrow(/claim file is gone/);
-});
-
-test("a guest holding the claim is the finding that locks the real sandbox out of its own box", () => {
-    expect(() => run({ container: false, roots: true }, homeWith({ pid: 4242, startTimeTicks: 10 }), { pid: 4242, startTimeTicks: 10 })).toThrow(
-        /running as a guest but holds the container claim/,
-    );
-});
-
-test("a guest beside the daemon that does hold it is ordinary and silent", () => {
-    expect(() =>
-        run({ container: false, roots: false }, homeWith({ pid: 9001, startTimeTicks: 20 }), { pid: 4242, startTimeTicks: 10 }),
-    ).not.toThrow();
-});
-
-test("a guest with no claim file at all is silent: there is nothing for it to be wrong about", () => {
-    expect(() => run({ container: false, roots: true }, homeWith(), { pid: 4242, startTimeTicks: 10 })).not.toThrow();
-});
-
-test("a guest with the holder's recycled pid is not itself the holder", () => {
-    expect(() => run({ container: false, roots: true }, homeWith({ pid: 4242, startTimeTicks: 9 }), { pid: 4242, startTimeTicks: 10 })).not.toThrow();
+test.each<[string, boolean, ProcessIdentity | undefined]>([
+    ["the owner it names", true, SELF],
+    ["a guest beside the daemon that holds it", false, OTHER],
+    ["a guest with no claim to be wrong about", false, undefined],
+    ["a guest that got the holder's old pid", false, { ...SELF, startTimeTicks: 9 }],
+])("says nothing of %s", (_what, container, claim) => {
+    expect(() => look(container, claim)).not.toThrow();
 });

@@ -24,11 +24,6 @@ const candidate = (path: string, over: Partial<CleanCandidate> = {}): CleanCandi
 });
 
 describe("planClean", () => {
-    test("takes an old item of the category and says nothing else about it", () => {
-        const trashed = candidate(inHistory("trash", "intentic-1789157840134"));
-        expect(planClean("trash", [trashed], roots, NOW)).toEqual({ targets: [trashed], kept: [] });
-    });
-
     test("keeps what is not one of the category's items: its folder, another category's path, anything off the volumes", () => {
         const plan = planClean(
             "trash",

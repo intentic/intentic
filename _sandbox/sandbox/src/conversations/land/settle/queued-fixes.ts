@@ -31,7 +31,7 @@ import { conversationProfile, type IsolatedAgent, isIsolated } from "../../regis
 const KEPT_MS = 24 * 60 * 60 * 1000;
 const MOST_KEPT = 20;
 
-export interface QueuedFixDeps {
+interface QueuedFixDeps {
     readonly conversations: Pick<ConversationActors, "observe" | "running" | "landing" | "state">;
     readonly events: Pick<DomainEvents, "subscribe">;
     readonly agents: Pick<AgentsRegistry, "entry">;
@@ -43,9 +43,6 @@ export interface QueuedFixDeps {
     /** Every window hears the queue moved (runtime domain `intents`). */
     readonly changed: () => void;
     readonly logger: Pick<Logger, "warn" | "info">;
-    readonly now?: () => number;
-    /** Runs a check after the event that called for it: an observer only notes and schedules. */
-    readonly later?: (run: () => void) => void;
 }
 
 export interface QueueFixRequest {
@@ -104,11 +101,10 @@ const verdictOf = (conflicts: readonly LandConflict[]): { readonly prompt: strin
 
 // What stands for each conversation, and how an ended one is kept for the windows to hear.
 const keeperOf = (deps: QueuedFixDeps) => {
-    const now = deps.now ?? Date.now;
     const held = new Map<string, Held>();
     const prune = (): void => {
         const ended = [...held.values()].filter((one) => ENDED.has(one.record.state));
-        const cutoff = now() - KEPT_MS;
+        const cutoff = Date.now() - KEPT_MS;
         ended.forEach((one, index) => {
             if ((one.record.settledAt ?? 0) < cutoff || index < ended.length - MOST_KEPT) {
                 held.delete(one.record.agent);
@@ -121,7 +117,7 @@ const keeperOf = (deps: QueuedFixDeps) => {
         if (!current(one)) {
             return;
         }
-        one.record = { ...one.record, ...ending, settledAt: now() };
+        one.record = { ...one.record, ...ending, settledAt: Date.now() };
         deps.logger.info({ agent: one.record.agent, state: one.record.state, why: one.record.why }, "queued fix: ended without asking");
         prune();
         deps.changed();
@@ -131,7 +127,7 @@ const keeperOf = (deps: QueuedFixDeps) => {
         held.delete(id);
         deps.changed();
     };
-    return { held, now, current, settle, forget };
+    return { held, current, settle, forget };
 };
 type Keeper = ReturnType<typeof keeperOf>;
 
@@ -157,7 +153,7 @@ const fireWith = (deps: QueuedFixDeps, keep: Keeper) => {
             return;
         }
         one.run = receipt.run;
-        one.record = { ...one.record, state: "asked", settledAt: keep.now() };
+        one.record = { ...one.record, state: "asked", settledAt: Date.now() };
         deps.logger.info({ agent: entry.id, delivered: receipt.delivered }, "queued fix: asked");
         deps.changed();
     };
@@ -227,7 +223,6 @@ const followWith = (deps: QueuedFixDeps, keep: Keeper, check: (id: string) => vo
 ];
 
 export const createQueuedFixes = (deps: QueuedFixDeps): QueuedFixes => {
-    const later = deps.later ?? ((run: () => void) => void setImmediate(run));
     const keep = keeperOf(deps);
     const { held } = keep;
     const fire = fireWith(deps, keep);
@@ -235,14 +230,14 @@ export const createQueuedFixes = (deps: QueuedFixDeps): QueuedFixes => {
     // A turn, a land or a rewind holds the conversation: the fix waits for all three.
     const busy = (id: string): boolean => deps.conversations.running(id) || deps.conversations.landing(id) || deps.conversations.state(id)?.phase.kind === "rewinding";
 
-    // Checked after the event that may have freed it, once the conversation's state stands.
+    // Checked after the event that may have freed it (an observer only notes and schedules), once the conversation's state stands.
     const scheduled = new Set<string>();
     const check = (id: string): void => {
         if (scheduled.has(id)) {
             return;
         }
         scheduled.add(id);
-        later(() => {
+        setImmediate(() => {
             scheduled.delete(id);
             const one = held.get(id);
             if (one?.record.state === "waiting" && !busy(id)) {
@@ -255,13 +250,15 @@ export const createQueuedFixes = (deps: QueuedFixDeps): QueuedFixes => {
     return {
         queue: (request) => {
             const one: Held = {
-                record: { id: randomUUID(), agent: request.agent, queuedAt: keep.now(), ...opt("by", request.by), state: "waiting" },
+                record: { id: randomUUID(), agent: request.agent, queuedAt: Date.now(), ...opt("by", request.by), state: "waiting" },
                 speaker: request.speaker,
                 areas: request.areas,
             };
             if (held.get(request.agent)?.record.state === "asking") {
                 throw new QueuedFixFiring();
             }
+            // Out first: a replaced one's place in the map would file this press as older than it is.
+            held.delete(request.agent);
             held.set(request.agent, one);
             deps.logger.info({ agent: request.agent }, "queued fix: waiting on the turn");
             deps.changed();

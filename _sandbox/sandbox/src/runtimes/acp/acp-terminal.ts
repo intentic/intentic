@@ -79,16 +79,23 @@ interface Handle {
     readonly done: Promise<void>;
 }
 
+const stop = (handle: Handle): void => {
+    if (handle.exit === undefined) {
+        handle.killed = true;
+        handle.controller.abort();
+    }
+};
+
 export interface AcpTerminals {
     // `prepared`, the line the one command runner made of it, runs in place of the agent's own words.
-    readonly create: (session: string, cwd: string, request: CreateTerminalRequest, prepared?: PreparedTerminal) => string;
+    readonly create: (session: string, cwd: string, request: CreateTerminalRequest, prepared: PreparedTerminal) => string;
     readonly output: (terminalId: string) => TerminalOutputResponse | undefined;
     readonly waitForExit: (terminalId: string) => Promise<TerminalExitStatus> | undefined;
     readonly kill: (terminalId: string) => boolean;
     // How a terminal's command exited, kept a while past its release: the agent's tool_call_update that embeds the
     // terminal often arrives after it released it. Undefined while it runs, for a signal, or once forgotten.
     readonly exitCode: (terminalId: string) => number | undefined;
-    readonly release: (terminalId: string) => boolean;
+    readonly release: (terminalId: string) => void;
     // Aborts every live handle; called on connection teardown so a dead agent leaves no runaway panes.
     readonly disposeAll: () => void;
 }
@@ -120,22 +127,13 @@ export const createAcpTerminals = (runner: TerminalRunner): AcpTerminals => {
         create: (session, cwd, request, prepared) => {
             const id = `acpterm-${(next += 1)}`;
             const controller = new AbortController();
-            const command = prepared?.command ?? terminalLine(request);
-            const env = prepared?.env ?? Object.fromEntries((request.env ?? []).map((entry) => [entry.name, entry.value]));
-            const partial: Omit<Handle, "done"> = {
-                output: "",
-                exit: undefined,
-                killed: false,
-                limit: request.outputByteLimit ?? undefined,
-                controller,
-            };
             const done = runner
-                .tryRun(session, command, {
+                .tryRun(session, prepared.command, {
                     cwd: request.cwd ?? cwd,
                     window: "acp",
-                    ...(Object.keys(env).length > 0 ? { env } : {}),
+                    env: prepared.env,
                     signal: controller.signal,
-                    direct: prepared !== undefined,
+                    direct: true,
                 })
                 .then(
                     ({ code, output }) => {
@@ -148,7 +146,7 @@ export const createAcpTerminals = (runner: TerminalRunner): AcpTerminals => {
                         handle.exit = handle.killed ? { signal: "SIGTERM" } : { exitCode: 1 };
                     },
                 );
-            const handle: Handle = { ...partial, done };
+            const handle: Handle = { output: "", exit: undefined, killed: false, limit: request.outputByteLimit ?? undefined, controller, done };
             handles.set(id, handle);
             return id;
         },
@@ -157,19 +155,17 @@ export const createAcpTerminals = (runner: TerminalRunner): AcpTerminals => {
             if (handle === undefined) {
                 return undefined;
             }
-            const capped = handle.limit !== undefined && handle.output.length > handle.limit;
+            const { limit, output } = handle;
+            const truncated = limit !== undefined && output.length > limit;
             return {
-                output: capped ? handle.output.slice(-(handle.limit as number)) : handle.output,
-                truncated: capped,
+                output: truncated ? output.slice(output.length - limit) : output,
+                truncated,
                 ...(handle.exit !== undefined ? { exitStatus: handle.exit } : {}),
             };
         },
         waitForExit: (terminalId) => {
             const handle = handles.get(terminalId);
-            if (handle === undefined) {
-                return undefined;
-            }
-            return handle.done.then(() => handle.exit ?? { exitCode: 1 });
+            return handle?.done.then(() => handle.exit ?? { exitCode: 1 });
         },
         exitCode: exits.read,
         kill: (terminalId) => {
@@ -177,31 +173,18 @@ export const createAcpTerminals = (runner: TerminalRunner): AcpTerminals => {
             if (handle === undefined) {
                 return false;
             }
-            if (handle.exit === undefined) {
-                handle.killed = true;
-                handle.controller.abort();
-            }
+            stop(handle);
             return true;
         },
         release: (terminalId) => {
             const handle = handles.get(terminalId);
-            if (handle === undefined) {
-                return false;
+            if (handle !== undefined) {
+                stop(handle);
+                handles.delete(terminalId);
             }
-            if (handle.exit === undefined) {
-                handle.killed = true;
-                handle.controller.abort();
-            }
-            handles.delete(terminalId);
-            return true;
         },
         disposeAll: () => {
-            for (const handle of handles.values()) {
-                if (handle.exit === undefined) {
-                    handle.killed = true;
-                    handle.controller.abort();
-                }
-            }
+            handles.forEach(stop);
             handles.clear();
         },
     };

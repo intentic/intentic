@@ -50,7 +50,7 @@ export const laneOf = (position: Pick<BackupPosition, "branch" | "remote" | "ups
 const reviewRefOf = (lane: ReviewLane): string => `refs/remotes/${lane.remote}/${lane.review}`;
 
 // A commit's full sha, or undefined when the ref names none.
-const shaOf = async (dir: string, ref: string, git: GitRunner): Promise<string | undefined> => {
+export const shaOf = async (dir: string, ref: string, git: GitRunner = defaultGit): Promise<string | undefined> => {
     try {
         return (await git(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])).stdout.trim() || undefined;
     } catch {
@@ -85,7 +85,7 @@ const aheadOfBoth = async (dir: string, lane: ReviewLane, git: GitRunner): Promi
  * against the tracked branch, which sends rather than reads as backed up. Kept per change of the checkout, as the
  * position itself is (git/feed readOnFeed); a runner of the caller's own reads afresh.
  */
-export const reviewPosition = async (dir: string, position: BackupPosition, git: GitRunner = defaultGit): Promise<BackupPosition> => {
+export const reviewPosition = async (dir: string, position: BackupPosition, git: GitRunner): Promise<BackupPosition> => {
     const lane = laneOf(position);
     if (lane === undefined || position.ahead === 0) {
         return position;
@@ -106,37 +106,37 @@ export interface PendingReview {
 // Whether merging `tip` into `upstream` would change anything: its work is already there when the merge's files are the
 // upstream's own. Read by content, not ancestry, so a squash merged on the host counts as merged even before following
 // brings it back in. A merge that clashes changes something by definition.
-const addsTo = async (dir: string, upstream: string, tip: string, git: GitRunner): Promise<boolean> => {
+const addsTo = async (dir: string, upstream: string, tip: string): Promise<boolean> => {
     let merged: string;
     try {
-        merged = (await git(dir, ["merge-tree", "--write-tree", "--no-messages", upstream, tip])).stdout.split("\n")[0]?.trim() ?? "";
+        merged = (await defaultGit(dir, ["merge-tree", "--write-tree", "--no-messages", upstream, tip])).stdout.split("\n")[0]?.trim() ?? "";
     } catch (error) {
         if (exitCodeOf(error) === 1) {
             return true;
         }
         throw error;
     }
-    return merged !== (await git(dir, ["rev-parse", `${upstream}^{tree}`])).stdout.trim();
+    return merged !== (await defaultGit(dir, ["rev-parse", `${upstream}^{tree}`])).stdout.trim();
 };
 
 /**
  * Whether the review branch has anything for somebody to review: work the tracked branch does not have yet. A review
  * branch whose work was merged (by a merge commit, or squashed) has none, and needs no pull request open.
  */
-export const pendingReview = async (dir: string, lane: ReviewLane, git: GitRunner = defaultGit): Promise<PendingReview | undefined> => {
-    const tip = await reviewTip(dir, lane, git);
-    if (tip === undefined || !(await addsTo(dir, lane.upstream, tip, git))) {
+export const pendingReview = async (dir: string, lane: ReviewLane): Promise<PendingReview | undefined> => {
+    const tip = await reviewTip(dir, lane);
+    if (tip === undefined || !(await addsTo(dir, lane.upstream, tip))) {
         return undefined;
     }
-    return { subjects: await newSubjects(dir, lane, tip, git) };
+    return { subjects: await newSubjects(dir, lane, tip) };
 };
 
 // The subjects of the commits since the branch last caught up with the tracked one, newest first: along its own line
 // back to the first merge, which after a squash merged on the host is where its earlier work came back in. A branch
 // that never caught up lists everything it has; one whose tip is the merge lists the work it brought, merges left out.
-const newSubjects = async (dir: string, lane: ReviewLane, tip: string, git: GitRunner): Promise<readonly string[]> => {
+const newSubjects = async (dir: string, lane: ReviewLane, tip: string): Promise<readonly string[]> => {
     const range = `${lane.upstream}..${tip}`;
-    const { stdout } = await git(dir, ["log", "--first-parent", `--max-count=${LISTED + 1}`, "--format=%P%x1f%s", range]);
+    const { stdout } = await defaultGit(dir, ["log", "--first-parent", `--max-count=${LISTED + 1}`, "--format=%P%x1f%s", range]);
     const since: string[] = [];
     for (const line of stdout.split("\n").filter((entry) => entry !== "")) {
         const [parents = "", subject = ""] = line.split("\u001f");
@@ -148,7 +148,7 @@ const newSubjects = async (dir: string, lane: ReviewLane, tip: string, git: GitR
     if (since.length > 0) {
         return since;
     }
-    const all = await git(dir, ["log", "--no-merges", `--max-count=${LISTED + 1}`, "--format=%s", range]);
+    const all = await defaultGit(dir, ["log", "--no-merges", `--max-count=${LISTED + 1}`, "--format=%s", range]);
     return all.stdout.split("\n").filter((entry) => entry.trim() !== "");
 };
 

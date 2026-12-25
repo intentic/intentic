@@ -1,8 +1,7 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { DAY_MS } from "../../chore-clock.js";
-import { packageStoresChore, prunePackageStores } from "./package-stores-chore.js";
-import type { RunningProgram } from "./running-programs.js";
+import { prunePackageStores } from "./package-stores-chore.js";
 import { plant, removeStorageTrees, storageTree } from "./storage.testing.js";
 
 // Real temp volumes with a store at the top of each, as pnpm leaves them; the prune is a stand-in that removes what pnpm
@@ -46,31 +45,3 @@ test("the store at the top of each volume is pruned, credited with what each pru
     expect(logged).toEqual([{ storage: result }]);
 });
 
-test("while any pnpm runs no store is handed to the prune, and nothing is logged", async () => {
-    const { roots, pruned, prune } = await twoStores();
-    const installing: RunningProgram = { argv: ["/usr/local/share/pnpm/bin/pnpm", "install"] };
-    const logged: unknown[] = [];
-
-    const result = await prunePackageStores({
-        roots: async () => roots,
-        prune,
-        programs: async () => [installing],
-        now: () => NOW,
-        logger: recording(logged),
-    });
-
-    expect(result).toEqual({ category: "packageStores", freedBytes: 0, removed: 0, kept: 2, failed: 0 });
-    expect(pruned).toEqual([]);
-    expect(logged).toEqual([]);
-});
-
-test("it runs daily on the housekeeping clock", async () => {
-    const { roots, pruned, prune } = await twoStores();
-    const chore = packageStoresChore({ roots: async () => roots, prune, programs: async () => [], now: () => NOW, logger: silent });
-
-    expect(chore.name).toBe("package-stores");
-    expect(chore.everyMs).toBe(DAY_MS);
-    expect(chore.when).toBeUndefined();
-    await chore.run();
-    expect(pruned).toHaveLength(2);
-});

@@ -32,7 +32,7 @@ import { createShellLines, type ShellLineOutcome } from "../decorators/shell-lin
 
 // Longer than any card can wait: a hook that times out is a hook that let the call through, so the gate's own answer
 // (which a card's wait, or the turn's end, always settles) must be what ends the wait.
-export const CODEX_PRE_TOOL_TIMEOUT_SEC = 30 * 24 * 3_600;
+const CODEX_PRE_TOOL_TIMEOUT_SEC = 30 * 24 * 3_600;
 // The edit checks run commands with their own timeouts; past this one the findings are not worth the stall.
 const CODEX_POST_TOOL_TIMEOUT_SEC = 30 * 60;
 const CODEX_STOP_TIMEOUT_SEC = 60 * 60;
@@ -44,7 +44,7 @@ export const HOOK_TRUST_FLAG = "dangerously-bypass-hook-trust";
 export const HOOK_TRUST_WARNING = new RegExp(HOOK_TRUST_FLAG);
 
 // Keys of thread/start's `config`, as dotted paths into Codex's config.toml.
-export type CodexConfigLayer = Record<string, JsonValue>;
+type CodexConfigLayer = Record<string, JsonValue>;
 
 const hookOn = (tool: string, input: Readonly<Record<string, JsonValue>>, timeout: number): JsonValue => [
     { hooks: [{ type: "mcp_tool", server: GATE_SERVER, tool, input, timeout }] },
@@ -55,9 +55,7 @@ const hookOn = (tool: string, input: Readonly<Record<string, JsonValue>>, timeou
  * a missing one fails the hook, and a failed hook lets the call through. No Stop hook while planning: the turn's
  * end-of-turn checks run once, after the change exists.
  */
-export const codexHooksConfig = (key: string, planning: boolean) => {
-    const config: CodexConfigLayer = {};
-    Object.assign(config, {
+export const codexHooksConfig = (key: string, planning: boolean): CodexConfigLayer => ({
     "hooks.PreToolUse": hookOn(
         "pre_tool_use",
         { tool_name: "${tool_name}", tool_input: "${tool_input}", cwd: "${cwd}", tool_use_id: "${tool_use_id}", session_id: "${session_id}", key },
@@ -68,15 +66,11 @@ export const codexHooksConfig = (key: string, planning: boolean) => {
         { tool_name: "${tool_name}", tool_input: "${tool_input}", tool_response: "${tool_response}", tool_use_id: "${tool_use_id}", key },
         CODEX_POST_TOOL_TIMEOUT_SEC,
     ),
+    ...(planning ? {} : { "hooks.Stop": hookOn("stop", { stop_hook_active: "${stop_hook_active}", key }, CODEX_STOP_TIMEOUT_SEC) }),
     // Hooks a session's own flags carry would otherwise wait for a person to review them in Codex's TUI, which nobody
     // here can open: the daemon wrote them, so they are trusted as written.
     bypass_hook_trust: true,
-    });
-    if (!planning) {
-        config["hooks.Stop"] = hookOn("stop", { stop_hook_active: "${stop_hook_active}", key }, CODEX_STOP_TIMEOUT_SEC);
-    }
-    return config;
-};
+});
 
 const PatchInputSchema = z.object({ command: z.string() });
 const PATCH_HEADER = /^\*\*\* (Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$/gmu;
@@ -93,15 +87,8 @@ export const patchFiles = (input: PolicyInput): PatchFiles => {
     const files: PatchFiles = { added: [], changed: [], deleted: [] };
     const patch = PatchInputSchema.safeParse(input).data?.command ?? "";
     for (const [, op, path, moved] of patch.matchAll(PATCH_HEADER)) {
-        if (moved !== undefined) {
-            files.changed.push(moved.trim());
-        } else if (op === "Add" && path !== undefined) {
-            files.added.push(path.trim());
-        } else if (op === "Delete" && path !== undefined) {
-            files.deleted.push(path.trim());
-        } else if (path !== undefined) {
-            files.changed.push(path.trim());
-        }
+        const into = op === "Add" ? files.added : op === "Delete" ? files.deleted : files.changed;
+        into.push((moved ?? path ?? "").trim());
     }
     return files;
 };
@@ -158,12 +145,11 @@ export const listKeepsImageGeneration = (list: readonly string[] | undefined): b
  * (whose threads do not reach the gate: Codex leaves their MCP servers unconnected, so their hooks fail and their calls
  * run), and every MCP tool off the list. The gate's own server stays whole: its tools are the hooks' way in.
  */
-export const codexAllowlistConfig = (list: readonly string[] | undefined, servers: readonly string[]) => {
+export const codexAllowlistConfig = (list: readonly string[] | undefined, servers: readonly string[]): CodexConfigLayer => {
     // Codex's own subagents are off on every turn, list or not: their threads never reach the gate, so a child ran shell
     // and patches with no rulebook, no secret wrapper and no delegation caps (2026-10-25). A Codex turn delegates through
     // the daemon's `subagents` server instead, the gated door every other runtime uses.
-    const config: CodexConfigLayer = {};
-    config["features.multi_agent"] = false;
+    const config: CodexConfigLayer = { "features.multi_agent": false };
     if (list === undefined) {
         return config;
     }
@@ -186,7 +172,7 @@ export const codexAllowlistConfig = (list: readonly string[] | undefined, server
     for (const server of servers) {
         const tools = server === GATE_SERVER ? undefined : serverTools(list, server);
         if (tools !== undefined) {
-            config[`mcp_servers.${server}.enabled_tools`] = [...tools];
+            config[`mcp_servers.${server}.enabled_tools`] = tools;
         }
     }
     return config;
@@ -247,7 +233,11 @@ export const createCodexHookSession = (options: CodexHookSessionOptions): CodexH
         shell.line(command, { session: call.session, cwd: call.cwd ?? options.cwd, id: call.id }, AbortSignal.timeout(60_000));
 
     const settle = async (call: GateCall, policy: PolicyVerdict, asked: boolean): Promise<PolicyVerdict> => {
-        const remember = (record: CodexGateRecord): void => void (call.id === undefined ? undefined : records.set(call.id, record));
+        const remember = (record: CodexGateRecord): void => {
+            if (call.id !== undefined) {
+                records.set(call.id, record);
+            }
+        };
         // The gate's own tools are offered to the model beside every other server's; they are the hooks' way in, not its.
         const verdict: PolicyVerdict = call.tool.startsWith(`mcp__${GATE_SERVER}__`) ? { decision: "deny", reason: NOT_A_HOOK } : policy;
         if (verdict.decision === "deny") {
@@ -270,7 +260,7 @@ export const createCodexHookSession = (options: CodexHookSessionOptions): CodexH
             return verdict;
         }
         const rewritten = { ...CommandInputSchema.parse(input), command: outcome.command };
-        return verdict.context === undefined ? { decision: "rewrite", input: rewritten } : { decision: "rewrite", input: rewritten, context: verdict.context };
+        return { decision: "rewrite", input: rewritten, ...opt("context", verdict.context) };
     };
 
     // A shell command the panel returned still running, filed as a job, with the id the agent waits on.

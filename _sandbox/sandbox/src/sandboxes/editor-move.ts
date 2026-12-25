@@ -39,7 +39,7 @@ const WARM_CHANGES_MS = 30_000;
 // Stopping the container, starting it on the target, its daemon's boot and its tunnel registering.
 const STOP_AND_START_MS = 90_000;
 
-export const offlineEstimateMs = (bytes: number, warm: boolean): number =>
+const offlineEstimateMs = (bytes: number, warm: boolean): number =>
     (warm ? WARM_CHANGES_MS : Math.ceil((bytes / COLD_BYTES_PER_SECOND) * 1000)) + STOP_AND_START_MS;
 
 const refusedAnswer = (refused: MoveRefusal): SandboxMovePlanAnswer => ({ ok: false, message: refused.message, ...opt("fix", refused.fix) });
@@ -55,7 +55,7 @@ export const planEditorMove = async (deps: MoveGateDeps, ask: SandboxMoveAsk): P
     if (self && deps.ledger.relayed(route)) {
         return refusedAnswer(selfRelayRefusal(route, true));
     }
-    const planned = await planMove(deps, route, newMoveId(deps));
+    const planned = await planMove(deps, route, newMoveId());
     if (isRefusal(planned)) {
         return refusedAnswer(planned);
     }
@@ -176,7 +176,7 @@ export const startEditorMove = (deps: MoveGateDeps, input: SandboxMoveStart): As
                 push({ kind: "error", message: selfRelayRefusal(route, true).message });
                 return;
             }
-            const id = newMoveId(deps);
+            const id = newMoveId();
             const planned = await planMove(deps, route, id);
             if (isRefusal(planned)) {
                 push({ kind: "error", message: planned.message });

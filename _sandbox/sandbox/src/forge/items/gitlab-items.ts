@@ -60,7 +60,7 @@ const RefusalSchema = z.object({
 });
 
 // A pipeline's status as one word for the checks: still going holds it, a manual or skipped one says nothing.
-export const gitlabChecks = (status: string | undefined): ForgeChecks => {
+const gitlabChecks = (status: string | undefined): ForgeChecks => {
     switch (status) {
         case "success":
             return "success";
@@ -80,14 +80,14 @@ export const gitlabChecks = (status: string | undefined): ForgeChecks => {
 
 // GitLab's detailed merge status, read for what stands in the way: its own checks still running say nothing yet.
 const STILL_CHECKING: ReadonlySet<string> = new Set(["checking", "unchecked", "preparing", "approvals_syncing"]);
-export const gitlabMergeable = (request: Pick<z.infer<typeof MergeRequestSchema>, "has_conflicts" | "detailed_merge_status" | "merge_status">): ForgeMergeable => {
+const gitlabMergeable = (request: Pick<z.infer<typeof MergeRequestSchema>, "has_conflicts" | "detailed_merge_status" | "merge_status">): ForgeMergeable => {
     if (request.has_conflicts === true || request.detailed_merge_status === "conflict" || request.merge_status === "cannot_be_merged") {
         return "conflicting";
     }
     const status = request.detailed_merge_status ?? request.merge_status ?? "";
     return STILL_CHECKING.has(status) ? "unknown" : "mergeable";
 };
-export const gitlabReview = (detailed: string | undefined): ForgeReview =>
+const gitlabReview = (detailed: string | undefined): ForgeReview =>
     detailed === "not_approved" ? "required" : detailed === "requested_changes" ? "changes-requested" : "none";
 
 // The accounts that may write to a project, by number: GitLab says nothing of that beside what somebody wrote.
@@ -161,7 +161,7 @@ interface LineCounts {
 }
 
 // A unified diff's own count of lines added and removed, its headers left out.
-export const diffCounts = (diff: string): LineCounts => {
+const diffCounts = (diff: string): LineCounts => {
     let additions = 0;
     let deletions = 0;
     for (const line of diff.split("\n")) {
@@ -233,20 +233,9 @@ export const gitlabItems = (fetchFn: FetchFn): ForgeItemsClient => {
         ]);
         return read.filter((note) => note.system !== true).map((note) => noteOf(note, web, writers));
     };
-    const squashes = new Map<string, Promise<boolean>>();
-    const squashByDefault = (project: ForgeProject): Promise<boolean> => {
-        const key = `${project.account.apiBase}\n${project.project}`;
-        const known =
-            squashes.get(key) ??
-            get(project, "", ProjectSchema, "GitLab's project settings").then(
-                (settings) => settings.squash_option === "always" || settings.squash_option === "default_on",
-                (error: Error) => {
-                    squashes.delete(key);
-                    throw error;
-                },
-            );
-        squashes.set(key, known);
-        return known;
+    const squashByDefault = async (project: ForgeProject): Promise<boolean> => {
+        const { squash_option: option } = await get(project, "", ProjectSchema, "GitLab's project settings");
+        return option === "always" || option === "default_on";
     };
 
     return {

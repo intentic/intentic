@@ -106,13 +106,7 @@ export interface ReaperDeps {
     // Fires with the conversation id as a run begins: while it runs, the passes keep a minute's clock.
     readonly onWorkBegan?: (listener: (owner: string) => void) => () => void;
     readonly logger: Logger;
-    readonly processGraceMs?: number;
-    readonly terminalGraceMs?: number;
-    readonly terminalIdleMs?: number;
-    readonly browserIdleMs?: number;
     readonly browserUnderPressure?: () => Promise<boolean>;
-    // How soon a pass follows one that left something on a clock of its own (reaping/reaper-clock.ts).
-    readonly intervalMs?: number;
 }
 
 export interface ResourceReaper {
@@ -208,7 +202,7 @@ const leftoversBy = async (
     const youngOnly = leftoverProcesses(swept, { ...policy, panePids: shields.full }).filter((entry) => !held.has(entry.pid));
     const comesOfAge = youngOnly.flatMap((entry) => {
         const ageMs = ages.get(entry.pid);
-        return ageMs === undefined ? [] : [now + (policy.untaggedShieldMs ?? UNTAGGED_SHIELD_MS) - ageMs];
+        return ageMs === undefined ? [] : [now + UNTAGGED_SHIELD_MS - ageMs];
     });
     return { leftovers, dueAt: comesOfAge.length === 0 ? undefined : Math.min(...comesOfAge) };
 };
@@ -246,11 +240,6 @@ const leftBehindBy = async (owner: string, deps: ReaperDeps, group: number): Pro
 
 export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
     const { logger } = deps;
-    const processGraceMs = deps.processGraceMs ?? PROCESS_GRACE_MS;
-    const terminalGraceMs = deps.terminalGraceMs ?? TERMINAL_GRACE_MS;
-    const terminalIdleMs = deps.terminalIdleMs ?? TERMINAL_IDLE_MS;
-    const browserIdleMs = deps.browserIdleMs ?? BROWSER_IDLE_MS;
-    const intervalMs = deps.intervalMs ?? SWEEP_INTERVAL_MS;
     const tmux = deps.tmux ?? tmuxListing;
     const tags = sessionTags();
     const group = ownProcessGroup();
@@ -359,7 +348,7 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
         for (const leftover of leftovers) {
             unownedSince.set(leftover.pid, unownedSince.get(leftover.pid) ?? now);
         }
-        const due = leftovers.filter((leftover) => now - (unownedSince.get(leftover.pid) ?? now) >= processGraceMs);
+        const due = leftovers.filter((leftover) => now - (unownedSince.get(leftover.pid) ?? now) >= PROCESS_GRACE_MS);
         const still = async (): Promise<ReadonlySet<number>> =>
             new Set((await leftoversBy(scanned, await deps.panePids("fresh"), sessions, policy, now)).leftovers.map((entry) => entry.pid));
         const reclaimed = await reclaim(due, still);
@@ -377,9 +366,9 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
         agents: reapableAgentSessionNames(
             sessions.filter((session) => session.name.startsWith(AGENT_SESSION_PREFIX)),
             now,
-            { ownerStoppedSince: (owner) => ownerStoppedSince(owner, now), liveNames: deps.liveSessionNames(), graceMs: terminalGraceMs, idleMs: terminalIdleMs },
+            { ownerStoppedSince: (owner) => ownerStoppedSince(owner, now), liveNames: deps.liveSessionNames(), graceMs: TERMINAL_GRACE_MS, idleMs: TERMINAL_IDLE_MS },
         ),
-        handMade: reapableTaggedSessionNames(sessions, now, { goneSince: (owner) => goneSince(owner, now), graceMs: terminalGraceMs }),
+        handMade: reapableTaggedSessionNames(sessions, now, { goneSince: (owner) => goneSince(owner, now), graceMs: TERMINAL_GRACE_MS }),
     });
 
     const sweepTerminals = async (now: number, sessions: readonly AgentSessionState[]): Promise<void> => {
@@ -413,12 +402,12 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
         const owners = new Set<string>();
         for (const owner of deps.browsers.runningOwners()) {
             const since = ownerStoppedSince(owner, now);
-            if (since !== undefined && now - since >= processGraceMs) {
+            if (since !== undefined && now - since >= PROCESS_GRACE_MS) {
                 owners.add(owner);
             }
         }
         await Promise.all([...owners].map((owner) => deps.browsers.closeFor(owner, true)));
-        await closeIdleBrowsers(deps.browsers, now, browserIdleMs, deps.browserUnderPressure, logger);
+        await closeIdleBrowsers(deps.browsers, now, BROWSER_IDLE_MS, deps.browserUnderPressure, logger);
     };
 
     // What keeps the minute's clock beside the processes' (reaping/reaper-clock.ts): work in flight, an agent's session,
@@ -481,7 +470,7 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
             passes.ended();
         }
         if (subscriptions !== undefined) {
-            clock.set(passes.nextAt(nextPassAt(left, Date.now(), intervalMs)));
+            clock.set(passes.nextAt(nextPassAt(left, Date.now(), SWEEP_INTERVAL_MS)));
         }
     };
 
@@ -510,13 +499,13 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
                     if (askToEnd(leftover.pid)) {
                         asked.add(leftover.pid);
                         // Already past its grace: the next pass that still finds it sends the SIGKILL.
-                        unownedSince.set(leftover.pid, now - processGraceMs);
+                        unownedSince.set(leftover.pid, now - PROCESS_GRACE_MS);
                     }
                 }
                 if (mineToo.length > 0) {
                     // Remembered past the registry: a discard forgets the conversation the moment this returns, and the
                     // pass below must still find its survivors to SIGKILL them.
-                    forcedUntil.set(owner, now + FORCED_KILL_AFTER_MS + processGraceMs);
+                    forcedUntil.set(owner, now + FORCED_KILL_AFTER_MS + PROCESS_GRACE_MS);
                     passAfter(FORCED_KILL_AFTER_MS);
                 }
             }
@@ -540,8 +529,8 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
                 stoppedAt.set(owner, Date.now());
                 working.delete(owner);
                 // Acts grace after the stop, not after a timer notices it, via one scheduled pass per grace edge.
-                passAfter(processGraceMs + 2_000);
-                passAfter(terminalGraceMs + 2_000);
+                passAfter(PROCESS_GRACE_MS + 2_000);
+                passAfter(TERMINAL_GRACE_MS + 2_000);
             }),
             deps.onWorkBegan?.((owner) => {
                 working.add(owner);

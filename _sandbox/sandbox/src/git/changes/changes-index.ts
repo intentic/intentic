@@ -1,14 +1,14 @@
-import { lstat, mkdtemp, rm, rmdir } from "node:fs/promises";
+import { lstat, rmdir } from "node:fs/promises";
 import { pathExists } from "@intentic/base/fs";
 import { dirname, join, resolve } from "node:path";
-import { tmpdir } from "node:os";
 import type { ScratchPath } from "@intentic/sandbox-contract/schemas/git/git";
 import { defaultGit, type GitRunner, RUN_REPO_HOOKS } from "@intentic/base/git";
 import { EMPTY_TREE } from "../../workspace/layout/git-layout.js";
 import { changedFiles, headSha } from "./changes.js";
 import { withScratchExcluded } from "./scratch.js";
 import { committedGitlinks, untrackEmbedded } from "../gitlinks/gitlinks.js";
-import { identity } from "../git.js";
+import { identity, withPrivateIndex } from "../git.js";
+import { parseRawRows } from "./changes-porcelain.js";
 import type { CommitSigner } from "../../git-identity.js";
 
 // Index moves of the Changes panel: stage, unstage, commit staged, discard; these write to the repo, unlike changes.ts.
@@ -41,11 +41,19 @@ export const chunkPaths = (paths: readonly string[]): readonly (readonly string[
 // Runs one git command per chunk, sequentially: concurrent writers would race for `index.lock`.
 // `env` names a private index (GIT_INDEX_FILE) where the caller stages into one instead of the repo's own.
 type IndexEnv = Readonly<Record<string, string>> | undefined;
-const overPaths = async (dir: string, paths: readonly string[], argsFor: (chunk: readonly string[]) => string[], git: GitRunner, env?: IndexEnv): Promise<void> => {
+const overPaths = async (dir: string, args: readonly string[], paths: readonly string[], git: GitRunner, env?: IndexEnv): Promise<void> => {
     for (const chunk of chunkPaths(paths)) {
-        await git(dir, argsFor(chunk), env);
+        await git(dir, [...args, "--", ...chunk], env);
     }
 };
+
+// Drops an entry from the index, the file on disk left as it is; the doubled -f removes an embedded repo a single one skips.
+const UNTRACK = ["rm", "-r", "-q", "--cached", "--ignore-unmatch"];
+const CLEAN = ["clean", "-q", "-f", "-f", "-d"];
+
+// Takes `paths` back out of the index; with no HEAD to reset to, the entry is dropped.
+const unstage = (dir: string, paths: readonly string[], head: string | undefined, git: GitRunner): Promise<void> =>
+    overPaths(dir, head === undefined ? UNTRACK : ["reset", "-q"], paths, git);
 
 // Whether a folder above `path` is now a symbolic link, as `.claude/skills` became when one link replaced its per-skill
 // links (store/skills/claude-skills.ts). Git counts what it tracked under there as deleted, yet `add` refuses the path
@@ -89,8 +97,8 @@ export const stagePaths = async (dir: string, paths: readonly string[], git: Git
         }
     }
     const reachable = beyond.size === 0 ? paths : paths.filter((path) => !beyond.has(path));
-    await overPaths(dir, reachable, (chunk) => ["add", "-A", "--", ...chunk], git, env);
-    await overPaths(dir, [...beyond], (chunk) => ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ...chunk], git, env);
+    await overPaths(dir, ["add", "-A"], reachable, git, env);
+    await overPaths(dir, UNTRACK, [...beyond], git, env);
     for (const chunk of chunkPaths(await checkoutsAmong(dir, reachable))) {
         await untrackEmbedded(dir, chunk, git, env);
     }
@@ -127,57 +135,45 @@ export const stageAll = async (dir: string, scratch: readonly ScratchPath[] = []
 // executable here reached every other checkout (a conversation's worktree, a clone, CI) as "permission denied". After
 // staging, a file executable on disk that the index holds as 100644 is recorded 100755: a bit gained is kept, a bit lost
 // still is not. `--raw` against the worktree under core.fileMode=true names exactly those, from the index's stat cache.
-const recordGainedExecutableBits = async (dir: string, pathspecArgs: readonly string[], git: GitRunner, env?: IndexEnv): Promise<void> => {
-    const { stdout } = await git(dir, ["-c", "core.fileMode=true", "diff", "--raw", "-z", "--no-renames", "--no-abbrev", ...pathspecArgs], env);
-    const gained = gainedExecutablePaths(stdout);
-    await overPaths(dir, gained, (chunk) => ["update-index", "--chmod=+x", "--", ...chunk], git, env);
-};
+const recordGainedExecutableBits = async (dir: string, pathspecArgs: readonly string[], git: GitRunner, env?: IndexEnv): Promise<void> =>
+    markExecutable(dir, await executableOnDiskPaths(dir, git, pathspecArgs, env), git, env);
 
 // Every tracked file the index holds as 100644 that is executable on disk: what a repair records +x (exec-bit-repair.ts).
-export const executableOnDiskPaths = async (dir: string, git: GitRunner = defaultGit): Promise<readonly string[]> => {
-    const { stdout } = await git(dir, ["-c", "core.fileMode=true", "diff", "--raw", "-z", "--no-renames", "--no-abbrev"]);
-    return gainedExecutablePaths(stdout);
+export const executableOnDiskPaths = async (
+    dir: string,
+    git: GitRunner = defaultGit,
+    pathspecArgs: readonly string[] = [],
+    env?: IndexEnv,
+): Promise<readonly string[]> => {
+    const { stdout } = await git(dir, ["-c", "core.fileMode=true", "diff", "--raw", "-z", "--no-renames", "--no-abbrev", ...pathspecArgs], env);
+    return parseRawRows(stdout)
+        .filter(({ srcMode, dstMode }) => srcMode === "100644" && dstMode === "100755")
+        .map(({ path }) => path);
 };
 
 // Records +x in the index for `paths`, nothing else: the repair's write, an ordinary staged mode change.
-export const markExecutable = async (dir: string, paths: readonly string[], git: GitRunner = defaultGit): Promise<void> => {
-    await overPaths(dir, paths, (chunk) => ["update-index", "--chmod=+x", "--", ...chunk], git);
-};
-
-// `diff --raw -z` rows: `:<src mode> <dst mode> <src sha> <dst sha> <status>` NUL `<path>` NUL (no renames asked for).
-const gainedExecutablePaths = (raw: string): readonly string[] => {
-    const fields = raw.split("\0");
-    const paths: string[] = [];
-    for (let i = 0; i + 1 < fields.length; i += 2) {
-        const [src, dst] = fields[i]!.slice(1).split(" ");
-        if (src === "100644" && dst === "100755") {
-            paths.push(fields[i + 1]!);
-        }
-    }
-    return paths;
-};
+export const markExecutable = (dir: string, paths: readonly string[], git: GitRunner = defaultGit, env?: IndexEnv): Promise<void> =>
+    overPaths(dir, ["update-index", "--chmod=+x"], paths, git, env);
 
 // Unstages exactly `paths`, worktree untouched; on an unborn HEAD the entry is dropped instead (`rm --cached`).
 // Path-limited even for the whole index: a bare `git reset` clears MERGE_HEAD, abandoning a mid-merge or rebase.
 export const unstagePaths = async (dir: string, paths: readonly string[], git: GitRunner = defaultGit): Promise<void> => {
-    if (paths.length === 0) {
-        return;
+    if (paths.length > 0) {
+        await unstage(dir, paths, await headSha(dir, git), git);
     }
-    const head = await headSha(dir, git);
-    await overPaths(
-        dir,
-        paths,
-        head !== undefined
-            ? (chunk) => ["reset", "-q", "--", ...chunk]
-            : (chunk) => ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ...chunk],
-        git,
-    );
 };
+
+// Whether an index holds exactly what HEAD does. `--no-textconv`/`--no-ext-diff`: this image reads every binary extension
+// through fileq, and two different documents whose readings match would otherwise answer "nothing changed" and go
+// uncommitted. A git that fails for another reason reads as a difference, and the commit after it says why.
+const indexMatches = (dir: string, head: string | undefined, git: GitRunner, env?: IndexEnv): Promise<boolean> =>
+    git(dir, ["diff", "--cached", "--quiet", "--no-textconv", "--no-ext-diff", head ?? EMPTY_TREE], env).then(
+        () => true,
+        () => false,
+    );
 
 // Commits whatever is staged, touching nothing else; the only way the panel records a commit.
 // False means the index is already clean; a whole-index commit also works mid-merge, unlike `commit --only`.
-// `--no-textconv`/`--no-ext-diff` on the emptiness check: this image reads every binary extension through fileq, and
-// two different documents whose readings match would otherwise answer "nothing changed" and go uncommitted.
 // No repository hook runs in the daemon's git (@intentic/base/git GIT_HOOKS_OFF): `hooks: "run"` is a commit a person
 // pressed, where no jailed turn could have written the hooks (git/attribution/panel-commit.ts), and asks for them.
 export const commitIndex = async (
@@ -187,12 +183,8 @@ export const commitIndex = async (
     git: GitRunner = defaultGit,
     hooks: "run" | "skip" = "skip",
 ): Promise<boolean> => {
-    const head = await headSha(dir, git);
-    try {
-        await git(dir, ["diff", "--cached", "--quiet", "--no-textconv", "--no-ext-diff", head ?? EMPTY_TREE]);
+    if (await indexMatches(dir, await headSha(dir, git), git)) {
         return false;
-    } catch {
-        // The index differs from HEAD, fall through to commit.
     }
     if (hooks === "run") {
         await git(dir, [...identity(author), "commit", "-q", "-m", message], RUN_REPO_HOOKS);
@@ -218,42 +210,31 @@ export const commitOnly = async (
     if (paths.length === 0) {
         return false;
     }
-    await stagePaths(dir, paths, git);
+    // Asked before anything is staged: staging a conflicted path would mark it resolved.
     const gitDir = (await git(dir, ["rev-parse", "--absolute-git-dir"])).stdout.trim();
     if (await pathExists(join(gitDir, "MERGE_HEAD"))) {
         throw new Error("fatal: cannot do a partial commit during a merge.");
     }
+    await stagePaths(dir, paths, git);
     const head = await headSha(dir, git);
-    const scratch = await mkdtemp(join(tmpdir(), "intentic-commit-only-"));
-    const env = { GIT_INDEX_FILE: join(scratch, "index") };
-    try {
+    return withPrivateIndex(async (env) => {
         await git(dir, head === undefined ? ["read-tree", "--empty"] : ["read-tree", head], env);
         await stagePaths(dir, paths, git, env);
-        try {
-            await git(dir, ["diff", "--cached", "--quiet", "--no-textconv", "--no-ext-diff", head ?? EMPTY_TREE], env);
+        if (await indexMatches(dir, head, git, env)) {
             return false;
-            // allow(silent-catch): `diff --quiet` exits 1 exactly when the private index differs from HEAD, the answer.
-        } catch {
-            // The private index differs from HEAD: commit it.
         }
         await git(dir, [...identity(author), "commit", "-q", "-m", message], env);
         return true;
-    } finally {
-        await rm(scratch, { recursive: true, force: true });
-    }
+    });
 };
 
 // Discards uncommitted work: everything, or exactly `paths`; tracked content returns to HEAD, untracked is deleted.
-// Ignored files always survive (no -x); the doubled -f also removes an embedded repo a single -f would skip.
+// Ignored files always survive (no -x).
 export const discardPaths = async (dir: string, paths: readonly string[] | undefined, git: GitRunner = defaultGit): Promise<void> => {
     const head = await headSha(dir, git);
     if (paths === undefined) {
-        if (head !== undefined) {
-            await git(dir, ["reset", "-q", "--hard"]);
-        } else {
-            await git(dir, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", "."]);
-        }
-        await git(dir, ["clean", "-q", "-f", "-f", "-d"]);
+        await git(dir, head === undefined ? [...UNTRACK, "--", "."] : ["reset", "-q", "--hard"]);
+        await git(dir, CLEAN);
         return;
     }
     // A folder (its path ends in a slash: a scratch entry, which can hold thousands of files) is discarded whole by one
@@ -270,39 +251,28 @@ export const discardPaths = async (dir: string, paths: readonly string[] | undef
             targets.add(change.from);
         }
     }
-    const list = [...targets];
     // Unstages targets first so the re-scan sees plain worktree-vs-HEAD states (a rename decomposes into two).
-    await overPaths(
-        dir,
-        list,
-        head !== undefined
-            ? (chunk) => ["reset", "-q", "--", ...chunk]
-            : (chunk) => ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ...chunk],
-        git,
-    );
+    await unstage(dir, [...targets], head, git);
     // Targets are now on the unstaged side; "added" means untracked (delete), anything else tracked (restore).
     const after = (await changedFiles(dir, git)).unstaged.filter((change) => targets.has(change.path));
     const tracked = after.filter((change) => change.status !== "added").map((change) => change.path);
     const untracked = after.filter((change) => change.status === "added").map((change) => change.path);
-    await overPaths(dir, tracked, (chunk) => ["checkout", "-q", "-f", "HEAD", "--", ...chunk], git);
-    await overPaths(dir, untracked, (chunk) => ["clean", "-q", "-f", "-f", "-d", "--", ...chunk], git);
+    await overPaths(dir, ["checkout", "-q", "-f", "HEAD"], tracked, git);
+    await overPaths(dir, CLEAN, untracked, git);
     // A path-scoped clean deletes files and leaves the directories they emptied, which git then cannot see at all.
     await pruneEmptiedDirs(dir, untracked);
 };
 
 // Each folder back to HEAD: unstaged, what HEAD holds under it restored, everything else under it deleted.
 const discardFolders = async (dir: string, folders: readonly string[], head: string | undefined, git: GitRunner): Promise<void> => {
-    if (folders.length === 0) {
-        return;
-    }
-    await overPaths(dir, folders, head === undefined ? (chunk) => ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ...chunk] : (chunk) => ["reset", "-q", "--", ...chunk], git);
+    await unstage(dir, folders, head, git);
     for (const folder of head === undefined ? [] : folders) {
         // A folder HEAD holds nothing under has nothing to restore, and `checkout` would refuse its pathspec.
         if ((await git(dir, ["ls-tree", "--name-only", "HEAD", "--", folder])).stdout.trim() !== "") {
             await git(dir, ["checkout", "-q", "-f", "HEAD", "--", folder]);
         }
     }
-    await overPaths(dir, folders, (chunk) => ["clean", "-q", "-f", "-f", "-d", "--", ...chunk], git);
+    await overPaths(dir, CLEAN, folders, git);
     await pruneEmptiedDirs(dir, folders.map((folder) => folder.slice(0, -1)));
 };
 

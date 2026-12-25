@@ -1,6 +1,6 @@
 import http2, { type ClientHttp2Session, type ClientHttp2Stream, type IncomingHttpHeaders, type OutgoingHttpHeaders } from "node:http2";
 import { Readable } from "node:stream";
-import { startPeriodic } from "@intentic/base/async";
+import { startPeriodic, unlessAborted, whenAborted } from "@intentic/base/async";
 import { webStream } from "@intentic/base/web-stream";
 import { forwardHeaders } from "../http/forward-headers.js";
 import type { S2sFetch } from "./messages/outbox.js";
@@ -114,11 +114,10 @@ const requestOn = (kept: Kept, url: URL, request: Request, body: Buffer | undefi
         kept.lastUsed = now();
         kept.session.ref();
         let answered = false;
-        const onAbort = (): void => {
+        const heedNoAbort = whenAborted(signal, () => {
             stream.close(http2.constants.NGHTTP2_CANCEL);
             reject(signal.reason);
-        };
-        signal.addEventListener("abort", onAbort, { once: true });
+        });
         stream.once("response", (answer) => {
             answered = true;
             // Thrown in here it would be thrown inside http2's own emit: a status or header fetch cannot hold is a failure.
@@ -141,7 +140,7 @@ const requestOn = (kept: Kept, url: URL, request: Request, body: Buffer | undefi
             if (kept.active === 0 && !kept.session.destroyed) {
                 kept.session.unref();
             }
-            signal.removeEventListener("abort", onAbort);
+            heedNoAbort();
             if (!answered) {
                 // REFUSED_STREAM promises the far side did nothing with it. A promise already settled ignores this.
                 reject(
@@ -231,11 +230,6 @@ const opened = (connect: (origin: string) => ClientHttp2Session, origin: string,
     });
 };
 
-const abortable = async <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => {
-    signal.throwIfAborted();
-    return Promise.race([work, new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))]);
-};
-
 /** The kept connections, and the plain fetch they fall back to. */
 export const h2Pool = (fallback: S2sFetch, options: H2PoolOptions = {}): H2Pool => {
     const connect = options.connect ?? ((origin: string) => http2.connect(origin));
@@ -268,7 +262,8 @@ export const h2Pool = (fallback: S2sFetch, options: H2PoolOptions = {}): H2Pool 
     // The origin's kept connection, a fresh one when the kept one has ended since.
     const sessionFor = async (origin: string, signal: AbortSignal): Promise<Kept | undefined> => {
         const held = sessions.get(origin);
-        const kept = await abortable(held ?? open(origin), signal);
+        const kept = await unlessAborted(held ?? open(origin), signal, undefined);
+        signal.throwIfAborted();
         if (held !== undefined && (kept === undefined || kept.session.closed || kept.session.destroyed)) {
             sessions.delete(origin);
             return sessionFor(origin, signal);

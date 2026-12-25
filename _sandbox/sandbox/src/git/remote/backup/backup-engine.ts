@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import type { Logger } from "pino";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { BackupDestination, BackupStatus, PullRequestRef, RepoBackup } from "@intentic/sandbox-contract/schemas/git/backup";
@@ -42,32 +41,29 @@ export interface BackupTiming {
 export interface BackupDeps {
     readonly workspace: { readonly root: string };
     // The main-tree checkout of a repository id (`root` is the workspace itself).
-    readonly mainDir?: (repo: string) => string;
-    // The repositories of the main tree; absent, `root` when it is one and every repository found under it.
-    readonly repos?: () => Promise<readonly string[]>;
+    readonly mainDir: (repo: string) => string;
     readonly settings: () => Promise<SandboxSettings>;
     readonly pushRuns: PushRuns;
     readonly activity: Pick<ActivityStore, "append">;
     readonly logger: Logger;
-    // Saves the main tree's unsaved remainder as a version where the version rule stands (version-landed.ts
-    // versionMainTree); absent, Back up now sends what is already saved.
-    readonly save?: (repos: readonly string[]) => Promise<readonly string[]>;
-    // Where a checkout's branch stands; `fresh` reads git afresh rather than off the checkout feed's last reading, for a
-    // decision that must see the commit that asked for it.
-    readonly position?: (dir: string, fresh?: boolean) => Promise<BackupPosition>;
     // Calls its listener with the repositories whose refs moved; absent, the daemon's ref watch (ref-watch.ts).
     readonly refs?: (listener: (repos: readonly string[]) => void) => () => void;
-    // Calls its listener on every settings write and hand edit; absent, nothing re-decides on a settings change.
+    readonly timing?: Partial<BackupTiming>;
+}
+
+/** What the daemon hands the engine from above the git layer when it starts it. */
+export interface BackupWiring {
+    // Saves the main tree's unsaved remainder where the version rule stands (version-landed.ts versionMainTree); absent,
+    // Back up now sends what is already saved.
+    readonly save?: (repos: readonly string[]) => Promise<readonly string[]>;
+    // Calls its listener on every settings write and hand edit (settings-store.ts onSettingsFileChange).
     readonly settingsChanges?: (listener: () => void) => () => void;
-    // Opens or finds a review branch's pull request on its host (forge/pull-requests.ts, as the boot wires it); absent,
+    // Opens or finds a review branch's pull request with the owner's connected account (forge/pull-requests.ts); absent,
     // the host's page that opens one (backup-review.ts compareRef).
     readonly pullRequests?: PullRequestOpener;
-    // Writes settings `backupDestination` through the settings store (backup-feeds.ts switches it by itself on a
-    // protected branch while hands-off); absent, it is never switched by itself.
+    // Writes settings `backupDestination` through the settings store, committed as a page's own write (backup-feeds.ts
+    // switches it on a protected branch while hands-off); absent, it is never switched by itself.
     readonly setDestination?: DestinationWriter;
-    readonly publish?: () => void;
-    readonly timing?: Partial<BackupTiming>;
-    readonly now?: () => number;
 }
 
 /** What the engine remembers about one repository besides its problem. */
@@ -94,11 +90,6 @@ export interface RepoRecord {
 export interface Engine {
     readonly deps: BackupDeps;
     readonly timing: BackupTiming;
-    readonly clock: () => number;
-    readonly mainDir: (repo: string) => string;
-    readonly listRepos: () => Promise<readonly string[]>;
-    readonly position: (dir: string, fresh?: boolean) => Promise<BackupPosition>;
-    readonly publish: () => void;
     readonly problems: ProblemBook;
     readonly records: Map<string, RepoRecord>;
     readonly gates: BackupGate[];
@@ -107,11 +98,8 @@ export interface Engine {
     // What each repository's status last read as, so a ref move that changes nothing a person reads publishes nothing.
     readonly seen: Map<string, string>;
     stopped: boolean;
-    // How Back up now saves the main tree first (BackupDeps.save, or what Backup.start was wired with).
-    save?: ((repos: readonly string[]) => Promise<readonly string[]>) | undefined;
-    // How a pull request is opened, and how the destination is written (BackupDeps, or what Backup.start was wired with).
-    pullRequests?: PullRequestOpener | undefined;
-    setDestination?: DestinationWriter | undefined;
+    // What `start` was handed; nothing before it.
+    wiring: BackupWiring;
     // Whether this run of the daemon already switched the destination by itself: once, so a person who switched it back
     // is not overruled by the next refusal.
     switchedToReview: boolean;
@@ -122,48 +110,38 @@ export interface Engine {
 // A runner of its own, so the checkout feed keeps none of its readings (git/feed/checkout-feed.ts readOnFeed): a
 // decision right after a commit must not read the count from before it.
 const freshGit: GitRunner = (dir, args, env) => defaultGit(dir, args, env);
+const runnerFor = (fresh: boolean): GitRunner => (fresh ? freshGit : defaultGit);
 
-const defaultRepos = async (root: string): Promise<string[]> => {
-    const found = await currentRepos(root);
-    return (await gitDirOf(root)) === undefined ? [...found] : ["root", ...found];
+/** Where a checkout's branch stands; `fresh` reads git afresh rather than off the checkout feed's last reading. */
+export const positionOf = (dir: string, fresh = false): Promise<BackupPosition> => readPosition(dir, runnerFor(fresh));
+
+/** The repositories of the main tree: `root` when it is one, and every repository found under it. */
+export const reposOf = async ({ deps: { workspace } }: Engine): Promise<readonly string[]> => {
+    const found = await currentRepos(workspace.root);
+    return (await gitDirOf(workspace.root)) === undefined ? found : ["root", ...found];
 };
 
-export const createEngine = (deps: BackupDeps): Engine => {
-    const clock = deps.now ?? Date.now;
-    const publish = deps.publish ?? (() => publishRuntimeChange("backup"));
-    // Read per call: the daemon's deps are its services, finished after this is built (backup-status.ts daemonBackup).
-    const root = (): string => deps.workspace.root;
-    return {
-        deps,
-        timing: {
-            quietMs: deps.timing?.quietMs ?? QUIET_MS,
-            warmupMs: deps.timing?.warmupMs ?? WARMUP_MS,
-            backoffFloorMs: deps.timing?.backoffFloorMs ?? BACKOFF_FLOOR_MS,
-            backoffCapMs: deps.timing?.backoffCapMs ?? BACKOFF_CAP_MS,
+const publish = (): void => publishRuntimeChange("backup");
+
+export const createEngine = (deps: BackupDeps): Engine => ({
+    deps,
+    timing: { quietMs: QUIET_MS, warmupMs: WARMUP_MS, backoffFloorMs: BACKOFF_FLOOR_MS, backoffCapMs: BACKOFF_CAP_MS, ...deps.timing },
+    problems: createProblemBook({
+        // Read per use: the daemon's logger is finished after this is built (backup-status.ts daemonBackup).
+        get logger() {
+            return deps.logger;
         },
-        clock,
-        mainDir: deps.mainDir ?? ((repo) => (repo === "root" ? root() : join(root(), repo))),
-        listRepos: deps.repos ?? (() => defaultRepos(root())),
-        position: deps.position ?? ((dir, fresh = false) => readPosition(dir, fresh ? freshGit : defaultGit)),
         publish,
-        problems: createProblemBook({
-            get logger() {
-                return deps.logger;
-            },
-            publish,
-            now: clock,
-        }),
-        records: new Map(),
-        gates: [],
-        allowances: new Map(),
-        seen: new Map(),
-        stopped: false,
-        save: deps.save,
-        pullRequests: deps.pullRequests,
-        setDestination: deps.setDestination,
-        switchedToReview: false,
-    };
-};
+        now: Date.now,
+    }),
+    records: new Map(),
+    gates: [],
+    allowances: new Map(),
+    seen: new Map(),
+    stopped: false,
+    wiring: {},
+    switchedToReview: false,
+});
 
 export const recordOf = (engine: Engine, repo: string): RepoRecord => {
     let found = engine.records.get(repo);
@@ -203,13 +181,13 @@ export const reconcile = (engine: Engine, repo: string, at: BackupPosition, hand
  * reads as backed up (backup-review.ts reviewPosition).
  */
 export const placed = async (engine: Engine, dir: string, destination: BackupDestination, fresh = false): Promise<BackupPosition> => {
-    const at = await engine.position(dir, fresh);
-    return destination === "pull-request" ? reviewPosition(dir, at, fresh ? freshGit : defaultGit) : at;
+    const at = await positionOf(dir, fresh);
+    return destination === "pull-request" ? reviewPosition(dir, at, runnerFor(fresh)) : at;
 };
 
 const repoBackup = async (engine: Engine, repo: string, settings: SandboxSettings): Promise<RepoBackup> => {
     const handsOff = settings.mode === "hands-off";
-    const at = await placed(engine, engine.mainDir(repo), settings.backupDestination);
+    const at = await placed(engine, engine.deps.mainDir(repo), settings.backupDestination);
     reconcile(engine, repo, at, handsOff);
     const rec = recordOf(engine, repo);
     const problem = engine.problems.standing(repo)?.problem;
@@ -240,7 +218,7 @@ const repoBackup = async (engine: Engine, repo: string, settings: SandboxSetting
 
 export const statusOf = async (engine: Engine): Promise<BackupStatus> => {
     const settings = await engine.deps.settings();
-    const repos = await engine.listRepos();
+    const repos = await reposOf(engine);
     return { automatic: backsUpByItself(settings), repos: await Promise.all(repos.map((repo) => repoBackup(engine, repo, settings))) };
 };
 
@@ -250,7 +228,7 @@ export const touch = (engine: Engine, repo: string): void => {
     void (async () => {
         const entry = await repoBackup(engine, repo, await engine.deps.settings());
         if (JSON.stringify(entry) !== before) {
-            engine.publish();
+            publish();
         }
     })().catch((error: Error) => engine.deps.logger.warn({ err: error, repo }, "backup: reading the status failed"));
 };
@@ -258,7 +236,7 @@ export const touch = (engine: Engine, repo: string): void => {
 /** What the one send function needs, as the settings stand. */
 export const sendDepsOf = (engine: Engine, settings: SandboxSettings): BackupSendDeps => ({
     pushRuns: engine.deps.pushRuns,
-    gates: () => [...engine.gates],
-    allowedThrough: (repo) => engine.allowances.get(repo),
+    gates: engine.gates,
+    allowances: engine.allowances,
     destination: settings.backupDestination,
 });

@@ -12,6 +12,10 @@ export interface SendOutcome {
     readonly error?: unknown;
 }
 
+// A hung service must not hold the other sends hostage: push.ts awaits every outcome, and a withdrawal waits for the ask
+// it replaces.
+export const SEND_TIMEOUT_MS = 10_000;
+
 export type ChannelSend<C extends PushChannel = PushChannel> = (channel: C, notification: PushNotification) => Promise<SendOutcome>;
 
 // Statuses web push treats as permanent, straight from the browser's push service (webpush.ts):

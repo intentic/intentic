@@ -100,7 +100,7 @@ const resolvesByItself = async (deps: DriftNewsDeps, entry: IsolatedAgent): Prom
 };
 
 // Who hears of it, decided before anything is said, so the mark can say it was asked before the asking.
-export type DriftTold = "parent" | "resolve" | "notice";
+type DriftTold = "parent" | "resolve" | "notice";
 
 export const driftAudience = async (deps: DriftNewsDeps, entry: IsolatedAgent, askedBefore: boolean): Promise<DriftTold> => {
     const target = recordedTargetOf(deps.agents, entry);
@@ -122,14 +122,14 @@ const noted = async (deps: DriftNewsDeps, entry: IsolatedAgent, text: string, re
         .catch((error: Error) => deps.logger.warn({ err: error, conversationId: entry.id }, "drift: the activity row could not be written"));
 };
 
-/** Says a drift to the audience chosen for it; answers whether the asking (a resolve turn, a parent's turn) went through. */
-export const tellDrift = async (deps: DriftNewsDeps, entry: IsolatedAgent, repos: readonly DriftRepo[], told: DriftTold): Promise<boolean> => {
+/** Says a drift to the audience chosen for it. */
+export const tellDrift = async (deps: DriftNewsDeps, entry: IsolatedAgent, repos: readonly DriftRepo[], told: DriftTold): Promise<void> => {
     const line = driftLine(deps, repos);
     const parent = recordedTargetOf(deps.agents, entry);
     if (told === "parent" && parent.kind === "parent") {
-        const said = await sayToParent(deps, parent.parent, driftWords({ child: entry.id, title: titleOf(deps, entry.id) }, line));
+        await sayToParent(deps, parent.parent, driftWords({ child: entry.id, title: titleOf(deps, entry.id) }, line));
         await noted(deps, entry, `${line} Its parent was told.`, true);
-        return said;
+        return;
     }
     if (told === "resolve") {
         const receipt = await deliverWake(deps, {
@@ -145,8 +145,7 @@ export const tellDrift = async (deps: DriftNewsDeps, entry: IsolatedAgent, repos
         });
         const started = receipt !== undefined && "delivered" in receipt;
         await noted(deps, entry, `${line} ${started ? "The agent was asked to resolve it now." : "Asking the agent to resolve it failed."}`, !started);
-        return started;
+        return;
     }
     await noted(deps, entry, `${line} Its land will need a resolve: message it to rebase now, or press Land and then Resolve.`, true);
-    return false;
 };

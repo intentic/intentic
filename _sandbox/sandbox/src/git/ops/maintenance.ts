@@ -184,7 +184,7 @@ export const runGitMaintenance = async (
     }
 };
 
-export interface GitMaintenanceChoreDeps {
+interface GitMaintenanceChoreDeps {
     readonly workspace: WorkspacePaths;
     readonly logger: Logger;
 }

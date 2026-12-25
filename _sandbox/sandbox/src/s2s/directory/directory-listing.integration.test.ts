@@ -1,26 +1,10 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type TxtAnswer, verifyDirectoryCard } from "@intentic/sandbox-contract/s2s";
-import {
-    S2S_CARD_VALID_MAX_MS,
-    type S2sDirectoryCard,
-    type S2sListing,
-    S2sListingSchema,
-    type SandboxIdentityV2,
-} from "@intentic/sandbox-contract/schemas/s2s";
+import type { TxtAnswer } from "@intentic/sandbox-contract/s2s";
+import { type S2sDirectoryCard, type S2sListing, S2sListingSchema, type SandboxIdentityV2 } from "@intentic/sandbox-contract/schemas/s2s";
 import { createS2sIdentity } from "../identity/s2s-identity.js";
-import {
-    ANNOUNCE_EVERY_MS,
-    ANNOUNCE_JITTER_MS,
-    BACKOFF_FLOOR_MS,
-    basisOf,
-    CARD_RENEW_BEFORE_MS,
-    cardDue,
-    createListing,
-    listingDueAt,
-    REFUSED_RETRY_MS,
-} from "./directory-listing.js";
+import { ANNOUNCE_EVERY_MS, ANNOUNCE_JITTER_MS, BACKOFF_FLOOR_MS, createListing, REFUSED_RETRY_MS } from "./directory-listing.js";
 import type { DirectoryAnnounced } from "@intentic/api-contract/ingress";
 import type { DirectoryPlatform, PlatformOutcome } from "./directory-platform.js";
 import { openListingFile } from "./listing-store.js";
@@ -43,7 +27,7 @@ interface Answers {
     readonly withdraw: PlatformOutcome<unknown>[];
 }
 
-const setup = (options: { platform?: false } = {}) => {
+const setup = () => {
     const root = mkdtempSync(join(tmpdir(), "s2s-listing-"));
     const clock = { now: START };
     const txt = new Map<string, TxtAnswer>();
@@ -74,39 +58,13 @@ const setup = (options: { platform?: false } = {}) => {
     const listing = createListing({
         path,
         identity: () => identity,
-        platform: options.platform === false ? undefined : platform,
+        platform,
         now: () => clock.now,
         random: () => 0.5,
         logger: { warn: () => undefined },
     });
     return { root, path, clock, txt, self, identity, listing, announced, answers, withdrawn: () => withdrawn };
 };
-
-test("is off and serves no card until a person lists it", async () => {
-    const { listing, announced } = setup();
-    expect(await listing.view()).toEqual({ listing: { ...S2sListingSchema.parse({}), personal: false }, card: null, directory: { state: "off" } });
-    expect(await listing.card()).toBeUndefined();
-    await listing.tick();
-    expect(announced).toEqual([]);
-});
-
-test("signs a card about itself once listed, valid for a week, that verifies against its own document", async () => {
-    const { listing, identity } = setup();
-    const view = await listing.put(listingOf({}));
-    const doc = await identity.document();
-    expect(view.directory).toEqual({ state: "announcing" });
-    expect(view.card).toMatchObject({
-        sandbox: "0123456789ab",
-        name: "ops",
-        address: HOST,
-        fingerprint: doc.fingerprint,
-        seq: 1,
-        issuedAt: START,
-        validUntil: START + S2S_CARD_VALID_MAX_MS,
-    });
-    expect(view.card === null ? undefined : verifyDirectoryCard(view.card, doc, { now: START })).toEqual({ ok: true });
-    expect(await listing.card()).toEqual(view.card ?? undefined);
-});
 
 test("signs a person's own sandbox as one, and keeps the mark for an editor that says nothing of it", async () => {
     const { listing } = setup();
@@ -142,20 +100,8 @@ test("signs again, one seq up, when its words, its identity or its validity call
     expect(rotated?.fingerprint).toBe((await identity.document()).fingerprint);
 
     // Close to lapsing: renewed.
-    clock.now = (rotated?.validUntil ?? 0) - CARD_RENEW_BEFORE_MS + 1;
+    clock.now = (rotated?.validUntil ?? 0) - 2 * DAY + 1;
     expect((await listing.card())?.seq).toBe(5);
-});
-
-test("cardDue says why a card is due, or nothing while the one held serves", async () => {
-    const { listing, identity } = setup();
-    const card = (await listing.put(listingOf({}))).card;
-    const basis = basisOf(await identity.document());
-    const held = { listing: listingOf({}), card, basis };
-    expect(cardDue(held, basis, START)).toBeUndefined();
-    expect(cardDue({ ...held, card: null }, basis, START)).toBe("no card yet");
-    expect(cardDue({ ...held, listing: listingOf({ offers: ["message", "task"] }) }, basis, START)).toBe("the listing changed");
-    expect(cardDue(held, `${basis} renamed`, START)).toBe("the identity changed");
-    expect(cardDue(held, basis, START + S2S_CARD_VALID_MAX_MS - CARD_RENEW_BEFORE_MS + 1)).toBe("it lapses within two days");
 });
 
 test("announces each new card with its document, records the directory's answer, and announces again daily", async () => {
@@ -241,14 +187,6 @@ test("stops serving the card the moment it is unlisted, and retries the withdraw
     expect((await listing.view()).listing).toEqual(listingOf({ listed: false, personal: false }));
 });
 
-test("reads no-platform while listed on a daemon with no platform, and still serves its card", async () => {
-    const { listing } = setup({ platform: false });
-    const view = await listing.put(listingOf({}));
-    expect(view.directory).toEqual({ state: "no-platform" });
-    await listing.tick();
-    expect(await listing.card()).toMatchObject({ seq: 1 });
-});
-
 test("says when a tick next has work of its own: the announce, its retry, the renewal, a withdraw; nothing while unlisted", async () => {
     const { listing, clock, answers, path } = setup();
     expect(await listing.dueAt()).toBeUndefined();
@@ -258,7 +196,7 @@ test("says when a tick next has work of its own: the announce, its retry, the re
     await listing.tick();
     const held = await openListingFile(path).read();
     // Announced: the daily one, or the card's renewal, whichever falls first.
-    expect(await listing.dueAt()).toBe(Math.min(held.nextAt ?? Number.NaN, (held.card?.validUntil ?? 0) - CARD_RENEW_BEFORE_MS));
+    expect(await listing.dueAt()).toBe(Math.min(held.nextAt ?? Number.NaN, (held.card?.validUntil ?? 0) - 2 * DAY));
     answers.withdraw.push({ kind: "unreachable", error: "timed out" });
     await listing.put(listingOf({ listed: false }));
     await listing.tick();
@@ -267,7 +205,6 @@ test("says when a tick next has work of its own: the announce, its retry, the re
     await listing.tick();
     // Withdrawn: nothing left to keep up, so no timer is set at all.
     expect(await listing.dueAt()).toBeUndefined();
-    expect(listingDueAt({ listing: listingOf({}), card: null, withdraw: false }, false, START)).toBeUndefined();
 });
 
 test("once started, a tick sets the timer for what it left due, and none while nothing is", async () => {

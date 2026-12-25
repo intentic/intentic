@@ -120,9 +120,7 @@ describe("enrollments", () => {
     it("writes digests, never the token it hands back", async () => {
         const historyRoot = root();
         const token = await store(historyRoot).issue("rig", {});
-
         const written = await readFile(join(historyRoot, "enrollments.json"), "utf8");
-        expect(written).toContain("rig");
         expect(written).not.toContain(token);
         expect(JSON.parse(written)).toMatchObject({ things: [{ id: "rig", hash: expect.stringMatching(/^[0-9a-f]{64}$/) }] });
     });

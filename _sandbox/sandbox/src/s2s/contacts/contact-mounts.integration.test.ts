@@ -11,10 +11,9 @@ import type { AgentTool } from "../../agent/tools/agent-tools.js";
 import type { InProcessServer, MountSpec } from "../../agent/tools/turn-mounts.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import type { DelegateAsk } from "../../links/linked-children.js";
-import { sdk } from "../../engines/claude-sdk.js";
 import type { CallContact, CallResult } from "../calls/call-client.js";
 import { outsideSourceOf } from "../../guard/outside-results.js";
-import { CONTACT_TOOL_GROUPS, contactMountsOf, contactServerNames, type ContactToolGroup } from "./contact-mounts.js";
+import { contactMountsOf } from "./contact-mounts.js";
 import type { ContactRow } from "./contacts-store.js";
 
 // A contact reaches a turn the way a linked sandbox does: one tool server named after it (sanitised as a card's id), on
@@ -54,7 +53,6 @@ const mounted = async (
     options: {
         readonly granted?: readonly Capability[];
         readonly conversations?: ReturnType<typeof memoryFleet>["conversations"];
-        readonly groups?: readonly ContactToolGroup[];
         readonly call?: CallContact;
         readonly taken?: ReadonlySet<string>;
     } = {},
@@ -74,7 +72,7 @@ const mounted = async (
         call: options.call ?? noCalls,
         mirrors: { status: () => undefined, sync: async () => undefined },
     };
-    await contactMountsOf(deps, options.granted ?? [], lease, "conv-a", options.taken, options.groups);
+    await contactMountsOf(deps, options.granted ?? [], lease, "conv-a", options.taken);
     return opened;
 };
 
@@ -113,25 +111,6 @@ test("each contact that gives tasks is a server named after it; one that gives n
         allows: { message: true, report: false, task: { role: "oncall", approve: true, turnsPerHour: 5 }, records: false, operate: false },
     });
     server.close();
-});
-
-test("a second group adds its tools to the same server, and a contact no group serves is not mounted", async () => {
-    // A stand-in for a later group: one tool, for a contact that takes reports.
-    const reports: ContactToolGroup = (contact) =>
-        contact.row.theirGrants?.report === true ? [sdk().tool("report", "Report a problem.", {}, async () => ({ content: [{ type: "text", text: "{}" }] }))] : [];
-    const both = S2sGrantsSchema.parse({ task: {}, report: true });
-    const reportsOnly = S2sGrantsSchema.parse({ report: true });
-    const opened = await mounted([row("c1", "Both", both), row("c2", "Reports", reportsOnly), row("c3", "Quiet", MESSAGES_ONLY)], { groups: [...CONTACT_TOOL_GROUPS, reports] });
-    expect(opened.map((spec) => spec.name)).toEqual(["both", "reports"]);
-    const toolsOf = async (spec: MountSpec | undefined) => {
-        const server = await started(serverOf(spec));
-        const names = (await call(server, "tools/list")).result?.tools?.map((tool) => tool.name).toSorted();
-        server.close();
-        return names;
-    };
-    expect(await toolsOf(opened[0])).toEqual(["about", "delegate", "report"]);
-    // Every mounted contact's server answers `about` too, whatever group put it there.
-    expect(await toolsOf(opened[1])).toEqual(["about", "report"]);
 });
 
 // The servers' tool names, by server, for these contacts.
@@ -218,17 +197,6 @@ test("a contact never takes a daemon server's name, another server's the turn mo
     const contacts = [row("c1", "subagents", TASKS), row("c2", "Watch", TASKS), row("c3", "web", TASKS), row("c4", "GitHub", TASKS), row("c5", "github", TASKS), row("c6", "devices", TASKS)];
     const opened = await mounted(contacts, { taken: new Set(["github"]) });
     expect(opened.map((spec) => spec.name)).toEqual(["subagents-2", "watch-2", "web-2", "github-2", "github-3", "devices-2"]);
-    // The same contacts name the same servers on every turn.
-    expect(contactServerNames(contacts, new Set(["github"]))).toEqual(
-        new Map([
-            ["c1", "subagents-2"],
-            ["c2", "watch-2"],
-            ["c3", "web-2"],
-            ["c4", "github-2"],
-            ["c5", "github-3"],
-            ["c6", "devices-2"],
-        ]),
-    );
     // And what any of them answers is outside content, never a control server's own: the daemon's `subagents` is not wrapped.
     expect([outsideSourceOf("mcp__subagents-2__about", {}), outsideSourceOf("mcp__watch-2__delegate", {}), outsideSourceOf("mcp__subagents__wait", {})]).toEqual([
         "subagents-2",

@@ -7,6 +7,7 @@ import { SHARE_CONVERSATION_ENTRY } from "@intentic/sandbox-contract/schemas/sha
 import { SHARE_DIR, SHARE_FILES_DIR, SHARE_ID, SHARE_VIEWER_DIR } from "@intentic/sandbox-contract/share-paths";
 import { errorMessage } from "@intentic/base/errors";
 import { z } from "zod";
+import { opt } from "../opt.js";
 import { contentTypeOf, publicRoot } from "../public/public-files.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
@@ -48,10 +49,10 @@ const pageSnapshot = async (dir: string): Promise<Snapshot> => {
     return { kind: "conversation", entry: SHARE_CONVERSATION_ENTRY, files };
 };
 
-const linkOf = (context: LinkContext, page: Page, origin: string): StoredLink => ({
-    id: newShareId(context.random),
+const linkOf = (page: Page, origin: string): StoredLink => ({
+    id: newShareId(),
     title: page.title,
-    source: { kind: "conversation", conversationId: page.conversationId, detail: page.detail, ...(page.turns === undefined ? {} : { turns: page.turns }) },
+    source: { kind: "conversation", conversationId: page.conversationId, detail: page.detail, ...opt("turns", page.turns) },
     keptBy: "sandbox",
     page: page.id,
     access: { kind: "link" },
@@ -68,12 +69,12 @@ const linkOf = (context: LinkContext, page: Page, origin: string): StoredLink =>
     views: 0,
     lastViewedAt: null,
     viewers: [],
-    secret: bytesToBase64Url(newLinkSecret(context.random)),
+    secret: bytesToBase64Url(newLinkSecret()),
 });
 
 const adopt = async (context: LinkContext, page: Page, dir: string, held: StoredLink | undefined): Promise<void> => {
     const { origin } = await context.keepers.sandbox.list([]);
-    const link = held ?? linkOf(context, page, origin);
+    const link = held ?? linkOf(page, origin);
     if (held === undefined) {
         await context.keepers.sandbox.create({ id: link.id, access: { kind: "link" }, expiresAt: null, notifyLabel: null });
         await context.store.put(link);

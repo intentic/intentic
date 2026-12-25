@@ -1,3 +1,4 @@
+import { within } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { RunnerHeldTurn } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
@@ -36,10 +37,8 @@ class HeldTurn {
     acked = 0;
     sawDone = false;
     finishedAt: number | undefined;
-    private markFinished: () => void = () => undefined;
-    readonly finished = new Promise<void>((resolve) => {
-        this.markFinished = resolve;
-    });
+    private readonly end = Promise.withResolvers<void>();
+    readonly finished = this.end.promise;
 
     constructor(
         readonly startedAt: number,
@@ -70,7 +69,7 @@ class HeldTurn {
         }
         this.finishedAt = at;
         this.frames.close();
-        this.markFinished();
+        this.end.resolve();
     }
 
     follow(after: number): AsyncGenerator<AgentEvent> {
@@ -89,7 +88,7 @@ export interface RemoteTurns {
     // Aborts the running turn; false when none runs.
     readonly interrupt: (conversationId: string) => boolean;
     // Waits (bounded) for a turn that said `done` to finish unwinding; at once for anything else.
-    readonly settle: (conversationId: string, timeoutMs?: number) => Promise<void>;
+    readonly settle: (conversationId: string) => Promise<void>;
     // Its branch went back to the parent: a finished turn is let go; a running one is not finished being delivered.
     readonly delivered: (conversationId: string) => void;
     // Turns running now, for the invariant that compares the board's running cards with live turns.
@@ -115,17 +114,6 @@ const pump = (held: HeldTurn, run: (signal: AbortSignal) => AsyncIterable<AgentE
             held.finish(now());
         }
     })();
-};
-
-const settled = async (held: HeldTurn, timeoutMs: number): Promise<void> => {
-    let timer: NodeJS.Timeout | undefined;
-    await Promise.race([
-        held.finished,
-        new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, timeoutMs);
-        }),
-    ]);
-    clearTimeout(timer);
 };
 
 export const createRemoteTurns = ({ now = Date.now, budgetBytes = HELD_TURN_BUDGET_BYTES, retainedMs = HELD_TURN_RETAINED_MS }: RemoteTurnsOptions = {}): RemoteTurns => {
@@ -173,10 +161,10 @@ export const createRemoteTurns = ({ now = Date.now, budgetBytes = HELD_TURN_BUDG
             held.controller.abort();
             return true;
         },
-        settle: async (conversationId, timeoutMs = SETTLE_MS) => {
+        settle: async (conversationId) => {
             const held = lookup(conversationId);
             if (held?.live === true && held.sawDone) {
-                await settled(held, timeoutMs);
+                await within(held.finished, SETTLE_MS, undefined);
             }
         },
         delivered: (conversationId) => {

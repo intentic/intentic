@@ -74,10 +74,9 @@ export const commitsCarrying = async (
         return [];
     }
     const format = `${RS}%H${US}%h${US}%an${US}%at${US}%s`;
-    // Newest-first within each chunk; first-seen across chunks decides precedence (settled below).
-    const order: string[] = [];
-    const commits = new Map<string, Omit<HistoryCommit, "paths">>();
-    const touched = new Map<string, string[]>();
+    // `git log` answers newest first and no path is in two chunks, so the first commit to name a path is its carrier.
+    const claimed = new Set<string>();
+    const carried = new Map<string, HistoryCommit & { readonly paths: string[] }>();
     for (let cursor = 0; cursor < paths.length; cursor += PATH_CHUNK) {
         const { stdout } = await git(dir, [
             "log",
@@ -92,37 +91,20 @@ export const commitsCarrying = async (
         ]);
         for (const record of stdout.split(RS)) {
             const parsed = record === "" ? undefined : parseRecord(record);
-            if (parsed === undefined) {
+            const mine = parsed?.paths.filter((path) => !claimed.has(path)) ?? [];
+            if (parsed === undefined || mine.length === 0) {
                 continue;
             }
-            if (!commits.has(parsed.commit.sha)) {
-                commits.set(parsed.commit.sha, parsed.commit);
-                order.push(parsed.commit.sha);
+            for (const path of mine) {
+                claimed.add(path);
             }
-            const seen = touched.get(parsed.commit.sha);
-            if (seen === undefined) {
-                touched.set(parsed.commit.sha, [...parsed.paths]);
-                continue;
+            const held = carried.get(parsed.commit.sha);
+            if (held === undefined) {
+                carried.set(parsed.commit.sha, { ...parsed.commit, paths: mine });
+            } else {
+                held.paths.push(...mine);
             }
-            seen.push(...parsed.paths);
         }
     }
-    // First commit to name a path keeps it; `claimed` makes every later mention a no-op.
-    const claimed = new Set<string>();
-    const carried: HistoryCommit[] = [];
-    for (const sha of order) {
-        const commit = commits.get(sha);
-        if (commit === undefined) {
-            continue;
-        }
-        const mine = (touched.get(sha) ?? []).filter((path) => !claimed.has(path));
-        if (mine.length === 0) {
-            continue;
-        }
-        for (const path of mine) {
-            claimed.add(path);
-        }
-        carried.push({ ...commit, paths: mine });
-    }
-    return carried;
+    return [...carried.values()];
 };

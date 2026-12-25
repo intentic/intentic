@@ -28,7 +28,7 @@ const SLEEP_ALARM_MARKER = "sleep-alarm";
 const SLEPT_MARKER = "slept";
 
 // What this boot follows, as an extension's `api.sleep.boot()` hears it.
-export interface SleepBootFacts {
+interface SleepBootFacts {
     readonly afterSleep: boolean;
     readonly requestWake: boolean;
 }
@@ -60,7 +60,7 @@ export interface AlarmWrite {
     readonly doors?: readonly WakeDoor[] | undefined;
 }
 
-export interface AlarmSaved {
+interface AlarmSaved {
     readonly saved: boolean;
     readonly requestWake?: boolean | undefined;
 }

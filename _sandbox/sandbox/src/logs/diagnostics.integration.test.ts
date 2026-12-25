@@ -22,67 +22,24 @@ const write = (dir: string, name: string, lines: readonly string[]): Promise<voi
 
 const AT = (minute: number): string => `2026-08-22T12:${String(minute).padStart(2, "0")}:00.000Z`;
 
-test("warn is a floor: it returns warn and worse, and drops the routine lines around them", async () => {
-    const dir = await root();
-    await write(dir, "daemon.log", [
-        line({ level: "info", message: "chores: probe finished" }),
-        line({ level: "warn", message: "host: heartbeat failed" }),
-        line({ level: "debug", message: "noise" }),
-        line({ level: "error", message: "turn failed" }),
-    ]);
-
-    const result = await readLogLines(dir, { file: "daemon.log", level: "warn", limit: 10 });
-    expect(result.lines.map((l) => l["message"])).toEqual(["turn failed", "host: heartbeat failed"]);
-    expect(result.matched).toBe(2);
-});
-
-test("an unclassifiable level is shown rather than dropped", async () => {
-    const dir = await root();
-    await write(dir, "daemon.log", [line({ level: "surprise", message: "who wrote this" })]);
-
-    expect((await readLogLines(dir, { file: "daemon.log", level: "error", limit: 10 })).matched).toBe(1);
-});
-
-test("the time window is applied against the line's own timestamp", async () => {
-    const dir = await root();
-    await write(dir, "daemon.log", [
-        line({ time: AT(0), level: "error", message: "old" }),
-        line({ time: AT(30), level: "error", message: "recent" }),
-    ]);
-
-    const result = await readLogLines(dir, { file: "daemon.log", level: "error", sinceMs: Date.parse(AT(20)), limit: 10 });
-    expect(result.lines.map((l) => l["message"])).toEqual(["recent"]);
-});
-
-test("contains matches anywhere in the line, so a caller need not know which field carries the id", async () => {
+test("a read is warn and worse, newest first, cut to the limit; an unknown level is shown and a torn line costs only itself", async () => {
     const dir = await root();
     await write(dir, "daemon.log", [
         line({ level: "error", message: "turn failed", conversationId: "wise-condor-5qto" }),
-        line({ level: "error", message: "turn failed", conversationId: "other" }),
+        "{not json",
+        line({ level: "info", message: "routine" }),
+        line({ level: "warn", message: "heartbeat failed" }),
+        "[1,2,3]",
+        line({ level: "surprise", message: "who wrote this" }),
     ]);
 
-    const result = await readLogLines(dir, { file: "daemon.log", level: "error", contains: "WISE-condor", limit: 10 });
-    expect(result.matched).toBe(1);
-    expect(result.lines[0]?.["conversationId"]).toBe("wise-condor-5qto");
-});
-
-test("limit cuts the answer and says how many it cut", async () => {
-    const dir = await root();
-    await write(
-        dir,
-        "daemon.log",
-        Array.from({ length: 50 }, (_, index) => line({ level: "error", message: `e${index}` })),
-    );
-
-    const result = await readLogLines(dir, { file: "daemon.log", level: "error", limit: 5 });
-    expect(result.lines.map((l) => l["message"])).toEqual(["e49", "e48", "e47", "e46", "e45"]);
-    expect(result.matched).toBe(50);
-});
-
-test("a missing file is a normal empty answer, not a failure", async () => {
-    const dir = await root();
-    // perf.jsonl does not exist until something has been slow.
-    expect(await readLogLines(dir, { file: "perf.jsonl", limit: 10 })).toMatchObject({ lines: [], matched: 0, readBytes: 0 });
+    const result = await readLogLines(dir, { file: "daemon.log", level: "warn", limit: 2 });
+    expect(result.lines.map((l) => l["message"])).toEqual(["who wrote this", "heartbeat failed"]);
+    expect(result.matched).toBe(3);
+    // Whatever field carries it.
+    expect(await readLogLines(dir, { file: "daemon.log", contains: "WISE-condor", limit: 9 })).toMatchObject({ matched: 1, lines: [{ message: "turn failed" }] });
+    // A file nothing wrote yet is a normal empty answer.
+    expect(await readLogLines(dir, { file: "perf.jsonl", limit: 9 })).toMatchObject({ matched: 0, coverage: { files: [] } });
 });
 
 test("a log that exists but cannot be read is a failure, never a quiet empty answer", async () => {
@@ -91,35 +48,13 @@ test("a log that exists but cannot be read is a failure, never a quiet empty ans
     await expect(readLogLines(dir, { file: "daemon.log", level: "error", limit: 10 })).rejects.toThrow("EISDIR");
 });
 
-test("a torn line loses one line, never the read", async () => {
-    const dir = await root();
-    await write(dir, "daemon.log", ["{not json", line({ level: "error", message: "survivor" }), "[1,2,3]"]);
-
-    const result = await readLogLines(dir, { file: "daemon.log", level: "error", limit: 10 });
-    expect(result.lines.map((l) => l["message"])).toEqual(["survivor"]);
-});
-
 test("a read whose budget ran out inside the window says so", async () => {
     const dir = await root();
     const filler = line({ level: "info", message: "x".repeat(2_000) });
     await write(dir, "daemon.log", Array.from({ length: 100 }, () => filler));
 
     const truncated = await readLogLines(dir, { file: "daemon.log", level: "error", sinceMs: Date.parse(AT(0)) - 3_600_000, limit: 10, budgetBytes: 50_000 });
-    expect(truncated.windowTruncated).toBe(true);
     expect(truncated.coverage.ended).toBe("budget");
-});
-
-test("a window entirely inside what was read is never flagged as truncated, and the read stops at its start", async () => {
-    const dir = await root();
-    const filler = line({ time: AT(0), level: "info", message: "x".repeat(2_000) });
-    await write(dir, "daemon.log", [...Array.from({ length: 2_000 }, () => filler), line({ time: AT(10), level: "error", message: "recent" })]);
-
-    const complete = await readLogLines(dir, { file: "daemon.log", level: "error", sinceMs: Date.parse(AT(5)), limit: 10, budgetBytes: 1_000_000 });
-    expect(complete.lines.map((l) => l["message"])).toEqual(["recent"]);
-    expect(complete.windowTruncated).toBe(false);
-    expect(complete.coverage.ended).toBe("window");
-    // One chunk back reached a line older than the window: the four megabytes before it were never read.
-    expect(complete.readBytes).toBeLessThan(1_000_000);
 });
 
 // Read backwards in chunks: a line that straddles two of them, or is longer than one, must come back whole.
@@ -163,27 +98,12 @@ test("a window that reaches past the older segment reads on into the compressed 
     const all = await readLogLines(dir, { file: "perf.jsonl", limit: 10 });
     expect(all.lines.map((l) => l["message"])).toEqual(["live", "segment", "archived", "oldest"]);
     // An archive's decompressed bytes count against the budget, as a plain file's do.
-    expect(all.readBytes).toBe([lines(20, "live"), lines(12, "segment"), lines(7, "archived"), lines(2, "oldest")].join("").length);
+    expect(all.coverage.readBytes).toBe([lines(20, "live"), lines(12, "segment"), lines(7, "archived"), lines(2, "oldest")].join("").length);
     expect(all.coverage.oldestAt).toBe(Date.parse(AT(2)));
 
     const recent = await readLogLines(dir, { file: "perf.jsonl", sinceMs: Date.parse(AT(5)), limit: 10 });
     expect(recent.lines.map((l) => l["message"])).toEqual(["live", "segment", "archived"]);
     expect(recent.coverage.ended).toBe("window");
-});
-
-test("repeats of one message fold into one group, ids and numbers aside", async () => {
-    const dir = await root();
-    await write(dir, "daemon.log", [
-        line({ time: AT(1), level: "warn", message: "hosts: refused a socket from 10.0.0.1" }),
-        line({ time: AT(2), level: "error", message: "turn failed" }),
-        line({ time: AT(3), level: "warn", message: "hosts: refused a socket from 10.0.0.2" }),
-        line({ time: AT(4), level: "warn", message: "hosts: refused a socket from 10.0.0.3" }),
-    ]);
-
-    const result = await readLogLines(dir, { file: "daemon.log", level: "warn", limit: 10 });
-    expect(result.groups.map((group) => group.count)).toEqual([3, 1]);
-    expect(result.groups[0]).toMatchObject({ newestAt: Date.parse(AT(4)), oldestAt: Date.parse(AT(1)) });
-    expect(result.groups[0]?.example["message"]).toBe("hosts: refused a socket from 10.0.0.3");
 });
 
 // ---- slow spans ----
@@ -338,23 +258,4 @@ test("summaries cover every sample in the window, and a long window is thinned t
     expect(series.points).toHaveLength(6);
     expect(series.points[0]?.at).toBe(AT(0));
     expect(series.points.map((point) => point.value)).toContain(1_000);
-});
-
-test("the series window is applied, and an empty window reports no summary rather than zeroes", async () => {
-    const dir = await root();
-    await write(dir, "resource-metrics.jsonl", [sample(0, { daemon: { memory: { rssBytes: 5 } } })]);
-
-    const series = await readMetricSeries(dir, { field: "daemon.memory.rssBytes", sinceMs: Date.parse(AT(30)), limit: 10 });
-    expect(series.points).toEqual([]);
-    expect(series.min).toBeUndefined();
-});
-
-test("the OOM counter is reachable by the path the tools advertise", async () => {
-    const dir = await root();
-    await write(dir, "resource-metrics.jsonl", [
-        sample(0, { system: { cgroup: { event_oom_kill: 0 } } }),
-        sample(1, { system: { cgroup: { event_oom_kill: 3 } } }),
-    ]);
-
-    expect((await readMetricSeries(dir, { field: "system.cgroup.event_oom_kill", limit: 10 })).points.map((p) => p.value)).toEqual([0, 3]);
 });

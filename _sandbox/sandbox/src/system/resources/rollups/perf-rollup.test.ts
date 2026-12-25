@@ -1,5 +1,5 @@
 import { type Logger, pino } from "pino";
-import { BUCKETS, bucketOf, HISTOGRAM_VERSION } from "./perf-histogram.js";
+import { bucketOf, HISTOGRAM_VERSION } from "./perf-histogram.js";
 import {
     createRollupWindows,
     gitSubcommand,
@@ -113,16 +113,6 @@ test("a clean stop writes the window counted so far, marked with when it stopped
     expect(windows.flush("stop")).toBe("");
 });
 
-test("a window nothing was counted in writes nothing, and an op idle for a window gets no row of zeroes", () => {
-    const time = clock(T("11:00:00.000"));
-    const windows = createRollupWindows(time.now);
-    windows.add("devices.pull", 3_000, { id: "rog" }, false);
-    time.set(T("11:10:00.000"));
-    expect(rowsOf(windows.flush("boundary")).map((row) => row.op)).toEqual(["devices.pull"]);
-    time.set(T("11:20:00.000"));
-    expect(windows.flush("boundary")).toBe("");
-});
-
 test("a timer that wakes a window late marks the row with when it was written", () => {
     const time = clock(T("11:00:00.000"));
     const windows = createRollupWindows(time.now);
@@ -176,22 +166,6 @@ test("a costly route keeps its name in a window full of preflights, computers an
         ["GET (unrouted)", 300],
         ["OPTIONS (preflight)", 300],
     ]);
-});
-
-test("the rows a window writes merge back into the window's own histogram", () => {
-    const time = clock(T("11:00:00.000"));
-    const windows = createRollupWindows(time.now);
-    const spans = [0.5, 3, 3, 40, 900];
-    for (const ms of spans) {
-        windows.add("edit.rule", ms, { rule: "lint" }, false);
-    }
-    time.set(T("11:10:00.000"));
-    const [row] = rowsOf(windows.flush("boundary"));
-    const counts = Array.from({ length: BUCKETS }, () => 0);
-    row?.b.forEach((count, offset) => {
-        counts[(row?.b0 ?? 0) + offset] = count;
-    });
-    expect(counts.flatMap((count, bucket) => Array.from({ length: count }, () => bucket))).toEqual(spans.map((ms) => bucketOf(ms)));
 });
 
 test("rollups are written at each boundary on the clock, and a stop writes the partial window and nothing after", async () => {

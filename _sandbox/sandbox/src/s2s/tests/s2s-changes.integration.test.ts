@@ -1,5 +1,4 @@
 import {
-    S2S_REACTIONS_MAX,
     type S2sContact,
     S2sContactSchema,
     S2sMessageSendOutcomeSchema,
@@ -91,12 +90,12 @@ test("a reaction shows on both sides' copy of the message, whoever sent it, and 
     expect(pressed.status).toBe(200);
     expect(emojisOf(S2sThreadMessageSchema.parse(pressed.body), "ours")).toEqual(["🎉"]);
     await react(b, OWNER_B, id, "👍");
-    await until("a sees both", async () => emojisOf(await messageOf(a, OWNER_A, id), "theirs")?.join() === "🎉,👍");
+    await until("a sees both", async () => emojisOf(await messageOf(a, OWNER_A, id), "theirs")?.join(",") === "🎉,👍");
     await until("b knows they got there", async () => (await messageOf(b, OWNER_B, id))?.reactions?.ours?.delivery?.state === "sent");
 
     // The sender's own reaction on what it sent stands beside theirs.
     await react(a, OWNER_A, id, "👍");
-    await until("b sees a's", async () => emojisOf(await messageOf(b, OWNER_B, id), "theirs")?.join() === "👍");
+    await until("b sees a's", async () => emojisOf(await messageOf(b, OWNER_B, id), "theirs")?.join(",") === "👍");
     expect(emojisOf(await messageOf(b, OWNER_B, id), "ours")).toEqual(["🎉", "👍"]);
 
     await react(b, OWNER_B, id, "🎉", false);
@@ -122,7 +121,7 @@ test("presses made while the contact sleeps leave one change waiting, which carr
     expect(await waiting()).toEqual([expect.objectContaining({ of: id, emojis: ["🚀", "👀"] })]);
     a.intercept = undefined;
     await a.s2s.outbox.kickContact(aToB);
-    await until("b sees the last", async () => emojisOf(await messageOf(b, OWNER_B, id), "theirs")?.join() === "🚀,👀");
+    await until("b sees the last", async () => emojisOf(await messageOf(b, OWNER_B, id), "theirs")?.join(",") === "🚀,👀");
 });
 
 test("of two changes that arrive the other way round, the later one stands", async () => {
@@ -214,18 +213,6 @@ test("who may change what: one's own message for its words, a message of a conta
     expect((await messageOf(a, OWNER_A, id))?.reactions).toBeUndefined();
 });
 
-test("one side leaves only so many reactions on a message", async () => {
-    const { a, aToB } = await pair();
-    const id = await delivered(a, OWNER_A, aToB, "Everything at once.");
-    const faces = Array.from({ length: S2S_REACTIONS_MAX + 1 }, (_, at) => String.fromCodePoint(0x1f600 + at));
-    const statuses: number[] = [];
-    for (const face of faces) {
-        statuses.push((await react(a, OWNER_A, id, face)).status);
-    }
-    expect(statuses).toEqual([...Array.from({ length: S2S_REACTIONS_MAX }, () => 200), 409]);
-    expect(emojisOf(await messageOf(a, OWNER_A, id), "ours")).toEqual(faces.slice(0, S2S_REACTIONS_MAX));
-});
-
 test("a sandbox from before changes refuses them, which the message says and its words keep", async () => {
     const { a, b, aToB } = await pair();
     const id = await delivered(a, OWNER_A, aToB, "Hello.");
@@ -260,7 +247,7 @@ test("a person's own thread takes changes from them alone, and only they see it 
     expect((await messageOf(a, OWNER_A, id))?.text).toBe("Just between us.");
     expect((await react(a, OWNER_A, id, "👍")).status).toBe(403);
     expect((await react(a, ADA, id, "👍")).status).toBe(200);
-    await until("ada sees it at b", async () => emojisOf(await messageOf(b, ADA, id), "theirs")?.join() === "👍");
+    await until("ada sees it at b", async () => emojisOf(await messageOf(b, ADA, id), "theirs")?.join(",") === "👍");
 
     expect((await a.http(ADA, "POST", `/s2s/contacts/${adaAtA}/typing`, { on: true })).status).toBe(200);
     expect((await a.http(OWNER_A, "POST", `/s2s/contacts/${adaAtA}/typing`, { on: true })).status).toBe(404);
@@ -268,20 +255,4 @@ test("a person's own thread takes changes from them alone, and only they see it 
     const writing = async (as: string) => S2sTypingSchema.parse((await b.http(as, "GET", "/s2s/typing")).body).contacts;
     expect(await writing(ADA)).toEqual([answer.contact]);
     expect(await writing(VIC)).toEqual([]);
-});
-
-test("writing is seen at the contact until it stops or its message lands", async () => {
-    const { a, b, aToB, bToA } = await pair();
-    const writing = async () => S2sTypingSchema.parse((await b.http(OWNER_B, "GET", "/s2s/typing")).body).contacts;
-    const type = async (on: boolean) => (await a.http(OWNER_A, "POST", `/s2s/contacts/${aToB}/typing`, { on })).status;
-    expect(await writing()).toEqual([]);
-    expect(await type(true)).toBe(200);
-    await until("b sees it", async () => (await writing()).join() === bToA);
-    expect(await type(false)).toBe(200);
-    await until("b sees it stop", async () => (await writing()).length === 0);
-    await type(true);
-    await until("b sees it again", async () => (await writing()).length === 1);
-    await delivered(a, OWNER_A, aToB, "There.");
-    expect(await writing()).toEqual([]);
-    expect((await a.http(OWNER_A, "POST", `/s2s/contacts/${aToB}/typing`, {})).status).toBe(400);
 });

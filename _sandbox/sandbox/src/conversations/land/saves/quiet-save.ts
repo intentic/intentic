@@ -149,7 +149,7 @@ const saveEach = async (
     return { saved, held, interrupted: [] };
 };
 
-export const createQuietSave = (deps: QuietSaveDeps, quietMs: number = QUIET_SAVE_MS): QuietSave => {
+export const createQuietSave = (deps: QuietSaveDeps): QuietSave => {
     const owed = owedWork();
     let awaitingTurn = false;
     let timer: NodeJS.Timeout | undefined;
@@ -164,7 +164,7 @@ export const createQuietSave = (deps: QuietSaveDeps, quietMs: number = QUIET_SAV
         timer = setTimeout(() => {
             timer = undefined;
             save().catch((error: Error) => deps.logger.warn({ err: error }, "quiet save: saving the owner's edits failed"));
-        }, quietMs);
+        }, QUIET_SAVE_MS);
         timer.unref();
     };
 

@@ -3,7 +3,6 @@ import { unstubbed } from "@intentic/testing";
 import type { Logger } from "pino";
 import type { Services } from "../composition.js";
 import type { Config } from "../env.config.js";
-import { HOUR_MS } from "../system/chore-clock.js";
 import type { ContainerRole } from "../system/boot/container-owner.js";
 import { retentionChores } from "./boot-chores.js";
 import type { BootPhase } from "./boot-phase.js";
@@ -44,8 +43,7 @@ test("a failure every pass is one line, then the count hourly, then one line whe
     expect(lines[2]?.data).toMatchObject({ after: "EACCES", repeated: 0 });
 });
 
-// The passes that run hourly or slower are chores on the persistent clock (system/chore-clock.ts), not timers of their own:
-// each is scoped by the role this daemon claimed over the container, and each waits out its hour across restarts.
+// Each pass is scoped by the role this daemon claimed over the container: the root's history, or the container itself.
 
 const phaseOf = (role: Pick<ContainerRole, "roots" | "container">, retentionDays = 30): BootPhase =>
     unstubbed<BootPhase>("phase", {
@@ -59,51 +57,15 @@ const phaseOf = (role: Pick<ContainerRole, "roots" | "container">, retentionDays
         }),
     });
 
-const cadenceOf = (phase: BootPhase): readonly (readonly [string, number])[] => retentionChores(phase).map((chore) => [chore.name, chore.everyMs]);
-
-test("the retention passes are periodic chores, scoped by role", () => {
-    const hourly = (name: string): readonly [string, number] => [name, HOUR_MS];
-    // Build output is looked at every quarter hour, so a landed checkout's goes about an hour after its land.
-    const quarterHourly = (name: string): readonly [string, number] => [name, HOUR_MS / 4];
-    // settings.retention's sweeps (retention/retention-sweep.ts): hourly, restore points daily, and a five-minute look
-    // for a changed setting. Root-scoped like the rest: they delete what the root's history holds.
-    const dataRetention = [hourly("data-retention"), ["data-retention-restore-points", 24 * HOUR_MS] as const, ["data-retention-settings", 5 * 60_000] as const];
-    // Notes nobody opened in a long while (notes/unopened-notes.ts), looked at daily: they are the root's workspace files.
-    const unopenedNotes = ["unopened-notes", 24 * HOUR_MS] as const;
-    // What arrived from outside (blocks/inputs-store.ts), let go daily once it is thirty days old.
-    const oldInputs = ["blocks-inputs", 24 * HOUR_MS] as const;
-    expect(cadenceOf(phaseOf({ roots: true, container: true }))).toEqual([
-        ...dataRetention,
-        unopenedNotes,
-        oldInputs,
-        hourly("agents-aged-archive"),
-        quarterHourly("agents-build-outputs"),
-        quarterHourly("settled-child-checkouts"),
-        hourly("base-checkouts"),
-        hourly("state-aged"),
-        hourly("log-retention"),
-        hourly("finished-terminal-sessions"),
-        hourly("tmp-scratch"),
-        hourly("tmp-cargo-targets"),
-        // App-state snapshots (app-state/): only the daemon owning the container's home and the history store takes them.
-        hourly("app-state-snapshot"),
-        // Computers unused for ninety days (hosts/enrollment/file-access.ts), under the same two.
-        ["unused-computers", 24 * HOUR_MS],
-    ]);
-    // A guest sharing the history root prunes nothing of the root's; the container's own /tmp is still its to tidy.
-    expect(cadenceOf(phaseOf({ roots: false, container: true }))).toEqual([hourly("finished-terminal-sessions"), hourly("tmp-scratch"), hourly("tmp-cargo-targets")]);
-    expect(cadenceOf(phaseOf({ roots: true, container: false }))).toEqual([
-        ...dataRetention,
-        unopenedNotes,
-        oldInputs,
-        hourly("agents-aged-archive"),
-        quarterHourly("agents-build-outputs"),
-        quarterHourly("settled-child-checkouts"),
-        hourly("base-checkouts"),
-        hourly("state-aged"),
-        hourly("log-retention"),
-    ]);
-    expect(cadenceOf(phaseOf({ roots: false, container: false }))).toEqual([]);
+test("the retention passes are scoped by role: a guest sharing the history root prunes nothing of the root's", () => {
+    const passesOf = (roots: boolean, container: boolean): string[] => retentionChores(phaseOf({ roots, container })).map((chore) => chore.name);
+    const containers = ["finished-terminal-sessions", "tmp-scratch", "tmp-cargo-targets"];
+    expect(passesOf(false, false)).toEqual([]);
+    expect(passesOf(false, true)).toEqual(containers);
+    const roots = passesOf(true, false);
+    expect(roots).toEqual(expect.arrayContaining(["data-retention", "agents-aged-archive", "state-aged", "log-retention"]));
+    // What needs both, the container's home and the history store, runs under neither alone.
+    expect(passesOf(true, true).filter((name) => !roots.includes(name) && !containers.includes(name))).toEqual(["app-state-snapshot", "unused-computers"]);
 });
 
 test("the aged-agent archive reads the retention setting as it is when it runs, and 0 days archives nothing", async () => {

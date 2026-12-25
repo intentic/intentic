@@ -79,11 +79,18 @@ const bookOf = (deps: ContactMirrorsDeps): Book => {
         records,
         triedAt: new Map(),
         load: () => {
-            loaded ??= deps.store.list().then((held) => {
-                for (const record of held) {
-                    records.set(record.contact, record);
-                }
-            });
+            // A read that failed is not kept: the next asks again.
+            loaded ??= deps.store.list().then(
+                (held) => {
+                    for (const record of held) {
+                        records.set(record.contact, record);
+                    }
+                },
+                (error: Error) => {
+                    loaded = undefined;
+                    throw error;
+                },
+            );
             return loaded;
         },
     };

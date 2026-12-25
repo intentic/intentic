@@ -3,6 +3,7 @@ import { exitCodeOf, stderrOf } from "@intentic/base/errors";
 import { defaultGit, type GitRunner, politeGit } from "@intentic/base/git";
 import { keptRemote } from "../feed/upstream-memo.js";
 import { upstreamOf } from "../ops/branches.js";
+import { opt } from "../../opt.js";
 import type { ActionResult } from "../changes/changes-commits.js";
 import { gitFailureReason, identity } from "../git.js";
 import { headBranchFromFiles } from "../../store/git/head-files.js";
@@ -61,12 +62,7 @@ export const remoteState = async (
     };
     // No branch to send (detached HEAD, or one with no commit yet): report the configured remote so a sync bar still shows.
     const branchless = async (): Promise<GitRemoteState> => {
-        const state: GitRemoteState = { ahead: 0, behind: 0 };
-        const configured = await remotes();
-        if (configured !== undefined) {
-            state.remote = configured;
-        }
-        return state;
+        return { ...opt("remote", await remotes()), ahead: 0, behind: 0 };
     };
     if (branch === undefined || branch === "") {
         return branchless();
@@ -82,9 +78,8 @@ export const remoteState = async (
         return { remote: tracking.remote, branch, upstream: tracking.upstream, ahead: tracking.ahead, behind: tracking.behind };
     }
     // No upstream: this is the only case that needs `git remote`.
-    const configured = await remotes();
     return {
-        ...(configured !== undefined ? { remote: configured } : {}),
+        ...opt("remote", await remotes()),
         branch,
         ahead: tracking?.ahead ?? 0,
         behind: tracking?.behind ?? 0,
@@ -253,9 +248,9 @@ export const trackedBranch = async (dir: string, git: GitRunner = defaultGit): P
 // with the terminal push so remote/branch/publish is decided once. `onto` sends the branch to another branch of that
 // remote instead (the backup's review branch, backup/backup-review.ts), never moving what it tracks and never forced:
 // `git push origin main:refs/heads/intentic/main`.
-export type PushPlan = { readonly ok: true; readonly args: readonly string[] } | { readonly ok: false; readonly reason: string };
+type PushPlan = { readonly ok: true; readonly args: readonly string[] } | { readonly ok: false; readonly reason: string };
 
-export interface PushPlanOptions {
+interface PushPlanOptions {
     readonly branch?: string;
     readonly onto?: string;
 }

@@ -1,9 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { type GitRunner, politeGit } from "@intentic/base/git";
 import { AGENT_GIT_AUTHOR } from "../../git-identity.js";
-import { submodulePaths } from "./gitlinks.js";
+import { parseRawRows, type RawRow } from "../changes/changes-porcelain.js";
+import { identity, withPrivateIndex } from "../git.js";
+import { GITLINK_MODE, submodulePaths } from "./gitlinks.js";
 
 // THE SUBMODULES A CONVERSATION'S BRANCH SAYS IT DELETED, PUT BACK. Until 2026-12-21 retiring an idle checkout took a
 // nested repository's folder away first and then committed what was left of the root checkout around it, the missing
@@ -15,41 +14,19 @@ import { submodulePaths } from "./gitlinks.js";
 // Told from a submodule taken out on purpose as absentSubmodules tells it: the branch's own `.gitmodules` still declares
 // the path. Nothing already on the branch is rewritten; one commit on top records the pointers again.
 
-interface Lost {
-    readonly path: string;
-    readonly sha: string;
-}
-
-// The gitlinks `since` records and `tip` does not. `--raw -z` rows are `:<src mode> <dst mode> <src sha> <dst sha> D` NUL
-// `<path>` NUL.
-const droppedGitlinks = async (main: string, since: string, tip: string, git: GitRunner): Promise<Lost[]> => {
-    const fields = (await git(main, ["diff-tree", "-r", "--raw", "-z", "--no-renames", "--no-abbrev", "--diff-filter=D", since, tip])).stdout.split("\0");
-    return fields.flatMap((row, index) => {
-        const path = fields[index + 1];
-        const sha = row.split(" ")[2];
-        return index % 2 === 0 && row.startsWith(":160000 ") && path !== undefined && sha !== undefined ? [{ path, sha }] : [];
-    });
-};
-
 // Whether the commit holds anything at the path.
 const taken = async (main: string, tip: string, path: string, git: GitRunner): Promise<boolean> => (await git(main, ["ls-tree", "-z", tip, "--", path])).stdout !== "";
 
-const withGitlinks = async (main: string, tip: string, lost: readonly Lost[], git: GitRunner): Promise<string> => {
-    const scratch = await mkdtemp(join(tmpdir(), "intentic-gitlinks-"));
-    try {
-        const env = { GIT_INDEX_FILE: join(scratch, "index") };
+const withGitlinks = (main: string, tip: string, lost: readonly RawRow[], git: GitRunner): Promise<string> =>
+    withPrivateIndex(async (env) => {
         await git(main, ["read-tree", tip], env);
-        for (const { path, sha } of lost) {
-            await git(main, ["update-index", "--add", "--cacheinfo", `160000,${sha},${path}`], env);
+        for (const { path, srcSha } of lost) {
+            await git(main, ["update-index", "--add", "--cacheinfo", `${GITLINK_MODE},${srcSha},${path}`], env);
         }
         const tree = (await git(main, ["write-tree"], env)).stdout.trim();
-        const identity = ["-c", `user.name=${AGENT_GIT_AUTHOR.name}`, "-c", `user.email=${AGENT_GIT_AUTHOR.email}`];
         const message = `Agent: record ${lost.map(({ path }) => path).join(", ")} again, whose checkout was gone when this work was put away`;
-        return (await git(main, [...identity, "commit-tree", tree, "-p", tip, "-m", message])).stdout.trim();
-    } finally {
-        await rm(scratch, { recursive: true, force: true });
-    }
-};
+        return (await git(main, [...identity(AGENT_GIT_AUTHOR), "commit-tree", tree, "-p", tip, "-m", message])).stdout.trim();
+    });
 
 /**
  * Records again, on top of a conversation's branch, each submodule it lost since `since` while still declaring it;
@@ -63,13 +40,14 @@ export const restoreLostGitlinks = async (main: string, branch: string, since: s
     if (tip === undefined || tip === since || others.length > 0) {
         return [];
     }
-    const dropped = await droppedGitlinks(main, since, tip, git);
+    const { stdout } = await git(main, ["diff-tree", "-r", "--raw", "-z", "--no-renames", "--no-abbrev", "--diff-filter=D", since, tip]);
+    const dropped = parseRawRows(stdout).filter(({ srcMode }) => srcMode === GITLINK_MODE);
     // A branch that took the `.gitmodules` away with them meant it.
     if (dropped.length === 0 || !(await taken(main, tip, ".gitmodules", git))) {
         return [];
     }
     const declared = await submodulePaths(main, git, `${tip}:.gitmodules`);
-    const lost: Lost[] = [];
+    const lost: RawRow[] = [];
     for (const gitlink of dropped) {
         // Files that took the submodule's place are the conversation's own, and no gitlink stands beside them.
         if (declared.has(gitlink.path) && !(await taken(main, tip, gitlink.path, git))) {

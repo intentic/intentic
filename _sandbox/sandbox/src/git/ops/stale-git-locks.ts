@@ -17,13 +17,13 @@ import type { Chore } from "../../system/chore-clock.js";
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 
-export const STALE_TMP_PACK_MS = DAY_MS;
+const STALE_TMP_PACK_MS = DAY_MS;
 
-export type GitDebrisKind = "lock" | "tmp-pack";
+type GitDebrisKind = "lock" | "tmp-pack";
 
 // What a file in a git dir is by its name alone: a lock, a temporary pack or its index, or neither (`locked`, a
 // worktree's keep-me marker, is neither).
-export const gitDebrisKind = (name: string): GitDebrisKind | undefined => {
+const gitDebrisKind = (name: string): GitDebrisKind | undefined => {
     if (name.endsWith(".lock")) {
         return "lock";
     }
@@ -31,7 +31,7 @@ export const gitDebrisKind = (name: string): GitDebrisKind | undefined => {
 };
 
 // Whether that file is old enough to be a dead git's rather than a live one's; a time in the future is never stale.
-export const staleGitEntry = (name: string, mtimeMs: number, now: number): GitDebrisKind | undefined => {
+const staleGitEntry = (name: string, mtimeMs: number, now: number): GitDebrisKind | undefined => {
     const kind = gitDebrisKind(name);
     if (kind === undefined) {
         return undefined;
@@ -39,7 +39,7 @@ export const staleGitEntry = (name: string, mtimeMs: number, now: number): GitDe
     return now - mtimeMs > (kind === "lock" ? STALE_LOCK_MS : STALE_TMP_PACK_MS) ? kind : undefined;
 };
 
-export interface StaleGitEntry {
+interface StaleGitEntry {
     readonly path: string;
     readonly kind: GitDebrisKind;
     readonly ageMs: number;
@@ -54,7 +54,7 @@ const subdirsOf = async (dir: string): Promise<string[]> =>
 // The git dirs the daemon keeps on the history volume: each repo's (`gits/<encoded id>`, git-layout.ts `repoGitDir`)
 // and each history scope's (`scopes/<id>.git`). A conversation's checkouts keep their admin dirs inside a repo's, as
 // `worktrees/<name>/`.
-export const historyGitDirs = async (historyRoot: string): Promise<string[]> => [
+const historyGitDirs = async (historyRoot: string): Promise<string[]> => [
     ...(await subdirsOf(join(historyRoot, "gits"))),
     ...(await subdirsOf(join(historyRoot, "scopes"))).filter((dir) => dir.endsWith(".git")),
 ];
@@ -94,7 +94,7 @@ const staleIn = async (dir: string, deep: boolean, now: number, found: StaleGitE
 };
 
 // Every stale lock and temporary pack in these git dirs, read-only.
-export const findStaleGitEntries = async (gitDirs: readonly string[], now: number): Promise<StaleGitEntry[]> => {
+const findStaleGitEntries = async (gitDirs: readonly string[], now: number): Promise<StaleGitEntry[]> => {
     const found: StaleGitEntry[] = [];
     for (const gitDir of gitDirs) {
         for (const { dir, deep } of await placesIn(gitDir)) {
@@ -125,12 +125,12 @@ export const waitForNoGit = async (probe: GitQuietProbe, polls: number, pollMs: 
     return running;
 };
 
-export interface StaleGitSweepOptions extends GitQuietProbe {
+interface StaleGitSweepOptions extends GitQuietProbe {
     readonly polls?: number;
     readonly pollMs?: number;
 }
 
-export interface StaleGitSweep {
+interface StaleGitSweep {
     readonly removed: readonly StaleGitEntry[];
     // Why stale entries were found and left: a git was running, or /proc could not say.
     readonly held?: "git-running" | "unknown";
@@ -182,7 +182,7 @@ export const clearStaleGitLocks = async (
     return { removed };
 };
 
-export interface StaleGitLocksChoreDeps {
+interface StaleGitLocksChoreDeps {
     readonly historyRoot: string;
     readonly logger: Pick<Logger, "info" | "warn">;
     readonly conversations: { readonly liveSessionIds: () => readonly string[] };

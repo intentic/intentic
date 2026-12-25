@@ -1,10 +1,10 @@
 import { join } from "node:path";
 import type { GitRunner } from "@intentic/base/git";
 import type { LandConflict, LandConflictReason } from "@intentic/sandbox-contract/schemas/agents";
-import { parseNameStatusZ, parseNumstatZ, parseStatusV2 } from "../../../git/changes/changes-porcelain.js";
+import { parseNumstatZ, parseStatusV2 } from "../../../git/changes/changes-porcelain.js";
 import { ignoredByRepo } from "../../../git/paths/ignored-paths.js";
 import { UNDERIVED } from "../rederive.js";
-import { applies, changesByPath, changesNamedIn, type DeltaChange, deltaChangeOf, refusal } from "./apply-refusal.js";
+import { applies, changesByPath, changesNamedIn, type DeltaChange, deltaChanges, refusal } from "./apply-refusal.js";
 import { writeChangesPatch } from "./land-patch.js";
 
 // Beyond this, a refusal is a workspace-sized decision. Thousands of per-file git probes would hold the repo lock
@@ -66,8 +66,7 @@ export const classifyDelta = async (
     refused: string,
     git: GitRunner,
 ): Promise<DeltaReport> => {
-    const rows = parseNameStatusZ((await git(main, ["diff", "--name-status", "-z", "-M", from, tip, ...UNDERIVED])).stdout);
-    const changes = rows.map(deltaChangeOf);
+    const changes = await deltaChanges(main, from, tip, git);
     // Numstat, not a patch string search: a binary file has both counts omitted, keyed on the destination path.
     const stats = parseNumstatZ((await git(main, ["diff", "--numstat", "-z", "-M", from, tip, ...UNDERIVED])).stdout);
     const isBinary = (path: string): boolean => {
@@ -80,6 +79,7 @@ export const classifyDelta = async (
         isBinary(change.path) ? "binary" : change.paths.some((path) => mainDirty.has(path)) ? "workspace" : "diverged";
     const named = changesNamedIn(refused, changesByPath(changes));
     const refusedRaw = named.size === 0 ? changes : [...named];
+    const clean = named.size === 0 ? [] : changes.filter((change) => !named.has(change));
     // Refused newly-added files that `main` ignores (and does not track) are not conflicts to resolve — e.g. build
     // output captured on a branch while its ignore file was absent, colliding with main's own ignored build folder.
     // Dropped before the MAX_REFUSED_FILES ceiling so thousands of ignored build files never pin a card to "resolve".
@@ -87,11 +87,10 @@ export const classifyDelta = async (
     const ignored = refusedAdded.length === 0 ? new Set<string>() : await ignoredByRepo(main, refusedAdded, git);
     const refusedChanges = ignored.size === 0 ? refusedRaw : refusedRaw.filter((change) => !(change.added === true && ignored.has(change.path)));
     if (refusedChanges.length === 0) {
-        return { blocked: [], clean: named.size === 0 ? [] : changes.filter((change) => !named.has(change)), ignoredOnly: true };
+        return { blocked: [], clean, ignoredOnly: true };
     }
     if (refusedChanges.length > MAX_REFUSED_FILES) {
-        const blocked = refusedChanges.map((change) => ({ path: change.path, reason: reasonOf(change) }));
-        return { blocked, clean: named.size === 0 ? [] : changes.filter((change) => !named.has(change)) };
+        return { blocked: refusedChanges.map((change) => ({ path: change.path, reason: reasonOf(change) })), clean };
     }
     // A wording this reader could not place: each change probed alone, the road the named set otherwise makes unnecessary.
     if (named.size === 0) {
@@ -105,7 +104,7 @@ export const classifyDelta = async (
             : await stillRefused(main, probePath, refusedSet, git);
     return {
         blocked: changes.filter((change) => still.has(change)).map((change) => ({ path: change.path, reason: reasonOf(change) })),
-        clean: changes.filter((change) => !named.has(change)),
+        clean,
     };
 };
 

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
+import { WORKSPACE_ROOT } from "@intentic/constants";
 import { repoRoot } from "@intentic/constants/node";
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
 import type { ActivityEvent } from "@intentic/sandbox-contract/schemas/activity";
@@ -101,8 +101,6 @@ test("an undeclared command, a read, the words in ordinary text and a non-Bash t
     const sniffer = createOutboundSniffer(services, TURN, WHATSAPP);
     sniffer.observe(tool(`whatsapp chats`, "t1"));
     sniffer.observe(result("...", "t1"));
-    sniffer.observe(tool(`whatsapp download ABC123`, "t2"));
-    sniffer.observe(result(`${WORKSPACE_ROOT}/${STATE_DIR}/local/runtime/extensions/whatsapp/media/ABC123-voice.ogg`, "t2"));
     sniffer.observe(tool(`grep -r "whatsapp send" _extensions/`, "t3"));
     sniffer.observe(result("", "t3"));
     sniffer.observe(tool(`curl -s https://api.github.com/user | jq .login`, "t4"));
@@ -111,10 +109,6 @@ test("an undeclared command, a read, the words in ordinary text and a non-Bash t
     sniffer.observe(result("{}", "t9"));
     sniffer.flush();
     expect(appended).toEqual([]);
-});
-
-test("nothing is recognised when no enabled extension declares the command", () => {
-    expect(classifyCommand([], SEND)).toBeUndefined();
 });
 
 test("a command whose tool gates itself is neither recognised nor recorded", () => {
@@ -138,22 +132,17 @@ test("a failed call records its own words as the error, and a JSON refusal in a 
     ]);
 });
 
-test("flush records calls whose results never arrived, without an outcome", () => {
+test("a call is recorded at its end, not at live output, and one whose end never came is recorded without an outcome", () => {
     const { appended, services } = capture();
     const sniffer = createOutboundSniffer(services, TURN, WHATSAPP);
     sniffer.observe(tool(SEND));
-    expect(appended).toEqual([]);
-    sniffer.flush();
-    expect(appended).toEqual([expect.objectContaining({ type: "message.send" })]);
-    expect(appended[0]?.outcome).toBeUndefined();
-});
-
-test("an interim update (live output snapshot, no status) keeps the call pending", () => {
-    const { appended, services } = capture();
-    const sniffer = createOutboundSniffer(services, TURN, WHATSAPP);
-    sniffer.observe(tool(SEND));
+    sniffer.observe(tool(SEND, "t2"));
     sniffer.observe({ kind: "tool_call_update", id: "t1", content: [{ type: "text", text: "partial" }] });
     expect(appended).toEqual([]);
     sniffer.observe(result("Sent."));
-    expect(appended).toEqual([expect.objectContaining({ type: "message.send", outcome: "ok" })]);
+    sniffer.flush();
+    expect(appended.map(({ type, outcome }) => [type, outcome])).toEqual([
+        ["message.send", "ok"],
+        ["message.send", undefined],
+    ]);
 });

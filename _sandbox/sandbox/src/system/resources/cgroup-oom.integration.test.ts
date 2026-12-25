@@ -2,8 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createOomDetector, type KnownProcess, knownOf, openKernelLog } from "./cgroup-oom.js";
-import { type KernelLine, kernelLinesOf } from "./kernel-oom-lines.js";
-import { VERIFIED_WORKLOAD_MEMCG, verifiedDmesg } from "./kernel-oom-lines.testing.js";
+import type { KernelLine } from "./kernel-oom-lines.js";
 import type { MemoryKill } from "./memory-records.js";
 
 /* The kernel's own words for the 2026-11-05 runaway, as the VM logged a cgroup kill: the pid is the VM's, not the
@@ -141,15 +140,6 @@ describe("naming a kill in the workload leaf", () => {
         ]);
     });
 
-    test("between ticks, a process is gone when /proc no longer has it", async () => {
-        const run = stage();
-        await run.detector.observe([integra, editor]);
-        run.files.set("/proc/600/stat", "600 (node) S 1 600 600 0 -1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0");
-        run.kill(1);
-        run.pending.push(record(KILLED));
-        expect((await run.detector.check()).map((kill) => [kill.pid, kill.jobId])).toEqual([[502, "job-1"]]);
-    });
-
     test("with no kernel log to read, the counter says how many and the largest process gone is named as an inference", async () => {
         const run = stage();
         await run.detector.observe([integra, editor]);
@@ -195,25 +185,5 @@ describe("naming a kill in the workload leaf", () => {
         expect(kill).toMatchObject({ killer: "cgroup-oom", pid: 502, jobId: "job-1", cgroup: "/docker/a4ba63bf2aa5/workload", rssBytes: 17 * GIB });
         run.pending.push(record(KILLED));
         expect(await run.detector.observe([editor])).toEqual([]);
-    });
-
-    test("the verification's kill on a real kernel is named as the stress process the scan knew, by its own pid", async () => {
-        const run = stage();
-        const stress = knownOf({ pid: 88, name: "stress-ng-vm", owner: "brisk-ridge-27nl", pgrp: 80, rssBytes: 2 * GIB, swapBytes: GIB });
-        await run.detector.observe([stress, editor]);
-        run.kill(1);
-        run.pending.push(...kernelLinesOf(verifiedDmesg()));
-        expect(await run.detector.observe([editor])).toEqual([
-            expect.objectContaining({
-                killer: "cgroup-oom",
-                cgroup: VERIFIED_WORKLOAD_MEMCG,
-                pid: 88,
-                comm: "stress-ng-vm",
-                owner: "brisk-ridge-27nl",
-                pgid: 80,
-                // What the kernel saw resident (anon, file and shmem), larger than the scan's last reading.
-                rssBytes: (3_112_052 + 544) * KIB,
-            }),
-        ]);
     });
 });

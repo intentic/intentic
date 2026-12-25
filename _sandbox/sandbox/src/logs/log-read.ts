@@ -29,7 +29,7 @@ export const stampOf = (raw: string): number | undefined => {
     return Number.isNaN(value) ? undefined : value;
 };
 
-export interface ScanQuery {
+interface ScanQuery {
     // Oldest stamp wanted, epoch ms; undefined reads back to the start of the oldest file (or the budget).
     readonly sinceMs?: number | undefined;
     // Bytes read across every file before giving up on the rest of the window.

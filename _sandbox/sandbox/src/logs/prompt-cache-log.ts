@@ -58,7 +58,7 @@ const thousands = (n: number): string => n.toLocaleString("en-US");
 const typesText = (types: readonly string[] | undefined): string => (types === undefined || types.length === 0 ? "" : ` (${types.join(", ")})`);
 
 /** Where a mutated request first differed, worded the same for every request that broke there, so they group. */
-export const siteLabel = (line: Pick<PromptCacheLine, "site" | "dropped" | "tools">): string => {
+const siteLabel = (line: Pick<PromptCacheLine, "site" | "dropped" | "tools">): string => {
     const { site, dropped = 0 } = line;
     if (site === undefined) {
         return `cut short: the earlier request's last ${dropped} block${dropped === 1 ? "" : "s"} left off`;

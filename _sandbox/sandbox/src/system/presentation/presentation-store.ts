@@ -25,7 +25,7 @@ const presentationFile = (historyRoot: string): string => join(historyRoot, "pre
 // from here as it reads a person's sandbox's name (ic's loopback.rs), so the machine says whose runner it is.
 const RunnerOfSchema = z.object({ url: z.string(), name: z.string().optional() });
 
-export const HeldPresentationSchema = z.object({
+const HeldPresentationSchema = z.object({
     name: z.string(),
     // A data URL, absent for none.
     image: z.string().optional(),

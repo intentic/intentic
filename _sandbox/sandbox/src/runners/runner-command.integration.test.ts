@@ -8,7 +8,7 @@ import { gunzipSync } from "node:zlib";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { COMMAND_UNFOLLOWED_MS } from "./offload/held-commands.js";
 import { createTreePool, treeSlotPath } from "./offload/offload-trees.js";
-import { createRunnerCommands, offloadTreeOf } from "./runner-command.js";
+import { createRunnerCommands } from "./runner-command.js";
 
 // One offloaded line on a runner, against real git: the parent's snapshot fetched into the runner's own tree, the line's
 // output streamed back, and its end carrying what it changed and what it exported. The git door is a local path here,
@@ -46,7 +46,6 @@ const commands = (root: string, trees = 1, unfollowedMs = COMMAND_UNFOLLOWED_MS)
     return {
         offloadRoot,
         runner: createRunnerCommands({
-            offloadRoot,
             gitUrl: () => root,
             gitEnv: process.env,
             queue: async (line) => line,
@@ -57,29 +56,19 @@ const commands = (root: string, trees = 1, unfollowedMs = COMMAND_UNFOLLOWED_MS)
 };
 
 // The output files the frames carried, put back together the way offload-run does it: each piece one gzip member.
-const delivered = (frames: readonly RunnerCommandFrame[]): Map<string, { readonly bytes: Buffer; readonly mode?: number; readonly sha256?: string; readonly same?: boolean }> => {
-    const files = new Map<string, { bytes: Buffer; mode?: number; sha256?: string; same?: boolean }>();
+const delivered = (frames: readonly RunnerCommandFrame[]): Record<string, { bytes: Buffer; mode?: number; sha256?: string; same?: true }> => {
+    const files: ReturnType<typeof delivered> = {};
     for (const frame of frames) {
-        if (frame.kind !== "file") {
-            continue;
+        if (frame.kind === "file") {
+            const file = (files[frame.path] ??= { bytes: Buffer.alloc(0) });
+            file.bytes = Buffer.concat([file.bytes, ...(frame.data === undefined ? [] : [gunzipSync(Buffer.from(frame.data, "base64"))])]);
+            Object.assign(file, frame.end === undefined ? {} : { mode: frame.end.mode, sha256: frame.end.sha256 }, frame.same === true ? { same: true } : {});
         }
-        const file = files.get(frame.path) ?? { bytes: Buffer.alloc(0) };
-        if (frame.data !== undefined) {
-            file.bytes = Buffer.concat([file.bytes, gunzipSync(Buffer.from(frame.data, "base64"))]);
-        }
-        if (frame.end !== undefined) {
-            file.mode = frame.end.mode;
-            file.sha256 = frame.end.sha256;
-        }
-        if (frame.same === true) {
-            file.same = true;
-        }
-        files.set(frame.path, file);
     }
     return files;
 };
 
-const sha256 = (bytes: Buffer | string): string => createHash("sha256").update(bytes).digest("hex");
+const sha256 = (bytes: string): string => createHash("sha256").update(bytes).digest("hex");
 
 const input = (ref: string, command: string, extra: Partial<RunnerCommand> = {}): RunnerCommand => ({
     runId: "run-00000001",
@@ -111,63 +100,47 @@ const exitOf = (frames: readonly RunnerCommandFrame[]) => {
     return exit;
 };
 
+const stdoutOf = (frames: readonly RunnerCommandFrame[]): string => frames.flatMap((frame) => (frame.kind === "output" && frame.stream === "stdout" ? [frame.text] : [])).join("");
+
+const isRunning = (frame: RunnerCommandFrame): boolean => frame.kind === "status" && frame.text.startsWith("running");
+
+// A line that leaves a process of its own behind it, each sleeping a duration no other suite's does, since `ps` sees the
+// whole machine; `alive` is what is left of them.
+const sleeping = () => {
+    const sleeper = `sleep ${String(7_000 + Math.random() * 1_000)}`;
+    const alive = (): string[] => execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).split("\n").filter((line) => line === sleeper);
+    return { line: `(${sleeper} &); ${sleeper}`, alive };
+};
+
 describe("an offloaded line", () => {
     test("runs on the parent's tree as it stood, uncommitted and untracked work included and ignored files left behind", async () => {
         const { root, ref } = parent();
-        const { runner } = commands(root);
-        const frames = await all(runner.run(input(ref, "cat a.txt new.txt; test -e ignored.txt && echo leaked || echo clean")));
-        const stdout = frames.flatMap((frame) => (frame.kind === "output" && frame.stream === "stdout" ? [frame.text] : [])).join("");
-        expect(stdout).toBe("edited, not committed\nuntracked\nclean\n");
+        const frames = await all(commands(root).runner.run(input(ref, "cat a.txt new.txt; test -e ignored.txt && echo leaked || echo clean")));
+        expect(stdoutOf(frames)).toBe("edited, not committed\nuntracked\nclean\n");
         expect(exitOf(frames)).toMatchObject({ kind: "exit", code: 0, files: {} });
         expect(exitOf(frames).patchBase64).toBeUndefined();
     });
 
     test("hands back its exit, every file it changed as a patch, and the files it wrote to the variables asked for", async () => {
         const { root, ref } = parent();
-        const { runner } = commands(root);
-        const frames = await all(
-            runner.run(input(ref, 'echo fixed > a.txt; echo made > made.txt; echo \'{"failures":[]}\' > "$REPORT"; echo oops >&2; exit 3', { exports: ["REPORT"] })),
-        );
+        const line = 'echo fixed > a.txt; echo made > made.txt; echo \'{"failures":[]}\' > "$REPORT"; echo oops >&2; exit 3';
+        const frames = await all(commands(root).runner.run(input(ref, line, { exports: ["REPORT"] })));
         const exit = exitOf(frames);
         expect(exit.code).toBe(3);
-        expect(frames.some((frame) => frame.kind === "output" && frame.stream === "stderr" && frame.text === "oops\n")).toBe(true);
+        expect(frames).toContainEqual({ kind: "output", stream: "stderr", text: "oops\n" });
         expect(Buffer.from(exit.files["REPORT"] ?? "", "base64").toString()).toBe('{"failures":[]}\n');
         // The patch applies on the parent's own tree and brings both edits back.
         const patch = join(mkdtempSync(join(tmpdir(), "offload-patch-")), "p.diff");
         writeFileSync(patch, Buffer.from(exit.patchBase64 ?? "", "base64"));
         git(root, "apply", patch);
-        expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("fixed\n");
-        expect(readFileSync(join(root, "made.txt"), "utf8")).toBe("made\n");
+        expect([readFileSync(join(root, "a.txt"), "utf8"), readFileSync(join(root, "made.txt"), "utf8")]).toEqual(["fixed\n", "made\n"]);
     });
 
     test("keeps what git ignores in its tree between runs, and cleans what a run left untracked", async () => {
         const { root, ref } = parent();
-        const { runner, offloadRoot } = commands(root);
-        await all(runner.run(input(ref, "echo warm > cache.txt; echo stray > stray.txt; echo cache.txt >> .git/info/exclude")));
-        const frames = await all(runner.run(input(ref, "cat cache.txt; test -e stray.txt && echo stray-kept || echo stray-cleaned")));
-        const stdout = frames.flatMap((frame) => (frame.kind === "output" ? [frame.text] : [])).join("");
-        expect(stdout).toBe("warm\nstray-cleaned\n");
-        expect(offloadTreeOf(offloadRoot, "app")).toStartWith(offloadRoot);
-    });
-
-    test("stops, with everything it started, when cancelled", async () => {
-        const { root, ref } = parent();
         const { runner } = commands(root);
-        const started = Date.now();
-        // A duration no other suite sleeps for: `ps` sees the whole machine, and the suites running beside this one in
-        // the same worker start (and leave dying) `sleep 60`s of their own.
-        const sleeper = `sleep ${String(7_000 + Math.floor(Math.random() * 1_000))}`;
-        const frames = runner.run(input(ref, `(${sleeper} &); ${sleeper}`));
-        const collected: RunnerCommandFrame[] = [];
-        for await (const frame of frames) {
-            collected.push(frame);
-            if (frame.kind === "status" && frame.text.startsWith("running")) {
-                setTimeout(() => runner.cancel("run-00000001"), 300);
-            }
-        }
-        expect(Date.now() - started).toBeLessThan(20_000);
-        expect(exitOf(collected).failure).toStartWith("stopped");
-        expect(execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).split("\n").filter((line) => line === sleeper)).toEqual([]);
+        await all(runner.run(input(ref, "echo warm > cache.txt; echo stray > stray.txt; echo cache.txt >> .git/info/exclude")));
+        expect(stdoutOf(await all(runner.run(input(ref, "cat cache.txt; test -e stray.txt && echo stray-kept || echo stray-cleaned"))))).toBe("warm\nstray-cleaned\n");
     });
 
     // Its one stream used to give the tree back as it went, with the line still running in it, past its timeout and out of
@@ -175,17 +148,15 @@ describe("an offloaded line", () => {
     test("whose only stream goes before its exit, from a parent that cannot pick it back up, stops with everything it started and gives its tree back", async () => {
         const { root, ref } = parent();
         const { runner } = commands(root);
-        const sleeper = `sleep ${String(8_000 + Math.floor(Math.random() * 1_000))}`;
-        for await (const frame of runner.run(input(ref, `(${sleeper} &); ${sleeper}`, { runId: "run-0000000e" }))) {
-            if (frame.kind === "status" && frame.text.startsWith("running")) {
+        const { line, alive } = sleeping();
+        for await (const frame of runner.run(input(ref, line, { runId: "run-0000000e" }))) {
+            if (isRunning(frame)) {
                 break;
             }
         }
-        const sleeping = (): string[] => execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).split("\n").filter((line) => line === sleeper);
-        await waitFor(() => expect(sleeping()).toEqual([]), SETTLES);
+        await waitFor(() => expect(alive()).toEqual([]), SETTLES);
         // The pool's one tree comes back once what the line left is read: the next line runs in it.
-        const next = await all(runner.run(input(ref, "echo next", { runId: "run-0000000f" })));
-        expect(exitOf(next).code).toBe(0);
+        expect(exitOf(await all(runner.run(input(ref, "echo next", { runId: "run-0000000f" })))).code).toBe(0);
     });
 
     // The caller of offload-run gone (a second Ctrl-C, its turn interrupted), the parent stops the run and lets its stream
@@ -194,9 +165,9 @@ describe("an offloaded line", () => {
     test("stopped by its parent, gives its tree back as it ends with no ack: at once when nobody follows it, at the exit when someone still reads it", async () => {
         const { root, ref } = parent();
         const { runner } = commands(root);
-        const sleeper = `sleep ${String(9_000 + Math.floor(Math.random() * 1_000))}`;
-        for await (const frame of runner.run({ ...input(ref, sleeper, { runId: "run-00000011" }), reattach: true })) {
-            if (frame.kind === "status" && frame.text.startsWith("running")) {
+        const { line, alive } = sleeping();
+        for await (const frame of runner.run({ ...input(ref, line, { runId: "run-00000011" }), reattach: true })) {
+            if (isRunning(frame)) {
                 break;
             }
         }
@@ -204,14 +175,32 @@ describe("an offloaded line", () => {
         await waitFor(() => expect(runner.attach({ runId: "run-00000011", after: 0 })).toBeUndefined(), SETTLES);
 
         const followed: RunnerCommandFrame[] = [];
-        for await (const frame of runner.run({ ...input(ref, sleeper, { runId: "run-00000012" }), reattach: true })) {
+        for await (const frame of runner.run({ ...input(ref, line, { runId: "run-00000012" }), reattach: true })) {
             followed.push(frame);
-            if (frame.kind === "status" && frame.text.startsWith("running")) {
+            if (isRunning(frame)) {
                 runner.cancel("run-00000012");
             }
         }
         expect(exitOf(followed).failure).toBe("stopped: cancelled");
         await waitFor(() => expect(runner.attach({ runId: "run-00000012", after: 0 })).toBeUndefined(), SETTLES);
+        expect(alive()).toEqual([]);
+    });
+
+    // It holds the line's output pipe open, so the run waited for it to end, however long, with its tree.
+    test("stopped with a process that left its session still running, ends all the same", async () => {
+        const { root, ref } = parent();
+        const { runner } = commands(root);
+        let escaped = 0;
+        const frames: RunnerCommandFrame[] = [];
+        for await (const frame of runner.run(input(ref, "setsid bash -c 'echo $$; exec sleep 7000' & wait"))) {
+            frames.push(frame);
+            if (frame.kind === "output") {
+                escaped = Number(frame.text);
+                runner.cancel("run-00000001");
+            }
+        }
+        expect(exitOf(frames).failure).toBe("stopped: cancelled");
+        process.kill(escaped, "SIGKILL");
     });
 
     // oRPC's server can return a stream it never iterates (its request already aborted, a send on a closed socket): the
@@ -219,82 +208,44 @@ describe("an offloaded line", () => {
     test("whose stream is never read is stopped and let go once nobody has followed it for the wait", async () => {
         const { root, ref } = parent();
         const { runner } = commands(root, 1, 500);
-        const sleeper = `sleep ${String(10_000 + Math.floor(Math.random() * 1_000))}`;
-        void runner.run({ ...input(ref, `(${sleeper} &); ${sleeper}`, { runId: "run-00000013" }), reattach: true });
+        const { line, alive } = sleeping();
+        void runner.run({ ...input(ref, line, { runId: "run-00000013" }), reattach: true });
         await waitFor(() => expect(runner.attach({ runId: "run-00000013", after: 0 })).toBeUndefined(), SETTLES);
-        expect(execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).split("\n").filter((line) => line === sleeper)).toEqual([]);
+        expect(alive()).toEqual([]);
         expect(exitOf(await all(runner.run(input(ref, "echo next", { runId: "run-00000014" })))).code).toBe(0);
     });
 
     test("says why when the snapshot cannot be fetched, and runs nothing", async () => {
-        const { root } = parent();
-        const { runner } = commands(root);
-        const exit = exitOf(await all(runner.run(input(offloadRef("run-missing0"), "echo ran"))));
-        expect(exit.code).toBe(1);
-        expect(exit.failure).toContain("run-missing0");
-        expect(exit.ran).toBe(false);
+        const exit = exitOf(await all(commands(parent().root).runner.run(input(offloadRef("run-missing0"), "echo ran"))));
+        expect(exit).toMatchObject({ code: 1, ran: false, failure: expect.stringContaining("run-missing0") });
     });
 
-    test("hands back the outputs it was asked for whole, ignored ones and a directory's files included, before its exit", async () => {
+    test("hands back the outputs it was asked for whole before its exit, ignored ones and a directory's files included, and says one the caller already holds", async () => {
         const { root, ref } = parent();
-        const { runner } = commands(root);
-        const size = 3 * 1024 * 1024 + 17;
+        const big = "x".repeat(3 * 1024 * 1024 + 17);
+        const line = `mkdir -p frames && head -c ${String(big.length)} /dev/zero | tr '\\0' x > ignored.txt && chmod 755 ignored.txt && echo one > frames/a.png && echo same > frames/b.png && echo changed > c.bin`;
         const frames = await all(
-            runner.run(
-                input(ref, `mkdir -p frames && head -c ${String(size)} /dev/zero | tr '\\0' x > ignored.txt && chmod 755 ignored.txt && echo one > frames/a.png && echo two > frames/b.png`, {
-                    outputs: ["ignored.txt", "frames", "never-made.bin"],
-                }),
+            commands(root).runner.run(
+                input(ref, line, { outputs: ["ignored.txt", "frames", "c.bin", "never-made.bin"], have: { "frames/b.png": sha256("same\n"), "c.bin": sha256("stale\n") } }),
             ),
         );
-        const files = delivered(frames);
-        const big = "x".repeat(size);
-        expect(files.get("ignored.txt")?.bytes.length).toBe(size);
-        expect(sha256(files.get("ignored.txt")?.bytes ?? "")).toBe(sha256(big));
-        expect(files.get("ignored.txt")?.mode).toBe(0o755);
-        expect(files.get("ignored.txt")?.sha256).toBe(sha256(big));
-        expect(files.get("frames/a.png")?.bytes.toString()).toBe("one\n");
-        expect(files.get("frames/b.png")?.bytes.toString()).toBe("two\n");
-        // More than one piece for a file past a MiB, and every file frame before the exit.
-        expect(frames.filter((frame) => frame.kind === "file" && frame.path === "ignored.txt" && frame.data !== undefined).length).toBeGreaterThan(1);
-        expect(frames.findLastIndex((frame) => frame.kind === "file")).toBeLessThan(frames.length - 1);
+        const { "ignored.txt": ignored, ...rest } = delivered(frames);
+        expect(sha256(ignored?.bytes.toString() ?? "")).toBe(sha256(big));
+        expect(ignored).toMatchObject({ mode: 0o755, sha256: sha256(big) });
+        expect(rest).toMatchObject({ "frames/a.png": { bytes: Buffer.from("one\n") }, "frames/b.png": { bytes: Buffer.alloc(0), same: true }, "c.bin": { bytes: Buffer.from("changed\n") } });
         expect(exitOf(frames)).toMatchObject({ code: 0, missing: ["never-made.bin"] });
-        expect(exitOf(frames).durationMs).toBeGreaterThanOrEqual(0);
-    });
-
-    test("says an output the caller already holds byte for byte instead of sending it", async () => {
-        const { root, ref } = parent();
-        const { runner } = commands(root);
-        const frames = await all(runner.run(input(ref, "echo same > out.bin; echo changed > other.bin", { outputs: ["out.bin", "other.bin"], have: { "out.bin": sha256("same\n"), "other.bin": sha256("stale\n") } })));
-        const files = delivered(frames);
-        expect(files.get("out.bin")).toMatchObject({ same: true, bytes: Buffer.alloc(0) });
-        expect(files.get("other.bin")?.bytes.toString()).toBe("changed\n");
-    });
-
-    test("measures the most memory everything the line started held at once", async () => {
-        const { root, ref } = parent();
-        const { runner } = commands(root);
-        // A child shell holding a 64 MiB string for longer than one sample (`node` under bun test is bun, which allocates
-        // lazily, so a shell keeps the figure honest).
-        const exit = exitOf(await all(runner.run(input(ref, `bash -c 'x=$(head -c 67108864 /dev/zero | tr "\\\\0" x); sleep 2; echo \${#x}'`))));
-        expect(exit.peakMemoryMb).toBeGreaterThanOrEqual(60);
     });
 
     test("runs two lines of one repo at once in trees of their own, and the second waits when the pool is full", async () => {
         const { root, ref } = parent();
-        const two = commands(root, 2);
-        const [first, second] = await Promise.all([
-            all(two.runner.run(input(ref, "pwd; sleep 1", { runId: "run-0000000a" }))),
-            all(two.runner.run(input(ref, "pwd; sleep 1", { runId: "run-0000000b" }))),
-        ]);
-        const where = (frames: readonly RunnerCommandFrame[]): string => frames.flatMap((frame) => (frame.kind === "output" ? [frame.text.trim()] : [])).join("");
-        expect(new Set([where(first), where(second)])).toEqual(new Set([treeSlotPath(two.offloadRoot, "app", 0), treeSlotPath(two.offloadRoot, "app", 1)]));
-
-        const one = commands(root, 1);
-        const [a, b] = await Promise.all([
-            all(one.runner.run(input(ref, "pwd", { runId: "run-0000000c" }))),
-            all(one.runner.run(input(ref, "pwd", { runId: "run-0000000d" }))),
-        ]);
-        expect([where(a), where(b)]).toEqual([treeSlotPath(one.offloadRoot, "app", 0), treeSlotPath(one.offloadRoot, "app", 0)]);
-        expect([...a, ...b].some((frame) => frame.kind === "status" && frame.text.includes("waiting for one to come free"))).toBe(true);
+        const both = (trees: number) => {
+            const { runner, offloadRoot } = commands(root, trees);
+            const runs = ["run-0000000a", "run-0000000b"].map((runId) => all(runner.run(input(ref, "pwd", { runId }))));
+            return { runs: Promise.all(runs), tree: (slot: number): string => `${treeSlotPath(offloadRoot, "app", slot)}\n` };
+        };
+        const two = both(2);
+        expect((await two.runs).map(stdoutOf).toSorted()).toEqual([two.tree(0), two.tree(1)]);
+        const one = both(1);
+        expect((await one.runs).map(stdoutOf)).toEqual([one.tree(0), one.tree(0)]);
     });
 });

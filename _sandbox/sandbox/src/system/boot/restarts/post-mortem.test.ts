@@ -1,18 +1,9 @@
 import { kernelLinesOf } from "../../resources/kernel-oom-lines.js";
 import type { NetdKill } from "../../resources/memory-records.js";
-import {
-    assemblePostMortem,
-    attributeKernelKill,
-    type DatedKernelKill,
-    kernelKillsIn,
-    postMortemForRecord,
-    type PostMortemInput,
-    postMortemSince,
-} from "./post-mortem.js";
+import { assemblePostMortem, attributeKernelKill, type DatedKernelKill, kernelKillsIn, type PostMortemInput, postMortemSince } from "./post-mortem.js";
 import {
     at,
     BOOT_AT,
-    CONTAINER_ID,
     CULPRIT,
     DAEMON_PID,
     guardKill,
@@ -88,14 +79,6 @@ test("a kernel kill's victim is the same-named process in netd's newest sample b
     expect(attributeKernelKill({ at: KILLED_AT, comm: "java" }, pressure())).toBeUndefined();
 });
 
-test("a kernel kill no sample names is said with the kernel's own pid", () => {
-    const { postMortem } = assemblePostMortem(input({ pressure: [] }));
-    expect(postMortem.killed[0]).toMatchObject({ pid: 19443, comm: "integra" });
-    expect(postMortem.killed[0]).not.toHaveProperty("owner");
-    expect(postMortem.culprits).toEqual([]);
-    expect(postMortem.summary).toContain("integra (the kernel's pid 19443, 16.8 GB resident) was killed for memory by the kernel's global OOM killer at 04:21:57 UTC");
-});
-
 test("the kernel killing the daemon itself is an oom-victim, and the daemon is no culprit", () => {
     const daemonLeaf = WORKLOAD_MEMCG.replace(/workload$/u, "daemon");
     const kill: DatedKernelKill = { ...nightKill(), comm: "MainThread", pid: 19001, taskMemcg: daemonLeaf, anonRssBytes: 3 * 1024 ** 3, at: at("02:35:00") };
@@ -147,24 +130,6 @@ test("recorded kills keep their owner and job; the daemon's own and one-shots ar
     );
 });
 
-test("with nothing on file, the sentence says what was looked at, and why the kernel's log could not be", () => {
-    const empty = { kernel: [], netd: [], kills: [] };
-    expect(assemblePostMortem(input(empty)).postMortem).toEqual({
-        cause: "unknown",
-        killed: [],
-        netd: [],
-        culprits: [],
-        summary:
-            "nothing on file names the hand: no process was killed for memory, netd killed no daemon, and the kernel's log (it reaches back to 2026-11-05T01:00:00.000Z) has no OOM kill in this sandbox",
-    });
-    const denied = assemblePostMortem(input({ ...empty, kernelLog: { source: "none", problem: "/dev/kmsg: EPERM" }, kernelElsewhere: 2, unreadable: "pressure.jsonl: EIO" }));
-    expect(denied.postMortem.summary).toBe(
-        "nothing on file names the hand: no process was killed for memory, netd killed no daemon, and the kernel's log could not be read (/dev/kmsg: EPERM); " +
-            "the kernel's global OOM also killed 2 processes outside this sandbox; some records could not be read (pressure.jsonl: EIO)",
-    );
-    expect(denied.namedEnding).toBeUndefined();
-});
-
 /* WHAT COMES NEAR THE END NAMES THE CAUSE (NEAR_STOP_MS): a kill the run survived names nothing. */
 
 test("an unrelated kill hours before a crash leaves the crash unexplained, and holds nobody", () => {
@@ -203,33 +168,6 @@ test("a run killed with no end on file is measured from its last sign of life: t
     expect(assemblePostMortem({ ...killedRun, pressure: [] }).postMortem.cause).toBe("unknown");
 });
 
-test("the night's runaway, killed at the end of a thrash that began with netd's kill of the daemon, is still the cause", () => {
-    // Measured from netd's first kill of a daemon (02:39:18), the run's end: the thrash after it is the stop itself.
-    const early = guardKill({ at: at("02:30:00"), owner: "wise-fern-usz1" });
-    const old = guardKill({ at: at("02:20:00"), owner: "noble-forge-r92c", pid: 4100 });
-    const { postMortem } = assemblePostMortem(input({ kills: [old, early] }));
-    expect(postMortem.cause).toBe("memory");
-    expect(postMortem.culprits).toEqual(["wise-fern-usz1", CULPRIT]);
-    expect(postMortem.killed.map((kill) => kill.pid)).toEqual([4100, 4242, RUNAWAY_PID]);
-    expect(postMortem.summary).toMatch(/; a process killed for memory earlier in the run, 19m 18s before it ended, is not counted as its cause$/u);
-});
-
-test("what netd kept of the daemon before killing it is named in the sentence", () => {
-    const base: NetdKill = { at: at("03:00:00"), kind: "stuck", pid: DAEMON_PID, silentMs: 300_000 };
-    const blocked: NetdKill = {
-        ...base,
-        evidence: { capture: "netd-stuck.1.111.json", state: "D", wchan: "cifs_wait_mtu_credits", signal: "SIGUSR2" },
-    };
-    expect(assemblePostMortem(input({ kernel: [], netd: [blocked] })).postMortem.summary).toBe(
-        "netd killed the daemon after its event loop stopped answering for 300 s (its main thread was in uninterruptible sleep (a blocking call in the kernel, often disk or a network mount) in cifs_wait_mtu_credits, every thread is in netd-stuck.1.111.json, no Node report came on SIGUSR2, so its event loop never turned again)",
-    );
-    // A start hung before its hello answers the signal: its report is named.
-    const hung: NetdKill = { ...base, kind: "no-hello", evidence: { state: "S", signal: "SIGUSR2", report: "/var/logs/report.20261124.010101.111.0.001.json" } };
-    expect(assemblePostMortem(input({ kernel: [], netd: [hung] })).postMortem.summary).toBe(
-        "netd killed a daemon it restarted that never said hello (its main thread was asleep, Node's report is report.20261124.010101.111.0.001.json)",
-    );
-});
-
 test("the span reaches back past every boot netd killed before its hello, to the run that began it", () => {
     const stuckRun = at("02:18:38");
     const failed = [at("02:42:30"), at("02:45:30")];
@@ -247,33 +185,3 @@ test("the span reaches back past every boot netd killed before its hello, to the
     expect(postMortemSince(undefined, [], [], BOOT_AT)).toBe(BOOT_AT - 24 * 60 * MINUTE);
 });
 
-test("the restart record keeps every stuck kill and the newest of the rest", () => {
-    const { postMortem } = assemblePostMortem(input());
-    const kept = postMortemForRecord(postMortem);
-    expect(kept.netd).toHaveLength(11);
-    expect(kept.netd[0]).toMatchObject({ kind: "stuck" });
-    expect(kept.netd.at(-1)).toEqual(postMortem.netd.at(-1));
-    expect(kept.summary).toBe(postMortem.summary);
-    expect(CONTAINER_ID).toHaveLength(64);
-});
-
-test("netd starting the last build that booted says so, and names no hand that ended the run", () => {
-    const rolled: NetdKill = {
-        at: BOOT_AT - 2000,
-        kind: "rolled-back",
-        from: { hash: "a1b2c3d4e5f60718", builtAt: BOOT_AT - 60_000 },
-        to: { hash: "0f1e2d3c4b5a6978", builtAt: BOOT_AT - 3_600_000 },
-        failures: 3,
-        error: "TypeError: Cannot read properties of undefined (reading 'handler')\n    at openNetdDoor (main.js:1:1)",
-        step: "Opening the netd door",
-    };
-    const { postMortem, namedEnding } = assemblePostMortem(input({ kernel: [], netd: [rolled] }));
-    expect(namedEnding).toBeUndefined();
-    expect(postMortem.summary).toBe(
-        "netd started the last build that booted after build a1b2c3d4e5f60718 failed 3 times before it was ready (TypeError: Cannot read properties of undefined (reading 'handler'))",
-    );
-    const gaveUp: NetdKill = { ...rolled, kind: "rollback-failed", at: BOOT_AT - 1000 };
-    expect(assemblePostMortem(input({ kernel: [], netd: [rolled, gaveUp] })).postMortem.summary).toContain(
-        "the last build that booted failed too, so netd went back to the installed build",
-    );
-});

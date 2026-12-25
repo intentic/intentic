@@ -125,7 +125,7 @@ interface OwnerTotal {
     ticks: number;
 }
 
-export interface ProcessTotals {
+interface ProcessTotals {
     // Per conversation.
     readonly owners: ReadonlyMap<string, Readonly<OwnerTotal>>;
     // The sandbox's own and nobody's (process-summaries.ts attributionOf); with the owners, every scanned process once.
@@ -216,7 +216,7 @@ export const sessionsOf = (
     Object.fromEntries([...totals.owners].map(([owner, total]) => [owner, groupOf(owner, total, baseline, windowMs, ticksPerSecond)]));
 
 // The daemon as one more group: its own process, which the scan leaves out.
-export interface DaemonHeld {
+interface DaemonHeld {
     readonly rssBytes: number;
     readonly swapBytes: number;
     readonly cpuPercent: number | undefined;
@@ -259,7 +259,7 @@ const heldOf = async (source: ProcSource, entry: ScannedProcess, pageBytes: numb
     return { rssBytes, swapBytes };
 };
 
-export interface SandboxUsageInput {
+interface SandboxUsageInput {
     readonly cgroup: CgroupReading;
     // The budget's snapshot: memory is shown exactly as the gate counts it.
     readonly room: BudgetSnapshot;

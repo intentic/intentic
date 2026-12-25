@@ -24,7 +24,7 @@ export const hostDriveCritical = (space: HistorySpace): boolean =>
 
 export const checkoutSpace = (space: HistorySpace, checkoutBytes: number) => {
     const floorBytes = historySpaceFloor(space.totalBytes);
-    return { floorBytes, allowed: !hostDriveCritical(space) && space.freeBytes >= floorBytes && space.freeBytes - checkoutBytes >= floorBytes };
+    return { floorBytes, allowed: !hostDriveCritical(space) && space.freeBytes - checkoutBytes >= floorBytes };
 };
 
 export const gigabytes = (bytes: number): string => `${Number((bytes / 1_000_000_000).toFixed(1))} GB`;

@@ -188,7 +188,7 @@ const createGitSlice = ({ whole }: CompositionCore): GitSlice => {
     const backup = daemonBackup(whole, pushRuns);
     // The secret check (remote/backup/backup-secret-gate.ts): no automatic push, and no push while hands-off, sends what
     // looks like a password, token or key. The logger is read per warning, from services finished after this is built.
-    backup.registerGate(createSecretGate({ logger: { warn: (...args: Parameters<Services["logger"]["warn"]>) => whole().logger.warn(...args) } }));
+    backup.registerGate(createSecretGate({ warn: (...args: Parameters<Services["logger"]["warn"]>) => whole().logger.warn(...args) }));
     return {
         pushRuns,
         backup,
@@ -213,20 +213,16 @@ const shortHead = async (dir: string): Promise<string> => {
     if (held !== undefined) {
         return held;
     }
-    const reading = gitAbbreviated(dir, sha);
+    const reading = defaultGit(dir, ["rev-parse", "--short", sha]).then(({ stdout }) => stdout.trim());
     shortHeads.set(key, reading);
-    for (const [oldest] of shortHeads) {
-        if (shortHeads.size <= SHORT_HEADS) {
-            break;
-        }
+    const [oldest] = shortHeads.keys();
+    if (shortHeads.size > SHORT_HEADS && oldest !== undefined) {
         shortHeads.delete(oldest);
     }
     // A read that failed is not kept: the next ask reads again.
     reading.catch(() => shortHeads.delete(key));
     return reading;
 };
-
-const gitAbbreviated = async (dir: string, sha: string): Promise<string> => (await defaultGit(dir, ["rev-parse", "--short", sha])).stdout.trim();
 
 const gitVerbs = (whole: CompositionCore["whole"]): GitSlice["git"] => ({
     init: gitInit,

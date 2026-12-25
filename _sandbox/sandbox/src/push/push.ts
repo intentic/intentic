@@ -34,7 +34,7 @@ export interface PushDelivery {
 }
 
 // Who each device's person is as the roster admits them now (auth/members/member-caller.ts rosterCaller), read per send.
-export interface PushRoster {
+interface PushRoster {
     readonly callerOf: (email: string) => Caller | undefined;
 }
 
@@ -88,7 +88,7 @@ const awayNow = (): ((channel: StoredChannel) => boolean) => {
 // What a native install's notification may say: the relay hands its title and body to Apple in plain text, through the
 // platform, so while the privacy shield is on the personal data in them is replaced by what kind it was. Web push is
 // encrypted to the browser end to end and goes as written.
-export type PushRedaction = (text: string) => Promise<string>;
+type PushRedaction = (text: string) => Promise<string>;
 
 // A conversation's link as notifications.ts writes one (the editor's conversation-link guard reads `?conversation=`):
 // its query and anchor, when the address is the app's root and names a conversation.

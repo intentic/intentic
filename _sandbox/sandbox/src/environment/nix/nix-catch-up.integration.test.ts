@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { waitFor } from "@intentic/testing/bun";
-import { diskLedger, type DiskPromise } from "../../system/resources/storage/disk-room/disk-ledger.js";
+import { diskLedger } from "../../system/resources/storage/disk-room/disk-ledger.js";
 import type { DiskVerdict } from "../../system/resources/storage/disk-room/disk-room.js";
 import { createNixCatchUp, nixBuildBytes } from "./nix-catch-up.js";
 import { nixDeclarationRefusal, type NixDeclarationFile, readNixDeclaration, writeNixDeclaration } from "./nix-declaration.js";
@@ -46,7 +46,7 @@ describe("a runner's Nix profile catching up with the declaration its parent sen
         });
         return { root, restores, state, catchUp, finish: () => finish() };
     };
-    const nixPromises = (): DiskPromise[] => diskLedger.standing().filter((promise) => promise.what === "Nix profile");
+    const nixPromises = () => diskLedger.standing().filter((promise) => promise.what === "Nix profile");
 
     it("builds a fresh runner's profile from the first declaration it is sent, which it keeps", async () => {
         const { root, restores, catchUp, finish } = setup(undefined);

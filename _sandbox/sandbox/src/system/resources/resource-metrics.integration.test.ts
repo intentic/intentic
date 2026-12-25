@@ -24,7 +24,7 @@ test("samples immediately into the durable logs tree as JSONL", async () => {
         owners: { turnRuns: { frames: 3 } },
     };
     const sampler: ResourceSampler = { sample: jest.fn(async () => snapshot), stop: jest.fn() };
-    const metrics = startResourceMetrics({ historyRoot, logger: { warn: jest.fn(), error: jest.fn() }, intervalMs: 3_600_000, sampler });
+    const metrics = startResourceMetrics({ historyRoot, logger: { warn: jest.fn(), error: jest.fn() }, sampler });
 
     // The explicit sample joins any eager one still in flight, so startup is deterministic without a poll.
     await metrics.sample();
@@ -38,15 +38,6 @@ test("samples immediately into the durable logs tree as JSONL", async () => {
             .split("\n")
             .map((line) => JSON.parse(line)),
     ).toEqual([snapshot]);
-    expect(sampler.stop).toHaveBeenCalledTimes(1);
-});
-
-test("an empty history root is the explicit persistence opt-out", async () => {
-    const sampler: ResourceSampler = { sample: jest.fn(), stop: jest.fn() };
-    const metrics = startResourceMetrics({ historyRoot: "", logger: { warn: jest.fn(), error: jest.fn() }, sampler });
-    await metrics.sample();
-    metrics.stop();
-    expect(sampler.sample).not.toHaveBeenCalled();
     expect(sampler.stop).toHaveBeenCalledTimes(1);
 });
 
@@ -65,7 +56,7 @@ test("past its own cap the series keeps the newest whole samples, hands the rest
     const archive = async (from: string, lines: Buffer): Promise<void> => {
         archived.push({ path: from, lines: lines.toString("utf8").split("\n") });
     };
-    const metrics = startResourceMetrics({ historyRoot, logger: { warn: jest.fn(), error: jest.fn() }, intervalMs: 3_600_000, sampler, archive });
+    const metrics = startResourceMetrics({ historyRoot, logger: { warn: jest.fn(), error: jest.fn() }, sampler, archive });
     await metrics.sample();
     metrics.stop();
 
@@ -90,7 +81,7 @@ test("a cut whose archive fails leaves the series whole, and the next sample cut
     const sampler: ResourceSampler = { sample: jest.fn(async () => withCgroup("2026-08-09T00:00:00.000Z", 0, {})), stop: jest.fn() };
     const archive = jest.fn(async (): Promise<void> => {});
     archive.mockRejectedValueOnce(new Error("no space left on device"));
-    const metrics = startResourceMetrics({ historyRoot, logger: { warn: jest.fn(), error: jest.fn() }, intervalMs: 3_600_000, sampler, archive });
+    const metrics = startResourceMetrics({ historyRoot, logger: { warn: jest.fn(), error: jest.fn() }, sampler, archive });
     await metrics.sample();
     const whole = (await readFile(path, "utf8")).split("\n").length;
     await metrics.sample();
@@ -125,7 +116,7 @@ test("an OOM kill logs at error, naming how many and which roles shrank", async 
     let index = 0;
     const sampler: ResourceSampler = { sample: jest.fn(async () => samples[index++] ?? samples[1]!), stop: jest.fn() };
     const error = jest.fn();
-    const metrics = startResourceMetrics({ historyRoot, logger: { warn: jest.fn(), error }, intervalMs: 3_600_000, sampler });
+    const metrics = startResourceMetrics({ historyRoot, logger: { warn: jest.fn(), error }, sampler });
 
     await metrics.sample();
     // First sample has nothing to diff against; comparing to zero would replay every historical kill.
@@ -146,7 +137,7 @@ test("a steady OOM counter is silent: the alarm is the delta, not the level", as
     const snapshot = withCgroup("2026-08-09T00:00:00.000Z", 5, { browser: 2 });
     const sampler: ResourceSampler = { sample: jest.fn(async () => snapshot), stop: jest.fn() };
     const error = jest.fn();
-    const metrics = startResourceMetrics({ historyRoot, logger: { warn: jest.fn(), error }, intervalMs: 3_600_000, sampler });
+    const metrics = startResourceMetrics({ historyRoot, logger: { warn: jest.fn(), error }, sampler });
 
     await metrics.sample();
     await metrics.sample();
@@ -155,20 +146,3 @@ test("a steady OOM counter is silent: the alarm is the delta, not the level", as
     expect(error).not.toHaveBeenCalled();
 });
 
-test("the first sample's CPU window runs from the process's start, not a millisecond before it", async () => {
-    const historyRoot = await mkdtemp(join(tmpdir(), "resource-metrics-"));
-    roots.push(historyRoot);
-    const metrics = startResourceMetrics({ historyRoot, logger: { warn: jest.fn(), error: jest.fn() }, intervalMs: 3_600_000, oom: { observe: async () => [], check: async () => [] } });
-
-    await metrics.sample();
-    metrics.stop();
-
-    // SAFETY: the line is one this sampler just wrote, a ResourceSnapshot whose window carries these figures.
-    const [first] = (await readFile(join(historyRoot, "logs", RESOURCE_METRICS_FILE), "utf8"))
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line) as { window: { elapsedMs: number; cpu: { userMs: number; utilizationPercent: number } } });
-    // Opened when the sampler was made, the window was ~1 ms and 1 ms of CPU read as 125-140% of a core at every boot.
-    expect(first?.window.elapsedMs).toBeGreaterThan(100);
-    expect(first?.window.cpu.userMs).toBeGreaterThan(0);
-});

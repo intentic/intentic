@@ -6,7 +6,7 @@ import { createLiveMetrics, type LiveMetrics } from "./live-metrics.js";
 import type { PerfTracker } from "./perf.js";
 
 // What a person's "Free memory" reaches (hosts/reclaim/host-reclaim.ts HostReclaim): a reclaim now, and whether one could.
-export interface HostReclaimDoor {
+interface HostReclaimDoor {
     readonly press: () => Promise<MemoryReclaimResult>;
     readonly available: () => boolean;
 }
@@ -41,7 +41,7 @@ export interface ResourcesSlice {
     readonly answerToReclaim: (reclaim: HostReclaimDoor) => void;
 }
 
-export interface ResourcesDeps {
+interface ResourcesDeps {
     readonly workspaceRoot: string;
     // Built first, since worktree ops and the Changes scan file into it before the rest of the daemon exists.
     readonly perf: PerfTracker;

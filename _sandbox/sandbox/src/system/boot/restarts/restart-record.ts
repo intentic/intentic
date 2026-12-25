@@ -69,9 +69,12 @@ export interface EndedRun {
     readonly startedAt: number;
     readonly endedAt?: number;
     readonly exitCode?: number;
+    // Set on exit: whether the run went through the daemon's stop (daemon-stop.ts announceStop), the signal that asked
+    // for it, and its initiator in words. An exit without the stop (an uncaught exception, a fatal boot) is not graceful.
     readonly graceful?: boolean;
     readonly signal?: string;
     readonly stopReason?: string;
+    // The build this run was (build-info.ts), so the next boot can say which one ended.
     readonly version?: string;
     readonly commit?: string;
 }
@@ -258,7 +261,7 @@ const CRASH_WORDS = { "gpu-reset": "its GPU reset", "host-crash": "it went down"
  * Windows reported its GPU reset at … (LiveKernelEvent 141); it went down at … (Kernel-Power 41)". A GPU reset with no
  * crash of the computer is said beside the kill, not as its cause: Windows can recover from one.
  */
-export const hostCrashText = (crashes: readonly HostCrashEvent[]): string => {
+const hostCrashText = (crashes: readonly HostCrashEvent[]): string => {
     const ordered = crashes.toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at));
     const reset = ordered.some((crash) => crash.kind === "gpu-reset");
     const down = ordered.some((crash) => crash.kind === "host-crash");

@@ -9,7 +9,6 @@ import { checks as hostChecks, owner as hostOwner } from "../hosts/invariant.js"
 import { checks as nativeAppsChecks, owner as nativeAppsOwner } from "../native-apps/invariant.js";
 import { checks as needsChecks, owner as needsOwner } from "../needs/invariant.js";
 import { checks as netdiskChecks, type NetdiskInvariantDeps, owner as netdiskOwner } from "../netdisk/invariant.js";
-import { checks as offloadChecks, owner as offloadOwner } from "../offload/invariant.js";
 import { checks as peerChecks, owner as peerOwner, type PeerRegistryDeps } from "../peers/invariant.js";
 import { checks as phoneChecks, owner as phoneOwner } from "../phones/invariant.js";
 import { checks as orgChecks, owner as orgOwner } from "../org/invariant.js";
@@ -26,11 +25,10 @@ import { checks as tunnelChecks, owner as tunnelOwner } from "../tunnel/invarian
 import { checks as webextChecks, owner as webextOwner } from "../webext/invariant.js";
 import type { InvariantRegistry } from "./invariants.js";
 
-// The one list wiring invariant companions to the registry, so an unregistered companion is visible to the gate.
-// system/invariant.ts is excluded (main.ts registers it once it knows this process's role); a companion with no
-// checks is still registered, since owners() means "answered", not "has checks".
+// The one list wiring invariant companions to the registry; system/invariant.ts is excluded (main.ts registers it once
+// it knows this process's role).
 
-export type DaemonInvariantDeps = TurnJournalDeps &
+type DaemonInvariantDeps = TurnJournalDeps &
     FleetRegistryDeps &
     ManifestSecretDeps &
     ExitInvariantDeps &
@@ -57,7 +55,6 @@ export const registerDaemonInvariants = (registry: InvariantRegistry, deps: Daem
     registry.register(linkOwner, linkChecks());
     registry.register(s2sOwner, s2sChecks());
     registry.register(needsOwner, needsChecks());
-    registry.register(offloadOwner, offloadChecks());
     registry.register(phoneOwner, phoneChecks());
     registry.register(orgOwner, orgChecks());
     registry.register(engineOwner, engineChecks());

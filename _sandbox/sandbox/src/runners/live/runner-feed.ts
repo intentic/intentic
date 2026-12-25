@@ -88,7 +88,7 @@ export const followRunnerFeed = async (deps: RunnerFeedDeps, runner: string, cli
             applyFeedFrame(deps, runner, frame);
         }
     } catch (error) {
-        if (!(error instanceof Error && olderRunner(error))) {
+        if (!olderRunner(error)) {
             deps.logger.info({ err: error, runner }, "runner feed ended");
         }
     } finally {

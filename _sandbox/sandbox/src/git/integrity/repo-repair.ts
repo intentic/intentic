@@ -1,11 +1,12 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { stderrOf, stdoutOf } from "@intentic/base/errors";
+import { writeFileAtomic } from "@intentic/base/fs";
 import type { GitRunner } from "@intentic/base/git";
 import { opt } from "../../opt.js";
 import { commonDirOf, gitDirOf } from "../../store/git/git-dir.js";
 import { quarantine, scanLooseObjects } from "./loose-objects.js";
-import { badRefs, restoreRef } from "./ref-files.js";
+import { badRefs } from "./ref-files.js";
 
 // ONE REPOSITORY'S REPAIR AFTER A CRASH (2026-11-03). The 10-30 crash left 45 zeroed loose objects in /history/gits/root
 // and nothing noticed until a land died on one 15 hours later; repairing it by hand rebuilt 38 of them from checkout
@@ -38,12 +39,6 @@ export interface RepoRepair {
     readonly refsLost: readonly string[];
     // Why the check did not finish (its budget ran out, or git could not be asked); what it found so far still stands.
     readonly incomplete?: string;
-}
-
-export interface RepairOptions {
-    readonly git: GitRunner;
-    readonly deadline: number;
-    readonly now?: () => number;
 }
 
 interface Fsck {
@@ -161,7 +156,7 @@ const restoreRefs = async (commonDir: string, stamp: string, git: GitRunner, dir
         // allow(silent-catch): a commit git cannot find is not one the ref can go back to.
         const there = ref.lastLogged === undefined ? false : await git(dir, ["cat-file", "-e", `${ref.lastLogged}^{commit}`]).then(() => true, () => false);
         if (there && ref.lastLogged !== undefined) {
-            await restoreRef(commonDir, ref.path, ref.lastLogged);
+            await writeFileAtomic(join(commonDir, ref.path), `${ref.lastLogged}\n`);
             restored.push(ref.path);
         } else {
             // A HEAD stays where it is (git needs the file); any other ref goes, so the rest of the repository reads.
@@ -174,18 +169,17 @@ const restoreRefs = async (commonDir: string, stamp: string, git: GitRunner, dir
     return { restored, lost };
 };
 
-/** Checks one repository's objects and refs, repairing what it can; `dir` is any checkout of it. */
-export const repairRepo = async (repo: string, dir: string, options: RepairOptions): Promise<RepoRepair> => {
-    const { git, deadline } = options;
-    const now = options.now ?? Date.now;
+/** Checks one repository's objects and refs, repairing what it can; `dir` is any checkout of it, `deadline` (epoch ms) when
+ *  the read of its loose objects stops. */
+export const repairRepo = async (repo: string, dir: string, git: GitRunner, deadline: number): Promise<RepoRepair> => {
     const gitDir = await gitDirOf(dir);
     const empty = { repo, scanned: 0, quarantined: [], rebuilt: [], missing: [], refsRestored: [], refsLost: [] };
     if (gitDir === undefined) {
         return { ...empty, incomplete: "no git dir" };
     }
     const commonDir = await commonDirOf(gitDir);
-    const stamp = new Date(now()).toISOString().replaceAll(":", "-");
-    const scan = await scanLooseObjects(commonDir, deadline, now);
+    const stamp = new Date().toISOString().replaceAll(":", "-");
+    const scan = await scanLooseObjects(commonDir, deadline);
     const quarantined = scan.bad.map(({ sha }) => sha);
     for (const object of scan.bad) {
         await quarantine(commonDir, stamp, object.path);

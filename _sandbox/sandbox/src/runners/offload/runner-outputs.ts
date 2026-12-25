@@ -81,7 +81,7 @@ const sha256Of = async (absolute: string): Promise<string> => {
 };
 
 // One output in the order it goes back, and how: said (`same`), or sent as `pieces` pieces and then its end.
-export type OutputSend = { readonly file: OutputFile; readonly same: true } | { readonly file: OutputFile; readonly same: false; readonly pieces: number };
+type OutputSend = { readonly file: OutputFile; readonly same: true } | { readonly file: OutputFile; readonly same: false; readonly pieces: number };
 
 export interface OutputPlan {
     readonly sends: readonly OutputSend[];
@@ -103,7 +103,6 @@ export const planOutputs = async (
     files: readonly OutputFile[],
     have: Readonly<Record<string, string>>,
     signal: AbortSignal,
-    ceiling: number = OUTPUTS_CEILING_BYTES,
 ): Promise<OutputPlan> => {
     const sends: OutputSend[] = [];
     const tooBig: string[] = [];
@@ -120,7 +119,7 @@ export const planOutputs = async (
             frames += 1;
             continue;
         }
-        if (sent + file.size > ceiling) {
+        if (sent + file.size > OUTPUTS_CEILING_BYTES) {
             tooBig.push(file.path);
             continue;
         }

@@ -3,7 +3,7 @@ import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import { childActor } from "../auth/principal.js";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
 import { conversationEntry } from "../conversations/registry/agents-store.testing.js";
-import { askedAudience, automationAudience, finishedAudience, notifyTurnFinished, OPERATORS } from "./push-audience.js";
+import { askedAudience, type Audience, automationAudience, notifyTurnFinished, OPERATORS } from "./push-audience.js";
 
 // A conversation's news is for the people who took part in it, as much of it as each asked for; a subagent's ending is
 // the conversation it reports to's to judge; a card down a family waits on the people at its top.
@@ -39,21 +39,25 @@ const entries = new Map<string, PersistedAgent>([
     ["channel", conversationEntry({ id: "channel", identity: { origin: { automationId: "chat-bridge", provider: "discord", channelId: "c1" } }, social: { owner: ADA, reactions: [] } })],
 ]);
 const entryOf = (id: string) => entries.get(id);
-const emailsOf = (audience: ReturnType<typeof askedAudience> | undefined) => (audience?.kind === "people" ? audience.emails : audience?.kind);
+const emailsOf = (audience: Audience | undefined) => (audience?.kind === "people" ? audience.emails : audience?.kind);
 
-test("a finished turn is news to who took part and wants all of it; never to a subagent's people, a channel's, or a program's", () => {
-    expect(emailsOf(finishedAudience(entryOf, "home-1"))).toEqual(["ada@example.com"]);
-    // Bob turned it off, Eve asked only for what waits on her, Fay follows it without having taken part, a reaction is no part.
-    expect(emailsOf(finishedAudience(entryOf, "chat"))).toEqual(["cy@example.com", "fay@example.com"]);
-    expect(finishedAudience(entryOf, "sub-a")).toBeUndefined();
-    expect(finishedAudience(entryOf, "sub-r")).toBeUndefined();
-    expect(finishedAudience(entryOf, "channel")).toBeUndefined();
-    expect(finishedAudience(entryOf, "program")).toBeUndefined();
-    expect(finishedAudience(entryOf, "gone")).toBeUndefined();
-});
-
-test("a finished turn's audience names the conversation it is about, so the sender can drop whoever it is hidden from", () => {
-    expect(finishedAudience(entryOf, "chat")).toMatchObject({ about: { startedBy: "bob@example.com", owner: { email: "bob@example.com" } } });
+test("a finished turn is news to who took part and wants all of it; never to a subagent's people, a channel's, or a program's", async () => {
+    const told = async (conversationId: string): Promise<Audience | undefined> => {
+        let heard: Audience | undefined;
+        const notifyIfAway = async (_notification: PushNotification, to: Audience) => {
+            heard = to;
+            return { delivered: 1, failed: 0 };
+        };
+        await notifyTurnFinished({ agents: { entry: entryOf }, pushSender: { notifyIfAway } }, { conversationId, prompt: "Tidy up", speaker: { kind: "person", email: "ada@example.com" }, outcome: { ok: true } });
+        return heard;
+    };
+    expect(emailsOf(await told("home-1"))).toEqual(["ada@example.com"]);
+    // Bob turned it off, Eve asked only for what waits on her, Fay follows it without having taken part, a reaction is no
+    // part. It names the conversation it is about, so the sender can drop whoever that is hidden from.
+    expect(await told("chat")).toMatchObject({ emails: ["cy@example.com", "fay@example.com"], about: { startedBy: "bob@example.com", owner: { email: "bob@example.com" } } });
+    for (const quiet of ["sub-a", "sub-r", "channel", "program", "gone"]) {
+        expect(await told(quiet)).toBeUndefined();
+    }
 });
 
 test("a card waits on the people at the top of its family who did not turn it off, and on the operators when that is nobody", () => {
@@ -95,14 +99,11 @@ describe("what an assistant sends its person", () => {
     };
     const signal = { prompt: "Watch fired", speaker: { kind: "sandbox", source: "automation:scrolling" } } as const;
 
-    test("its own words, as any chat's, whoever it answered", async () => {
+    test("its own words, whoever it answered; nothing when it had nothing to say", async () => {
         expect(await spoken({ ...signal, closing: "**Twenty minutes** of videos.\n\n- Want a break?" })).toMatchObject([
             { title: "Your assistant", body: "Twenty minutes of videos. Want a break?" },
         ]);
         expect(await spoken({ prompt: "What is on today?", speaker: { kind: "person", email: "ada@example.com" }, closing: "Two lessons." })).toMatchObject([{ body: "Two lessons." }]);
-    });
-
-    test("nothing when it was told something it had nothing to say about", async () => {
         expect(await spoken({ ...signal, closing: "Nothing to say." })).toEqual([]);
         expect(await spoken({ ...signal, closing: "" })).toEqual([]);
     });

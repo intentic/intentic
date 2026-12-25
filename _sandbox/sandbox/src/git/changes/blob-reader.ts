@@ -23,7 +23,7 @@ class BatchReader {
     private idle: ReturnType<typeof setTimeout> | undefined;
     ended = false;
 
-    constructor(dir: string) {
+    constructor(dir: string, onEnd: (reader: BatchReader) => void) {
         this.child = spawn("git", ["-C", dir, "cat-file", "--batch-command"], { stdio: ["pipe", "pipe", "pipe"] });
         this.child.stdout.on("data", (chunk: Buffer) => {
             this.buffered = this.buffered.length === 0 ? chunk : Buffer.concat([this.buffered, chunk]);
@@ -34,8 +34,11 @@ class BatchReader {
             clearTimeout(this.idle);
             this.waiting?.reject(why);
             this.waiting = undefined;
+            onEnd(this);
         };
         this.child.on("error", end);
+        // A git that died takes no more commands: the write fails here, and unheard would end the daemon.
+        this.child.stdin.on("error", end);
         this.child.on("exit", () => end(new Error("the blob reader exited")));
         // Its own diagnostics are git's to keep; a reader that is failing shows as rejected reads.
         this.child.stderr.resume();
@@ -53,7 +56,11 @@ class BatchReader {
                 const contents = await this.command(`contents ${info.oid}`, true);
                 return contents.missing ? undefined : contents.content;
             } finally {
-                this.idle = setTimeout(() => this.child.stdin.end(), IDLE_MS);
+                this.idle = setTimeout(() => {
+                    // Before the exit is seen, so a read in between starts a reader rather than writing to a closed one.
+                    this.ended = true;
+                    this.child.stdin.end();
+                }, IDLE_MS);
                 this.idle.unref();
             }
         });
@@ -81,17 +88,13 @@ class BatchReader {
         }
         const header = this.buffered.subarray(0, newline).toString("utf8");
         if (header.endsWith(" missing") || header.endsWith(" ambiguous")) {
-            this.buffered = this.buffered.subarray(newline + 1);
-            this.waiting = undefined;
-            waiting.resolve({ missing: true });
+            this.answer(newline + 1, { missing: true });
             return;
         }
         const [oid = "", , size = "0"] = header.split(" ");
         const bytes = Number(size);
         if (!waiting.contents) {
-            this.buffered = this.buffered.subarray(newline + 1);
-            this.waiting = undefined;
-            waiting.resolve({ missing: false, oid, size: bytes });
+            this.answer(newline + 1, { missing: false, oid, size: bytes });
             return;
         }
         if (this.buffered.length < newline + 1 + bytes + 1) {
@@ -99,9 +102,15 @@ class BatchReader {
         }
         // Copied out, since a view would pin every chunk it was cut from.
         const content = Buffer.from(this.buffered.subarray(newline + 1, newline + 1 + bytes));
-        this.buffered = this.buffered.subarray(newline + 1 + bytes + 1);
+        this.answer(newline + 1 + bytes + 1, { missing: false, oid, size: bytes, content });
+    }
+
+    // Hands the waiting command its reply, which took `used` bytes off the front.
+    private answer(used: number, reply: Reply): void {
+        this.buffered = this.buffered.subarray(used);
+        const waiting = this.waiting;
         this.waiting = undefined;
-        waiting.resolve({ missing: false, oid, size: bytes, content });
+        waiting?.resolve(reply);
     }
 }
 
@@ -115,7 +124,11 @@ export const readObject = async (dir: string, spec: string, maxBytes: number): P
     }
     let reader = readers.get(dir);
     if (reader === undefined || reader.ended) {
-        reader = new BatchReader(dir);
+        reader = new BatchReader(dir, (ended) => {
+            if (readers.get(dir) === ended) {
+                readers.delete(dir);
+            }
+        });
         readers.set(dir, reader);
     }
     // allow(silent-catch): an object git cannot produce reads as missing, which is this reader's contract.

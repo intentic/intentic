@@ -16,7 +16,6 @@ import { childBusy } from "../actor/subagent-roster.js";
 import type { AgentsRegistry } from "./agents-registry.js";
 import { type IsolatedAgent, isIsolated, type PersistedAgent } from "./agents-store.js";
 import { type PruneOptions, type PruneScope, pruneBuildOutputs, removeQuietly } from "../worktrees/build-outputs/build-outputs.js";
-import { releaseWarmLayers } from "../worktrees/cargo-warm.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 import { boardCard } from "./board-card.js";
 
@@ -478,9 +477,6 @@ export interface BuildOutputSweep {
     // Asked after each checkout: true ends the pass (the disk has room again).
     readonly enough?: () => Promise<boolean>;
     readonly remove?: (path: string) => Promise<void>;
-    // A conversation's overlays dir (isolation.ts overlaysDir), where a shared Cargo target's layers keep what its
-    // builds wrote (cargo-warm.ts); absent, only the checkout itself is swept.
-    readonly overlaysOf?: (id: string) => string;
 }
 
 export interface SweptCheckout {
@@ -510,11 +506,6 @@ const sweepOne = async (deps: AgentArchiveDeps, agent: AgentSummary, pass: Build
         const result = await pruneBuildOutputs(deps.agentWorktrees.worktreeDir(agent.id, repo), options);
         removed.push(...result.removed.map((path) => (repo === "root" ? path : `${repo}/${path}`)));
         unfinished ||= result.failed.length > 0 || result.skipped.length > 0;
-    }
-    if (pass.overlaysOf !== undefined) {
-        const warm = await releaseWarmLayers(pass.overlaysOf(agent.id), { scope, proceed, remove: pass.remove ?? removeQuietly });
-        removed.push(...warm.removed);
-        unfinished ||= warm.failed.length > 0 || warm.skipped.length > 0;
     }
     if (!unfinished) {
         pass.prunedAt.set(agent.id, { updatedAt: agent.updatedAt, scope });
@@ -565,13 +556,12 @@ export const reapOneBuildOutput = async (
     runningJobs: RunningJobs,
     id: string,
     remove: (path: string) => Promise<void> = removeQuietly,
-    overlaysOf?: (id: string) => string,
 ): Promise<SweptCheckout> => {
     const agent = boardCard(deps.agents, id);
     if (agent === undefined || !buildOutputsReapable(deps, runningJobs, agent, Date.now())) {
         throw new CheckoutBusy("something still runs in the conversation, or it waits on work that would build again");
     }
-    const pass: BuildOutputSweep = { now: Date.now(), quiet: NO_QUIET, runningJobs, prunedAt: new Map(), remove, ...(overlaysOf === undefined ? {} : { overlaysOf }) };
+    const pass: BuildOutputSweep = { now: Date.now(), quiet: NO_QUIET, runningJobs, prunedAt: new Map(), remove };
     const one = await sweepOne(deps, agent, pass, "all");
     return one ?? { id, removed: [] };
 };

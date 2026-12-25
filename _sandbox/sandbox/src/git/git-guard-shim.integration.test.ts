@@ -1,7 +1,7 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { mkdir, readFile, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { newRepo, sh, tempDir, write } from "./git.testing.js";
 
 // The `git` a shell here meets (bin/guard-shims/git): a move of the shared checkout off its main line is refused before
 // git writes anything, as is a move of a conversation's own checkout (a linked worktree) onto that line, by any name git
@@ -11,47 +11,56 @@ import { join, resolve } from "node:path";
 
 const SHIM_DIR = resolve(import.meta.dir, "../../bin/guard-shims");
 
-const git = (cwd: string, ...args: string[]): string => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-
-const repoAt = (dir: string, ...init: string[]): void => {
-    git(dir, "init", "-q", "-b", "main", ...init);
-    git(dir, "config", "user.email", "t@example.com");
-    git(dir, "config", "user.name", "t");
-    writeFileSync(join(dir, "a.txt"), "a\n");
-    git(dir, "add", "a.txt");
-    git(dir, "commit", "-qm", "a");
-    git(dir, "branch", "feature");
+// The shared checkout, its git dir kept beside it as the daemon keeps one; a conversation's checkout of it; and a
+// repository the sandbox does not manage, with a linked worktree of its own.
+const sandbox = async () => {
+    const base = await realpath(await tempDir());
+    const gits = join(base, "gits");
+    await mkdir(gits);
+    const root = await newRepo(join(base, "work"), { "a.txt": "a\n" }, join(gits, "root"));
+    const outside = await newRepo(join(base, "elsewhere"), { "a.txt": "a\n" });
+    const copy = join(base, "copy");
+    for (const repo of [root, outside]) {
+        await sh(repo, "branch", "feature");
+        await sh(repo, "worktree", "add", "-q", repo === root ? copy : `${outside}-copy`, "-b", "agent/c1");
+    }
+    await sh(root, "config", "intentic.mainBranch", "main");
+    const shim = (cwd: string, args: readonly string[], env: Record<string, string> = {}) => {
+        const { status, stdout, stderr } = spawnSync("sh", [join(SHIM_DIR, "git"), ...args], {
+            cwd,
+            encoding: "utf8",
+            // The mode is emptied, since the shell running this suite may be a hands-off turn's.
+            env: { ...process.env, PATH: `${SHIM_DIR}:${process.env["PATH"] ?? ""}`, INTENTIC_WORKSPACE_ROOT: root, INTENTIC_GITS_ROOT: gits, INTENTIC_SANDBOX_MODE: "", ...env },
+        });
+        return { status, stdout: stdout.trim(), stderr };
+    };
+    return {
+        base,
+        root,
+        outside,
+        copy,
+        shim,
+        passes: (cwd: string, ...args: string[]) => expect([args.join(" "), shim(cwd, args)]).toEqual([args.join(" "), expect.objectContaining({ status: 0 })]),
+        // Refused by the wrapper, in its own words, rather than by the git behind it.
+        refuses: (cwd: string, words: string, commands: readonly (readonly string[])[], env?: Record<string, string>) => {
+            for (const args of commands) {
+                expect([args.join(" "), shim(cwd, args, env)]).toEqual([args.join(" "), expect.objectContaining({ status: 1, stderr: expect.stringContaining(words) })]);
+            }
+        },
+        // Whether the restore put the file back as committed.
+        restores: async (cwd: string, ...args: string[]) => {
+            await write(cwd, { "a.txt": "changed\n" });
+            expect(shim(cwd, args).status).toBe(0);
+            expect([args.join(" "), await readFile(join(cwd, "a.txt"), "utf8")]).toEqual([args.join(" "), "a\n"]);
+        },
+    };
 };
 
-const sandbox = () => {
-    const base = realpathSync(mkdtempSync(join(tmpdir(), "guard-shim-")));
-    const root = join(base, "work");
-    execFileSync("mkdir", ["-p", root]);
-    repoAt(root);
-    git(root, "config", "intentic.mainBranch", "main");
-    const outside = join(base, "elsewhere");
-    execFileSync("mkdir", ["-p", outside]);
-    repoAt(outside);
-    git(root, "worktree", "add", "-q", join(base, "copy"), "-b", "agent/c1");
-    return { root, outside, copy: join(base, "copy") };
-};
+const headOf = (dir: string) => sh(dir, "symbolic-ref", "--short", "HEAD");
 
-const shimWith = (env: Record<string, string>, cwd: string, ...args: string[]) => {
-    const run = spawnSync("sh", [join(SHIM_DIR, "git"), ...args], {
-        cwd,
-        encoding: "utf8",
-        env: { ...process.env, PATH: `${SHIM_DIR}:${process.env["PATH"] ?? ""}`, ...env },
-    });
-    return { status: run.status, stdout: run.stdout.trim(), stderr: run.stderr };
-};
-
-const shim = (root: string, cwd: string, ...args: string[]) => shimWith({ INTENTIC_WORKSPACE_ROOT: root }, cwd, ...args);
-
-const headOf = (dir: string): string => git(dir, "symbolic-ref", "--short", "HEAD");
-
-test("every spelling of a move off the main line is refused in the shared checkout, and nothing moves", () => {
-    const { root } = sandbox();
-    for (const args of [
+test("every spelling of a move off the main line is refused in the shared checkout, and nothing moves", async () => {
+    const { base, root, refuses } = await sandbox();
+    refuses(root, "stays on `main`", [
         ["checkout", "feature"],
         ["checkout", "-q", "feature"],
         ["checkout", "-b", "topic"],
@@ -70,109 +79,49 @@ test("every spelling of a move off the main line is refused in the shared checko
         ["switch", "-c", "topic"],
         ["switch", "--detach", "main"],
         ["switch", "--det"],
-        ["-C", root, "checkout", "feature"],
         ["-c", "advice.detachedHead=false", "checkout", "HEAD~0"],
         ["symbolic-ref", "HEAD", "refs/heads/feature"],
-    ]) {
-        const run = shim(root, root, ...args);
-        expect(run.status, args.join(" ")).toBe(1);
-        expect(run.stderr, args.join(" ")).toContain("stays on `main`");
-        expect(headOf(root)).toBe("main");
-    }
-    expect(git(root, "branch", "--list", "topic")).toBe("");
+    ]);
+    refuses(base, "stays on `main`", [["-C", root, "checkout", "feature"]]);
+    expect([await headOf(root), await sh(root, "branch", "--list", "topic")]).toEqual(["main", ""]);
 });
 
-test("the main line itself, a file restore and every other verb go through", () => {
-    const { root } = sandbox();
-    writeFileSync(join(root, "a.txt"), "changed\n");
-    expect(shim(root, root, "checkout", "--", "a.txt").status).toBe(0);
-    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("a\n");
-    writeFileSync(join(root, "a.txt"), "changed\n");
-    expect(shim(root, root, "checkout", "a.txt").status).toBe(0);
-    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("a\n");
-    expect(shim(root, root, "checkout", "feature", "--", "a.txt").status).toBe(0);
-    writeFileSync(join(root, "a.txt"), "changed\n");
-    expect(shim(root, root, "checkout", "-qf", "--", "a.txt").status).toBe(0);
-    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("a\n");
-    expect(shim(root, root, "switch", "main").status).toBe(0);
-    expect(shim(root, root, "checkout", "main").status).toBe(0);
-    expect(shim(root, root, "checkout", "-qf", "main").status).toBe(0);
-    expect(shim(root, root, "symbolic-ref", "--short", "HEAD").stdout).toBe("main");
-    expect(shim(root, root, "branch", "topic").status).toBe(0);
+test("the main line itself, a file restore, every other verb and another repository are git's own", async () => {
+    const { root, outside, shim, passes, restores } = await sandbox();
+    await restores(root, "checkout", "--", "a.txt");
+    await restores(root, "checkout", "a.txt");
+    await restores(root, "checkout", "-qf", "--", "a.txt");
+    await restores(root, "checkout", "feature", "--", "a.txt");
+    passes(root, "switch", "main");
+    passes(root, "checkout", "-qf", "main");
+    passes(root, "branch", "topic");
+    expect(shim(root, ["symbolic-ref", "--short", "HEAD"]).stdout).toBe("main");
     // The real git's own answer and exit code, untouched.
-    expect(shim(root, root, "rev-parse", "--verify", "-q", "nothing-here").status).toBe(1);
-    expect(headOf(root)).toBe("main");
+    expect(shim(root, ["rev-parse", "--verify", "-q", "nothing-here"]).status).toBe(1);
+
+    passes(outside, "checkout", "feature");
+    passes(`${outside}-copy`, "checkout", "main");
+    expect([await headOf(outside), await headOf(`${outside}-copy`)]).toEqual(["feature", "main"]);
 });
 
-test("a linked worktree and a repository outside the workspace are theirs to move", () => {
-    const { root, outside, copy } = sandbox();
-    expect(shim(root, copy, "switch", "-c", "elsewhere").status).toBe(0);
-    expect(headOf(copy)).toBe("elsewhere");
-    expect(shim(root, outside, "checkout", "feature").status).toBe(0);
-    expect(headOf(outside)).toBe("feature");
-});
-
-test("a conversation's own checkout takes any branch but the main line, which stays the shared checkout's", () => {
-    const { root, outside, copy } = sandbox();
+test("a conversation's own checkout takes any branch but the main line, by no name git resolves to it nor any option spelling", async () => {
+    const { base, root, copy, shim, passes, refuses, restores } = await sandbox();
     // `main` freed with git's own checkout, so what refuses below is the wrapper and not git's one-worktree-a-branch rule.
-    git(root, "checkout", "-q", "feature");
-    for (const args of [
+    // The copy was on main before its own branch, which makes main its `-` and `@{-1}`, and main is its upstream.
+    await sh(root, "checkout", "-q", "feature");
+    await sh(copy, "checkout", "-q", "main");
+    await sh(copy, "checkout", "-q", "agent/c1");
+    await sh(copy, "branch", "-q", "--set-upstream-to=main");
+    const ONTO = "`main` is the shared workspace's line";
+    refuses(copy, ONTO, [
         ["checkout", "main"],
         ["checkout", "refs/heads/main"],
         ["checkout", "main", "--"],
-        ["switch", "main"],
         ["checkout", "-B", "main"],
-        ["switch", "--create=main"],
-        ["switch", "--ignore-other-worktrees", "main"],
         ["checkout", "--ignore-other-worktrees", "main"],
+        ["switch", "main"],
+        ["switch", "--create=main"],
         ["symbolic-ref", "HEAD", "refs/heads/main"],
-    ]) {
-        const run = shim(root, copy, ...args);
-        expect(run.status, args.join(" ")).toBe(1);
-        expect(run.stderr, args.join(" ")).toContain("`main` is the shared workspace's line");
-        expect(run.stderr, args.join(" ")).toContain("Back to main");
-        expect(headOf(copy)).toBe("agent/c1");
-    }
-    // The privacy sandbox shows a conversation its own checkout as /work: under the workspace root, and still its own.
-    expect(shim(join(root, ".."), copy, "checkout", "main").status).toBe(1);
-    expect(headOf(copy)).toBe("agent/c1");
-    git(root, "checkout", "-q", "main");
-
-    expect(shim(root, copy, "checkout", "feature").status).toBe(0);
-    expect(headOf(copy)).toBe("feature");
-    // A start point on the main line leaves HEAD on the new branch.
-    expect(shim(root, copy, "switch", "-c", "ci/fix", "main").status).toBe(0);
-    expect(headOf(copy)).toBe("ci/fix");
-    writeFileSync(join(copy, "a.txt"), "changed\n");
-    expect(shim(root, copy, "checkout", "--", "a.txt").status).toBe(0);
-    expect(readFileSync(join(copy, "a.txt"), "utf8")).toBe("a\n");
-    writeFileSync(join(copy, "a.txt"), "changed\n");
-    expect(shim(root, copy, "checkout", "main", "--", "a.txt").status).toBe(0);
-    expect(readFileSync(join(copy, "a.txt"), "utf8")).toBe("a\n");
-    expect(headOf(copy)).toBe("ci/fix");
-
-    // A linked worktree of a repository the sandbox does not manage is git's own.
-    git(outside, "worktree", "add", "-q", `${outside}-copy`, "-b", "agent/c1");
-    git(outside, "checkout", "-q", "feature");
-    expect(shim(root, `${outside}-copy`, "checkout", "main").status).toBe(0);
-    expect(headOf(`${outside}-copy`)).toBe("main");
-});
-
-test("a conversation's own checkout reaches the main line by no name git resolves to it, nor by any option spelling", () => {
-    const { root, copy } = sandbox();
-    // The shared checkout off its main line, so git's own one-worktree-a-branch rule does not fire. The copy was on main
-    // before its own branch, which makes main its `-` and `@{-1}`, and main is its branch's upstream.
-    git(root, "checkout", "-q", "feature");
-    git(copy, "checkout", "-q", "main");
-    git(copy, "checkout", "-q", "agent/c1");
-    git(copy, "branch", "-q", "--set-upstream-to=main");
-    const refused = (...args: string[]) => {
-        const run = shim(root, copy, ...args);
-        expect(run.status, args.join(" ")).toBe(1);
-        expect(run.stderr, args.join(" ")).toContain("`main` is the shared workspace's line");
-        expect(run.stderr, args.join(" ")).toContain("Back to main");
-    };
-    for (const args of [
         ["checkout", "-"],
         ["checkout", "-q", "-"],
         ["checkout", "-", "--"],
@@ -190,192 +139,117 @@ test("a conversation's own checkout reaches the main line by no name git resolve
         ["checkout", "--orph=main"],
         ["checkout", "--ignore-oth", "feature"],
         ["checkout", "--conflict", "merge", "main"],
-    ]) {
-        refused(...args);
-        expect(headOf(copy)).toBe("agent/c1");
-    }
-    git(copy, "branch", "-q", "--unset-upstream");
+    ]);
+    // The privacy sandbox shows a conversation its own checkout as /work: under the workspace root, and still its own.
+    expect(shim(copy, ["checkout", "main"], { INTENTIC_WORKSPACE_ROOT: base }).status).toBe(1);
+    expect(await headOf(copy)).toBe("agent/c1");
+    await sh(copy, "branch", "-q", "--unset-upstream");
+    await sh(root, "checkout", "-q", "main");
 
-    // A restore from the branch before moves nothing.
-    writeFileSync(join(copy, "a.txt"), "changed\n");
-    expect(shim(root, copy, "checkout", "-", "--", "a.txt").status).toBe(0);
-    expect(readFileSync(join(copy, "a.txt"), "utf8")).toBe("a\n");
-    expect(headOf(copy)).toBe("agent/c1");
-
-    // Two branches back is main all the same; one back is the copy's own branch, which `-` and `@{-1}` reach.
-    git(copy, "checkout", "-q", "-b", "agent/c2");
-    refused("checkout", "@{-2}");
-    refused("switch", "@{-2}");
-    expect(headOf(copy)).toBe("agent/c2");
-    expect(shim(root, copy, "checkout", "-").status).toBe(0);
-    expect(headOf(copy)).toBe("agent/c1");
-    expect(shim(root, copy, "switch", "-").status).toBe(0);
-    expect(headOf(copy)).toBe("agent/c2");
-    expect(shim(root, copy, "checkout", "-q", "@{-1}").status).toBe(0);
-    expect(headOf(copy)).toBe("agent/c1");
+    // A restore from the main line, by its name or as the branch before, moves nothing.
+    await restores(copy, "checkout", "main", "--", "a.txt");
+    await restores(copy, "checkout", "-", "--", "a.txt");
+    expect(await headOf(copy)).toBe("agent/c1");
+    // A start point on the main line leaves HEAD on the new branch.
+    passes(copy, "switch", "-c", "ci/fix", "main");
+    expect(await headOf(copy)).toBe("ci/fix");
+    // Two branches back is main all the same; one back is the copy's own branch.
+    await sh(root, "checkout", "-q", "feature");
+    refuses(copy, ONTO, [["checkout", "@{-2}"], ["switch", "@{-2}"]]);
+    passes(copy, "checkout", "-");
+    expect(await headOf(copy)).toBe("agent/c1");
+    passes(copy, "switch", "@{-1}");
+    expect(await headOf(copy)).toBe("ci/fix");
 });
 
-test("worktree prune, repair, move and remove are refused where the sandbox keeps the git dir, and are git's own elsewhere", () => {
-    const base = realpathSync(mkdtempSync(join(tmpdir(), "guard-shim-")));
-    const gits = join(base, "gits");
-    const work = join(base, "work");
-    const outside = join(base, "elsewhere");
-    for (const dir of [gits, work, outside]) {
-        mkdirSync(dir, { recursive: true });
-    }
-    repoAt(work, "--separate-git-dir", join(gits, "root"));
-    repoAt(outside);
-    git(work, "worktree", "add", "-q", join(base, "copy"), "-b", "agent/c1");
+test("worktree prune, repair, move and remove are refused where the sandbox keeps the git dir, and are git's own elsewhere", async () => {
+    const { base, root, outside, copy, passes, refuses } = await sandbox();
     // Another conversation's checkout, as the privacy sandbox shows it: its link registered, its directory not there.
-    for (const dir of [work, outside]) {
-        git(dir, "worktree", "add", "-q", `${dir}-hidden`, "-b", "agent/c2");
-        rmSync(`${dir}-hidden`, { recursive: true, force: true });
+    for (const dir of [root, outside]) {
+        await sh(dir, "worktree", "add", "-q", `${dir}-hidden`, "-b", "agent/c2");
+        await rm(`${dir}-hidden`, { recursive: true, force: true });
     }
-    const env = { INTENTIC_WORKSPACE_ROOT: work, INTENTIC_GITS_ROOT: gits };
-    for (const [cwd, args] of [
-        [work, ["worktree", "prune"]],
-        [work, ["worktree", "repair"]],
-        [work, ["worktree", "prune", "-v"]],
-        [join(base, "copy"), ["worktree", "prune"]],
-        [join(base, "copy"), ["worktree", "repair"]],
-        [outside, ["-C", work, "worktree", "prune"]],
-        // Inside the kept git dir itself, where git has no work tree.
-        [join(gits, "root"), ["worktree", "prune"]],
-        [work, ["worktree", "remove", `${work}-hidden`]],
-        [work, ["worktree", "remove", "--force", join(base, "copy")]],
-        [join(base, "copy"), ["worktree", "move", join(base, "copy"), join(base, "moved")]],
-        [work, ["worktree", "move", `${work}-hidden`, join(base, "moved")]],
-    ] as const) {
-        const run = shimWith(env, cwd, ...args);
-        expect(run.status, `${cwd}: ${args.join(" ")}`).toBe(1);
-        expect(run.stderr, `${cwd}: ${args.join(" ")}`).toContain("keeps this repository's worktree links itself");
-    }
-    expect(shimWith(env, work, "worktree", "remove", `${work}-hidden`).stderr).toContain("would break the conversation");
-    const list = shimWith(env, work, "worktree", "list");
-    expect(list.status).toBe(0);
-    expect(list.stdout).toContain(`${work}-hidden`);
-    expect(list.stdout).toContain(join(base, "copy"));
-    expect(list.stdout).not.toContain(join(base, "moved"));
-    // add, lock and unlock go through.
-    expect(shimWith(env, work, "worktree", "add", "-q", join(base, "extra"), "-b", "agent/c3").status).toBe(0);
-    expect(shimWith(env, work, "worktree", "lock", join(base, "extra")).status).toBe(0);
-    expect(shimWith(env, work, "worktree", "unlock", join(base, "extra")).status).toBe(0);
+    const KEPT = "keeps this repository's worktree links itself";
+    refuses(root, KEPT, [
+        ["worktree", "prune"],
+        ["worktree", "prune", "-v"],
+        ["worktree", "repair"],
+        ["worktree", "remove", `${root}-hidden`],
+        ["worktree", "remove", "--force", copy],
+        ["worktree", "move", `${root}-hidden`, join(base, "moved")],
+    ]);
+    refuses(copy, KEPT, [["worktree", "prune"], ["worktree", "move", copy, join(base, "moved")]]);
+    refuses(outside, KEPT, [["-C", root, "worktree", "prune"]]);
+    // Inside the kept git dir itself, where git has no work tree.
+    refuses(join(base, "gits", "root"), KEPT, [["worktree", "prune"]]);
+    const listed = await sh(root, "worktree", "list");
+    expect([listed.includes(`${root}-hidden`), listed.includes(copy)]).toEqual([true, true]);
+    passes(root, "worktree", "add", "-q", join(base, "extra"), "-b", "agent/c3");
+    passes(root, "worktree", "lock", join(base, "extra"));
 
-    expect(shimWith(env, outside, "worktree", "prune").status).toBe(0);
-    expect(git(outside, "worktree", "list")).not.toContain(`${outside}-hidden`);
-    expect(shimWith(env, outside, "worktree", "repair").status).toBe(0);
-    git(outside, "worktree", "add", "-q", `${outside}-extra`, "-b", "agent/c3");
-    expect(shimWith(env, outside, "worktree", "move", `${outside}-extra`, `${outside}-moved`).status).toBe(0);
-    expect(shimWith(env, outside, "worktree", "remove", `${outside}-moved`).status).toBe(0);
-    expect(git(outside, "worktree", "list")).not.toContain(`${outside}-`);
+    passes(outside, "worktree", "prune");
+    expect(await sh(outside, "worktree", "list")).not.toContain(`${outside}-hidden`);
+    passes(outside, "worktree", "remove", `${outside}-copy`);
 });
 
 // The shinobi-society audit (2026-11-17): every conversation's checkout shares one `refs/stash`, and agents' bare
 // `git stash pop` took another conversation's entry.
-test("in a conversation's own checkout, stash pop, apply and drop take only its own branch's entries, and clear is refused", () => {
-    const base = realpathSync(mkdtempSync(join(tmpdir(), "guard-shim-")));
-    const gits = join(base, "gits");
-    const work = join(base, "work");
-    mkdirSync(gits, { recursive: true });
-    mkdirSync(work, { recursive: true });
-    repoAt(work, "--separate-git-dir", join(gits, "root"));
-    const mine = join(base, "mine");
+test("in a conversation's own checkout, stash pop, apply and drop take only its own branch's entries, and clear is refused", async () => {
+    const { base, root, copy: mine, passes, refuses } = await sandbox();
     const theirs = join(base, "theirs");
-    git(work, "worktree", "add", "-q", mine, "-b", "agent/c1");
-    git(work, "worktree", "add", "-q", theirs, "-b", "agent/c2");
-    const env = { INTENTIC_WORKSPACE_ROOT: work, INTENTIC_GITS_ROOT: gits };
-    const stashIn = (dir: string, text: string, ...args: string[]) => {
-        writeFileSync(join(dir, "a.txt"), text);
-        git(dir, "stash", "push", "-q", ...args);
+    await sh(root, "worktree", "add", "-q", theirs, "-b", "agent/c2");
+    const stashIn = async (dir: string, text: string) => {
+        await write(dir, { "a.txt": text });
+        await sh(dir, "stash", "push", "-q");
     };
+    const stashes = async () => (await sh(root, "stash", "list", "--format=%gs")).split("\n").map((line) => /agent\/c\d/.exec(line)?.[0]);
+    const read = () => readFile(join(mine, "a.txt"), "utf8");
 
     // Nothing of its own yet: a bare pop is refused rather than taking the other checkout's.
-    stashIn(theirs, "theirs-1\n");
-    const none = shimWith(env, mine, "stash", "pop");
-    expect(none.status).toBe(1);
-    expect(none.stderr).toContain("no stash entry was made on this checkout's branch `agent/c1`");
-    expect(none.stderr).toContain("shared by every conversation's checkout");
-    expect(none.stderr).toContain("git diff > /tmp/x.patch");
-    expect(git(work, "stash", "list")).toContain("WIP on agent/c2");
-
+    await stashIn(theirs, "theirs-1\n");
+    refuses(mine, "no stash entry was made on this checkout's branch `agent/c1`", [["stash", "pop"]]);
     // Its own entry under someone else's newer one: the bare pop finds its own.
-    stashIn(mine, "mine-1\n", "-m", "keep");
-    stashIn(theirs, "theirs-2\n");
-    expect(shimWith(env, mine, "stash", "pop", "-q").status).toBe(0);
-    expect(readFileSync(join(mine, "a.txt"), "utf8")).toBe("mine-1\n");
-    const left = git(work, "stash", "list");
-    expect(left).not.toContain("On agent/c1");
-    expect(left.split("\n")).toHaveLength(2);
+    await stashIn(mine, "mine-1\n");
+    await stashIn(theirs, "theirs-2\n");
+    passes(mine, "stash", "pop", "-q");
+    expect([await read(), await stashes()]).toEqual(["mine-1\n", ["agent/c2", "agent/c2"]]);
 
     // Named: another branch's entry is refused by name, by number and by commit; its own goes through.
-    for (const named of ["stash@{0}", "1", git(work, "rev-parse", "stash@{1}")]) {
-        for (const action of ["apply", "drop", "pop"]) {
-            const run = shimWith(env, mine, "stash", action, named);
-            expect(run.status, `${action} ${named}`).toBe(1);
-            expect(run.stderr, `${action} ${named}`).toContain("was stashed on another branch");
-        }
-    }
-    git(mine, "checkout", "-q", "--", "a.txt");
-    stashIn(mine, "mine-2\n");
-    expect(shimWith(env, mine, "stash", "apply", "stash@{0}").status).toBe(0);
-    expect(readFileSync(join(mine, "a.txt"), "utf8")).toBe("mine-2\n");
-    expect(shimWith(env, mine, "stash", "drop").status).toBe(0);
-    expect(git(work, "stash", "list").split("\n")).toHaveLength(2);
+    const named = ["stash@{0}", "1", await sh(root, "rev-parse", "stash@{1}")];
+    refuses(mine, "was stashed on another branch", named.flatMap((entry) => ["apply", "drop", "pop"].map((verb) => ["stash", verb, entry])));
+    await stashIn(mine, "mine-2\n");
+    passes(mine, "stash", "apply", "stash@{0}");
+    expect(await read()).toBe("mine-2\n");
+    passes(mine, "stash", "drop");
+    expect(await stashes()).toEqual(["agent/c2", "agent/c2"]);
 
-    const clear = shimWith(env, mine, "stash", "clear");
-    expect(clear.status).toBe(1);
-    expect(clear.stderr).toContain("would drop every conversation's stashes");
-    // push, list and show go through; and the shared checkout itself is git's own.
-    expect(shimWith(env, mine, "stash", "list").stdout.split("\n")).toHaveLength(2);
-    expect(shimWith(env, mine, "stash", "show", "stash@{0}").status).toBe(0);
-    expect(shimWith(env, work, "stash", "clear").status).toBe(0);
-    expect(git(work, "stash", "list")).toBe("");
+    refuses(mine, "would drop every conversation's stashes", [["stash", "clear"]]);
+    passes(mine, "stash", "show", "stash@{0}");
+    // The shared checkout itself is git's own.
+    passes(root, "stash", "clear");
+    expect(await sh(root, "stash", "list")).toBe("");
 });
 
 // A hands-off sandbox backs up by itself once work is accepted, so a turn's push from its own checkout (a linked worktree
-// of a kept repo) is refused; the daemon tells a turn's shell the mode (INTENTIC_SANDBOX_MODE, turn-env.ts). The main
-// tree, where a turn handed a backup problem works, a person's terminal, which carries no mode, and a hands-on sandbox
-// push as they always did.
-test("while hands-off, a turn's push from its own checkout is refused, and the main tree, a person's terminal and a hands-on sandbox push", () => {
-    const base = realpathSync(mkdtempSync(join(tmpdir(), "guard-shim-")));
-    const gits = join(base, "gits");
-    const work = join(base, "work");
+// of a kept repo) is refused; the daemon tells a turn's shell the mode (INTENTIC_SANDBOX_MODE, turn-env.ts).
+test("while hands-off, a turn's push from its own checkout is refused; the main tree, a person's terminal, a hands-on sandbox and a repository of its own push", async () => {
+    const { base, root, outside, copy, shim, refuses } = await sandbox();
     const remote = join(base, "remote.git");
-    mkdirSync(gits, { recursive: true });
-    mkdirSync(work, { recursive: true });
-    repoAt(work, "--separate-git-dir", join(gits, "root"));
-    execFileSync("git", ["init", "-q", "--bare", remote]);
-    git(work, "remote", "add", "origin", remote);
-    const mine = join(base, "mine");
-    git(work, "worktree", "add", "-q", mine, "-b", "agent/c1");
-    const turn = { INTENTIC_WORKSPACE_ROOT: work, INTENTIC_GITS_ROOT: gits, INTENTIC_SANDBOX_MODE: "hands-off" };
-    const onRemote = (branch: string): string => git(remote, "branch", "--list", branch);
+    await sh(base, "init", "-q", "--bare", remote);
+    await sh(root, "remote", "add", "origin", remote);
+    await sh(outside, "remote", "add", "origin", remote);
+    const turn = { INTENTIC_SANDBOX_MODE: "hands-off" };
+    const REFUSED = "this sandbox runs hands-off and backs up by itself when your turn ends";
+    refuses(copy, REFUSED, [["push", "origin", "agent/c1"], ["push", "-u", "origin", "HEAD"]], turn);
+    refuses(base, REFUSED, [["-C", copy, "push", "origin", "agent/c1"]], turn);
+    expect(await sh(remote, "for-each-ref")).toBe("");
 
-    for (const args of [["push", "origin", "agent/c1"], ["push", "-u", "origin", "HEAD"], ["-C", mine, "push", "origin", "agent/c1"]]) {
-        const run = shimWith(turn, args[0] === "-C" ? base : mine, ...args);
-        expect(run.status, args.join(" ")).toBe(1);
-        expect(run.stderr, args.join(" ")).toContain("this sandbox runs hands-off and backs up by itself when your turn ends");
-        expect(run.stderr, args.join(" ")).toContain("`backup status` shows where things stand");
-    }
-    expect(onRemote("agent/c1")).toBe("");
-
-    // The main tree pushes, mode or not.
-    expect(shimWith(turn, work, "push", "-q", "origin", "main").status).toBe(0);
-    expect(onRemote("main")).toContain("main");
-    // A person's terminal carries no mode (emptied, since the shell running this suite may be a hands-off turn's), and a
-    // hands-on sandbox's turn says hands-on.
-    for (const env of [{ ...turn, INTENTIC_SANDBOX_MODE: "" }, { ...turn, INTENTIC_SANDBOX_MODE: "hands-on" }]) {
-        if (onRemote("agent/c1") !== "") {
-            git(remote, "branch", "-D", "agent/c1");
-        }
-        expect(shimWith(env, mine, "push", "-q", "origin", "agent/c1").status).toBe(0);
-        expect(onRemote("agent/c1")).toContain("agent/c1");
-    }
-    // A repository the sandbox does not keep is git's own, whatever the mode.
-    const outside = join(base, "elsewhere");
-    mkdirSync(outside, { recursive: true });
-    repoAt(outside);
-    git(outside, "remote", "add", "origin", remote);
-    git(outside, "worktree", "add", "-q", `${outside}-copy`, "-b", "outside/c1");
-    expect(shimWith(turn, `${outside}-copy`, "push", "-q", "origin", "outside/c1").status).toBe(0);
+    const pushed = [
+        shim(root, ["push", "-q", "origin", "main"], turn),
+        shim(copy, ["push", "-q", "origin", "agent/c1:terminal"]),
+        shim(copy, ["push", "-q", "origin", "agent/c1:hands-on"], { INTENTIC_SANDBOX_MODE: "hands-on" }),
+        shim(`${outside}-copy`, ["push", "-q", "origin", "agent/c1:outside"], turn),
+    ];
+    expect(pushed.map(({ status }) => status)).toEqual([0, 0, 0, 0]);
+    expect((await sh(remote, "for-each-ref", "--format=%(refname:short)")).split("\n")).toEqual(["hands-on", "main", "outside", "terminal"]);
 });

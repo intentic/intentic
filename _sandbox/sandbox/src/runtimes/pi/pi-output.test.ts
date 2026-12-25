@@ -28,13 +28,12 @@ interface Repair {
     readonly turnEnded: (event: object, ctx: object) => Promise<TurnEnd | undefined>;
 }
 interface RepairOptions {
-    readonly repairs: object;
+    readonly full: boolean;
     readonly tools: () => readonly string[];
     readonly report: (kind: string) => Promise<object>;
     readonly notify: (ctx: object, text: string) => void;
 }
 interface Source {
-    readonly REPAIRS: { readonly light: object; readonly full: object };
     readonly createRepair: (options: RepairOptions) => Repair;
     readonly resolveToolName: (name: string, allowed: readonly string[]) => string | undefined;
     readonly unknownToolText: (name: string, allowed: readonly string[]) => string;
@@ -43,7 +42,7 @@ interface Source {
 
 // The source as the extension holds it, read as a function body: plain declarations, no imports.
 // SAFETY: the returned names are the declarations PI_OUTPUT_SOURCE makes, with the shapes `Source` gives them.
-const source = new Function(`${PI_OUTPUT_SOURCE}\nreturn { REPAIRS, createRepair, resolveToolName, unknownToolText, textCalls };`)() as Source;
+const source = new Function(`${PI_OUTPUT_SOURCE}\nreturn { createRepair, resolveToolName, unknownToolText, textCalls };`)() as Source;
 
 const TOOLS = ["read", "bash", "edit", "write", "ask_user"];
 
@@ -53,7 +52,7 @@ const harness = (level: "light" | "full") => {
     const notices: string[] = [];
     const aborted: string[] = [];
     const repair = source.createRepair({
-        repairs: source.REPAIRS[level],
+        full: level === "full",
         tools: () => TOOLS,
         report: async (kind) => {
             reported.push(kind);

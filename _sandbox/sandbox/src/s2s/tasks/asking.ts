@@ -6,7 +6,7 @@ import { opt } from "../../opt.js";
 import { type AskerDeps, turnAskerOf } from "../askers.js";
 import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
 import type { S2sHearing } from "../heard.js";
-import type { S2sKinds } from "../messages/kinds.js";
+import { fromContact, type S2sKinds } from "../messages/kinds.js";
 import type { OutboxEntry, S2sOutbox, Settled } from "../messages/outbox.js";
 
 /* THE ASKING SIDE OF A CONTACT'S TASK, over this daemon's contacts and outbox (2026-11-27): which
@@ -107,13 +107,13 @@ export const registerAskingKinds = (
             await children.files(heard.contact.id, heard.task, { message: heard.envelope, files: [...heard.attachments] });
         }
     });
-    const unregister = kinds.register("task.update", async (received) => {
-        if (received.contact === undefined) {
-            return { refused: "not_contact", error: "only a contact sends a task's status" };
-        }
-        await children.heard(received.contact.id, received.payload.task, received.payload.status);
-        return { stored: true };
-    });
+    const unregister = kinds.register(
+        "task.update",
+        fromContact("sends a task's status", async ({ id }, { payload }) => {
+            await children.heard(id, payload.task, payload.status);
+            return { stored: true };
+        }),
+    );
     return () => {
         unhear();
         unregister();

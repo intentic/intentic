@@ -1,5 +1,5 @@
 import { type Backoff, createBackoff, serialLock } from "@intentic/base/async";
-import { CI_POLL_INTERVAL_MS, isPipelineInFlight, type PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import { CI_POLL_INTERVAL_MS, type CiFailedStep, isPipelineInFlight, type PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import type { Services } from "../composition.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { ciResultOf, dispatchCiRun, rememberCiRun } from "./events.js";
@@ -7,7 +7,7 @@ import { publishCiFeed } from "../seams/ci-feed-bus.js";
 import { opt } from "../opt.js";
 import { createCiFailureLog, vendorStatusOf } from "./logs/ci-failure-log.js";
 import { isMainLine } from "./main-line.js";
-import { forgeClientFor as ciClientFor, type ForgeClient as CiClient, type FailedStep } from "../forge/client.js";
+import { forgeClientFor as ciClientFor, type ForgeClient as CiClient } from "../forge/client.js";
 import type { FetchFn } from "../forge/http.js";
 import { ciProjects, type CiProject } from "./projects.js";
 import { whileHolds } from "../seams/gates/while-holds.js";
@@ -51,13 +51,13 @@ const failedInFlight = async (services: Services, client: CiClient, project: CiP
         return;
     }
     // Best-effort, as the job webhook it stands in for: a forge that will not list them now is asked on the next pass.
-    let steps: readonly FailedStep[] = [];
+    let steps: readonly CiFailedStep[] = [];
     try {
         steps = await client.failedSteps(project, run.runId);
     } catch (error) {
         services.logger.warn({ err: error, repo: project.repo, runId: run.runId }, "ci: a running run's failed jobs could not be read");
     }
-    for (const step of steps) {
+    for (const { job, id, ...said } of steps) {
         publishCiFeed({
             kind: "job",
             repo: project.repo,
@@ -65,20 +65,12 @@ const failedInFlight = async (services: Services, client: CiClient, project: CiP
             project: project.project,
             runId: run.runId,
             ...opt("workflow", run.workflow),
-            job: step.job,
+            job,
             branch: run.branch,
             sha: run.sha,
             status: "failed",
             url: run.url,
-            failed: {
-                jobId: step.id,
-                ...opt("step", step.step),
-                ...opt("steps", step.steps === undefined ? undefined : [...step.steps]),
-                ...opt("reason", step.reason),
-                ...opt("trigger", run.trigger),
-                ...opt("annotations", step.annotations === undefined ? undefined : [...step.annotations]),
-                ...opt("runner", step.runner),
-            },
+            failed: { jobId: id, ...said, ...opt("trigger", run.trigger) },
         });
     }
 };
@@ -115,7 +107,7 @@ export const createCiPoller = (
     // repo → the refused token and when to try it again.
     const refusals = new Map<string, Refusal>();
 
-    const pollRepo = async (project: Awaited<ReturnType<typeof ciProjects>>[number]): Promise<void> => {
+    const pollRepo = async (project: CiProject): Promise<void> => {
         const client = ciClientFor(project.account.provider, fetchFn);
         const listed = await client.listRuns(project, RUNS_PER_POLL);
         const terminal = listed.filter(isOver);

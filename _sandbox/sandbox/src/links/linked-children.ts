@@ -3,7 +3,7 @@ import type { S2sPayload } from "@intentic/sandbox-contract/schemas/s2s";
 import { childReportPrompt } from "@intentic/sandbox-contract/events/agent-words";
 import { linkedQuestionWords } from "@intentic/sandbox-contract/events/child-news";
 import { LINK_MAX_HOPS, type LinkTask, type LinkTaskStatus } from "@intentic/sandbox-contract/schemas/links";
-import { LINKED_PREFIX, newConversationId, ROUTE_CONVERSATION_PREFIX } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { LINK_CONVERSATION_PREFIX, LINKED_PREFIX, newConversationId, ROUTE_CONVERSATION_PREFIX } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
 import type { Logger } from "pino";
 import { familyRootOf } from "../auth/principal.js";
@@ -39,7 +39,6 @@ import {
     sendToContact,
     withContact,
 } from "./contact-children.js";
-import { LINK_CONVERSATION_PREFIX } from "./link-tasks.js";
 import { destinationAsPerson } from "./linked-destinations.js";
 import type { ReachAsPerson } from "./person-routes.js";
 
@@ -52,9 +51,6 @@ import type { ReachAsPerson } from "./person-routes.js";
 // ending reaches the parent as a spawned child's does: a parked wait takes it, or it wakes the parent. The far side's
 // words are another sandbox's agent's, so they reach the parent as outside content.
 
-// Every roster id a handed-over task gets, which also tells a supervisor's call which engine it is for. The prefix itself
-// lives with the ids (conversation-ids.ts).
-export { LINKED_PREFIX };
 // Characters of a report a wake says inline; the rest stays over there, and a wait hands it whole.
 const REPORT_CHARS = 4_000;
 
@@ -110,7 +106,7 @@ interface Engine extends ChildrenFile {
 }
 
 /** Where a linked task's work goes, in its parent's words. */
-export const linkedLandingWords = (sandbox: string): string =>
+const linkedLandingWords = (sandbox: string): string =>
     `Its work stays in the sandbox "${sandbox}": it ran in that sandbox's own copy of its repos and lands there, under that sandbox's own rules, never into your checkout.`;
 
 const reportCut = (report: string, childId: string): string =>

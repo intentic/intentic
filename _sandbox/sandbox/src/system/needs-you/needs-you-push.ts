@@ -27,7 +27,7 @@ const DOMAINS: ReadonlySet<RuntimeDomain> = new Set<RuntimeDomain>([
 const FILE_READS: ReadonlySet<string> = new Set(["capabilities", "environment", "extensions", "settings"]);
 
 /** Whether a batch of workspace paths moves a file the list reads; no paths means any of them may have. */
-export const filesMoveNeedsYou = (paths: readonly string[]): boolean => paths.length === 0 || staleQueryKeys(paths, []).some((key) => FILE_READS.has(key));
+const filesMoveNeedsYou = (paths: readonly string[]): boolean => paths.length === 0 || staleQueryKeys(paths, []).some((key) => FILE_READS.has(key));
 
 // The ref watch (git/remote/ref-watch.ts), handed in: git reaches this subsystem through netdisk and push, so it is not
 // imported from here.

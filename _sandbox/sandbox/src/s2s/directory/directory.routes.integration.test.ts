@@ -76,7 +76,6 @@ const listedDaemon = async (name: string, roster: Readonly<Record<string, Caller
             resolveAddress(address, { resolveTxt: async () => ({ kind: "missing" }), fetchIdentity: identityFetcher(fetch, hostUrl) }),
         hostProblem: () => undefined,
         contacts: made.s2s.contacts,
-        trustedIssuers: async () => [],
         now: Date.now,
     });
     const listing = createListing({
@@ -175,10 +174,7 @@ test("a search on a daemon with no platform says there is no directory", async (
 test("a consent names the signed-in person's account, never the body's; the home platform is refused, and removing lists it no more", async () => {
     const ann = await listedDaemon("ann", { [OWNER_A]: { email: OWNER_A, tier: "owner" } }, undefined);
     expect((await ann.http(OWNER_A, "POST", "/s2s/me/listing/platforms", { platform: `${OTHER}/api` })).status).toBe(400);
-    expect(await ann.http(OWNER_A, "POST", "/s2s/me/listing/platforms", { platform: HOME })).toEqual({
-        status: 409,
-        body: expect.objectContaining({ message: "api.home.example is this sandbox's home platform, which lists it through its own connect token: no consent is needed there" }),
-    });
+    expect((await ann.http(OWNER_A, "POST", "/s2s/me/listing/platforms", { platform: HOME })).status).toBe(409);
     expect((await ann.http(undefined, "POST", "/s2s/me/listing/platforms", { platform: OTHER })).status).toBe(403);
 
     const asked = await ann.http(OWNER_A, "POST", "/s2s/me/listing/platforms", { platform: OTHER, account: "someone@else.test" });

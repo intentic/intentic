@@ -3,55 +3,40 @@ import { ioPoolState, startIoPoolProbe } from "./io-pool-probe.js";
 
 const quiet = { warn: () => undefined, info: () => undefined };
 
-test("a first stat answered is a pool answering, read back as /health reads it", () => {
-    const pending: (() => void)[] = [];
-    const probe = startIoPoolProbe(quiet, { probe: (done) => void pending.push(done), now: () => 0, everyMs: 86_400_000 });
-    expect(pending).toHaveLength(1);
-    expect(probe.state()).toEqual({ state: "answering", stalls: 0 });
-    pending.shift()?.();
-    expect(probe.state()).toEqual({ state: "answering", lastMs: 0, stalls: 0 });
-    expect(ioPoolState()).toEqual(probe.state());
-    probe.stop();
-});
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => jest.useRealTimers());
 
-// A pool whose answers the test hands back by hand, on a clock it moves by hand.
-test("only one stat is ever in flight, however long the pool holds it", async () => {
-    let clock = 0;
+// A pool whose answers the test hands back by hand.
+test("only one stat is ever in flight, however long the pool holds it, and a stall is said once and again when it ends", () => {
     const pending: (() => void)[] = [];
     const warned: unknown[] = [];
     const told: unknown[] = [];
     const probe = startIoPoolProbe(
         { warn: (fields: unknown) => void warned.push(fields), info: (fields: unknown) => void told.push(fields) },
-        { probe: (done) => void pending.push(done), now: () => clock, everyMs: 5, stalledAfterMs: 1_000 },
+        { probe: (done) => void pending.push(done), now: () => Date.now() },
     );
+    expect(probe.state()).toEqual({ state: "answering", stalls: 0 });
     pending.shift()?.();
-    // The timer sends the next stat; it hangs.
-    await Bun.sleep(20);
-    expect(pending).toHaveLength(1);
-    clock += 999;
-    await Bun.sleep(20);
+    expect(ioPoolState()).toEqual({ state: "answering", lastMs: 0, stalls: 0 });
+    // The timer sends the next stat; it hangs past the five seconds a stall is.
+    jest.advanceTimersByTime(10_000);
+    jest.advanceTimersByTime(4_999);
     expect(probe.state().state).toBe("answering");
-    clock += 1;
-    await Bun.sleep(20);
     // Many ticks later, still the one stat, and the stall said once.
+    jest.advanceTimersByTime(55_001);
     expect(pending).toHaveLength(1);
-    expect(probe.state()).toMatchObject({ state: "stalled", pendingMs: 1_000, stalls: 1 });
-    expect(warned).toHaveLength(1);
-    expect(warned[0]).toMatchObject({ ioPool: { pendingMs: 1_000, stalls: 1 } });
+    expect(probe.state()).toMatchObject({ state: "stalled", pendingMs: 60_000, stalls: 1 });
+    expect(warned).toMatchObject([{ ioPool: { pendingMs: 10_000, stalls: 1 } }]);
 
-    clock += 4_000;
     pending.shift()?.();
-    expect(told).toEqual([{ ioPool: { tookMs: 5_000, stalls: 1 } }]);
-    expect(probe.state()).toEqual({ state: "answering", lastMs: 5_000, stalls: 1 });
+    expect(told).toEqual([{ ioPool: { tookMs: 60_000, stalls: 1 } }]);
+    expect(probe.state()).toEqual({ state: "answering", lastMs: 60_000, stalls: 1 });
     probe.stop();
     expect(ioPoolState()).toBeUndefined();
 });
 
 // 2026-12-07: the probe runs while the pool can be held (work, an editor, a network share), not on an idle daemon.
 describe("following an activity", () => {
-    beforeEach(() => jest.useFakeTimers());
-    afterEach(() => jest.useRealTimers());
-
     test("rests while the activity does not hold, and looks at once when it begins", () => {
         const busy = activityCell();
         let sent = 0;
@@ -59,7 +44,7 @@ describe("following an activity", () => {
             sent += 1;
             done();
         };
-        const probe = startIoPoolProbe(quiet, { probe: answer, now: () => Date.now(), everyMs: 10_000 });
+        const probe = startIoPoolProbe(quiet, { probe: answer, now: () => Date.now() });
         probe.follow(busy);
         const atRest = sent;
         jest.advanceTimersByTime(60 * 60_000);
@@ -80,7 +65,7 @@ describe("following an activity", () => {
         let clock = 0;
         const probe = startIoPoolProbe(
             { warn: (fields: unknown) => void warned.push(fields), info: () => undefined },
-            { probe: (done) => void pending.push(done), now: () => clock, everyMs: 10_000, stalledAfterMs: 5_000 },
+            { probe: (done) => void pending.push(done), now: () => clock },
         );
         pending.shift()?.();
         probe.follow(activityCell());

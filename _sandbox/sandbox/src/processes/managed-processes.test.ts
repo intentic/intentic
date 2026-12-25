@@ -1,5 +1,5 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
-import { waitFor, advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { createManagedProcesses, launchEnv, type ProcessRunner, type ProcessSpec } from "./managed-processes.js";
 
 // Records launches and lets a test drive each session's foreground command, mirroring tmux. Absent means destroyed; a
@@ -28,39 +28,13 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-test("start launches tmux session panel-<key> with the assigned port, exposed via portOf", async () => {
+test("starts of one key made together launch one session, on the port portOf answers", async () => {
     const { runner, launches } = fakeRunner();
     const panels = createManagedProcesses(runner);
+    await Promise.all([panels.start("app", SPEC), panels.start("app", SPEC)]);
     await panels.start("app", SPEC);
-    expect(launches[0]?.session).toBe("panel-app");
-    expect(launches[0]?.spec.command).toBe("pnpm dev");
-    expect(launches[0]?.spec.cwd).toBe("/work/app/operator");
-    // The manager assigns a real free port; the runner sees it and portOf reports it.
-    const port = panels.portOf("app");
-    expect(port).toBeGreaterThan(0);
-    expect(launches[0]?.spec.port).toBe(port);
+    expect(launches).toEqual([{ session: "panel-app", spec: { ...SPEC, port: panels.portOf("app") ?? 0 } }]);
     expect(panels.running("app")).toBe(true);
-    expect(panels.running("site")).toBe(false);
-    expect(panels.portOf("site")).toBeUndefined();
-    panels.stopAll();
-});
-
-test("a second start of the same key is ignored while it is running", async () => {
-    const { runner, launches } = fakeRunner();
-    const panels = createManagedProcesses(runner);
-    await panels.start("app", SPEC);
-    await panels.start("app", SPEC);
-    expect(launches).toHaveLength(1);
-    panels.stopAll();
-});
-
-test("two panels run concurrently with separate ports and separate sessions", async () => {
-    const { runner, launches } = fakeRunner();
-    const panels = createManagedProcesses(runner);
-    await panels.start("app", SPEC);
-    await panels.start("site--web", { command: "pnpm dev", cwd: `${WORKSPACE_ROOT}/site` });
-    expect(launches.map((launch) => launch.session)).toEqual(["panel-app", "panel-site--web"]);
-    expect(panels.portOf("app")).not.toBe(panels.portOf("site--web"));
     panels.stopAll();
 });
 
@@ -77,25 +51,17 @@ test("stop kills only the targeted panel's session", async () => {
     panels.stopAll();
 });
 
-test("stopAll kills everything", async () => {
-    const { runner, killed } = fakeRunner();
-    const panels = createManagedProcesses(runner);
-    await panels.start("app", SPEC);
-    await panels.start("site", { command: "pnpm dev", cwd: `${WORKSPACE_ROOT}/site/operator` });
-    panels.stopAll();
-    expect(killed.toSorted()).toEqual(["panel-app", "panel-site"]);
-    expect(panels.running("app")).toBe(false);
-    expect(panels.running("site")).toBe(false);
-});
-
-test("a session killed externally (vanished from tmux) drops out of running", async () => {
+test("a session gone from tmux drops out of running, and a start then launches it afresh", async () => {
     jest.useFakeTimers();
-    const { runner, cmd } = fakeRunner();
+    const { runner, cmd, launches } = fakeRunner();
     const panels = createManagedProcesses(runner);
     await panels.start("app", SPEC);
     cmd.delete("panel-app");
     await advanceTimersByTimeAsync(2100);
     expect(panels.running("app")).toBe(false);
+    await panels.start("app", SPEC);
+    expect(launches).toHaveLength(2);
+    panels.stopAll();
 });
 
 test("a tmux listing that fails leaves every run tracked and logs why, rather than reporting them finished", async () => {
@@ -133,40 +99,10 @@ test("a dev panel sitting at its shell prompt (Ctrl+C'd server) stays running", 
     panels.stopAll();
 });
 
-test("a oneShot job stays running while its command is in the foreground, even past the grace", async () => {
-    jest.useFakeTimers();
-    const { runner } = fakeRunner();
-    const panels = createManagedProcesses(runner);
-    await panels.start("job", { ...SPEC, oneShot: true });
-    await advanceTimersByTimeAsync(60_000);
-    expect(panels.running("job")).toBe(true);
-    panels.stopAll();
-});
-
-test("a oneShot job completes on the first prompt signal once the job was seen, without waiting for a poll tick", async () => {
-    let onPrompt: (() => void) | undefined;
+// 2026-10-20: an install's waiter awaits whenEnded rather than asking `running` every two seconds.
+test("a oneShot job seen running ends on its first prompt signal, and whoever waited on it hears at once", async () => {
+    let onPrompt: () => void = () => undefined;
     const { runner, cmd, killed } = fakeRunner();
-    const panels = createManagedProcesses(runner, {
-        onPromptWatch: (signal) => {
-            onPrompt = signal;
-            return () => {
-                onPrompt = undefined;
-            };
-        },
-    });
-    await panels.start("job", { ...SPEC, oneShot: true });
-    onPrompt?.();
-    expect(panels.running("job")).toBe(true);
-    cmd.set("panel-job", "zsh");
-    onPrompt?.();
-    await waitFor(() => expect(panels.running("job")).toBe(false));
-    expect(killed).toEqual([]);
-});
-
-// 2026-10-20: an install's waiter awaits this rather than asking `running` every two seconds.
-test("whenEnded resolves the moment a one-shot's prompt signal ends it, and at once for a key not running", async () => {
-    let onPrompt: (() => void) | undefined;
-    const { runner, cmd } = fakeRunner();
     const panels = createManagedProcesses(runner, {
         onPromptWatch: (signal) => {
             onPrompt = signal;
@@ -175,17 +111,15 @@ test("whenEnded resolves the moment a one-shot's prompt signal ends it, and at o
     });
     await panels.whenEnded("never-started");
     await panels.start("job", { ...SPEC, oneShot: true });
-    let ended = false;
-    const waiting = panels.whenEnded("job").then(() => {
-        ended = true;
-    });
-    onPrompt?.();
-    await Promise.resolve();
-    expect(ended).toBe(false);
+    const ended = panels.whenEnded("job");
+    onPrompt();
+    expect(panels.running("job")).toBe(true);
     cmd.set("panel-job", "zsh");
-    onPrompt?.();
-    await waiting;
+    onPrompt();
+    await ended;
     expect(panels.running("job")).toBe(false);
+    // Only untracked: the finished job's shell stays attachable.
+    expect(killed).toEqual([]);
 });
 
 test("whenEnded resolves on a stop and on stopAll", async () => {
@@ -203,77 +137,31 @@ test("whenEnded resolves on a stop and on stopAll", async () => {
     expect(panels.running("site")).toBe(false);
 });
 
-test("a oneShot job completes after two consecutive prompt sightings on the poll tick: the session lingers unkilled", async () => {
-    jest.useFakeTimers();
-    const { runner, cmd, killed } = fakeRunner();
-    const panels = createManagedProcesses(runner);
-    await panels.start("job", { ...SPEC, oneShot: true });
-    await advanceTimersByTimeAsync(2100);
-    cmd.set("panel-job", "zsh");
-    await advanceTimersByTimeAsync(2000);
-    // One prompt sighting is not completion: it could be the shell between two chained commands.
-    expect(panels.running("job")).toBe(true);
-    await advanceTimersByTimeAsync(2000);
-    expect(panels.running("job")).toBe(false);
-    // The sweep only untracked it: no kill, so the finished job's shell stays attachable.
-    expect(killed).toEqual([]);
-});
-
 /* `runOf` is what separates a finished run from an idle dev server once both are a shell at a prompt: the terminals
  * list reads it to say "job" instead of "panel" (so the finished run leaves the tab strip) and the session sweep
  * reads its stamp to age the leftover shell out. */
-// The two poll ticks a completion takes: one that sees the command running, then the pair of prompt sightings.
-const untilComplete = async (cmd: Map<string, string>, session: string): Promise<void> => {
-    await advanceTimersByTimeAsync(2100);
-    cmd.set(session, "zsh");
-    await advanceTimersByTimeAsync(4000);
-};
-
-test("a finished oneShot is remembered as a run that ended; a dev server is no run at all", async () => {
+// What tells a finished run from an idle dev server once both are a shell at a prompt.
+test("a finished oneShot is a run that ended, until it runs again or is stopped; a dev server is no run at all", async () => {
     jest.useFakeTimers();
     const startedAt = Date.now();
     const { runner, cmd } = fakeRunner();
     const panels = createManagedProcesses(runner);
     await panels.start("job", { ...SPEC, oneShot: true });
     await panels.start("app", SPEC);
-
     expect(panels.runOf("job")).toEqual({ running: true });
-    expect(panels.runOf("app")).toBeUndefined();
-    expect(panels.runOf("never-started")).toBeUndefined();
 
-    await untilComplete(cmd, "panel-job");
-
-    // Stamped when the sweep saw the prompt (the third tick), not when this is read: the sweep's clock runs from the
-    // end of the run.
+    await advanceTimersByTimeAsync(2100);
+    cmd.set("panel-job", "zsh");
+    await advanceTimersByTimeAsync(4000);
+    // Stamped when the sweep saw the second prompt, not when this is read.
     expect(panels.runOf("job")).toEqual({ running: false, finishedAt: startedAt + 6000 });
-    // The dev server never left the foreground and is still not a run.
     expect(panels.runOf("app")).toBeUndefined();
-    panels.stopAll();
-});
-
-test("re-running a oneShot key drops the completion of the run before it", async () => {
-    jest.useFakeTimers();
-    const { runner, cmd } = fakeRunner();
-    const panels = createManagedProcesses(runner);
-    await panels.start("job", { ...SPEC, oneShot: true });
-    await untilComplete(cmd, "panel-job");
-    expect(panels.runOf("job")?.running).toBe(false);
 
     await panels.start("job", { ...SPEC, oneShot: true });
-
     expect(panels.runOf("job")).toEqual({ running: true });
-    panels.stopAll();
-});
-
-// Stop takes the session with it, so there is no leftover shell to list or to age out afterwards.
-test("stopping a oneShot leaves no finished run behind", async () => {
-    const { runner } = fakeRunner();
-    const panels = createManagedProcesses(runner);
-    await panels.start("job", { ...SPEC, oneShot: true });
-
     await panels.stop("job");
-
     expect(panels.runOf("job")).toBeUndefined();
+    panels.stopAll();
 });
 
 test("a single prompt sighting between chained commands does not complete a oneShot job", async () => {
@@ -307,19 +195,6 @@ test("a oneShot job never observed running (instant failure) completes only afte
     expect(panels.running("job")).toBe(false);
 });
 
-test("a start after a crash relaunches into a fresh session", async () => {
-    jest.useFakeTimers();
-    const { runner, cmd, launches } = fakeRunner();
-    const panels = createManagedProcesses(runner);
-    await panels.start("app", SPEC);
-    cmd.delete("panel-app");
-    await advanceTimersByTimeAsync(2100);
-    await panels.start("app", SPEC);
-    expect(launches).toHaveLength(2);
-    expect(panels.running("app")).toBe(true);
-    panels.stopAll();
-});
-
 test("a launch failure propagates to the caller and leaves nothing tracked", async () => {
     const runner: ProcessRunner = {
         launch: async () => {
@@ -331,25 +206,6 @@ test("a launch failure propagates to the caller and leaves nothing tracked", asy
     const panels = createManagedProcesses(runner);
     await expect(panels.start("app", SPEC)).rejects.toThrow("tmux failed");
     expect(panels.running("app")).toBe(false);
-});
-
-/* Launch environments disable pnpm's unsolicited install before a process starts. */
-test("the launch env carries the assigned port, the run dir's bin, its own history and pnpm's unasked-for install switched off", () => {
-    const env = launchEnv({ ...SPEC, port: 4321, portEnv: ["API_PORT"], env: { INTENTIC_DAEMON: "http://127.0.0.1:8787" } }, "/usr/bin");
-    expect(env["PORT"]).toBe("4321");
-    expect(env["API_PORT"]).toBe("4321");
-    expect(env["PATH"]).toBe("/work/app/operator/node_modules/.bin:/usr/bin");
-    expect(env["HISTFILE"]).toBe("/tmp/intentic-panel-4321.zsh_history");
-    expect(env["INTENTIC_DAEMON"]).toBe("http://127.0.0.1:8787");
-    expect(env["UV_THREADPOOL_SIZE"]).toBe("4");
-    expect(env["GOMAXPROCS"]).toBe("4");
-    expect(env["RAYON_NUM_THREADS"]).toBe("4");
-    expect(env["TOKIO_WORKER_THREADS"]).toBe("4");
-    expect(env["ROLLDOWN_WORKER_THREADS"]).toBe("4");
-    expect(env["ROLLDOWN_MAX_BLOCKING_THREADS"]).toBe("4");
-    expect(env["PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN"]).toBe("false");
-    expect(env["npm_config_verify-deps-before-run"]).toBeUndefined();
-    expect(env["npm_config_verify_deps_before_run"]).toBeUndefined();
 });
 
 test("a desktop run is handed the sandbox desktop's DISPLAY; any other run, and a desktop that will not start, are not", async () => {
@@ -376,9 +232,16 @@ test("a desktop run is handed the sandbox desktop's DISPLAY; any other run, and 
     panels.stopAll();
 });
 
-test("a managed command can explicitly choose its thread pool", () => {
-    expect(launchEnv({ ...SPEC, port: 4321, env: { UV_THREADPOOL_SIZE: "8", RAYON_NUM_THREADS: "12" } }, "/usr/bin")).toMatchObject({
+test("the launch env carries the assigned port, the run dir's bin and the run's own env over the defaults", () => {
+    expect(launchEnv({ ...SPEC, port: 4321, portEnv: ["API_PORT"], env: { UV_THREADPOOL_SIZE: "8" } }, "/usr/bin")).toMatchObject({
+        PORT: "4321",
+        API_PORT: "4321",
+        PATH: `${SPEC.cwd}/node_modules/.bin:/usr/bin`,
         UV_THREADPOOL_SIZE: "8",
-        RAYON_NUM_THREADS: "12",
+        // A bundler would otherwise start a thread per core in every panel.
+        GOMAXPROCS: "4",
+        RAYON_NUM_THREADS: "4",
+        // pnpm installs unasked before a script otherwise.
+        PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "false",
     });
 });

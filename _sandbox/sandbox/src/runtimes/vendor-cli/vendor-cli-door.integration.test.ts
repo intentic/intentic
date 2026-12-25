@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -98,49 +99,42 @@ const settledStatus = async (door: AccountDoor, handshake: string): Promise<Logi
     }
 };
 
-test("the CLI's page and code reach the card, and its approved home becomes the account's", async () => {
-    const { door, store, forgotten } = doorOver();
+// Signs in as `email` through the scripted CLI, to the end of the attempt.
+const signIn = async (door: AccountDoor, email: string) => {
     const started = await door.start("kimi-cli");
-    expect(started).toEqual(
-        expect.objectContaining({ url: "https://example.com/device?user_code=ABCD-EFGH", code: "ABCD-EFGH", flow: "device", variant: "kimi-cli" }),
-    );
-    await writeFile(join(attemptDir(started.handshake), "approve"), "me@example.com");
-    const status = await settledStatus(door, started.handshake);
-    expect(status).toEqual({
-        status: "ok",
-        account: expect.objectContaining({ email: "me@example.com", label: "me@example.com", variant: "kimi-cli" }),
-    });
-    const [row] = await door.list(false);
-    expect(row).toEqual(expect.objectContaining({ email: "me@example.com", variant: "kimi-cli" }));
-    // The CLI's own token file, moved whole into the account's home; the attempt's directory is gone.
-    expect(JSON.parse(await readFile(join(store.homeOf(row!.id), "credentials", "kimi.json"), "utf8"))).toEqual(
-        expect.objectContaining({ access_token: "t" }),
-    );
-    await expect(readFile(join(attemptDir(started.handshake), "approve"), "utf8")).rejects.toThrow();
-    expect(forgotten.models).toBe(1);
-});
+    await writeFile(join(attemptDir(started.handshake), "approve"), email);
+    return { started, status: await settledStatus(door, started.handshake) };
+};
 
-test("the same person signing in again lands on their account's id", async () => {
-    const { door } = doorOver();
-    const first = await door.start("kimi-cli");
-    await writeFile(join(attemptDir(first.handshake), "approve"), "me@example.com");
-    await settledStatus(door, first.handshake);
-    const second = await door.start("kimi-cli");
-    await writeFile(join(attemptDir(second.handshake), "approve"), "ME@example.com");
-    await settledStatus(door, second.handshake);
-    const rows = await door.list(false);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.id).toBe(first.handshake);
+test("an approved sign-in's home becomes the account's, the same person's next one replaces it, and disconnecting removes it", async () => {
+    const { door, store, dropped, forgotten } = doorOver();
+    const { started, status } = await signIn(door, "me@example.com");
+    const id = started.handshake;
+    expect(started).toMatchObject({ url: "https://example.com/device?user_code=ABCD-EFGH", code: "ABCD-EFGH", flow: "device", variant: "kimi-cli" });
+    expect(status).toMatchObject({ status: "ok", account: { email: "me@example.com", label: "me@example.com", variant: "kimi-cli" } });
+    // The CLI's own token file, moved whole into the account's home; the attempt's directory is gone.
+    const tokens = join(store.homeOf(id), "credentials", "kimi.json");
+    expect(JSON.parse(await readFile(tokens, "utf8"))).toMatchObject({ access_token: "t" });
+    expect(existsSync(attemptDir(id))).toBe(false);
+    expect(forgotten.models).toBe(1);
+
+    await signIn(door, "ME@example.com");
+    // With no way to ask the CLI what is left, a forced list carries no reading.
+    expect(await door.list(true)).toEqual([expect.objectContaining({ id, email: "ME@example.com" })]);
+    expect((await door.list(false))[0]).not.toHaveProperty("usage");
+    expect(JSON.parse(await readFile(tokens, "utf8"))).toMatchObject({ user: { email: "ME@example.com" } });
+
+    dropped.length = 0;
+    await door.forget(id);
+    expect(dropped).toEqual([`kimi-cli:${id}`]);
+    expect(await door.list(false)).toEqual([]);
+    expect(existsSync(store.homeOf(id))).toBe(false);
 });
 
 test("a CLI that says what its account has left is read on sign-in and on demand, and its rows carry the reading", async () => {
     const { door, refreshed, readings } = doorOver({ ...FAKE, usage: { method: "_usage", endpoint: "fake:usage", parse: () => undefined, unread: () => "" } });
-    const started = await door.start("kimi-cli");
-    await writeFile(join(attemptDir(started.handshake), "approve"), "me@example.com");
-    await settledStatus(door, started.handshake);
+    const { started } = await signIn(door, "me@example.com");
     const own = { scope: { providers: ["kimi"], account: started.handshake }, maxAgeMs: 0, watched: true };
-    expect(refreshed).toEqual([own]);
-
     const usage: AccountUsage = { measuredAt: 1, groups: [] };
     readings[started.handshake] = usage;
     expect((await door.list(false)).map((row) => row.usage)).toEqual([usage]);
@@ -150,31 +144,10 @@ test("a CLI that says what its account has left is read on sign-in and on demand
     expect(refreshed).toEqual([own, { ...own, withinMs: 9_000 }]);
 });
 
-test("a CLI with no way to ask is never asked, and its row carries no reading", async () => {
-    const { door, refreshed } = doorOver();
-    const started = await door.start("kimi-cli");
-    await writeFile(join(attemptDir(started.handshake), "approve"), "me@example.com");
-    await settledStatus(door, started.handshake);
-    const [row] = await door.list(true);
-    expect(row).not.toHaveProperty("usage");
-    expect(refreshed).toEqual([]);
-});
-
 test("a sign-in the vendor refuses ends with the CLI's own words, and leaves no account", async () => {
     const { door } = doorOver();
     const started = await door.start("kimi-cli");
     await writeFile(join(attemptDir(started.handshake), "deny"), "");
-    expect(await settledStatus(door, started.handshake)).toEqual({ status: "error", error: expect.stringContaining("Login failed: access denied") });
+    expect(await settledStatus(door, started.handshake)).toEqual({ status: "error", error: "Fake CLI did not finish signing in: Login failed: access denied" });
     expect(await door.list(false)).toEqual([]);
-});
-
-test("disconnecting ends the account's process and removes its home", async () => {
-    const { door, store, dropped } = doorOver();
-    const started = await door.start("kimi-cli");
-    await writeFile(join(attemptDir(started.handshake), "approve"), "me@example.com");
-    await settledStatus(door, started.handshake);
-    await door.forget(started.handshake);
-    expect(dropped).toContain(`kimi-cli:${started.handshake}`);
-    expect(await door.list(false)).toEqual([]);
-    await expect(readFile(join(store.homeOf(started.handshake), "credentials", "kimi.json"), "utf8")).rejects.toThrow();
 });

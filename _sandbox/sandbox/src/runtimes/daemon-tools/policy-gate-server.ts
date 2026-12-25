@@ -79,7 +79,7 @@ export interface HookDecision {
 const json = (value: HookDecision) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }] });
 
 // A verdict as a PreToolUse hook's answer. An allow carries no decision: the call simply goes ahead, with any note.
-export const preToolUseAnswer = (verdict: PolicyVerdict): HookDecision => {
+const preToolUseAnswer = (verdict: PolicyVerdict): HookDecision => {
     if (verdict.decision === "deny") {
         return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: verdict.reason } };
     }

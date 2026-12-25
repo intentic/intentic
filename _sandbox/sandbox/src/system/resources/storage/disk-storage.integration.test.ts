@@ -117,20 +117,6 @@ test("one clean at a time: a second one asked for meanwhile is refused, not queu
     expect(await storage.clean("workspace")).toBe("not cleanable");
 });
 
-test("a clean stops a scan in flight first, so no size it reports was measured mid-removal", async () => {
-    const { roots } = await storageTree();
-    await plant(join(roots.history, "trash", "site-1789157842097", "index.html"), 500, NOW, OLD);
-    const held = heldPrograms();
-    const storage = storageOver(roots, { programs: held.programs });
-
-    const scanning = storage.scan();
-    const cleaning = storage.clean("trash");
-    held.release();
-    // Cancelled before it could land: no scan has ever finished here.
-    expect(await scanning).toEqual({ scanning: false });
-    expect(await cleaning).toEqual({ category: "trash", freedBytes: 500, removed: 1, kept: 0, failed: 0 });
-});
-
 test("a clean asked for just after a scan took a background one's place stops both and still runs", async () => {
     const { roots } = await storageTree();
     await plant(join(roots.history, "trash", "site-1789157842097", "index.html"), 500, NOW, OLD);

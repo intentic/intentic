@@ -1,4 +1,4 @@
-import { bytesToBase64Url, ishareManifestBlobId, newContentKey, type RandomSource } from "@intentic/sandbox-contract/crypto";
+import { bytesToBase64Url, ishareManifestBlobId, newContentKey } from "@intentic/sandbox-contract/crypto";
 import type { ShareLinkKeeper, ShareLinkSource, ShareManifestFile } from "@intentic/sandbox-contract/schemas/share-link";
 import { errorMessage } from "@intentic/base/errors";
 import { opt } from "../opt.js";
@@ -65,7 +65,6 @@ export interface LinkContext {
     readonly keepers: Readonly<Record<ShareLinkKeeper, LinkKeeper>>;
     readonly snapshot: (source: ShareLinkSource, title: string, now: number) => Promise<Snapshot>;
     readonly now: () => number;
-    readonly random: RandomSource | undefined;
 }
 
 export const keeperOf = (context: Pick<LinkContext, "keepers">, link: Pick<StoredLink, "keptBy">): LinkKeeper => context.keepers[link.keptBy ?? "platform"];
@@ -77,7 +76,7 @@ const nextVersion = async (context: LinkContext, link: StoredLink): Promise<numb
     return version;
 };
 
-const targetOf = (context: LinkContext, link: StoredLink, key: Uint8Array): SealTarget => ({ keeper: keeperOf(context, link), id: link.id, key, random: context.random });
+const targetOf = (context: LinkContext, link: StoredLink, key: Uint8Array): SealTarget => ({ keeper: keeperOf(context, link), id: link.id, key });
 
 // Save the candidate before committing, including a re-key's new master. A lost commit response can then be
 // recovered from a subsequent list, without guessing which version or key to use for the next update.
@@ -94,7 +93,7 @@ const commit = async (context: LinkContext, link: StoredLink, next: NonNullable<
 // link failed, except a re-key's, which leaves the link as it was (its old key and copy still open) and throws.
 export const publish = async (context: LinkContext, link: StoredLink, snapshot: Snapshot, master: Uint8Array, rekey?: AccessKeys): Promise<StoredLink> => {
     const version = await nextVersion(context, link);
-    const content = newContentKey(context.random);
+    const content = newContentKey();
     const key = bytesToBase64Url(content);
     const taken = context.now();
     try {

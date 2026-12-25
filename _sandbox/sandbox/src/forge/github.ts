@@ -2,17 +2,18 @@ import { errorMessage } from "@intentic/base/errors";
 import { BoundedMap } from "@intentic/base/held";
 import { parseJsonWith } from "@intentic/base/json";
 import { plainText } from "@intentic/base/plain-text";
-import type { CiDeploymentAnswer, CiDeploymentReport, PipelineJob, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import type { CiDeploymentAnswer, CiDeploymentReport, CiFailedStep, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import type { GitHost } from "../capabilities/cli/git-access.js";
-import type { ForgeClient, FailedStep, LoginLookupWarn, WorkflowSource } from "./client.js";
+import { opt } from "../opt.js";
+import type { ForgeClient, LoginLookupWarn, WorkflowSource } from "./client.js";
 import { annotationsOf, githubFailedStep, jobAnnotations } from "./github-cancels.js";
 import { type FetchFn, type ForgeBody, githubHeaders, json, posted, postTo, readJson } from "./http.js";
 import { jobLists, runKey } from "./job-lists.js";
 import { type ForgeProject, projectPage, WorkspaceRemoteError } from "./projects.js";
 import { CiRateLimited, CiRefused, throwOn } from "./refusals.js";
-import { epoch, type GithubRun, githubRun, githubStatus, isSettled } from "./runs.js";
+import { epoch, type GithubRun, githubRun, githubStatus, spanned } from "./runs.js";
 import { unchangedReads } from "./unchanged.js";
 import { remoteWorkflow, workflowCalls } from "./workflow-calls.js";
 
@@ -26,7 +27,7 @@ const GithubUserSchema = z.object({ login: z.string() });
 // token that cannot read its user, a network error, an answer that is not JSON) is logged with its reason and read as
 // no login: the owner is then taken for an organization, whose endpoint answers for itself, and publishing goes on
 // rather than stopping at a question it did not need answered.
-export const githubLogin = async (host: Pick<GitHost, "apiBase" | "token">, warn: LoginLookupWarn, fetcher: FetchFn = fetch): Promise<string | undefined> => {
+const githubLogin = async (host: GitHost, warn: LoginLookupWarn, fetcher: FetchFn): Promise<string | undefined> => {
     const unread = "publish: github would not say which account this token is, so the owner is taken for an organization";
     try {
         const user = await fetcher(`${host.apiBase}/user`, { headers: githubHeaders(host.token) });
@@ -174,7 +175,7 @@ interface GithubJob {
 
 // One job's check run annotations, as Actions answers them (a job's id is its check run's).
 const annotationsAsked = (fetchFn: FetchFn, project: ForgeProject, jobId: number): Promise<Response> =>
-    fetchFn(githubApi(project, `/check-runs/${jobId}/annotations`), { headers: githubHeaders(project.account.token) });
+    githubGet(fetchFn, project, `/check-runs/${jobId}/annotations`);
 
 // Settled once every job has completed; an empty list is a run whose jobs have not been made yet.
 const githubJobLists = jobLists<GithubJob>((jobs) => jobs.length > 0 && jobs.every((job) => job.status === "completed"));
@@ -191,6 +192,7 @@ const GITHUB_HOOK_EVENTS = ["workflow_run", "workflow_job", "issues", "issue_com
 const CALLED_FILES_READ = 40;
 
 export const githubClient = (fetchFn: FetchFn): ForgeClient => {
+    const get = (project: ForgeProject, path: string): Promise<Response> => githubGet(fetchFn, project, path);
     // Resolves the run's workflow file at its exact sha, not HEAD, so an old run isn't drawn with the wrong graph; a
     // file of another repository is read from it, at the ref its call pins. Undefined, never a throw, for any
     // legitimate empty case; the graph is enrichment only.
@@ -212,7 +214,7 @@ export const githubClient = (fetchFn: FetchFn): ForgeClient => {
         if (remembered !== undefined) {
             return remembered;
         }
-        const runResponse = await fetchFn(githubApi(project, `/actions/runs/${runId}`), { headers: githubHeaders(project.account.token) });
+        const runResponse = await get(project, `/actions/runs/${runId}`);
         if (!runResponse.ok) {
             return undefined;
         }
@@ -252,7 +254,7 @@ export const githubClient = (fetchFn: FetchFn): ForgeClient => {
     const listJobs = (project: ForgeProject, runId: number, what: string) => async (): Promise<GithubJob[]> =>
         (
             await json<{ jobs: GithubJob[] }>(
-                await fetchFn(githubApi(project, `/actions/runs/${runId}/jobs?per_page=100`), { headers: githubHeaders(project.account.token) }),
+                await get(project, `/actions/runs/${runId}/jobs?per_page=100`),
                 what,
             )
         ).jobs;
@@ -260,15 +262,10 @@ export const githubClient = (fetchFn: FetchFn): ForgeClient => {
         githubJobLists.kept(fetchFn, runKey(project, runId), listJobs(project, runId, "github jobs list"));
     // A fix's reading, which takes the list the board's row just read (githubJobLists) rather than waiting on it again:
     // every job that failed, and every cancelled one whose cancel says it failed after all, in the run's order.
-    const jobsOf = async (project: ForgeProject, runId: number): Promise<FailedStep[]> => {
+    const jobsOf = async (project: ForgeProject, runId: number): Promise<CiFailedStep[]> => {
         const listed = await jobListOf(project, runId);
         const annotated = await jobAnnotations(listed, runKey(project, 0), (jobId) => annotationsAsked(fetchFn, project, jobId));
         return listed.flatMap((job) => githubFailedStep(job, annotated.get(job)));
-    };
-    // Redirects to a short-lived blob url; fetch follows it. An expired log is reported inline, not fatal.
-    const logOf = async (project: ForgeProject, jobId: number, maxBytes: number): Promise<string> => {
-        const response = await fetchFn(githubApi(project, `/actions/jobs/${jobId}/logs`), { headers: githubHeaders(project.account.token) });
-        return (response.ok ? plainText(await response.text()) : `(log unavailable: ${response.status})`).slice(-maxBytes);
     };
     return {
         createRepository: (host, name, owner, warn) => createRepository(host, name, owner, warn, fetchFn),
@@ -287,7 +284,7 @@ export const githubClient = (fetchFn: FetchFn): ForgeClient => {
         failedJobs: async (project, runId) => (await jobsOf(project, runId)).map(({ job }) => job),
         failedSteps: jobsOf,
         passedJobs: async (project, runId) => (await jobListOf(project, runId)).filter((job) => job.conclusion === "success").map((job) => job.name),
-        run: async (project, runId) => githubRun(project, await json<GithubRun>(await githubGet(fetchFn, project, `/actions/runs/${runId}`), "github run")),
+        run: async (project, runId) => githubRun(project, await json<GithubRun>(await get(project, `/actions/runs/${runId}`), "github run")),
         dispatch: (project, runId) => githubDispatch(fetchFn, project, runId),
         // No `stage`: Actions has no such concept. The jobs as the run reports them; the board's backend draws their graph
         // from the workflow file (`workflowSource`).
@@ -297,25 +294,23 @@ export const githubClient = (fetchFn: FetchFn): ForgeClient => {
                 const status = githubStatus(job.status, job.conclusion);
                 const started = epoch(job.started_at);
                 const completed = epoch(job.completed_at);
-                const result: PipelineJob = { name: job.name, status };
-                if (job.html_url !== null) {
-                    result.webUrl = job.html_url;
-                }
-                // started_at on a queued job is the run's queue time, not its own; drop it to avoid a false duration.
-                if (started > 0 && status !== "queued") {
-                    result.startedAt = started;
-                }
-                if (completed > 0) {
-                    result.finishedAt = completed;
-                }
-                if (isSettled(status) && completed > started) {
-                    result.durationSeconds = Math.round((completed - started) / 1000);
-                }
-                return result;
+                return {
+                    name: job.name,
+                    status,
+                    ...opt("webUrl", job.html_url ?? undefined),
+                    // started_at on a queued job is the run's queue time, not its own; drop it to avoid a false duration.
+                    ...opt("startedAt", started > 0 && status !== "queued" ? started : undefined),
+                    ...opt("finishedAt", completed > 0 ? completed : undefined),
+                    ...opt("durationSeconds", spanned(status, started, completed)),
+                };
             });
         },
         workflowSource,
-        jobLog: (project, jobId, maxBytes) => logOf(project, jobId, maxBytes),
+        // Redirects to a short-lived blob url; fetch follows it. An expired log is reported inline, not fatal.
+        jobLog: async (project, jobId, maxBytes) => {
+            const response = await get(project, `/actions/jobs/${jobId}/logs`);
+            return (response.ok ? plainText(await response.text()) : `(log unavailable: ${response.status})`).slice(-maxBytes);
+        },
         // A re-run makes the run's jobs anew, so the list kept for it no longer describes it.
         rerun: (project, runId) => {
             githubJobLists.forget(fetchFn, runKey(project, runId));
@@ -329,7 +324,7 @@ export const githubClient = (fetchFn: FetchFn): ForgeClient => {
         cancel: (project, runId) => post(project, `/actions/runs/${runId}/cancel`, "github cancel"),
         ensureHook: async (project, spec) => {
             const hooks = await json<{ id: number; events?: string[]; config?: { url?: string } }[]>(
-                await fetchFn(githubApi(project, "/hooks"), { headers: githubHeaders(project.account.token) }),
+                await get(project, "/hooks"),
                 "github hooks list",
             );
             const mine = hooks.find((hook) => hook.config?.url === spec.url);
@@ -357,7 +352,7 @@ export const githubClient = (fetchFn: FetchFn): ForgeClient => {
         },
         removeHook: async (project, url) => {
             const hooks = await json<{ id: number; config?: { url?: string } }[]>(
-                await fetchFn(githubApi(project, "/hooks"), { headers: githubHeaders(project.account.token) }),
+                await get(project, "/hooks"),
                 "github hooks list",
             );
             for (const hook of hooks.filter((candidate) => candidate.config?.url === url)) {
@@ -369,10 +364,9 @@ export const githubClient = (fetchFn: FetchFn): ForgeClient => {
         },
         repository: async (project) => {
             const repo = GithubRepositorySchema.parse(
-                await json<unknown>(await fetchFn(githubApi(project, ""), { headers: githubHeaders(project.account.token) }), "github repository"),
+                await json<unknown>(await get(project, ""), "github repository"),
             );
             return { id: repo.id, path: repo.full_name, defaultBranch: repo.default_branch ?? undefined };
         },
-        projectUrl: (project) => `https://${project.account.host}/${project.project}`,
     };
 };

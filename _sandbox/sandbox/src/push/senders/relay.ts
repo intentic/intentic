@@ -1,12 +1,9 @@
 import { type PushNotification, type RelayChannel, RelayGoneSchema } from "@intentic/sandbox-contract/schemas/push";
 import { parseJsonWith } from "@intentic/base/json";
 import { z } from "zod";
-import type { ChannelSend } from "./send.js";
+import { type ChannelSend, SEND_TIMEOUT_MS } from "./send.js";
 
 /* The relay transport: a native install's OS push service (APNs) only accepts sends from the app's vendor. */
-
-// A hung relay must not hold the turn's other sends hostage, the fan-out in push.ts awaits every outcome.
-const SEND_TIMEOUT_MS = 10_000;
 
 // A relay from before the marker said a dead device only with its own 410, whose oRPC body names the code.
 const OlderRelayGoneSchema = z.object({ code: z.literal("GONE") });

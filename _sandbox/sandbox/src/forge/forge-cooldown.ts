@@ -10,7 +10,7 @@ import type { ForgeItemsClient } from "./items/items-client.js";
 // reports handle each request independently.
 
 // GitHub counts a GraphQL query against a limit of its own, so one being spent says nothing of the other.
-export type ForgeLimit = "rest" | "graphql";
+type ForgeLimit = "rest" | "graphql";
 
 // When each account's limit lifts, kept per transport like the job lists, so one test's stand-in never cools another's.
 // An account is its API and its token: the limit is the token's, whichever repository asked.
@@ -69,7 +69,6 @@ export const cooled = (client: ForgeClient, fetchFn: FetchFn): ForgeClient => {
         ensureHook: guard(client.ensureHook),
         removeHook: guard(client.removeHook),
         repository: guard(client.repository),
-        projectUrl: client.projectUrl,
     };
 };
 

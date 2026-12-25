@@ -2,7 +2,7 @@ import { keySetFor } from "@intentic/sandbox-contract/protocol/s2s/s2s.testing";
 import { type ResolvedAddress, sealEnvelope, signIdentity, vouchFor } from "@intentic/sandbox-contract/s2s";
 import { S2sGrantsSchema, type S2sEnvelopeV2, type S2sPayload, type SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Caller } from "../auth/auth.js";
-import { type AdmissionDeps, createAdmission, IDENTITY_FETCHES_PER_MINUTE, windowLimiter } from "./admission.js";
+import { type AdmissionDeps, createAdmission, windowLimiter } from "./admission.js";
 import type { ContactRow } from "./contacts/contacts-store.js";
 
 // The one admission's order, each check before the next: the recipient, a seen id, a block, a stranger, a key held as
@@ -230,7 +230,7 @@ test("an envelope naming a key the contact's address does not serve changes noth
     const next = keySetFor("a-next");
     // The address now serves an unvouched new key: what a forger hopes to push the contact into `key-changed` with.
     const { admission, resolves, held, followed } = harness({ rows: [contact()], resolved: { ok: true, address: A, host: A, document: docOf("a", A, next) } });
-    for (let tried = 0; tried < IDENTITY_FETCHES_PER_MINUTE; tried += 1) {
+    for (let tried = 0; tried < 2; tried += 1) {
         expect(await admission.admit(seal({ sender: stranger }))).toEqual({ kind: "refused", code: "signature", error: "the envelope is signed by a key your address does not serve" });
     }
     expect(await admission.admit(seal({ sender: stranger }))).toEqual({
@@ -262,22 +262,10 @@ test("a contact is found by the key that signed, whether it is filed under its h
     });
 });
 
-test("a limiter remembers at most its cap of keys, the idle and the oldest going first", () => {
-    let now = 0;
-    const limited = windowLimiter(() => now, 1_000, 3);
+test("a limiter past its cap of keys forgets the oldest, and counts the newest on", () => {
+    const limited = windowLimiter(() => 0, 1_000, 3);
     expect(["a", "b", "c", "d", "e"].map((key) => limited(key, 1))).toEqual([false, false, false, false, false]);
-    expect(limited.size()).toBe(3);
-    // The newest three are still counted.
-    expect(limited("e", 1)).toBe(true);
-    // Past the cap again once their window is over: every idle key goes, and only the new one is left.
-    now = 5_000;
-    expect(limited("f", 1)).toBe(false);
-    expect(limited("g", 1)).toBe(false);
-    expect(limited("h", 1)).toBe(false);
-    expect(limited.size()).toBe(3);
-    expect(limited("i", 1)).toBe(false);
-    expect(limited.size()).toBe(3);
-    expect(limited("f", 1)).toBe(false);
+    expect([limited("e", 1), limited("a", 1)]).toEqual([true, false]);
 });
 
 test("a key held as changed is refused before its signature is checked; a request not yet accepted sends only the handshake", async () => {

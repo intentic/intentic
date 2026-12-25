@@ -2,9 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Logger } from "pino";
 import { type Periodic, startPeriodic } from "@intentic/base/async";
-import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { Services } from "../../composition.js";
-import type { ActionResult } from "../changes/changes-commits.js";
 import { headSha } from "../changes/changes.js";
 import { upstreamOf } from "../ops/branches.js";
 import { operationInProgress } from "../ops/operation.js";
@@ -73,8 +71,6 @@ export interface OriginFollowDeps {
     readonly agentWorktrees: Pick<Services["agentWorktrees"], "withRepoLock" | "repoBusy">;
     readonly history: Pick<Services["history"], "snapshot" | "notifyUserWrite">;
     readonly logger: Logger;
-    readonly git?: GitRunner;
-    readonly fetch?: (dir: string, remote: string, gitEnv: Readonly<Record<string, string>>) => Promise<ActionResult>;
     // What the fetches run with: the credential gateway's git rewrites (capabilities/broker/daemon-git-env.ts), read once a
     // round. Absent, none.
     readonly gitEnv?: () => Promise<Record<string, string>>;
@@ -222,7 +218,7 @@ const startClock = (round: () => Promise<readonly RepoFollow[]>): (() => void) =
 };
 
 // Brings in what was fetched, under the repo's lock.
-const bringIn = async (deps: OriginFollowDeps, git: GitRunner, repo: string, dir: string): Promise<RepoFollowOutcome> => {
+const bringIn = async (deps: OriginFollowDeps, repo: string, dir: string): Promise<RepoFollowOutcome> => {
     // Asked again under the lock: a turn may have started in the main tree while this one waited.
     if (deps.mainTreeBusy()) {
         return { status: "deferred", why: "main-tree-turn" };
@@ -231,27 +227,21 @@ const bringIn = async (deps: OriginFollowDeps, git: GitRunner, repo: string, dir
         return { status: "deferred", why: "operation" };
     }
     // Re-read: the branch checked out, or what it tracks, may have changed since the fetch.
-    const current = await trackedBranch(dir, git);
+    const current = await trackedBranch(dir);
     if (current === undefined) {
         return { status: "untracked" };
     }
-    return followTracked(
-        dir,
-        current,
-        {
-            author: AGENT_GIT_AUTHOR,
-            beforeMove: async () => {
-                await deps.history.snapshot("user", `before following ${current.upstream} in ${repo}`);
-            },
+    return followTracked(dir, current, {
+        author: AGENT_GIT_AUTHOR,
+        beforeMove: async () => {
+            await deps.history.snapshot("user", `before following ${current.upstream} in ${repo}`);
         },
-        git,
-    );
+    });
 };
 
 // What one look at a repo works with, a round's or a catch-up's: the seams, and what earlier looks remember.
 interface Following {
     readonly deps: OriginFollowDeps;
-    readonly git: GitRunner;
     readonly told: ReturnType<typeof createFollowReport>;
     readonly quiet: ReturnType<typeof createQuietRemotes>;
 }
@@ -261,19 +251,19 @@ type GitEnv = Readonly<Record<string, string>>;
 // What `tracked` holds fetched, and brought in unless something is at work there. `queue` waits behind whoever holds the
 // repo; a round leaves it for the next one instead.
 const arrive = async (
-    { deps, git, told, quiet }: Following,
+    { deps, told, quiet }: Following,
     { repo, dir, head, queue }: { readonly repo: string; readonly dir: string; readonly head: string | undefined; readonly queue: boolean },
     tracked: Tracked,
     gitEnv: GitEnv,
 ): Promise<RepoFollowOutcome> => {
-    const fetched = await (deps.fetch ?? fetchTracked)(dir, tracked.remote, gitEnv);
+    const fetched = await fetchTracked(dir, tracked.remote, gitEnv);
     if (!fetched.ok) {
         quiet.moved(repo);
         return { status: "fetch-failed", reason: fetched.reason };
     }
     told.fetched(repo);
     // Read before queueing on the lock, so a repo with nothing new never waits behind a land.
-    const { ahead, behind } = await upstreamOf(dir, tracked.branch, git);
+    const { ahead, behind } = await upstreamOf(dir, tracked.branch);
     if (behind === 0) {
         quiet.nothing(repo, head);
         return { status: "current", ahead };
@@ -285,23 +275,23 @@ const arrive = async (
     if (!queue && deps.agentWorktrees.repoBusy(repo)) {
         return { status: "deferred", why: "repo-busy" };
     }
-    return deps.agentWorktrees.withRepoLock(repo, () => bringIn(deps, git, repo, dir));
+    return deps.agentWorktrees.withRepoLock(repo, () => bringIn(deps, repo, dir));
 };
 
 // A round's look at one repo.
 const followOne = async (following: Following, repo: string, gitEnv: GitEnv): Promise<RepoFollowOutcome> => {
-    const { deps, git, told, quiet } = following;
+    const { deps, told, quiet } = following;
     const dir = join(deps.workspace.root, repo);
-    const tracked = await trackedBranch(dir, git);
+    const tracked = await trackedBranch(dir);
     if (tracked === undefined) {
         return { status: "untracked" };
     }
     if (!told.fetchDue(repo)) {
         return { status: "deferred", why: "backoff" };
     }
-    const head = await headSha(dir, git);
+    const head = await headSha(dir);
     // What someone else fetched here is brought in all the same.
-    if (!quiet.due(repo, head) && (await upstreamOf(dir, tracked.branch, git)).behind === 0) {
+    if (!quiet.due(repo, head) && (await upstreamOf(dir, tracked.branch)).behind === 0) {
         return { status: "deferred", why: "quiet" };
     }
     return arrive(following, { repo, dir, head, queue: false }, tracked, gitEnv);
@@ -309,17 +299,17 @@ const followOne = async (following: Following, repo: string, gitEnv: GitEnv): Pr
 
 // A refused push's look at its one repo (OriginFollow.catchUp).
 const catchUpOne = async (following: Following, repo: string, branch: string | undefined): Promise<RepoFollowOutcome> => {
-    const { deps, git } = following;
+    const { deps } = following;
     // Any repo a push is pressed for, the workspace's own included, which no round looks at.
     const dir = repoDirOf(deps.workspace.root, repo);
-    const tracked = await trackedBranch(dir, git);
+    const tracked = await trackedBranch(dir);
     if (tracked === undefined) {
         return { status: "untracked" };
     }
     if (branch !== undefined && branch !== tracked.branch) {
         return { status: "deferred", why: "other-branch" };
     }
-    return arrive(following, { repo, dir, head: await headSha(dir, git), queue: true }, tracked, (await deps.gitEnv?.()) ?? {});
+    return arrive(following, { repo, dir, head: await headSha(dir), queue: true }, tracked, (await deps.gitEnv?.()) ?? {});
 };
 
 const gitError = (cause: unknown): RepoFollowOutcome => ({ status: "error", reason: gitFailureReason(cause, "git failed") });
@@ -327,7 +317,7 @@ const gitError = (cause: unknown): RepoFollowOutcome => ({ status: "error", reas
 export const createOriginFollow = (deps: OriginFollowDeps): OriginFollow => {
     const told = createFollowReport(deps.logger);
     const quiet = createQuietRemotes();
-    const following: Following = { deps, git: deps.git ?? defaultGit, told, quiet };
+    const following: Following = { deps, told, quiet };
 
     // Everyone a look at some repos concerns: the log, history when files moved, and the backup engine.
     const tell = (results: readonly RepoFollow[]): void => {

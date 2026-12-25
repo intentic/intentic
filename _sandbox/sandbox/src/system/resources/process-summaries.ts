@@ -94,7 +94,7 @@ interface UnstampedRow {
     readonly swapBytes: number;
 }
 
-export interface UnstampedSighting {
+interface UnstampedSighting {
     readonly program: string;
     readonly processes: number;
     // Resident plus swapped, as the top list counts it.

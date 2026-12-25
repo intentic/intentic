@@ -23,7 +23,7 @@ const PROBE_EVERY_MS = 10_000;
 // A local stat takes microseconds; even 32 threads busy hashing files clear one in well under a second.
 const STALLED_AFTER_MS = 5_000;
 
-export interface IoPoolState {
+interface IoPoolState {
     readonly state: "answering" | "stalled";
     // How long the stat in flight has waited, while stalled.
     readonly pendingMs?: number;
@@ -33,19 +33,17 @@ export interface IoPoolState {
     readonly stalls: number;
 }
 
-export interface IoPoolProbe {
+interface IoPoolProbe {
     readonly state: () => IoPoolState;
     // Runs its timer only while `activity` holds from now on; until then, always.
     readonly follow: (activity: Activity) => void;
     readonly stop: () => void;
 }
 
-export interface IoPoolProbeOptions {
+interface IoPoolProbeOptions {
     // The call timed through the pool; fs.stat of the running binary unless a test hands its own.
     readonly probe?: (done: () => void) => void;
     readonly now?: () => number;
-    readonly everyMs?: number;
-    readonly stalledAfterMs?: number;
 }
 
 let current: IoPoolProbe | undefined;
@@ -61,8 +59,6 @@ const statBinary = (done: () => void): void => {
 export const startIoPoolProbe = (logger: Pick<Logger, "warn" | "info">, options: IoPoolProbeOptions = {}): IoPoolProbe => {
     const probe = options.probe ?? statBinary;
     const now = options.now ?? (() => performance.now());
-    const everyMs = options.everyMs ?? PROBE_EVERY_MS;
-    const stalledAfter = options.stalledAfterMs ?? STALLED_AFTER_MS;
     let startedAt: number | undefined;
     let sentAt = Number.NEGATIVE_INFINITY;
     let lastMs: number | undefined;
@@ -90,7 +86,7 @@ export const startIoPoolProbe = (logger: Pick<Logger, "warn" | "info">, options:
             return;
         }
         const pendingMs = Math.round(now() - startedAt);
-        if (!stalled && pendingMs >= stalledAfter) {
+        if (!stalled && pendingMs >= STALLED_AFTER_MS) {
             stalled = true;
             stalls += 1;
             logger.warn(
@@ -110,7 +106,7 @@ export const startIoPoolProbe = (logger: Pick<Logger, "warn" | "info">, options:
     const run = (): (() => void) => {
         tick();
         // allow(product-polling): a watchdog: nothing else can notice libuv's pool not answering; only while work runs, an editor is connected or a network share is mounted.
-        timer = setInterval(tick, everyMs);
+        timer = setInterval(tick, PROBE_EVERY_MS);
         // The probe must never be what keeps the daemon alive.
         timer.unref();
         return () => {
@@ -121,12 +117,12 @@ export const startIoPoolProbe = (logger: Pick<Logger, "warn" | "info">, options:
     let rest = run();
     const made: IoPoolProbe = {
         state: () => {
-            if (timer === undefined && startedAt === undefined && now() - sentAt >= everyMs) {
+            if (timer === undefined && startedAt === undefined && now() - sentAt >= PROBE_EVERY_MS) {
                 send();
             }
             check();
             const pendingMs = startedAt === undefined ? undefined : Math.round(now() - startedAt);
-            const isStalled = pendingMs !== undefined && pendingMs >= stalledAfter;
+            const isStalled = pendingMs !== undefined && pendingMs >= STALLED_AFTER_MS;
             return {
                 state: isStalled ? "stalled" : "answering",
                 ...opt("pendingMs", isStalled ? pendingMs : undefined),

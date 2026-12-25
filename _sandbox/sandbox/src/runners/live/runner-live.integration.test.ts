@@ -3,13 +3,14 @@ import type { RunnerFeedFrame } from "@intentic/sandbox-contract/protocol/doors/
 import type { AgentJob, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { BrowserSession } from "@intentic/sandbox-contract/schemas/terminal";
 import type { RuntimeDomain } from "@intentic/sandbox-contract/state/runtime-state";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { implement, ORPCError } from "@orpc/server";
 import type { Caller } from "../../auth/auth.js";
 import type { PersistedAgent } from "../../conversations/registry/agents-store.js";
 import { failureOf, orpcLink } from "../../peers/orpc-link.testing.js";
 import type { RunnerClient } from "../runner-peer.js";
 import { createRunnerViewTickets } from "../uplink/runner-view-tickets.js";
-import { closeRunnerBrowser, openRunnerBrowser, runnerBrowserTab, runnerBrowserSessions, runnerDesktops, runnerWindowOf } from "./runner-browsers.js";
+import { closeRunnerBrowser, openRunnerBrowser, runnerBrowserTab, runnerBrowserSessions, runnerDesktops } from "./runner-browsers.js";
 import { followRunnerFeed, type RunnerFeedDeps } from "./runner-feed.js";
 import { runnerFeed } from "./runner-live-doors.js";
 import { forwardRunnerPort } from "./runner-ports.js";
@@ -55,11 +56,6 @@ const noting =
         asked.push(input);
         return answer;
     };
-const until = async (ready: () => boolean): Promise<void> => {
-    while (!ready()) {
-        await new Promise((resolve) => setImmediate(resolve));
-    }
-};
 
 describe("the runner's feed", () => {
     test("says what it holds at once, then each change, then a conversation gone, and its browsers' and desktop's changes", async () => {
@@ -125,11 +121,14 @@ describe("the runner's feed", () => {
             logger: quiet,
         });
         const following = followRunnerFeed(deps, "r1", link.client);
-        await until(() => sent.length === 2);
-        expect(sent).toEqual([
-            { id: "mine", jobs: 1 },
-            { id: "mine", jobs: 2 },
-        ]);
+        await waitFor(
+            () =>
+                expect(sent).toEqual([
+                    { id: "mine", jobs: 1 },
+                    { id: "mine", jobs: 2 },
+                ]),
+            SETTLES,
+        );
         // The socket goes: what the feed filed is cleared, and the runner says it again once it is back.
         await link.drop();
         await following;
@@ -172,11 +171,9 @@ describe("a stop on a runner conversation's card", () => {
 
     test("stops nothing and says why when its runner is away, or older than the door, never throwing", async () => {
         const away = await stopOnRunner({ runnerHub: hubOf({}) }, placed("c1", "r1"), { kind: "watch", watchId: undefined });
-        expect(away.stopped).toBe(false);
-        expect(away.reason).toContain("offline");
+        expect(away).toMatchObject({ stopped: false, reason: expect.stringContaining("offline") });
         const old = await stopOnRunner({ runnerHub: hubOf({ r1: { stopJob: notFound } }) }, placed("c1", "r1"), { kind: "job", jobId: "j1" });
-        expect(old.stopped).toBe(false);
-        expect(old.reason).toContain("update the runner");
+        expect(old).toMatchObject({ stopped: false, reason: expect.stringContaining("update the runner") });
     });
 });
 
@@ -214,9 +211,8 @@ describe("a runner's browsers and desktop on the parent's lists", () => {
                 },
             }),
         };
-        expect(await runnerWindowOf(deps, "mcp-local")).toBeUndefined();
-        expect(await runnerWindowOf(deps, "stranger~own")).toBeUndefined();
         expect(await closeRunnerBrowser(deps, "mcp-local")).toBe(false);
+        expect(await closeRunnerBrowser(deps, "stranger~own")).toBe(false);
         expect(await closeRunnerBrowser(deps, "r1~own")).toBe(true);
         expect(asked).toEqual([{ name: "own" }]);
         expect(await openRunnerBrowser(deps, "r1", "https://example.test")).toEqual({ name: "r1~_own", pageId: "p1" });

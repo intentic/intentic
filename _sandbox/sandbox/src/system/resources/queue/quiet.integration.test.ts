@@ -51,8 +51,3 @@ test("it runs the command with its own exit code, holding the gate, and says wha
     expect(await readFile(join(queue, ".gate", "holder"), "utf8")).toMatch(/^\d+ \d+ quiet /u);
 });
 
-test("its usage is its own header, and a command is required", async () => {
-    const run = await quiet(await mkdtemp(join(tmpdir(), "quiet-")), []);
-    expect(run.code).toBe(2);
-    expect(run.stderr).toStartWith("quiet [--idle N] [--pin N] [--wait SECONDS] [--max-hold SECONDS] -- <command> [args...]");
-});

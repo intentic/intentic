@@ -134,7 +134,7 @@ const ancestorsOf = (rels: readonly string[]): string[] => {
     return [...all].toSorted((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
 };
 
-export interface GitGuardInput {
+interface GitGuardInput {
     // The repositories' git dirs (workspace/layout/git-dir-owners.ts gitsRoot).
     readonly gits: string;
     // The checkout as the daemon sees it, and where the jail shows it.

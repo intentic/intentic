@@ -17,15 +17,13 @@ import { opt } from "../opt.js";
 import { lentToRunner } from "./ownership/account-holds.js";
 import { createRunnerWakeRoute } from "./ownership/wake.routes.js";
 
-// The rules for what leaves this sandbox live beside the link doors that lend the same way (sandboxes/credential-lending.ts).
-export { toRunnerCredential } from "../sandboxes/credential-lending.js";
-
 // A runner's turns spend this sandbox's model providers through three bearer-authenticated routes:
 // POST /system/runners/credentials: resolves one turn's credential, stripped to what may travel.
 // POST /system/runners/credentials/refresh: answers a rejected access token with its successor (adopting a rotation that
 // already happened, else re-minting), which the runner's gateway then sends in its place.
 // ALL /system/runners/translator/*: proxies the loopback translator so its local bearer never leaves.
 // POST /system/runners/wake: says a runner's own wake (a watch, a job) here, so the turn it starts is this sandbox's.
+// What may leave is decided beside the link doors that lend the same way (sandboxes/credential-lending.ts).
 // Never travels: refresh tokens, the translator's local bearer, or the per-model allowance (reads parent-local state).
 
 // How this sandbox resolves one turn's credential, the way its own turns do; the app hands in the engine's.
@@ -53,8 +51,8 @@ const createRunnerCredentialsRoute =
         }
         const resolved = await resolve({
             agent: agent?.data,
-            ...(body.data.account !== undefined ? { account: body.data.account } : {}),
-            ...(body.data.model !== undefined ? { model: body.data.model } : {}),
+            ...opt("account", body.data.account),
+            ...opt("model", body.data.model),
         });
         services.logger.info(
             { runner, agent: body.data.agent ?? DEFAULT_PROVIDER, ok: resolved.ok, ...opt("account", resolved.ok ? resolved.credentials.account : undefined) },
@@ -86,7 +84,7 @@ const createRunnerCredentialRefreshRoute =
         if (accessToken !== undefined) {
             lentToRunner(runner, body.data.account, accessToken);
         }
-        return c.json(accessToken !== undefined ? { accessToken } : {});
+        return c.json(opt("accessToken", accessToken));
     };
 
 export const createRunnerTranslatorProxyRoute =

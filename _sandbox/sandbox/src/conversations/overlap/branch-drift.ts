@@ -1,6 +1,6 @@
 import { mapPool, serialLock } from "@intentic/base/async";
 import { exitCodeOf, stdoutOf } from "@intentic/base/errors";
-import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { defaultGit } from "@intentic/base/git";
 import { CONVERSATION_TRAILER } from "../../git-identity.js";
 import { agentBranchTips, type AgentTips, branchSha } from "../../git/agent-refs.js";
 import { mainLineSha } from "../../git/main-line-tip.js";
@@ -37,7 +37,7 @@ export type DriftDeps = DriftNewsDeps & { readonly inFlight: FilesInFlight };
 export interface DriftWatch {
     // What the ref feed reports (git/remote/ref-watch.ts): a pass is due a window after the main line or a parent moved.
     readonly moved: (repos: readonly string[], conversations?: readonly string[]) => void;
-    // Runs a pass now, after any under way; what the window's timer and a suite call.
+    // Runs a pass now, after any under way; what the window's timer and the first reading call.
     readonly pass: () => Promise<void>;
     readonly stop: () => void;
 }
@@ -52,10 +52,10 @@ interface Tried {
 
 /** The files a three-way merge of `tip` into `upstream` from `anchor` leaves conflicted; none when it merges clean. Git
  *  exits 1 for a conflicted merge and higher for one it could not run, which throws. */
-export const mergeConflicts = async (dir: string, anchor: string, upstream: string, tip: string, git: GitRunner = defaultGit): Promise<string[]> => {
+const mergeConflicts = async (dir: string, anchor: string, upstream: string, tip: string): Promise<string[]> => {
     const args = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", `--merge-base=${anchor}`, upstream, tip];
     try {
-        await git(dir, args);
+        await defaultGit(dir, args);
         return [];
     } catch (error) {
         const listed = stdoutOf(error);
@@ -69,12 +69,12 @@ export const mergeConflicts = async (dir: string, anchor: string, upstream: stri
 
 /** For each of `paths`, the conversations whose landed commits on `upstream` since `from` changed it, read off their
  *  `Conversation-Id` trailers; a commit nobody in this sandbox landed (the owner's own, a pull) names nobody. */
-export const landedBy = async (dir: string, from: string, upstream: string, paths: readonly string[], git: GitRunner = defaultGit): Promise<Map<string, string[]>> => {
+export const landedBy = async (dir: string, from: string, upstream: string, paths: readonly string[]): Promise<Map<string, string[]>> => {
     const by = new Map<string, string[]>();
     if (paths.length === 0) {
         return by;
     }
-    const { stdout } = await git(dir, [
+    const { stdout } = await defaultGit(dir, [
         "log",
         "--no-renames",
         "--name-only",
@@ -121,14 +121,14 @@ const memoOf = <T>(): ((key: string, read: () => Promise<T>) => Promise<T>) => {
 };
 
 // A pass's shared reads, each spawned once: the tip of each line, and the files a line's move touched.
-const passReads = (deps: Pick<DriftDeps, "agents" | "agentWorktrees">, git: GitRunner) => {
+const passReads = (deps: Pick<DriftDeps, "agents" | "agentWorktrees">) => {
     const tips = memoOf<string | undefined>();
     const branches = memoOf<AgentTips>();
     const moves = memoOf<ReadonlySet<string> | undefined>();
     return {
         // A branch's tip, off one sweep of the repo's agent branches.
         tipOf: async (repo: string, branch: string): Promise<string | undefined> =>
-            (await branches(repo, () => agentBranchTips(deps.agentWorktrees.mainDir(repo), git))).get(branch),
+            (await branches(repo, () => agentBranchTips(deps.agentWorktrees.mainDir(repo), defaultGit))).get(branch),
         // What this repo of the branch merges into: the main line, a parent's branch, or nothing it could rebase onto.
         upstreamOf: (entry: IsolatedAgent, repo: string): Promise<string | undefined> => {
             const main = deps.agentWorktrees.mainDir(repo);
@@ -137,18 +137,18 @@ const passReads = (deps: Pick<DriftDeps, "agents" | "agentWorktrees">, git: GitR
                 return Promise.resolve(undefined);
             }
             if (upstream.kind === "main") {
-                return tips(`main\0${repo}`, () => mainLineSha(main, git));
+                return tips(`main\0${repo}`, () => mainLineSha(main));
             }
             const parent = deps.agents.entry(upstream.parent);
             return parent === undefined || !isIsolated(parent)
                 ? Promise.resolve(undefined)
-                : tips(`branch\0${repo}\0${parent.placement.branch}`, () => branchSha(main, parent.placement.branch, git));
+                : tips(`branch\0${repo}\0${parent.placement.branch}`, () => branchSha(main, parent.placement.branch, defaultGit));
         },
         // Paths a line's move touched; unreadable (a rewritten line) reads as everything, so the branch is tried.
         moved: (repo: string, from: string, to: string): Promise<ReadonlySet<string> | undefined> =>
             moves(`${repo}\0${from}\0${to}`, async () => {
                 try {
-                    const { stdout } = await git(deps.agentWorktrees.mainDir(repo), ["diff", "--name-only", "--no-renames", "-z", from, to]);
+                    const { stdout } = await defaultGit(deps.agentWorktrees.mainDir(repo), ["diff", "--name-only", "--no-renames", "-z", from, to]);
                     return new Set(stdout.split("\0").filter((path) => path !== ""));
                     // allow(silent-catch): a move git cannot diff is tried in full, which is the safe reading.
                 } catch {
@@ -161,7 +161,7 @@ type PassReads = ReturnType<typeof passReads>;
 
 // Every repo of one branch as a pass tries it: the last verdict carried to the line's new commit where the move touched
 // none of this branch's files, else a merge tried afresh. Remembered across passes, keyed by conversation and repo.
-const branchTrier = (deps: DriftDeps, git: GitRunner) => {
+const branchTrier = (deps: DriftDeps) => {
     const tried = new Map<string, Tried>();
     const tryRepo = async (entry: IsolatedAgent, composed: RepoRecord, reads: PassReads): Promise<Tried | undefined> => {
         const main = deps.agentWorktrees.mainDir(composed.repo);
@@ -180,8 +180,8 @@ const branchTrier = (deps: DriftDeps, git: GitRunner) => {
                 return carried;
             }
         }
-        const anchor = await agentRepoAnchor(deps.agentWorktrees, entry, composed, git);
-        const conflicts = anchor === tip || anchor === upstream ? [] : await mergeConflicts(main, anchor, upstream, tip, git);
+        const anchor = await agentRepoAnchor(deps.agentWorktrees, entry, composed);
+        const conflicts = anchor === tip || anchor === upstream ? [] : await mergeConflicts(main, anchor, upstream, tip);
         const next = { upstream, tip, conflicts, anchor };
         tried.set(key, next);
         return next;
@@ -193,12 +193,12 @@ const branchTrier = (deps: DriftDeps, git: GitRunner) => {
 };
 
 // A repo's clash as the record keeps it, each file with who landed what it clashes with.
-const driftRepoOf = async (deps: DriftDeps, repo: string, found: Tried, git: GitRunner): Promise<DriftRepo> => {
+const driftRepoOf = async (deps: DriftDeps, repo: string, found: Tried): Promise<DriftRepo> => {
     const named = found.conflicts.slice(0, KEPT_PATHS);
     const by =
         found.anchor === undefined
             ? new Map<string, string[]>()
-            : await landedBy(deps.agentWorktrees.mainDir(repo), found.anchor, found.upstream, named, git).catch(() => new Map<string, string[]>());
+            : await landedBy(deps.agentWorktrees.mainDir(repo), found.anchor, found.upstream, named).catch(() => new Map<string, string[]>());
     return {
         repo,
         onto: found.upstream,
@@ -214,14 +214,14 @@ const amendDrift = (deps: Pick<DriftDeps, "agents" | "logger">, id: string, drif
 
 // What a pass found for one conversation, onto its record and to its audience: a clean branch clears the mark, the same
 // work found clashing again keeps it current quietly, and a new finding (a first one, or after the branch moved) is said.
-const settleDrift = async (deps: DriftDeps, entry: IsolatedAgent, found: readonly (readonly [string, Tried])[], git: GitRunner): Promise<void> => {
+const settleDrift = async (deps: DriftDeps, entry: IsolatedAgent, found: readonly (readonly [string, Tried])[]): Promise<void> => {
     const mark = landMarksOf(entry).drift;
     const clashing = found.filter(([, each]) => each.conflicts.length > 0);
     if (clashing.length === 0) {
         return mark === undefined ? undefined : amendDrift(deps, entry.id, undefined);
     }
     const tips = found.map(([repo, each]) => `${repo}@${each.tip}`).join(",");
-    const repos = await Promise.all(clashing.map(([repo, each]) => driftRepoOf(deps, repo, each, git)));
+    const repos = await Promise.all(clashing.map(([repo, each]) => driftRepoOf(deps, repo, each)));
     if (mark?.tips === tips) {
         return sameRepos(mark.repos, repos) ? undefined : amendDrift(deps, entry.id, { ...mark, repos });
     }
@@ -239,14 +239,14 @@ const followedBy = (deps: Pick<DriftDeps, "agents" | "inFlight">, id: string): b
         return entry !== undefined && isIsolated(entry) && upstreamOf(entry, recordedTargetOf(deps.agents, entry)).kind === "parent" && entry.placement.parent === id;
     });
 
-export const createDriftWatch = (deps: DriftDeps, git: GitRunner = defaultGit, windowMs = DRIFT_WINDOW_MS): DriftWatch => {
+export const createDriftWatch = (deps: DriftDeps): DriftWatch => {
     const serial = serialLock();
-    const tryBranch = branchTrier(deps, git);
+    const tryBranch = branchTrier(deps);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tryConversation = async (id: string, reads: PassReads): Promise<void> => {
         const entry = deps.agents.entry(id);
         if (triable(deps, entry) && deps.inFlight.pathsOf(id).length > 0) {
-            await settleDrift(deps, entry, await tryBranch(entry, reads), git);
+            await settleDrift(deps, entry, await tryBranch(entry, reads));
             return;
         }
         // Landed, discarded or archived since: a mark from before says nothing about it now. One busy is tried after.
@@ -257,7 +257,7 @@ export const createDriftWatch = (deps: DriftDeps, git: GitRunner = defaultGit, w
     };
     const pass = (): Promise<void> =>
         serial(async () => {
-            const reads = passReads(deps, git);
+            const reads = passReads(deps);
             const marked = deps.agents.ids().filter((id) => landMarksOf(deps.agents.entry(id)).drift !== undefined);
             await mapPool([...new Set([...deps.inFlight.holders(), ...marked])], TRIED_AT_ONCE, async (id) => {
                 try {
@@ -276,8 +276,8 @@ export const createDriftWatch = (deps: DriftDeps, git: GitRunner = defaultGit, w
             timer ??= setTimeout(() => {
                 timer = undefined;
                 void pass();
-            }, windowMs);
-            timer.unref?.();
+            }, DRIFT_WINDOW_MS);
+            timer.unref();
         },
         pass,
         stop: () => {

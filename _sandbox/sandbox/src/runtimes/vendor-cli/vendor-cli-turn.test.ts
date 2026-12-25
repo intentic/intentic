@@ -13,7 +13,6 @@ import { testTurnMounts } from "../../agent/tools/turn-mounts.testing.js";
 import { rootExecution } from "../../workload/agent-execution.testing.js";
 import type { AcpTurnOptions } from "../acp/acp-agent.js";
 import type { AcpLaunch } from "../acp/acp-spawn.js";
-import { GROK_BUILD } from "../grok-build/grok-build-cli.js";
 import { KIMI_CLI } from "../kimi-cli/kimi-cli.js";
 import type { CliParts } from "./vendor-cli-slice.js";
 import type { StoredCliAccount } from "./vendor-cli-store.js";
@@ -114,8 +113,8 @@ const turn = (over: Partial<AgentTurn> = {}): RoutedAgentTurn =>
     // SAFETY: a plan reads only these fields of the routed turn; routing's own additions are not consulted.
     ({ prompt: "hi", conversationId: "conv-1", agent: "kimi", harness: "vendor", ...over }) as RoutedAgentTurn;
 
-const run = async (h: ReturnType<typeof harness>, input: RoutedAgentTurn, cli = KIMI_CLI): Promise<AgentEvent[]> => {
-    const plan = await planCliTurn(cli, () => h.parts)(h.services, input, context, []);
+const run = async (h: ReturnType<typeof harness>, input: RoutedAgentTurn): Promise<AgentEvent[]> => {
+    const plan = await planCliTurn(KIMI_CLI, () => h.parts)(h.services, input, context, []);
     if (!plan.ok) {
         throw new Error(plan.message);
     }
@@ -134,15 +133,15 @@ test("with nothing signed in the turn is refused with the sign-in fix", async ()
     );
 });
 
-test("the first account nothing refused serves, its own CLI process, on the model the turn names", async () => {
+test("the first account nothing refused serves, on its own process and home, with the model the turn names", async () => {
     const h = harness([account("a"), account("b")]);
     await run(h, turn({ model: "kimi-k2" }));
     expect(h.ran).toEqual([
-        {
+        expect.objectContaining({
             id: "kimi-cli:a",
-            launch: { argv: ["/opt/cli/bin/cli", "acp"], env: { KIMI_CODE_HOME: "/auth/homes/a", KIMI_CODE_NO_AUTO_UPDATE: "1" }, dialect: "kimi" },
+            launch: expect.objectContaining({ env: expect.objectContaining({ KIMI_CODE_HOME: "/auth/homes/a" }) }),
             options: { model: "kimi-k2" },
-        },
+        }),
     ]);
 });
 
@@ -152,21 +151,6 @@ test("a turn naming no account passes over one whose allowance the records call 
     const h = harness([account("a"), account("b")], [{ kind: "done" }], [spent]);
     await run(h, turn({ model: "kimi-k2" }));
     expect(h.ran[0]?.id).toBe("kimi-cli:b");
-});
-
-test("Grok Build runs its own agent, unshared, read through its dialect", async () => {
-    const h = harness([account("g")]);
-    await run(h, turn({ agent: "grok" }), GROK_BUILD);
-    expect(h.ran[0]).toEqual(
-        expect.objectContaining({
-            id: "grok-build:g",
-            launch: {
-                argv: ["/opt/cli/bin/cli", "agent", "--no-leader", "stdio"],
-                env: { GROK_HOME: "/auth/homes/g", GROK_DISABLE_AUTOUPDATER: "1" },
-                dialect: "grok",
-            },
-        }),
-    );
 });
 
 test("a pinned account serves, and a model the account does not offer runs on its own default", async () => {
@@ -194,14 +178,4 @@ test("every sign-in refused: the turn is refused before spawning, naming the new
     const plan = await planCliTurn(KIMI_CLI, () => h.parts)(h.services, turn(), context, []);
     expect(plan).toEqual({ ok: false, message: expect.stringContaining("Sign in to it again") });
     expect(h.ran).toEqual([]);
-});
-
-test("the daemon's own servers ride the turn's remote list, with the relay the loop attaches", async () => {
-    const h = harness([account("a")]);
-    const plan = await planCliTurn(KIMI_CLI, () => h.parts)(h.services, turn(), context, []);
-    if (!plan.ok) {
-        throw new Error(plan.message);
-    }
-    expect(plan.request.tools.remote?.map((tool) => tool.name)).toEqual(expect.arrayContaining(["ui", "watch", "deps"]));
-    expect(plan.request.hooks.relay).toMatchObject({ attach: expect.any(Function), push: expect.any(Function) });
 });

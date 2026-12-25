@@ -7,7 +7,7 @@ import type { BootPhase } from "./boot-phase.js";
 // owner's connected GitHub and GitLab accounts to open a review branch's pull request with (forge/pull-requests.ts), and
 // the settings write a hands-off sandbox switches the destination by.
 
-export type BackupDestinationWiring = Required<Pick<BackupWiring, "pullRequests" | "setDestination">>;
+type BackupDestinationWiring = Required<Pick<BackupWiring, "pullRequests" | "setDestination">>;
 
 export const backupDestinationWiring = (services: BootPhase["services"], logger: BootPhase["logger"]): BackupDestinationWiring => ({
     pullRequests: (ask) =>

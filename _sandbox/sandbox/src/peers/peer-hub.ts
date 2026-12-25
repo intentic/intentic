@@ -55,6 +55,8 @@ interface LivePeer<Client, Announced, Facts> {
     readonly close: (code: number, reason: string) => void;
     readonly hangUp: (code: number, reason: string) => void;
     readonly heartbeat: NodeJS.Timeout;
+    // So a drop can say how long it had been up.
+    readonly attachedAt: number;
     announced: Announced;
     facts: Facts | undefined;
     lastSeen: number;
@@ -128,7 +130,7 @@ const TOOLS_TIMEOUT_MS = 10_000;
 // What a log line says of a call to a peer that failed. A deadline that passed is the peer not answering, fully said in
 // words; logged as an error it carried a stack into the timer internals and DOMException's whole table of legacy codes,
 // a kilobyte a line. Anything else keeps its stack.
-export const peerFailureFields = (error: unknown, deadlineMs: number): Record<string, unknown> =>
+const peerFailureFields = (error: unknown, deadlineMs: number): Record<string, unknown> =>
     error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
         ? { reason: `no answer within ${deadlineMs}ms` }
         : { err: error };
@@ -186,54 +188,36 @@ const unansweredPing = (
     return true;
 };
 
-// Callers waiting for a peer's next socket (`reconnected`), told at attach rather than once it is greeted: a call that
-// died with the old socket needs the new one, not the grant.
-const attachWaiters = () => {
-    const waiting = new Map<string, Set<() => void>>();
+// Callers waiting on one peer, by its id: `next` resolves true at the next `tell`, false at its deadline or the signal's
+// abort, whichever comes first.
+const peerWaiters = () => {
+    const waiting = new Map<string, Set<(told: boolean) => void>>();
     return {
         tell: (id: string): void => {
-            const waiters = waiting.get(id);
-            waiting.delete(id);
-            for (const tell of waiters ?? []) {
-                tell();
+            for (const done of waiting.get(id) ?? []) {
+                done(true);
             }
         },
-        // Resolves at the peer's next attach, its deadline, or the signal's abort, whichever comes first.
-        next: (id: string, timeoutMs: number, signal: AbortSignal | undefined): Promise<void> =>
-            new Promise<void>((resolve) => {
-                const waiters = waiting.get(id) ?? new Set<() => void>();
+        next: (id: string, timeoutMs: number, signal?: AbortSignal): Promise<boolean> =>
+            new Promise<boolean>((resolve) => {
+                const waiters = waiting.get(id) ?? new Set<(told: boolean) => void>();
                 waiting.set(id, waiters);
-                const done = (): void => {
+                const done = (told: boolean): void => {
                     clearTimeout(timer);
-                    signal?.removeEventListener("abort", done);
+                    signal?.removeEventListener("abort", gone);
                     waiters.delete(done);
-                    resolve();
+                    if (waiters.size === 0 && waiting.get(id) === waiters) {
+                        waiting.delete(id);
+                    }
+                    resolve(told);
                 };
-                const timer = setTimeout(done, timeoutMs);
-                signal?.addEventListener("abort", done, { once: true });
+                const gone = (): void => done(false);
+                const timer = setTimeout(gone, timeoutMs);
+                signal?.addEventListener("abort", gone, { once: true });
                 waiters.add(done);
             }),
     };
 };
-
-// Resolves true when the peer is next greeted (the hub's `arrived` tells every waiter), false once `timeoutMs` passes.
-const awaitArrival = (waiting: Map<string, Set<(up: boolean) => void>>, id: string, timeoutMs: number): Promise<boolean> =>
-    new Promise<boolean>((resolve) => {
-        const waiters = waiting.get(id) ?? new Set<(up: boolean) => void>();
-        waiting.set(id, waiters);
-        const timer = setTimeout(() => {
-            waiters.delete(tell);
-            if (waiters.size === 0 && waiting.get(id) === waiters) {
-                waiting.delete(id);
-            }
-            resolve(false);
-        }, timeoutMs);
-        const tell = (up: boolean): void => {
-            clearTimeout(timer);
-            resolve(up);
-        };
-        waiters.add(tell);
-    });
 
 // Who is told of a peer's comings and goings (PeerHub.watch): a listener that throws is logged, and the rest still hear.
 const presenceWatchers = (logger: PeerHubLogger, domain: string) => {
@@ -258,7 +242,7 @@ const presenceWatchers = (logger: PeerHubLogger, domain: string) => {
 const awaitNewClient = async <Client>(
     current: () => Client | undefined,
     previous: Client | undefined,
-    nextAttach: (remainingMs: number) => Promise<void>,
+    nextAttach: (remainingMs: number) => Promise<unknown>,
     { timeoutMs, signal }: { readonly timeoutMs: number; readonly signal: AbortSignal | undefined },
 ): Promise<Client | undefined> => {
     const deadline = Date.now() + timeoutMs;
@@ -282,15 +266,10 @@ export const createPeerHub = <Client extends PeerClient<Facts, Scopes>, Announce
     memory: PeerToolMemory = memoryPeerTools(),
 ): PeerHub<Client, Announced, Facts, Scopes> => {
     const live = new Map<string, LivePeer<Client, Announced, Facts>>();
-    // Callers waiting for a peer to come up, by id; each is told once, by an attach or its own deadline.
-    const waiting = new Map<string, Set<(up: boolean) => void>>();
-    const arrived = (id: string): void => {
-        const waiters = waiting.get(id);
-        waiting.delete(id);
-        for (const tell of waiters ?? []) {
-            tell(true);
-        }
-    };
+    // Told at attach (`reconnected`: a call that died with the old socket needs the new one, not the grant), and once the
+    // peer is greeted (`whenOnline`).
+    const attaches = peerWaiters();
+    const arrivals = peerWaiters();
     const seen = new Map<string, { announced: Announced; facts: Facts | undefined; lastSeen: number }>();
     // A peer that redials after every dropped heartbeat is asked for its tools on every connect; one that never answers
     // writes that once per change of what went wrong, then hourly.
@@ -319,9 +298,6 @@ export const createPeerHub = <Client extends PeerClient<Facts, Scopes>, Announce
     // Only signal for this hub's state; never call from `refresh`, or a reader path would refetch itself forever.
     const said = (): void => publishRuntimeChange(spec.domain);
 
-    // When each live peer attached, so a drop can say how long it had been up.
-    const attachedAt = new Map<string, number>();
-
     const presence = presenceWatchers(logger, spec.domain);
 
     // Connects and drops are the device's history as the daemon saw it: without them "when did omen go away, and how
@@ -331,14 +307,10 @@ export const createPeerHub = <Client extends PeerClient<Facts, Scopes>, Announce
         const now = Date.now();
         seen.set(id, { announced: peer.announced, facts: peer.facts, lastSeen: now });
         live.delete(id);
-        const since = attachedAt.get(id);
-        attachedAt.delete(id);
-        logger.info?.({ id, reason, ...(since === undefined ? {} : { upForMs: now - since }) }, `${spec.domain}: peer disconnected (${reason})`);
+        logger.info?.({ id, reason, upForMs: now - peer.attachedAt }, `${spec.domain}: peer disconnected (${reason})`);
         said();
         presence.tell({ kind: "disconnected", id, reason });
     };
-
-    const attaches = attachWaiters();
 
     const unanswered = (peer: LivePeer<Client, Announced, Facts>, fields: ReturnType<typeof peerFailureFields>): void => {
         if (unansweredPing(peer, live.get(peer.key) === peer, { logger, domain: spec.domain }, fields)) {
@@ -360,6 +332,7 @@ export const createPeerHub = <Client extends PeerClient<Facts, Scopes>, Announce
                 close: connection.close,
                 hangUp: hangUp(connection),
                 heartbeat: startHeartbeat(connection.client, spec.heartbeatMs, (pinged) => (peer.pinged = pinged), (fields) => unanswered(peer, fields)),
+                attachedAt: Date.now(),
                 announced: connection.announced,
                 facts: seen.get(id)?.facts,
                 lastSeen: Date.now(),
@@ -367,7 +340,6 @@ export const createPeerHub = <Client extends PeerClient<Facts, Scopes>, Announce
             live.set(id, peer);
             attaches.tell(id);
             const last = seen.get(id)?.lastSeen;
-            attachedAt.set(id, Date.now());
             logger.info?.(
                 { id, ...(previous === undefined ? {} : { replaced: true }), ...(last === undefined || previous !== undefined ? {} : { awayForMs: Date.now() - last }) },
                 `${spec.domain}: peer connected`,
@@ -418,7 +390,7 @@ export const createPeerHub = <Client extends PeerClient<Facts, Scopes>, Announce
             said();
             // Told here rather than at attach: a peer has its grant by the time it described itself (greetPeer pushes
             // scopes first), so a call that waited for it is never refused for a grant still on its way.
-            arrived(id);
+            arrivals.tell(id);
         },
         refresh: async (id, timeoutMs) => {
             const peer = live.get(id);
@@ -473,7 +445,6 @@ export const createPeerHub = <Client extends PeerClient<Facts, Scopes>, Announce
             // drop had already filed it under `seen`, where every runner ever removed stayed. After the close, which may
             // file it there itself.
             seen.delete(id);
-            attachedAt.delete(id);
             if (peer !== undefined) {
                 said();
             }
@@ -512,7 +483,7 @@ export const createPeerHub = <Client extends PeerClient<Facts, Scopes>, Announce
             presence.tell({ kind: "rekeyed", from, to });
         },
         online: (id) => live.has(id),
-        whenOnline: (id, timeoutMs) => (live.has(id) ? Promise.resolve(true) : awaitArrival(waiting, id, timeoutMs)),
+        whenOnline: (id, timeoutMs) => (live.has(id) ? Promise.resolve(true) : arrivals.next(id, timeoutMs)),
         reconnected: (id, previous, timeoutMs, signal) => awaitNewClient(() => live.get(id)?.client, previous, (remaining) => attaches.next(id, remaining, signal), { timeoutMs, signal }),
         connected: () => [...live.keys()],
         // Every peer this hub can say anything about: holding a socket now, or remembered since it dropped. What a

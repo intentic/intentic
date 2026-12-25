@@ -1,11 +1,11 @@
 import { randomInt } from "node:crypto";
 import { within } from "@intentic/base/async";
-import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import type { LoginStatus, OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../../composition.js";
 import type { AccountDoor } from "../../agent/providers/provider-module.js";
 import { forgetAccountState, sameAccount, signInIdentity } from "../../agent/providers/accounts/account-identity.js";
 import { type ArmedCatch, armLoopbackCatch, liveCatchersOf } from "../../agent/providers/accounts/loopback-bridge.js";
+import { signInOutcomes } from "../../agent/providers/accounts/sign-in-outcomes.js";
 import {
     authorizeUrlFor,
     buildAuthorizeUrl,
@@ -19,6 +19,7 @@ import {
     renameAccount,
     toAccount,
 } from "../../agent/providers/claude/claude-credentials.js";
+import { opt } from "../../opt.js";
 import type { SeatRefusal } from "../../agent/providers/claude/claude-seats.js";
 
 // Claude's account door (agent/provider-module.ts): subscription OAuth the sandbox owns, never the platform. Two ways
@@ -27,14 +28,9 @@ import type { SeatRefusal } from "../../agent/providers/claude/claude-seats.js";
 // and the dead-end address is what a person pastes from anywhere else; where nothing watches, Anthropic's page shows
 // code#state and the person pastes that. The PKCE verifier stays here, never on the wire.
 
-// Merges in the usage window when measured; account objects from the store are not mutated in place.
-const withUsage = (account: OauthAccount, usage: AccountUsage | undefined): OauthAccount => (usage === undefined ? account : { ...account, usage });
-
-
 // The seat mark rides on the row as the fact it is; which of a revoked sign-in and a lost seat wins is the
 // serviceability rule's to say (`serviceState`), once, in the `state` the account list publishes.
-const withSeat = (account: OauthAccount, seat: SeatRefusal | undefined): OauthAccount =>
-    seat === undefined ? account : { ...account, seatRefusal: seat.reason };
+const withSeat = (account: OauthAccount, seat: SeatRefusal | undefined): OauthAccount => ({ ...account, ...opt("seatRefusal", seat?.reason) });
 
 export type ClaudeAccountDeps = Pick<
     Services,
@@ -63,9 +59,6 @@ const LOGIN_WINDOW_MS = 15 * 60_000;
 // anything on the owner's machine already holds (and a catcher that does says `busy`, leaving the paste).
 const LOOPBACK_PORTS = { from: 49_152, to: 65_535 } as const;
 
-// How long an attempt's outcome stays readable once it left `pending`, for a card polling it to learn how it ended.
-const OUTCOME_KEPT_MS = 15 * 60_000;
-
 interface PendingAttempt {
     readonly verifier: string;
     readonly expiresAt: number;
@@ -87,16 +80,7 @@ const signedIn = (services: ClaudeAccountDeps, id: string): void => {
 
 export const claudeAccountDoor = (services: ClaudeAccountDeps): AccountDoor => {
     const pending = new Map<string, PendingAttempt>();
-    const outcomes = new Map<string, { readonly status: LoginStatus; readonly at: number }>();
-    const settled = (handshake: string, status: LoginStatus): void => {
-        const now = Date.now();
-        for (const [id, outcome] of outcomes) {
-            if (now - outcome.at > OUTCOME_KEPT_MS) {
-                outcomes.delete(id);
-            }
-        }
-        outcomes.set(handshake, { status, at: now });
-    };
+    const outcomes = signInOutcomes();
     const drop = (handshake: string): void => {
         pending.get(handshake)?.caught.disarm();
         pending.delete(handshake);
@@ -129,6 +113,10 @@ export const claudeAccountDoor = (services: ClaudeAccountDeps): AccountDoor => {
         attempt.finishing = true;
         try {
             const tokens = await exchangeCode(grant, attempt.verifier, handshake, attempt.redirectUri);
+            // Cancelled while Anthropic answered: the person backed out, so nothing is signed in.
+            if (pending.get(handshake) !== attempt) {
+                throw new Error("That sign-in was cancelled.");
+            }
             drop(handshake);
             // Reconnect and "add another" are the same sign-in; which one it was is decided by whose account came back
             // (the one connect rule, account-identity.ts): the same identity lands on the same id, so its row, usage
@@ -139,7 +127,7 @@ export const claudeAccountDoor = (services: ClaudeAccountDeps): AccountDoor => {
             await services.claudeStore.write(account);
             signedIn(services, account.id);
             const row = toAccount(account);
-            settled(handshake, { status: "ok", account: row });
+            outcomes.settled(handshake, { status: "ok", account: row });
             return row;
         } finally {
             attempt.finishing = false;
@@ -173,7 +161,7 @@ export const claudeAccountDoor = (services: ClaudeAccountDeps): AccountDoor => {
                         await finish(state, url, "");
                     } catch (error) {
                         drop(state);
-                        settled(state, { status: "error", error: error instanceof Error && error.message !== "" ? error.message : "Anthropic refused that sign-in." });
+                        outcomes.settled(state, { status: "error", error: error instanceof Error && error.message !== "" ? error.message : "Anthropic refused that sign-in." });
                         throw error;
                     }
                 },
@@ -203,7 +191,7 @@ export const claudeAccountDoor = (services: ClaudeAccountDeps): AccountDoor => {
             if (attempt !== undefined && attempt.expiresAt > Date.now()) {
                 return { status: "wait", ...liveCatchersOf(attempt.caught) };
             }
-            return outcomes.get(handshake)?.status ?? { status: "error", error: "That sign-in has expired or was never started here: start it again." };
+            return outcomes.of(handshake) ?? { status: "error", error: "That sign-in has expired or was never started here: start it again." };
         },
         cancel: (handshake) => {
             drop(handshake);
@@ -230,7 +218,7 @@ export const claudeAccountDoor = (services: ClaudeAccountDeps): AccountDoor => {
             // A duplicate left from before reconnects landed in place is the boot merge's (account-identity.ts), which
             // moves its pins to the survivor first; reading a list never deletes anything.
             const [accounts, usage, seats] = await Promise.all([services.claudeStore.list(), services.accountUsage.read(), services.claudeSeats.read()]);
-            return accounts.map((account) => withUsage(withSeat(account, seats[account.id]), usage[account.id]));
+            return accounts.map((account) => ({ ...withSeat(account, seats[account.id]), ...opt("usage", usage[account.id]) }));
         },
         rename: async (id, label) => {
             const stored = await services.claudeStore.read(id);

@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import { oneLine } from "@intentic/base/one-line";
 import type { SnapshotTrigger } from "@intentic/sandbox-contract/schemas/history";
-import type { BareRun } from "./restore-point-retention.js";
 import type { WorkspacePaths } from "../workspace/workspace.js";
 
 // The scopes workspace history snapshots (history.ts): what one is, where its bare git dir lives, how a command that
@@ -23,6 +22,12 @@ export interface ScopeCommit {
     readonly id: string;
     readonly trigger: SnapshotTrigger;
     readonly label?: string;
+}
+
+// A tree-only git command's place: the history root, with the scope's bare git dir.
+export interface BareRun {
+    readonly cwd: string;
+    readonly env: Record<string, string>;
 }
 
 // Labels live in commit bodies from free-form prompts; collapsed to one bounded line for git log parsing and the

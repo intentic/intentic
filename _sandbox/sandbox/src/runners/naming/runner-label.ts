@@ -1,9 +1,9 @@
 import { runnerTitle } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
-import { ORPCError } from "@orpc/client";
 import type { Services } from "../../composition.js";
 import { refusedWith } from "../../http/refusal.js";
 import { opt } from "../../opt.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
+import { olderRunner } from "../live/runner-calls.js";
 
 /* naming/: WHAT A RUNNER IS CALLED, AND WHOSE IT IS (2026-11-21). Its id never changes (runner-protocol.ts); a person
    gives it a label, kept by its parent beside its enrollment (this file), which the parent tells the runner, which keeps
@@ -29,11 +29,10 @@ export const pushRunnerPresentation = async (services: Pick<Services, "runners" 
             services.logger.warn({ err }, "runners: could not read this sandbox's own name to tell a runner");
             return undefined;
         });
-        const parentName = own === undefined || own.name.trim() === "" ? undefined : own.name;
-        await client.present({ name: runnerTitle(runner), ...opt("parentName", parentName) });
+        await client.present({ name: runnerTitle(runner), ...opt("parentName", own?.name.trim() === "" ? undefined : own?.name) });
     } catch (err) {
         // An older runner has no `present` and answers NOT_FOUND; it keeps its slug as its name until it is updated.
-        const older = err instanceof ORPCError && err.code === "NOT_FOUND";
+        const older = olderRunner(err);
         services.logger[older ? "info" : "warn"]({ err, id }, older ? "runners: this runner is too old to be told its name" : "runners: could not tell a runner its name");
     }
 };

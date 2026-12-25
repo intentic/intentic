@@ -20,7 +20,7 @@ const KeptSchema = z.object({
 });
 type Kept = z.infer<typeof KeptSchema>;
 
-export interface RouteSurfaceSource {
+interface RouteSurfaceSource {
     readonly historyRoot: string;
     readonly logger: Pick<Logger, "warn">;
     readonly build?: () => string;

@@ -1,4 +1,4 @@
-import { type RunnerPresentation, runnerTitle } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
+import type { RunnerPresentation } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import { ORPCError } from "@orpc/client";
@@ -7,7 +7,7 @@ import type { AppEnv } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { serveProcedures } from "../../harness/route-client.testing.js";
 import { createPeersRoutes } from "../../peers/peers.routes.js";
-import { type RunnerClient, runnerSummaries } from "../runner-peer.js";
+import type { RunnerClient } from "../runner-peer.js";
 import { pushRunnerPresentation } from "./runner-label.js";
 
 // A runner's name for people: kept by the parent beside the enrollment (its id never changes), listed with it, and told
@@ -61,21 +61,6 @@ const relabel = async (services: Services, id: string, body: unknown): Promise<R
     return await app.request(`/system/runners/${id}/label`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 };
 
-test("a runner reads by its label, and by its id when it has none", () => {
-    expect(runnerTitle({ id: "omen", label: "Gaming PC" })).toBe("Gaming PC");
-    expect(runnerTitle({ id: "omen" })).toBe("omen");
-    expect(runnerTitle({ id: "omen", label: "  " })).toBe("omen");
-});
-
-test("the runner list carries each runner's label beside its id", async () => {
-    const { services } = fakeServices([{ id: "omen", host: "omen", label: "Gaming PC" }, { id: "rig" }]);
-    const listed = await runnerSummaries(services);
-    expect(listed.map((runner) => [runner.id, runner.label])).toEqual([
-        ["omen", "Gaming PC"],
-        ["rig", undefined],
-    ]);
-});
-
 test("a rename is kept beside the enrollment and told to a connected runner with this sandbox's own name", async () => {
     const { services, told, enrolled } = fakeServices([{ id: "omen", host: "omen" }], { online: true, ownName: "intentic" });
     const response = await relabel(services, "omen", { label: "  Gaming PC " });
@@ -84,13 +69,11 @@ test("a rename is kept beside the enrollment and told to a connected runner with
     expect(told).toEqual([{ name: "Gaming PC", parentName: "intentic" }]);
 });
 
-test("an empty label, or one equal to the id, clears it and the runner reads by its id again", async () => {
+test.each(["", "omen"])("the label %j clears it, and the runner reads by its id again", async (label) => {
     const { services, told, enrolled } = fakeServices([{ id: "omen", label: "Gaming PC" }], { online: true });
-    expect((await relabel(services, "omen", { label: "" })).status).toBe(200);
+    expect((await relabel(services, "omen", { label })).status).toBe(200);
     expect(enrolled[0]?.label).toBeUndefined();
-    await relabel(services, "omen", { label: "omen" });
-    expect(enrolled[0]?.label).toBeUndefined();
-    expect(told).toEqual([{ name: "omen" }, { name: "omen" }]);
+    expect(told).toEqual([{ name: "omen" }]);
 });
 
 test("a rename of a runner this sandbox does not have, or with no label in it, is refused and changes nothing", async () => {

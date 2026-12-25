@@ -40,7 +40,7 @@ export const stopOnRunner = async (
                 : await client.stopWatching({ conversationId: entry.id, ...opt("watchId", stop.watchId) });
         return { stopped: answer.stopped };
     } catch (error) {
-        if (error instanceof Error && olderRunner(error)) {
+        if (olderRunner(error)) {
             return {
                 stopped: false,
                 reason: `The runner "${runner}" runs a build older than stopping from the card; update the runner, or stop it from its own terminal.`,

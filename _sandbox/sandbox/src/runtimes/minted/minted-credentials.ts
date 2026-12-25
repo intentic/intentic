@@ -32,14 +32,14 @@ export type StoredKeyAccount = z.infer<typeof StoredKeySchema>;
 
 // Row name: user rename, else sign-in identity, else provider name. Derived on every read, never stored, so clearing a
 // label restores the fallback.
-export const mintedDisplayLabel = (stored: Pick<StoredKeyAccount, "label" | "email">, providerName: string): string =>
+const displayLabel = (stored: Pick<StoredKeyAccount, "label" | "email">, providerName: string): string =>
     stored.label?.trim() || stored.email?.trim() || providerName;
 
 // OauthAccount has no field the key or the token could travel in, so leak-checking is a type question, not an
 // implementation one. `usage` is the door's to add (minted-accounts.ts): readings are kept apart from credentials.
 export const toMintedAccount = (stored: StoredKeyAccount, providerName: string): OauthAccount => ({
     id: stored.id,
-    label: mintedDisplayLabel(stored, providerName),
+    label: displayLabel(stored, providerName),
     ...(stored.email !== undefined ? { email: stored.email } : {}),
     // Part of who the account is: the same email on two estates is two accounts.
     variant: stored.variant,

@@ -51,7 +51,7 @@ export const startContactTasks = (services: ContactTaskServices): (() => void) =
         return row === undefined ? NO_ORIGIN : contactOriginOf(code.personOf, row);
     };
     void startUnstartedTasks(code.link, originOf).catch((error: Error) => logger.warn({ err: error }, "contact: tasks filed before a restart not started"));
-    void pusher.sweep(true).catch((error: Error) => logger.warn({ err: error }, "contact: task statuses not pushed after a restart"));
+    void pusher.resume().catch((error: Error) => logger.warn({ err: error }, "contact: task statuses not pushed after a restart"));
     return () => {
         for (const stop of stops) {
             stop();

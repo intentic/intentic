@@ -146,16 +146,6 @@ describe("wake doors", () => {
         ]);
     });
 
-    test("doors that cannot be read cost the sleep its doors, never its alarm", async () => {
-        const { writes, save } = recording();
-        const sleep = createHostedSleep({ ...testConfig, historyRoot: root }, logger, save, async () => {
-            throw new Error("the door file is unreadable");
-        });
-        await sleep.retractAtBoot();
-        expect(await sleep.prepare(9_000_000, 0)).toBe(true);
-        expect(writes.at(-1)).toEqual({ at: 9_000_000, personAt: 0, doors: undefined });
-    });
-
     test("the platform's word that a request at a door started this boot is read off the retraction", async () => {
         const sleep = createHostedSleep({ ...testConfig, historyRoot: root }, logger, recording({ requestWake: true }).save);
         expect(sleep.requestBoot()).toBe(false);

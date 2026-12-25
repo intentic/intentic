@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { ReadText } from "./cgroup.js";
 
 /* Linux procfs's process identity and the fields this daemon reads from it, parsed once. */
 
@@ -80,6 +81,9 @@ export const parseProcStatus = (text: string): ParsedProcStatus => ({
     swapBytes: statusBytes(text, "VmSwap"),
     threads: statusNumber(text, "Threads"),
 });
+
+// What `pid` has swapped out; 0 for one that is gone or unreadable.
+export const readSwapBytes = async (read: ReadText, pid: number): Promise<number> => parseProcStatus((await read(`/proc/${pid}/status`)) ?? "").swapBytes;
 
 export const parentPid = (stat: string): number | undefined => {
     const ppid = parseProcStat(stat)?.ppid;

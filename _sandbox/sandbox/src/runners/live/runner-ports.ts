@@ -5,7 +5,7 @@ import { conversationReader, registryProvenance } from "../../auth/scope/convers
 import type { PersistedAgent } from "../../conversations/registry/agents-store.js";
 import type { PortForwards } from "../../ports/port-forwards.js";
 import type { RunnerClient } from "../runner-peer.js";
-import { olderRunner, type RunnerRoster } from "./runner-calls.js";
+import { actOnRunner, assertEnrolled, type RunnerRoster } from "./runner-calls.js";
 
 // What a runner port's preview reads of the runners: who is enrolled, and the vetting door of one connected.
 export interface RunnerPortDeps {
@@ -45,24 +45,8 @@ export const forwardRunnerPort = async (
     urlOf: (slot: string) => string | undefined,
 ): Promise<{ previewUrl?: string }> => {
     assertMayPreview(services, identity, runner);
-    if (!(await services.runners.list()).some((enrolled) => enrolled.id === runner)) {
-        throw new ORPCError("NOT_FOUND", { message: `"${runner}" is not one of this sandbox's runners` });
-    }
-    const client = services.runnerHub.client(runner);
-    if (client === undefined) {
-        throw new ORPCError("SERVICE_UNAVAILABLE", { message: services.runnerHub.offline(runner) });
-    }
-    let refused: string | undefined;
-    try {
-        refused = (await client.vetPort({ port })).refused;
-    } catch (error) {
-        if (error instanceof Error && olderRunner(error)) {
-            throw new ORPCError("PRECONDITION_FAILED", {
-                message: `The runner "${runner}" runs a build older than previews of its ports; update the runner.`,
-            });
-        }
-        throw error;
-    }
+    await assertEnrolled(services.runners, runner);
+    const { refused } = await actOnRunner(services.runnerHub, runner, "previews of its ports", (client) => client.vetPort({ port }));
     if (refused !== undefined) {
         throw new ORPCError("BAD_REQUEST", { message: `On the runner "${runner}": ${refused}` });
     }

@@ -8,7 +8,7 @@ import { initiatorText, type ReadIntent, readRestartIntent, type RestartAction, 
 
 // How long the daemon's teardown may run before the process exits anyway: well inside the 25 s netd gives a stopping
 // daemon before its SIGKILL (netd's supervise.blood STOP_GRACE), so a stop that hangs costs this wait, never the kill.
-export const STOP_DEADLINE_MS = 10_000;
+const STOP_DEADLINE_MS = 10_000;
 
 // How the daemon exits when netd's control link drops without being asked to: EX_TEMPFAIL. netd starts again a daemon
 // that exits with anything but 0 or 78 (its supervise.blood) and goes on running, where a 0 would end netd, and with it the

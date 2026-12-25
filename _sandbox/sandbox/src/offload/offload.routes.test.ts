@@ -1,12 +1,11 @@
 import type { OffloadFrame, OffloadRun } from "@intentic/sandbox-contract/schemas/offload";
-import { offloadRef, type RunnerCommandFrame,type RunnerFacts } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
+import { offloadRef, type RunnerCommandFrame, type RunnerFacts } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { call } from "@orpc/server";
 import { unstubbed } from "@intentic/testing";
 import type { OrpcContext } from "../app-env.js";
 import type { OffloadDeps } from "./offload.routes.js";
 import { createOffloadRoutes } from "./offload.routes.js";
 import { failureOf, orpcLink } from "../peers/orpc-link.testing.js";
-import { mergeHeavyRules } from "@intentic/constants/heavy-rules";
 import { measureHereForTest } from "../runners/fleet-advice.js";
 import { commandSignature, lineWords } from "@intentic/constants/memory-room";
 import type { AwayRun, PeakRecords } from "../system/resources/queue/command-peaks.js";
@@ -75,9 +74,7 @@ const world = (runners: Record<string, FakeRunner | "offline">, facts: Record<st
         // SAFETY: the fleet reading touches only `pinged` of a device's state.
         hostHub: unstubbed<OffloadDeps["hostHub"]>("hostHub", { state: () => ({}) as never }),
         logger: unstubbed<OffloadDeps["logger"]>("logger", { warn: () => undefined }),
-        heavyCommands: unstubbed<OffloadDeps["heavyCommands"]>("heavyCommands", {
-            read: async () => mergeHeavyRules({}, [{ id: "capture", scripts: ["scripts/capture.py", "scripts/render.py"] }]),
-        }),
+        heavyCommands: unstubbed<OffloadDeps["heavyCommands"]>("heavyCommands", {}),
         // What the fleet reading counts: no turn running anywhere, so only the facts decide.
         conversations: unstubbed<OffloadDeps["conversations"]>("conversations", { inFlightByRunner: () => new Map(), activeTurnCount: () => 0 }),
         resources: unstubbed<OffloadDeps["resources"]>("resources", {}),
@@ -122,33 +119,28 @@ const frames = async (routes: ReturnType<typeof world>, input: OffloadRun): Prom
     return seen;
 };
 
-describe("whether a runner can take a command", () => {
-    test("is yes for a connected runner, named by the machine that asked for it", async () => {
-        const routes = world({ "runner-omen": { cancelled: [] } });
-        expect(await call(routes.target, { runner: "runner-omen" }, { context })).toEqual({ runner: "runner-omen", name: "omen", ready: true });
-    });
+// The question as its query asks it.
+const target = (
+    routes: ReturnType<typeof world>,
+    input: { runner: string; gpu?: "true"; eager?: "true"; memoryMb?: number; label?: string; command?: string; dir?: string },
+) => call(routes.target, input, { context });
 
-    test("is no, saying why, for one that is offline or no longer set up", async () => {
-        const routes = world({ "runner-omen": "offline" });
-        expect(await call(routes.target, { runner: "runner-omen" }, { context })).toMatchObject({ ready: false, why: expect.stringContaining("omen is offline") });
-        expect(await call(routes.target, { runner: "runner-gone" }, { context })).toMatchObject({ ready: false, why: expect.stringContaining("no runner") });
-    });
+test("a runner named outright takes a command while it is connected, set up and has what the command needs, else says why not", async () => {
+    const online = world({ "runner-omen": { cancelled: [] } }, { "runner-omen": { ...QUIET, gpus: [] } });
+    expect(await target(online, { runner: "runner-omen" })).toEqual({ runner: "runner-omen", name: "omen", ready: true });
+    expect(await target(online, { runner: "runner-omen", gpu: "true" })).toMatchObject({ ready: false, why: "omen has no GPU this command can use" });
+    expect(await target(online, { runner: "runner-gone" })).toMatchObject({ ready: false, why: expect.stringContaining("no runner") });
+    expect(await target(world({ "runner-omen": "offline" }), { runner: "runner-omen" })).toMatchObject({ ready: false, why: expect.stringContaining("omen is offline") });
 });
 
 // "Any machine with room" (settings `offload.commands` set to "auto"): decided as each command starts.
 describe("whether any machine with room can take a command", () => {
     afterEach(() => measureHereForTest(undefined));
 
-    test("is no, with no reason to print, while this sandbox is calm", async () => {
-        measureHereForTest(async () => QUIET);
-        const routes = world({ "runner-omen": { cancelled: [] } }, { "runner-omen": QUIET });
-        expect(await call(routes.target, { runner: "auto" }, { context })).toEqual({ runner: "auto", name: "this sandbox", ready: false });
-    });
-
     test("is the roomiest runner while this sandbox is busy, by its own id and its machine's name", async () => {
         measureHereForTest(async () => SWAMPED);
         const routes = world({ "runner-omen": { cancelled: [] }, "runner-z440": { cancelled: [] } }, { "runner-omen": QUIET, "runner-z440": { ...QUIET, load: 1 } });
-        expect(await call(routes.target, { runner: "auto" }, { context })).toEqual({ runner: "runner-omen", name: "omen", ready: true });
+        expect(await target(routes, { runner: "auto" })).toEqual({ runner: "runner-omen", name: "omen", ready: true });
     });
 
     test("never picks a machine short of what the command needs, and leaves a calm sandbox for one that has it", async () => {
@@ -156,9 +148,9 @@ describe("whether any machine with room can take a command", () => {
         measureHereForTest(async () => ({ ...QUIET, gpus: [] }));
         const routes = world({ "runner-omen": { cancelled: [] }, "runner-z440": { cancelled: [] } }, { "runner-omen": QUIET, "runner-z440": GPU });
         // This sandbox is calm, yet it has no GPU: the one runner with one takes it.
-        expect(await call(routes.target, { runner: "auto", gpu: "true" }, { context })).toMatchObject({ runner: "runner-z440", ready: true });
+        expect(await target(routes, { runner: "auto", gpu: "true" })).toMatchObject({ runner: "runner-z440", ready: true });
         // No machine has 64 GiB free: here, saying why.
-        expect(await call(routes.target, { runner: "auto", memoryMb: 65_536 }, { context })).toMatchObject({ ready: false, why: expect.stringContaining("64 GiB") });
+        expect(await target(routes, { runner: "auto", memoryMb: 65_536 })).toMatchObject({ ready: false, why: expect.stringContaining("64 GiB") });
     });
 
     // The gate's own record: what a run here took places the next one, sent anywhere before or not.
@@ -168,82 +160,62 @@ describe("whether any machine with room can take a command", () => {
         const routes = world({ "runner-omen": { cancelled: [] }, "runner-z440": { cancelled: [] } }, { "runner-omen": QUIET, "runner-z440": { ...QUIET, memoryFreeMb: 12_000 } }, records);
         // 20 GB does not fit this 18 GB sandbox, nor z440's 12 GB free: omen, calm sandbox or not.
         const command = "cargo test -p 'shinobi-society' -- other::filter";
-        expect(await call(routes.target, { runner: "auto", label: "cargo-verify", command, dir: import.meta.dirname }, { context })).toMatchObject({ runner: "runner-omen", ready: true });
+        expect(await target(routes, { runner: "auto", label: "cargo-verify", command, dir: import.meta.dirname })).toMatchObject({ runner: "runner-omen", ready: true });
         // The same words in another folder are another command.
-        expect(await call(routes.target, { runner: "auto", label: "cargo-verify", command, dir: "/" }, { context })).toMatchObject({ ready: false });
+        expect(await target(routes, { runner: "auto", label: "cargo-verify", command, dir: "/" })).toMatchObject({ ready: false });
     });
 
     test("picks the roomiest runner that fits while this sandbox is calm when asked in so many words, or says why it cannot", async () => {
         measureHereForTest(async () => QUIET);
         const routes = world({ "runner-omen": { cancelled: [] } }, { "runner-omen": QUIET });
-        expect(await call(routes.target, { runner: "auto", eager: "true" }, { context })).toMatchObject({ runner: "runner-omen", ready: true });
-        expect(await call(world({}).target, { runner: "auto", eager: "true" }, { context })).toMatchObject({ ready: false, why: "no runner is set up on another machine" });
+        expect(await target(routes, { runner: "auto", eager: "true" })).toMatchObject({ runner: "runner-omen", ready: true });
+        expect(await target(world({}), { runner: "auto", eager: "true" })).toMatchObject({ ready: false, why: "no runner is set up on another machine" });
     });
 
-    test("checks a runner named outright against what the command needs", async () => {
-        const routes = world({ "runner-omen": { cancelled: [] } }, { "runner-omen": { ...QUIET, gpus: [] } });
-        expect(await call(routes.target, { runner: "runner-omen", gpu: "true" }, { context })).toMatchObject({ ready: false, why: "omen has no GPU this command can use" });
-    });
-
-    test("stays here in silence when no runner is better off, or none is online", async () => {
-        measureHereForTest(async () => SWAMPED);
-        expect(await call(world({ "runner-omen": { cancelled: [] } }, { "runner-omen": SWAMPED }).target, { runner: "auto" }, { context })).toMatchObject({ ready: false });
-        const offline = await call(world({ "runner-omen": "offline" }).target, { runner: "auto" }, { context });
-        expect(offline).toMatchObject({ ready: false });
-        expect(offline.why).toBeUndefined();
+    test.each<[string, RunnerFacts, FakeRunner | "offline"]>([
+        ["this sandbox is calm", QUIET, { cancelled: [] }],
+        ["no runner is better off", SWAMPED, { cancelled: [] }],
+        ["none is online", SWAMPED, "offline"],
+    ])("is no, with no reason to print, while %s", async (_what, here, runner) => {
+        measureHereForTest(async () => here);
+        expect(await target(world({ "runner-omen": runner }, { "runner-omen": here }), { runner: "auto" })).toEqual({ runner: "auto", name: "this sandbox", ready: false });
     });
 });
 
 describe("an offloaded run", () => {
-    test("relays the runner's frames unchanged and files the run with its end", async () => {
+    test("relays the runner's frames unchanged, and keeps the run's end and what it measured, beside what the same command took here", async () => {
         const said: RunnerCommandFrame[] = [
             { kind: "status", text: "intentic: fetching the snapshot…" },
             { kind: "output", stream: "stdout", text: "1 pass\n" },
-            { kind: "exit", code: 0, ran: true, files: {} },
+            { kind: "exit", code: 0, ran: true, files: {}, peakMemoryMb: 7_100, durationMs: 93_000 },
         ];
-        const routes = world({ "runner-omen": { frames: said, cancelled: [] } });
-        expect(await frames(routes, run("runner-omen"))).toEqual(said);
-        const { runs } = await call(routes.runs, undefined, { context });
-        expect(runs).toEqual([
-            { runId: "run-0000abcd", runner: "runner-omen", name: "omen", label: "bun-test", command: "pnpm test src/app", startedAt: expect.any(Number), endedAt: expect.any(Number), code: 0 },
+        const { records, recorded } = memoryPeaks();
+        const routes = world({ "runner-omen": { frames: said, cancelled: [] } }, {}, records);
+        expect(await frames(routes, { ...run("runner-omen"), dir: import.meta.dirname })).toEqual(said);
+        expect(recorded).toEqual([{ key: queuedKey("bun-test", "pnpm test src/app", import.meta.dirname), run: { peakMemoryMb: 7_100, durationMs: 93_000 } }]);
+        expect((await call(routes.runs, undefined, { context })).runs).toEqual([
+            {
+                runId: "run-0000abcd",
+                runner: "runner-omen",
+                name: "omen",
+                label: "bun-test",
+                command: "pnpm test src/app",
+                startedAt: expect.any(Number),
+                endedAt: expect.any(Number),
+                code: 0,
+                peakMemoryMb: 7_100,
+                durationMs: 93_000,
+            },
         ]);
     });
 
-    test("keeps what the runner measured, on the run's record and beside what the same command took here", async () => {
-        const { records, recorded } = memoryPeaks();
-        const routes = world({ "runner-omen": { frames: [{ kind: "exit", code: 0, ran: true, files: {}, peakMemoryMb: 7_100, durationMs: 93_000 }], cancelled: [] } }, {}, records);
-        await frames(routes, { ...run("runner-omen"), dir: import.meta.dirname });
-        expect(recorded).toEqual([{ key: queuedKey("bun-test", "pnpm test src/app", import.meta.dirname), run: { peakMemoryMb: 7_100, durationMs: 93_000 } }]);
-        const { runs } = await call(routes.runs, undefined, { context });
-        expect(runs[0]).toMatchObject({ peakMemoryMb: 7_100, durationMs: 93_000, code: 0 });
+    // Another program's "not found" (a missing repository) is a failed link, not an old runner.
+    test("is refused, so it runs here, when the runner is offline, predates offloading, or its link fails in its own words", async () => {
+        const refusal = async (runner: FakeRunner | "offline"): Promise<OffloadFrame[]> => await frames(world({ "runner-omen": runner }), run("runner-omen"));
+        expect(await refusal("offline")).toEqual([{ kind: "refused", why: expect.stringContaining("offline") }]);
+        expect(await refusal({ fails: await missingProcedureError(), cancelled: [] })).toEqual([{ kind: "refused", why: expect.stringContaining("predates offloading") }]);
+        expect(await refusal({ fails: new Error("remote: Repository not found."), cancelled: [] })).toEqual([
+            { kind: "refused", why: "the link to omen failed: remote: Repository not found." },
+        ]);
     });
-
-    test("is refused, so it runs here, when the runner is offline or predates offloading", async () => {
-        expect(await frames(world({ "runner-omen": "offline" }), run("runner-omen"))).toEqual([{ kind: "refused", why: expect.stringContaining("offline") }]);
-        const old = world({ "runner-omen": { fails: await missingProcedureError(), cancelled: [] } });
-        expect(await frames(old, run("runner-omen"))).toEqual([{ kind: "refused", why: expect.stringContaining("predates offloading") }]);
-    });
-
-    // Another program's "not found" (a missing repository, a missing file) is a failed link, not an old runner.
-    test("is refused as a failed link, in its own words, when the runner fails with anything else not found", async () => {
-        const failed = world({ "runner-omen": { fails: new Error("remote: Repository not found."), cancelled: [] } });
-        expect(await frames(failed, run("runner-omen"))).toEqual([{ kind: "refused", why: "the link to omen failed: remote: Repository not found." }]);
-    });
-});
-
-test("the kinds that can run elsewhere are the rules that queue, never the ones that exempt a line", async () => {
-    const { kinds } = await call(world({}).kinds, undefined, { context });
-    expect(kinds.map(({ id }) => id)).toEqual([
-        "capture",
-        "repo-verify",
-        "vue-typecheck-changed",
-        "editor-typecheck",
-        "editor-typecheck-here",
-        "vitest",
-        "typechecker",
-        "turbo-fanout",
-        "package-script",
-        "cargo",
-    ]);
-    expect(kinds[0]).toEqual({ id: "capture", pattern: "scripts/capture.py, scripts/render.py" });
 });

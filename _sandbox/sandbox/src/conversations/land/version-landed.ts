@@ -7,7 +7,7 @@ import { AgentDomainRefusedError } from "../../workload/agent-execution.js";
 import { commitOnly } from "../../git/changes/changes-index.js";
 import { headSha } from "../../git/changes/changes.js";
 import { committableSubject, commitSubjectFlaw, markSubjectBreaking } from "../../git/ops/commit-message.js";
-import { withConversationTrailer, withTrailers } from "../../git-identity.js";
+import { type CommitSigner, withConversationTrailer, withTrailers } from "../../git-identity.js";
 import { attributionFor, memberOfConversation } from "../../git/attribution/commit-attribution.js";
 import { isProjectFolderRepo } from "../../git/remote/project-repo.js";
 import { commitWorktreeRemainder } from "../../git/remote/root-repo.js";
@@ -17,7 +17,7 @@ import { landMarksOf } from "../registry/land-marks.js";
 import { pushLanded } from "./settle/push-landed.js";
 import { conversationTrailers, describeLanding } from "./message/landed-subject.js";
 import { rederiveSettled, withRederivedRepo } from "./rederive.js";
-import { opt } from "../../opt.js";
+import { claimedPaths } from "./origins.js";
 
 // The `version-landed` built-in at `agent.landed`: keeps the main tree committed for a person who never commits.
 // Worktrees are cut from HEAD (worktrees.ts `snapshot`) and the pre-turn sync rebases onto HEAD, so a land left
@@ -40,9 +40,32 @@ export const versionRuleOf = (rules: readonly Rule[]): Rule | undefined =>
 // still wait for the rule (versionMainTree).
 const commitsItsOwnLands = (entry: Pick<PersistedAgent, "identity"> | undefined): boolean => entry?.identity.home === true;
 
-// The subject an owner would read in `git log` when the drafting model wrote nothing (disabled, refused, or the land
-// left nothing to describe): the conversation's own title, which at least names the ask.
-export const fallbackSubject = (title: string | undefined, id: string): string => `Agent: ${title ?? id}`;
+// The commit message a conversation's work in the main tree goes under, and who signs it: the message drafted for it, or
+// its title with the Test-Note and Allow lines its last word declared. Trailed with the conversation like its branch
+// commits, which is how `git log` on main says which conversation a commit came from; the trailer joins the
+// Test-Note/Allow paragraph rather than following it, and passes the commit-msg check as an ordinary footer. The person who
+// answers for the conversation is named as the owner's policy says (git/attribution/commit-attribution.ts): as its
+// author, in a Co-authored-by line, or not.
+export const conversationCommit = async (
+    services: Services,
+    id: string,
+    paths: readonly string[],
+    drafted?: PersistedAgent["landing"]["message"],
+): Promise<{ readonly subject: string; readonly message: string; readonly signer: CommitSigner }> => {
+    const entry = services.agents.entry(id);
+    const title = entry === undefined ? undefined : sharedTitleOf(entry);
+    // The title stands in only when it could head a commit itself; the prefix would hide a narrated one from the check.
+    const written = drafted?.subject ?? (title === undefined || commitSubjectFlaw(title) === undefined ? `Agent: ${title ?? id}` : ``);
+    const built = committableSubject(written, paths);
+    // A replaced subject still carries the `!` its Breaking-Note trailer needs: release tooling majors on the marker.
+    const subject = built !== written && drafted?.breaking !== undefined ? markSubjectBreaking(built) : built;
+    if (subject !== written) {
+        services.logger.warn({ agent: id, refused: written, subject }, "its subject could not head a commit, committed under one built from the change");
+    }
+    const said = drafted ?? (entry === undefined ? {} : await conversationTrailers(services, entry));
+    const { trailers, signer } = await attributionFor(services, memberOfConversation(services, id));
+    return { subject, message: withTrailers(withConversationTrailer(landedCommitMessage({ ...said, subject }), id), trailers), signer };
+};
 
 // One repo's claim: the paths this agent's landing put in its main tree that history has not absorbed yet.
 interface RepoClaim {
@@ -57,9 +80,7 @@ const claimsOf = async (services: Services, id: string, repos: readonly string[]
     for (const repo of repos) {
         const dir = services.agentWorktrees.mainDir(repo);
         const origins = await services.agentOrigins.forRepo(repo, dir);
-        const paths = Object.entries(origins)
-            .filter(([, ids]) => ids.includes(id))
-            .map(([path]) => path);
+        const paths = claimedPaths(origins, id);
         if (paths.length > 0) {
             claims.push({ repo, dir, paths });
         }
@@ -91,41 +112,14 @@ const commitClaim = async (services: Services, id: string, drafted = true): Prom
     if (claims.length === 0) {
         return NOTHING_COMMITTED;
     }
-    // The drafted message with its trailers; a land nobody drafted keeps the conversation's Test-Note and Allow lines all
-    // the same.
-    const landed = drafted ? entry.landing.message : undefined;
-    const trailers = landed === undefined ? await conversationTrailers(services, entry) : {};
-    const title = sharedTitleOf(entry);
-    // The title stands in only when it could head a commit itself; the prefix would hide a narrated one from the check.
-    const written = landed?.subject ?? (title === undefined || commitSubjectFlaw(title) === undefined ? fallbackSubject(title, id) : ``);
-    const built = committableSubject(written, claims.flatMap((claim) => claim.paths));
-    // A replaced subject still carries the `!` its Breaking-Note trailer needs: release tooling majors on the marker.
-    const subject = built !== written && landed?.breaking !== undefined ? markSubjectBreaking(built) : built;
-    if (subject !== written) {
-        services.logger.warn({ agent: id, refused: written, subject }, "landed: its subject could not head a commit, committed under one built from the change");
-    }
-    // Trailed with the conversation like its branch commits: this commit is one conversation's land, so the trailer is
-    // how `git log` on main says which conversation it came from. It joins the Test-Note/Allow paragraph rather than
-    // following it, and passes the commit-msg check as an ordinary footer. The person who answers for the conversation is named as
-    // the owner's policy says (git/attribution/commit-attribution.ts): as its author, in a Co-authored-by line, or not.
-    const attribution = await attributionFor(services, memberOfConversation(services, id));
-    const message = withTrailers(
-        withConversationTrailer(
-            landedCommitMessage({
-                ...(landed ?? { ...opt("testNote", trailers.testNote), ...opt("allows", trailers.allows === undefined ? undefined : [...trailers.allows]) }),
-                subject,
-            }),
-            id,
-        ),
-        attribution.trailers,
-    );
+    const { subject, message, signer } = await conversationCommit(services, id, claims.flatMap((claim) => claim.paths), drafted ? entry.landing.message : undefined);
     const committed: { repo: string; sha: string }[] = [];
     for (const claim of claims) {
         const sha = await withRederivedRepo(claim.dir, (run) => services.agentWorktrees.withRepoLock(claim.repo, run), async () => {
             // Another land may have reached the tree while this commit queued. Read the claim under the same lock
             // as the commit, after that land's writers, rather than staging a file list captured before them.
             const [current] = await claimsOf(services, id, [claim.repo]);
-            if (current === undefined || !(await commitOnly(current.dir, current.paths, message, attribution.signer))) {
+            if (current === undefined || !(await commitOnly(current.dir, current.paths, message, signer))) {
                 return undefined;
             }
             // Read under the same lock, so it is this commit and not one a later land made on top of it.
@@ -256,7 +250,7 @@ const versioning = new Map<string, Set<Versioning>>();
 // Longest a land waits on another's version commit. A waiter hurries the commit past its draft, so this is only the
 // fallback for a commit that itself hangs (a repo lock held long, a git that stalls): past it the land judges the tree as
 // it stands, as it always did.
-export const VERSION_WAIT_MS = 60_000;
+const VERSION_WAIT_MS = 60_000;
 
 // Holds each named main checkout until the settle ends.
 const holdVersioning = (dirs: readonly string[], held: Versioning): void => {

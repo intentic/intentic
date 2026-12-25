@@ -288,19 +288,3 @@ export const watchedPull =
             stop();
         }
     };
-
-// One pull from a vendor stream raced against the turn's nearer deadline; a pull that loses keeps running, so the caller
-// owns catching it. The deadline is read again whenever it comes rather than trusted: activity moves it later, and a
-// hold taken while the pull waits suspends it until the release.
-export const beforeDeadline = async <T>(pending: Promise<T>, clock: TurnWatchdog): Promise<T | typeof EXPIRED> => {
-    let stop = (): void => {};
-    const expired = new Promise<typeof EXPIRED>((resolve) => {
-        const look = (): void => {
-            stop = whenDue(clock, () => (clock.remaining() <= 0 ? resolve(EXPIRED) : look()));
-        };
-        look();
-    });
-    const result = await Promise.race([pending, expired]);
-    stop();
-    return result;
-};

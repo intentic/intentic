@@ -26,7 +26,7 @@ const LEARNED_JOB_LIMIT = 4;
 // The file in an agent command's run dir its signature is written to, and read from by the daemon's unqueued peaks.
 export const SIGNATURE_FILE = "signature";
 
-export interface LearnedSignature {
+interface LearnedSignature {
     readonly key: string;
     readonly command: string;
 }
@@ -46,7 +46,7 @@ export const learnedSignatureOf = (command: string, cwd: string | undefined): Le
     }
 };
 
-export interface LearnedQueueOptions {
+interface LearnedQueueOptions {
     readonly peaks: LearnedPeaks | undefined;
     readonly signature: LearnedSignature | undefined;
     // The heavy table the line runs under; undefined where it could not be read.

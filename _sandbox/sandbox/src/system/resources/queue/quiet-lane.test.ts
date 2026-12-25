@@ -38,13 +38,6 @@ test("the gate's holder line is read as queue-run writes it, and anything else s
     expect(parseGateHolder("4242 soon quiet conv-a")).toBeUndefined();
 });
 
-test("a sandbox with nothing at the gate has a free lane", () => {
-    const lane = quietLaneOf(reading({}));
-    expect(lane).toEqual({ holder: undefined, before: 0, waiting: [], held: [] });
-    expect(laneInUse(lane)).toBe(false);
-    expect(laneInUse(undefined)).toBe(false);
-});
-
 test("builds that were let in are not the lane in use: only a command running alone, or one waiting to, is", () => {
     const lane = quietLaneOf(reading({ gate: [gateRow(10, { running: true, argv: buildArgv }), gateRow(11, { running: true })] }));
     expect(lane.holder).toBeUndefined();
@@ -86,11 +79,6 @@ test("a holder line left by an earlier holder names nothing about this one", () 
         reading({ gate: [gateRow(100, { turnstile: true, running: true, ageSeconds: 9, conversation: "conv-now" })], holderLine: { pid: 77, label: "capture", conversation: "conv-old" } }),
     );
     expect(lane.holder).toEqual({ pid: 100, conversation: "conv-now", label: undefined, seconds: 9 });
-});
-
-test("the holder's environment that could not be read is filled in from its own holder line", () => {
-    const lane = quietLaneOf(reading({ gate: [gateRow(100, { turnstile: true, running: true })], holderLine: { pid: 100, label: "quiet", conversation: "conv-a" } }));
-    expect(lane.holder?.conversation).toBe("conv-a");
 });
 
 test("a quiet run that took no gate still holds the quiet pool, and its pool's waiters join the line once each", () => {

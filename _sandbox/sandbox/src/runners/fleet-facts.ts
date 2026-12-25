@@ -10,7 +10,7 @@ export const FACTS_FRESH_MS = 10_000;
 export const DESCRIBE_TIMEOUT_MS = 2_500;
 
 interface Measuring {
-    // When each runner last answered, by id; a runner that never did is absent.
+    // When each runner was last asked, answered or not, by id; a runner never asked is absent.
     readonly at: Map<string, number>;
     // One refresh per runner at a time, joined by every caller that asks meanwhile.
     readonly pending: Map<string, Promise<void>>;
@@ -49,12 +49,10 @@ export const refreshRunnerFacts = async (
                 }
                 const asked = hub
                     .refresh(id, DESCRIBE_TIMEOUT_MS)
-                    .then(() => {
-                        state.at.set(id, now());
-                    })
                     // allow(silent-catch): `refresh` keeps the last answer on a failure; nothing more to recover here.
                     .catch(() => undefined)
                     .finally(() => {
+                        state.at.set(id, now());
                         state.pending.delete(id);
                     });
                 state.pending.set(id, asked);

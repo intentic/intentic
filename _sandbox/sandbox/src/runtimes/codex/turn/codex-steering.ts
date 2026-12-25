@@ -120,7 +120,6 @@ export const codexSteering = (connection: Pick<CodexAppServerConnection, "reques
         hold: (text: string): void => {
             waiting.push(text);
         },
-        pending: (): boolean => waiting.length > 0,
         // The turn the run follows went live: steering may reach it again.
         started: (): void => {
             active = true;

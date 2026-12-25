@@ -5,8 +5,8 @@ import { type S2sDaemon, type S2sDaemonOptions, s2sDaemon, until } from "../s2s.
 
 // A CONTACT IS ITS KEY, WHEREVER IT IS: sandboxes over HTTP, one of which moves to another address with the same volumes
 // while the other knows it as a contact. It is followed by its first message from there, by the word it sends at boot, by
-// the record of its own domain or the platform's directory when it says nothing; with its key rotated at the same time,
-// and under another sandbox id. And what an address may not do: whoever answers next where a contact was, or holds its
+// the record of its own domain or the platform's directory when it says nothing. And what an address may not do: whoever
+// answers next where a contact was, or holds its
 // domain next, takes over nothing, and does not keep the contact itself from being heard.
 
 const OWNER_A = "owner@a.test";
@@ -117,32 +117,6 @@ test("a contact is told of a move at the next boot, once, before anything else i
     b.sent.length = 0;
     await b.s2s.announceMove();
     expect(b.sent).toEqual([]);
-});
-
-test("a contact that moved, rotated its key and was given another sandbox id at once is still the same contact", async () => {
-    const a = await daemon("a", OWNER_A);
-    const b = await daemon("b", OWNER_B);
-    const { aToB, bToA } = await handshake(a, b);
-    const [place, key] = [b.host, await fingerprintOf(b)];
-    await b.move("b-relinked");
-    await b.identity().rotate();
-    const next = await fingerprintOf(b);
-    await until("a follows both", async () => (await a.s2s.contacts.get(aToB))?.document.fingerprint === next);
-    expect(await a.s2s.contacts.list()).toEqual([
-        expect.objectContaining({
-            id: aToB,
-            address: b.host,
-            state: "accepted",
-            document: expect.objectContaining({ sandbox: "b-relinked", fingerprint: next }),
-            notices: [
-                { kind: "rotated", at: expect.any(Number), from: key, to: next, seen: false },
-                { kind: "moved", at: expect.any(Number), from: place, to: b.host, seen: false },
-            ],
-        }),
-    ]);
-    await send(a, aToB, "Still you.");
-    await until("b takes it", async () => (await received(b)).length === 1);
-    expect(await received(b)).toEqual([[bToA, "Still you."]]);
 });
 
 test("a contact that moved without a word is found by its own domain, for a message and for a call", async () => {

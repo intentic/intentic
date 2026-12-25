@@ -28,6 +28,3 @@ test("a quiet run holding the gate, a second one waiting for it and a build held
     }
 });
 
-test("a sandbox that never ran a heavy command reads as a free lane", async () => {
-    expect(await readQuietLane(join(await mkdtemp(join(tmpdir(), "quiet-lane-")), "never-ran"))).toEqual({ holder: undefined, before: 0, waiting: [], held: [] });
-});

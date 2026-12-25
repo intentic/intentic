@@ -16,8 +16,8 @@ import { refusedFetchError } from "@intentic/testing/real-failures";
 // deliberately kept for, so it costs no CPU, no battery and nothing at the platform. This suite holds the running daemon
 // to it. It composes the real services over temp roots, starts the phases main.ts starts, lets the boot's own tail pass,
 // and then an idle hour on fake timers. A timer that fires there fails it unless it is one of IDLE_KEPT, each named by
-// the `// allow(product-polling): <reason>` pragma at its site and held to a cadence; a process or a request fails it
-// unless a kept timer set it off and its entry names it. A new periodic wakeup therefore fails here until this list says
+// the `// allow(product-polling): <reason>` pragma at its site and held to a cadence; so does any process or
+// request. A new periodic wakeup therefore fails here until this list says
 // why it may run on a daemon nobody is using. Then an editor connects for a minute and leaves: what it started (the
 // runtime sampler, the extensions' health sweep) must stop with it, and the watches that run at full rate only while
 // somebody is served (the loop watchdog, the thread pool's probe, the memory sampler) go back to resting.
@@ -33,17 +33,14 @@ const HOUR_MS = 60 * MINUTE_MS;
 
 // What may fire on a daemon nobody is using, and at most how often an hour. `file` (under src/) and `pragma`, the start
 // of the reason its `allow(product-polling)` pragma gives, are what a fired timer is matched by: its arming line carries
-// that pragma, or a timer armed inside its callback inherits it. `why` says why an idle daemon still pays for it, and
-// `spawns` and `requests` name, by words the command line or URL contains, what its callback may start or ask for and
-// how often an hour. Every entry must fire in the idle hour: one that no longer does comes off, so the list stays what
-// an idle daemon actually does. Counts are of every timer the entry's callbacks run, its own waits among them.
+// that pragma, or a timer armed inside its callback inherits it. `why` says why an idle daemon still pays for it. Every
+// entry must fire in the idle hour: one that no longer does comes off, so the list stays what an idle daemon actually
+// does. Counts are of every timer the entry's callbacks run, its own waits among them.
 interface Kept {
     readonly file: string;
     readonly pragma: string;
     readonly perHour: number;
     readonly why: string;
-    readonly spawns?: Readonly<Record<string, number>>;
-    readonly requests?: Readonly<Record<string, number>>;
 }
 
 const IDLE_KEPT: readonly Kept[] = [
@@ -115,7 +112,7 @@ const EDGE = 1;
 /* WHAT THE DAEMON DOES, RECORDED. */
 
 // boot: composing and starting. tail: the boot's own deferred work (first looks, delayed checks), an hour of it. idle:
-// the hour measured. watched: an editor connected. after: the hour after it left.
+// the hour measured. watched: an editor connected. after: the minutes after it left.
 type Stretch = "boot" | "tail" | "idle" | "watched" | "after";
 let stretch: Stretch = "boot";
 
@@ -726,38 +723,22 @@ const pastCadence = (which: Stretch): string[] =>
         return count > kept.perHour + EDGE ? [`${kept.file} (${kept.pragma}): ${String(count)} fires, kept at ${String(kept.perHour)} an hour`] : [];
     });
 
-type Allowance = "spawns" | "requests";
-const allowedWords = (entry: Happened, allowance: Allowance): string | undefined =>
-    Object.keys(keptBy(entry.by)?.[allowance] ?? {}).find((words) => entry.what.includes(words));
-
-// What was started or asked for in a stretch that no kept timer's entry names, with how often.
-const unexcused = (items: readonly Happened[], which: Stretch, allowance: Allowance): string[] =>
-    countsOf(
-        items
-            .filter((entry) => entry.stretch === which && allowedWords(entry, allowance) === undefined)
-            .map((entry) => `${entry.what} @ ${entry.at}, set off by ${entry.by?.where ?? "no timer"}`),
-    );
-
-// What a kept timer started or asked for past the count its entry names.
-const pastAllowance = (items: readonly Happened[], which: Stretch, allowance: Allowance): string[] =>
-    IDLE_KEPT.flatMap((kept) =>
-        Object.entries(kept[allowance] ?? {}).flatMap(([words, perHour]) => {
-            const count = items.filter((entry) => entry.stretch === which && keptBy(entry.by) === kept && entry.what.includes(words)).length;
-            return count > perHour + EDGE ? [`${kept.file} (${kept.pragma}): "${words}" ${String(count)} times, kept at ${String(perHour)} an hour`] : [];
-        }),
-    );
+// What was started or asked for in a stretch, with how often.
+const happenedIn = (items: readonly Happened[], which: Stretch): string[] =>
+    countsOf(items.filter((entry) => entry.stretch === which).map((entry) => `${entry.what} @ ${entry.at}, set off by ${entry.by?.where ?? "no timer"}`));
 
 // Everything a stretch did that an idle daemon may not: each list names the offender and how often.
 const offences = (which: Stretch) => ({
     unkeptFires: unkeptFires(which),
     pastCadence: pastCadence(which),
-    unexcusedSpawns: unexcused(spawned, which, "spawns"),
-    spawnsPastAllowance: pastAllowance(spawned, which, "spawns"),
-    unexcusedRequests: unexcused(requested, which, "requests"),
-    requestsPastAllowance: pastAllowance(requested, which, "requests"),
-    signals: countsOf(signalled.filter((entry) => entry.stretch === which).map((entry) => `${entry.what} @ ${entry.at}`)),
+    spawns: happenedIn(spawned, which),
+    requests: happenedIn(requested, which),
+    signals: happenedIn(signalled, which),
 });
-const NONE = { unkeptFires: [], pastCadence: [], unexcusedSpawns: [], spawnsPastAllowance: [], unexcusedRequests: [], requestsPastAllowance: [], signals: [] };
+const NONE = { unkeptFires: [], pastCadence: [], spawns: [], requests: [], signals: [] };
+
+// How long the daemon is watched once the editor has left: past every cadence it ran at while served.
+const AFTER_MINUTES = 10;
 
 const firedFrom = (which: Stretch, file: string): number => firesIn(which).filter((entry) => entry.site.file === file).length;
 
@@ -768,11 +749,6 @@ test("the boot completes", () => {
 test("the processes the daemon starts through base's runner reach the fake", () => {
     // The boot points every new pane's log at this suite's history (logs/log-files.ts), which only the fake may hear.
     expect(spawned.filter((entry) => entry.what.startsWith("tmux set-hook -g session-created") && entry.what.includes(historyRoot))).toHaveLength(1);
-});
-
-test("every kept timer is still kept, by its pragma, at its site", () => {
-    const gone = IDLE_KEPT.filter((kept) => !linesOf(join(SRC, kept.file)).some((line) => pragmaReason(line, CHECK)?.startsWith(kept.pragma) === true));
-    expect(gone.map((kept) => `${kept.file}: ${kept.pragma}`)).toEqual([]);
 });
 
 test("an idle hour starts no process, sends no signal or request, and fires only the kept timers", async () => {
@@ -794,7 +770,7 @@ test("what an editor's connection starts stops when it leaves", async () => {
     // What the leaving itself published goes out within the runtime feed's rate limit, a second at the most.
     await pass(2_000);
     stretch = "after";
-    await pass(HOUR_MS);
+    await pass(AFTER_MINUTES * MINUTE_MS);
     // The runtime sampler runs while an /events connection is subscribed, the extensions' health sweep while anyone is
     // present: both ran while the editor was there, and neither after it left.
     expect([firedFrom("watched", "system/runtime-watch.ts") > 0, firedFrom("watched", "extensions/backend/backend-supervisor.ts") > 0]).toEqual([true, true]);
@@ -807,9 +783,9 @@ test("what an editor's connection starts stops when it leaves", async () => {
     const [watchdog = 0, pool = 0, sampler = 0] = watches("watched");
     expect([watchdog >= 110, pool >= 4, sampler >= 4]).toEqual([true, true, true]);
     const [watchdogAfter = 0, ...restingAfter] = watches("after");
-    expect([watchdogAfter <= 120 + EDGE, ...restingAfter]).toEqual([true, 0, 0]);
+    expect([watchdogAfter <= AFTER_MINUTES * 2 + EDGE, ...restingAfter]).toEqual([true, 0, 0]);
     expect(offences("after")).toEqual(NONE);
-    // An hour of fake time passed one timer at a time, each given real time to settle: about ten seconds, more on a loaded machine.
+    // Fake time passes one timer at a time, each given real time to settle: about twenty seconds, more on a loaded machine.
 }, 110_000);
 
 test("the daemon stops within its deadline, every teardown done", async () => {

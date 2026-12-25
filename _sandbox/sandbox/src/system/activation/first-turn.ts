@@ -62,7 +62,7 @@ const recordFirstTurn = async (historyRoot: string, at: number): Promise<boolean
     return recorded;
 };
 
-export interface FirstTurnDeps {
+interface FirstTurnDeps {
     readonly historyRoot: string;
     readonly logger: Pick<Logger, "info" | "warn">;
     // Told once, as the moment is recorded, so the platform can hear of it now rather than at the next heartbeat.

@@ -113,12 +113,10 @@ export const netdCheckoutFeed = (link: Pick<NetdLink, "tell" | "sync">): Checkou
     const ask = (dir: string): Promise<number | null> => {
         if (batch === undefined) {
             const dirs: string[] = [];
-            const answer = new Promise<(number | null)[]>((resolve) =>
-                queueMicrotask(() => {
-                    batch = undefined;
-                    void link.sync(dirs).then(resolve);
-                }),
-            );
+            const answer = Promise.resolve().then(() => {
+                batch = undefined;
+                return link.sync(dirs);
+            });
             batch = { dirs, answer };
         }
         const { dirs, answer } = batch;
@@ -178,9 +176,6 @@ const sweepReadings = (now: number): void => {
         }
     }
 };
-
-/** Readings held now, for the test of what is let go. */
-export const heldReadings = (): number => readings.size;
 
 // The daemon behind netd names its feed at boot; without one (a test, a tool) every read goes to git.
 export const useCheckoutFeed = (next: CheckoutFeed | undefined): void => {

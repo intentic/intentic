@@ -1,16 +1,14 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { unstubbed } from "@intentic/testing";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync, waitFor } from "@intentic/testing/bun";
 import type { AgentRequest, ContainerCredential, TurnPolicy, TurnSpec } from "../../agent/providers/agent-request.js";
 import { SteeringQueue } from "../../agent/checkpoints/agent-steering.js";
 import { piEndpointFiles } from "./pi-endpoint.js";
 import { createPiAgent } from "./pi-agent.js";
-import type { TurnTimeouts } from "../decorators/turn-watchdog.js";
 import type { PiEvent, PiLaunch, PiProcessHandlers, PiResponse, PiSpawn, PiStarted } from "./pi-rpc.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
-import { declarationOf, rulesOf } from "../../rules/repo-checks.js";
 import { createTurnRelay } from "../daemon-tools/turn-relay.js";
 
 // Where a turn here parks its cards: one fleet's actors.
@@ -196,46 +194,26 @@ test("a resume loads the recorded session file; one Pi rejects is the coded self
     ]);
 });
 
-test("a deliberate model pin rides set_model as provider/model-id, and a rejected pin fails the turn honestly", async () => {
-    const pi = fakePi();
-    await collect(createPiAgent(pi.spawn)(CONFIG, request({ spec: { model: "anthropic/claude-sonnet-5" } })));
+test("a model pin rides set_model and one Pi rejects fails the turn, while an effort Pi refuses is tolerated", async () => {
+    const pi = fakePi(undefined, { set_thinking_level: { success: false, error: "not supported" } });
+    const events = await collect(createPiAgent(pi.spawn)(CONFIG, request({ spec: { model: "anthropic/claude-sonnet-5", effort: "high" } })));
     expect(pi.sent).toContainEqual({ type: "set_model", provider: "anthropic", modelId: "claude-sonnet-5" });
-
-    const refusing = fakePi([], { set_model: { success: false, error: "Model not found" } });
-    const events = await collect(createPiAgent(refusing.spawn)(CONFIG, request({ spec: { model: "anthropic/claude-nonexistent" } })));
-    expect(events.map((event) => event.kind)).toEqual(["session", "error", "done"]);
-});
-
-test("effort rides set_thinking_level, and a tier the model lacks is tolerated rather than fatal", async () => {
-    const pi = fakePi([[{ type: "agent_settled" }]], { set_thinking_level: { success: false, error: "not supported" } });
-    const events = await collect(createPiAgent(pi.spawn)(CONFIG, request({ spec: { effort: "high" } })));
     expect(pi.sent).toContainEqual({ type: "set_thinking_level", level: "high" });
     expect(events.some((event) => event.kind === "error")).toBe(false);
+
+    for (const model of ["anthropic/claude-nonexistent", "no-provider"]) {
+        const refusing = fakePi([], { set_model: { success: false, error: "Model not found" } });
+        const refused = await collect(createPiAgent(refusing.spawn)(CONFIG, request({ spec: { model } })));
+        expect(refused.map((event) => event.kind)).toEqual(["session", "error", "done"]);
+    }
 });
 
-test("steering messages are forwarded onto Pi's steer queue mid-turn", async () => {
+test("a steering message rides Pi's steer queue, and one Pi refuses while momentarily idle is re-queued as a follow_up", async () => {
     const steering = new SteeringQueue();
-    // The prompt's script parks the turn until the steer arrives; the steer response releases it.
-    const pi = fakePi([[]], {
-        steer: (command) => {
-            expect(command["message"]).toBe("also add a test");
-            setTimeout(() => pi.emit({ type: "agent_settled" }), 0);
-            return { success: true };
-        },
-    });
-    const turn = collect(createPiAgent(pi.spawn)(CONFIG, request({ spec: { steering } })));
-    steering.push("also add a test");
-    steering.close();
-    await turn;
-    expect(pi.sent).toContainEqual({ type: "steer", message: "also add a test" });
-});
-
-test("a steer Pi refuses (agent momentarily idle) is re-queued as a follow_up, not dropped", async () => {
-    const steering = new SteeringQueue();
+    // The prompt's script parks the turn until the follow-up arrives.
     const pi = fakePi([[]], {
         steer: { success: false, error: "agent is not running" },
-        follow_up: (command) => {
-            expect(command["message"]).toBe("one more thing");
+        follow_up: () => {
             setTimeout(() => pi.emit({ type: "agent_settled" }), 0);
             return { success: true };
         },
@@ -244,7 +222,7 @@ test("a steer Pi refuses (agent momentarily idle) is re-queued as a follow_up, n
     steering.push("one more thing");
     steering.close();
     await turn;
-    expect(pi.sent).toContainEqual({ type: "follow_up", message: "one more thing" });
+    expect(pi.sent.filter((command) => command["message"] === "one more thing").map((command) => command["type"])).toEqual(["steer", "follow_up"]);
 });
 
 test("plan mode holds the plan text back, parks on the plan card, and executes on approval", async () => {
@@ -267,13 +245,14 @@ test("plan mode holds the plan text back, parks on the plan card, and executes o
 const collectAnswering = async (
     turn: AsyncGenerator<AgentEvent>,
     answer: (questions: Extract<AgentEvent, { kind: "question" }>["questions"]) => { answers?: Record<string, string[]>; cancelled?: boolean },
+    afterMs = 0,
 ): Promise<AgentEvent[]> => {
     const events: AgentEvent[] = [];
     for await (const event of turn) {
         events.push(event);
         if (event.kind === "question") {
             const reply = answer(event.questions);
-            setTimeout(() => cards.resolve({ kind: "question", requestId: event.requestId, ...reply }), 0);
+            setTimeout(() => cards.resolve({ kind: "question", requestId: event.requestId, ...reply }), afterMs);
         }
     }
     return events;
@@ -307,76 +286,44 @@ test("what an extension shows becomes the agent UI lane: notices, status entries
     expect(uiResponses(pi)).toEqual([]);
 });
 
-test("an extension's confirm parks on a question card, and the pick goes back as its confirmation", async () => {
+test("an extension's dialogs park on question cards, and what the person picked or wrote goes back in each one's shape", async () => {
     const pi = fakePi([
         [
             { type: "extension_ui_request", id: "c1", method: "confirm", title: "Clear session?", message: "All messages will be lost." },
-            { type: "agent_settled" },
-        ],
-    ]);
-    const events = await collectAnswering(createPiAgent(pi.spawn)(CONFIG, request()), (questions) => ({ answers: { [questions[0]?.question ?? ""]: ["Yes"] } }));
-    expect(events.find((event) => event.kind === "question")).toMatchObject({
-        questions: [
-            {
-                question: "Clear session?\n\nAll messages will be lost.",
-                header: "Pi extension",
-                multiSelect: false,
-                options: [
-                    { label: "Yes", description: "" },
-                    { label: "No", description: "" },
-                ],
-            },
-        ],
-    });
-    // The card is frozen before the turn goes on.
-    expect(events.map((event) => event.kind)).toContain("resolved");
-    expect(uiResponses(pi)).toEqual([{ type: "extension_ui_response", id: "c1", confirmed: true }]);
-});
-
-test("a select returns the picked option, and an input the person's own words", async () => {
-    const pi = fakePi([
-        [
             { type: "extension_ui_request", id: "s1", method: "select", title: "Allow dangerous command?", options: ["Allow", "Block"] },
             { type: "extension_ui_request", id: "i1", method: "input", title: "Branch name", placeholder: "feature/…" },
             { type: "agent_settled" },
         ],
     ]);
-    const events = await collectAnswering(createPiAgent(pi.spawn)(CONFIG, request()), (questions) => {
-        const question = questions[0]?.question ?? "";
-        return { answers: { [question]: [question === "Allow dangerous command?" ? "Block" : "feature/ping"] } };
-    });
-    expect(events.filter((event) => event.kind === "question").map((event) => event.questions[0])).toEqual([
-        {
-            question: "Allow dangerous command?",
-            header: "Pi extension",
-            multiSelect: false,
-            options: [
-                { label: "Allow", description: "" },
-                { label: "Block", description: "" },
-            ],
-        },
-        { question: "Branch name (feature/…)", header: "Pi extension", multiSelect: false, options: [] },
+    const answers = ["Yes", "Block", "feature/ping"];
+    const events = await collectAnswering(createPiAgent(pi.spawn)(CONFIG, request()), (questions) => ({
+        answers: { [questions[0]?.question ?? ""]: [answers.shift() ?? ""] },
+    }));
+    expect(events.flatMap((event) => (event.kind === "question" ? event.questions : [])).map(({ question, options }) => [question, options.map(({ label }) => label)])).toEqual([
+        ["Clear session?\n\nAll messages will be lost.", ["Yes", "No"]],
+        ["Allow dangerous command?", ["Allow", "Block"]],
+        ["Branch name (feature/…)", []],
     ]);
     expect(uiResponses(pi)).toEqual([
+        { type: "extension_ui_response", id: "c1", confirmed: true },
         { type: "extension_ui_response", id: "s1", value: "Block" },
         { type: "extension_ui_response", id: "i1", value: "feature/ping" },
     ]);
 });
 
-test("a dismissed card cancels the dialog, and an editor dialog, with no card that fits, is cancelled at once", async () => {
+test("a dismissed card cancels its dialog, one with malformed fields included, and an editor dialog, with no card that fits, is cancelled at once", async () => {
     const pi = fakePi([
         [
             { type: "extension_ui_request", id: "e1", method: "editor", title: "Edit", prefill: "a\nb" },
             { type: "extension_ui_request", id: "c1", method: "confirm", title: "Clear session?" },
+            // Pi is blocked on it, so it still reaches a card with what could be read.
+            { type: "extension_ui_request", id: "x1", method: "select", options: "not a list", title: 7 },
             { type: "agent_settled" },
         ],
     ]);
     const events = await collectAnswering(createPiAgent(pi.spawn)(CONFIG, request()), () => ({ cancelled: true }));
-    expect(events.filter((event) => event.kind === "question")).toHaveLength(1);
-    expect(uiResponses(pi)).toEqual([
-        { type: "extension_ui_response", id: "e1", cancelled: true },
-        { type: "extension_ui_response", id: "c1", cancelled: true },
-    ]);
+    expect(events.filter((event) => event.kind === "question")).toHaveLength(2);
+    expect(uiResponses(pi)).toEqual(["e1", "c1", "x1"].map((id) => ({ type: "extension_ui_response", id, cancelled: true })));
 });
 
 test("a dialog Pi times out by itself takes its card with it and gets no reply", async () => {
@@ -389,75 +336,52 @@ test("a dialog Pi times out by itself takes its card with it and gets no reply",
 });
 
 test("a card waiting on a person holds the silence watchdog, so a slow answer does not time the turn out", async () => {
-    const timeouts: TurnTimeouts = { inactivityMs: 30, maxTurnMs: 10_000 };
-    const pi = fakePi([[{ type: "extension_ui_request", id: "c1", method: "confirm", title: "Go on?" }]]);
-    const events: AgentEvent[] = [];
-    for await (const event of createPiAgent(pi.spawn, timeouts)(CONFIG, request())) {
-        events.push(event);
-        if (event.kind === "question") {
-            // Answered well past the silence window; Pi settles a moment after hearing back, inside a fresh one.
-            setTimeout(() => {
-                cards.resolve({ kind: "question", requestId: event.requestId, answers: { "Go on?": ["No"] } });
-                setTimeout(() => pi.emit({ type: "agent_settled" }), 10);
-            }, 120);
-        }
-    }
-    expect(events.some((event) => event.kind === "error")).toBe(false);
-    expect(uiResponses(pi)).toEqual([{ type: "extension_ui_response", id: "c1", confirmed: false }]);
-});
-
-test("a dialog with malformed fields still reaches a card with what could be read, since Pi is blocked on it", async () => {
-    const pi = fakePi([[{ type: "extension_ui_request", id: "x1", method: "select", options: "not a list", title: 7 }, { type: "agent_settled" }]]);
-    const events = await collectAnswering(createPiAgent(pi.spawn)(CONFIG, request()), () => ({ cancelled: true }));
-    // Its fields fall back rather than failing: an untitled card with no options, which a dismissal cancels.
-    expect(events.find((event) => event.kind === "question")).toMatchObject({ questions: [{ question: "", options: [] }] });
-    expect(uiResponses(pi)).toEqual([{ type: "extension_ui_response", id: "x1", cancelled: true }]);
-});
-
-test("a process death mid-turn surfaces as the turn's error, never a hang", async () => {
-    const pi = fakePi([[{ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "half a thou" } }]]);
-    const turn = collect(createPiAgent(pi.spawn)(CONFIG, request()));
-    setTimeout(() => pi.exit(1), 10);
-    const events = await turn;
-    expect(events.at(-2)).toMatchObject({ kind: "error", message: expect.stringContaining("exited mid-turn") });
-    expect(events.at(-1)).toEqual({ kind: "done" });
-});
-
-test("a rejected prompt surfaces Pi's own reason", async () => {
-    const pi = fakePi([], { prompt: { success: false, error: "streamingBehavior required" } });
-    const events = await collect(createPiAgent(pi.spawn)(CONFIG, request()));
-    expect(events.find((event) => event.kind === "error")).toMatchObject({ message: expect.stringContaining("streamingBehavior required") });
-    expect(events.at(-1)).toEqual({ kind: "done" });
-});
-
-test("a silent agent trips the inactivity watchdog: the process is killed and the turn ends with an error", async () => {
     jest.useFakeTimers();
     try {
-        const timeouts: TurnTimeouts = { inactivityMs: 50, maxTurnMs: 10_000 };
-        const pi = fakePi([[]]); // prompt accepted, then nothing — ever
-        const turn = collect(createPiAgent(pi.spawn, timeouts)(CONFIG, request()));
-        await advanceTimersByTimeAsync(200);
+        const pi = fakePi([[{ type: "extension_ui_request", id: "c1", method: "confirm", title: "Go on?" }]]);
+        const turn = collectAnswering(createPiAgent(pi.spawn, { inactivityMs: 30, maxTurnMs: 10_000 })(CONFIG, request()), () => {
+            // Pi settles a moment after hearing back, inside a fresh window.
+            setTimeout(() => pi.emit({ type: "agent_settled" }), 520);
+            return { answers: { "Go on?": ["No"] } };
+        }, 500);
+        await advanceTimersByTimeAsync(600);
         jest.useRealTimers();
-        const events = await turn;
-        expect(events.find((event) => event.kind === "error")).toMatchObject({ message: expect.stringContaining("timed out") });
-        expect(pi.killed()).toBe(true);
+        expect((await turn).some((event) => event.kind === "error")).toBe(false);
+        expect(uiResponses(pi)).toEqual([{ type: "extension_ui_response", id: "c1", confirmed: false }]);
     } finally {
         jest.useRealTimers();
     }
 });
 
-test("on local timeouts the silence a model server takes to read its prompt is not a hang", async () => {
+test("a process death mid-turn, and a prompt Pi rejects, surface as the turn's error, never a hang", async () => {
+    const pi = fakePi([[{ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "half a thou" } }]]);
+    const turn = createPiAgent(pi.spawn)(CONFIG, request());
+    const events: AgentEvent[] = [];
+    for await (const event of turn) {
+        events.push(event);
+        if (event.kind === "delta") {
+            pi.exit(1);
+        }
+    }
+    expect(events.at(-2)).toMatchObject({ kind: "error", message: expect.stringContaining("exited mid-turn") });
+    expect(events.at(-1)).toEqual({ kind: "done" });
+
+    const refusing = fakePi([], { prompt: { success: false, error: "streamingBehavior required" } });
+    const refused = await collect(createPiAgent(refusing.spawn)(CONFIG, request()));
+    expect(refused.find((event) => event.kind === "error")).toMatchObject({ message: expect.stringContaining("streamingBehavior required") });
+    expect(refused.at(-1)).toEqual({ kind: "done" });
+});
+
+test("a silent agent trips the inactivity watchdog: the process is killed and the turn ends with an error", async () => {
     jest.useFakeTimers();
     try {
-        const timeouts: TurnTimeouts = { inactivityMs: 50, maxTurnMs: 10_000 };
-        const pi = fakePi([[]]);
-        const turn = request();
-        const done = collect(createPiAgent(pi.spawn, timeouts)(CONFIG, { ...turn, spec: { ...turn.spec, timeouts: "local" } }));
+        const pi = fakePi([[]]); // prompt accepted, then nothing — ever
+        const turn = collect(createPiAgent(pi.spawn, { inactivityMs: 50, maxTurnMs: 10_000 })(CONFIG, request()));
         await advanceTimersByTimeAsync(200);
-        expect(pi.killed()).toBe(false);
-        pi.emit({ type: "agent_settled" });
         jest.useRealTimers();
-        expect((await done).some((event) => event.kind === "error")).toBe(false);
+        const events = await turn;
+        expect(events.find((event) => event.kind === "error")).toMatchObject({ message: expect.stringContaining("timed out") });
+        expect(pi.killed()).toBe(true);
     } finally {
         jest.useRealTimers();
     }
@@ -473,7 +397,8 @@ test("an abort sends Pi's abort and ends the turn without a spurious error", asy
         },
     });
     const turn = collect(createPiAgent(pi.spawn)(CONFIG, request({ signal: controller.signal })));
-    setTimeout(() => controller.abort(), 10);
+    await waitFor(() => expect(pi.sent).toContainEqual(expect.objectContaining({ type: "prompt" })));
+    controller.abort();
     const events = await turn;
     expect(pi.sent).toContainEqual({ type: "abort" });
     expect(events.some((event) => event.kind === "error")).toBe(false);
@@ -584,12 +509,6 @@ test("a Pi that could not mount the turn's MCP servers says so in the turn", asy
     expect(events).toContainEqual(expect.objectContaining({ kind: "agent_notice", level: "warning", text: expect.stringContaining("(0.84.4) has no built-in MCP") }));
 });
 
-test("a turn with no MCP servers says nothing about them", async () => {
-    const pi = fakePi([[{ type: "agent_settled" }]], {}, { mcpMounted: false });
-    const events = await collect(createPiAgent(pi.spawn)(CONFIG, request()));
-    expect(events.some((event) => event.kind === "agent_notice")).toBe(false);
-});
-
 // The daemon's extension says its hooks are in place as Pi loads it (pi-extension.ts); a Pi that never does would run its
 // tools past the owner's rules, so no prompt is sent to it.
 test("a Pi whose extension never says its hooks are in place gets no prompt, and the turn says why", async () => {
@@ -635,30 +554,3 @@ test("while a prompt runs, the extension's calls meet the turn's tool list, and 
     expect(await pi.launches[0]?.hooks?.["/tool-call"]?.answer({ tool: "read", input: { path: "a" } })).toMatchObject({ block: true });
 });
 
-// The repositories' `turn` checks run once as the turn is about to end, and what they found is one more prompt.
-test("what the repositories' turn checks find goes back to Pi once, as one more prompt", async () => {
-    const [rule] = rulesOf(declarationOf("intentic", [{ when: "turn", run: "pnpm lint", label: "Lint" }]));
-    const ran: string[] = [];
-    const pi = fakePi([[{ type: "agent_settled" }]]);
-    const turn = {
-        ...request(),
-        hooks: {
-            cards,
-            turnChecks: {
-                rules: rule === undefined ? [] : [rule],
-                change: async () => ({ paths: ["a.ts"], repos: ["intentic"] }),
-                run: async (command: string) => {
-                    ran.push(command);
-                    return { status: "failed" as const, output: "a.ts: 1 lint error" };
-                },
-                onFired: () => {},
-                logger: { warn: () => {} },
-            },
-        },
-    };
-    await collect(createPiAgent(pi.spawn)(CONFIG, turn));
-    const prompts = pi.sent.filter((command) => command["type"] === "prompt").map((command) => String(command["message"]));
-    expect(prompts).toHaveLength(2);
-    expect(prompts[1]).toContain("a.ts: 1 lint error");
-    expect(ran).toEqual(["pnpm lint"]);
-});

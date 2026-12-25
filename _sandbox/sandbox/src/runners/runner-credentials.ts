@@ -23,7 +23,7 @@ import type { ParentFleetCall } from "./fleet/parent-fleet.js";
 // privacy/gateway/current-credential.ts).
 
 // On the turn's critical path: a parent too slow to answer is one to fall back from, not wait on.
-const RESOLVE_TIMEOUT_MS = 30_000;
+const ASK_TIMEOUT_MS = 30_000;
 
 export interface ParentCredentials {
     readonly resolve: (input: { readonly agent?: string; readonly account?: string; readonly model?: string }) => Promise<HarnessCredentialsResult>;
@@ -37,12 +37,13 @@ export interface ParentCredentials {
     readonly subagents?: ParentSubagentCall;
 }
 
-const post = async (url: string, token: string, body: object, timeoutMs: number): Promise<unknown> => {
+/** One of the parent's JSON doors, asked with this runner's own bearer; throws for any answer but a good one. */
+export const askParent = async (identity: Pick<RunnerIdentity, "token">, url: string, body: object): Promise<unknown> => {
     const response = await fetch(url, {
         method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        headers: { authorization: `Bearer ${identity.token}`, "content-type": "application/json" },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(ASK_TIMEOUT_MS),
     });
     if (!response.ok) {
         throw new Error(`the parent answered ${response.status}`);
@@ -56,7 +57,7 @@ export const parentCredentialSource = (identity: RunnerIdentity, logger: { warn:
     const remint = async (account: string, rejected: string): Promise<string | undefined> => {
         try {
             const minted = RunnerCredentialRefreshSchema.parse(
-                await post(runnerCredentialRefreshUrl(identity.parentUrl), identity.token, { account, rejected }, RESOLVE_TIMEOUT_MS),
+                await askParent(identity, runnerCredentialRefreshUrl(identity.parentUrl), { account, rejected }),
             ).accessToken;
             if (minted !== undefined) {
                 lent.set(account, minted);
@@ -71,16 +72,10 @@ export const parentCredentialSource = (identity: RunnerIdentity, logger: { warn:
     return {
         claude: { lent: (account) => lent.get(account), remint },
         resolve: async (input) => {
-            const body: RunnerCredentialRequest = {
-                ...(input.agent !== undefined ? { agent: input.agent } : {}),
-                ...(input.account !== undefined ? { account: input.account } : {}),
-                ...(input.model !== undefined ? { model: input.model } : {}),
-            };
-            const answer: RunnerCredential = RunnerCredentialSchema.parse(
-                await post(runnerCredentialsUrl(identity.parentUrl), identity.token, body, RESOLVE_TIMEOUT_MS),
-            );
+            const body: RunnerCredentialRequest = input;
+            const answer: RunnerCredential = RunnerCredentialSchema.parse(await askParent(identity, runnerCredentialsUrl(identity.parentUrl), body));
             if (!answer.ok) {
-                return { ok: false, ...(answer.code !== undefined ? { code: answer.code } : {}), message: answer.message };
+                return { ok: false, ...opt("code", answer.code), message: answer.message };
             }
             switch (answer.kind) {
                 case "oauth":

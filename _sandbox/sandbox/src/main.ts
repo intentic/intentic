@@ -252,7 +252,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     // forever, resting on a claim file a second daemon's boot can overwrite.
     services.invariants.register(
         containerOwner,
-        containerChecks({ role, roots: { workspaceRoot: config.workspaceRoot, historyRoot: config.historyRoot } }),
+        containerChecks({ role }),
     );
 
     // What every phase below is handed; a phase reads its inputs from here instead of re-deriving them.

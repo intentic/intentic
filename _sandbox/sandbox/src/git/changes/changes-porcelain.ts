@@ -1,4 +1,5 @@
 import type { GitChange } from "@intentic/sandbox-contract/schemas/git/git";
+import { present } from "../../opt.js";
 
 // Parsers behind the Changes review: git's -z porcelain listings into the GitChange rows the panel renders.
 // Pure string work, nothing spawned; changes.ts, changes-commits.ts and stash.ts spawn git and share these readers.
@@ -45,11 +46,36 @@ export const parseNameStatusZ = (stdout: string): GitChange[] => {
     return [...changes.values()];
 };
 
+export interface RawRow {
+    readonly srcMode: string;
+    readonly dstMode: string;
+    readonly srcSha: string;
+    readonly path: string;
+}
+
+// Parses `diff --raw -z --no-renames --no-abbrev`: `:<src mode> <dst mode> <src sha> <dst sha> <status>` NUL `<path>` NUL.
+export const parseRawRows = (stdout: string): RawRow[] => {
+    const fields = stdout.split("\0");
+    return fields.flatMap((row, index) => {
+        const path = fields[index + 1];
+        if (index % 2 !== 0 || path === undefined) {
+            return [];
+        }
+        const [srcMode = "", dstMode = "", srcSha = ""] = row.slice(1).split(" ");
+        return [{ srcMode, dstMode, srcSha, path }];
+    });
+};
+
+export type LineStats = Map<string, { additions?: number; deletions?: number }>;
+
+/** The rows with their counts, where one was read. */
+export const withStats = (changes: readonly GitChange[], stats: LineStats): GitChange[] => changes.map((change) => ({ ...change, ...stats.get(change.path) }));
+
 // Parses `--numstat -z` into path → {additions, deletions}, keyed by the new path to merge onto the name-status list.
 // A rename record has an empty path then old/new NUL fields; binary files report `-\t-`, left undefined here.
-export const parseNumstatZ = (stdout: string): Map<string, { additions?: number; deletions?: number }> => {
+export const parseNumstatZ = (stdout: string): LineStats => {
     const parts = stdout.split("\0");
-    const stats = new Map<string, { additions?: number; deletions?: number }>();
+    const stats: LineStats = new Map();
     let cursor = 0;
     while (cursor < parts.length) {
         const segment = parts[cursor];
@@ -89,16 +115,22 @@ export const parseNumstatZ = (stdout: string): Map<string, { additions?: number;
 // Leading fields are fixed in count, not width; a path may hold spaces.
 const LEADING_FIELDS: Record<string, number> = { "1": 8, "2": 9, u: 10 };
 
-const recordPath = (record: string, fields: number): string => {
+// Where a v2 record's space-separated field starts, or undefined when it holds fewer.
+const fieldStart = (record: string, index: number): number | undefined => {
     let cursor = 0;
-    for (let field = 0; field < fields; field += 1) {
+    for (let field = 0; field < index; field += 1) {
         const next = record.indexOf(" ", cursor);
         if (next === -1) {
-            return "";
+            return undefined;
         }
         cursor = next + 1;
     }
-    return record.slice(cursor);
+    return cursor;
+};
+
+const recordPath = (record: string, fields: number): string => {
+    const start = fieldStart(record, fields);
+    return start === undefined ? "" : record.slice(start);
 };
 
 // One side's letter, in parseNameStatusZ's vocabulary: `R` carries its origin, `C` reads as an addition, else modified.
@@ -123,35 +155,24 @@ export interface StatusV2 {
     unmoved: Set<string>;
 }
 
-// One space-separated field of a v2 record, by position; the path (may hold spaces) is read via recordPath instead.
+// One field by position; the path (may hold spaces) is read via recordPath instead.
 const recordField = (record: string, index: number): string | undefined => {
-    let cursor = 0;
-    for (let field = 0; field < index; field += 1) {
-        const next = record.indexOf(" ", cursor);
-        if (next === -1) {
-            return undefined;
-        }
-        cursor = next + 1;
-    }
-    const end = record.indexOf(" ", cursor);
-    return end === -1 ? undefined : record.slice(cursor, end);
+    const start = fieldStart(record, index);
+    const end = start === undefined ? -1 : record.indexOf(" ", start);
+    return end === -1 ? undefined : record.slice(start, end);
 };
 
 // `1`/`2` records place the two object names at fields 6 and 7 either way; all-zero means no blob on that side.
 const ZERO_OID = /^0+$/;
-const blobsOf = (record: string): { head?: string; index?: string } => {
-    const head = recordField(record, 6);
-    const index = recordField(record, 7);
-    return {
-        ...(head !== undefined && !ZERO_OID.test(head) ? { head } : {}),
-        ...(index !== undefined && !ZERO_OID.test(index) ? { index } : {}),
-    };
+const blobAt = (record: string, field: number): string | undefined => {
+    const oid = recordField(record, field);
+    return oid === undefined || ZERO_OID.test(oid) ? undefined : oid;
 };
 
 // What a `1`/`2` record says of the objects at `path`: both sides' names, and whether it is a gitlink (`<sub>`, field 2,
 // reads `S<c><m><u>` for one and `N...` for anything else) whose checked-out commit moved (`<c>`, `C` or `.`).
 const noteObjects = (record: string, path: string, blobs: StatusV2["blobs"], { gitlinks, unmoved }: Pick<StatusV2, "gitlinks" | "unmoved">): void => {
-    blobs.set(path, blobsOf(record));
+    blobs.set(path, present({ head: blobAt(record, 6), index: blobAt(record, 7) }));
     const sub = recordField(record, 2);
     if (sub?.startsWith("S") === true) {
         gitlinks.add(path);
@@ -224,5 +245,5 @@ export const parseStatusV2 = (stdout: string): StatusV2 => {
             unstaged.push(changeAt(worktree, path, from));
         }
     }
-    return { ...(branch !== undefined ? { branch } : {}), ...(head !== undefined ? { head } : {}), conflicted, staged, unstaged, untracked, blobs, gitlinks, unmoved };
+    return { ...present({ branch, head }), conflicted, staged, unstaged, untracked, blobs, gitlinks, unmoved };
 };

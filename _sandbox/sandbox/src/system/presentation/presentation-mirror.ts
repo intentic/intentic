@@ -34,7 +34,7 @@ export interface PresentationMirror {
     readonly onChanged: (listener: () => void) => () => void;
 }
 
-export interface PresentationMirrorDeps {
+interface PresentationMirrorDeps {
     readonly store: PresentationStore;
     // The platform's answer to the presentation route (platform-client.ts askPresentation): undefined for no news.
     readonly ask: () => Promise<PresentationAnswer | undefined>;
@@ -125,7 +125,7 @@ export const createPresentationMirror = ({ store, ask, logger, now = () => new D
 
 // The daemon's own mirror, on its history volume, and what its announcer hands it: a digest to compare, an adoption's
 // name and logo to keep. A copy that could not be kept is said and the announce goes on (composition.ts).
-export interface DaemonPresentation {
+interface DaemonPresentation {
     readonly mirror: PresentationMirror;
     readonly listeners: Required<Pick<AnnounceListeners, "presentationDigest" | "adopted">>;
 }

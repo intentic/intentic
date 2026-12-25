@@ -5,7 +5,7 @@ import type { OrpcContext } from "../app-env.js";
 import { createClientBudget, type ClientBudgetOptions } from "./client-budget.js";
 import { listLogFiles, logsRoot, tailLogFile } from "./log-files.js";
 
-export type LogsRoutesDeps = Pick<Services, "config" | "clientLogger">;
+type LogsRoutesDeps = Pick<Services, "config" | "clientLogger">;
 
 // A page's own pace is a batch of at most 50 every five seconds, and its reporter folds repeats into counts, so a
 // healthy tab writes a few lines a minute; 120 leaves a real burst room and stops a broken one long before the file's

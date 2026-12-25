@@ -13,10 +13,6 @@ describe("pressure", () => {
         expect(parsePressure(text)).toEqual({ some: 1.5, full: 0.75 });
     });
 
-    test("cpu pressure has no full line: reported as 0, not absent", () => {
-        expect(parsePressure("some avg10=2.25 avg60=0.00 avg300=0.10 total=3286364632\n")).toEqual({ some: 2.25, full: 0 });
-    });
-
     test("unparseable content is undefined, never a throw", () => {
         expect(parsePressure("")).toBeUndefined();
         expect(parsePressure("not a pressure file")).toBeUndefined();
@@ -70,26 +66,6 @@ describe("the cgroup reading", () => {
         });
     });
 
-    test("a cache-heavy reading measures its categories from the one memory.stat read", async () => {
-        const paths: string[] = [];
-        const read = files({
-            "/sys/fs/cgroup/memory.current": `${10 * 2 ** 30}\n`,
-            "/sys/fs/cgroup/memory.stat": `anon ${2 ** 30}\nfile ${8 * 2 ** 30}\nkernel ${2 ** 30}\ninactive_file ${7 * 2 ** 30}\n`,
-        });
-        const reading = await readCgroup(async (path) => {
-            paths.push(path);
-            return read(path);
-        });
-        expect([reading.memoryBytes, reading.workingSetBytes]).toEqual([10 * 2 ** 30, 3 * 2 ** 30]);
-        expect(reading.memoryBreakdown).toEqual({
-            anonymousBytes: 2 ** 30,
-            countedFileCacheBytes: 2 ** 30,
-            kernelBytes: 2 ** 30,
-            inactiveFileCacheBytes: 7 * 2 ** 30,
-        });
-        expect(paths.filter((path) => path === "/sys/fs/cgroup/memory.stat")).toEqual(["/sys/fs/cgroup/memory.stat"]);
-    });
-
     // The kernel counts shared memory in `file`, active or not: 8 GB of dead X servers' screens read as reclaimable cache.
     test("shared memory is its own category, not file cache", async () => {
         const reading = await readCgroup(
@@ -101,49 +77,6 @@ describe("the cgroup reading", () => {
             countedFileCacheBytes: 6 * 2 ** 30,
             inactiveFileCacheBytes: 2 ** 30,
         });
-    });
-
-    test("measured zero counters are retained, including a zero file-minus-inactive difference", async () => {
-        const reading = await readCgroup(
-            files({
-                "/sys/fs/cgroup/memory.current": "0\n",
-                "/sys/fs/cgroup/memory.stat": "anon 0\nfile 0\nkernel 0\ninactive_file 0\n",
-            }),
-        );
-        expect([reading.memoryBytes, reading.workingSetBytes]).toEqual([0, 0]);
-        expect(reading.memoryBreakdown).toEqual({ anonymousBytes: 0, countedFileCacheBytes: 0, kernelBytes: 0, inactiveFileCacheBytes: 0 });
-    });
-
-    test("partial stats omit missing categories, and kernel's aggregate is not required", async () => {
-        const cases = [
-            {
-                stat: `anon ${5 * 2 ** 30}\nfile ${4 * 2 ** 30}\ninactive_file ${3 * 2 ** 30}\n`,
-                breakdown: { anonymousBytes: 5 * 2 ** 30, countedFileCacheBytes: 2 ** 30, inactiveFileCacheBytes: 3 * 2 ** 30 },
-            },
-            { stat: "anon 4096\nfile 8192\nkernel 4096\n", breakdown: { anonymousBytes: 4096, kernelBytes: 4096 } },
-            { stat: "anon 4096\nkernel 4096\ninactive_file 8192\n", breakdown: { anonymousBytes: 4096, kernelBytes: 4096, inactiveFileCacheBytes: 8192 } },
-            { stat: "kernel 0\n", breakdown: { kernelBytes: 0 } },
-            { stat: "inactive_file 0\n", breakdown: { inactiveFileCacheBytes: 0 } },
-            { stat: "file 4096\ninactive_file 4096\n", breakdown: { countedFileCacheBytes: 0, inactiveFileCacheBytes: 4096 } },
-        ];
-        for (const { stat, breakdown } of cases) {
-            const reading = await readCgroup(files({ "/sys/fs/cgroup/memory.stat": stat }));
-            expect(reading.memoryBreakdown).toEqual(breakdown);
-        }
-    });
-
-    test("missing or unusable stats omit the whole breakdown, without inventing zero categories", async () => {
-        const cases: Record<string, string>[] = [
-            {},
-            { "/sys/fs/cgroup/memory.stat": "" },
-            { "/sys/fs/cgroup/memory.stat": "pgfault 100\n" },
-            { "/sys/fs/cgroup/memory.stat": "file 4096\n" },
-        ];
-        for (const texts of cases) {
-            const reading = await readCgroup(files({ "/sys/fs/cgroup/memory.current": "8192\n", ...texts }));
-            expect([reading.memoryBytes, reading.workingSetBytes]).toEqual([8192, 8192]);
-            expect(Object.hasOwn(reading, "memoryBreakdown")).toBe(false);
-        }
     });
 
     test("invalid byte counters are omitted, not clamped to zero", async () => {

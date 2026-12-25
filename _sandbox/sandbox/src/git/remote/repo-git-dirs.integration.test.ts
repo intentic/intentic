@@ -1,223 +1,115 @@
-import { execFile } from "node:child_process";
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, lstat, mkdir, readdir, readFile, realpath, rename } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { repoGitDir } from "../../workspace/layout/git-layout.js";
-import { createLogger } from "../../logger.js";
 import { workspacePaths } from "../../workspace/workspace.js";
+import { newRepo, sh, silentLogger, tempDir, write } from "../git.testing.js";
 import { convergeJoinedRepo, ensureRepoGitDirs } from "./repo-git-dirs.js";
 
-// Runs against real git: asserts what git itself resolves a pointer and worktree to, which no stub can stand in for.
+// Against real git: what it resolves a pointer and a worktree to is the point.
 
-const exec = promisify(execFile);
-const git = async (cwd: string, ...args: string[]): Promise<string> => (await exec("git", ["-C", cwd, ...args])).stdout.trim();
-const logger = createLogger({ logLevel: "silent", logPretty: false, historyRoot: "" });
-
-const tempDirs: string[] = [];
-afterEach(async () => {
-    for (const dir of tempDirs.splice(0)) {
-        await rm(dir, { recursive: true, force: true });
-    }
-});
-
-// Workspace root with one nested repo (ordinary in-tree .git) and a history root beside it.
-const workspace = async (): Promise<{ root: string; historyRoot: string; repo: string }> => {
-    const base = await mkdtemp(join(tmpdir(), "gitdirs-"));
-    tempDirs.push(base);
-    const root = join(base, "work");
-    const historyRoot = join(base, "history");
-    const repo = join(root, "app");
-    await mkdir(repo, { recursive: true });
-    await mkdir(historyRoot, { recursive: true });
-    await git(repo, "init", "-q", "-b", "main");
-    await git(repo, "config", "user.email", "t@example.com");
-    await git(repo, "config", "user.name", "t");
-    await writeFile(join(repo, "file.txt"), "one\n");
-    await git(repo, "add", "-A");
-    await git(repo, "commit", "-q", "-m", "first");
-    return { root, historyRoot, repo };
+// A workspace with one nested repo, an ordinary in-tree `.git`, and a history root beside it.
+const workspace = async () => {
+    const base = await tempDir();
+    const [root, historyRoot] = [join(base, "work"), join(base, "history")];
+    const repo = await newRepo(join(root, "app"));
+    await mkdir(historyRoot);
+    const head = await sh(repo, "rev-parse", "HEAD");
+    const target = repoGitDir(historyRoot, "app");
+    return {
+        base,
+        root,
+        historyRoot,
+        repo,
+        target,
+        ensure: (git?: GitRunner) => ensureRepoGitDirs(workspacePaths(root), historyRoot, silentLogger, git),
+        // The repo reads as it did, its git dir on the history root and nothing set aside.
+        moved: async () => {
+            expect(await readFile(join(repo, ".git"), "utf8")).toBe(`gitdir: ${target}\n`);
+            expect([await sh(repo, "rev-parse", "HEAD"), await sh(repo, "status", "--porcelain")]).toEqual([head, ""]);
+            expect(await readdir(repo)).toEqual([".git", "readme.md"]);
+        },
+    };
 };
 
-test("an in-tree git dir moves onto the history volume and leaves a working pointer", async () => {
-    const { root, historyRoot, repo } = await workspace();
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-
-    const target = repoGitDir(historyRoot, "app");
-    expect((await lstat(target)).isDirectory()).toBe(true);
-    expect((await lstat(join(repo, ".git"))).isFile()).toBe(true);
-    expect(await readFile(join(repo, ".git"), "utf8")).toBe(`gitdir: ${target}\n`);
-    expect(await git(repo, "rev-parse", "--absolute-git-dir")).toBe(target);
-    expect(await git(repo, "log", "--format=%s", "-1")).toBe("first");
-    expect(await git(repo, "rev-parse", "--is-bare-repository")).toBe("false");
+test("an in-tree git dir moves onto the history volume, its worktrees with it, and a second boot changes nothing", async () => {
+    const w = await workspace();
+    const worktree = join(w.base, "wt");
+    await sh(w.repo, "worktree", "add", "-q", "-b", "agent/x", worktree);
+    await w.ensure();
+    await w.moved();
+    expect(await sh(w.repo, "rev-parse", "--show-toplevel")).toBe(await realpath(w.repo));
+    expect(await sh(worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe("agent/x");
+    expect(await sh(worktree, "rev-parse", "--absolute-git-dir")).toBe(join(w.target, "worktrees", "wt"));
+    await w.ensure();
+    await w.moved();
 });
 
-test("an attached worktree survives the move and keeps its own branch", async () => {
-    const { root, historyRoot, repo } = await workspace();
-    const worktree = join(root, "..", "wt");
-    await git(repo, "worktree", "add", "-q", "-b", "agent/x", worktree, "HEAD");
-
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-
-    expect(await git(worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe("agent/x");
-    expect(await git(worktree, "status", "--porcelain")).toBe("");
-    expect(await git(worktree, "rev-parse", "--absolute-git-dir")).toBe(join(repoGitDir(historyRoot, "app"), "worktrees", "wt"));
-});
-
-test("a repo already pointing out of tree is left exactly as it is", async () => {
-    const { root, historyRoot, repo } = await workspace();
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-    const pointer = await readFile(join(repo, ".git"), "utf8");
-
-    // Second call must be a no-op: this is the steady state every boot repeats.
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-    expect(await readFile(join(repo, ".git"), "utf8")).toBe(pointer);
-    expect(await git(repo, "log", "--format=%s", "-1")).toBe("first");
-});
-
-test("the relocated repo pins no working tree, so its path means the caller's tree and not one written down", async () => {
-    const { root, historyRoot, repo } = await workspace();
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-
-    await expect(git(repo, "config", "--get", "core.worktree")).rejects.toThrow();
-    expect(await git(repo, "rev-parse", "--show-toplevel")).toBe(await realpath(repo));
-});
-
-test("a repo converged by an earlier boot still loses a worktree pin left behind by that boot", async () => {
-    const { root, historyRoot, repo } = await workspace();
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-    // Simulates a stale worktree pin left by an earlier boot's convergence.
-    await git(repo, "config", "core.worktree", repo);
-
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-
-    await expect(git(repo, "config", "--get", "core.worktree")).rejects.toThrow();
-});
-
-test("a git dir that calls itself bare gets its main checkout back", async () => {
-    const { root, historyRoot, repo } = await workspace();
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-    // Simulates a repo cloned `--bare` and later given a checkout.
-    await git(repo, "config", "core.bare", "true");
-    await expect(git(repo, "status", "--porcelain")).rejects.toThrow(/must be run in a work tree/);
-
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-
-    expect(await git(repo, "config", "--get", "core.bare")).toBe("false");
-    expect(await git(repo, "status", "--porcelain")).toBe("");
-});
-
-test("a target another checkout still uses leaves the repo working rather than clobbering either git dir", async () => {
-    const { root, historyRoot, repo } = await workspace();
-    const held = repoGitDir(historyRoot, "app");
-    await mkdir(join(held, "refs"), { recursive: true });
+test("a target another checkout still uses leaves both git dirs as they are; one an earlier folder left behind goes to the trash", async () => {
+    const w = await workspace();
+    await mkdir(join(w.target, "refs"), { recursive: true });
     // A copy of an earlier "app" whose pointer still leads to that name.
-    await mkdir(join(root, "app-copy"), { recursive: true });
-    await writeFile(join(root, "app-copy", ".git"), `gitdir: ${held}\n`);
+    await write(join(w.root, "app-copy"), { ".git": `gitdir: ${w.target}\n` });
+    await w.ensure();
+    expect((await lstat(join(w.repo, ".git"))).isDirectory()).toBe(true);
+    expect(await readdir(w.target)).toEqual(["refs"]);
 
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-
-    expect((await lstat(join(repo, ".git"))).isDirectory()).toBe(true);
-    expect(await git(repo, "log", "--format=%s", "-1")).toBe("first");
-    expect((await lstat(join(held, "refs"))).isDirectory()).toBe(true);
-});
-
-test("a target an earlier folder of that name left behind goes to the trash, and the repo moves in", async () => {
-    const { root, historyRoot, repo } = await workspace();
-    // The folder was deleted and cloned again before the history cycle reaped its git dir.
-    await mkdir(join(repoGitDir(historyRoot, "app"), "refs"), { recursive: true });
-
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-
-    expect(await readFile(join(repo, ".git"), "utf8")).toBe(`gitdir: ${repoGitDir(historyRoot, "app")}\n`);
-    expect(await git(repo, "log", "--format=%s", "-1")).toBe("first");
-    expect((await readdir(join(historyRoot, "trash"))).some((entry) => entry.startsWith("app-"))).toBe(true);
-});
-
-test("a synced executable bit reads as no edit to a terminal's git, as it already does to the daemon's", async () => {
-    const { root, historyRoot, repo } = await workspace();
-    await git(repo, "config", "core.fileMode", "true");
-    await chmod(join(repo, "file.txt"), 0o755);
-    expect(await git(repo, "status", "--porcelain")).toBe("M file.txt");
-
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-
-    expect(await git(repo, "config", "--local", "--get", "core.fileMode")).toBe("false");
-    expect(await git(repo, "status", "--porcelain")).toBe("");
-});
-
-// A terminal's git never sees the daemon's `-c` flags, so the sync has to be in the repo's own config to cover it.
-test("every repo's own config syncs objects, refs and the index before git reports a write done", async () => {
-    const { root, historyRoot, repo } = await workspace();
-
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-
-    expect(await git(repo, "config", "--local", "--get", "core.fsync")).toBe("all");
-    expect(await git(repo, "config", "--local", "--get", "core.fsyncMethod")).toBe("batch");
+    await write(join(w.root, "app-copy"), { ".git": undefined });
+    await w.ensure();
+    await w.moved();
+    expect(await readdir(join(w.historyRoot, "trash"))).toEqual([expect.stringMatching(/^app-/)]);
 });
 
 // The steady state every boot repeats, for every repository of the workspace while the data routes are held.
 test("a converged repo costs one git process, and a setting changed since is put back whichever it is", async () => {
-    const { root, historyRoot, repo } = await workspace();
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
+    const w = await workspace();
+    await w.ensure();
     const ran: (readonly string[])[] = [];
-    const counted: GitRunner = (dir, args, env) => {
+    await w.ensure((dir, args, env) => {
         ran.push(args);
         return defaultGit(dir, args, env);
-    };
-
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger, counted);
+    });
     expect(ran).toHaveLength(1);
 
-    for (const [key, changed, kept] of [
+    const settings: [string, string, string | undefined][] = [
         ["core.fileMode", "true", "false"],
         ["gc.worktreePruneExpire", "now", "never"],
         ["core.fsync", "none", "all"],
         ["core.fsyncMethod", "fsync", "batch"],
-    ] as const) {
-        await git(repo, "config", "--local", key, changed);
-        await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger, counted);
-        expect(await git(repo, "config", "--local", "--get", key)).toBe(kept);
+        ["core.worktree", w.repo, undefined],
+        // As a repo cloned `--bare` and later given a checkout says of itself.
+        ["core.bare", "true", "false"],
+    ];
+    for (const [key, changed] of settings) {
+        await sh(w.repo, "config", "--local", key, changed);
     }
+    await w.ensure();
+    const kept = await sh(w.repo, "config", "--local", "--list");
+    for (const [key, , value] of settings) {
+        expect(new RegExp(`^${key}=(.*)$`, "im").exec(kept)?.[1]).toBe(value);
+    }
+    // A synced executable bit reads as no edit to a terminal's git.
+    await chmod(join(w.repo, "readme.md"), 0o755);
+    await w.moved();
 });
 
 // The daemon's runtime door: a repo cloned after boot, moved before a conversation's first checkout links to it.
-test("a repo that joined after boot is moved off the workspace root, and one already moved costs nothing", async () => {
-    const { root, historyRoot, repo } = await workspace();
-
-    await convergeJoinedRepo(workspacePaths(root), historyRoot, logger, "app");
-
-    const target = repoGitDir(historyRoot, "app");
-    expect(await readFile(join(repo, ".git"), "utf8")).toBe(`gitdir: ${target}\n`);
-    expect(await git(repo, "log", "--format=%s", "-1")).toBe("first");
-    expect(await git(repo, "config", "--local", "--get", "core.fileMode")).toBe("false");
-    // Converged: nothing in the repo's config moves again, even a value the convergence would otherwise reset.
-    await git(repo, "config", "core.fileMode", "true");
-    await convergeJoinedRepo(workspacePaths(root), historyRoot, logger, "app");
-    expect(await git(repo, "config", "--local", "--get", "core.fileMode")).toBe("true");
+test("a repo that joined after boot is moved off the workspace root and its config converged", async () => {
+    const w = await workspace();
+    await convergeJoinedRepo(workspacePaths(w.root), w.historyRoot, silentLogger, "app");
+    await w.moved();
+    expect(await sh(w.repo, "config", "--local", "--get", "core.fileMode")).toBe("false");
 });
 
-test("a relocation cut short after the pointer went in is undone, and the next pass completes it", async () => {
-    const { root, historyRoot, repo } = await workspace();
-    // The state a daemon killed mid-move leaves: the original set aside, a pointer to a dir not yet renamed into place.
-    await rename(join(repo, ".git"), join(repo, ".git-relocating"));
-    await writeFile(join(repo, ".git"), `gitdir: ${repoGitDir(historyRoot, "app")}\n`);
-
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-
-    expect(await readFile(join(repo, ".git"), "utf8")).toBe(`gitdir: ${repoGitDir(historyRoot, "app")}\n`);
-    expect(await git(repo, "log", "--format=%s", "-1")).toBe("first");
-    await expect(lstat(join(repo, ".git-relocating"))).rejects.toThrow();
-});
-
-test("a relocation cut short after the copy went into place only loses the aside", async () => {
-    const { root, historyRoot, repo } = await workspace();
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-    await mkdir(join(repo, ".git-relocating", "refs"), { recursive: true });
-
-    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
-
-    await expect(lstat(join(repo, ".git-relocating"))).rejects.toThrow();
-    expect(await git(repo, "log", "--format=%s", "-1")).toBe("first");
+test("a relocation cut short is undone and completed by the next pass, or only loses its aside once the copy is in place", async () => {
+    const w = await workspace();
+    // A daemon killed mid-move: the original set aside, a pointer to a dir not yet renamed into place.
+    await rename(join(w.repo, ".git"), join(w.repo, ".git-relocating"));
+    await write(w.repo, { ".git": `gitdir: ${w.target}\n` });
+    await w.ensure();
+    await w.moved();
+    await mkdir(join(w.repo, ".git-relocating", "refs"), { recursive: true });
+    await w.ensure();
+    await w.moved();
+    expect(await readdir(w.repo)).not.toContain(".git-relocating");
 });

@@ -7,13 +7,6 @@ import { type CommitDoor, createQueuedCommits, type DraftReading, QueuedCommitFi
 // whoever is looking, and never on another conversation's message; taken back by Cancel; withdrawn when the message
 // never comes or the copy it was pressed in is discarded; refused, and said so, when a guard fails at that moment.
 
-interface Made {
-    readonly view: GitView | undefined;
-    readonly repo: string;
-    readonly message: string;
-    readonly member: string | undefined;
-}
-
 // What the stand-in commit door does next: refuse with git's words, or hold until a promise settles.
 interface DoorState {
     changes: number;
@@ -28,7 +21,7 @@ const harness = () => {
         ["a2", { writing: true, message: undefined }],
     ]);
     const copies = new Set<string>(["c1"]);
-    const made: Made[] = [];
+    const made: { view: GitView | undefined; repo: string; message: string; member: string | undefined }[] = [];
     const conflicted = new Set<string>();
     const staged = new Set<string>(["root", "app"]);
     const state: DoorState = { changes: 0 };
@@ -90,121 +83,71 @@ const press = (over: Partial<QueueCommitRequest> = {}): QueueCommitRequest => ({
 const only = (queue: { list: () => readonly QueuedCommit[] }): QueuedCommit | undefined => queue.list()[0];
 
 describe("a commit queued on its message", () => {
-    test("waits while the message is written, and commits with it the moment it is, signed for who pressed", async () => {
-        const { queue, made, written } = harness();
-        queue.queue(press({ repos: ["root", "app"] }));
-        expect(only(queue)?.state).toBe("waiting");
-        expect(made).toEqual([]);
+    test("waits while its own conversation's message is written, then commits every repository with it, signed for who pressed, in the copy it was pressed in", async () => {
+        const { queue, made, written, state } = harness();
+        queue.queue(press({ repos: ["root", "app"], view: { agent: "c1" } }));
+        const heard = state.changes;
+        expect(heard).toBeGreaterThan(0);
+        written("a2", "feat: something else");
+        await flush();
+        expect([only(queue)?.state, made]).toEqual(["waiting", []]);
 
         written("a1", "fix: turn cleanup");
         await flush();
-        expect(made).toEqual([
-            { view: undefined, repo: "root", message: "fix: turn cleanup", member: "ada@example.com" },
-            { view: undefined, repo: "app", message: "fix: turn cleanup", member: "ada@example.com" },
-        ]);
+        const commit = { view: { agent: "c1" }, message: "fix: turn cleanup", member: "ada@example.com" };
+        expect(made).toEqual([{ ...commit, repo: "root" }, { ...commit, repo: "app" }]);
         expect(only(queue)).toMatchObject({ state: "committed", message: "fix: turn cleanup" });
-    });
-
-    test("does not commit on another conversation's message", async () => {
-        const { queue, made, written } = harness();
-        queue.queue(press());
-        written("a2", "feat: something else");
-        await flush();
-        expect(made).toEqual([]);
-        expect(only(queue)?.state).toBe("waiting");
-    });
-
-    test("commits at once when the message was already written by the time of the press", async () => {
-        const { queue, made, drafts } = harness();
-        drafts.set("a1", { writing: false, message: "fix: already here" });
+        expect(state.changes).toBeGreaterThan(heard);
+        // Written before the press, it goes at once.
         queue.queue(press());
         await flush();
-        expect(made.map((one) => one.message)).toEqual(["fix: already here"]);
+        expect(made).toHaveLength(3);
     });
 
-    test("commits in the copy it was pressed in", async () => {
-        const { queue, made, written } = harness();
-        queue.queue(press({ view: { agent: "c1" } }));
-        written("a1", "fix: in the copy");
-        await flush();
-        expect(made[0]?.view).toEqual({ agent: "c1" });
+    test("is withdrawn when the drafting ends with no message, or its copy or conversation is discarded, and dropped when taken back", async () => {
+        const endings: [string, (at: ReturnType<typeof harness>) => unknown, QueuedCommit["why"]][] = [
+            ["unwritten", ({ events }) => events.publish("landing.described", { conversationId: "a1", outcome: "failed" }), "unwritten"],
+            ["copy", ({ events, copies }) => copies.delete("c1") && events.publish("conversations.forgotten", { ids: ["c1"] }), "gone"],
+            ["conversation", ({ events, drafts }) => drafts.delete("a1") && events.publish("conversations.forgotten", { ids: ["a1"] }), "gone"],
+            ["taken back", ({ queue }) => void queue.drop(only(queue)?.id ?? ""), undefined],
+        ];
+        for (const [, end, why] of endings) {
+            const at = harness();
+            at.queue.queue(press({ view: { agent: "c1" } }));
+            end(at);
+            at.written("a1", "fix: too late");
+            await flush();
+            expect(at.made).toEqual([]);
+            expect(only(at.queue)?.why).toBe(why);
+        }
     });
 
-    test("taken back before the message is written, commits nothing", async () => {
-        const { queue, made, written } = harness();
-        const queued = queue.queue(press());
-        expect(queue.drop(queued.id)).toBe(true);
-        written("a1", "fix: too late");
-        await flush();
-        expect(made).toEqual([]);
-        expect(queue.list()).toEqual([]);
+    test("is refused, and says why, over a conflict or nothing staged, and fails with git's own words", async () => {
+        const refusals: [(at: ReturnType<typeof harness>) => unknown, Partial<QueuedCommit>][] = [
+            [({ conflicted }) => conflicted.add("root"), { state: "refused", why: "conflicts" }],
+            [({ staged }) => staged.clear(), { state: "refused", why: "nothing-staged" }],
+            [({ state }) => (state.refuse = "hook declined: subject too long"), { state: "failed", reason: "hook declined: subject too long" }],
+        ];
+        for (const [arrange, ending] of refusals) {
+            const at = harness();
+            arrange(at);
+            at.queue.queue(press());
+            at.written("a1", "fix: refused");
+            await flush();
+            expect(only(at.queue)).toMatchObject(ending);
+        }
     });
 
-    test("is withdrawn when the drafting ends with no message", async () => {
-        const { queue, made, events } = harness();
-        queue.queue(press());
-        events.publish("landing.described", { conversationId: "a1", outcome: "failed" });
-        await flush();
-        expect(made).toEqual([]);
-        expect(only(queue)).toMatchObject({ state: "withdrawn", why: "unwritten" });
-    });
-
-    test("is withdrawn when the copy it was pressed in is discarded, or the conversation it waits on", async () => {
-        const { queue, made, events, copies, written } = harness();
-        queue.queue(press({ view: { agent: "c1" } }));
-        copies.delete("c1");
-        events.publish("conversations.forgotten", { ids: ["c1"] });
-        written("a1", "fix: nowhere to go");
-        await flush();
-        expect(made).toEqual([]);
-        expect(only(queue)).toMatchObject({ state: "withdrawn", why: "gone" });
-
-        const other = harness();
-        other.queue.queue(press());
-        other.drafts.delete("a1");
-        other.events.publish("conversations.forgotten", { ids: ["a1"] });
-        expect(only(other.queue)).toMatchObject({ state: "withdrawn", why: "gone" });
-    });
-
-    test("is refused, and says why, when a repository holds a conflict or nothing is staged any more", async () => {
-        const conflicts = harness();
-        conflicts.conflicted.add("root");
-        conflicts.queue.queue(press());
-        conflicts.written("a1", "fix: blocked");
-        await flush();
-        expect(conflicts.made).toEqual([]);
-        expect(only(conflicts.queue)).toMatchObject({ state: "refused", why: "conflicts" });
-
-        const empty = harness();
-        empty.staged.clear();
-        empty.queue.queue(press());
-        empty.written("a1", "fix: nothing left");
-        await flush();
-        expect(only(empty.queue)).toMatchObject({ state: "refused", why: "nothing-staged" });
-    });
-
-    test("fails with git's own words when git refuses the commit", async () => {
+    test("cannot be taken back while committing, and its ending stays until put away", async () => {
         const { queue, state, written } = harness();
-        state.refuse = "hook declined: subject too long";
-        queue.queue(press());
-        written("a1", "fix: refused");
-        await flush();
-        expect(only(queue)).toMatchObject({ state: "failed", reason: "hook declined: subject too long" });
-    });
-
-    test("cannot be taken back while committing, and an ending stays for a window that reads later until put away", async () => {
-        const { queue, state, written } = harness();
-        let release = (): void => undefined;
-        state.hold = new Promise((resolve) => {
-            release = resolve;
-        });
+        const { promise, resolve: release } = Promise.withResolvers<void>();
+        state.hold = promise;
         const queued = queue.queue(press());
         written("a1", "fix: slow");
         expect(only(queue)?.state).toBe("committing");
         expect(() => queue.drop(queued.id)).toThrow(QueuedCommitFiring);
         release();
         await flush();
-        expect(only(queue)?.state).toBe("committed");
         expect(only(queue)?.state).toBe("committed");
         expect(queue.drop(queued.id)).toBe(true);
         expect(queue.list()).toEqual([]);
@@ -213,93 +156,60 @@ describe("a commit queued on its message", () => {
     test("a second press in the same copy replaces the first; one in another copy stands beside it", () => {
         const { queue } = harness();
         queue.queue(press());
-        const second = queue.queue(press({ origin: "a2" }));
+        queue.queue(press({ origin: "a2" }));
         queue.queue(press({ view: { agent: "c1" } }));
-        expect(queue.list().map((one) => [one.origin, one.view?.agent])).toEqual([
-            ["a2", undefined],
-            ["a1", "c1"],
-        ]);
-        expect(queue.list()[0]?.id).toBe(second.id);
-    });
-
-    test("tells every window each time it moves", async () => {
-        const { queue, state, written } = harness();
-        queue.queue(press());
-        const queued = state.changes;
-        expect(queued).toBeGreaterThan(0);
-        written("a1", "fix: heard");
-        await flush();
-        expect(state.changes).toBeGreaterThan(queued);
+        expect(queue.list().map((one) => [one.origin, one.view?.agent])).toEqual([["a2", undefined], ["a1", "c1"]]);
     });
 });
 
 describe("a commit pressed while the work is still landing", () => {
-    const pressLanding = (over: { message?: string; view?: GitView } = {}) => ({
-        view: over.view,
-        origin: "a1",
-        message: over.message,
-        by: "ada@example.com",
-        member: "ada@example.com",
-    });
+    const pressLanding = (message?: string) => ({ view: undefined, origin: "a1", message, by: "ada@example.com", member: "ada@example.com" });
 
-    test("waits for the land, stages what it brought, and commits that once its message is written", async () => {
-        const { queue, events, made, written, landing, stagings } = harness();
-        const land = landing("a1");
-        queue.queueLanding(pressLanding());
-        await flush();
-        expect(only(queue)).toMatchObject({ state: "waiting", landing: true, repos: [] });
-        expect(stagings).toEqual([]);
-
-        // The land's own order: its message is owed before the land's queue is free, and asked for some time after.
-        events.publish("landing.describing", { conversationId: "a1" });
-        land.resolve(true);
-        await flush();
-        expect(stagings).toEqual([{ origin: "a1", view: undefined }]);
-        expect(only(queue)).toMatchObject({ state: "waiting", repos: ["app"] });
-        expect(only(queue)?.landing).toBeUndefined();
-        expect(made).toEqual([]);
-
-        written("a1", "feat: landed");
-        await flush();
-        expect(made).toEqual([{ view: undefined, repo: "app", message: "feat: landed", member: "ada@example.com" }]);
-        expect(only(queue)?.state).toBe("committed");
-    });
-
-    test("commits a message written before the staging was done", async () => {
-        const { queue, events, made, written, landing } = harness();
-        const land = landing("a1");
-        queue.queueLanding(pressLanding());
-        events.publish("landing.describing", { conversationId: "a1" });
-        written("a1", "feat: drafted ahead");
-        expect(only(queue)?.state).toBe("waiting");
-        land.resolve(true);
-        await flush();
-        expect(made.map((one) => one.message)).toEqual(["feat: drafted ahead"]);
+    test("waits for the land, stages what it brought, and commits that once its message is written, before the staging or after", async () => {
+        for (const early of [false, true]) {
+            const { queue, events, made, written, landing, stagings } = harness();
+            const land = landing("a1");
+            queue.queueLanding(pressLanding());
+            // The land's own order: its message is owed before the land's queue is free, and asked for some time after.
+            events.publish("landing.describing", { conversationId: "a1" });
+            if (early) {
+                written("a1", "feat: landed");
+            }
+            await flush();
+            expect(only(queue)).toMatchObject({ state: "waiting", landing: true, repos: [] });
+            expect(stagings).toEqual([]);
+            land.resolve(true);
+            await flush();
+            expect(stagings).toEqual([{ origin: "a1", view: undefined }]);
+            if (!early) {
+                expect(only(queue)).toMatchObject({ state: "waiting", repos: ["app"] });
+                expect(only(queue)?.landing).toBeUndefined();
+                written("a1", "feat: landed");
+                await flush();
+            }
+            expect(made).toEqual([{ view: undefined, repo: "app", message: "feat: landed", member: "ada@example.com" }]);
+        }
     });
 
     test("with the reader's own message, waits for no other", async () => {
         const { queue, events, made, landing } = harness();
         const land = landing("a1");
-        queue.queueLanding(pressLanding({ message: "chore: mine" }));
+        queue.queueLanding(pressLanding("chore: mine"));
         events.publish("landing.describing", { conversationId: "a1" });
         land.resolve(true);
         await flush();
         expect(made.map((one) => one.message)).toEqual(["chore: mine"]);
-        expect(only(queue)).toMatchObject({ state: "committed", message: "chore: mine" });
     });
 
-    test("is withdrawn, staging nothing, when the land is refused", async () => {
-        const { queue, made, landing, stagings } = harness();
-        const land = landing("a1");
-        queue.queueLanding(pressLanding({ message: "chore: mine" }));
+    test("ends with nothing committed when the land is refused, brings nothing, or its message never comes", async () => {
+        const refused = harness();
+        const land = refused.landing("a1");
+        refused.queue.queueLanding(pressLanding("chore: mine"));
         land.resolve(false);
         await flush();
-        expect(stagings).toEqual([]);
-        expect(made).toEqual([]);
-        expect(only(queue)).toMatchObject({ state: "withdrawn", why: "not-landed" });
-    });
+        expect(refused.stagings).toEqual([]);
+        expect(only(refused.queue)).toMatchObject({ state: "withdrawn", why: "not-landed" });
 
-    test("ends with nothing committed when the land brought nothing, or its message never comes", async () => {
         const empty = harness();
         empty.brought.clear();
         empty.queue.queueLanding(pressLanding());
@@ -307,28 +217,26 @@ describe("a commit pressed while the work is still landing", () => {
         expect(only(empty.queue)).toMatchObject({ state: "refused", why: "nothing-staged" });
 
         const unwritten = harness();
-        const land = unwritten.landing("a1");
+        const landed = unwritten.landing("a1");
         unwritten.queue.queueLanding(pressLanding());
         unwritten.events.publish("landing.describing", { conversationId: "a1" });
-        land.resolve(true);
+        landed.resolve(true);
         await flush();
         // No model is set to write one: the drafting ends without having begun.
         unwritten.events.publish("landing.described", { conversationId: "a1", outcome: "withdrawn" });
-        await flush();
-        expect(unwritten.made).toEqual([]);
         expect(only(unwritten.queue)).toMatchObject({ state: "withdrawn", why: "unwritten" });
+        expect([refused.made, empty.made, unwritten.made]).toEqual([[], [], []]);
     });
 
     test("taken back or replaced while the work lands, stages and commits nothing", async () => {
         const { queue, made, landing, stagings } = harness();
         const land = landing("a1");
-        queue.drop(queue.queueLanding(pressLanding({ message: "chore: mine" })).id);
-        queue.queueLanding(pressLanding({ message: "chore: mine" }));
+        queue.drop(queue.queueLanding(pressLanding("chore: mine")).id);
+        queue.queueLanding(pressLanding("chore: mine"));
         queue.queue(press({ origin: "a2" }));
         land.resolve(true);
         await flush();
-        expect(stagings).toEqual([]);
-        expect(made).toEqual([]);
+        expect([stagings, made]).toEqual([[], []]);
         expect(queue.list().map((one) => one.origin)).toEqual(["a2"]);
     });
 });

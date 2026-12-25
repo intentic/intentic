@@ -1,14 +1,13 @@
 import type { BackupProblemKind } from "@intentic/sandbox-contract/schemas/git/backup";
 import { retriesByItself } from "@intentic/sandbox-contract/schemas/git/backup-problem";
-import { opt } from "../../../opt.js";
 import { operationInProgress } from "../../ops/operation.js";
 import type { PushStartOptions } from "../../ops/push-run.js";
-import { type Engine, placed, reconcile, recordOf, type RepoRecord, sendDepsOf, situationOf, touch } from "./backup-engine.js";
+import { type Engine, placed, positionOf, reconcile, recordOf, type RepoRecord, reposOf, sendDepsOf, situationOf, touch } from "./backup-engine.js";
 import { sendEnds } from "./backup-position.js";
 import { reviewPullRequest } from "./backup-pull-request.js";
 import type { MetProblem } from "./backup-problems.js";
 import { decideSend, retryDelay, type SendTrigger, type SkipReason } from "./backup-schedule.js";
-import { type BackupGateProblem, type BackupSendOutcome, sendBackup } from "./backup-send.js";
+import { type BackupSendOutcome, sendBackup } from "./backup-send.js";
 
 // The backup engine's deciding half: one decision per trigger and repository, in that repository's turn, acted on
 // through the one send function (backup-send.ts). What decides is backup-schedule.ts decideSend; this reads what it
@@ -18,13 +17,6 @@ import { type BackupGateProblem, type BackupSendOutcome, sendBackup } from "./ba
 export type ConsiderOutcome = { readonly status: "skipped"; readonly why: SkipReason | "sending" } | BackupSendOutcome;
 
 type Presser = { readonly email: string } | undefined;
-
-const gateProblem = (held: BackupGateProblem): MetProblem => ({
-    kind: held.kind,
-    reason: held.reason,
-    ...opt("findings", held.findings === undefined ? undefined : [...held.findings]),
-    ...opt("paths", held.paths === undefined ? undefined : [...held.paths]),
-});
 
 export const cancelRetry = (rec: RepoRecord): void => {
     if (rec.retry !== undefined) {
@@ -38,7 +30,7 @@ const DETACHED: MetProblem = { kind: "other", reason: "no branch is checked out 
 // One decision for one repository: read where it stands, ask decideSend, send or say why not.
 const considerNow = async (engine: Engine, repo: string, trigger: SendTrigger, by: Presser): Promise<ConsiderOutcome> => {
     const { settings, handsOff, key } = await situationOf(engine);
-    const dir = engine.mainDir(repo);
+    const dir = engine.deps.mainDir(repo);
     const at = await placed(engine, dir, settings.backupDestination, true);
     reconcile(engine, repo, at, handsOff);
     if (trigger !== "press" && trigger !== "landed" && engine.deps.pushRuns.state(repo).status === "running") {
@@ -52,7 +44,7 @@ const considerNow = async (engine: Engine, repo: string, trigger: SendTrigger, b
         position: at,
         standing: held === undefined ? undefined : { kind: held.problem.kind, head: held.head, settings: held.settings },
         settings: key,
-        now: engine.clock(),
+        now: Date.now(),
         retryAt: recordOf(engine, repo).retry?.at,
     });
     if (!decision.send) {
@@ -71,7 +63,7 @@ const considerNow = async (engine: Engine, repo: string, trigger: SendTrigger, b
     engine.deps.logger.info({ repo, trigger, publish: ends.publish }, "backup: sending");
     const outcome = await sendBackup(sendDepsOf(engine, settings), { repo, dir, branch, publish: ends.publish, from: ends.from, to: ends.to, by });
     if (outcome.status === "held") {
-        engine.problems.meet(repo, gateProblem(outcome.problem), "gate", at.head, key);
+        engine.problems.meet(repo, outcome.problem, "gate", at.head, key);
         arrangeRetry(engine, repo, outcome.problem.kind);
     } else {
         engine.problems.clear(repo, ["gate", "position"]);
@@ -109,15 +101,13 @@ export const arrangeRetry = (engine: Engine, repo: string, kind: BackupProblemKi
     }
     rec.failures += 1;
     const wait = retryDelay(rec.failures, engine.timing.backoffFloorMs, engine.timing.backoffCapMs);
-    rec.retry = { timer: setTimeout(() => decide(engine, repo, "retry"), wait), at: engine.clock() + wait };
+    rec.retry = { timer: setTimeout(() => decide(engine, repo, "retry"), wait), at: Date.now() + wait };
 };
 
 /** The quiet wait: every ref move starts it again, so a burst of commits is one push. */
 const armQuiet = (engine: Engine, repo: string): void => {
     const rec = recordOf(engine, repo);
-    if (rec.quiet !== undefined) {
-        clearTimeout(rec.quiet);
-    }
+    clearTimeout(rec.quiet);
     rec.quiet = setTimeout(() => {
         delete rec.quiet;
         decide(engine, repo, "quiet");
@@ -142,7 +132,7 @@ export const settingsMoved = async (engine: Engine): Promise<void> => {
         return;
     }
     engine.lastKey = key;
-    for (const repo of await engine.listRepos()) {
+    for (const repo of await reposOf(engine)) {
         decide(engine, repo, "settings");
     }
 };
@@ -151,7 +141,7 @@ export const settingsMoved = async (engine: Engine): Promise<void> => {
 export const bootLook = async (engine: Engine): Promise<void> => {
     const { key, settings } = await situationOf(engine);
     engine.lastKey = key;
-    for (const repo of await engine.listRepos()) {
+    for (const repo of await reposOf(engine)) {
         decide(engine, repo, "boot");
         if (settings.backupDestination === "pull-request") {
             void reviewPullRequest(engine, repo);
@@ -162,7 +152,7 @@ export const bootLook = async (engine: Engine): Promise<void> => {
 /** Back up now: save the main tree's remainder, then send each named repository as a press, one after another. */
 export const pressNow = async (engine: Engine, repos: readonly string[], by: Presser): Promise<void> => {
     try {
-        await engine.save?.(repos);
+        await engine.wiring.save?.(repos);
     } catch (error) {
         engine.deps.logger.warn({ err: error, repos }, "backup: saving the main tree before backing up failed");
     }
@@ -181,7 +171,7 @@ export const pressNow = async (engine: Engine, repos: readonly string[], by: Pre
 /** The Push button on the main tree: through the gates while hands-off, straight to the push run otherwise. */
 export const pushPressed = async (engine: Engine, repo: string, dir: string, options: PushStartOptions): Promise<BackupSendOutcome> => {
     const { settings, handsOff, key } = await situationOf(engine);
-    const branch = options.branch ?? (await engine.position(dir, true)).branch;
+    const branch = options.branch ?? (await positionOf(dir, true)).branch;
     const ends = branch === undefined || !handsOff ? undefined : await sendEnds(dir, branch, settings.backupDestination);
     if (branch === undefined || ends === undefined) {
         // Push-run's own plan says what is missing (no branch, no commit, no remote).
@@ -200,7 +190,7 @@ export const pushPressed = async (engine: Engine, repo: string, dir: string, opt
         sentBy: options.sentBy,
     });
     if (outcome.status === "held") {
-        engine.problems.meet(repo, gateProblem(outcome.problem), "gate", ends.to, key);
+        engine.problems.meet(repo, outcome.problem, "gate", ends.to, key);
     }
     touch(engine, repo);
     return outcome;

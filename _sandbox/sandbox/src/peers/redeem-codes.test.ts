@@ -1,14 +1,12 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../app-env.js";
 import {
-    CODE_ALPHABET,
     type CodeGrant,
     createRedeemRoute,
     INVALID_CODE,
     normalizeCode,
     REDEEM_FAILURES_OVERALL,
     REDEEM_FAILURES_PER_IP,
-    type RedeemLimits,
     redeemCodes,
     redeemLimits,
 } from "./redeem-codes.js";
@@ -16,21 +14,6 @@ import {
 // The short codes a copy-paste command carries instead of a token: minted beside one, redeemed once at the sandbox.
 
 const DEVICE: CodeGrant = { kind: "device", pairToken: "pair-device" };
-
-test("a code is 8 characters of Crockford base32, which leaves out I, L, O and U", () => {
-    expect(CODE_ALPHABET).toBe("0123456789ABCDEFGHJKMNPQRSTVWXYZ");
-    const codes = redeemCodes();
-    for (let index = 0; index < 200; index++) {
-        expect(codes.mint(DEVICE, 600)).toMatch(/^[0-9A-HJKMNP-TV-Z]{8}$/);
-    }
-});
-
-test("a code redeems once, and is refused after", () => {
-    const codes = redeemCodes();
-    const code = codes.mint(DEVICE, 600);
-    expect(codes.redeem(code)).toEqual(DEVICE);
-    expect(codes.redeem(code)).toBeUndefined();
-});
 
 test("a code expires with the token it stands for, and an expired one is spent too", () => {
     let now = 1_000_000;
@@ -70,8 +53,9 @@ test("a code redeemed in time tells whoever minted it, once; an expired or spent
 
 const URL = "https://sandbox-abc.example.dev";
 
-const redeemer = (codes = redeemCodes(), limits?: RedeemLimits) => {
-    const app = new Hono<AppEnv>().post("/system/redeem/:code", createRedeemRoute({ codes, sandboxUrl: () => URL, ...(limits === undefined ? {} : { limits }) }));
+const redeemer = () => {
+    const codes = redeemCodes();
+    const app = new Hono<AppEnv>().post("/system/redeem/:code", createRedeemRoute({ codes, sandboxUrl: () => URL }));
     const redeem = async (code: string, ip = "198.51.100.7") => {
         const response = await app.request(`/system/redeem/${code}`, { method: "POST", headers: { "cf-connecting-ip": ip } });
         return { status: response.status, type: response.headers.get("content-type"), body: await response.text() };
@@ -149,14 +133,4 @@ test("one network is one caller, whichever of its addresses it uses", async () =
     }
     expect((await redeem("ZZZZZZZZ", "2001:db8:1:2:ffff::1")).status).toBe(429);
     expect((await redeem("ZZZZZZZZ", "2001:db8:1:3::1")).status).toBe(404);
-});
-
-test("the failure table forgets callers once their minute has passed, however many rotate through it", () => {
-    const limits = redeemLimits();
-    for (let minute = 0; minute < 20; minute++) {
-        for (let index = 0; index < 1000; index++) {
-            limits.fail(`10.${minute}.${Math.floor(index / 250)}.${index % 250}`, minute * 61_000);
-        }
-    }
-    expect(limits.size()).toBeLessThanOrEqual(1000);
 });

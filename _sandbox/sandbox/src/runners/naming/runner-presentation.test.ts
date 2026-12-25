@@ -6,39 +6,22 @@ import { keepRunnerPresentation, seedRunnerPresentation } from "./runner-present
 const IDENTITY = { id: "omen", parentUrl: "https://sandbox-x.intentic.dev" };
 const AT = () => new Date("2026-11-21T10:00:00.000Z");
 
-test("what the parent says is kept with the parent's address and name, and a repeat writes nothing", async () => {
+test("what the parent says is kept with the parent's address and name, written only when it changed", async () => {
     const store = memoryPresentationStore();
-    await keepRunnerPresentation(store, IDENTITY, { name: "Gaming PC", parentName: "intentic" }, AT);
-    await keepRunnerPresentation(store, IDENTITY, { name: "Gaming PC", parentName: "intentic" }, AT);
-    expect(await store.read()).toEqual({
-        name: "Gaming PC",
-        at: "2026-11-21T10:00:00.000Z",
-        runnerOf: { url: "https://sandbox-x.intentic.dev", name: "intentic" },
-    });
+    const say = (parentName: string) => keepRunnerPresentation(store, IDENTITY, { name: "Gaming PC", parentName }, AT);
+    await say("intentic");
+    await say("intentic");
+    expect(await store.read()).toEqual({ name: "Gaming PC", at: "2026-11-21T10:00:00.000Z", runnerOf: { url: IDENTITY.parentUrl, name: "intentic" } });
     expect(store.writes()).toBe(1);
-});
-
-test("a new parent name is a change worth writing, though the runner's own name is the same", async () => {
-    const store = memoryPresentationStore();
-    await keepRunnerPresentation(store, IDENTITY, { name: "omen", parentName: "intentic" }, AT);
-    await keepRunnerPresentation(store, IDENTITY, { name: "omen", parentName: "intentic (old)" }, AT);
+    await say("intentic (old)");
     expect((await store.read())?.runnerOf?.name).toBe("intentic (old)");
-    expect(store.writes()).toBe(2);
 });
 
-test("a first boot names the runner by its id and its parent's address", async () => {
+test("a first boot names the runner by its id, and a later one keeps the name its parent last gave it", async () => {
     const store = memoryPresentationStore();
     await seedRunnerPresentation(store, IDENTITY, AT);
-    expect(await store.read()).toEqual({ name: "omen", at: "2026-11-21T10:00:00.000Z", runnerOf: { url: "https://sandbox-x.intentic.dev" } });
-});
-
-test("a later boot keeps the name its parent last gave it rather than going back to the id", async () => {
-    const store = memoryPresentationStore({
-        name: "Gaming PC",
-        at: "2026-11-20T10:00:00.000Z",
-        runnerOf: { url: "https://sandbox-x.intentic.dev", name: "intentic" },
-    });
+    expect(await store.read()).toEqual({ name: "omen", at: "2026-11-21T10:00:00.000Z", runnerOf: { url: IDENTITY.parentUrl } });
+    await keepRunnerPresentation(store, IDENTITY, { name: "Gaming PC", parentName: "intentic" }, AT);
     await seedRunnerPresentation(store, IDENTITY, AT);
     expect((await store.read())?.name).toBe("Gaming PC");
-    expect(store.writes()).toBe(0);
 });

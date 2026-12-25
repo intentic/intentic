@@ -2,12 +2,9 @@ import { os } from "@orpc/server";
 import { failureOf, orpcLink } from "../peers/orpc-link.testing.js";
 import {
     ALLOCATOR_ENV,
-    COMPILE_CACHE_ENV,
     DAEMON_MALLOC_CONF,
     forgetAllocatorEnv,
-    forgetCompileCacheEnv,
     isAbandonedPeerSend,
-    keepCompiledCode,
     logEscaped,
 } from "./daemon-env.js";
 
@@ -62,12 +59,6 @@ test("oRPC's refused send on a closed peer socket is the one recognised", async 
     }
 });
 
-test("the compile cache folder Node was started with is the daemon's alone: no child inherits it", () => {
-    const env: NodeJS.ProcessEnv = { [COMPILE_CACHE_ENV]: "/var/tmp/compile-cache", PATH: "/usr/bin" };
-    forgetCompileCacheEnv(env);
-    expect(env).toEqual({ PATH: "/usr/bin" });
-});
-
 const JEMALLOC = "/usr/lib/x86_64-linux-gnu/libjemalloc.so.2";
 
 test("the allocator the entrypoint preloaded is the daemon's alone: no child inherits it", () => {
@@ -83,18 +74,4 @@ test("an LD_PRELOAD or MALLOC_CONF the entrypoint did not set stays for the chil
     const mixed: NodeJS.ProcessEnv = { LD_PRELOAD: "/opt/debug/libtrace.so", MALLOC_CONF: DAEMON_MALLOC_CONF, [ALLOCATOR_ENV]: JEMALLOC };
     forgetAllocatorEnv(mixed);
     expect(mixed).toEqual({ LD_PRELOAD: "/opt/debug/libtrace.so" });
-});
-
-test("writing the compiled code is asked once and a failure to write it is a trace, never a throw", () => {
-    const { lines, logger } = recording();
-    let flushed = 0;
-    keepCompiledCode(logger, () => {
-        flushed += 1;
-    });
-    expect(flushed).toBe(1);
-    expect(lines).toEqual([]);
-    keepCompiledCode(logger, () => {
-        throw new Error("EROFS: read-only file system");
-    });
-    expect(lines.map((line) => line.level)).toEqual(["debug"]);
 });

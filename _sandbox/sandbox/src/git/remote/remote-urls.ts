@@ -46,7 +46,7 @@ export const remoteUrlsOf = async (dir: string, git: GitRunner): Promise<string[
     const mtimeMs = await configMtime(dir);
     if (mtimeMs !== undefined) {
         const hit = remoteCache.get(dir);
-        if (hit !== undefined && hit.mtimeMs === mtimeMs) {
+        if (hit?.mtimeMs === mtimeMs) {
             // Copied out: the caller gets an array it may sort or splice without editing the cached answer.
             return [...hit.urls];
         }
@@ -62,9 +62,7 @@ export const remoteUrlsOf = async (dir: string, git: GitRunner): Promise<string[
             fetchUrls.set(matched[1] as string, matched[2] as string);
         }
     }
-    const origin = fetchUrls.get("origin");
-    const rest = [...fetchUrls].filter(([name]) => name !== "origin").map(([, url]) => url);
-    const urls = origin === undefined ? rest : [origin, ...rest];
+    const urls = [...fetchUrls].toSorted(([a], [b]) => Number(b === "origin") - Number(a === "origin")).map(([, url]) => url);
     if (mtimeMs !== undefined) {
         // Cached against the mtime read before the spawn (the safe direction): a write landing in between is stored
         // under the older stamp, so the next call just re-reads instead of serving a stale answer.

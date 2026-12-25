@@ -85,7 +85,7 @@ export const readTrail = <T>(logsDir: string, file: string, schema: z.ZodType<T>
 };
 
 /** The three records, as far as the files reach. */
-export interface MemoryTrail {
+interface MemoryTrail {
     readonly kills: Trail<MemoryKill>;
     readonly netd: Trail<NetdKill>;
     readonly pressure: Trail<PressureSample>;

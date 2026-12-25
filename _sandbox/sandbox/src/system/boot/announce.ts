@@ -190,7 +190,7 @@ const announceBodyOf = (config: Config): AnnounceBody => ({
 // (2026-12-01) The platform's version-2 tokens this daemon verifies, which the platform then mints it in place of the
 // Ed25519 ones (sandbox-contract policy/platform-tokens/hybrid-token.ts): the assertion and the pass always, since the key for both comes
 // with the announce's answer, and the owner ticket only where the provisioner handed its key (PLATFORM_PUBLIC_KEY_PQ).
-export const hybridTokensOf = (config: Pick<Config, "platform">): DaemonHybridToken[] =>
+const hybridTokensOf = (config: Pick<Config, "platform">): DaemonHybridToken[] =>
     hybridPublicKeyOf(config.platform.publicKeyPq) === undefined ? ["pa2", "sp2"] : ["pa2", "sp2", "ot2"];
 
 // The listeners as given, with those the boot sets later told as well: whoever it named through `onStanding` (the last

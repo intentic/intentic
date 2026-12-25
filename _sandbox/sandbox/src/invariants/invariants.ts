@@ -9,11 +9,11 @@ import { createFailureTracker } from "../retry/failure-backoff.js";
 
 // When a check runs, named rather than timed: `boot` asks what the previous life left behind, `turn-settled` asks if a
 // turn cleaned up, `sweep` is the standing patrol for relationships nothing else disturbs.
-export type InvariantMoment = "boot" | "turn-settled" | "sweep";
+type InvariantMoment = "boot" | "turn-settled" | "sweep";
 
 // Thrown by `fail`, caught by the registry, never seen by the daemon; carries its owner so a violation can be
 // attributed without repeating it in every message.
-export class InvariantError extends Error {
+class InvariantError extends Error {
     readonly code = "INVARIANT";
     constructor(
         readonly owner: string,
@@ -25,7 +25,7 @@ export class InvariantError extends Error {
     }
 }
 
-export interface InvariantRun {
+interface InvariantRun {
     readonly moment: InvariantMoment;
     // Reports the broken promise; throws so a check reads as guards, not a flag to remember to return.
     readonly fail: (message: string) => never;
@@ -34,12 +34,12 @@ export interface InvariantRun {
 export interface InvariantCheck {
     // Unique within its owner. Appears in the log line and in the violation record.
     readonly name: string;
-    // The moments this check runs at. A check listing none never runs, which the gate rejects.
+    // The moments this check runs at. A check listing none never runs.
     readonly on: readonly InvariantMoment[];
     readonly run: (run: InvariantRun) => Promise<void> | void;
 }
 
-export interface InvariantViolation {
+interface InvariantViolation {
     readonly owner: string;
     readonly check: string;
     readonly moment: InvariantMoment;
@@ -51,13 +51,12 @@ export interface InvariantViolation {
 }
 
 export interface InvariantRegistry {
-    // Registers a subsystem's checks, returns the disposer; a duplicate owner or check name throws immediately.
-    readonly register: (owner: string, checks: readonly InvariantCheck[]) => () => void;
+    // Registers a subsystem's checks; a duplicate owner or check name throws immediately.
+    readonly register: (owner: string, checks: readonly InvariantCheck[]) => void;
     // Run every check armed for this moment. Never rejects. Returns what broke this pass.
     readonly run: (moment: InvariantMoment) => Promise<readonly InvariantViolation[]>;
     // Each violation as it appeared or changed, newest last, bounded; one standing unchanged is in here once.
     readonly violations: () => readonly InvariantViolation[];
-    readonly owners: () => readonly string[];
 }
 
 // A check reads a file or two; slower than this means gone wrong, and the sweep must not hold shutdown open.
@@ -207,17 +206,8 @@ export const createInvariantRegistry = (logger: Logger): InvariantRegistry => {
                 names.add(check.name);
             }
             registered.set(owner, checks);
-            return () => {
-                registered.delete(owner);
-                for (const key of standing.keys()) {
-                    if (key.startsWith(`${owner}\u0000`)) {
-                        standing.delete(key);
-                    }
-                }
-            };
         },
         run: (moment) => serially(() => pass(moment)),
         violations: () => [...seen],
-        owners: () => [...registered.keys()].toSorted(),
     };
 };

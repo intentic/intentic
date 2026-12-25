@@ -640,14 +640,12 @@ it(`gives up on a machine that never runs, instead of handing over one that is m
 });
 
 // A hosted machine's row as the wake reads it: the free rung's guest, stock image, no overlay.
+const GUEST = { cpuKind: `shared`, cpus: 2, memoryMb: 4096, volumeGb: 10 };
 const WAKE_TARGET = {
     appName: `intentic-sbx-a`,
     machineId: `m1`,
     volumeId: `vol1`,
-    cpuKind: `shared`,
-    cpus: 2,
-    memoryMb: 4096,
-    volumeGb: 10,
+    ...GUEST,
     image: null,
     environmentHash: null,
 };
@@ -715,6 +713,7 @@ const machineIn = (fly: FakeFly): FakeFlyMachine => {
 };
 // The row a restart reads: a stock machine on the free rung.
 const RESTART_ROW = {
+    ...GUEST,
     id: `h1`,
     sandboxId: `s1`,
     appName: `intentic-sbx-a`,
@@ -864,19 +863,22 @@ describe(`wakeHosted`, () => {
         expect(runningIn(fly)).toBe(true);
     });
 
-    /* A PROJECT'S MACHINE KEEPS ITS FOLDER through every config written over it, the state gate's probe included: nothing
-     * but the machine's own environment records it (hosted-project.ts). */
+    /* A MACHINE KEEPS ITS PROJECT'S FOLDER AND ITS OWN SIZE through every config written over it, the state gate's probe
+     * included: nothing but the machine's own environment records the folder (hosted-project.ts), and a size changes only
+     * by a resize, never because the plan's did. */
     const FOLDER = `${WORKSPACE_ROOT}/my-app`;
-    it(`keeps a project's folder through a heal, a restart and a way back, their probes included`, async () => {
+    it(`keeps a project's folder and the machine's size through a heal, a restart and a way back, their probes included`, async () => {
         const fly = configuredFly({ ...PRE_TUNNEL_ENV, [ENV_PROJECT_DIR]: FOLDER });
-        await wakeHosted(config(), WAKE_TARGET, wakeArgs);
-        await refreshHosted(config(), wakeArgs(), WAKE_TARGET);
+        const target = { ...WAKE_TARGET, cpus: 4, memoryMb: 8192 };
+        await wakeHosted(config(), target, wakeArgs);
+        await refreshHosted(config(), wakeArgs(), target);
         const { record, row } = fakeGateRecord({ previousImage: PINNED });
-        await rollbackHosted(config(), wakeArgs(), { ...WAKE_TARGET, ...row }, logger, record);
+        await rollbackHosted(config(), wakeArgs(), { ...target, ...row }, logger, record);
         expect(execsIn(fly).filter((exec) => exec === `planner`)).toHaveLength(2);
         // SAFETY: fly.ts sends every config replacement as `{ config }`, a FlyMachineConfig.
-        const folders = updatesIn(fly).map((update) => (update.body as { config: { env: Record<string, string> } }).config.env[ENV_PROJECT_DIR]);
-        expect(new Set(folders)).toEqual(new Set([FOLDER]));
+        const written = updatesIn(fly).map((update) => (update.body as { config: { env: Record<string, string>; guest: unknown } }).config);
+        expect(new Set(written.map((sent) => sent.env[ENV_PROJECT_DIR]))).toEqual(new Set([FOLDER]));
+        expect(new Set(written.map((sent) => JSON.stringify(sent.guest)))).toEqual(new Set([`{"cpu_kind":"shared","cpus":4,"memory_mb":8192}`]));
     });
 
     // A gate that died mid-probe left a config that only sleeps, the folder beside its marker: the wake applies the real one.
@@ -1449,7 +1451,7 @@ describe(`sandbox routes: the hosted lane's gates`, () => {
     it(`hostedRollback goes back to the image kept before the last change, and meters the run`, async () => {
         const fly = configuredFly(currentTunnelEnv(), `started`);
         machineIn(fly).config = { image: `ghcr.io/intentic/sandbox@${STABLE_DIGEST}`, env: currentTunnelEnv() };
-        const { prisma, update } = changing({ cpuKind: `shared`, cpus: 2, memoryMb: 4096, volumeGb: 10, image: null, previousImage: PINNED });
+        const { prisma, update } = changing({ image: null, previousImage: PINNED });
         expect(await rollback(prisma)).toEqual({ ok: true });
         expect(finalConfigOf(fly).image).toBe(PINNED);
         expect(finalConfigOf(fly).env[`OWNER_EMAIL`]).toBe(`owner@example.com`);

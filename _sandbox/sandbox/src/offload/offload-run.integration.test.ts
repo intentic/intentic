@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OFFLOAD_REF_PREFIX, type RunnerCommand } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { OffloadFrame } from "@intentic/sandbox-contract/schemas/offload";
+import { createTreePool } from "../runners/offload/offload-trees.js";
 import { createRunnerCommands } from "../runners/runner-command.js";
 
 // bin/offload-run end to end, against a stand-in daemon that answers the two /offload routes the way offload.routes.ts
@@ -29,252 +30,185 @@ const repo = (): string => {
 };
 
 const servers: Server[] = [];
-// Every "can a runner take it" question the stand-in daemon was asked, its query read into an object.
-const targets: Array<Record<string, string>> = [];
 afterEach(() => {
     for (const server of servers.splice(0)) {
         server.close();
     }
 });
 
-// The daemon's two routes: `ready` decides the first, and the second relays runner-command's frames as SSE.
-const daemon = async (root: string, ready: boolean): Promise<{ readonly port: number; readonly asked: RunnerCommand[] }> => {
-    const runner = createRunnerCommands({ offloadRoot: mkdtempSync(join(tmpdir(), "offload-run-runner-")), gitUrl: () => root, gitEnv: process.env, queue: async (line) => line });
+interface Daemon {
+    readonly port: number;
+    // Every "can a runner take it" question, its query read into an object, and every run asked for.
+    readonly targets: Record<string, string>[];
+    readonly asked: RunnerCommand[];
+}
+
+// The daemon's routes: `why` names why the runner cannot take the line, and `frames` answers a run, relayed as SSE.
+// Anything else on this port is not a run: a port watcher's `GET /` finds every new listener.
+const daemon = async (frames: (input: RunnerCommand, cancelled: Promise<void>) => AsyncIterable<OffloadFrame>, why?: string): Promise<Daemon> => {
+    const targets: Daemon["targets"] = [];
     const asked: RunnerCommand[] = [];
+    let cancel: () => void = () => undefined;
+    const cancelled = new Promise<void>((resolve) => {
+        cancel = resolve;
+    });
+    const json = (res: ServerResponse, body: unknown): void => void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+    const answer = async (req: IncomingMessage, res: ServerResponse, body: string): Promise<void> => {
+        const url = new URL(req.url ?? "/", "http://daemon");
+        if (req.method === "GET" && url.pathname.startsWith("/offload/runners/")) {
+            targets.push({ runner: url.pathname.split("/").at(-1) ?? "", ...Object.fromEntries(url.searchParams) });
+            json(res, { runner: "r1", name: "omen", ready: why === undefined, ...(why === undefined ? {} : { why }) });
+        } else if (url.pathname.endsWith("/cancel")) {
+            cancel();
+            json(res, {});
+        } else if (req.method === "POST" && url.pathname === "/offload/runs") {
+            const input = JSON.parse(body) as RunnerCommand;
+            asked.push(input);
+            res.writeHead(200, { "content-type": "text/event-stream" });
+            for await (const frame of frames(input, cancelled)) {
+                res.write(`event: message\ndata: ${JSON.stringify(frame)}\n\n`);
+            }
+            res.end();
+        } else {
+            res.writeHead(404).end();
+        }
+    };
     const server = createServer((req, res) => {
         let body = "";
         req.on("data", (chunk: Buffer) => (body += chunk.toString()));
-        req.on("end", () => {
-            void (async () => {
-                if (req.method === "GET" && req.url?.startsWith("/offload/runners/") === true) {
-                    const url = new URL(req.url, "http://daemon");
-                    targets.push({ runner: decodeURIComponent(url.pathname.split("/").at(-1) ?? ""), ...Object.fromEntries(url.searchParams) });
-                    res.writeHead(200, { "content-type": "application/json" });
-                    res.end(JSON.stringify(ready ? { runner: "r1", name: "omen", ready } : { runner: "r1", name: "omen", ready, why: "omen is offline" }));
-                    return;
-                }
-                // Only offload-run's own POST is a run: anything else on this port (a port watcher's `GET /` finds every new
-                // listener) is not, and parsing its empty body failed the suite now and then.
-                if (req.method !== "POST" || req.url !== "/offload/runs") {
-                    res.writeHead(404).end();
-                    return;
-                }
-                const input = JSON.parse(body) as RunnerCommand;
-                asked.push(input);
-                res.writeHead(200, { "content-type": "text/event-stream" });
-                for await (const frame of runner.run(input)) {
-                    res.write(`event: message\ndata: ${JSON.stringify(frame satisfies OffloadFrame)}\n\n`);
-                }
-                res.end();
-            })();
-        });
-    });
-    servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    return { port: (server.address() as AddressInfo).port, asked };
-};
-
-// A daemon whose runner has every tree busy: the run waits there until offload-run's stop reaches it, and then ends as a
-// line that never started (ran: false), which offload-run otherwise runs here.
-const stalledDaemon = async (): Promise<number> => {
-    let cancelled: () => void = () => undefined;
-    const cancel = new Promise<void>((resolve) => {
-        cancelled = resolve;
-    });
-    const said = (res: ServerResponse, frame: OffloadFrame): void => void res.write(`event: message\ndata: ${JSON.stringify(frame)}\n\n`);
-    const answer = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-        if (req.method === "GET" && req.url?.startsWith("/offload/runners/") === true) {
-            res.writeHead(200, { "content-type": "application/json" });
-            res.end(JSON.stringify({ runner: "r1", name: "omen", ready: true }));
-            return;
-        }
-        if (req.url?.endsWith("/cancel") === true) {
-            cancelled();
-            res.writeHead(200, { "content-type": "application/json" });
-            res.end("{}");
-            return;
-        }
-        if (req.method !== "POST" || req.url !== "/offload/runs") {
-            res.writeHead(404).end();
-            return;
-        }
-        res.writeHead(200, { "content-type": "text/event-stream" });
-        said(res, { kind: "status", text: "every offload tree of root is busy; waiting for one" });
-        await cancel;
-        said(res, { kind: "exit", code: 143, ran: false, failure: "stopped before it started", files: {} });
-        res.end();
-    };
-    const server = createServer((req, res) => {
-        req.resume();
-        req.on("end", () => void answer(req, res));
+        req.on("end", () => void answer(req, res, body));
     });
     servers.push(server);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     // SAFETY: a server listening on a TCP port answers address() with an AddressInfo, never a pipe's string or null.
-    return (server.address() as AddressInfo).port;
+    return { port: (server.address() as AddressInfo).port, targets, asked };
 };
 
-const offloadRun = (cwd: string, port: number, args: readonly string[], env: Record<string, string> = {}) =>
-    new Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }>((resolve) => {
+// The real runner side, fetching the snapshot straight from the repo's own git dir.
+const runnerDaemon = (root: string, why?: string): Promise<Daemon> => {
+    const trees = createTreePool(mkdtempSync(join(tmpdir(), "offload-run-runner-")), 1);
+    const runner = createRunnerCommands({ gitUrl: () => root, gitEnv: process.env, queue: async (line) => line, trees });
+    return daemon((input) => runner.run(input), why);
+};
+
+interface Ran {
+    readonly code: number | null;
+    readonly stdout: string;
+    readonly stderr: string;
+}
+
+// Under no agent's line unless `env` says so: this suite may itself run under one.
+const spawned = (cwd: string, port: number, [program, ...args]: readonly [string, ...string[]], env: Record<string, string> = {}, onStderr: (said: string, child: ChildProcess) => void = () => undefined) =>
+    new Promise<Ran>((resolve) => {
         const token = join(mkdtempSync(join(tmpdir(), "offload-run-token-")), "agent.token");
         writeFileSync(token, "test-token\n");
-        const child = spawn(process.execPath.endsWith("bun") ? "node" : process.execPath, [OFFLOAD_RUN, ...args], {
+        const child = spawn(program, args, {
             cwd,
-            // Under no agent's line (this suite may itself run under one): only --env travels.
             env: { ...process.env, SANDBOX_PORT: String(port), INTENTIC_AGENT_TOKEN_PATH: token, WORKSPACE_ROOT: cwd, INTENTIC_AGENT_SESSION: "", ...env },
         });
         let stdout = "";
         let stderr = "";
         child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
-        child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
-        child.on("close", (code) => resolve({ code, stdout, stderr }));
-    });
-
-// The same, started from an agent's line as the sandbox runs one: a shell stamped with its session, the command a child
-// of it, with `line` (which names offload-run as "$OFFLOAD") setting what it sets.
-const offloadRunUnderAgent = (cwd: string, port: number, line: string) =>
-    new Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }>((resolve) => {
-        const token = join(mkdtempSync(join(tmpdir(), "offload-run-token-")), "agent.token");
-        writeFileSync(token, "test-token\n");
-        const child = spawn("bash", ["-c", `${line}; exit $?`], {
-            cwd,
-            env: {
-                ...process.env,
-                SANDBOX_PORT: String(port),
-                INTENTIC_AGENT_TOKEN_PATH: token,
-                WORKSPACE_ROOT: cwd,
-                INTENTIC_AGENT_SESSION: `offload-test-${String(port)}`,
-                OFFLOAD: OFFLOAD_RUN,
-                NODE: process.execPath.endsWith("bun") ? "node" : process.execPath,
-            },
-        });
-        let stdout = "";
-        let stderr = "";
-        child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
-        child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
-        child.on("close", (code) => resolve({ code, stdout, stderr }));
-    });
-
-describe("offload-run", () => {
-    test("is the command itself to its caller: output, exit code, the files it changed and the report it wrote", async () => {
-        const root = repo();
-        const { port, asked } = await daemon(root, true);
-        const report = join(mkdtempSync(join(tmpdir(), "offload-run-report-")), "report.json");
-        const ran = await offloadRun(
-            root,
-            port,
-            ["--to", "r1", "--label", "bun-test", "--env", "GREETING", "--export", "REPORT", "--", "bash", "-c", 'cat a.txt; echo "$GREETING"; echo fixed > a.txt; echo \'{"failures":[]}\' > "$REPORT"; exit 4'],
-            { GREETING: "hello from here", REPORT: report },
-        );
-        expect(ran.code).toBe(4);
-        expect(ran.stdout).toBe("edited here, not committed\nhello from here\n");
-        expect(ran.stderr).toContain("running on omen");
-        expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("fixed\n");
-        expect(readFileSync(report, "utf8")).toBe('{"failures":[]}\n');
-        expect(asked[0]).toMatchObject({ repo: "root", cwd: "", label: "bun-test", env: { GREETING: "hello from here" }, exports: ["REPORT"] });
-        // The snapshot's ref is gone once the run ends.
-        expect(git(root, "for-each-ref", OFFLOAD_REF_PREFIX)).toBe("");
-    });
-
-    test("runs the line here, behind the queue it was handed, when the runner cannot take it", async () => {
-        const root = repo();
-        const { port, asked } = await daemon(root, false);
-        const marker = join(root, "ran-here");
-        const ran = await offloadRun(root, port, ["--to", "r1", "--here", `touch ${marker} && `, "--", "bash", "-c", "echo local; exit 3"]);
-        expect(ran.code).toBe(3);
-        expect(ran.stdout).toBe("local\n");
-        expect(ran.stderr).toContain("omen is offline; running it here");
-        expect(existsSync(marker)).toBe(true);
-        expect(asked).toEqual([]);
-    });
-
-    test("stopped before its line started there, ends stopped and runs nothing here either", async () => {
-        const root = repo();
-        const port = await stalledDaemon();
-        const token = join(mkdtempSync(join(tmpdir(), "offload-run-token-")), "agent.token");
-        writeFileSync(token, "test-token\n");
-        const child = spawn(process.execPath.endsWith("bun") ? "node" : process.execPath, [OFFLOAD_RUN, "--to", "r1", "--", "bash", "-c", "touch ran-here"], {
-            cwd: root,
-            env: { ...process.env, SANDBOX_PORT: String(port), INTENTIC_AGENT_TOKEN_PATH: token, WORKSPACE_ROOT: root, INTENTIC_AGENT_SESSION: "" },
-        });
-        let stderr = "";
         child.stderr.on("data", (chunk: Buffer) => {
             stderr += chunk.toString();
-            // Once: a second stop is offload-run's "stop now", which exits without waiting for the runner's answer.
-            if (!child.killed && stderr.includes("waiting for one")) {
-                child.kill("SIGTERM");
-            }
+            onStderr(stderr, child);
         });
-        const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
-        expect(stderr).toContain("not run here either");
-        expect(code).toBe(143);
-        expect(existsSync(join(root, "ran-here"))).toBe(false);
+        child.on("close", (code) => resolve({ code, stdout, stderr }));
     });
+const NODE = process.execPath.endsWith("bun") ? "node" : process.execPath;
+const offloadRun = (cwd: string, port: number, args: readonly string[], env?: Record<string, string>, onStderr?: Parameters<typeof spawned>[4]) =>
+    spawned(cwd, port, [NODE, OFFLOAD_RUN, ...args], env, onStderr);
 
-    test("brings back what it was asked for whole: an ignored binary in the repository and a directory under /tmp", async () => {
-        const root = repo();
-        writeFileSync(join(root, ".gitignore"), "target/\n");
-        const frames = mkdtempSync(join(tmpdir(), "offload-run-frames-"));
-        const { port, asked } = await daemon(root, true);
-        const ran = await offloadRun(root, port, [
-            "--to",
-            "r1",
-            "--out",
-            "target/debug/app",
-            "--out",
-            frames,
-            "--",
-            "bash",
-            "-c",
-            `mkdir -p target/debug ${frames} && printf '#!/bin/sh\\necho built\\n' > target/debug/app && chmod 755 target/debug/app && echo frame > ${frames}/1.png`,
-        ]);
-        expect(ran.code).toBe(0);
-        expect(execFileSync(join(root, "target/debug/app"), { encoding: "utf8" })).toBe("built\n");
-        expect(readFileSync(join(frames, "1.png"), "utf8")).toBe("frame\n");
-        expect(ran.stderr).toContain("brought back 2 output files");
-        expect(asked[0]?.outputs).toEqual(["target/debug/app", frames]);
+// The same, as the sandbox runs an agent's line: a shell stamped with its session, the command a child of it, with
+// `line` (which names offload-run as "$OFFLOAD") setting what it sets.
+const offloadRunUnderAgent = (cwd: string, port: number, line: string) =>
+    spawned(cwd, port, ["bash", "-c", `${line}; exit $?`], { INTENTIC_AGENT_SESSION: `offload-test-${String(port)}`, OFFLOAD: OFFLOAD_RUN, NODE });
 
-        // Asked again with the same results already here: said, not sent.
-        const again = await offloadRun(root, port, ["--to", "r1", "--out", "target/debug/app", "--", "bash", "-c", "mkdir -p target/debug && printf '#!/bin/sh\\necho built\\n' > target/debug/app && chmod 755 target/debug/app"]);
-        expect(again.code).toBe(0);
-        expect(Object.keys(asked[1]?.have ?? {})).toEqual(["target/debug/app"]);
-        expect(again.stderr).toContain("1 already here unchanged");
+test("is the command itself to its caller: output, exit code, the files it changed and the report it wrote", async () => {
+    const root = repo();
+    const { port, asked } = await runnerDaemon(root);
+    const report = join(mkdtempSync(join(tmpdir(), "offload-run-report-")), "report.json");
+    const ran = await offloadRun(
+        root,
+        port,
+        ["--to", "r1", "--label", "bun-test", "--env", "GREETING", "--export", "REPORT", "--", "bash", "-c", 'cat a.txt; echo "$GREETING"; echo fixed > a.txt; echo \'{"failures":[]}\' > "$REPORT"; exit 4'],
+        { GREETING: "hello from here", REPORT: report },
+    );
+    expect(ran).toMatchObject({ code: 4, stdout: "edited here, not committed\nhello from here\n", stderr: expect.stringContaining("running on omen") });
+    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("fixed\n");
+    expect(readFileSync(report, "utf8")).toBe('{"failures":[]}\n');
+    expect(asked[0]).toMatchObject({ repo: "root", cwd: "", label: "bun-test", env: { GREETING: "hello from here" }, exports: ["REPORT"] });
+    // The snapshot's ref is gone once the run ends.
+    expect(git(root, "for-each-ref", OFFLOAD_REF_PREFIX)).toBe("");
+});
+
+test.each<[string, string | undefined, readonly string[], string]>([
+    ["the runner cannot take it", "omen is offline", [], "omen is offline; running it here"],
+    ["an --out could never come back", undefined, ["--out", "/etc/elsewhere"], "neither inside this repository nor under /tmp"],
+])("runs the line here, behind the queue it was handed, when %s", async (_when, why, args, says) => {
+    const root = repo();
+    const { port, asked } = await runnerDaemon(root, why);
+    const ran = await offloadRun(root, port, ["--to", "r1", ...args, "--here", "echo queued && ", "--", "bash", "-c", "echo local; exit 3"]);
+    expect(ran).toMatchObject({ code: 3, stdout: "queued\nlocal\n", stderr: expect.stringContaining(says) });
+    expect(asked).toEqual([]);
+});
+
+test("stopped before its line started there, ends stopped and runs nothing here either", async () => {
+    const root = repo();
+    // A runner whose every tree is busy: the run waits there until the stop reaches it, and ends as a line that never
+    // started, which offload-run otherwise runs here.
+    const { port } = await daemon(async function* (_input, cancelled) {
+        yield { kind: "status", text: "every offload tree of root is busy; waiting for one" };
+        await cancelled;
+        yield { kind: "exit", code: 143, ran: false, failure: "stopped before it started", files: {} };
     });
-
-    // The shinobi-society audit (2026-11-17): `FRAMES_WRITE=/tmp/frames-base cargo test …` went to a runner without its
-    // variable, and the traces it was to write would have landed in the runner's /tmp anyway.
-    test("carries what the agent's own line set, and runs here when what it set names this machine's files", async () => {
-        const root = repo();
-        const { port, asked } = await daemon(root, true);
-        const before = asked.length;
-        const carried = await offloadRunUnderAgent(root, port, `FRAMES_WRITE=fists "$NODE" "$OFFLOAD" --to r1 --label cargo -- bash -c 'echo "frames: $FRAMES_WRITE"'`);
-        expect(carried.stdout).toBe("frames: fists\n");
-        expect(carried.stderr).toContain("running on omen");
-        expect(carried.stderr).toContain("that ran on omen, not here (exit 0)");
-        expect(asked[before]?.env).toEqual({ FRAMES_WRITE: "fists" });
-
-        const local = await offloadRunUnderAgent(root, port, `FRAMES_WRITE=/tmp/frames-base "$NODE" "$OFFLOAD" --to r1 --label cargo -- bash -c 'echo "frames: $FRAMES_WRITE"'`);
-        expect(local.stdout).toBe("frames: /tmp/frames-base\n");
-        expect(local.stderr).toContain("it names /tmp/frames-base, a path on this machine that omen's copy of this tree does not have; running it here");
-        expect(asked).toHaveLength(before + 1);
+    const ran = await offloadRun(root, port, ["--to", "r1", "--", "bash", "-c", "touch ran-here"], {}, (said, child) => {
+        // Once: a second stop is offload-run's "stop now", which exits without waiting for the runner's answer.
+        if (!child.killed && said.includes("waiting for one")) {
+            child.kill("SIGTERM");
+        }
     });
+    expect(ran).toMatchObject({ code: 143, stderr: expect.stringContaining("not run here either") });
+    expect(existsSync(join(root, "ran-here"))).toBe(false);
+});
 
-    test("runs here, saying why, when an --out could never come back", async () => {
-        const root = repo();
-        const { port, asked } = await daemon(root, true);
-        const ran = await offloadRun(root, port, ["--to", "r1", "--out", "/etc/elsewhere", "--", "bash", "-c", "echo local"]);
-        expect(ran.stdout).toBe("local\n");
-        expect(ran.stderr).toContain("neither inside this repository nor under /tmp");
-        expect(asked).toEqual([]);
-    });
+test("brings back what it was asked for whole, an ignored binary and a directory under /tmp, and nothing it already has", async () => {
+    const root = repo();
+    writeFileSync(join(root, ".gitignore"), "target/\n");
+    const frames = mkdtempSync(join(tmpdir(), "offload-run-frames-"));
+    const { port, asked } = await runnerDaemon(root);
+    const build = "mkdir -p target/debug && printf '#!/bin/sh\\necho built\\n' > target/debug/app && chmod 755 target/debug/app";
+    const ran = await offloadRun(root, port, ["--to", "r1", "--out", "target/debug/app", "--out", frames, "--", "bash", "-c", `${build} && mkdir -p ${frames} && echo frame > ${frames}/1.png`]);
+    expect(ran).toMatchObject({ code: 0, stderr: expect.stringContaining("brought back 2 output files") });
+    expect(execFileSync(join(root, "target/debug/app"), { encoding: "utf8" })).toBe("built\n");
+    expect(readFileSync(join(frames, "1.png"), "utf8")).toBe("frame\n");
+    expect(asked[0]?.outputs).toEqual(["target/debug/app", frames]);
 
-    test("as remote-run, asks for any machine eagerly with what the command needs, and runs it here as typed when none can", async () => {
-        const root = repo();
-        const { port, asked } = await daemon(root, false);
-        const ran = await offloadRun(root, port, ["--remote-run", "--needs", "mem=12G,gpu", "--", "bash", "-c", "echo here; exit 5"]);
-        expect(ran.code).toBe(5);
-        expect(ran.stdout).toBe("here\n");
-        expect(asked).toEqual([]);
-        expect(targets.at(-1)).toMatchObject({ runner: "auto", memoryMb: "12288", gpu: "true", eager: "true", label: "remote-run" });
-    });
+    const again = await offloadRun(root, port, ["--to", "r1", "--out", "target/debug/app", "--", "bash", "-c", build]);
+    expect(again).toMatchObject({ code: 0, stderr: expect.stringContaining("1 already here unchanged") });
+    expect(Object.keys(asked[1]?.have ?? {})).toEqual(["target/debug/app"]);
+});
+
+// The shinobi-society audit (2026-11-17): `FRAMES_WRITE=/tmp/frames-base cargo test …` went to a runner without its
+// variable, and the traces it was to write would have landed in the runner's /tmp anyway.
+test("carries what the agent's own line set, and runs here when what it set names this machine's files", async () => {
+    const root = repo();
+    const { port, asked } = await runnerDaemon(root);
+    const line = (frames: string): string => `FRAMES_WRITE=${frames} "$NODE" "$OFFLOAD" --to r1 --label cargo -- bash -c 'echo "frames: $FRAMES_WRITE"'`;
+    const carried = await offloadRunUnderAgent(root, port, line("fists"));
+    expect(carried).toMatchObject({ stdout: "frames: fists\n", stderr: expect.stringContaining("that ran on omen, not here (exit 0)") });
+    expect(asked.map(({ env }) => env)).toEqual([{ FRAMES_WRITE: "fists" }]);
+
+    const local = await offloadRunUnderAgent(root, port, line("/tmp/frames-base"));
+    expect(local).toMatchObject({ stdout: "frames: /tmp/frames-base\n", stderr: expect.stringContaining("it names /tmp/frames-base, a path on this machine") });
+    expect(asked).toHaveLength(1);
+});
+
+test("as remote-run, asks for any machine eagerly with what the command needs, and runs it here as typed when none can", async () => {
+    const root = repo();
+    const { port, asked, targets } = await runnerDaemon(root, "omen is offline");
+    const ran = await offloadRun(root, port, ["--remote-run", "--needs", "mem=12G,gpu", "--", "bash", "-c", "echo here; exit 5"]);
+    expect(ran).toMatchObject({ code: 5, stdout: "here\n" });
+    expect(asked).toEqual([]);
+    expect(targets.at(-1)).toMatchObject({ runner: "auto", memoryMb: "12288", gpu: "true", eager: "true", label: "remote-run" });
 });

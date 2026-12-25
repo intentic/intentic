@@ -1,172 +1,78 @@
-import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
+import { commit, newRepo, sh, tempDir, write } from "../git.testing.js";
 import { stashApply, stashChanges, stashDrop, stashList, stashPush } from "./stash.js";
 
 // Against real repos: the module reads git's own stash bookkeeping (entry numbering, reflog subject spelling, which
 // verbs keep the entry).
 
-const run = promisify(execFile);
-const dirs: string[] = [];
-
-afterEach(async () => {
-    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
-
-const git = (dir: string, args: string[]): Promise<{ stdout: string; stderr: string }> => run("git", args, { cwd: dir });
-
-const repo = async (): Promise<string> => {
-    const dir = await mkdtemp(join(tmpdir(), "gitstash-"));
-    dirs.push(dir);
-    await git(dir, ["init", "-b", "main"]);
-    await git(dir, ["config", "user.email", "t@example.com"]);
-    await git(dir, ["config", "user.name", "T"]);
-    await writeFile(join(dir, "a.txt"), "base\n");
-    await git(dir, ["add", "."]);
-    await git(dir, ["commit", "-m", "base"]);
+const repo = async (): Promise<string> => newRepo(await tempDir(), { "a.txt": "base\n" });
+const status = (dir: string): Promise<string> => sh(dir, "status", "--porcelain");
+// A repo with one edit of a.txt set aside.
+const stashed = async (): Promise<string> => {
+    const dir = await repo();
+    await write(dir, { "a.txt": "stashed\n" });
+    await stashPush(dir, { message: "wip" });
     return dir;
 };
 
-const clean = async (dir: string): Promise<boolean> => (await git(dir, ["status", "--porcelain"])).stdout.trim() === "";
-
-test("a repo with no stashes lists none", async () => {
-    expect(await stashList(await repo())).toEqual([]);
-});
-
-test("stashing sets the tree aside, and the entry carries the message and the branch", async () => {
+test("stashing sets the tree aside, untracked files when asked, and lists newest first with message, branch and files", async () => {
     const dir = await repo();
-    await writeFile(join(dir, "a.txt"), "work in progress\n");
-
-    expect(await stashPush(dir, { message: "my wip" })).toEqual({ ok: true });
-    expect(await clean(dir)).toBe(true);
-
-    const [entry, ...rest] = await stashList(dir);
-    expect(rest).toEqual([]);
-    // git writes "On main: my wip"; the scaffolding is stripped from `subject`, the message isn't.
-    expect(entry).toMatchObject({ ref: "stash@{0}", subject: "my wip", branch: "main" });
-    expect(entry?.sha).toMatch(/^[0-9a-f]{40}$/);
-    // A stash commit's first parent is the commit it was taken on, the edge the graph draws into history.
-    expect(entry?.parents.length).toBeGreaterThanOrEqual(2);
-});
-
-test("an unnamed stash keeps git's own WIP subject, minus the scaffolding", async () => {
-    const dir = await repo();
-    await writeFile(join(dir, "a.txt"), "wip\n");
-    await stashPush(dir, {});
-
-    const [entry] = await stashList(dir);
-    // "WIP on main: <sha> base": the branch is lifted out, the rest kept as the readable remainder.
-    expect(entry?.branch).toBe("main");
-    expect(entry?.subject).toContain("base");
-});
-
-test("stashing a clean tree reports nothing to stash rather than failing", async () => {
-    const dir = await repo();
+    expect(await stashList(dir)).toEqual([]);
     expect(await stashPush(dir, {})).toEqual({ ok: false, reason: "nothing to stash" });
-    expect(await stashList(dir)).toEqual([]);
+    await write(dir, { "a.txt": "one\ntwo\n" });
+    expect(await stashPush(dir, {})).toEqual({ ok: true });
+    await write(dir, { "new.txt": "brand new\n" });
+    expect(await stashPush(dir, { message: "my: wip", includeUntracked: true })).toEqual({ ok: true });
+    expect(await status(dir)).toBe("");
+
+    const [named, unnamed] = await stashList(dir);
+    const head = await sh(dir, "rev-parse", "HEAD");
+    expect(named).toMatchObject({ ref: "stash@{0}", subject: "my: wip", branch: "main", sha: await sh(dir, "rev-parse", "stash@{0}") });
+    expect(named?.parents[0]).toBe(head);
+    // git's own words for an unnamed one, the branch lifted out.
+    expect(unnamed).toMatchObject({ ref: "stash@{1}", subject: `${head.slice(0, 7)} init`, branch: "main" });
+    expect(await stashChanges(dir, "stash@{0}")).toMatchObject([{ path: "new.txt", status: "added", additions: 1 }]);
+    expect(await stashChanges(dir, "stash@{1}")).toMatchObject([{ path: "a.txt", status: "modified", additions: 2, deletions: 1 }]);
+
+    // Dropping renumbers the rest: a caller must re-read rather than hold an index.
+    await stashDrop(dir, "stash@{0}");
+    expect(await stashList(dir)).toMatchObject([{ ref: "stash@{0}", sha: unnamed?.sha }]);
 });
 
-// git leaves untracked files out of a stash by default.
-test("includeUntracked sweeps up files git has never seen", async () => {
-    const dir = await repo();
-    await writeFile(join(dir, "new.txt"), "brand new\n");
-
-    expect(await stashPush(dir, { includeUntracked: true })).toEqual({ ok: true });
-    expect(await clean(dir)).toBe(true);
-    expect((await stashChanges(dir, "stash@{0}")).map((change) => change.path)).toContain("new.txt");
-});
-
-test("a stash's files read like a commit's, with statuses and line counts", async () => {
-    const dir = await repo();
-    await writeFile(join(dir, "a.txt"), "one\ntwo\n");
-    await stashPush(dir, { message: "two lines" });
-
-    const [change, ...rest] = await stashChanges(dir, "stash@{0}");
-    expect(rest).toEqual([]);
-    expect(change).toMatchObject({ path: "a.txt", status: "modified" });
-    expect(change?.additions).toBeGreaterThan(0);
-});
-
-test("apply keeps the entry and pop drops it: git's own distinction, both offered", async () => {
-    const dir = await repo();
-    await writeFile(join(dir, "a.txt"), "wip\n");
-    await stashPush(dir, { message: "wip" });
-
+test("apply keeps the entry and pop drops it", async () => {
+    const dir = await stashed();
     expect(await stashApply(dir, "stash@{0}", false)).toEqual({ ok: true });
-    expect(await clean(dir)).toBe(false);
-    // Applied, not consumed.
-    expect(await stashList(dir)).toHaveLength(1);
-
-    // Resets the tree first so the pop applies cleanly.
-    await git(dir, ["checkout", "--", "a.txt"]);
+    expect([await status(dir), (await stashList(dir)).length]).toEqual(["M a.txt", 1]);
+    await sh(dir, "checkout", "--", "a.txt");
     expect(await stashApply(dir, "stash@{0}", true)).toEqual({ ok: true });
-    expect(await clean(dir)).toBe(false);
-    expect(await stashList(dir)).toEqual([]);
+    expect([await status(dir), await stashList(dir)]).toEqual(["M a.txt", []]);
 });
 
-test("an apply that conflicts reports it and leaves the entry in place", async () => {
-    const dir = await repo();
-    await writeFile(join(dir, "a.txt"), "stashed line\n");
-    await stashPush(dir, { message: "wip" });
+test("a pop that conflicts says so; one refused over local changes or an index mid-merge carries git's words; each keeps the entry", async () => {
+    const conflicted = await stashed();
+    await commit(conflicted, { "a.txt": "committed\n" });
+    expect(await stashApply(conflicted, "stash@{0}", true)).toEqual({ ok: false, reason: "conflict" });
 
-    // Moves the same line on the branch, so the stash can't apply cleanly.
-    await writeFile(join(dir, "a.txt"), "committed line\n");
-    await git(dir, ["commit", "-am", "conflicting"]);
-
-    expect(await stashApply(dir, "stash@{0}", true)).toEqual({ ok: false, reason: "conflict" });
-    expect(await stashList(dir)).toHaveLength(1);
-});
-
-test("an apply refused over local changes says so in git's words, not as a conflict, and moves nothing", async () => {
-    const dir = await repo();
-    await writeFile(join(dir, "a.txt"), "stashed line\n");
-    await stashPush(dir, { message: "wip" });
-    await writeFile(join(dir, "a.txt"), "uncommitted line\n");
-
-    expect(await stashApply(dir, "stash@{0}", true)).toEqual({
+    const dirty = await stashed();
+    await write(dirty, { "a.txt": "uncommitted\n" });
+    expect(await stashApply(dirty, "stash@{0}", true)).toEqual({
         ok: false,
         reason: "error: Your local changes to the following files would be overwritten by merge:",
     });
-    expect(await readFile(join(dir, "a.txt"), "utf8")).toBe("uncommitted line\n");
-    expect(await stashList(dir)).toHaveLength(1);
-});
+    expect(await readFile(join(dirty, "a.txt"), "utf8")).toBe("uncommitted\n");
 
-// A conflict is the unmerged entries the apply itself wrote; ones a merge left before it are git refusing to start.
-test("an apply refused over an index already mid-merge carries git's reason, not a conflict", async () => {
-    const dir = await repo();
-    await writeFile(join(dir, "b.txt"), "stashed\n");
-    await git(dir, ["add", "b.txt"]);
-    await stashPush(dir, { message: "wip" });
-    await git(dir, ["checkout", "-q", "-b", "other"]);
-    await writeFile(join(dir, "a.txt"), "theirs\n");
-    await git(dir, ["commit", "-qam", "theirs"]);
-    await git(dir, ["checkout", "-q", "main"]);
-    await writeFile(join(dir, "a.txt"), "mine\n");
-    await git(dir, ["commit", "-qam", "mine"]);
-    await expect(git(dir, ["merge", "other"])).rejects.toThrow();
-    expect((await git(dir, ["ls-files", "--unmerged"])).stdout).not.toBe("");
+    // Unmerged entries a merge left before the apply are git refusing to start, not a conflict of its own.
+    const merging = await stashed();
+    await sh(merging, "checkout", "-q", "-b", "other");
+    await commit(merging, { "a.txt": "theirs\n" });
+    await sh(merging, "checkout", "-q", "main");
+    await commit(merging, { "a.txt": "mine\n" });
+    await expect(sh(merging, "merge", "other")).rejects.toThrow();
+    const refused = await stashApply(merging, "stash@{0}", true);
+    expect(refused).toEqual({ ok: false, reason: expect.not.stringMatching(/^conflict$/u) });
 
-    const result = await stashApply(dir, "stash@{0}", true);
-
-    expect(result.ok).toBe(false);
-    expect(result).not.toEqual({ ok: false, reason: "conflict" });
-    expect(await stashList(dir)).toHaveLength(1);
-});
-
-test("dropping removes one entry and renumbers the rest", async () => {
-    const dir = await repo();
-    for (const text of ["first", "second"]) {
-        await writeFile(join(dir, "a.txt"), `${text}\n`);
-        await stashPush(dir, { message: text });
+    for (const dir of [conflicted, dirty, merging]) {
+        expect(await stashList(dir)).toHaveLength(1);
     }
-    // Newest first, so stash@{0} is "second".
-    expect((await stashList(dir)).map((entry) => entry.subject)).toEqual(["second", "first"]);
-
-    await stashDrop(dir, "stash@{0}");
-    const remaining = await stashList(dir);
-    // Renumbered to stash@{0}: a caller must re-read rather than hold an index.
-    expect(remaining).toHaveLength(1);
-    expect(remaining[0]).toMatchObject({ ref: "stash@{0}", subject: "first" });
 });

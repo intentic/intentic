@@ -27,6 +27,7 @@ import { digestIn, resolveHostedImage } from "./hosted-image.js";
 import { hostedProjectOf } from "../hosted-project.js";
 import { composerFor, hostedInstanceId, hostedMachineConfig, type HostedProvisionArgs } from "../hosted.js";
 import { switchHostedImage } from "../gate/state-gate.js";
+import { shapeOfRow, type StoredShape } from "../hosted-shape.js";
 import { chargeMinutes, hostedBudgetOf, usageMonth } from "../hosted-usage.js";
 
 // Executes `ic sandbox rebuild` for hosted sandboxes: builds the approved overlay in a builder machine inside the
@@ -106,14 +107,13 @@ const withMachine = {
     machine: { include: { sandbox: { include: { owner: { select: { id: true, email: true } } } } } },
 } as const;
 type BuildRow = HostedBuild & {
-    machine: {
+    machine: StoredShape & {
         id: string;
         sandboxId: string;
         appName: string;
         machineId: string;
         volumeId: string;
         region: string;
-        // The rung this machine is on: a rebuild replaces its whole config, so it has to put the same guest back.
         tier: string;
         buildingId: string | null;
         sandbox: { token: string; owner: { id: string; email: string } };
@@ -223,7 +223,9 @@ const applyHostedBuild = async (prisma: PrismaClient, config: Config, logger: Lo
     const args = { ...provisionArgsOf(config, machine), project: await hostedProjectOf(config, machine) };
     // Under the state gate: an overlay on a new base is a new daemon over the same volume. A refusal, or a version that
     // does not start or come up, leaves the machine on the image it had and throws, and the row still names that one.
-    await switchHostedImage(config, machine, hostedMachineConfig(config, args, machine.appName, machine.volumeId, { image, environmentHash: build.hash }), {
+    const overlay = { image, environmentHash: build.hash };
+    const target = hostedMachineConfig(config, args, machine.appName, machine.volumeId, overlay, undefined, shapeOfRow(machine));
+    await switchHostedImage(config, machine, target, {
         start: running,
         record: { prisma, hostedMachineId: machine.id, sandboxId: machine.sandboxId },
         compose: composerFor(config, args, machine),

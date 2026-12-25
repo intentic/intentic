@@ -41,9 +41,8 @@ export interface TurnHooks {
         readonly onCreate: () => void;
         // The rulebook's word before the daemon runs a command for the agent: resolves to run it, throws the refusal.
         // The daemon executes terminal/create itself, so this is the one check between the agent and the shell. Resolves
-        // to the line the one command runner made of it (acp-terminal.ts acpTerminalShell), or undefined to run the
-        // agent's own words.
-        readonly admit: (request: CreateTerminalRequest) => Promise<PreparedTerminal | undefined>;
+        // to the line the one command runner made of it (acp-terminal.ts acpTerminalShell).
+        readonly admit: (request: CreateTerminalRequest) => Promise<PreparedTerminal>;
     };
 }
 
@@ -63,7 +62,6 @@ const deliver = (routing: SessionRouting, read: readonly { readonly sessionId: s
         hooks.onFrames?.(read.flatMap((frames) => (frames.sessionId === sessionId ? frames.events : [])));
     }
 };
-
 
 const DECLINED: CreateElicitationResponse = { action: "decline" };
 
@@ -125,5 +123,3 @@ export const routeSessions = (app: ClientApp, routing: SessionRouting): ClientAp
             const ask = routing.turns.get(question.sessionId)?.ask;
             return ask === undefined ? question.cancelled : ask(question);
         });
-
-

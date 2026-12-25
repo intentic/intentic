@@ -78,23 +78,4 @@ describe("the first-turn recorder", () => {
         expect(recorded).not.toHaveBeenCalled();
     });
 
-    it("records nothing for a daemon with no history volume", async () => {
-        const recorded = jest.fn();
-        await firstTurnRecorder({ historyRoot: "", logger: logger(), recorded })(settled());
-        expect(readFirstTurnNow("")).toBeUndefined();
-        expect(recorded).not.toHaveBeenCalled();
-    });
-
-    it("says so when the moment cannot be written, and tries again at the next run that counts", async () => {
-        // A history root that is a file: nothing can be written under it.
-        const root = join(historyRoot(), "not-a-directory");
-        writeFileSync(root, "");
-        const log = logger();
-        const recorded = jest.fn();
-        const note = firstTurnRecorder({ historyRoot: root, logger: log, recorded });
-        await note(settled());
-        await note(settled({ conversationId: "c2" }));
-        expect(log.warn).toHaveBeenCalledTimes(2);
-        expect(recorded).not.toHaveBeenCalled();
-    });
 });

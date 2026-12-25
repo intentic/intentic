@@ -59,7 +59,7 @@ export const platformSleepAsk =
     };
 
 /** Whether the clocks between two looks say the machine slept: surely, or only perhaps. */
-export const sleptBetween = (wallMs: number, monotonicMs: number): "yes" | "maybe" | "no" => {
+const sleptBetween = (wallMs: number, monotonicMs: number): "yes" | "maybe" | "no" => {
     if (wallMs - monotonicMs >= SLEPT_LEAD_MS) {
         return "yes";
     }

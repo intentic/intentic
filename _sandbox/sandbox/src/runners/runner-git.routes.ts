@@ -1,14 +1,14 @@
-import { execFile, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { access } from "node:fs/promises";
 import { resolve } from "node:path";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { promisify } from "node:util";
 import { createGunzip } from "node:zlib";
 import type { Context } from "hono";
 import type { Services } from "../composition.js";
 import { repoGitDir } from "../workspace/layout/git-layout.js";
 import { bearerPeer } from "../peers/peer-store.js";
-import { nodeStream } from "@intentic/base/web-stream";
+import { nodeStream, webStream } from "@intentic/base/web-stream";
 import { GIT_SAFETY_ARGS } from "@intentic/base/git";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 
@@ -25,6 +25,22 @@ const STDERR_LOGGED = 2000;
 const execFileAsync = promisify(execFile);
 
 const SERVICES = new Set(["git-upload-pack", "git-receive-pack"]);
+
+// What git says, after `head`, at the pace the runner reads it. A runner that hangs up ends git with it.
+const answerOf = (child: ChildProcess & { readonly stdout: Readable }, service: string, kind: "advertisement" | "result", head = ""): Response => {
+    const out = new PassThrough();
+    out.write(head);
+    child.stdout.pipe(out);
+    child.once("error", (error) => out.destroy(error));
+    out.once("close", () => {
+        if (!out.readableEnded) {
+            child.kill();
+        }
+    });
+    return new Response(webStream<Uint8Array>(Readable.toWeb(out)), {
+        headers: { "content-type": `application/x-${service}-${kind}`, "cache-control": "no-cache" },
+    });
+};
 
 // Two parent shapes: a container parent keeps every repo's git dir on /history; a local parent never reshapes the
 // user's repos, so git itself is asked where the dir is. Traversal is closed in both arms.
@@ -91,21 +107,9 @@ export const createRunnerGitRefsRoute =
             return c.json({ error: "no such repository" }, 404);
         }
         const child = spawn("git", rpcArgs(service, gitDir, true), { stdio: ["ignore", "pipe", "pipe"], timeout: GIT_RPC_TIMEOUT_MS, env: gitEnv(c) });
-        const header = new TextEncoder().encode(`${pktLine(`# service=${service}\n`)}0000`);
-        const body = new ReadableStream<Uint8Array>({
-            start: (controller) => {
-                controller.enqueue(header);
-                child.stdout.on("data", (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)));
-                child.on("close", () => controller.close());
-                child.on("error", (err) => controller.error(err));
-            },
-            cancel: () => {
-                child.kill();
-            },
-        });
-        return new Response(body, {
-            headers: { "content-type": `application/x-${service}-advertisement`, "cache-control": "no-cache" },
-        });
+        // Nobody reads why an advertisement failed; left unread, a full pipe would hold git.
+        child.stderr.resume();
+        return answerOf(child, service, "advertisement", `${pktLine(`# service=${service}\n`)}0000`);
     };
 
 // POST /git-upload-pack or /git-receive-pack: the (optionally gunzipped) body is the client's half; the child's stdout
@@ -141,21 +145,12 @@ export const createRunnerGitRpcRoute =
         });
         const request = Readable.fromWeb(nodeStream(raw));
         const inbound = c.req.header("content-encoding") === "gzip" ? request.pipe(createGunzip()) : request;
-        inbound.pipe(child.stdin);
+        // A runner gone mid-request, and a git that ended before it read it all (EPIPE), are both answered by the exit above.
+        request.on("error", () => child.kill());
         inbound.on("error", () => child.kill());
-        const body = new ReadableStream<Uint8Array>({
-            start: (controller) => {
-                child.stdout.on("data", (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)));
-                child.on("close", () => controller.close());
-                child.on("error", (err) => controller.error(err));
-            },
-            cancel: () => {
-                child.kill();
-            },
-        });
-        return new Response(body, {
-            headers: { "content-type": `application/x-${service}-result`, "cache-control": "no-cache" },
-        });
+        child.stdin.on("error", () => undefined);
+        inbound.pipe(child.stdin);
+        return answerOf(child, service, "result");
     };
 
 // The git door runners fetch and push through: stock smart HTTP off the real git dirs, per-request, own token.

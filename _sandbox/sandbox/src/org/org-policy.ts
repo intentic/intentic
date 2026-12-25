@@ -15,7 +15,7 @@ import { parseJsonWith } from "@intentic/base/json";
 
 export const ORG_POLICY_FILE = "org-policy.json";
 // How often a bound or personal sandbox asks again: a lock an admin sets reaches every sandbox within this.
-export const ORG_POLICY_POLL_MS = 5 * 60_000;
+const ORG_POLICY_POLL_MS = 5 * 60_000;
 // How long a covered change waits for the platform's first answer when nothing is held. One round trip when the
 // platform is up; when it is down, the delay a personal sandbox pays once per boot before its first such change.
 export const ORG_POLICY_FIRST_ANSWER_MS = 5_000;
@@ -33,26 +33,13 @@ const askAgain = async (refresh: (signal: AbortSignal) => Promise<void>, logger:
 const HeldSchema = z.object({ policy: OrgPolicySchema, receivedAt: z.string() });
 type Held = z.infer<typeof HeldSchema> & { readonly provisional?: true };
 
-// The held file as its schema reads it, or undefined for one that is not that.
-const heldOf = (text: string): z.infer<typeof HeldSchema> | undefined => {
-    // Text that is not JSON is a held file that does not read, which the caller handles.
-    return parseJsonWith(text, HeldSchema);
-};
-
 // The organisation's name out of a file that does not otherwise read, for the refusal's wording only.
 const NamedSchema = z.object({ policy: z.object({ orgName: z.string().min(1).max(120) }) });
-const nameIn = (text: string): string | undefined => {
-    try {
-        return NamedSchema.safeParse(JSON.parse(text)).data?.policy.orgName;
-    } catch {
-        // allow(silent-catch): no name to read is the answer; the refusal then says "your organisation".
-        return undefined;
-    }
-};
+const nameIn = (text: string): string | undefined => parseJsonWith(text, NamedSchema)?.policy.orgName;
 
 // What a bound sandbox whose held record broke enforces until the platform answers: every section read-only. No pins
 // and no roster fence: those change files and rosters, and a guess must never write anything down.
-export const provisionalPolicy = (orgName: string | undefined): OrgPolicy => ({
+const provisionalPolicy = (orgName: string | undefined): OrgPolicy => ({
     orgId: "provisional",
     orgName: orgName ?? "Your organisation",
     version: 1,
@@ -62,7 +49,7 @@ export const provisionalPolicy = (orgName: string | undefined): OrgPolicy => ({
 // Whether two policies say the same thing, field by field rather than by their JSON, whose key order is the writer's.
 const sameList = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean =>
     (a ?? []).length === (b ?? []).length && (a ?? []).every((item, index) => item === (b ?? [])[index]);
-export const samePolicy = (a: OrgPolicy, b: OrgPolicy): boolean =>
+const samePolicy = (a: OrgPolicy, b: OrgPolicy): boolean =>
     a.orgId === b.orgId &&
     a.orgName === b.orgName &&
     a.version === b.version &&
@@ -97,10 +84,8 @@ export const createOrgPolicyHolder = (deps: {
     readonly authRoot: string;
     readonly logger: Logger;
     readonly fetch?: OrgPolicyFetch | undefined;
-    readonly now?: () => Date;
 }): OrgPolicyHolder => {
     const path = join(deps.authRoot, ORG_POLICY_FILE);
-    const now = deps.now ?? (() => new Date());
     let held: Held | undefined;
     type Listener = (policy: OrgPolicy | undefined) => Promise<void> | void;
     const listeners = new Set<Listener>();
@@ -117,19 +102,19 @@ export const createOrgPolicyHolder = (deps: {
 
     const loaded = readFile(path, "utf8").then(
         (text) => {
-            const read = heldOf(text);
+            const read = parseJsonWith(text, HeldSchema);
             if (read !== undefined) {
                 held = read;
                 return;
             }
-            held = { policy: provisionalPolicy(nameIn(text)), receivedAt: now().toISOString(), provisional: true };
+            held = { policy: provisionalPolicy(nameIn(text)), receivedAt: new Date().toISOString(), provisional: true };
             deps.logger.warn({ path }, "org policy: the held policy does not read; every section is held read-only until the platform answers");
         },
         (error: Error) => {
             if (isMissing(error)) {
                 return;
             }
-            held = { policy: provisionalPolicy(undefined), receivedAt: now().toISOString(), provisional: true };
+            held = { policy: provisionalPolicy(undefined), receivedAt: new Date().toISOString(), provisional: true };
             deps.logger.warn({ err: error, path }, "org policy: the held policy cannot be read; every section is held read-only until the platform answers");
         },
     );
@@ -155,7 +140,7 @@ export const createOrgPolicyHolder = (deps: {
                 "org policy: the held edition was ahead of the platform's; taking the platform's",
             );
         }
-        const next = { policy, receivedAt: now().toISOString() };
+        const next = { policy, receivedAt: new Date().toISOString() };
         await writeJsonFile(path, next, 0o600);
         held = next;
         deps.logger.info({ org: policy.orgId, version: policy.version, unenforced: orgUnknownPins(policy) }, "org policy: applied");

@@ -1,5 +1,5 @@
 import type { GitChange } from "@intentic/sandbox-contract/schemas/git/git";
-import { countsOf, diffStatOf, rankedModules, sumDiffStats } from "../change-modules.js";
+import { diffStatOf, rankedModules, sumDiffStats } from "../change-modules.js";
 
 const change = (path: string, additions = 1, deletions = 0): GitChange => ({ path, status: "modified", additions, deletions });
 
@@ -51,10 +51,4 @@ test("names at most three packages, most-changed first, a tie by name", () => {
     expect(rankedModules({ b: 2, a: 2, c: 5, d: 1 })).toEqual(["c", "a", "b"]);
     expect(rankedModules({})).toBeUndefined();
     expect(rankedModules(undefined)).toBeUndefined();
-});
-
-test("the wire's diff carries the counts alone", () => {
-    expect(countsOf({ files: 1, insertions: 2, deletions: 3, modules: { web: 1 } })).toEqual({ files: 1, insertions: 2, deletions: 3 });
-    expect(countsOf({ files: 2, insertions: 2, deletions: 3, generated: 1 })).toEqual({ files: 2, insertions: 2, deletions: 3, generated: 1 });
-    expect(countsOf(undefined)).toBeUndefined();
 });

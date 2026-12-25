@@ -6,7 +6,7 @@ import type { OrpcContext } from "../app-env.js";
 import { createDefinitions } from "./apply-definition.js";
 import { DefinitionFormatError } from "./definition.js";
 import { publishWorkspace, workspaceRemote } from "./workspace-repo.js";
-import { GitlabProjectError, WorkspaceRemoteError } from "../forge/projects.js";
+import { WorkspaceRemoteError } from "../forge/projects.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 
 // Outbound definition (sandbox.toml); definition.ts covers the bundle half. Owner-gated: derive and diff only read;
@@ -29,7 +29,7 @@ export const createDefinitionRoutes = (services: Services) => {
                 return await publishWorkspace(services, input);
             } catch (error) {
                 // Owner-actionable failures (already published, no host, refused create, rejected push), not breakage.
-                if (error instanceof WorkspaceRemoteError || error instanceof GitlabProjectError) {
+                if (error instanceof WorkspaceRemoteError) {
                     throw new ORPCError("CONFLICT", { message: error.message });
                 }
                 throw error;

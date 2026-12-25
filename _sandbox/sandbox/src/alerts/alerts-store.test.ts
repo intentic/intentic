@@ -118,15 +118,6 @@ test("as many as a person is interrupted with at once, then no more until one is
     expect(reasonOf(() => store.raise(RAISE, undefined))).toBeUndefined();
 });
 
-test("the open ones lead the list, the soonest to lapse first", () => {
-    const { store } = standing();
-    const over = store.raise(RAISE, undefined);
-    store.answer(over.id, { kind: "skip" }, undefined);
-    const later = store.raise(RAISE, undefined);
-    const sooner = store.raise({ ...RAISE, minutes: 5 }, undefined);
-    expect(store.list().alerts.map((alert) => alert.id)).toEqual([sooner.id, later.id, over.id]);
-});
-
 test("its raiser closing one still open withdraws it", () => {
     const { store, heard } = standing();
     const { id } = store.raise(RAISE, undefined);

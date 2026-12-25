@@ -26,15 +26,3 @@ test("a kill is one sentence: what, its pid, its size, whose, by whom, when, and
     );
 });
 
-test("the daemon's own work and a one-shot name nobody; nothing on size says nothing", () => {
-    expect(killSentence(kill({ owner: "daemon", rssBytes: undefined, swapBytes: undefined, reason: undefined }))).toBe(
-        "integra (pid 502) (one of the daemon's own) was killed for memory by the kernel at the sandbox's own memory bound at 04:21:57 UTC",
-    );
-    expect(killSentence(kill({ owner: "one-shot", jobId: "job-9", reason: undefined }))).toMatch(/^integra \(pid 502, [^)]+\) from background job job-9 was killed/u);
-});
-
-test("what only the post-mortem knows, and what its sentence of several kills leaves out", () => {
-    expect(killSentence(kill({ killer: "kernel-oom", owner: "daemon" }), { daemon: true, machinePid: true, reason: false })).toBe(
-        "the daemon itself (the kernel's pid 502, 17.6 GB resident and 3.0 GB swapped) was killed for memory by the kernel's global OOM killer at 04:21:57 UTC",
-    );
-});

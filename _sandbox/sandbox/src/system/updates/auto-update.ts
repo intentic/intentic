@@ -86,7 +86,7 @@ export interface AutoUpdateActivity extends QuietActivity {
     readonly connected: number;
 }
 
-export interface HoldFacts {
+interface HoldFacts {
     readonly activity: AutoUpdateActivity;
     readonly breaking: boolean;
     // The owner's guardrails ask before this sandbox restarts (`sandbox.restart`, Secure): every update is their press.
@@ -120,7 +120,7 @@ export const holdsOf = ({ activity, breaking, asks, pausedUntil, host, retryAt, 
     return [...holds, ...quietHolds(activity, waitingSince, now)];
 };
 
-export interface AutoUpdateDeps {
+interface AutoUpdateDeps {
     readonly offer: () => Promise<AutoUpdateOffer>;
     readonly activity: () => Promise<AutoUpdateActivity>;
     readonly policy: UpdatePolicyFile;
@@ -140,13 +140,9 @@ export interface AutoUpdateDeps {
     // checkLatestNow), not at the next hourly refresh. A release found reaches it through its poke.
     readonly lookForRelease?: () => void;
     readonly logger: { readonly info: (fields: object, message: string) => void; readonly warn: (fields: object, message: string) => void };
-    readonly now?: () => number;
-    readonly pollMs?: number;
     // Whether something pokes it when the host's markers change (update-when-quiet.ts watchUpdateMarkers): then nothing
     // is polled while there is nothing to take. Absent, the poll runs throughout, as before the watch.
     readonly markersWatched?: boolean;
-    readonly countdownMs?: { readonly seen: number; readonly unseen: number };
-    readonly cutoverGraceMs?: number;
 }
 
 // The owner's switch, kept; switching it on also looks for a release now.
@@ -188,16 +184,13 @@ const updateTarget = async (deps: AutoUpdateDeps, stopped: () => boolean): Promi
 type Phase = "idle" | "waiting" | "countdown" | "updating";
 
 export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
-    const now = deps.now ?? Date.now;
-    const countdown = deps.countdownMs ?? { seen: COUNTDOWN_SEEN_MS, unseen: COUNTDOWN_UNSEEN_MS };
+    const now = Date.now;
     let phase: Phase = "idle";
     let enabled = true;
     let version: string | undefined;
     let waitingSince = 0;
     let holds: AutoUpdateHold[] = [];
     let startsAt: number | undefined;
-    // How early the countdown's own timer may fire and still be its moment: a sliver of the countdown, never more.
-    let slack = 0;
     let pausedUntil: number | undefined;
     let lastApplied: AutoUpdate["lastApplied"];
     // The last try that did not take: its words, when it is tried again, and how many in a row for this version.
@@ -257,28 +250,29 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
         const retryAt = now() + RETRY_MS[Math.min(count, RETRY_MS.length) - 1]!;
         failure = { message, retryAt, count };
         deps.logger.warn({ version, failure: message, retryAt }, "auto-update: the machine did not update this sandbox, trying again later");
-        await deps.policy.applied(undefined);
-        if (stopped) {return;}
         phase = "waiting";
         publish();
+        // The retry lapses with no event, and the look that handed the update over left the poll off.
+        pace();
+        await deps.policy.applied(undefined).catch((error: unknown) => deps.logger.warn({ err: error }, "auto-update: the update that did not happen could not be forgotten"));
     };
 
     // Hands the machine the update, as the Update button would. A stream that just stops is the cutover: this process is
     // about to be stopped, and the next boot resumes what the restart cut. One that answers in words did not restart.
-    const apply = async (target: string | undefined, host: string): Promise<void> => {
+    const apply = async (target: string, host: string): Promise<void> => {
         if (stopped) {return;}
         clearCountdown();
         phase = "updating";
         holds = [];
         publish();
         const at = now();
-        await deps.policy.applied({ at, ...opt("to", target) });
-        if (stopped) {return;}
-        deps.logger.info({ host, version: target }, "auto-update: nothing here would feel the restart, the machine updates this sandbox now");
-        deps.restartResume.announce?.({ by: "daemon", host, action: "update", reason: `update when quiet, to ${target ?? "the newest version"}: nothing here would feel the restart` });
         let answered = false;
         let words: string | undefined;
         try {
+            await deps.policy.applied({ at, to: target });
+            if (stopped) {return;}
+            deps.logger.info({ host, version: target }, "auto-update: nothing here would feel the restart, the machine updates this sandbox now");
+            deps.restartResume.announce?.({ by: "daemon", host, action: "update", reason: `update when quiet, to ${target}: nothing here would feel the restart` });
             for await (const line of askedRestart(deps.restartResume, at, deps.relay(host, { op: "update", slug: deps.slug }))) {
                 if (line.kind !== "line") {
                     answered = true;
@@ -294,7 +288,7 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
             await fail(words ?? UNSAID);
             return;
         }
-        graceTimer = setTimeout(() => void serialize(() => (phase === "updating" ? fail(LOST) : Promise.resolve())), deps.cutoverGraceMs ?? CUTOVER_GRACE_MS);
+        graceTimer = setTimeout(() => void serialize(() => (phase === "updating" ? fail(LOST) : Promise.resolve())), CUTOVER_GRACE_MS);
         graceTimer.unref?.();
     };
 
@@ -338,24 +332,23 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
         }
         if (phase !== "countdown" || startsAt === undefined) {
             phase = "countdown";
-            const wait = activity.connected > 0 ? countdown.seen : countdown.unseen;
+            const wait = activity.connected > 0 ? COUNTDOWN_SEEN_MS : COUNTDOWN_UNSEEN_MS;
             startsAt = now() + wait;
-            slack = Math.min(TIMER_SLACK_MS, wait / 20);
             countdownTimer = setTimeout(lookSoon, wait);
             countdownTimer.unref?.();
             publish();
             return;
         }
         // A timer may fire a hair early; the moment is the moment.
-        if (now() >= startsAt - slack) {
-            void apply(version, host).catch((error: unknown) => deps.logger.warn({ err: error }, "auto-update: handing the update to the machine failed"));
+        if (now() >= startsAt - TIMER_SLACK_MS) {
+            void apply(target, host).catch((error: unknown) => deps.logger.warn({ err: error }, "auto-update: handing the update to the machine failed"));
             return;
         }
         publish();
     }
 
     // Polled while an update waits or counts down, or the machine downloads; idle, the pokes are the looks.
-    const poll = pacedPoll(lookSoon, deps.pollMs ?? POLL_MS);
+    const poll = pacedPoll(lookSoon, POLL_MS);
     const pace = (): void => poll.pace(!stopped && (deps.markersWatched !== true || phase === "waiting" || phase === "countdown" || preparing));
     lookSoon();
 

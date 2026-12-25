@@ -1,4 +1,4 @@
-import { keyedLock } from "@intentic/base/async";
+import { keyedLock, mapPool } from "@intentic/base/async";
 import { parseJsonOr } from "@intentic/base/json";
 import { type RandomBytes, sealEnvelope, uuidv7 } from "@intentic/sandbox-contract/s2s";
 import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
@@ -14,6 +14,7 @@ import type { S2sIdentity } from "../identity/s2s-identity.js";
 import type { S2sDb } from "../store/s2s-db.js";
 import type { OutboxEntry, OutboxRecipient } from "./outbox-entry.js";
 import { announcedOutboxRows } from "../announced.js";
+import { dueTimer } from "../due-timer.js";
 import { type OutboxRows, sqliteOutboxRows } from "./outbox-rows.js";
 import { type Attempted, expired, lostBy, verdictOf } from "./outbox-rules.js";
 import { nativeAead } from "../native-cipher.js";
@@ -38,6 +39,8 @@ const UNDELIVERED_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 // A held entry (a key to trust, an accept to wait for) is looked at again this often; trusting or accepting kicks it.
 const HOLD_RECHECK_MS = 30 * 60 * 1000;
 const DELIVER_TIMEOUT_MS = 60_000;
+// How many contacts a drain sends to at once: one that hangs until the timeout holds up its own entries, nobody else's.
+const DRAIN_CONTACTS = 8;
 
 // The kinds that go to a contact not accepted yet: the handshake itself and its bookkeeping.
 const HANDSHAKE_KINDS: ReadonlySet<string> = new Set(["contact.request", "contact.accept", "contact.update", "contact.remove", "identity.rotated"]);
@@ -74,11 +77,11 @@ export interface OutboxDeps {
     readonly logger: Pick<Logger, "info" | "warn">;
     readonly random?: RandomBytes;
     // A contact whose pinned document is still s2s/1, moved onto the s2s/2 one it serves now, or why not
-    // (contacts/contact-protocol.ts); absent, such a contact's entries wait.
-    readonly sealable?: (row: ContactRow) => Promise<SealableContact>;
+    // (contacts/contact-protocol.ts).
+    readonly sealable: (row: ContactRow) => Promise<SealableContact>;
     // Looks for a contact that did not answer where it was (contacts/contact-whereabouts.ts), kicking what waits for it when
-    // it is found; absent, an entry is only retried where it was.
-    readonly locate?: (row: ContactRow, lost: Lost) => Promise<ContactRow | undefined>;
+    // it is found.
+    readonly locate: (row: ContactRow, lost: Lost) => Promise<ContactRow | undefined>;
     // Told after every write to an entry (filed, tried, delivered, let go), for the Messages page's push (announced.ts).
     readonly changed?: () => void;
 }
@@ -169,9 +172,6 @@ interface OutboxCore {
     readonly listeners: Listener[];
 }
 
-const writeEntry = async (core: OutboxCore, entry: OutboxEntry): Promise<void> => core.rows.write(entry);
-const unstage = async (core: OutboxCore, id: string): Promise<void> => core.rows.unstage(id);
-
 const tell = async (core: OutboxCore, entry: OutboxEntry, settled: Settled): Promise<void> => {
     for (const listener of core.listeners) {
         await listener(entry, settled).catch((error: Error) => core.deps.logger.warn({ err: error, id: entry.id }, "s2s outbox: a settle listener failed"));
@@ -180,8 +180,8 @@ const tell = async (core: OutboxCore, entry: OutboxEntry, settled: Settled): Pro
 
 // Let go, undelivered: listed with its reason for a while, its files gone at once.
 const endEntry = async (core: OutboxCore, entry: OutboxEntry, reason: string): Promise<void> => {
-    await writeEntry(core, { ...entry, state: "undelivered", lastError: reason.slice(0, 500), endedAt: core.deps.now() });
-    await unstage(core, entry.id);
+    await core.rows.write({ ...entry, state: "undelivered", lastError: reason.slice(0, 500), endedAt: core.deps.now() });
+    await core.rows.unstage(entry.id);
     core.deps.logger.warn({ id: entry.id, kind: entry.payload.kind, contact: entry.contact, reason }, "s2s outbox: not delivered");
     await tell(core, entry, { state: "undelivered", attempts: entry.attempts, reason });
 };
@@ -196,15 +196,15 @@ const attemptOne = async (core: OutboxCore, entry: OutboxEntry): Promise<void> =
     const row = await deps.contacts.get(entry.contact);
     const standing = standingOf(row, entry);
     if (standing !== undefined) {
-        return "end" in standing ? endEntry(core, entry, standing.end) : writeEntry(core, { ...entry, nextAt: now + HOLD_RECHECK_MS, lastError: standing.hold });
+        return "end" in standing ? endEntry(core, entry, standing.end) : core.rows.write({ ...entry, nextAt: now + HOLD_RECHECK_MS, lastError: standing.hold });
     }
     const after = await afterMessage(core.rows, entry, now);
     if (after !== undefined) {
-        return "end" in after ? endEntry(core, entry, after.end) : writeEntry(core, { ...entry, nextAt: after.until, lastError: "waiting for the message it is about to be delivered" });
+        return "end" in after ? endEntry(core, entry, after.end) : core.rows.write({ ...entry, nextAt: after.until, lastError: "waiting for the message it is about to be delivered" });
     }
     const sealing = await sealableRecipient(deps, entry, row);
     if ("hold" in sealing) {
-        return writeEntry(core, { ...entry, nextAt: now + HOLD_RECHECK_MS, lastError: sealing.hold.slice(0, 500) });
+        return core.rows.write({ ...entry, nextAt: now + HOLD_RECHECK_MS, lastError: sealing.hold.slice(0, 500) });
     }
     if ("end" in sealing) {
         return endEntry(core, entry, sealing.end);
@@ -227,50 +227,17 @@ const attemptOne = async (core: OutboxCore, entry: OutboxEntry): Promise<void> =
     if (verdict.kind === "refused") {
         return endEntry(core, { ...entry, attempts }, verdict.reason);
     }
-    await writeEntry(core, { ...entry, attempts, nextAt: verdict.at, lastError: verdict.reason.slice(0, 500) });
+    await core.rows.write({ ...entry, attempts, nextAt: verdict.at, lastError: verdict.reason.slice(0, 500) });
     const lost = lostBy(answer, attempts);
     if (lost !== undefined && row !== undefined) {
         // Never waited for: finding it kicks this very entry, whose lock is held until this attempt is over.
-        void deps.locate?.(row, lost).catch((error: Error) => deps.logger.warn({ err: error, contact: row.id }, "s2s outbox: looking for a contact failed"));
+        void deps.locate(row, lost).catch((error: Error) => deps.logger.warn({ err: error, contact: row.id }, "s2s outbox: looking for a contact failed"));
     }
     await tell(core, entry, { state: "queued", attempts, reason: verdict.reason });
 };
 
-// The longest a Node timer can be set for; anything due later is set again from there.
-const TIMER_MAX_MS = 2 ** 31 - 1;
-
-// When the soonest entry falls due by itself: a waiting one's next try, an undelivered one's record let go.
-export const soonestDue = (entries: readonly Pick<OutboxEntry, "state" | "nextAt" | "firstAt" | "endedAt">[]): number | undefined => {
-    let soonest: number | undefined;
-    for (const entry of entries) {
-        const due = entry.state === "waiting" ? entry.nextAt : entry.state === "undelivered" ? (entry.endedAt ?? entry.firstAt) + UNDELIVERED_KEPT_MS : undefined;
-        soonest = due === undefined || (soonest !== undefined && soonest <= due) ? soonest : due;
-    }
-    return soonest;
-};
-
-// The one timer the outbox keeps, set after every write for the soonest entry due; none while nothing is, or unstarted.
-const dueTimer = (core: OutboxCore, drain: () => void) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let started = false;
-    const arm = async (): Promise<void> => {
-        const at = started ? soonestDue(await core.rows.list()) : undefined;
-        clearTimeout(timer);
-        timer = at === undefined || !started ? undefined : setTimeout(drain, Math.min(TIMER_MAX_MS, Math.max(0, at - core.deps.now())));
-        timer?.unref();
-    };
-    return {
-        // Never rejects: a list that failed leaves the timer as it was.
-        arm: (): Promise<void> => arm().catch((error: Error) => core.deps.logger.warn({ err: error }, "s2s outbox: the next try could not be set")),
-        start: (): void => {
-            started = true;
-        },
-        stop: (): void => {
-            started = false;
-            clearTimeout(timer);
-        },
-    };
-};
+// When an entry falls due by itself: a waiting one's next try, an undelivered one's record let go.
+const dueOf = (entry: OutboxEntry): number => (entry.state === "waiting" ? entry.nextAt : (entry.endedAt ?? entry.firstAt) + UNDELIVERED_KEPT_MS);
 
 interface Attempts {
     // The entries an attempt is out for now: what one carries is not changed under it.
@@ -290,7 +257,7 @@ const waitingChanges = (core: OutboxCore, serialize: ReturnType<typeof keyedLock
                   if (entry?.state !== "waiting") {
                       return undefined;
                   }
-                  await writeEntry(core, { ...entry, payload: change(entry.payload) });
+                  await core.rows.write({ ...entry, payload: change(entry.payload) });
                   return entry;
               }),
     withdraw: async (contactId, outdone) => {
@@ -327,28 +294,42 @@ export const createS2sOutbox = (deps: OutboxDeps): S2sOutbox => {
                     if (attempts.outdone.delete(id) && (await core.rows.read(id))?.state === "waiting") {
                         await core.rows.remove(id);
                     }
-                    await timer.arm();
+                    await arm();
                 }
             }
         });
 
-    const list = async (): Promise<readonly OutboxEntry[]> => core.rows.list();
-
+    // Everything due: each contact's entries in order, the contacts beside one another.
     const drain = async (): Promise<void> => {
         const now = deps.now();
         try {
-            for (const entry of await list()) {
-                if (entry.state === "undelivered" && now - (entry.endedAt ?? entry.firstAt) > UNDELIVERED_KEPT_MS) {
+            const due = new Map<string, string[]>();
+            for (const entry of (await core.rows.list()).filter((held) => dueOf(held) <= now)) {
+                if (entry.state === "waiting") {
+                    due.set(entry.contact, [...(due.get(entry.contact) ?? []), entry.id]);
+                } else {
                     await core.rows.remove(entry.id);
-                } else if (entry.state === "waiting" && entry.nextAt <= now) {
-                    await tryEntry(entry.id);
                 }
             }
+            await mapPool([...due.values()], DRAIN_CONTACTS, async (ids) => {
+                for (const id of ids) {
+                    await tryEntry(id);
+                }
+            });
         } finally {
-            await timer.arm();
+            await arm();
         }
     };
-    const timer = dueTimer(core, () => void drain().catch((error: Error) => deps.logger.warn({ err: error }, "s2s outbox drain failed")));
+    const drainNow = (): void => void drain().catch((error: Error) => deps.logger.warn({ err: error }, "s2s outbox drain failed"));
+
+    // Set again after every write, for the soonest entry due.
+    const soonest = async (): Promise<number | undefined> => {
+        const due = (await core.rows.list()).map(dueOf);
+        return due.length === 0 ? undefined : Math.min(...due);
+    };
+    const timer = dueTimer(soonest, drainNow, deps.now);
+    // Never rejects: a list that failed leaves the timer as it was.
+    const arm = (): Promise<void> => timer.arm().catch((error: Error) => deps.logger.warn({ err: error }, "s2s outbox: the next try could not be set"));
 
     return {
         enqueue: async (draft) => {
@@ -379,20 +360,20 @@ export const createS2sOutbox = (deps: OutboxDeps): S2sOutbox => {
         },
         drain,
         kickContact: async (contactId) => {
-            for (const entry of await list()) {
+            for (const entry of await core.rows.list()) {
                 if (entry.contact === contactId && entry.state === "waiting") {
                     await tryEntry(entry.id, true);
                 }
             }
         },
-        list,
+        list: () => core.rows.list(),
         ...waitingChanges(core, serialize, attempts),
         onSettled: (listener) => {
             core.listeners.push(listener);
         },
         start: () => {
             timer.start();
-            void drain().catch((error: Error) => deps.logger.warn({ err: error }, "s2s outbox drain failed"));
+            drainNow();
             return timer.stop;
         },
     };
@@ -409,10 +390,7 @@ const sealableRecipient = async (deps: OutboxDeps, entry: OutboxEntry, row: Cont
         const { document } = entry.recipient;
         return document.v === 2 ? { recipient: entry.recipient, keys: document.keys, row } : { end: `${document.host} speaks only s2s/1, which this sandbox no longer sends under` };
     }
-    if (row.document.v === 2) {
-        return { recipient: recipientOf(row), keys: row.document.keys, row };
-    }
-    const moved = deps.sealable === undefined ? { ok: false as const, reason: `${row.address} was pinned under s2s/1` } : await deps.sealable(row);
+    const moved = await deps.sealable(row);
     return moved.ok ? { recipient: recipientOf(moved.row), keys: moved.row.document.keys, row: moved.row } : { hold: moved.reason };
 };
 

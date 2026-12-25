@@ -1,12 +1,10 @@
 import { childActor } from "../../../auth/principal.js";
-import { childLandingWords } from "../child-lands.js";
 import { conversationEntry, isolatedAgent } from "../../registry/agents-store.testing.js";
 import type { IsolatedAgent, PersistedAgent } from "../../registry/agents-store.js";
 import { type LandTarget, landTargetOf, recordedTargetOf, upstreamOf } from "../land-target.js";
 
 // Pins where a conversation's finished work goes: the main tree under the rules for one of its own, and for a spawned
-// child its parent's own checkout, as the parent's in-process subagents' edits go there, while the parent can take it;
-// and what the parent is told of it.
+// child its parent's own checkout, as the parent's in-process subagents' edits go there, while the parent can take it.
 
 const ROOT = [{ repo: "root", base: "b0" }];
 
@@ -87,50 +85,5 @@ describe("what a child's branch follows", () => {
     it("follows the main line for a branch cut from it, whoever takes its work", () => {
         expect(upstreamOf(child(), { kind: "parent", parent: "p1" })).toEqual({ kind: "main" });
         expect(upstreamOf(isolatedAgent(ROOT), { kind: "main", ruled: true })).toEqual({ kind: "main" });
-    });
-});
-
-describe("what a parent is told of its child's work", () => {
-    const landedInto = (over: Partial<IsolatedAgent> = {}): IsolatedAgent =>
-        child({
-            placement: { kind: "worktree", branch: "agent/c1", repos: ROOT, parent: "p1", landedInto: "p1" },
-            landing: { diff: { files: 2, insertions: 5, deletions: 1 } },
-            ...over,
-        });
-
-    it("says its changes are in the parent's checkout now", () => {
-        expect(childLandingWords(registry(parent(), landedInto()), "c1")).toBe(
-            "Its changes (2 files) are in your checkout now, uncommitted, as an in-process subagent's edits would be: read them there before you build on them.",
-        );
-    });
-
-    it("says where its changes went while the parent's checkout was put away", () => {
-        const above = landedInto({ placement: { kind: "worktree", branch: "agent/c1", repos: ROOT, parent: "p1", landedInto: "top" } });
-        expect(childLandingWords(registry(parent(), above), "c1")).toBe(
-            "Its changes (2 files) went into the checkout of an agent above you, since yours was put away while you rested: they reach yours when your branch next moves onto that work.",
-        );
-    });
-
-    it("names the clash and the door that brings the work in", () => {
-        const held = landedInto({
-            placement: { kind: "worktree", branch: "agent/c1", repos: ROOT, parent: "p1" },
-            landing: {
-                conflicts: [
-                    { repo: "root", paths: [{ path: "app.ts", reason: "diverged" }], clean: 1 },
-                    { repo: "api", paths: [{ path: "src/a.ts", reason: "diverged" }], clean: 0 },
-                ],
-            },
-        });
-        expect(childLandingWords(registry(parent(), held), "c1")).toBe(
-            "Its changes clash with the edits in your checkout on `app.ts`, `api/src/a.ts`, so nothing of them was written there: they wait on its branch. Bring them in with conflict markers to resolve yourself (the merge tool, or `agents merge c1` from a shell), or leave them. If you bring them in some other way (a patch, a port by hand), say so with the settle tool (`agents settle c1`): otherwise the owner is still asked about this land after yours.",
-        );
-    });
-
-    it("says nothing for a child whose work lands as any conversation's does, or that left none", () => {
-        expect(childLandingWords(registry(landedInto()), "c1")).toBeUndefined();
-        expect(
-            childLandingWords(registry(parent(), landedInto({ landing: { diff: { files: 0, insertions: 0, deletions: 0 } } })), "c1"),
-        ).toBeUndefined();
-        expect(childLandingWords(registry(parent()), "nobody")).toBeUndefined();
     });
 });

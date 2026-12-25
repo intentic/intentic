@@ -31,7 +31,7 @@ const OVERDUE_MS = 5 * 60_000;
 // The reaper asks every minute; the records are read at most this often however often it asks.
 const SWEEP_EVERY_MS = 30_000;
 
-export interface PreviewKeeperDeps {
+interface PreviewKeeperDeps {
     readonly logger: Pick<Logger, "info" | "warn">;
     readonly dir?: string;
     readonly procRoot?: string;
@@ -41,7 +41,7 @@ export interface PreviewKeeperDeps {
     readonly stop?: (dir: string, record: PreviewRecord, reason: string) => Promise<void>;
 }
 
-export interface PreviewKeeper {
+interface PreviewKeeper {
     // Stops the overdue and the over-cap, then answers the live previews' pids, named for the log as the reaper's
     // pane map names its panes.
     readonly holders: () => Promise<ReadonlyMap<number, string>>;

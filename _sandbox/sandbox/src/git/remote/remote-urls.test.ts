@@ -1,15 +1,15 @@
 import { parseRemote } from "./remote-urls.js";
 
-test("parseRemote covers the three remote forms git writes", () => {
-    expect(parseRemote("https://github.com/acme/web.git")).toEqual({ host: "github.com", project: "acme/web" });
-    expect(parseRemote("https://gitlab.example.com/group/sub/app")).toEqual({ host: "gitlab.example.com", project: "group/sub/app" });
-    expect(parseRemote("git@github.com:acme/web.git")).toEqual({ host: "github.com", project: "acme/web" });
-    expect(parseRemote("ssh://git@gitlab.example.com:2222/group/app.git")).toEqual({ host: "gitlab.example.com", project: "group/app" });
-    expect(parseRemote("https://user@github.com/Acme/Web")).toEqual({ host: "github.com", project: "Acme/Web" });
+test.each([
+    ["https://github.com/acme/web.git", "github.com", "acme/web"],
+    ["https://gitlab.example.com/group/sub/app", "gitlab.example.com", "group/sub/app"],
+    ["git@github.com:acme/web.git", "github.com", "acme/web"],
+    ["ssh://git@gitlab.example.com:2222/group/app.git", "gitlab.example.com", "group/app"],
+    ["https://user@github.com/Acme/Web", "github.com", "Acme/Web"],
+])("%s is %s's %s", (url, host, project) => {
+    expect(parseRemote(url)).toEqual({ host, project });
 });
 
-test("parseRemote refuses what nothing can stand behind", () => {
-    expect(parseRemote("/home/user/repos/web")).toBeUndefined();
-    expect(parseRemote("file:///home/user/repos/web")).toBeUndefined();
-    expect(parseRemote("")).toBeUndefined();
+test.each(["/home/user/repos/web", "file:///home/user/repos/web", ""])("%p names no host", (url) => {
+    expect(parseRemote(url)).toBeUndefined();
 });

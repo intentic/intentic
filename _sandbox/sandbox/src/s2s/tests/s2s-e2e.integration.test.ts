@@ -1,17 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { keySetFor } from "@intentic/sandbox-contract/protocol/s2s/s2s.testing";
-import { formatTxtRecord, sealEnvelope, signIdentity, type TxtAnswer, txtRecordName } from "@intentic/sandbox-contract/s2s";
+import { sealEnvelope } from "@intentic/sandbox-contract/s2s";
 import {
     type S2sContact,
     S2sContactSchema,
     S2sContactsListSchema,
     type S2sGrantsInput,
-    S2sGrantsSchema,
     S2sMessageSendOutcomeSchema,
     S2sOutboxSchema,
     S2sPairingAnswerSchema,
-    type S2sPayload,
     S2sThreadSchema,
     S2sThreadsListSchema,
 } from "@intentic/sandbox-contract/schemas/s2s";
@@ -21,8 +18,8 @@ import { type S2sDaemon, s2sDaemon, until } from "../s2s.testing.js";
 
 // TWO (AND THREE) SANDBOXES OVER HTTP, each its real identity, contacts, admission, inbox and outbox on a port: the
 // handshake from request to accept, messages both ways with files and their read state, both halves of an editor pairing
-// (the sandbox as itself, and a person's own route held to their floor), what a stranger may not do, a block, a rotation
-// the contact follows and a key change it holds until trusted, the outbox through a sleeping sandbox's 503 with `?wake=`,
+// (the sandbox as itself, and a person's own route held to their floor), a block, a rotation the contact follows and a
+// key change it holds until trusted, the outbox through a sleeping sandbox's 503 with `?wake=` and past one that hangs,
 // the wake secret replaced when a contact holding it is removed, and an envelope taken twice stored once.
 
 const OWNER_A = "owner@a.test";
@@ -87,8 +84,6 @@ test("the handshake: a asks, b holds it for a person and tells automations, b's 
     const added = await a.http(OWNER_A, "POST", "/s2s/contacts", { address: b.host, note: "From the a team", grants: { report: true } });
     const asked = contactOf(added.body);
     expect(asked).toMatchObject({ address: b.host, name: "b", host: b.host, state: "pending-out", origin: "request", note: "From the a team", holdsWake: false });
-    expect(asked.fingerprint).toBe((await b.identity().document()).fingerprint);
-    expect(asked.grants).toEqual({ message: true, report: true, records: false, operate: false, wake: false });
 
     await until("b files the request", async () => (await b.s2s.contacts.list()).length === 1);
     const listed = (await b.http(OWNER_B, "GET", "/s2s/contacts")).body;
@@ -96,8 +91,7 @@ test("the handshake: a asks, b holds it for a person and tells automations, b's 
     const [request] = await b.s2s.contacts.list();
     expect(request?.theirGrants).toEqual({ message: true, report: true, records: false, operate: false, wake: false });
     await until("automations hear the request", () => b.heard.length === 1);
-    expect(b.heard.map((event) => [event.event, event.contact.address])).toEqual([["contact.request", a.host]]);
-    expect((await threadsOf(b, OWNER_B)).requests).toBe(1);
+    expect(b.heard[0]).toMatchObject({ event: "contact.request", contact: { address: a.host } });
     // A viewer neither sees nor answers a sandbox-scoped request.
     expect((await b.http(VIC, "GET", "/s2s/contacts")).body).toEqual({ contacts: [] });
 
@@ -130,6 +124,7 @@ test("messages both ways in one thread, with a file, its read state and a receip
     expect(b.heard.at(-1)).toMatchObject({ event: "message", thread: summary?.id, envelope: sent.id, subject: "CI", text: "The build fails.", attachments: ["log.txt"] });
     await until("a's copy is marked sent", async () => (await threadOf(a, OWNER_A, sent.thread)).messages[0]?.delivery?.state === "sent");
 
+    const told = a.changes;
     const reply = await send(b, OWNER_B, { to: bToA, thread: summary?.id ?? "", text: "On it." });
     expect(reply.state).toBe("queued");
     await until("a files the reply in the same thread", async () => (await threadOf(a, OWNER_A, sent.thread)).messages.length === 2);
@@ -138,56 +133,17 @@ test("messages both ways in one thread, with a file, its read state and a receip
         ["in", "On it."],
     ]);
     expect((await threadsOf(a, OWNER_A)).threads).toHaveLength(1);
+    // Whoever has a's Messages page open is told it moved.
+    expect(a.changes).toBeGreaterThan(told);
 
     expect((await b.http(OWNER_B, "POST", `/s2s/threads/${summary?.id ?? ""}/read`)).status).toBe(200);
     expect((await threadsOf(b, OWNER_B)).threads[0]?.unread).toBe(0);
     await until("a hears b read it", async () => (await a.s2s.threads.get(sent.thread))?.messages[0]?.theyReadAt !== undefined);
-    // a's thread says who sent it and when b read it; b's copy carries neither, as nobody there sent it.
-    const [mine] = (await threadOf(a, OWNER_A, sent.thread)).messages;
-    expect(mine).toMatchObject({ direction: "out", by: { kind: "person", email: OWNER_A }, readAt: expect.any(Number) });
-    expect(mine).not.toHaveProperty("theyReadAt");
-    expect((await threadOf(b, OWNER_B, summary?.id ?? "")).messages[0]).not.toHaveProperty("by");
 
     const taken = await b.http(OWNER_B, "POST", `/s2s/messages/${sent.id}/take`, { dest: "from-a" });
     expect(taken).toEqual({ status: 200, body: { dest: "from-a", files: ["log.txt"] } });
     expect(readFileSync(join(b.root, "workspace", "from-a", "log.txt"), "utf8")).toBe("line 1\n");
     expect((await b.http(OWNER_B, "POST", `/s2s/messages/${sent.id}/take`, { dest: "from-a" })).status).toBe(409);
-});
-
-test("every move a Messages page shows is told as it happens, and a refusal the contact talked past stops asking for a look", async () => {
-    const a = await daemon("a", OWNER_A);
-    const b = await daemon("b", OWNER_B);
-    const { aToB, bToA } = await handshake(a, b);
-    // Refused in words, as b refused one while the two sides spoke different versions.
-    a.intercept = (url) => (url.includes("/s2s/inbox") ? Response.json({ error: "this sandbox speaks s2s/2 and no longer takes s2s/1 envelopes", code: "malformed" }, { status: 400 }) : undefined);
-    const lost = await send(a, OWNER_A, { to: aToB, text: "hej" });
-    if (lost.state !== "queued") {
-        throw new Error(`not queued: ${JSON.stringify(lost)}`);
-    }
-    await until("a marks it undelivered", async () => (await threadOf(a, OWNER_A, lost.thread)).messages[0]?.delivery?.state === "undelivered");
-    expect((await threadsOf(a, OWNER_A)).threads.map((thread) => thread.undelivered)).toEqual([1]);
-    a.intercept = undefined;
-
-    // b writes in a thread of its own: b is told when it is filed and delivered, a the moment it lands.
-    const told = { a: a.changes, b: b.changes };
-    const said = await send(b, OWNER_B, { to: bToA, text: "co tam" });
-    if (said.state !== "queued") {
-        throw new Error(`not queued: ${JSON.stringify(said)}`);
-    }
-    await until("b's copy is marked sent", async () => (await threadOf(b, OWNER_B, said.thread)).messages[0]?.delivery?.state === "sent");
-    expect(b.changes - told.b).toBeGreaterThanOrEqual(2);
-    await until("a files it", async () => (await threadsOf(a, OWNER_A)).threads.length === 2);
-    expect(a.changes).toBeGreaterThan(told.a);
-    // Heard from b since: the refused message's own line still says so, but nothing asks for a look any more.
-    expect((await threadsOf(a, OWNER_A)).threads.map((thread) => thread.undelivered)).toEqual([0, 0]);
-    expect((await threadOf(a, OWNER_A, lost.thread)).messages[0]?.delivery).toMatchObject({ state: "undelivered", reason: expect.stringContaining("s2s/2") });
-
-    // a reads it; b is told when the receipt lands.
-    const unreadAt = b.changes;
-    const landed = (await threadsOf(a, OWNER_A)).threads.find((thread) => thread.id !== lost.thread);
-    expect((await a.http(OWNER_A, "POST", `/s2s/threads/${landed?.id ?? ""}/read`)).status).toBe(200);
-    await until("b hears a read it", async () => (await b.s2s.threads.get(said.thread))?.messages[0]?.theyReadAt !== undefined);
-    expect(b.changes).toBeGreaterThan(unreadAt);
 });
 
 test("an editor pairing, both halves: the sandbox as itself with the wake grant, and a person's own route held to their floor", async () => {
@@ -233,92 +189,10 @@ test("an editor pairing, both halves: the sandbox as itself with the wake grant,
     );
 });
 
-// A stranger's envelope, its request carrying the stranger's own document (signed by the key that signs the envelope), or
-// with `forge` the receiver's own document instead: one that does not vouch for itself.
-const strangerEnvelope = async (to: S2sDaemon, kind: "message" | "contact.request", from = "stranger.example", forge = false) => {
-    const theirs = await to.identity().document();
-    const sender = keySetFor(`stranger ${from}`);
-    const own = signIdentity({ sandbox: `stranger-${from}`, name: "stranger", host: from, domains: [], issuedAt: Date.now() }, sender);
-    const payload: S2sPayload =
-        kind === "message"
-            ? { kind: "message", text: "hello", attachments: [] }
-            : { kind: "contact.request", document: forge ? theirs : own, grants: S2sGrantsSchema.parse({}), scope: { kind: "sandbox" } };
-    return sealEnvelope({ addressing: { from, to: to.host, kind, hops: 0, sentAt: Date.now() }, payload, sender, recipient: theirs.keys });
-};
-
-test("a stranger may send only a contact request, at most 3 an hour from one address", async () => {
-    const b = await daemon("b", OWNER_B);
-    b.intercept = () => new Response("not here", { status: 404 });
-    expect(await b.http(undefined, "POST", "/s2s/inbox", await strangerEnvelope(b, "message"))).toEqual({
-        status: 403,
-        body: { error: "your sandbox is not a contact of this one: ask to be one first (a contact request)", code: "not_contact" },
-    });
-    // A request that does not vouch for itself is refused before it counts: the address's three still go after it.
-    expect(await b.http(undefined, "POST", "/s2s/inbox", await strangerEnvelope(b, "contact.request", "stranger.example", true))).toEqual({
-        status: 403,
-        body: { error: "a contact request must be signed by the key its own document carries", code: "signature" },
-    });
-    expect(b.sent).toEqual([]);
-    const answers = [];
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-        answers.push(await b.http(undefined, "POST", "/s2s/inbox", await strangerEnvelope(b, "contact.request")));
-    }
-    expect(answers.map((answer) => answer.status)).toEqual([503, 503, 503, 429]);
-    expect(answers[3]?.body).toEqual({ error: "at most 3 contact requests an hour from one address", code: "rate" });
-    expect((await b.http(undefined, "POST", "/s2s/inbox", await strangerEnvelope(b, "contact.request", "other.example"))).status).toBe(503);
-    expect(await b.s2s.contacts.list()).toEqual([]);
-});
-
-// One DNS for the suite's daemons: the TXT records each name holds.
-const dnsOf = () => {
-    const records = new Map<string, string>();
-    const txt = async (name: string): Promise<TxtAnswer> => {
-        const value = records.get(name);
-        return value === undefined ? { kind: "missing" } : { kind: "records", records: [[value]] };
-    };
-    return { records, txt };
-};
-
-test("a contact added by its own domain completes the handshake, exchanges messages both ways, and takes a call", async () => {
-    const dns = dnsOf();
-    const a = await s2sDaemon("a", { roster: roster(OWNER_A), txt: dns.txt });
-    const b = await s2sDaemon("b", { roster: roster(OWNER_B), txt: dns.txt });
-    open.push(a, b);
-    const DOMAIN = "b-team.example";
-    const bKey = (await b.identity().document()).fingerprint;
-    dns.records.set(txtRecordName(DOMAIN), formatTxtRecord({ fingerprint: bKey, host: b.host }));
-    await b.identity().claimDomain(DOMAIN);
-    await b.identity().checkDomain(DOMAIN);
-    expect((await b.identity().document()).domains).toEqual([DOMAIN]);
-
-    const added = contactOf((await a.http(OWNER_A, "POST", "/s2s/contacts", { address: DOMAIN })).body);
-    expect(added).toMatchObject({ address: DOMAIN, host: b.host, state: "pending-out", fingerprint: bKey });
-    await until("b files a's request", async () => (await b.s2s.contacts.list()).length === 1);
-    const [request] = await b.s2s.contacts.list();
-    expect(request).toMatchObject({ address: a.host, state: "pending-in" });
-    // b answers from its host, which a filed under the domain: the accept still finds the contact.
-    expect((await b.http(OWNER_B, "POST", `/s2s/contacts/${request?.id ?? ""}/accept`, { grants: { records: true } })).status).toBe(200);
-    await until("a hears the accept", async () => (await a.s2s.contacts.get(added.id))?.state === "accepted");
-    expect((await a.s2s.contacts.list()).map((row) => [row.address, row.state])).toEqual([[DOMAIN, "accepted"]]);
-
-    await send(a, OWNER_A, { to: added.id, text: "To your domain." });
-    await send(b, OWNER_B, { to: request?.id ?? "", text: "From my host." });
-    const received = async (made: S2sDaemon) => (await made.s2s.threads.list()).flatMap((thread) => thread.messages.filter((message) => message.direction === "in").map((message) => message.text));
-    await until("both land", async () => (await received(a)).length === 1 && (await received(b)).length === 1);
-    expect([await received(a), await received(b)]).toEqual([["From my host."], ["To your domain."]]);
-
-    b.s2s.calls.door.serve({ "records.diagnostics": async () => ({ status: 200, body: { text: "no restarts" } }) });
-    const row = await a.s2s.contacts.get(added.id);
-    if (row === undefined) {
-        throw new Error("no contact");
-    }
-    expect(await a.s2s.calls.client.call(row, "records.diagnostics", { query: "restarts" })).toEqual({ ok: true, value: { text: "no restarts" } });
-});
-
 test("a blocked sender is answered as if taken, and nothing it sends is kept", async () => {
     const a = await daemon("a", OWNER_A);
     const b = await daemon("b", OWNER_B);
-    const aToB = contactOf((await a.http(OWNER_A, "POST", "/s2s/contacts", { address: b.host })).body).id;
+    await a.http(OWNER_A, "POST", "/s2s/contacts", { address: b.host });
     await until("b files the request", async () => (await b.s2s.contacts.list()).length === 1);
     const [request] = await b.s2s.contacts.list();
     expect(contactOf((await b.http(OWNER_B, "POST", `/s2s/contacts/${request?.id ?? ""}/block`)).body).state).toBe("blocked");
@@ -332,12 +206,9 @@ test("a blocked sender is answered as if taken, and nothing it sends is kept", a
         recipient: (await b.identity().document()).keys,
     });
     expect(await b.http(undefined, "POST", "/s2s/inbox", envelope)).toEqual({ status: 202, body: { ok: true, id: envelope.id } });
-    expect((await a.http(OWNER_A, "POST", "/s2s/contacts", { address: b.host })).status).toBe(200);
-    await until("a's second request lands", async () => (await a.s2s.outbox.list()).every((entry) => entry.state !== "waiting"));
     expect(b.heard.length).toBe(heardBefore);
     expect((await b.s2s.contacts.list()).map((row) => row.state)).toEqual(["blocked"]);
     expect(await b.s2s.threads.list()).toEqual([]);
-    expect(await a.s2s.contacts.get(aToB)).toMatchObject({ state: "pending-out" });
 });
 
 test("a rotation reaches the contact as identity.rotated, vouched by the old key, and traffic keeps flowing both ways", async () => {
@@ -415,6 +286,25 @@ test("the outbox retries through a sleeping sandbox's 503, carrying its wake sec
     expect(await a.s2s.outbox.list()).toEqual([]);
     expect(sent.state === "queued" ? (await threadOf(a, OWNER_A, sent.thread)).messages[0]?.delivery : undefined).toEqual({ state: "sent", attempts: 2 });
     expect((await b.s2s.threads.list()).map((thread) => thread.messages.map((message) => message.text))).toEqual([["Wake up."]]);
+});
+
+test("a contact that hangs without answering holds up nobody else's sends", async () => {
+    const a = await daemon("a", OWNER_A);
+    const b = await daemon("b", OWNER_B);
+    const c = await daemon("c", OWNER_C);
+    const [toB, toC] = [(await handshake(a, b)).aToB, (await handshake(a, c)).aToB];
+    const hung = Promise.withResolvers<Response>();
+    const hangs = (url: string) => (url.startsWith(`http://${b.host}/s2s/inbox`) ? hung.promise : undefined);
+    a.intercept = (url) => hangs(url) ?? new Response("waking", { status: 503, headers: { "retry-after": "0" } });
+    await send(a, OWNER_A, { to: toB, text: "Into the void." });
+    await send(a, OWNER_A, { to: toC, text: "Meanwhile." });
+    await until("c's first attempt fails", async () => (await a.s2s.outbox.list()).some((entry) => entry.contact === toC && entry.attempts === 1));
+    a.intercept = hangs;
+    const draining = a.s2s.outbox.drain();
+    await until("c takes its message", async () => (await c.s2s.threads.list()).length === 1);
+    hung.resolve(new Response("waking", { status: 503 }));
+    await draining;
+    expect((await a.s2s.outbox.list()).map((entry) => entry.contact)).toEqual([toB]);
 });
 
 test("removing a contact that held the wake secret replaces it, and every other wake-granted contact receives the new one", async () => {

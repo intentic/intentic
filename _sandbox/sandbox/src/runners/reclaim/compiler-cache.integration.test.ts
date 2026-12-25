@@ -34,9 +34,7 @@ test("nothing goes while an sccache server runs, nor on a runner still in use", 
     const dir = cacheWith({ abold: 5 });
     expect(await trimCompilerCache(dir, "long", NOW, DAY, [{ argv: ["/usr/local/bin/sccache"] }])).toBe(0);
     expect(await trimCompilerCache(dir, "recent", NOW, DAY, [])).toBe(0);
+    // Nor on a runner that never compiled Rust.
+    expect(await trimCompilerCache(join(dir, "no-such-sccache"), "long", NOW, DAY, [])).toBe(0);
     expect(existsSync(at(dir, "abold"))).toBe(true);
-});
-
-test("a runner that never compiled Rust has nothing to trim", async () => {
-    expect(await trimCompilerCache(join(tmpdir(), "no-such-sccache"), "long", NOW, DAY, [])).toBe(0);
 });

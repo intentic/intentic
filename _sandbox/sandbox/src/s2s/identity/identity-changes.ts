@@ -1,7 +1,7 @@
 import { generateKeySet, generateRecoveryKey, normalizeDomain, recoveryKeyFromSecret, type S2sKeySetV2, txtRecordName, vouchFor } from "@intentic/sandbox-contract/s2s";
 import { S2S_DOMAINS_MAX, type S2sIdentityPrevV2, type S2sMe } from "@intentic/sandbox-contract/schemas/s2s";
 import { checkedRow, type DomainExpected, type DomainRow } from "./identity-domains.js";
-import { currentKeySetOf, storedOf, succeeded } from "./identity-keys.js";
+import { currentKeySetOf, type StoredKeySet, storedOf, succeeded } from "./identity-keys.js";
 import { domainExpected, type IdentityCore, type IdentityRefusal, type S2sIdentity, type S2sRotation } from "./s2s-identity.js";
 
 // What changes this sandbox's identity: claiming, dropping and checking its own domains, rotating its key, and the
@@ -69,21 +69,24 @@ export const domainChanges = (core: IdentityCore): DomainChanges => {
 export const keyChanges = (core: IdentityCore): KeyChanges => {
     const { deps, keysFile, tell } = core;
 
-    // The current set replaced by a fresh one that `vouch` speaks for, then the contacts told.
-    const succeed = async (by: S2sRotation["by"], vouch: (sandbox: string, next: S2sKeySetV2, at: number) => S2sIdentityPrevV2): Promise<S2sMe> => {
+    // The current set replaced by a fresh one that `vouch` speaks for, then the contacts told. Both read off the set the
+    // write replaces: of two rotations at once, the second's key is vouched for by the first's, not by the key both began at.
+    const succeed = async (by: S2sRotation["by"], vouch: (current: StoredKeySet, next: S2sKeySetV2, at: number) => S2sIdentityPrevV2): Promise<S2sMe> => {
         const at = deps.now();
-        const previous = (await core.keys()).current.fingerprint;
+        const made = (await core.keys()).current;
         const next = generateKeySet(deps.random);
-        await keysFile.update((stored) => succeeded(stored, storedOf(next, at, vouch(deps.self().sandbox, next, at)), at));
+        let previous = made.fingerprint;
+        await keysFile.update((stored) => {
+            const current = stored.current ?? made;
+            previous = current.fingerprint;
+            return succeeded(stored, storedOf(next, at, vouch(current, next, at)), at);
+        });
         tell({ previous, document: await core.document(), by });
         return core.me();
     };
 
     return {
-        rotate: async () => {
-            const outgoing = currentKeySetOf((await core.keys()).current);
-            return succeed("key", (sandbox, next, at) => vouchFor(sandbox, next, { by: "key", keySet: outgoing }, at));
-        },
+        rotate: () => succeed("key", (current, next, at) => vouchFor(deps.self().sandbox, next, { by: "key", keySet: currentKeySetOf(current) }, at)),
         // An hsig-root/1 key (`isrs2.`), replacing whatever recovery key was published, an s2s/1 one included.
         mintRecovery: async () => {
             await core.keys();
@@ -104,7 +107,7 @@ export const keyChanges = (core: IdentityCore): KeyChanges => {
             // A sandbox whose volume was lost has no record of it, so the pasted key is published again as its recovery key.
             const createdAt = kept?.createdAt ?? deps.now();
             await keysFile.update((stored) => ({ ...stored, recovery: { keys: recovery.public, fingerprint: recovery.fingerprint, createdAt } }));
-            return succeed("recovery", (sandbox, next, at) => vouchFor(sandbox, next, { by: "recovery", recovery }, at));
+            return succeed("recovery", (_current, next, at) => vouchFor(deps.self().sandbox, next, { by: "recovery", recovery }, at));
         },
         onRotated: core.onRotated,
     };

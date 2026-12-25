@@ -2,6 +2,7 @@ import type { AccountUsage, LimitResetClaim, LimitResetStatus } from "@intentic/
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { claudeUsageGroups } from "../../agent/providers/claude/claude-usage.js";
 import { rateLimitParkMs } from "../../usage/calls/direct-call.js";
+import { opt } from "../../opt.js";
 import { asRecord, asString, resetFromIso } from "../../usage/payload.js";
 import { CLAUDE_CLI_USER_AGENT, type ClaudeStore, ensureFreshToken } from "../../agent/providers/claude/claude-credentials.js";
 import type { ProviderRefusalStore } from "../../usage/provider-refusals.js";
@@ -12,7 +13,7 @@ import type { LedgerRefusal } from "../../usage/refusal-ends.js";
 // This probe reads the same URL the headroom sweep does, so it shares that endpoint's park rather than keeping one of
 // its own: the sweep's budget is only a budget if every reader of the endpoint is inside it. Satisfied by
 // HeadroomService.
-export interface UsageEndpointGate {
+interface UsageEndpointGate {
     readonly parked: (account: string) => Promise<boolean>;
     readonly park: (provider: AgentProvider, account: string, forMs: number) => Promise<void>;
     readonly record: (provider: AgentProvider, account: string, usage: AccountUsage) => Promise<void>;
@@ -47,14 +48,11 @@ const NOTHING: LimitResetStatus = { available: false };
 /* The offer requires general eligibility, an unspent grant, and enrollment in the reset arm. */
 const statusFrom = (block: Record<string, unknown>): LimitResetStatus => {
     const available = block[`eligible`] === true && block[`available`] === true && block[`arm`] === "reset";
-    const reason = asString(block[`ineligible_reason`]);
-    const nextAvailableAt = resetFromIso(block[`next_available_at`]);
-    const weeklyResetsAt = resetFromIso(block[`weekly_resets_at`]);
     return {
         available,
-        ...(available || reason === undefined ? {} : { reason }),
-        ...(nextAvailableAt === undefined ? {} : { nextAvailableAt }),
-        ...(weeklyResetsAt === undefined ? {} : { weeklyResetsAt }),
+        ...opt("reason", available ? undefined : asString(block[`ineligible_reason`])),
+        ...opt("nextAvailableAt", resetFromIso(block[`next_available_at`])),
+        ...opt("weeklyResetsAt", resetFromIso(block[`weekly_resets_at`])),
     };
 };
 
@@ -62,11 +60,11 @@ const statusFrom = (block: Record<string, unknown>): LimitResetStatus => {
 // `null` is what an account outside the programme gets, and it is a real answer rather than a failure: an
 // organisation-managed plan is told nothing at all here, where a personal one is told why not.
 const grantFrom = (body: Record<string, unknown> | undefined): LimitResetStatus | undefined => {
-    if (body === undefined || !(PROGRAM in body)) {
-        return undefined;
+    if (body?.[PROGRAM] === null) {
+        return NOTHING;
     }
-    const block = asRecord(body[PROGRAM]);
-    return body[PROGRAM] === null ? NOTHING : block === undefined || typeof block[`eligible`] !== "boolean" ? undefined : statusFrom(block);
+    const block = asRecord(body?.[PROGRAM]);
+    return typeof block?.[`eligible`] === "boolean" ? statusFrom(block) : undefined;
 };
 
 // This answer is a whole usage payload, the same one the headroom sweep reads. Filing it is a reading the endpoint has
@@ -123,10 +121,9 @@ const RESULTS = new Set(["reset", "already_used", "not_limited", "ineligible", "
 
 const claimFrom = (body: Record<string, unknown> | undefined): LimitResetClaim => {
     const result = asString(body?.[`result`]);
-    const nextAvailableAt = resetFromIso(body?.[`next_available_at`]);
     return {
         result: result !== undefined && RESULTS.has(result) ? (result as LimitResetClaim["result"]) : "unavailable",
-        ...(nextAvailableAt === undefined ? {} : { nextAvailableAt }),
+        ...opt("nextAvailableAt", resetFromIso(body?.[`next_available_at`])),
     };
 };
 
@@ -145,6 +142,21 @@ const post = async (token: string, organization: string, fetchFn: typeof fetch):
         signal: AbortSignal.timeout(CLAIM_TIMEOUT_MS),
     });
     return response.ok ? claimFrom(asRecord(await response.json())) : refused(response.status);
+};
+
+const claimLimitReset = async (store: ClaudeStore, id: string, fetchFn: typeof fetch): Promise<LimitResetClaim> => {
+    const token = await ensureFreshToken(store, id).catch(() => undefined);
+    if (token === undefined) {
+        return { result: "error", detail: "That account's credential could not be renewed. Reconnect it and try again." };
+    }
+    try {
+        const organization = await organizationUuid(token, fetchFn);
+        return organization === undefined
+            ? { result: "error", detail: "The provider did not say which organisation this account belongs to." }
+            : await post(token, organization, fetchFn);
+    } catch {
+        return { result: "error", detail: "The provider could not be reached." };
+    }
 };
 
 /* A RESET THE PROVIDER CONFIRMED REOPENS WHAT THE RECORDS STILL CALL SPENT. The refusal on file is what makes an account
@@ -177,29 +189,14 @@ const sessionRefusal =
  * still say against it. Best-effort past the claim: the window is open whatever the ledger does, so a settle that fails
  * costs only the next turn a move, never the claim's answer.
  */
-export const claimAndSettle = async (deps: ClaimDeps, id: string, fetchFn: typeof fetch = fetch, now: number = Date.now()): Promise<LimitResetClaim> => {
+export const claimAndSettle = async (deps: ClaimDeps, id: string, fetchFn: typeof fetch = fetch): Promise<LimitResetClaim> => {
     const claim = await claimLimitReset(deps.store, id, fetchFn);
     if (claim.result !== "reset" && claim.result !== "not_limited") {
         return claim;
     }
     // allow(silent-catch): a refusal left standing is answered by the next turn on the account, as before this settle.
-    await deps.refusals.drop("claude", sessionRefusal(id, Math.floor(now / 1000))).catch(() => false);
+    await deps.refusals.drop("claude", sessionRefusal(id, Math.floor(Date.now() / 1000))).catch(() => false);
     // The reading that says so: filed by the probe itself (fileUsage), its answer about the next reset not needed here.
     await readLimitReset(deps, id, fetchFn);
     return claim;
-};
-
-export const claimLimitReset = async (store: ClaudeStore, id: string, fetchFn: typeof fetch = fetch): Promise<LimitResetClaim> => {
-    const token = await ensureFreshToken(store, id).catch(() => undefined);
-    if (token === undefined) {
-        return { result: "error", detail: "That account's credential could not be renewed. Reconnect it and try again." };
-    }
-    try {
-        const organization = await organizationUuid(token, fetchFn);
-        return organization === undefined
-            ? { result: "error", detail: "The provider did not say which organisation this account belongs to." }
-            : await post(token, organization, fetchFn);
-    } catch {
-        return { result: "error", detail: "The provider could not be reached." };
-    }
 };

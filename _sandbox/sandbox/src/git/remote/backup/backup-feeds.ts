@@ -2,7 +2,8 @@ import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
 import { hostOfFailure, type PushFailureText, pushProblemKind } from "@intentic/sandbox-contract/schemas/git/backup-problem";
 import { opt } from "../../../opt.js";
 import { arrangeRetry, cancelRetry, decide, settingsMoved } from "./backup-decide.js";
-import { type Engine, recordOf, situationOf, touch } from "./backup-engine.js";
+import { type Engine, positionOf, recordOf, situationOf, touch } from "./backup-engine.js";
+import type { MetProblem, ProblemSource } from "./backup-problems.js";
 import { remoteUrlOf } from "./backup-position.js";
 import { reviewPullRequest } from "./backup-pull-request.js";
 import type { RepoFollow } from "../follow-origin.js";
@@ -14,14 +15,23 @@ import { clashReason } from "../follow-upstream.js";
 // Enough of the end of a refused push for the reason and the hook's last words; the terminal keeps all of it.
 const OUTPUT_TAIL = 4000;
 
-const tail = (output: string): string => (output.length > OUTPUT_TAIL ? output.slice(-OUTPUT_TAIL) : output);
-
 // The host whose account an `auth` problem asks for: the remote's own URL, else whatever the failure names.
 const hostOf = async (engine: Engine, repo: string, text: PushFailureText): Promise<string | undefined> => {
-    const dir = engine.mainDir(repo);
-    const { remote } = await engine.position(dir);
+    const dir = engine.deps.mainDir(repo);
+    const { remote } = await positionOf(dir);
     return hostOfFailure(text, remote === undefined ? undefined : await remoteUrlOf(dir, remote));
 };
+
+// A problem met as the repository and the settings stand now; answers whether it is new.
+const meet = async (engine: Engine, repo: string, met: MetProblem, source: ProblemSource): Promise<boolean> => {
+    const { key } = await situationOf(engine);
+    const { head } = await positionOf(engine.deps.mainDir(repo), true);
+    return engine.problems.meet(repo, met, source, head, key);
+};
+
+// One line on the activity feed, whose failure is the log's.
+const note = (engine: Engine, repo: string, event: Parameters<Engine["deps"]["activity"]["append"]>[0]): Promise<unknown> =>
+    engine.deps.activity.append(event).catch((error: Error) => engine.deps.logger.warn({ err: error, repo }, "backup: activity append failed"));
 
 // A push that went clears every problem and starts the backoff over; with the pull-request destination, its pull
 // request is opened or found.
@@ -29,7 +39,7 @@ const passed = (engine: Engine, repo: string): void => {
     const rec = recordOf(engine, repo);
     cancelRetry(rec);
     rec.failures = 0;
-    rec.lastBackedUpAt = engine.clock();
+    rec.lastBackedUpAt = Date.now();
     engine.problems.clear(repo);
     void reviewPullRequest(engine, repo);
     // Commits made while it went wait for one more look: the quiet wait skipped them while a push was going.
@@ -62,11 +72,9 @@ export const settled = async (engine: Engine, run: PushRun): Promise<void> => {
         arrangeRetry(engine, run.repo, kind);
         return;
     }
-    const { key } = await situationOf(engine);
-    const { head } = await engine.position(engine.mainDir(run.repo), true);
     const host = kind === "auth" ? await hostOf(engine, run.repo, run) : undefined;
     const reason = run.timedOut === true ? "the push hit its time limit and was stopped" : (run.reason ?? "the push did not go");
-    engine.problems.meet(run.repo, { kind, reason, command: run.command, output: tail(run.output), ...opt("host", host) }, "push", head, key);
+    await meet(engine, run.repo, { kind, reason, command: run.command, output: run.output.slice(-OUTPUT_TAIL), ...opt("host", host) }, "push");
     arrangeRetry(engine, run.repo, kind);
     if (kind === "protected") {
         await switchToReview(engine, run.repo);
@@ -89,15 +97,13 @@ const reviewSwitchLine = (repo: string): string => `${repoLabel(repo)} only take
  */
 const switchToReview = async (engine: Engine, repo: string): Promise<void> => {
     const { settings, handsOff } = await situationOf(engine);
-    if (!handsOff || settings.backupDestination !== "branch" || engine.switchedToReview || engine.setDestination === undefined) {
+    if (!handsOff || settings.backupDestination !== "branch" || engine.switchedToReview || engine.wiring.setDestination === undefined) {
         return;
     }
     engine.switchedToReview = true;
-    await engine.setDestination("pull-request");
+    await engine.wiring.setDestination("pull-request");
     engine.deps.logger.info({ repo }, "backup: the branch takes changes only through review, so backups now go as a pull request");
-    await engine.deps.activity
-        .append({ direction: "system", type: "git.backup_destination", content: reviewSwitchLine(repo) })
-        .catch((error: Error) => engine.deps.logger.warn({ err: error, repo }, "backup: activity append failed"));
+    await note(engine, repo, { direction: "system", type: "git.backup_destination", content: reviewSwitchLine(repo) });
     // The destination is part of what a held problem compares: every repository's held send decides again, and goes.
     await settingsMoved(engine);
 };
@@ -106,14 +112,9 @@ const switchToReview = async (engine: Engine, repo: string): Promise<void> => {
 const clashed = async (engine: Engine, repo: string, conflicted: readonly string[]): Promise<void> => {
     const paths = [...conflicted].toSorted();
     const reason = clashReason(paths);
-    const { key } = await situationOf(engine);
-    const { head } = await engine.position(engine.mainDir(repo), true);
-    if (!engine.problems.meet(repo, { kind: "remote-clash", reason, paths }, "follow", head, key)) {
-        return;
+    if (await meet(engine, repo, { kind: "remote-clash", reason, paths }, "follow")) {
+        await note(engine, repo, { direction: "system", type: "git.remote_clash", content: `${repo}: ${reason}`, outcome: "error" });
     }
-    await engine.deps.activity
-        .append({ direction: "system", type: "git.remote_clash", content: `${repo}: ${reason}`, outcome: "error" })
-        .catch((error: Error) => engine.deps.logger.warn({ err: error, repo }, "backup: activity append failed"));
 };
 
 // A fetch the remote refused for its credential: `auth`, when no push is around to say what it met.
@@ -125,10 +126,8 @@ const fetchRefused = async (engine: Engine, repo: string, reason: string): Promi
     if ((held !== undefined && held.source !== "fetch") || engine.deps.pushRuns.state(repo).status === "running") {
         return;
     }
-    const { key } = await situationOf(engine);
-    const { head } = await engine.position(engine.mainDir(repo), true);
     const host = await hostOf(engine, repo, { reason });
-    engine.problems.meet(repo, { kind: "auth", reason, ...opt("host", host) }, "fetch", head, key);
+    await meet(engine, repo, { kind: "auth", reason, ...opt("host", host) }, "fetch");
 };
 
 /**

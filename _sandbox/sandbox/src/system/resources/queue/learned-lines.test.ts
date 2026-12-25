@@ -31,16 +31,9 @@ test("a line learned at 3.5 GiB runs behind queue-run in the learned pool, askin
     );
 });
 
-test("a background job takes a pool of its own, since it holds its slot as long as it runs", async () => {
-    expect(await prefix(peaksOf(2 * GIB), { background: true })).toContain("--pool learned-jobs --limit 4 ");
-});
-
-test("a line never learned, or learned under a gibibyte, runs as it is", async () => {
+test("a line never learned or learned light, no queue, no table, no peaks, no signature, or peaks that cannot be read: it runs as it is", async () => {
     expect(await prefix(peaksOf(undefined))).toBe("");
     expect(await prefix(peaksOf(0.9 * GIB))).toBe("");
-});
-
-test("no queue, no table, no peaks, no signature, or peaks that cannot be read: the line runs as it is", async () => {
     const heavy = peaksOf(4 * GIB);
     expect(await prefix(heavy, { queueRun: undefined })).toBe("");
     expect(await prefix(heavy, { heavy: undefined })).toBe("");

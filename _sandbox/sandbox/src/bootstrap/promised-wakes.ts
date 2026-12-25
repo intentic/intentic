@@ -21,10 +21,9 @@ import { nextPromisedWorkAt } from "../seams/restart/work-holds.js";
 // - restart: this container restarts for an automatic update, and waits for a quiet moment before a promised one.
 // - sleep: the computer this sandbox runs on puts it to sleep and sets an alarm for the soonest of these, started again
 //   ahead of it (ic's `sandbox sleep` and `sandbox wakes`, 2026-10-18), read off the work signal's `nextWakeAt`.
-export type WakePurpose = "idle-stop" | "restart" | "sleep";
+type WakePurpose = "idle-stop" | "restart" | "sleep";
 
-export interface PromisedWake {
-    readonly name: string;
+interface PromisedWake {
     // Which questions this wake answers. A difference between purposes is stated here, in one place, so it is a decision.
     readonly holds: readonly WakePurpose[];
     // The moment of the soonest one (ms), or undefined for none.
@@ -43,18 +42,15 @@ const instant = async (read: Promise<number>): Promise<number | undefined> => {
     return at > 0 ? at : undefined;
 };
 
-export const PROMISED_WAKES: readonly PromisedWake[] = [
-    { name: "a one-time automation", holds: EVERY, nextAt: (services) => instant(nextOneTimeWakeAt(services)) },
-    {
-        name: "a scheduled message, or a held turn booked for its allowance's reset",
-        holds: EVERY,
-        nextAt: (services) => instant(nextBookedSendAt(services)),
-    },
-    { name: "an approved post or action", holds: EVERY, nextAt: (services) => nextApprovedAt(services) },
-    { name: "a held automation wake counting down", holds: EVERY, nextAt: (services) => instant(nextCountdownWakeAt(services)) },
-    { name: "a cron automation", holds: EVERY, nextAt: (services) => instant(nextCronWakeAt(services)) },
-    { name: "a time an agent set itself", holds: SLEEPS, nextAt: () => Promise.resolve(nextSetTimeAt()) },
-    { name: "work an extension promised", holds: SLEEPS, nextAt: () => Promise.resolve(nextPromisedWorkAt()) },
+const PROMISED_WAKES: readonly PromisedWake[] = [
+    { holds: EVERY, nextAt: (services) => instant(nextOneTimeWakeAt(services)) },
+    // A scheduled message, or a held turn booked for its allowance's reset.
+    { holds: EVERY, nextAt: (services) => instant(nextBookedSendAt(services)) },
+    { holds: EVERY, nextAt: (services) => nextApprovedAt(services) },
+    { holds: EVERY, nextAt: (services) => instant(nextCountdownWakeAt(services)) },
+    { holds: EVERY, nextAt: (services) => instant(nextCronWakeAt(services)) },
+    { holds: SLEEPS, nextAt: () => Promise.resolve(nextSetTimeAt()) },
+    { holds: SLEEPS, nextAt: () => Promise.resolve(nextPromisedWorkAt()) },
 ];
 
 /** The soonest moment of `purpose` anything promised (ms), or undefined when nothing is. */

@@ -35,7 +35,7 @@ const ENGINE_MOUNTS = new Set(["/etc/hostname", "/etc/hosts", "/etc/resolv.conf"
 const idOfSegment = (segment: string): string => segment.replace(/^(?:docker|libpod|crio|cri-containerd)-/u, "").replace(/\.scope$/u, "");
 
 /** What the files a container sees of itself say about which container it is. */
-export interface IdentitySources {
+interface IdentitySources {
     readonly mountinfo?: string;
     readonly procSelfCgroup?: string;
     readonly hostname?: string;

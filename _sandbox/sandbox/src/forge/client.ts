@@ -1,4 +1,4 @@
-import type { CiDeploymentAnswer, CiDeploymentReport, PipelineJob, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import type { CiDeploymentAnswer, CiDeploymentReport, CiFailedStep, PipelineJob, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import type { GitHost } from "../capabilities/cli/git-access.js";
 import { cooled } from "./forge-cooldown.js";
 import { githubClient } from "./github.js";
@@ -16,25 +16,6 @@ export interface HookSpec {
     readonly secret: string;
 }
 
-export interface FailedStep {
-    readonly job: string;
-    // The job's own id, which its log is read by (jobLog).
-    readonly id: number;
-    // The first step that failed it. Absent where the forge has no steps (GitLab), which reads as the code's own failure.
-    readonly step?: string;
-    // Every step that failed it, in order: a job whose steps each run whatever the one before concluded can fail
-    // several. Absent where the forge has no steps.
-    readonly steps?: readonly string[];
-    // GitLab's word for why the job failed (`script_failure`, `runner_system_failure`, …), where it gives one; on GitHub,
-    // why a job it reports as cancelled is a failure after all (CANCEL_CAUSES): `timed_out` or `runner_unavailable`.
-    readonly reason?: string;
-    // What the job's check run annotations say, where the forge has them (GitHub): its one word on a runner that died
-    // under the job (the pipelines extension's fleet-verdict.ts). Absent where they were not read.
-    readonly annotations?: readonly string[];
-    // The runner that ran it, by the name its forge knows it by, where the forge says.
-    readonly runner?: string;
-}
-
 export interface ForgeClient {
     readonly createRepository: (host: GitHost, name: string, owner: string | undefined, warn: LoginLookupWarn) => Promise<string>;
     readonly reportDeployment: (project: ForgeProject, report: CiDeploymentReport) => Promise<CiDeploymentAnswer>;
@@ -42,10 +23,12 @@ export interface ForgeClient {
     readonly listRuns: (project: ForgeProject, limit: number) => Promise<PipelineRun[]>;
     // Names of the run's failed jobs, the one-extra-call enrichment for failed runs.
     readonly failedJobs: (project: ForgeProject, runId: number) => Promise<string[]>;
-    // Each failed job with the step that failed it, where the forge names steps; a runner-owned step (Set up job) says
+    // Each failed job with the steps that failed it (the forge has none on GitLab, which reads as the code's own failure),
+    // the forge's reason (GitLab's `failure_reason`; on GitHub, why a job it reports as cancelled is a failure after all:
+    // github-cancels.ts), and what its check run says of a runner that died under it. A runner-owned step (Set up job) says
     // the fleet died, not the code. A job allowed to fail is none of them. Read while the run is still going too: a job
     // that already failed is listed.
-    readonly failedSteps: (project: ForgeProject, runId: number) => Promise<FailedStep[]>;
+    readonly failedSteps: (project: ForgeProject, runId: number) => Promise<CiFailedStep[]>;
     // Names of the run's jobs that passed: what a run that did not pass as a whole still says of the jobs failing on
     // main (the pipelines extension's main-fixer.ts, recovered).
     readonly passedJobs: (project: ForgeProject, runId: number) => Promise<string[]>;
@@ -77,7 +60,6 @@ export interface ForgeClient {
     // The forge's own word on the project, through any redirect a rename left: its stable id, where it lives now, and
     // its default branch.
     readonly repository: (project: ForgeProject) => Promise<ForgeRepository>;
-    readonly projectUrl: (project: ForgeProject) => string;
 }
 
 export interface ForgeRepository {

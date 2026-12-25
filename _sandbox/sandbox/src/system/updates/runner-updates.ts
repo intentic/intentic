@@ -61,7 +61,7 @@ export interface RunnerUpdateWatch {
     retryAt: number;
 }
 
-export type RunnerUpdateVerdict =
+type RunnerUpdateVerdict =
     | { readonly kind: "update" }
     | { readonly kind: "leave"; readonly why: "dev-build" | "current" | "offline" | "no-host" | "host-offline" | "busy" | "settling" | "backing-off" };
 
@@ -125,7 +125,7 @@ export interface RunnerUpdateDeps {
     readonly now: () => number;
 }
 
-export interface RunnerUpdateState {
+interface RunnerUpdateState {
     readonly watches: Map<string, RunnerUpdateWatch>;
 }
 

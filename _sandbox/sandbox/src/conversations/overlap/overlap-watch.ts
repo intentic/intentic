@@ -1,6 +1,6 @@
 import type { Services } from "../../composition.js";
 import type { RefListener } from "../../git/remote/ref-watch.js";
-import { createDriftWatch, type DriftWatch } from "./branch-drift.js";
+import { createDriftWatch } from "./branch-drift.js";
 
 // What keeps files in flight and drift current, wired once at boot by the daemon that owns the container
 // (bootstrap/change-reactions.ts). Readings follow the moments a branch's unlanded work changes: a turn settling (its
@@ -17,14 +17,8 @@ export type OverlapWatchDeps = Pick<
     "agents" | "conversations" | "agentWorktrees" | "transcripts" | "activity" | "turns" | "logger" | "sandboxSettings" | "auth" | "members" | "ownerEmail" | "events" | "inFlight"
 >;
 
-// What a start hands back: the stop, and the drift watch it runs, for a suite to pass by hand.
-export interface WorkOverlap {
-    readonly stop: () => void;
-    readonly drift: DriftWatch;
-}
-
 /** Starts both; answers the stop. `subscribeRefs` is the ref feed (git/remote/ref-watch.ts subscribeRefChanges). */
-export const startWorkOverlap = (deps: OverlapWatchDeps, subscribeRefs: (listener: RefListener) => () => void, firstReadingMs = FIRST_READING_DELAY_MS): WorkOverlap => {
+export const startWorkOverlap = (deps: OverlapWatchDeps, subscribeRefs: (listener: RefListener) => () => void): { readonly stop: () => void } => {
     const { inFlight, conversations } = deps;
     const drift = createDriftWatch(deps);
     // A pass is due whenever a branch's unlanded work may have changed under a line that already moved.
@@ -36,8 +30,8 @@ export const startWorkOverlap = (deps: OverlapWatchDeps, subscribeRefs: (listene
             .refreshLive()
             .then(() => drift.pass())
             .catch((error: Error) => deps.logger.warn({ err: error }, "files in flight: the first reading did not finish"));
-    }, firstReadingMs);
-    first.unref?.();
+    }, FIRST_READING_DELAY_MS);
+    first.unref();
     const stops = [
         deps.events.subscribe("run.settled", ({ conversationId }) => reread(conversationId)),
         deps.events.subscribe("workspace", (event) => {
@@ -57,7 +51,6 @@ export const startWorkOverlap = (deps: OverlapWatchDeps, subscribeRefs: (listene
         }),
     ];
     return {
-        drift,
         stop: () => {
             clearTimeout(first);
             drift.stop();

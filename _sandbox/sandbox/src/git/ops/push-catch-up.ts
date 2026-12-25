@@ -46,7 +46,7 @@ const afterCatchUp = (outcome: RepoFollowOutcome): { readonly again?: number; re
     }
 };
 
-export interface CatchingUpPush {
+interface CatchingUpPush {
     readonly started: PushRun;
     readonly branch: string | undefined;
     // Absent for a push that settles on its first refusal.

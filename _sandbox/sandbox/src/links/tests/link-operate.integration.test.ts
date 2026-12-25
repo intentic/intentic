@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LinkExecSchema } from "@intentic/sandbox-contract/schemas/links";
-import { createOperator, type OperatePlace, readAnswerOf } from "../link-operate.js";
+import { createOperator, type OperatePlace } from "../link-operate.js";
 
 // Operating this sandbox as a contact, past the grant (the calls door's own: s2s/tests/s2s-calls.integration.test.ts): its
 // commands, reads and writes run where a person's shell runs, here the workspace root, or the jail `place` names, and each
@@ -53,7 +53,7 @@ test("a long command is read again until it ends, only by the contact that start
     expect(await exec("sleep 30", { timeoutS: 1 })).toMatchObject({ body: { state: "timeout" } });
 });
 
-test("a file is written whole, its folders made, and read back by lines; a directory is listed; a missing path says so", async () => {
+test("a file is written whole, its folders made, and read back by lines; a directory is listed; what is not text answers no content; a missing path says so", async () => {
     const { operator, root } = taking();
     const path = join(root, "notes", "a.txt");
     expect(await operator.write(HOME, { path: "notes/a.txt", content: "one\ntwo\nthree\n" })).toEqual({ status: 200, body: { path, bytes: 14, jailed: false } });
@@ -64,6 +64,8 @@ test("a file is written whole, its folders made, and read back by lines; a direc
     });
     expect(await operator.read(HOME, { path })).toMatchObject({ body: { content: "one\ntwo\nthree\n", truncated: false } });
     expect(await operator.read(HOME, { path: "notes" })).toMatchObject({ body: { kind: "directory", content: expect.stringContaining("a.txt") } });
+    await operator.write(HOME, { path: "a.bin", content: "\u0000\u0001\u0002" });
+    expect(await operator.read(HOME, { path: "a.bin" })).toMatchObject({ status: 200, body: { content: "", bytes: 3, binary: true } });
     expect(await operator.read(HOME, { path: "nowhere" })).toMatchObject({ status: 404, body: { error: expect.stringContaining("no such file") } });
 });
 
@@ -89,17 +91,4 @@ test("one contact runs a bounded number of commands at once; another's are count
     } finally {
         await Promise.all(ids.map((id) => operator.stop(HOME, id, heard)));
     }
-});
-
-test("a read that is not text answers no content, and says so", () => {
-    expect(readAnswerOf("/work/a.bin", { stdout: "F 3 0\n\u0000\u0001\u0002", truncated: false }, false, { start: 1, count: 10 })).toEqual({
-        path: "/work/a.bin",
-        kind: "file",
-        content: "",
-        bytes: 3,
-        lines: 0,
-        binary: true,
-        truncated: false,
-        jailed: false,
-    });
 });

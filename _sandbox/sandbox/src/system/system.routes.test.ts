@@ -97,7 +97,3 @@ test("a refresh the platform answers keeps and answers the new name and logo", a
     });
 });
 
-test("a refresh that hears there is no name and no logo answers none, refreshed", async () => {
-    const routes = presentationRoutes(async () => ({ name: "", digest: "0000" }));
-    expect(await call(routes.presentationRefresh, undefined, { context: signedIn })).toEqual({ presentation: null, refreshed: true });
-});

@@ -16,6 +16,7 @@ import type { IndexTargets } from "./changes/index-targets.js";
 import { gitFailureReason } from "./git.js";
 import { parsableMessage } from "./ops/commit-message.js";
 import { createIndexRuns, IndexRunBusy } from "./ops/index-run.js";
+import { opt } from "../opt.js";
 import { ROOT_REPO } from "../workspace/layout/repo-discovery.js";
 
 // The routes that write the index for the Changes panel: the one-request stage and commit (kept for every caller that
@@ -128,11 +129,8 @@ const stopTrackingRoute = (i: GitImplementer, deps: IndexRouteDeps) =>
 // nothing left to show (the scan's own inclusion rule) comes back without `changes`; the client drops the row.
 const commitAnswer = async (deps: IndexRouteDeps, repo: string, dir: string, committed: boolean): Promise<CommitResult> => {
     const changes = await deps.scanRepo(repo, dir);
-    if (changes === undefined) {
-        return { committed };
-    }
-    const originAgents = deps.identifyOrigins([changes]);
-    return Object.keys(originAgents).length > 0 ? { committed, changes, originAgents } : { committed, changes };
+    const originAgents = deps.identifyOrigins(changes === undefined ? [] : [changes]);
+    return { committed, ...opt("changes", changes), ...opt("originAgents", Object.keys(originAgents).length > 0 ? originAgents : undefined) };
 };
 
 // One commit shape: `stage` (whole repo, scope, or paths) decides what enters the index; there is no path-scoped

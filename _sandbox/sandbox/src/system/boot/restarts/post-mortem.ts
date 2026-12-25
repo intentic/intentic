@@ -9,7 +9,7 @@ import { killSentence } from "../../resources/memory-kill-words.js";
 import { type MemoryKill, type NetdKill, type PostMortem, PostMortemSchema, type PressureSample } from "../../resources/memory-records.js";
 import { bootHistoryDocument } from "./boot-history.js";
 import { epochOfKernel, type KernelLog, kernelZeroEpochMs, memcgIsDaemonLeaf, memcgIsOurs, readContainerId, readKernelLog } from "./kernel-oom.js";
-import { type MemoryTrail, neverStartedBoots, readDaemonSamples, readMemoryTrail, readTrail } from "./memory-trail.js";
+import { neverStartedBoots, readDaemonSamples, readMemoryTrail, readTrail } from "./memory-trail.js";
 import { rolledBackText } from "./rolled-back.js";
 import { evidenceKill, evidenceText } from "./stuck-evidence.js";
 import { RESTARTS_FILE, RUN_ENDINGS, type RunEnding, spanOf } from "./restart-record.js";
@@ -407,15 +407,12 @@ export interface PostMortemSources {
     readonly containerId?: () => string | undefined;
     // The kernel's clock zero as epoch ms (kernelZeroEpochMs).
     readonly kernelZero?: () => number;
-    readonly memoryTrail?: (logsDir: string) => MemoryTrail;
-    // When the daemon wrote its own minute samples (readDaemonSamples).
-    readonly daemonSamples?: (logsDir: string) => readonly number[];
 }
 
 const BootsOnDisk = z.looseObject({ boots: z.array(z.number()) });
 
 /** The previous run, as the boot that follows it knows it. */
-export interface PreviousFacts {
+interface PreviousFacts {
     readonly ended: RunEnding;
     readonly pid?: number;
     readonly startedAt?: number;
@@ -442,7 +439,7 @@ export const collectPostMortem = (
     if (!NEEDS_POST_MORTEM.has(previous.ended)) {
         return undefined;
     }
-    const trail = (sources.memoryTrail ?? readMemoryTrail)(logsDir);
+    const trail = readMemoryTrail(logsDir);
     const boots = readJsonMarkerSync(bootHistoryPath, BootsOnDisk)?.boots ?? [];
     const since = postMortemSince(previous.startedAt, boots, trail.netd.rows, bootAt);
     const log = (sources.kernelLog ?? readKernelLog)();
@@ -459,7 +456,7 @@ export const collectPostMortem = (
         kills: trail.kills.rows,
         netd: trail.netd.rows,
         pressure: trail.pressure.rows,
-        alive: (sources.daemonSamples ?? readDaemonSamples)(logsDir),
+        alive: readDaemonSamples(logsDir),
         kernel: ours,
         kernelElsewhere: nearby.filter((kill) => kill.scope === "global" && !memcgIsOurs(kill.taskMemcg, containerId)).length,
         kernelLog: {

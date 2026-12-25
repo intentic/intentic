@@ -4,12 +4,9 @@ import { readWorkspaceFile, statWorkspaceFileSize } from "../../workspace/files/
 import { BULLET, FENCE, LEAKED_TAIL } from "@intentic/sandbox-contract/text/model-answer";
 import { isGeneratedPath } from "@intentic/sandbox-contract/text/path-refs";
 
-// Drafts a commit message from what a commit WOULD record, not what the repo contains; the diff is the only source
-// used, no session title or other context. Scope decides the base:
-// - staged (default): index vs HEAD
-// - all: the worktree, untracked files included
-// - paths: the worktree narrowed to those paths
-// - between: two commits, narrowed to `paths` when it names any
+// Drafts a commit message from what a land's commit WOULD record: the claimed paths of the worktree against HEAD, or two
+// commits narrowed to them for work still on its branch. The diff is the only source used, no session title or other
+// context.
 
 // Patch budget, split across repos; stat/file list survive truncation even when the patch itself is clipped.
 const MAX_PATCH_BYTES = 48_000;
@@ -36,20 +33,15 @@ export interface RepoDiff {
 }
 
 // git exits non-zero for ordinary states here (an unborn HEAD); not a draft failure, so this reads as empty rather than
-// throwing.
+// throwing. Names are left unquoted: a quoted one (`"\305\201ad.md"`) fits no diff header below.
 const tryGit = async (dir: string, args: readonly string[], git: GitRunner): Promise<string> =>
-    git(dir, [...args])
+    git(dir, [`-c`, `core.quotepath=false`, ...args])
         .then((result) => result.stdout)
         .catch(() => ``);
 
-// One diff base per commit shape, shared by stat/file-list/patch so they can't disagree. Pathspec is a separate tail:
-// `--` ends the option list, so flags must precede it.
-const diffBase = (worktree: boolean): readonly string[] => (worktree ? [`diff`, `HEAD`] : [`diff`, `--cached`]);
-const pathspec = (paths: readonly string[] | undefined): readonly string[] => (paths === undefined ? [] : [`--`, ...paths]);
-
 // Splits git's diff blob on its own `diff --git` header rather than diffing per path (cheaper on a wide changeset);
 // labeled by the `b/` (post-rename) side, since that's the name a later search wants.
-const DIFF_HEADER = /^diff --git a\/(.*) b\/(.*)$/;
+const DIFF_HEADER = /^diff --git a\/.* b\/(.*)$/;
 
 const splitPatch = (patch: string): PatchBlock[] => {
     const blocks: PatchBlock[] = [];
@@ -67,7 +59,7 @@ const splitPatch = (patch: string): PatchBlock[] => {
             continue;
         }
         flush();
-        path = header[2] ?? header[1] ?? line;
+        path = header[1];
         lines = [line];
     }
     flush();
@@ -76,14 +68,8 @@ const splitPatch = (patch: string): PatchBlock[] => {
 
 // Synthetic "new file" blocks for untracked paths (`--exclude-standard` matches what `git add -A` would stage); names
 // and contents are bounded separately, so every new path is listed even when only a few are read.
-const untrackedFiles = async (
-    dir: string,
-    paths: readonly string[] | undefined,
-    git: GitRunner,
-): Promise<{ names: string; blocks: PatchBlock[] }> => {
-    const listed = (await tryGit(dir, [`ls-files`, `--others`, `--exclude-standard`, ...pathspec(paths)], git))
-        .split(`\n`)
-        .filter((path) => path !== ``);
+const untrackedFiles = async (dir: string, paths: readonly string[], git: GitRunner): Promise<{ names: string; blocks: PatchBlock[] }> => {
+    const listed = (await tryGit(dir, [`ls-files`, `-z`, `--others`, `--exclude-standard`, `--`, ...paths], git)).split(`\0`).filter((path) => path !== ``);
     const blocks: PatchBlock[] = [];
     for (const path of listed.slice(0, MAX_UNTRACKED_FILES)) {
         const size = await statWorkspaceFileSize(join(dir, path));
@@ -101,36 +87,34 @@ const untrackedFiles = async (
     return { names: listed.map((path) => `A\t${path}`).join(`\n`), blocks };
 };
 
-// One repo's contribution to the draft; `all`/`paths` describe the worktree (what staging would sweep), `between` two
-// commits, otherwise it's the index.
+// What one repo contributes to the draft.
 export interface CommitScope {
-    // `commit -a`, the whole worktree, untracked files included.
-    readonly all?: boolean;
-    // The repo-relative paths the commit will stage first, when it stages only a subset.
-    readonly paths?: readonly string[];
-    // Two commits whose difference is the change, for work still on its branch (conversations/land/message/draft-ahead.ts).
+    // The repo-relative paths the commit stages first.
+    readonly paths: readonly string[];
+    // Two commits whose difference is the change, for work still on its branch (conversations/land/message/draft-ahead.ts);
+    // absent, the worktree is, its untracked files included.
     readonly between?: readonly [from: string, tip: string];
 }
 
-export const collectRepoDiff = async (repo: string, dir: string, scope: CommitScope, git: GitRunner = defaultGit): Promise<RepoDiff> => {
-    const worktree = scope.between === undefined && (scope.all === true || scope.paths !== undefined);
-    const base = scope.between === undefined ? diffBase(worktree) : [`diff`, ...scope.between];
-    const spec = pathspec(scope.paths);
+export const collectRepoDiff = async (repo: string, dir: string, { paths, between }: CommitScope, git: GitRunner = defaultGit): Promise<RepoDiff> => {
+    // One base for the stat, the file list and the patch, so they can't disagree.
+    const diff = (...flags: string[]): Promise<string> => tryGit(dir, [`diff`, ...(between ?? [`HEAD`]), ...flags, `--`, ...paths], git);
     const [subjects, stat, names, patch, untracked] = await Promise.all([
         tryGit(dir, [`log`, `-n`, String(RECENT_SUBJECTS), `--format=%s`], git),
-        tryGit(dir, [...base, `--stat`, ...spec], git),
-        tryGit(dir, [...base, `--name-status`, ...spec], git),
-        tryGit(dir, [...base, ...spec], git),
-        // Only a commit that stages first sweeps untracked files; a staged commit's index holds none.
-        worktree ? untrackedFiles(dir, scope.paths, git) : Promise.resolve({ names: ``, blocks: [] as PatchBlock[] }),
+        diff(`--stat`),
+        diff(`--name-status`),
+        diff(),
+        between === undefined ? untrackedFiles(dir, paths, git) : { names: ``, blocks: [] },
     ]);
     return {
         repo,
-        subjects: subjects.split(`\n`).filter((subject: string) => subject !== ``),
+        subjects: subjects.split(`\n`).filter((subject) => subject !== ``),
         summary: [stat.trim(), names.trim(), untracked.names.trim()].filter((part) => part !== ``).join(`\n`),
         blocks: [...splitPatch(patch.trim()), ...untracked.blocks],
     };
 };
+
+const CUT_MARK = `… (rest of this file's diff truncated)`;
 
 // Clips to a budget on a line boundary and marks the cut; an unmarked stop reads as a complete edit that just ends.
 const clip = (text: string, budget: number): string => {
@@ -138,7 +122,7 @@ const clip = (text: string, budget: number): string => {
         return text;
     }
     const cut = text.slice(0, budget);
-    return `${cut.slice(0, cut.lastIndexOf(`\n`) + 1)}… (rest of this file's diff truncated)`;
+    return `${cut.slice(0, cut.lastIndexOf(`\n`) + 1)}${CUT_MARK}`;
 };
 
 // Fills the budget level by level so small/medium files arrive whole and only the huge ones get clipped, rather than
@@ -166,11 +150,15 @@ const allocate = (sizes: readonly number[], budget: number): number[] => {
     return shares;
 };
 
+// The files whose diff is shown, and what showing all of it takes.
+const shownBlocks = (blocks: readonly PatchBlock[]): PatchBlock[] => blocks.filter((block) => !isGeneratedPath(block.path));
+const shownBytes = ({ blocks }: RepoDiff): number => shownBlocks(blocks).reduce((sum, block) => sum + block.text.length, 0);
+
 // Orders blocks by signal, not path: real changes first (and whole where possible), generated files (the contract's
 // isGeneratedPath) last as a named stub that costs no budget.
 const renderBlocks = (blocks: readonly PatchBlock[], budget: number): string => {
-    const signal = blocks.filter((block) => !isGeneratedPath(block.path));
     const generated = blocks.filter((block) => isGeneratedPath(block.path));
+    const signal = shownBlocks(blocks);
     const shares = allocate(
         signal.map((block) => block.text.length),
         budget,
@@ -193,18 +181,18 @@ export const MAX_SUBJECT_LENGTH = 100;
 // The same prompt, sized to what the model being asked will actually accept (agent/models/role-model.ts walks a chain
 // and hands each rung its room in characters).
 //
-// Built at full size first and corrected once by exactly the overshoot, rather than searched: the patch is the only
-// part that clips, so one pass lands it. A room that still cannot hold the result means the fixed cost — the rules,
+// Built at full size first and corrected once by the overshoot, rather than searched: the patch is the only part that
+// clips, and each file it clips may gain a mark, so one pass lands it. A room that still cannot hold the result means the fixed cost — the rules,
 // the file list, the recent subjects — is itself too big, and the caller steps over that rung rather than sending a
 // prompt with no diff in it.
-export const sizedCommitMessagePrompt = (
-    room: number,
-    diffs: readonly RepoDiff[],
-    wantsNote = false,
-    removedSurfaces: readonly string[] = [],
-): string => {
-    const full = commitMessagePrompt(diffs, wantsNote, removedSurfaces);
-    return full.length <= room ? full : commitMessagePrompt(diffs, wantsNote, removedSurfaces, Math.max(0, MAX_PATCH_BYTES - (full.length - room)));
+export const sizedCommitMessagePrompt = (room: number, diffs: readonly RepoDiff[], wantsNote = false, removedSurfaces: readonly string[] = []): string => {
+    const full = commitMessagePrompt(diffs, wantsNote, removedSurfaces, MAX_PATCH_BYTES);
+    if (full.length <= room) {
+        return full;
+    }
+    const shown = Math.min(MAX_PATCH_BYTES, diffs.reduce((sum, diff) => sum + shownBytes(diff), 0));
+    const marks = diffs.reduce((sum, { blocks }) => sum + shownBlocks(blocks).length, 0) * CUT_MARK.length;
+    return commitMessagePrompt(diffs, wantsNote, removedSurfaces, Math.max(0, shown - marks - (full.length - room)));
 };
 
 // The changelog half of the rules, which only applies where the repo asked for a note. Lifted out of the prompt body
@@ -233,21 +221,16 @@ const noteRules = (wantsNote: boolean, removedSurfaces: readonly string[]): stri
 
 // One flat message, not a system/user pair: a helper's system prompt is the fixed one every sealed request shares
 // (agent/run/sealed/sealed-request.ts), so instructions, examples and material are ordered in one text.
-export const commitMessagePrompt = (
-    diffs: readonly RepoDiff[],
-    wantsNote = false,
-    removedSurfaces: readonly string[] = [],
-    patchBytes = MAX_PATCH_BYTES,
-): string => {
-    const budget = Math.floor(patchBytes / Math.max(1, diffs.length));
-    const repos = diffs.map((diff) =>
+const commitMessagePrompt = (diffs: readonly RepoDiff[], wantsNote: boolean, removedSurfaces: readonly string[], patchBytes: number): string => {
+    const budgets = allocate(diffs.map(shownBytes), patchBytes);
+    const repos = diffs.map((diff, index) =>
         [
             `## Repository: ${diff.repo}`,
             diff.subjects.length > 0
                 ? `Recent commit subjects here. Copy their vocabulary and scope names, not their format:\n${diff.subjects.join(`\n`)}`
                 : undefined,
             diff.summary === `` ? undefined : `Files this commit will record:\n${diff.summary}`,
-            diff.blocks.length === 0 ? `(no textual diff; see the file list above)` : `Diff:\n${renderBlocks(diff.blocks, budget)}`,
+            diff.blocks.length === 0 ? `(no textual diff; see the file list above)` : `Diff:\n${renderBlocks(diff.blocks, budgets[index]!)}`,
         ]
             .filter((section) => section !== undefined)
             .join(`\n\n`),
@@ -383,27 +366,19 @@ const isShout = (text: string): boolean => text === text.toUpperCase() && /\p{Lu
 // `subject-full-stop`, which reads the last character only, so `foo.` and `foo...` both break it.
 const TRAILING_STOP = /\.+$/u;
 
-// Cut on a word boundary, never mid-word or leaving dangling punctuation, or the subject reads as truncated even when
-// it technically fits.
-export const clipSubject = (subject: string): string => {
-    if (subject.length <= MAX_SUBJECT_LENGTH) {
-        return subject;
-    }
-    const cut = subject.slice(0, MAX_SUBJECT_LENGTH);
+// Cut on a word boundary, never mid-word or leaving dangling punctuation, or the text reads as truncated even when it
+// technically fits.
+const cutAtWord = (text: string, max: number): string => {
+    const cut = text.slice(0, max);
     const boundary = cut.lastIndexOf(` `);
     return (boundary === -1 ? cut : cut.slice(0, boundary)).replace(/[\p{P}\s]+$/u, ``);
 };
 
-// Clipped here (ahead of the store's own hard slice) on a word boundary, with a trailing ellipsis since cut prose reads
-// as unfinished, unlike a short subject; cut one char short to leave room for it.
-const clipNote = (note: string): string => {
-    if (note.length <= MAX_NOTE_LENGTH) {
-        return note;
-    }
-    const cut = note.slice(0, MAX_NOTE_LENGTH - 1);
-    const boundary = cut.lastIndexOf(` `);
-    return `${(boundary === -1 ? cut : cut.slice(0, boundary)).replace(/[\p{P}\s]+$/u, ``)}…`;
-};
+export const clipSubject = (subject: string): string => (subject.length <= MAX_SUBJECT_LENGTH ? subject : cutAtWord(subject, MAX_SUBJECT_LENGTH));
+
+// Clipped here (ahead of the store's own hard slice) with a trailing ellipsis, since cut prose reads as unfinished,
+// unlike a short subject; cut one char short to leave room for it.
+const clipNote = (note: string): string => (note.length <= MAX_NOTE_LENGTH ? note : `${cutAtWord(note, MAX_NOTE_LENGTH - 1)}…`);
 
 // Splits a header once so both repair sites agree on what one is. Reads the `!` marker on either side of the scope,
 // though only after it is legal.
@@ -434,7 +409,7 @@ const spellHeader = (parts: HeaderParts): string => `${parts.type}${parts.scope}
 // Matched case-insensitively: a capitalised type is a known type misspelled, not an unknown one.
 const isConventionalType = (type: string): boolean => TYPES.some((known) => known === type.toLowerCase());
 
-export const conventionalSubject = (header: string): string => {
+const conventionalSubject = (header: string): string => {
     const parts = headerParts(header);
     // No conventional type: only clipped, since the hook refuses it either way and half-fixing would mislead.
     if (parts === undefined || !isConventionalType(parts.type)) {
@@ -510,7 +485,7 @@ const areaOf = (path: string): string => {
 
 // A conventional subject built from the claim alone, for a land whose own subject cannot head a commit. It names where
 // the change is, never what it does: only a reading of the diff could say that, and the reading is what failed.
-export const subjectFromPaths = (paths: readonly string[]): string => {
+const subjectFromPaths = (paths: readonly string[]): string => {
     const areas = [...new Set(paths.map(areaOf))];
     const [area] = areas;
     const scope = areas.length === 1 && area !== undefined && area !== `` ? `(${area})` : ``;
@@ -527,27 +502,24 @@ export const committableSubject = (subject: string, paths: readonly string[]): s
 // No body reader by design: anything past the first line and the trailers just falls on the floor, so "one line only"
 // needs no separate enforcement.
 
-// The note, or empty when the model judged the change invisible to users (the common case). Only the first is taken;
-// more than one means the model misread the ask.
-export const cleanReleaseNote = (reply: string): string => {
-    const line = replyLines(reply).find((candidate) => startsWithTrailer(candidate, RELEASE_NOTE_TRAILER));
-    return line === undefined ? `` : clipNote(unwrap(line.slice(RELEASE_NOTE_TRAILER.length)));
+// A trailer's sentence, or empty when the model wrote none (the common case). Only the first is taken; more than one
+// means the model misread the ask.
+const noteAfter = (trailer: string) => (reply: string): string => {
+    const line = replyLines(reply).find((candidate) => startsWithTrailer(candidate, trailer));
+    return line === undefined ? `` : clipNote(unwrap(line.slice(trailer.length)));
 };
-
-// The breaking sentence, or empty for the near-total majority of changes that take nothing away. First only, like the
-// note.
-export const cleanBreakingNote = (reply: string): string => {
-    const line = replyLines(reply).find((candidate) => startsWithTrailer(candidate, BREAKING_NOTE_TRAILER));
-    return line === undefined ? `` : clipNote(unwrap(line.slice(BREAKING_NOTE_TRAILER.length)));
-};
+export const cleanReleaseNote = noteAfter(RELEASE_NOTE_TRAILER);
+export const cleanBreakingNote = noteAfter(BREAKING_NOTE_TRAILER);
 
 // Enforces the forced breaking-note case mechanically, since a model can ignore the prompt's demand; the marker is pure
 // transformation, the note has a truthful floor.
 
 // Adds or relocates the `!` (repairing the illegal ahead-of-scope spelling); non-conventional subjects pass through.
 // Re-clipped after inserting it, since the marker can push a subject past the ceiling.
-const TYPE_HEAD = new RegExp(String.raw`^(${TYPES.join(`|`)})!?(\([^)]*\))?!?:`, `i`);
-export const markSubjectBreaking = (subject: string): string => clipSubject(subject.replace(TYPE_HEAD, `$1$2!:`));
+export const markSubjectBreaking = (subject: string): string => {
+    const parts = headerParts(subject);
+    return clipSubject(parts === undefined || !isConventionalType(parts.type) ? subject : spellHeader({ ...parts, breaking: `!` }));
+};
 
 // Fallback sentence naming the shrunk schemas when the model wrote none; weaker than a real warning but true, and still
 // reaches Breaking changes and the commit box for editing.

@@ -56,7 +56,7 @@ const procWithRunner = (dir: string): string => {
     const proc = temp("kept-proc-");
     mkdirSync(join(proc, "4242"));
     writeFileSync(join(proc, "4242", "cmdline"), `bash\0${join(dir, "runner")}\0`);
-    writeFileSync(join(proc, "4242", "stat"), "4242 (bash) S 1 4242 4242");
+    writeFileSync(join(proc, "4242", "stat"), "4242 (bash) S 1 4242 4242 0 -1");
     return proc;
 };
 

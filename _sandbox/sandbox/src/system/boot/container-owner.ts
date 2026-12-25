@@ -17,12 +17,12 @@ const CLAIM_FILE = ".intentic-daemon.json";
 export const AGENT_SESSION_ENV = "INTENTIC_AGENT_SESSION";
 
 // The volumes a daemon was given: the workspace it converges and the history holding its journal and marker.
-export interface DaemonRoots {
+interface DaemonRoots {
     readonly workspaceRoot: string;
     readonly historyRoot: string;
 }
 
-export interface ContainerClaim extends DaemonRoots, ProcessIdentity {}
+interface ContainerClaim extends DaemonRoots, ProcessIdentity {}
 
 // What this run may claim; both false is a guest that serves without owning anything here before it.
 export interface ContainerRole {
@@ -34,11 +34,8 @@ const claimPath = (home: string): string => join(home, CLAIM_FILE);
 
 const ContainerClaimSchema = z.object({ pid: z.number(), startTimeTicks: z.number(), workspaceRoot: z.string(), historyRoot: z.string() });
 
-// No parseable claim means none exists yet, and this run is free to take the container.
-const readClaim = (home: string): ContainerClaim | undefined => readJsonMarkerSync(claimPath(home), ContainerClaimSchema);
-
-// Reads who holds the container right now, for anyone re-checking after boot.
-export const claimHolder = (home: string = homedir()): ContainerClaim | undefined => readClaim(home);
+// Who holds the container right now. No parseable claim means none exists yet, and a run is free to take the container.
+export const claimHolder = (home: string = homedir()): ContainerClaim | undefined => readJsonMarkerSync(claimPath(home), ContainerClaimSchema);
 
 const sameRoots = (a: DaemonRoots, b: DaemonRoots): boolean => a.workspaceRoot === b.workspaceRoot && a.historyRoot === b.historyRoot;
 
@@ -48,7 +45,7 @@ const liveOwner = async (home: string, roots: DaemonRoots, graceMs: number): Pro
     const deadline = Date.now() + graceMs;
     // allow(product-polling): a predecessor daemon (not our child) exiting has no event in Node (no pidfd); bounded by the grace.
     for (;;) {
-        const claim = readClaim(home);
+        const claim = claimHolder(home);
         if (claim === undefined || !sameProcess(claim)) {
             return undefined;
         }
@@ -59,7 +56,7 @@ const liveOwner = async (home: string, roots: DaemonRoots, graceMs: number): Pro
     }
 };
 
-export interface ContainerClaimOptions {
+interface ContainerClaimOptions {
     readonly env?: NodeJS.ProcessEnv;
     readonly home?: string;
     readonly graceMs?: number;

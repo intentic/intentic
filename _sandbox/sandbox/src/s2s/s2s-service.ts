@@ -143,12 +143,6 @@ const hearingFor = (logger: S2sDeps["logger"]) => {
     return { heard, onHeard };
 };
 
-// What the outbox reaches of the contacts before their core is made over it: filled in once it is.
-interface ContactsSeam {
-    sealable?: (row: ContactRow) => Promise<SealableContact>;
-    whereabouts?: Whereabouts;
-}
-
 // The threads as everything here reads and writes them: what a message's pictures look like is worked out as it is filed, and
 // a change is told of. Beside them, the looks themselves.
 const threadsOver = (store: S2sDb, deps: Omit<MessageLooksDeps, "threads">) => {
@@ -166,12 +160,11 @@ export const createS2s = (deps: S2sDeps): S2s => {
     const seen = sqliteSeenIds(store, deps.now);
     // The outbox moves a contact pinned under s2s/1 onto the document it serves now, and looks for one that stopped answering,
     // through the contacts core, made below.
-    const seam: ContactsSeam = {};
-    const sealable = async (row: ContactRow): Promise<SealableContact> => seam.sealable?.(row) ?? { ok: false, reason: `${row.address} was pinned under s2s/1` };
-    const locate: Whereabouts["locate"] = async (row, lost) => seam.whereabouts?.locate(row, lost);
+    const sealable = async (row: ContactRow): Promise<SealableContact> => sealableContactOf(core)(row);
+    const locate: Whereabouts["locate"] = async (row, lost) => whereabouts.locate(row, lost);
     const outbox = createS2sOutbox({ ...deps, store, contacts, secrets, sealable, locate });
     const resolve = (address: string) => resolveAddress(address, deps.addressIo);
-    const core = createContactsCore({
+    const core: ContactsCore = createContactsCore({
         store: contacts,
         secrets,
         outbox,
@@ -182,8 +175,7 @@ export const createS2s = (deps: S2sDeps): S2s => {
         zone: deps.zone,
         roster: deps.roster,
     });
-    seam.sealable = sealableContactOf(core);
-    seam.whereabouts = createWhereabouts({ ...core.deps, listedAt: deps.listedAt });
+    const whereabouts = createWhereabouts({ ...core.deps, listedAt: deps.listedAt });
     const kinds = createS2sKinds();
     const changes: ContactChanges = {
         follow: async (row, document, served) => follow(core.deps, row, document, served),

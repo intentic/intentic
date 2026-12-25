@@ -23,7 +23,7 @@ import type { AgentWorktrees } from "../worktrees/worktrees.js";
 import type { PerfTracker } from "../../system/resources/perf.js";
 import { assertLandable } from "./landable.js";
 import { wholeAnchorOf } from "./patch/whole-branch.js";
-import { type BranchLines, type BranchOnto, assertBranchDestination, branchOnto, lineDirOf, NO_BRANCH_LINES } from "./branch/branch-land.js";
+import { type BranchLine, type BranchLines, assertBranchDestination, lineDirOf, NO_BRANCH_LINES } from "./branch/branch-land.js";
 
 // Lands a conversation's work into the main tree as uncommitted changes: preserves worktree state as a commit on
 // agent/<id>, then applies each repo's anchor..tip patch working-tree-only once every repo in the composition
@@ -97,8 +97,8 @@ interface RepoLandTarget {
     readonly tip: string;
     // The anchor the patch spans from; what a failed write is re-read against to name its paths.
     readonly from: string;
-    // Set where `main` is a branch's checkout: the write is committed there once proven (branch-land.ts).
-    readonly onto?: BranchOnto | undefined;
+    // Set where `main` is a branch's checkout (branch-land.ts).
+    readonly onto?: BranchLine | undefined;
 }
 
 type RepoLandWrite =
@@ -333,7 +333,7 @@ const planAgainstMain = async (
         const moved = (composed.landedTip ?? base) !== tip;
         return moved ? { plan: { next: { repo, base, landedTip: tip } }, changed: false, advanced: true } : { plan: { next: composed }, changed: false };
     }
-    const target = { main, repo, base, tip, from, onto: branchOnto(run.lines.get(repo)) } satisfies RepoLandTarget;
+    const target = { main, repo, base, tip, from, onto: run.lines.get(repo) } satisfies RepoLandTarget;
     const patchPath = join(run.patchDir, `${encodeURIComponent(repo)}.patch`);
     if ((await run.time("plan", "patch", () => writePatch(main, patchPath, [from, tip, ...UNDERIVED], git), repo)) === 0) {
         // Net-zero delta: nothing to apply, but the tip must advance or a future land re-reports it.

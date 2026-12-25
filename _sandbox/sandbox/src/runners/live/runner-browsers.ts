@@ -1,8 +1,9 @@
-import { ORPCError } from "@orpc/server";
 import type { BrowserSession, OpenBrowserResult, RunnerDesktop } from "@intentic/sandbox-contract/schemas/terminal";
 import type { Logger } from "pino";
+import { opt } from "../../opt.js";
 import type { RunnerBrowserTab, RunnerTabAnswer } from "./runner-live-doors.js";
-import { fromEachRunner, olderRunner, type RunnerRoster, type RunnerSockets } from "./runner-calls.js";
+import type { RunnerClient } from "../runner-peer.js";
+import { actOnRunner, assertEnrolled, fromEachRunner, type RunnerRoster, type RunnerSockets } from "./runner-calls.js";
 
 /* A RUNNER'S BROWSER WINDOWS AND DESKTOP, LISTED BY THE PARENT BESIDE ITS OWN (2026-11-23). The editor reads one
    `system.browsers` and one `system.desktop`; each connected runner's are read through its doors (runner-live-doors.ts)
@@ -22,7 +23,7 @@ const SEP = "~";
 const runnerWindowName = (runner: string, name: string): string => `${runner}${SEP}${name}`;
 
 // The runner and its own name for a window the merged list named, when the name is one and the runner is enrolled.
-export const runnerWindowOf = async (
+const runnerWindowOf = async (
     deps: Pick<RunnerBrowserDeps, "runners">,
     name: string,
 ): Promise<{ readonly runner: string; readonly name: string } | undefined> => {
@@ -47,27 +48,8 @@ export const runnerDesktops = async (deps: RunnerBrowserDeps): Promise<RunnerDes
         ({ runner, value }) => ({ runner, state: value }),
     );
 
-// The runner's client for an act on one of its windows; a clear refusal when it is away or older than the door.
-const actOn = async <T>(
-    deps: RunnerBrowserDeps,
-    runner: string,
-    act: (client: NonNullable<ReturnType<RunnerBrowserDeps["runnerHub"]["client"]>>) => Promise<T>,
-): Promise<T> => {
-    const client = deps.runnerHub.client(runner);
-    if (client === undefined) {
-        throw new ORPCError("SERVICE_UNAVAILABLE", { message: deps.runnerHub.offline(runner) });
-    }
-    try {
-        return await act(client);
-    } catch (error) {
-        if (error instanceof Error && olderRunner(error)) {
-            throw new ORPCError("PRECONDITION_FAILED", {
-                message: `The runner "${runner}" runs a build older than its browsers shown here; update the runner.`,
-            });
-        }
-        throw error;
-    }
-};
+const actOn = <T>(deps: RunnerBrowserDeps, runner: string, act: (client: RunnerClient) => Promise<T>): Promise<T> =>
+    actOnRunner(deps.runnerHub, runner, "its browsers shown here", act);
 
 /** Closes a runner's window by its merged name; false for a name that is not a runner's. */
 export const closeRunnerBrowser = async (deps: RunnerBrowserDeps, name: string): Promise<boolean> => {
@@ -91,10 +73,8 @@ export const closeRunnerBrowserPage = async (deps: RunnerBrowserDeps, name: stri
 
 /** Opens a tab in the runner's own window, answered by its merged name. */
 export const openRunnerBrowser = async (deps: RunnerBrowserDeps, runner: string, url: string | undefined): Promise<OpenBrowserResult> => {
-    if (!(await deps.runners.list()).some((enrolled) => enrolled.id === runner)) {
-        throw new ORPCError("NOT_FOUND", { message: `"${runner}" is not one of this sandbox's runners` });
-    }
-    const opened = await actOn(deps, runner, (client) => client.openBrowser(url === undefined ? {} : { url }));
+    await assertEnrolled(deps.runners, runner);
+    const opened = await actOn(deps, runner, (client) => client.openBrowser(opt("url", url)));
     return { ...opened, name: runnerWindowName(runner, opened.name) };
 };
 

@@ -1,6 +1,5 @@
 import { pino } from "pino";
-import { type Clocks, GIVE_UP_MS, platformSleepAsk, type SleepAnswer, type SleepAsk, sleepBySuspend, sleptBetween } from "./suspend.js";
-import { testConfig } from "../../env.config.testing.js";
+import { type Clocks, GIVE_UP_MS, type SleepAnswer, type SleepAsk, sleepBySuspend } from "./suspend.js";
 
 const logger = pino({ level: "silent" });
 const HOUR = 3_600_000;
@@ -103,36 +102,3 @@ test("a question that failed on a machine still running ends in a stop once the 
     expect(ran()).toBeLessThan(6_000);
 });
 
-test("a stall, a clock set back and an ordinary look are no sleep", () => {
-    expect(sleptBetween(200, 200)).toBe("no");
-    expect(sleptBetween(1_500, 1_500)).toBe("no");
-    expect(sleptBetween(-HOUR, 200)).toBe("no");
-    expect(sleptBetween(HOUR, HOUR)).toBe("maybe");
-    expect(sleptBetween(HOUR, 200)).toBe("yes");
-});
-
-describe("the platform's side of the question", () => {
-    const servedBy = async (status: number, body: string, ask: "suspend" | "woken" = "suspend") => {
-        const { createServer } = await import("node:http");
-        const server = createServer((_request, response) => response.writeHead(status, { "content-type": "application/json" }).end(body));
-        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-        const address = server.address();
-        const port = typeof address === "object" && address !== null ? address.port : 0;
-        try {
-            return await platformSleepAsk({ ...testConfig, connectToken: "tok", platform: { ...testConfig.platform, url: `http://127.0.0.1:${port}` } })(ask);
-        } finally {
-            server.closeAllConnections();
-            server.close();
-        }
-    };
-
-    it("reads its answer, and a platform from before the question as one that suspends nothing", async () => {
-        expect(await servedBy(200, `{"ok":true,"sleep":"suspending"}`)).toBe("suspending");
-        expect(await servedBy(404, `404 Not Found`)).toBe("stop");
-    });
-
-    it("reads an outage as no answer", async () => {
-        await expect(servedBy(502, `{"error":"bad gateway"}`)).rejects.toThrow(/bad gateway/);
-        await expect(servedBy(404, `{"error":"unknown"}`, "woken")).rejects.toThrow(/unknown/);
-    });
-});

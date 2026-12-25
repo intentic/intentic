@@ -208,13 +208,12 @@ export const acceptContact = async (core: ContactsCore, id: string, grants: S2sG
 
 // Blocked: nothing it sends is kept, and it is never told (a block is not a signal).
 export const blockContact = async (core: ContactsCore, id: string): Promise<ContactRow | ContactRefusal> => {
-    const before = await core.deps.store.get(id);
     const row = await core.deps.store.change(id, (held) => core.touch(cleared(held, ["note", "pending"]), { state: "blocked" }));
-    if (before === undefined || row === undefined) {
+    if (row === undefined) {
         return notFound(id);
     }
     await core.deps.secrets.setTheirs(id, undefined);
-    await core.leaving(before);
+    await core.leaving(row);
     return row;
 };
 
@@ -235,19 +234,23 @@ export const removeContact = async (core: ContactsCore, id: string): Promise<Con
 
 // A name of this sandbox's own for it, and changed grants, which it is told of (with the wake secret, or its withdrawal).
 export const changeContact = async (core: ContactsCore, id: string, input: S2sContactChange): Promise<ContactRow | ContactRefusal> => {
-    const before = await core.deps.store.get(id);
-    if (before === undefined) {
+    const before: { grants?: S2sGrants } = {};
+    const row = await core.deps.store.change(id, (held) => {
+        before.grants = held.grants;
+        const grants = input.grants === undefined ? held.grants : grantsFor(S2sGrantsSchema.parse(grantsAfter(held.grants, input.grants)), held.scope);
+        return core.touch(held, { grants, ...opt("name", input.name) });
+    });
+    if (row === undefined || before.grants === undefined) {
         return notFound(id);
     }
-    const grants = input.grants === undefined ? before.grants : grantsFor(S2sGrantsSchema.parse(grantsAfter(before.grants, input.grants)), before.scope);
-    const row = await core.deps.store.put(core.touch(before, { grants, ...opt("name", input.name) }));
+    const { grants } = row;
     if (sameGrants(before.grants, grants) || row.state === "blocked") {
         return row;
     }
     const wake = grants.wake === before.grants.wake ? undefined : grants.wake ? await core.deps.secrets.inbound() : null;
     await core.send(row, { kind: "contact.update", grants, ...opt("wake", wake) });
     if (wake === null) {
-        await core.leaving(before);
+        await core.leaving(row);
     }
     return row;
 };

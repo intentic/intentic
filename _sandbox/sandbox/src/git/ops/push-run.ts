@@ -2,9 +2,8 @@ import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
 import type { PushSentBy } from "@intentic/sandbox-contract/schemas/git/push-refusal";
 import { type Audience, OPERATORS, peopleAudience } from "../../push/push-audience.js";
 import { shellQuote } from "@intentic/sandbox-run/quote";
-import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { Services } from "../../composition.js";
-import { opt } from "../../opt.js";
+import { opt, present } from "../../opt.js";
 import { pushRefused } from "../../push/notifications.js";
 import { type RuleCommandRun, runRuleCommand } from "../../rules/rule-command.js";
 import { PUSH_SESSION } from "../../terminal/terminal-session.js";
@@ -140,18 +139,11 @@ export const daemonPushRuns = (whole: () => PushRunDeps & Pick<Services, "daemon
         get workspace() { return whole().workspace; },
     });
 
-// Files a run's state where its reads find it, and tells the card following it, which used to ask every 700 ms
-// (runWatcher.ts).
-const filed = (runs: Map<string, PushRun>, run: PushRun): void => {
-    runs.set(run.repo, run);
-    publishRuntimeChange("git-runs");
-};
-
 // One go of a push in the `job-push` terminal.
 const runPush = async (
     services: PushRunDeps,
     running: PushRun,
-    at: { readonly cwd: string; readonly timeoutMs: number; readonly signal: AbortSignal },
+    at: { readonly cwd: string; readonly signal: AbortSignal },
     publish: (run: PushRun) => void,
 ): Promise<RuleCommandRun> => {
     const { logger, terminalRun } = services;
@@ -161,6 +153,7 @@ const runPush = async (
     return runRuleCommand(services, {
         command: running.command,
         ...at,
+        timeoutMs: PUSH_TIMEOUT_MS,
         session: PUSH_SESSION,
         window: "push",
         outputBytes: PUSH_OUTPUT_BYTES,
@@ -176,16 +169,11 @@ const runPush = async (
     });
 };
 
-// `ceiling` is injectable only for the test proving a hung push times out rather than running forever; the daemon never
-// overrides it.
 // `services` is read per run, never at creation, so the daemon composes its set before the services it reads are done.
 export const createPushRuns = (
     services: PushRunDeps,
     onPushed: (repo: string) => void = () => undefined,
-    git: GitRunner = defaultGit,
-    ceiling: { readonly timeoutMs?: number } = {},
 ): PushRuns => {
-    const timeoutMs = ceiling.timeoutMs ?? PUSH_TIMEOUT_MS;
     const runs = new Map<string, PushRun>();
     const controllers = new Map<string, AbortController>();
     // Each repository with a push going, and who hears it end badly (PushStartOptions.by).
@@ -195,7 +183,11 @@ export const createPushRuns = (
     const listeners = new Set<(run: PushRun) => void>();
     let catchUp: CatchUp | undefined;
 
-    const publish = (run: PushRun): void => filed(runs, run);
+    // Files a run's state where its reads find it, and tells the card following it (runWatcher.ts).
+    const publish = (run: PushRun): void => {
+        runs.set(run.repo, run);
+        publishRuntimeChange("git-runs");
+    };
 
     // What a settled run means to everyone but the poller; one path whether the push ran or never started.
     const report = (settled: PushRun): PushRun => {
@@ -215,8 +207,7 @@ export const createPushRuns = (
         report({
             ...running,
             status: run.status,
-            ...(run.exitCode !== undefined ? { exitCode: run.exitCode } : {}),
-            ...(run.timedOut !== undefined ? { timedOut: run.timedOut } : {}),
+            ...present({ exitCode: run.exitCode, timedOut: run.timedOut }),
             finishedAt: Date.now(),
             output: run.output,
             ...refusal(run),
@@ -228,7 +219,7 @@ export const createPushRuns = (
             started,
             branch: options.branch,
             catchUp: mayCatchUp(options) ? catchUp : undefined,
-            attempt: (running) => runPush(services, running, { cwd: dir, timeoutMs, signal }, publish),
+            attempt: (running) => runPush(services, running, { cwd: dir, signal }, publish),
             publish,
             stoppedByHand: () => signal.aborted,
             logger: services.logger,
@@ -246,7 +237,8 @@ export const createPushRuns = (
         }
         inFlight.set(repo, options.by === undefined ? OPERATORS : peopleAudience([options.by.email]));
         // The owed push, started once this one is over; a failure to start it is the log's, never the settle's.
-        const settleOwed = (): void => {
+        const over = (): void => {
+            inFlight.delete(repo);
             const next = owed.get(repo);
             owed.delete(repo);
             if (next !== undefined) {
@@ -257,14 +249,13 @@ export const createPushRuns = (
         };
         const sent = opt("sentBy", options.sentBy);
         try {
-            const plan = await pushPlan(dir, options, git);
+            const plan = await pushPlan(dir, options);
             if (!plan.ok) {
                 // `error`, not `failed`: nothing ran, so there's no command output to read, only git's situation
                 // (git was never invoked).
                 const now = Date.now();
                 report({ status: "error", repo, command: "git push", startedAt: now, finishedAt: now, output: "", reason: plan.reason, ...sent });
-                inFlight.delete(repo);
-                settleOwed();
+                over();
                 return;
             }
             const running: PushRun = { status: "running", repo, command: commandLine(plan.args), startedAt: Date.now(), output: "", ...sent };
@@ -279,8 +270,7 @@ export const createPushRuns = (
                 })
                 .finally(() => {
                     controllers.delete(repo);
-                    inFlight.delete(repo);
-                    settleOwed();
+                    over();
                 });
         } catch (error) {
             inFlight.delete(repo);

@@ -6,7 +6,7 @@ import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/pl
 import type { AskQuestion, ToolCallContent, ToolCallLocation } from "@intentic/sandbox-contract/events/requests";
 import { type SteeringChannel, steeringRelay } from "../../agent/checkpoints/agent-steering.js";
 import type { AgentRequest, CodexCredential } from "../../agent/providers/agent-request.js";
-import { endpointProvider } from "./codex-config.js";
+import { codexBaseEnv, endpointProvider } from "./codex-config.js";
 import { splitAttachments, withFileNote } from "../../sessions/vocabulary/attachment-note.js";
 import { opt } from "../../opt.js";
 import { type EmulatedPlan, planMode } from "../decorators/plan-mode.js";
@@ -67,18 +67,14 @@ const EFFORT_LEVELS = new Set(["minimal", "low", "medium", "high", "xhigh", "max
 const reasoningEffort = (effort: string): CodexReasoningEffort | undefined =>
     EFFORT_LEVELS.has(effort) ? (effort as CodexReasoningEffort) : undefined;
 
-// Explicit environment app-server inherits: undefined entries dropped, cli-kind credentials merged, CODEX_HOME pinned,
-// and the owner stamp every turn workload carries. CODEX_API_KEY is dropped: only a turn that resolves a codexEndpoint
-// sets it, or a daemon-side bearer would leak to native account turns too.
-const codexEnv = (codexHome: string, cliEnv: Record<string, string> | undefined, conversationId: string | undefined): Record<string, string> => {
-    const env: Record<string, string> = {};
-    for (const [key, value] of Object.entries(process.env)) {
-        if (value !== undefined && key !== "CODEX_API_KEY") {
-            env[key] = value;
-        }
-    }
-    return { ...env, ...cliEnv, CODEX_HOME: codexHome, ...(conversationId === undefined ? {} : workloadStamp(conversationId)) };
-};
+// Explicit environment app-server inherits: cli-kind credentials merged over the daemon's, CODEX_HOME pinned, and the owner
+// stamp every turn workload carries.
+const codexEnv = (codexHome: string, cliEnv: Record<string, string> | undefined, conversationId: string | undefined): Record<string, string> => ({
+    ...codexBaseEnv(),
+    ...cliEnv,
+    CODEX_HOME: codexHome,
+    ...(conversationId === undefined ? {} : workloadStamp(conversationId)),
+});
 
 // The translator provider block speaks Responses wire format with a fixed local bearer (env_key) and
 // supports_websockets=false, since the translator's inbound is plain POST SSE. Merges a turn's instructions and MCP
@@ -98,7 +94,7 @@ const hostedTurn = (credential: CodexCredential): true | undefined => (credentia
 // generation is on, which is off on a hosted route (codex-config.ts hostedProvider) and under a tool list that does not
 // name the daemon's picture tool (codex-hooks.ts codexAllowlistConfig). Never on a sealed request: a helper's has image
 // generation off, and a picture's is read off its frames by the daemon, never named by the model (turn/codex-sealed.ts).
-export const drawsPictures = (request: Pick<CodexRequest, "credential" | "policy">): boolean =>
+const drawsPictures = (request: Pick<CodexRequest, "credential" | "policy">): boolean =>
     request.policy.sealed !== true && hostedTurn(request.credential) === undefined && listKeepsImageGeneration(request.policy.allowedTools);
 
 // Every question of a request rides one card. Always single-pick: Codex's request (0.162) carries no multi-select flag,
@@ -294,10 +290,7 @@ interface AttemptOutcome {
     readonly waitMs?: number;
 }
 
-const attemptOutcome = (surfaced: string | undefined, waitMs?: number): AttemptOutcome => ({
-    ...(surfaced === undefined ? {} : { surfaced }),
-    ...(waitMs === undefined ? {} : { waitMs }),
-});
+const attemptOutcome = (surfaced: string | undefined, waitMs?: number): AttemptOutcome => ({ ...opt("surfaced", surfaced), ...opt("waitMs", waitMs) });
 
 // An advisory rides the same channel as a failure without being one: it must never count as the surfaced error, or the
 // real failure that follows arrives silent.

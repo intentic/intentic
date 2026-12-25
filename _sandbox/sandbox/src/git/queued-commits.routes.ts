@@ -4,9 +4,9 @@ import type { GitView } from "@intentic/sandbox-contract/schemas/git/git-view";
 import type { QueuedCommit } from "@intentic/sandbox-contract/schemas/git/queued-commit";
 import { ORPCError } from "@orpc/server";
 import type { Caller } from "../auth/auth.js";
-import { listedTo, provenanceOf } from "../auth/fleet-scope.js";
 import type { Services } from "../composition.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
+import { conversationShownTo } from "./every-push.js";
 import { gitViewRepos } from "./review/git-view.js";
 import { memberOfCaller } from "./attribution/commit-attribution.js";
 import { commitStaged, type gitImplementer, type IndexRouteDeps } from "./index.routes.js";
@@ -84,20 +84,10 @@ export const createGitQueuedCommits = (services: QueuedServices, doorFor: (view:
     });
 
 // One a caller is shown: their own press, or one whose conversation and copy they may see.
-const shownTo = (services: Pick<Services, "agents">, caller: Caller | undefined, record: QueuedCommit): boolean => {
-    if (caller !== undefined && record.by === caller.email) {
-        return true;
-    }
-    return [record.origin, record.view?.agent].every((id) => {
-        if (id === undefined) {
-            return true;
-        }
-        const entry = services.agents.entry(id);
-        return entry !== undefined && listedTo(caller, provenanceOf(entry));
-    });
-};
+const shownTo = (services: Pick<Services, "agents">, caller: Caller | undefined, record: QueuedCommit): boolean =>
+    (caller !== undefined && record.by === caller.email) || [record.origin, record.view?.agent].every((id) => conversationShownTo(services, caller, id));
 
-export interface QueuedCommitRouteDeps {
+interface QueuedCommitRouteDeps {
     readonly services: Pick<Services, "agents" | "auth">;
     readonly queued: QueuedCommits;
     readonly view: GitView | undefined;

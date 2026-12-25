@@ -8,23 +8,11 @@ const names = (path: string, text: string): string[] | undefined => {
 };
 
 test("a manifest is known by its file name at any depth, and nothing that merely resembles one", () => {
-    expect(["package.json", "video/package.json", "pyproject.toml", "api/requirements.txt", "requirements-dev.txt"].map(isManifest)).toEqual([
-        true,
-        true,
-        true,
-        true,
-        true,
-    ]);
-    expect(["mypackage.json", "package.json.bak", "package-lock.json", "docs/requirements.md", "pyproject.toml.orig"].map(isManifest)).toEqual([
-        false,
-        false,
-        false,
-        false,
-        false,
-    ]);
+    const manifests = ["package.json", "video/package.json", "pyproject.toml", "api/requirements.txt", "requirements-dev.txt"];
+    expect([...manifests, "mypackage.json", "package.json.bak", "package-lock.json", "docs/requirements.md", "pyproject.toml.orig"].filter(isManifest)).toEqual(manifests);
 });
 
-test("package.json declares the names of every block an install reads, and nothing else", () => {
+test("a manifest declares the names of every block an install reads, and nothing else", () => {
     const text = JSON.stringify({
         name: "app",
         scripts: { build: "tsc" },
@@ -35,6 +23,8 @@ test("package.json declares the names of every block an install reads, and nothi
         bundledDependencies: ["left-out"],
     });
     expect(names("package.json", text)).toEqual(["hono", "vitest", "sharp", "react"]);
+    const python = '[project]\nname = "app"\ndependencies = ["fastapi>=0.110"]\n[project.optional-dependencies]\ndev = ["pytest"]\n';
+    expect(names("pyproject.toml", python)).toEqual(["fastapi", "pytest"]);
 });
 
 test("a manifest that cannot be read as one says nothing, rather than that it declares nothing", () => {

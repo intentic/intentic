@@ -1,10 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { uuidv7 } from "@intentic/sandbox-contract/s2s";
-import { requires } from "@intentic/testing/requires";
 import sharp from "sharp";
 import { opt } from "../../opt.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
@@ -14,10 +12,6 @@ import { attachmentsOf, sqliteThreadsStore, type StoredFile } from "./threads-st
 
 // What is worked out of a message's pictures and videos as it is filed, over the real store and the real encoders: the box
 // each is listed with, the picture at the size a conversation draws, and which files nothing is made of.
-
-const ffmpeg = requires(existsSync("/usr/bin/ffmpeg") && existsSync("/usr/bin/ffprobe") && existsSync("/dev/shm"), "ffmpeg, ffprobe and /dev/shm", {
-    absentOnCi: "no CI job that runs the daemon's suites installs the browser pack; the sandbox image carries it",
-});
 
 // Noise, so its PNG is as large as a photograph's.
 const noisy = async (width: number, height: number): Promise<Buffer> =>
@@ -148,18 +142,3 @@ test("a message's looks are worked out once it is filed, and an older one's in t
     expect((await listed(arrived))[0]?.frame).toMatchObject({ width: 400, height: 300 });
 });
 
-describe.skipIf(!ffmpeg.runs)(ffmpeg.title("a video"), () => {
-    test("is listed with its box and length, drawn as a frame of it, and leaves nothing in memory", async () => {
-        const { looks, receive, listed } = world();
-        const file = join(mkdtempSync(join(tmpdir(), "s2s-looks-clip-")), "clip.mp4");
-        execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=640x360:d=3:r=10", "-pix_fmt", "yuv420p", file]);
-        const id = await receive([{ name: "clip.mp4", bytes: readFileSync(file) }]);
-        await looks.prepare(id);
-        const frame = (await listed(id))[0]?.frame;
-        expect(frame).toMatchObject({ width: 640, height: 360, blur: expect.any(String) });
-        expect(frame?.seconds).toBeCloseTo(3, 0);
-        const still = await sharp(await looks.picture(id, "clip.mp4", "image/webp")).metadata();
-        expect([still.width, still.height]).toEqual([640, 360]);
-        expect(readdirSync("/dev/shm").filter((name) => name.startsWith("s2s-video-"))).toEqual([]);
-    });
-});

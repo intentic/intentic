@@ -74,7 +74,7 @@ const repeatsText = (result: LogLineResult): string[] => {
     return result.matched > 10 && heavy.length > 0 ? [`Most repeated: ${heavy.map((group) => `${group.count}× "${group.template}"`).join("; ")}.`] : [];
 };
 
-export interface LinesView {
+interface LinesView {
     readonly what: string;
     readonly file: string;
     readonly level?: LevelName | undefined;

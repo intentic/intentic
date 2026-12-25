@@ -1,10 +1,10 @@
-import { readFileSync } from "node:fs";
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { writeFileAtomic } from "@intentic/base/fs";
 import { join } from "node:path";
 import { type ActiveHost, ActiveHostSchema, type Takeover, TakeoverSchema } from "@intentic/api-contract/ingress";
 import type { Logger } from "pino";
 import { z } from "zod";
+import { readJsonMarker, readJsonMarkerSync } from "../../store/plain-files/json-marker.js";
 
 /* ONE ACTIVE HOST PER SANDBOX, THE DAEMON'S SIDE (2026-11-11). The platform names the copy that runs a sandbox (api
  * active-host.ts) and tells every announcing copy whether it is that one. Two files on /history/.ic, shared with `ic`
@@ -34,58 +34,16 @@ const StandbyRecordSchema = z.object({
 });
 export type StandbyRecord = z.infer<typeof StandbyRecordSchema>;
 
-// One of the two files read through its own schema; a file that is missing, unreadable or not that shape is none.
-const readParsed = async <T>(path: string, schema: z.ZodType<T>): Promise<T | undefined> => {
-    let text: string;
-    try {
-        text = await readFile(path, "utf8");
-    } catch {
-        // allow(silent-catch): a file that is missing or unreadable is no record, which leaves this copy as it always was
-        return undefined;
-    }
-    try {
-        const parsed = schema.safeParse(JSON.parse(text));
-        return parsed.success ? parsed.data : undefined;
-    } catch {
-        // allow(silent-catch): half a file, or not JSON, is no record either
-        return undefined;
-    }
-};
-
-// The takeover ic left for this copy, or none; a malformed one is none.
-const readTakeover = async (historyRoot: string): Promise<Takeover | undefined> => {
-    return await readParsed(join(historyRoot, TAKEOVER_FILE), TakeoverSchema);
-};
-
-// The same, read at once: the announce reads it before every attempt, and an hourly read of a file this small never waits
-// on anything worth a turn of the event loop.
-export const readTakeoverNow = (historyRoot: string): Takeover | undefined => {
-    if (historyRoot === "") {
-        return undefined;
-    }
-    let text: string;
-    try {
-        text = readFileSync(join(historyRoot, TAKEOVER_FILE), "utf8");
-    } catch {
-        // allow(silent-catch): no marker, or one that cannot be read, is no takeover: this copy announces as it always did
-        return undefined;
-    }
-    try {
-        const parsed = TakeoverSchema.safeParse(JSON.parse(text));
-        return parsed.success ? parsed.data : undefined;
-    } catch {
-        // allow(silent-catch): half a marker is none; ic writes it whole and renames it into place
-        return undefined;
-    }
-};
+// The takeover ic left for this copy, read at once: the announce reads it before every attempt, and an hourly read of a
+// file this small never waits on anything worth a turn of the event loop. One that is missing or malformed is none.
+export const readTakeoverNow = (historyRoot: string): Takeover | undefined =>
+    historyRoot === "" ? undefined : readJsonMarkerSync(join(historyRoot, TAKEOVER_FILE), TakeoverSchema);
 
 export const removeTakeover = async (historyRoot: string): Promise<void> => {
     await rm(join(historyRoot, TAKEOVER_FILE), { force: true });
 };
 
-export const readStandby = async (historyRoot: string): Promise<StandbyRecord | undefined> => {
-    return await readParsed(join(historyRoot, STANDBY_FILE), StandbyRecordSchema);
-};
+export const readStandby = (historyRoot: string): Promise<StandbyRecord | undefined> => readJsonMarker(join(historyRoot, STANDBY_FILE), StandbyRecordSchema);
 
 // Atomically, so ic never reads half of one.
 export const writeStandby = async (historyRoot: string, record: StandbyRecord): Promise<void> => {
@@ -99,7 +57,7 @@ export const clearStandby = async (historyRoot: string): Promise<void> => {
 
 // Whether this boot is a standby copy's: the record says so and no takeover waits to be announced.
 export const standbyAtBoot = async (historyRoot: string): Promise<StandbyRecord | undefined> =>
-    (await readTakeover(historyRoot)) === undefined ? await readStandby(historyRoot) : undefined;
+    readTakeoverNow(historyRoot) === undefined ? await readStandby(historyRoot) : undefined;
 
 // The record a booting daemon holds itself to, said in its log; none for a daemon that does not own the container
 // (`historyRoot` empty).

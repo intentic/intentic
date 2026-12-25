@@ -52,7 +52,7 @@ export const histogramQuantile = (counts: ArrayLike<number>, total: number, q: n
 export const roundMs = (ms: number): number => (ms < 10 ? Math.round(ms * 100) / 100 : Math.round(ms));
 
 /** A histogram as a row stores it: the counts from the first occupied bucket (`b0`) to the last, zeros between kept. */
-export interface StoredHistogram {
+interface StoredHistogram {
     readonly b0: number;
     readonly b: readonly number[];
 }

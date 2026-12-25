@@ -3,6 +3,7 @@ import type { MessageReceipt } from "@intentic/sandbox-contract/schemas/agent";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
 import type { Said, Unsaid } from "../../seams/turn-starter.js";
+import { askParent } from "../runner-credentials.js";
 import type { RunnerIdentity } from "../runner-identity.js";
 
 /* A RUNNER STARTS NO TURN OF ITS OWN. Its sandbox arms watches and runs background jobs for the turns its parent
@@ -12,9 +13,6 @@ import type { RunnerIdentity } from "../runner-identity.js";
    could never land. Now every word the runner's sandbox has for such a conversation goes to the parent, which says it as
    its own wake: the turn it starts is dispatched to the runner from the parent like any other, followed, synced back and
    landed there (the parent's door is wake.routes.ts). A conversation the parent did not dispatch to this runner (none, today) stays the runner's own. */
-
-// Long enough for the parent to admit the words (a start, a steer or a queue); a wake that never answers is kept here.
-const WAKE_TIMEOUT_MS = 30_000;
 
 /** The runner's side: hands `said` to the parent, answered with what it did, or undefined to keep it here. */
 export const parentWake =
@@ -36,18 +34,9 @@ export const parentWake =
         };
         let answer: RunnerWakeAnswer;
         try {
-            const response = await fetch(runnerWakeUrl(identity.parentUrl), {
-                method: "POST",
-                headers: { authorization: `Bearer ${identity.token}`, "content-type": "application/json" },
-                body: JSON.stringify(body),
-                signal: AbortSignal.timeout(WAKE_TIMEOUT_MS),
-            });
-            if (!response.ok) {
-                throw new Error(`the parent answered ${response.status}`);
-            }
-            answer = RunnerWakeAnswerSchema.parse(await response.json());
+            answer = RunnerWakeAnswerSchema.parse(await askParent(identity, runnerWakeUrl(identity.parentUrl), body));
         } catch (error) {
-            // An older parent (404) or one out of reach: the wake goes on here, as it did before the door existed.
+            // An older parent (404) or one out of reach (half a minute is plenty to admit a start, a steer or a queue): the wake goes on here, as it did before the door existed.
             logger.warn({ err: error, conversationId: turn.conversationId }, "runner: the parent did not take a wake, so it is delivered here");
             return undefined;
         }

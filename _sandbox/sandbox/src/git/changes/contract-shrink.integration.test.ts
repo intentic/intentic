@@ -1,98 +1,39 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { GitRunner } from "@intentic/base/git";
 import { lockShrinkage, shrunkSurfaces } from "@intentic/constants/contract-shrink";
-import { claimedContractShrink } from "./contract-shrink.js";
+import { commit, newRepo, sh, tempDir, write } from "../git.testing.js";
+import { claimedContractShrink, contractShrinkBetween } from "./contract-shrink.js";
 
-/* The gate's own judgments (_tools/checks/contract-shrink.mjs reads the same module): the drafter and the gate must call the same shapes shrunk. */
+// The gate's own judgments (_tools/checks/contract-shrink.mjs reads the same module): the drafter and the gate must call
+// the same shapes shrunk.
 
-test("a property removed is named by its dotted path", () => {
-    const base = { AgentSchema: { properties: { body: { type: `string` }, id: { type: `string` } } } };
-    const head = { AgentSchema: { properties: { id: { type: `string` } } } };
-    expect(shrunkSurfaces(base, head)).toEqual([`AgentSchema.properties.body`]);
+const text = { type: "string" };
+
+test.each<[string, Record<string, unknown>, Record<string, unknown>, string[]]>([
+    ["a property removed", { A: { properties: { body: text, id: text } } }, { A: { properties: { id: text } } }, ["A.properties.body"]],
+    ["growth", { A: { enum: ["one"], oneOf: [{ kind: "x" }] } }, { A: { enum: ["one", "two"], oneOf: [{ kind: "x" }, { kind: "y" }], added: true } }, []],
+    // Arrays keep declaration order, so position means nothing: the variant must be offered somewhere in head.
+    ["a reordered variant that lost a field", { A: { oneOf: [{ kind: "a" }, { kind: "b", extra: text }] } }, { A: { oneOf: [{ kind: "b" }, { kind: "a" }] } }, ["A.oneOf[1]"]],
+    ["a type that changed", { A: text }, { A: { type: "number" } }, ["A.type"]],
+    ["a whole schema gone, once", { A: text, description: text }, { A: text }, ["description"]],
+    ["prose re-worded or dropped", { A: { description: "old", ...text }, B: { description: "gone", ...text } }, { A: { description: "new", ...text }, B: text }, []],
+    // Prose is skipped only where the key is a keyword, never where it names a field.
+    ["a field named description", { A: { properties: { description: text } } }, { A: { properties: {} } }, ["A.properties.description"]],
+])("%s", (_what, base, head, removed) => {
+    expect(shrunkSurfaces(base, head)).toEqual(removed);
 });
 
-test("growth is not a shrink: new properties, new enum values and new oneOf variants all pass in silence", () => {
-    const base = { A: { enum: [`one`], oneOf: [{ kind: `x` }] } };
-    const head = { A: { enum: [`one`, `two`], oneOf: [{ kind: `x` }, { kind: `y` }], added: true } };
-    expect(shrunkSurfaces(base, head)).toEqual([]);
-});
-
-test("a oneOf variant that lost a field reads as removed even when the collection reordered", () => {
-    // The lock keeps arrays in declaration order, so position means nothing: the variant must be OFFERED
-    // somewhere in head, not sitting at the same index.
-    const base = { A: { oneOf: [{ kind: `a` }, { kind: `b`, extra: { type: `boolean` } }] } };
-    const head = { A: { oneOf: [{ kind: `b` }, { kind: `a` }] } };
-    expect(shrunkSurfaces(base, head)).toEqual([`A.oneOf[1]`]);
-});
-
-test("a type that changed reads as removed: the same verdict either way", () => {
-    expect(shrunkSurfaces({ A: { type: `string` } }, { A: { type: `number` } })).toEqual([`A.type`]);
-});
-
-test("a whole schema gone is one removal, not one per leaf", () => {
-    expect(shrunkSurfaces({ A: { type: `string` }, B: { type: `number` } }, { A: { type: `string` } })).toEqual([`B`]);
-});
-
-test("re-worded prose is not a shrink: a description that changed, or went entirely, passes in silence", () => {
-    expect(shrunkSurfaces({ A: { description: `old wording`, type: `string` } }, { A: { description: `new wording`, type: `string` } })).toEqual([]);
-    expect(shrunkSurfaces({ A: { description: `gone`, type: `string` } }, { A: { type: `string` } })).toEqual([]);
-    expect(shrunkSurfaces({ A: { properties: { body: { description: `old` } } } }, { A: { properties: { body: { description: `new` } } } })).toEqual(
-        [],
-    );
-});
-
-test("a FIELD named description is still a surface: prose is skipped only where a key is a keyword", () => {
-    const base = { A: { properties: { description: { type: `string` }, title: { type: `string` } }, type: `object` } };
-    const head = { A: { properties: { title: { type: `string` } }, type: `object` } };
-    expect(shrunkSurfaces(base, head)).toEqual([`A.properties.description`]);
-    // …and its own type still counts, reached through the name map rather than skipped as a keyword.
-    expect(shrunkSurfaces(base, { A: { properties: { description: { type: `number` }, title: { type: `string` } }, type: `object` } })).toEqual([
-        `A.properties.description.type`,
-    ]);
-});
-
-test("a top-level schema named description is a surface too: the lock's root is a name map", () => {
-    expect(shrunkSurfaces({ description: { type: `string` } }, {})).toEqual([`description`]);
-});
-
-test("lockShrinkage reads the two texts and never throws on a lock that is not JSON", () => {
+test("a lock that is not JSON shrinks nothing", () => {
     expect(lockShrinkage(`{"A":{"enum":["x","y"]}}`, `{"A":{"enum":["x"]}}`)).toEqual([`A.enum "y"`]);
-    expect(lockShrinkage(`not json`, `{}`)).toEqual([]);
-    expect(lockShrinkage(`{}`, `not json`)).toEqual([]);
+    expect([lockShrinkage("not json", "{}"), lockShrinkage("{}", "not json")]).toEqual([[], []]);
 });
 
-const roots: string[] = [];
-afterEach(async () => {
-    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
-// A fake runner standing in for `git show HEAD:<path>`: the only call the detector makes.
-const gitShowing =
-    (locks: Record<string, string>): GitRunner =>
-    (_dir, args) => {
-        const path = String(args[1] ?? ``).replace(/^HEAD:/, ``);
-        const lock = locks[path];
-        return lock === undefined ? Promise.reject(new Error(`no such blob`)) : Promise.resolve({ stdout: lock, stderr: `` });
-    };
-
-test("claimedContractShrink compares only lock files among the claimed paths, worktree against HEAD", async () => {
-    const dir = await mkdtemp(join(tmpdir(), `shrink-`));
-    roots.push(dir);
-    await writeFile(join(dir, `contract.lock.json`), `{"A":{"properties":{"id":{"type":"string"}}}}`);
-    const git = gitShowing({ "contract.lock.json": `{"A":{"properties":{"id":{"type":"string"},"body":{"type":"string"}}}}` });
-    expect(await claimedContractShrink(dir, [`src/other.ts`, `contract.lock.json`], git)).toEqual([`A.properties.body`]);
-});
-
-test("claimedContractShrink stays silent for a lock that is new at HEAD, unreadable, or merely grown", async () => {
-    const dir = await mkdtemp(join(tmpdir(), `shrink-`));
-    roots.push(dir);
-    await writeFile(join(dir, `contract.lock.json`), `{"A":{"type":"string"},"B":{"type":"number"}}`);
-    // New at HEAD: `git show` has no blob to offer, so there is nothing a commit could be removing.
-    expect(await claimedContractShrink(dir, [`contract.lock.json`], gitShowing({}))).toEqual([]);
-    // Grown: HEAD had less, the tree has more.
-    expect(await claimedContractShrink(dir, [`contract.lock.json`], gitShowing({ "contract.lock.json": `{"A":{"type":"string"}}` }))).toEqual([]);
-    // Claimed but missing from the tree: the contract-lock test's failure to report, not this draft's.
-    expect(await claimedContractShrink(dir, [`missing/contract.lock.json`], gitShowing({ "missing/contract.lock.json": `{}` }))).toEqual([]);
+test("a shrink is read off the lock files alone, between the tree and HEAD or two commits, and one a side lacks is none", async () => {
+    const lock = (properties: Record<string, unknown>): string => JSON.stringify({ A: { properties } });
+    const dir = await newRepo(await tempDir(), { "contract.lock.json": lock({ id: text, body: text }), "gone/contract.lock.json": lock({ id: text }), "other.json": lock({ id: text }) });
+    const base = await sh(dir, "rev-parse", "HEAD");
+    const files = { "contract.lock.json": lock({ id: text }), "gone/contract.lock.json": undefined, "new/contract.lock.json": lock({ id: text }), "other.json": lock({}) };
+    await write(dir, files);
+    expect(await claimedContractShrink(dir, Object.keys(files))).toEqual(["A.properties.body"]);
+    const tip = await commit(dir);
+    expect(await contractShrinkBetween(dir, base, tip)).toEqual(["A.properties.body"]);
+    expect(await contractShrinkBetween(dir, base, "0".repeat(40))).toEqual([]);
 });

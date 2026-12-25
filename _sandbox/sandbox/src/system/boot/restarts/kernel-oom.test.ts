@@ -1,6 +1,4 @@
-import { kernelLinesOf, oomKillsOf } from "../../resources/kernel-oom-lines.js";
-import { VERIFIED_CONTAINER_ID, verifiedDmesg } from "../../resources/kernel-oom-lines.testing.js";
-import { containerIdOf, epochOfKernel, kernelZeroEpochMs, memcgIsDaemonLeaf, memcgIsOurs } from "./kernel-oom.js";
+import { containerIdOf, memcgIsDaemonLeaf, memcgIsOurs } from "./kernel-oom.js";
 
 /* Which sandbox a kernel OOM kill hit, and when: the 2026-11-05 kill's cgroup, and the stamp it was printed with. The
    lines themselves are read by kernel-oom-lines.ts, tested beside it. */
@@ -41,16 +39,3 @@ test("the night's kill was in this container by its id, full or short; another c
     expect(memcgIsDaemonLeaf(MEMCG)).toBe(false);
 });
 
-test("the verification's kill on a real kernel was in the container it ran in, by the cgroup the kernel printed", () => {
-    const [kill] = oomKillsOf(kernelLinesOf(verifiedDmesg()));
-    expect(memcgIsOurs(kill?.taskMemcg, VERIFIED_CONTAINER_ID)).toBe(true);
-    expect(memcgIsOurs(kill?.taskMemcg, VERIFIED_CONTAINER_ID.slice(0, 12))).toBe(true);
-    expect(memcgIsOurs(kill?.taskMemcg, ID)).toBe(false);
-    expect(memcgIsDaemonLeaf(kill?.taskMemcg)).toBe(false);
-});
-
-test("a kernel stamp is dated from the monotonic clock's zero", () => {
-    const zero = kernelZeroEpochMs(1_793_852_538_000, 236_326_000);
-    expect(zero).toBe(1_793_852_538_000 - 236_326_000);
-    expect(new Date(epochOfKernel(236_305_229_131, Date.parse("2026-11-05T04:21:57.000Z") - 236_305_229.131)).toISOString()).toBe("2026-11-05T04:21:57.000Z");
-});

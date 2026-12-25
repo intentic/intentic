@@ -4,24 +4,15 @@ import { forgetRemoteRequest, forgetRemoteRequestsOf, noteRemoteRequest, remoteR
 
 beforeEach(() => resetRemoteRequests());
 
-test("an id remembers the machine and the conversation it was raised for", () => {
-    noteRemoteRequest("req-1", { runnerId: "rog", conversationId: "c1" });
-    expect(remoteRequestOf("req-1")).toEqual({ runnerId: "rog", conversationId: "c1" });
-    expect(remoteRequestOf("never-raised")).toBeUndefined();
-});
-
-test("a card's resolution forgets it: a late answer must not be sent at a runner that closed it", () => {
-    noteRemoteRequest("req-1", { runnerId: "rog", conversationId: "c1" });
-    forgetRemoteRequest("req-1");
-    expect(remoteRequestOf("req-1")).toBeUndefined();
-});
-
-test("a turn ending drops every card it still had parked, and leaves other conversations alone", () => {
+test("an id is known until its card resolves, or the turn that raised it ends, other conversations left alone", () => {
     noteRemoteRequest("a", { runnerId: "rog", conversationId: "c1" });
     noteRemoteRequest("b", { runnerId: "rog", conversationId: "c1" });
     noteRemoteRequest("c", { runnerId: "omen", conversationId: "c2" });
-    forgetRemoteRequestsOf("c1");
+    // A late answer must not be sent at a runner that closed the card.
+    forgetRemoteRequest("a");
     expect(remoteRequestOf("a")).toBeUndefined();
+    expect(remoteRequestOf("b")).toEqual({ runnerId: "rog", conversationId: "c1" });
+    forgetRemoteRequestsOf("c1");
     expect(remoteRequestOf("b")).toBeUndefined();
     expect(remoteRequestOf("c")).toEqual({ runnerId: "omen", conversationId: "c2" });
 });

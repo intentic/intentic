@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import type { Model, ModelBadge } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { containerKeyEnv } from "../../seams/sealed-env.js";
-import { jsonLines } from "../stdio/child-output.js";
+import { jsonLines } from "@intentic/base/json-lines";
+import { codexBaseEnv } from "./codex-config.js";
 import { codexBinary } from "./codex-path.js";
 
 // The Codex runtime's own catalog, read from the CLI that will run the turn (app-server `model/list`): display names,
@@ -91,6 +92,8 @@ const requestModelList = async (binary: string, env: Record<string, string>): Pr
             };
             const timer = setTimeout(() => done(() => reject(new Error("Codex app-server did not answer model/list"))), LIST_TIMEOUT_MS);
             child.once("error", (error) => done(() => reject(error)));
+            // A CLI that dies before it reads leaves these writes on a broken pipe, which unheard would end the daemon.
+            child.stdin.on("error", (error) => done(() => reject(error)));
             child.once("exit", () => done(() => reject(new Error("Codex app-server exited before answering model/list"))));
             void (async () => {
                 for await (const line of jsonLines(child.stdout)) {
@@ -117,18 +120,9 @@ const requestModelList = async (binary: string, env: Record<string, string>): Pr
     }
 };
 
-// CODEX_HOME pinned to the workspace auth store so the catalog is the signed-in account's, and CODEX_API_KEY dropped
-// for the same reason the turn path drops it: a daemon-side bearer must not decide a native account's catalog.
-const listEnv = (codexHome: string): Record<string, string> => {
-    const env: Record<string, string> = {};
-    for (const [key, value] of Object.entries(process.env)) {
-        if (value !== undefined && key !== "CODEX_API_KEY") {
-            env[key] = value;
-        }
-    }
-    // The container's own key, as the turn path hands it: the daemon's environment no longer holds it (sealed-env.ts).
-    return { ...env, ...containerKeyEnv("codex"), CODEX_HOME: codexHome };
-};
+// CODEX_HOME pinned to the workspace auth store so the catalog is the signed-in account's; the container's own key as the
+// turn path hands it, since the daemon's environment no longer holds it (sealed-env.ts).
+const listEnv = (codexHome: string): Record<string, string> => ({ ...codexBaseEnv(), ...containerKeyEnv("codex"), CODEX_HOME: codexHome });
 
 // Empty for every failure (no CLI in the image, an app-server that won't start, a malformed answer): this source
 // enriches the catalog, so losing it costs metadata, never the models themselves.

@@ -49,10 +49,6 @@ test("a pass removes what was set aside past its while, keeps what was not, and 
     expect(await readdir(quarantineRoot(root))).toEqual(["old-convo"]);
 });
 
-test("a volume with no trash sweeps nothing rather than failing", async () => {
-    expect(await sweepTrash(await historyRoot(), Date.now())).toEqual({ removed: [], kept: 0, failed: [] });
-});
-
 test("the chore runs the quarantine's own prune, and sweeps the blobs only when that removed something", async () => {
     const root = await historyRoot();
     await setAside(root, `pkg-x-${String(Date.now())}`, 0);

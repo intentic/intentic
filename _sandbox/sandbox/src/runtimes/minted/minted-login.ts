@@ -5,6 +5,7 @@ import type { AllowanceGroup } from "@intentic/sandbox-contract/schemas/provider
 import type { SignInCatcher } from "@intentic/sandbox-contract/schemas/loopback-catch";
 import type { Logger } from "pino";
 import { type ArmedCatch, armLoopbackCatch, liveCatchersOf, type LoopbackBridgeDeps, type LoopbackTarget } from "../../agent/providers/accounts/loopback-bridge.js";
+import { signInOutcomes } from "../../agent/providers/accounts/sign-in-outcomes.js";
 import { opt } from "../../opt.js";
 import type { MintedStore } from "./minted-credentials.js";
 
@@ -58,18 +59,18 @@ export type MintedLoginDriver = (context: MintedLoginContext) => Promise<MintedL
 // Floor for a vendor that publishes no deadline of its own; both current flows do publish one, so this rarely applies.
 const DEFAULT_LOGIN_WINDOW_MS = 10 * 60_000;
 
+const STOPPED = "The sign-in was stopped or ran out of time: start it again.";
+const NOT_WAITING = "That sign-in is no longer waiting: start it again.";
+
 interface PendingLogin {
     readonly provider: MintedProvider;
     readonly variant: MintedVariant;
     // The state this attempt issued, matched against a pasted address. Blank for a device flow.
     readonly state: string;
     readonly abort: AbortController;
-    readonly expiresAt: number;
-    // Hand the parsed authorization code to a redirect driver that is waiting for it.
-    readonly deliver: (code: string) => void;
-    // Fail the wait outright, for an address that carried the vendor's error instead of a grant: the card says so
-    // immediately rather than spinning until the deadline.
-    readonly fail: (message: string) => void;
+    // The authorization code a redirect driver waits for: resolved with the parsed one, or rejected outright for an address
+    // that carried the vendor's error instead, so the card says so at once rather than spinning until the deadline.
+    readonly grant: PromiseWithResolvers<string>;
     // The watch on the owner's machines for a redirect flow's landing, read by status for who still watches.
     readonly caught: ArmedCatch | undefined;
 }
@@ -78,19 +79,7 @@ interface PendingLogin {
 // in flight, since its poll died with the process.
 const pending = new Map<string, PendingLogin>();
 
-// How each attempt ended, kept a while after it left `pending` so a card polling the attempt reads the outcome rather
-// than "no longer waiting"; bounded by time, since nothing else ever reads it.
-const OUTCOME_KEPT_MS = 15 * 60_000;
-const outcomes = new Map<string, { readonly provider: MintedProvider; readonly status: LoginStatus; readonly at: number }>();
-const settleOutcome = (handshake: string, provider: MintedProvider, status: LoginStatus): void => {
-    const now = Date.now();
-    for (const [id, outcome] of outcomes) {
-        if (now - outcome.at > OUTCOME_KEPT_MS) {
-            outcomes.delete(id);
-        }
-    }
-    outcomes.set(handshake, { provider, status, at: now });
-};
+const outcomes = signInOutcomes();
 
 export interface StartedMintedLogin {
     readonly url: string;
@@ -129,20 +118,15 @@ export const startMintedLogin = async (deps: MintedLoginDeps): Promise<StartedMi
     }
     const handshake = randomUUID();
     const abort = new AbortController();
-    let deliver: (code: string) => void = () => {};
-    let fail: (message: string) => void = () => {};
-    const grantPromise = new Promise<string>((resolve, reject) => {
-        deliver = resolve;
-        fail = (message) => reject(new Error(message));
-    });
+    const grant = Promise.withResolvers<string>();
     // Nothing awaits this promise on a device flow, and an unhandled rejection still warns at the process level, so
     // it's claimed here.
-    grantPromise.catch(() => undefined);
+    grant.promise.catch(() => undefined);
 
     const attempt = await deps.driver({
         variant,
         signal: abort.signal,
-        grant: () => grantPromise,
+        grant: () => grant.promise,
         fetchImpl: deps.fetchImpl ?? fetch,
     });
     const expiresAt = attempt.expiresAt > Date.now() ? attempt.expiresAt : Date.now() + DEFAULT_LOGIN_WINDOW_MS;
@@ -155,12 +139,23 @@ export const startMintedLogin = async (deps: MintedLoginDeps): Promise<StartedMi
             : armLoopbackCatch(deps.bridge, { id: handshake, ...attempt.loopback, state: attempt.state, expiresAt, title: variant.label }, async (url) =>
                   completeMintedLogin({ provider: deps.provider, handshake, redirectUrl: url }),
               );
-    pending.set(handshake, { provider: deps.provider, variant, state: attempt.state, abort, expiresAt, deliver, fail, caught });
-    abort.signal.addEventListener("abort", () => caught?.disarm(), { once: true });
+    pending.set(handshake, { provider: deps.provider, variant, state: attempt.state, abort, grant, caught });
+    // A redirect driver is waiting on the grant, which nobody brings to an attempt that was stopped or ran out of time:
+    // refused here, or that attempt would read as waiting for ever.
+    abort.signal.addEventListener(
+        "abort",
+        () => {
+            caught?.disarm();
+            grant.reject(new Error(STOPPED));
+        },
+        { once: true },
+    );
 
     void attempt
         .settle()
         .then(async (credential) => {
+            // Stopped or disconnected while the vendor was minting: the key must not land in a store just cleared.
+            abort.signal.throwIfAborted();
             const account = await deps.store.connect({
                 apiKey: credential.apiKey,
                 variant: variant.id,
@@ -168,16 +163,16 @@ export const startMintedLogin = async (deps: MintedLoginDeps): Promise<StartedMi
                 ...opt("signInToken", credential.signInToken),
             });
             deps.onConnected(account, credential.allowance);
-            settleOutcome(handshake, deps.provider, { status: "ok", account });
+            outcomes.settled(handshake, { status: "ok", account });
             deps.logger.info({ provider: deps.provider, variant: variant.id, account: account.id }, "minted provider: sign-in completed");
         })
         .catch((error: unknown) => {
             if (abort.signal.aborted) {
-                settleOutcome(handshake, deps.provider, { status: "error", error: "The sign-in was stopped or ran out of time: start it again." });
+                outcomes.settled(handshake, { status: "error", error: STOPPED });
                 deps.logger.info({ provider: deps.provider, handshake }, "minted provider: sign-in abandoned");
                 return;
             }
-            settleOutcome(handshake, deps.provider, { status: "error", error: error instanceof Error && error.message !== "" ? error.message : "The sign-in failed." });
+            outcomes.settled(handshake, { status: "error", error: error instanceof Error && error.message !== "" ? error.message : "The sign-in failed." });
             deps.logger.warn({ err: error, provider: deps.provider, variant: variant.id }, "minted provider: sign-in failed");
         })
         .finally(() => {
@@ -204,10 +199,7 @@ export const mintedLoginStatus = (provider: MintedProvider, handshake: string): 
     if (entry !== undefined && entry.provider === provider) {
         return { status: "wait", ...liveCatchersOf(entry.caught) };
     }
-    const outcome = outcomes.get(handshake);
-    return outcome !== undefined && outcome.provider === provider
-        ? outcome.status
-        : { status: "error", error: "That sign-in is no longer waiting: start it again." };
+    return outcomes.of(handshake) ?? { status: "error", error: NOT_WAITING };
 };
 
 // Parses the grant out of a pasted address (or bare query string); `authCode` is checked before `code`, since BigModel
@@ -235,7 +227,7 @@ const parseRedirect = (redirectUrl: string): { readonly code: string; readonly s
 export const completeMintedLogin = (input: { readonly provider: MintedProvider; readonly handshake: string; readonly redirectUrl: string }): void => {
     const entry = pending.get(input.handshake);
     if (entry === undefined || entry.provider !== input.provider) {
-        throw new Error("That sign-in is no longer waiting: start it again.");
+        throw new Error(NOT_WAITING);
     }
     if (entry.variant.flow !== "redirect") {
         // A device sign-in has nothing to hand back; without this, a confused caller would be told nothing while the
@@ -244,7 +236,7 @@ export const completeMintedLogin = (input: { readonly provider: MintedProvider; 
     }
     const parsed = parseRedirect(input.redirectUrl);
     if (parsed.error !== undefined) {
-        entry.fail(parsed.error);
+        entry.grant.reject(new Error(parsed.error));
         throw new Error(parsed.error);
     }
     if (parsed.code === "") {
@@ -255,7 +247,7 @@ export const completeMintedLogin = (input: { readonly provider: MintedProvider; 
     if (entry.state !== "" && parsed.state !== entry.state) {
         throw new Error("That address belongs to a different sign-in: use the one this attempt opened.");
     }
-    entry.deliver(parsed.code);
+    entry.grant.resolve(parsed.code);
 };
 
 // Stop waiting on a sign-in nobody completed. Unknown ids are a no-op: the attempt has already expired or already

@@ -5,7 +5,7 @@
 // A reading consumer takes each frame as it lands, so a live one never nears either bound.
 export const MAX_BACKLOG_FRAMES = 256;
 // Milliseconds the oldest frame may wait: a consumer that has taken nothing for this long has stopped reading.
-export const MAX_BACKLOG_WAIT_MS = 120_000;
+const MAX_BACKLOG_WAIT_MS = 120_000;
 
 export interface Framed<T> {
     readonly frame: T;

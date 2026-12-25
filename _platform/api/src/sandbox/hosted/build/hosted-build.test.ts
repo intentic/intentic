@@ -247,7 +247,7 @@ const sandboxFly = (state: `started` | `stopped`) => {
     return Object.assign(fly, { graphql: sent });
 };
 // SAFETY: the fake holds the config fly.ts last wrote, which is a FlyMachineConfig.
-const configOf = (fly: ReturnType<typeof sandboxFly>) => fly.machines.get(`m1`)?.config as { image: string; env: Record<string, string> };
+const configOf = (fly: ReturnType<typeof sandboxFly>) => fly.machines.get(`m1`)?.config as { image: string; env: Record<string, string>; guest: unknown };
 
 afterEach(() => {
     unstubAllGlobals();
@@ -557,14 +557,15 @@ describe(`the builder's report`, () => {
     });
 
     // Nothing but the machine's own environment records the folder a project's machine was made for, so it rides over from
-    // the config the build's replaces. A Machines deploy token expires by itself: nothing is revoked over GraphQL.
-    it(`on a running machine, starts it again on the new image, a project's folder kept`, async () => {
+    // the config the build's replaces; its size is its row's, whatever the plan gives today. A Machines deploy token expires by itself: nothing is revoked over GraphQL.
+    it(`on a running machine, starts it again on the new image, a project's folder and its size kept`, async () => {
         const fly = sandboxFly(`started`);
         const held = fly.machines.get(`m1`);
         fly.machines.set(`m1`, { ...held!, config: { ...held!.config, env: { [ENV_PROJECT_DIR]: `${WORKSPACE_ROOT}/my-app` } } });
-        const prisma = withBuild(buildRow({ tokenId: null }));
+        const prisma = withBuild(buildRow({ tokenId: null, machine: machineRow({ cpus: 2, memoryMb: 8192 }) }));
         expect(await reportHostedBuild(prisma, config(), logger, `b1`, `s3cret`, { exitCode: 0, digest: DIGEST, log: `` })).toBe(`done`);
         expect(fly.graphql).toEqual([]);
+        expect(configOf(fly).guest).toEqual({ cpu_kind: `shared`, cpus: 2, memory_mb: 8192 });
         expect([configOf(fly).image, configOf(fly).env[ENV_PROJECT_DIR]]).toEqual([
             `registry.fly.io/intentic-sbx-abc@${DIGEST}`,
             `${WORKSPACE_ROOT}/my-app`,

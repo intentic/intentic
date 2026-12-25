@@ -26,10 +26,9 @@ export interface LeftoverPolicy {
     // Every live tmux pane's root pid; a stamped process descending from one is never touched here.
     readonly panePids: ReadonlySet<number>;
     // The panes of sessions nobody tagged (not one of the sandbox's own names, no owner), which a person or a program
-    // made by hand: they shield a stamped process under them only while it is younger than `untaggedShieldMs`, so a
+    // made by hand: they shield a stamped process under them only while it is younger than UNTAGGED_SHIELD_MS, so a
     // session nothing will ever close cannot hold a finished turn's process for the life of the sandbox (2026-10-05).
     readonly untaggedPanePids?: ReadonlySet<number>;
-    readonly untaggedShieldMs?: number;
     // This daemon's own pid: a `one-shot` helper is live while its parent is, which is this daemon or another process of
     // the same helper (2026-10-05). Absent, a one-shot is judged like any owner nothing reports live.
     readonly selfPid?: number;
@@ -59,8 +58,11 @@ const underPane = (pid: number, parents: ReadonlyMap<number, number>, panePids: 
 // Whether a pane holds this process: it leads the session the process keeps, or sits above it. A pane leads the session
 // everything it starts keeps, so a server whose launcher exited (parented by init now, out of the walk's reach) is
 // still under its pane: a background job left running for the person, say.
-const heldBy = (pid: number, session: number | undefined, parents: ReadonlyMap<number, number>, panes: ReadonlySet<number>): boolean =>
-    panes.size > 0 && ((session !== undefined && panes.has(session)) || underPane(pid, parents, panes));
+export const heldByPane = (
+    { pid, session }: { readonly pid: number; readonly session?: number | undefined },
+    parents: ReadonlyMap<number, number>,
+    panes: ReadonlySet<number>,
+): boolean => panes.size > 0 && ((session !== undefined && panes.has(session)) || underPane(pid, parents, panes));
 
 // A one-shot helper's process is live while its parent is: the daemon that asked, or the helper process above it. One
 // whose parent died was reparented to init or a subreaper, which is neither.
@@ -74,16 +76,16 @@ const oneShotParented = (pid: number, scanned: ReadonlyMap<number, SweptProcess>
 export const leftoverProcesses = (scanned: readonly SweptProcess[], policy: LeftoverPolicy): Leftover[] => {
     const { group, ownerLive, ownerKnown, panePids } = policy;
     const untagged = policy.untaggedPanePids ?? new Set<number>();
-    const shieldMs = policy.untaggedShieldMs ?? UNTAGGED_SHIELD_MS;
     const parents = new Map(scanned.map((entry) => [entry.pid, entry.ppid]));
     const byPid = new Map(scanned.map((entry) => [entry.pid, entry]));
     const leftovers: Leftover[] = [];
-    for (const { pid, pgrp, owner, session, ageMs } of scanned) {
-        if (owner === undefined || (pgrp !== group && !ownerKnown(owner)) || heldBy(pid, session, parents, panePids)) {
+    for (const entry of scanned) {
+        const { pid, pgrp, owner, ageMs } = entry;
+        if (owner === undefined || (pgrp !== group && !ownerKnown(owner)) || heldByPane(entry, parents, panePids)) {
             continue;
         }
         // An age nobody could read is young: the shield stays up rather than come down on a guess.
-        if (heldBy(pid, session, parents, untagged) && (ageMs === undefined || ageMs < shieldMs)) {
+        if (heldByPane(entry, parents, untagged) && (ageMs === undefined || ageMs < UNTAGGED_SHIELD_MS)) {
             continue;
         }
         if (owner === ONE_SHOT_OWNER && policy.selfPid !== undefined && oneShotParented(pid, byPid, policy.selfPid)) {

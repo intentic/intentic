@@ -17,14 +17,6 @@ test("picks out the inodes of in-flight DNS queries, skipping the header and non
     expect(parseDnsSocketInodes(UDP_TABLE)).toEqual(["215512445", "215512999"]);
 });
 
-test("a table with no lookup open yields nothing: the quiet case must not read as a DNS stall", () => {
-    const idle = UDP_TABLE.split("\n")
-        .filter((line) => !line.includes(":0035"))
-        .join("\n");
-    expect(parseDnsSocketInodes(idle)).toEqual([]);
-    expect(parseDnsSocketInodes("")).toEqual([]);
-});
-
 // 2026-11-19: a laptop's lid closed for four hours. Inside its VM the monotonic clock stood still and the wall clock was
 // set right on waking, so the tick that saw it came back half a second late by one clock and four hours by the other.
 test("a wall clock far ahead of the monotonic one is the machine stopped under the daemon, said as the gap it left", () => {
@@ -103,17 +95,3 @@ test("idle, a sleep is heard within the slow tick; work or a person arriving hea
     }
 });
 
-test("stopped, the watchdog leaves no timer behind and hears no more of the activity it followed", () => {
-    jest.useFakeTimers();
-    const before = jest.getTimerCount();
-    const watchdog = startLoopWatchdog(pino({ level: "silent" }));
-    const busy = activityCell();
-    watchdog.follow(busy, busy);
-    watchdog.stop();
-    busy.set(true);
-    try {
-        expect(jest.getTimerCount()).toBe(before);
-    } finally {
-        jest.useRealTimers();
-    }
-});

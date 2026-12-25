@@ -1,6 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { writeFileAtomic } from "@intentic/base/fs";
 
 // Loose refs a crash zeroed (refs/stash came back all NUL on 10-30): a ref file is a sha or a `ref:` line and nothing
 // else, so anything else is damage. Its reflog keeps where it last pointed, which is put back when that commit is still
@@ -65,9 +64,4 @@ export const badRefs = async (commonDir: string): Promise<BadRef[]> => {
         }
     }
     return bad;
-};
-
-/** Points a damaged ref back at a sha, written whole. */
-export const restoreRef = async (commonDir: string, path: string, sha: string): Promise<void> => {
-    await writeFileAtomic(join(commonDir, path), `${sha}\n`);
 };

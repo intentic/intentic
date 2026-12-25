@@ -44,7 +44,7 @@ import { breakingNotes, MAX_UPDATE_NOTES, updateNotes, withdrawnRelease } from "
 import { preparingUpdate, stagedUpdate, updateOutcome } from "./updates/staged-update.js";
 import { fileUpdateSkip, updateOffered } from "./updates/update-skip.js";
 import { autoUpdater } from "./updates/auto-update.js";
-import { opt } from "../opt.js";
+import { opt, present } from "../opt.js";
 import { runtimeHealth } from "../agent/providers/adapter-health.js";
 import { runningSandboxOf } from "../environment/sandbox-info.js";
 import { buildId } from "../version.js";
@@ -102,18 +102,13 @@ async function* systemEvents(
     { clientId, roster, capacity }: EventsAsk,
     principal?: Principal,
 ): AsyncGenerator<SystemEvent> {
+    if (signal?.aborted === true) {
+        return;
+    }
     const controller = new AbortController();
     const abort = controller.signal;
-    if (abort.aborted) {
-        return;
-    }
     const abortFromCaller = (): void => controller.abort();
     signal?.addEventListener("abort", abortFromCaller);
-    if (signal?.aborted === true) {
-        controller.abort();
-        signal.removeEventListener("abort", abortFromCaller);
-        return;
-    }
     // A narrowed caller's stream is cut frame by frame (auth/fleet-scope.ts): a guest's own conversations and no
     // paths, a fenced member's own folders. Resolved once here rather than per frame, which a file read cannot be;
     // editing an area revokes the connection, so this can never outlive the grant it was read from.
@@ -307,11 +302,10 @@ const listTerminals = async (services: Services): Promise<TerminalsList> => {
         }
         // Every row carries its activity clock, exit status, and a command if busy; `running` differs per
         // kind.
-        const busy = foreground(liveCommand);
         const seen = {
             activityAt,
-            ...(exitCode !== undefined ? { exitCode } : {}),
-            ...(busy !== undefined ? { command: busy } : {}),
+            ...opt("exitCode", exitCode),
+            ...opt("command", foreground(liveCommand)),
         };
         if (name.startsWith(WEB_SESSION_PREFIX)) {
             return [{ name, kind: "shell" as const, running: true, ...seen }];
@@ -323,7 +317,6 @@ const listTerminals = async (services: Services): Promise<TerminalsList> => {
         if (name.startsWith(AGENT_SESSION_PREFIX)) {
             // `help` isn't tmux's own state: the agent is parked on a prompt; rides this list since the
             // panel polls it.
-            const help = terminalHelpFor(name);
             return [
                 {
                     name,
@@ -331,7 +324,7 @@ const listTerminals = async (services: Services): Promise<TerminalsList> => {
                     kind: "agent" as const,
                     running: live || liveAgentSessions.has(name),
                     ...seen,
-                    ...(help === undefined ? {} : { help }),
+                    ...opt("help", terminalHelpFor(name)),
                 },
             ];
         }
@@ -368,7 +361,6 @@ export const createSystemRoutes = (services: Services) => {
             // Reads background-warmed caches synchronously; a cold cache omits the field and the browser's query
             // refetches.
             const latest = latestVersion();
-            const runtimes = runtimeHealth();
             // The host machine's own build status and its last word on the version, unknowable to the daemon; read
             // fresh from /history, never cached, like the owner's skip beside them.
             const [staged, preparing, lastUpdate, skippedVersion, autoUpdate] = await Promise.all([
@@ -378,7 +370,6 @@ export const createSystemRoutes = (services: Services) => {
                 fileUpdateSkip(services.config.historyRoot).skipped(),
                 autoUpdater()?.state(),
             ]);
-            const withdrawn = withdrawnRelease(info.version);
             // Capped so a long-neglected sandbox gets a card, not a scroll; the remainder travels as a count.
             const notes = updateNotes(info.version);
             const shown = notes.slice(0, MAX_UPDATE_NOTES);
@@ -387,17 +378,10 @@ export const createSystemRoutes = (services: Services) => {
             return {
                 ...info,
                 ...(latest !== undefined ? { latest, updateAvailable: updateOffered(latest, info.version, skippedVersion) } : {}),
-                ...(runtimes !== undefined ? { runtimes } : {}),
                 ...(shown.length > 0 ? { updateNotes: shown } : {}),
                 ...(notes.length > shown.length ? { moreUpdateNotes: notes.length - shown.length } : {}),
                 ...(breaking.length > 0 ? { breakingNotes: breaking } : {}),
-                ...(staged !== undefined ? { staged } : {}),
-                ...opt("preparing", preparing),
-                ...opt("lastUpdate", lastUpdate),
-                ...opt("withdrawn", withdrawn),
-                ...opt("skippedVersion", skippedVersion),
-                ...opt("autoUpdate", autoUpdate),
-                ...opt("standby", standbyInfo()),
+                ...present({ runtimes: runtimeHealth(), staged, preparing, lastUpdate, withdrawn: withdrawnRelease(info.version), skippedVersion, autoUpdate, standby: standbyInfo() }),
             };
         }),
         // The sandbox's copy of its name and logo (presentation-mirror.ts), read from /history on every ask: small, and

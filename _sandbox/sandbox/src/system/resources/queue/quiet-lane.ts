@@ -39,7 +39,7 @@ export interface GateProcess {
 }
 
 // What `queue-run` was asked, read off its own argv up to the `--` that starts the command (its own cut-first rule).
-export interface QueueRunFlags {
+interface QueueRunFlags {
     readonly pool: string | undefined;
     readonly label: string | undefined;
     readonly exclusive: boolean;
@@ -57,7 +57,7 @@ export const queueRunFlags = (argv: readonly string[]): QueueRunFlags => {
 };
 
 // `<pid> <since> <label> <conversation>`, as take_gate writes it; read the way queue-run's own `read -r` splits it.
-export interface GateHolderLine {
+interface GateHolderLine {
     readonly pid: number;
     readonly label: string | undefined;
     readonly conversation: string | undefined;

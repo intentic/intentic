@@ -38,7 +38,7 @@ export type RunnerStore = PeerStore<{ readonly host?: string | undefined; readon
 
 // A runner redeems its pairing only when its container first boots, after `ic` has pulled a multi-gigabyte image and
 // built the overlay on it; the relayed flow's own ceiling (hosts/device-reports.ts) bounds that wait.
-export const RUNNER_PAIR_TTL_MS = 60 * 60 * 1000;
+const RUNNER_PAIR_TTL_MS = 60 * 60 * 1000;
 
 export const RUNNER_PEER: PeerDoor<RunnerHello, RunnerAnnounced, { host: z.ZodOptional<z.ZodString>; label: z.ZodOptional<z.ZodString> }> = {
     slug: "runners",
@@ -146,20 +146,16 @@ export const runnerSummaries = async (services: Services): Promise<RunnerSummary
         return {
             id: runner.id,
             ...opt("label", runner.label),
-            ...(runner.host !== undefined ? { host: runner.host } : {}),
+            ...opt("host", runner.host),
             online: state.online,
-            ...(state.announced === undefined
-                ? {}
-                : {
-                      version: state.announced.version,
-                      image: state.announced.image,
-                      ...(state.announced.channel !== undefined ? { channel: state.announced.channel } : {}),
-                      ...(state.announced.overlayHash !== undefined ? { overlayHash: state.announced.overlayHash } : {}),
-                  }),
-            ...(state.facts === undefined ? {} : { facts: state.facts }),
-            ...(state.lastSeen === undefined ? {} : { lastSeen: state.lastSeen }),
+            ...opt("version", state.announced?.version),
+            ...opt("image", state.announced?.image),
+            ...opt("channel", state.announced?.channel),
+            ...opt("overlayHash", state.announced?.overlayHash),
+            ...opt("facts", state.facts),
+            ...opt("lastSeen", state.lastSeen),
             parity: buildParity(parentBuild, announcedBuild(state.announced)),
-            ...(drift !== undefined ? { drift } : {}),
+            ...opt("drift", drift),
         };
     });
 };

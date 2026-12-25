@@ -24,7 +24,7 @@ import { fileHandoverLedger, type HandoverKey, type HandoverLedger, handoverSign
      remote's versions in and sends by itself; only a problem that round left standing is handed over. */
 
 /** A fix conversation the sandbox started: its id, and when its turn ends, however it ends. */
-export interface StartedFix {
+interface StartedFix {
     readonly ended: Promise<void>;
 }
 
@@ -35,7 +35,7 @@ export interface FixOpening {
     readonly prompt: string;
 }
 
-export interface HandoverDeps {
+interface HandoverDeps {
     readonly backup: Pick<Backup, "onProblem" | "onCleared" | "markFixing" | "unmarkFixing" | "markHandedOver" | "problem">;
     // Whether the sandbox starts such a fix by itself now.
     readonly startsUnasked: () => Promise<boolean>;
@@ -47,10 +47,6 @@ export interface HandoverDeps {
     // Whether a push of the repository is going now.
     readonly sending: (repo: string) => boolean;
     readonly logger: Pick<Logger, "info" | "warn">;
-    // How long a waiting hand-over waits before it looks again: after a round of following the remote (for the send it
-    // set off to settle), and while a land resolves its conflict.
-    readonly recheckMs?: number;
-    readonly now?: () => number;
 }
 
 export interface BackupHandover {
@@ -61,6 +57,8 @@ export interface BackupHandover {
     readonly stop: () => void;
 }
 
+// How long a waiting hand-over waits before it looks again: after a round of following the remote (for the send it set
+// off to settle), and while a land resolves its conflict.
 const RECHECK_MS = 60_000;
 
 const keyOf = (repo: string, problem: Pick<BackupProblem, "kind" | "reason">): HandoverKey => ({ repo, kind: problem.kind, signature: handoverSignature(problem.reason) });
@@ -69,8 +67,8 @@ const sameProblem = (a: BackupProblem | undefined, b: BackupProblem): a is Backu
 
 // The conversation's id, also what the board shows before its title: short, the repository in it, unique by the time.
 let minted = 0;
-const fixConversationId = (repo: string, now: number): string =>
-    `backup-fix-${repo.replaceAll(/[^a-zA-Z0-9_-]/gu, "-").slice(0, 16).replace(/-+$/u, "")}-${now.toString(36)}${(minted++).toString(36)}`;
+const fixConversationId = (repo: string): string =>
+    `backup-fix-${repo.replaceAll(/[^a-zA-Z0-9_-]/gu, "-").slice(0, 16).replace(/-+$/u, "")}-${Date.now().toString(36)}${(minted++).toString(36)}`;
 
 interface Waiting {
     readonly since: number;
@@ -80,8 +78,6 @@ interface Waiting {
 // What one hand-over keeps between the problems it hears.
 interface Handover {
     readonly deps: HandoverDeps;
-    readonly recheckMs: number;
-    readonly now: () => number;
     // The fix conversation working in each repository now.
     readonly fixing: Map<string, string>;
     // A `remote-ahead` waiting for the next round of following the remote, by the `since` of the problem it waits on.
@@ -137,9 +133,9 @@ const opened = async (h: Handover, opening: FixOpening, key: HandoverKey): Promi
 
 const handOver = async (h: Handover, repo: string, problem: BackupProblem, key: HandoverKey): Promise<void> => {
     const { backup, ledger, logger } = h.deps;
-    const conversationId = fixConversationId(repo, h.now());
+    const conversationId = fixConversationId(repo);
     // Written before the turn starts: a restart between the two must not hand the same problem over again.
-    await ledger.add({ ...key, conversation: conversationId, at: h.now() });
+    await ledger.add({ ...key, conversation: conversationId, at: Date.now() });
     // Still the problem it was, after the write.
     const standing = backup.problem(repo);
     if (!sameProblem(standing, problem) || standing.handedOver === true) {
@@ -172,7 +168,7 @@ const recheck = (h: Handover, waits: Map<string, Waiting>, repo: string, since: 
         if (!h.stopped && problem !== undefined && problem.since === since) {
             then(problem);
         }
-    }, h.recheckMs);
+    }, RECHECK_MS);
     waits.set(repo, wait);
 };
 
@@ -185,7 +181,7 @@ const consider = async (h: Handover, repo: string, problem: BackupProblem): Prom
     const key = keyOf(repo, problem);
     const working = h.fixing.get(repo);
     if (working !== undefined) {
-        await ledger.add({ ...key, conversation: working, at: h.now() });
+        await ledger.add({ ...key, conversation: working, at: Date.now() });
         backup.markFixing(repo, working);
         return;
     }
@@ -235,8 +231,6 @@ const forget = (h: Handover, repo: string): void => {
 export const createBackupHandover = (deps: HandoverDeps): BackupHandover => {
     const h: Handover = {
         deps,
-        recheckMs: deps.recheckMs ?? RECHECK_MS,
-        now: deps.now ?? Date.now,
         fixing: new Map(),
         forFollow: new Map(),
         followedPast: new Map(),

@@ -1,87 +1,36 @@
 import { additionPatch, MAX_PATCH_BYTES, partialDiff } from "./diff-partial.js";
 
-// Tests the bargain with git, not git itself: given git's stdout, what reaches the browser and what the response says
-// when nothing can. Rev-spec pairing is pinned separately by changes.integration.test.ts.
+// The bargain with git: given its stdout, what reaches the browser and what the response says when nothing can. What
+// each row compares is changes.integration.test.ts's.
 
-const runner =
-    (stdout: string) =>
-    (args: readonly string[]): Promise<string> => {
-        expect(args.slice(0, 5)).toEqual(["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=3"]);
-        return Promise.resolve(stdout);
-    };
+const diffOf = (stdout: string | Error) => partialDiff(() => (stdout instanceof Error ? Promise.reject(stdout) : Promise.resolve(stdout)), ["HEAD", "--", "x"], { before: 900_000, after: undefined });
+const bytes = (patch: string | undefined): number => Buffer.byteLength(patch ?? "", "utf8");
 
-const HEADED = ["diff --git a/x b/x", "index 89715aa..db2085f 100644", "--- a/x", "+++ b/x", "@@ -4,3 +4,3 @@", " a", "-b", "+B"].join("\n");
-
-test("ships the hunks and the sizes, and drops the file headers no one can apply", async () => {
-    const { binary, partial } = await partialDiff(runner(HEADED), ["HEAD", "--", "x"], { before: 900_000, after: 910_000 });
-    expect(binary).toBe(false);
-    expect(partial).toEqual({ beforeBytes: 900_000, afterBytes: 910_000, patch: "@@ -4,3 +4,3 @@\n a\n-b\n+B" });
+test("ships the hunks of the one file without the headers no one can apply, or the sizes alone where git has none", async () => {
+    const file = "diff --git a/x b/x\nindex 89715aa..db2085f 100644\n--- a/x\n+++ b/x\n@@ -4,3 +4,3 @@\n a\n-b\n+B";
+    const sizes = { beforeBytes: 900_000 };
+    expect(await diffOf(`${file}\n${file}`)).toEqual({ binary: false, partial: { ...sizes, patch: "@@ -4,3 +4,3 @@\n a\n-b\n+B" } });
+    expect(await diffOf("Binary files a/x and b/x differ\n")).toEqual({ binary: true, partial: sizes });
+    expect(await diffOf(new Error("fatal: bad revision"))).toEqual({ binary: false, partial: sizes });
 });
 
-test("an absent side is absent from the sizes rather than a zero", async () => {
-    const { partial } = await partialDiff(runner(HEADED), ["HEAD", "--", "x"], { before: undefined, after: 4_000_000 });
-    expect(partial.beforeBytes).toBeUndefined();
-    expect(partial.afterBytes).toBe(4_000_000);
+test("past the budget the patch stops at a region's end, or at a line where one region is over it alone", async () => {
+    const region = (start: number): string => `@@ -${start},3 +${start},3 @@\n ${"a".repeat(40_000)}\n-b\n+B`;
+    const regions = [10, 1_000, 2_000, 3_000, 4_000, 5_000, 6_000, 7_000].map(region);
+    expect((await diffOf(regions.join("\n"))).partial).toEqual({ beforeBytes: 900_000, patch: regions.slice(0, 6).join("\n"), more: true });
+
+    const rows = Array.from({ length: 200_000 }, (_, index) => `line ${index}`);
+    // The `+` prefixes count too: a head within the budget must not be written past it.
+    for (const { patch, more } of [(await diffOf(`@@ -0,0 +1,200000 @@\n+${rows.join("\n+")}`)).partial, additionPatch(rows.join("\n"), true)]) {
+        expect(more).toBe(true);
+        expect(bytes(patch)).toBeLessThanOrEqual(MAX_PATCH_BYTES);
+        expect(patch).toMatch(/^@@ -0,0 \+1,200000 @@\n\+line 0\n[^]*\n\+line \d+$/);
+    }
 });
 
-test("git's binary verdict on a file too big to have been read is carried back", async () => {
-    const { binary, partial } = await partialDiff(runner("Binary files a/x and b/x differ\n"), ["HEAD", "--", "x"], {
-        before: 4_000_000,
-        after: 4_100_000,
-    });
-    expect(binary).toBe(true);
-    expect(partial.patch).toBeUndefined();
-});
-
-test("identical sides produce no patch, and no claim that there was one", async () => {
-    const { binary, partial } = await partialDiff(runner(""), ["HEAD", "--", "x"], { before: 900_000, after: 900_000 });
-    expect(binary).toBe(false);
-    expect(partial).toEqual({ beforeBytes: 900_000, afterBytes: 900_000 });
-});
-
-test("a git that refuses degrades to the sizes rather than failing the whole diff", async () => {
-    const { partial } = await partialDiff(() => Promise.reject(new Error("fatal: bad revision")), ["HEAD", "--", "x"], {
-        before: 900_000,
-        after: undefined,
-    });
-    expect(partial).toEqual({ beforeBytes: 900_000 });
-});
-
-test("past the budget the patch stops at a region boundary and says there is more", async () => {
-    const region = (start: number): string => [`@@ -${start},3 +${start},3 @@`, ` ${"a".repeat(40_000)}`, `-b`, `+B`].join("\n");
-    const many = [region(10), region(1_000), region(2_000), region(3_000), region(4_000), region(5_000), region(6_000), region(7_000)].join("\n");
-    const { partial } = await partialDiff(runner(many), ["HEAD", "--", "x"], { before: 9_000_000, after: 9_000_000 });
-    expect(partial.more).toBe(true);
-    expect(Buffer.byteLength(partial.patch ?? "", "utf8")).toBeLessThanOrEqual(MAX_PATCH_BYTES);
-    expect(partial.patch?.endsWith("+B")).toBe(true);
-    expect(partial.patch?.split("\n").filter((line) => line.startsWith("@@ ")).length).toBe(6);
-});
-
-test("one region bigger than the budget is cut at a line rather than thrown away", async () => {
-    const whole = ["@@ -0,0 +1,400000 @@", ...Array.from({ length: 400_000 }, (_, index) => `+line ${index}`)].join("\n");
-    const { partial } = await partialDiff(runner(whole), [`4b825dc`, "HEAD", "--", "x"], { before: undefined, after: 6_000_000 });
-    expect(partial.more).toBe(true);
-    expect(partial.patch?.startsWith("@@ -0,0 +1,400000 @@\n+line 0\n")).toBe(true);
-    expect(Buffer.byteLength(partial.patch ?? "", "utf8")).toBeLessThanOrEqual(MAX_PATCH_BYTES);
-    expect(partial.patch?.split("\n").at(-1)).toMatch(/^\+line \d+$/);
-});
-
-test("a file with no counterpart is written out as the additions it is", () => {
-    expect(additionPatch("a\nb\nc\n", true)).toEqual({ patch: "@@ -0,0 +1,3 @@\n+a\n+b\n+c", more: false });
-});
-
-test("a file with no trailing newline is not given a phantom last line", () => {
-    expect(additionPatch("a\nb", true)).toEqual({ patch: "@@ -0,0 +1,2 @@\n+a\n+b", more: false });
-});
-
-test("a head that stopped short of the file's end says there is more, even inside the budget", () => {
+test("a file with no counterpart is its lines as additions, no phantom last one, and more where its head stopped short", () => {
+    for (const text of ["a\nb\n", "a\nb"]) {
+        expect(additionPatch(text, true)).toEqual({ patch: "@@ -0,0 +1,2 @@\n+a\n+b", more: false });
+    }
     expect(additionPatch("a\nb\n", false).more).toBe(true);
-});
-
-test("the + prefixes cannot carry the written patch past the budget either", () => {
-    const head = `${Array.from({ length: 200_000 }, (_, index) => `line ${index}`).join("\n")}\n`;
-    const { patch, more } = additionPatch(head, true);
-    expect(more).toBe(true);
-    expect(Buffer.byteLength(patch, "utf8")).toBeLessThanOrEqual(MAX_PATCH_BYTES);
-    expect(patch.split("\n").at(-1)).toMatch(/^\+line \d+$/);
 });

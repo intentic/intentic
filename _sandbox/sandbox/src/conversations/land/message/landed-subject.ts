@@ -10,6 +10,7 @@ import { claimedContractShrink } from "../../../git/changes/contract-shrink.js";
 import { publishRuntimeChange } from "../../../seams/runtime-feed.js";
 import { isIsolated, reposOf } from "../../registry/agents-store.js";
 import { opt } from "../../../opt.js";
+import { claimedPaths } from "../origins.js";
 import { type Claim, takeDraftAhead } from "./draft-ahead.js";
 import { askLandingMessage, type DraftedMessage, type MessageSource, recentSubjects, wantsNoteFor } from "./landing-message.js";
 
@@ -29,9 +30,7 @@ interface LandedClaim extends Claim {
 const claimIn = async (services: Services, id: string, repo: string): Promise<LandedClaim | undefined> => {
     const dir = services.agentWorktrees.mainDir(repo);
     const origins = await services.agentOrigins.forRepo(repo, dir);
-    const paths = Object.entries(origins)
-        .filter(([, ids]) => ids.includes(id))
-        .map(([path]) => path);
+    const paths = claimedPaths(origins, id);
     return paths.length === 0 ? undefined : { repo, dir, paths, removed: await claimedContractShrink(dir, paths) };
 };
 
@@ -60,7 +59,7 @@ const breakingNote = (removed: readonly string[], written: string, wantsNote: bo
 export const conversationTrailers = async (
     services: Services,
     entry: PersistedAgent,
-): Promise<{ readonly testNote?: string; readonly allows?: readonly string[] }> => {
+): Promise<{ readonly testNote?: string; readonly allows?: string[] }> => {
     let said: string | undefined;
     try {
         said = await services.transcripts.lastSaid(entry);

@@ -16,7 +16,7 @@ export interface GateVerdict {
     readonly repeated: number;
 }
 
-export interface RepeatGate {
+interface RepeatGate {
     // Ask before writing a line for `key` in `state`.
     readonly check: (key: string, state: string) => GateVerdict;
     // The loop under `key` is healthy again. Answers what it last saw and how many lines it held back, or undefined

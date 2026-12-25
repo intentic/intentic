@@ -2,10 +2,9 @@ import type { BackupProblem, BackupStatus } from "@intentic/sandbox-contract/sch
 import type { Services } from "../../../composition.js";
 import type { PushRuns, PushStartOptions } from "../../ops/push-run.js";
 import { bootLook, cancelRetry, type ConsiderOutcome, consider, pressNow, pushPressed, refsMoved, settingsMoved } from "./backup-decide.js";
-import { type BackupDeps, createEngine, type Engine, recordOf, situationOf, statusOf } from "./backup-engine.js";
+import { type BackupDeps, type BackupWiring, createEngine, type Engine, recordOf, reposOf, situationOf, statusOf } from "./backup-engine.js";
 import { followed, settled } from "./backup-feeds.js";
 import type { BackupProblemEvent } from "./backup-problems.js";
-import type { DestinationWriter, PullRequestOpener } from "./backup-review.js";
 import type { BackupGate, BackupSendOutcome } from "./backup-send.js";
 import type { RepoFollow } from "../follow-origin.js";
 import { subscribeRefChanges } from "../ref-watch.js";
@@ -29,11 +28,12 @@ import { subscribeRefChanges } from "../ref-watch.js";
    `backupDestination: "pull-request"`, its review branch with a pull request into the tracked one (backup-review.ts,
    backup-pull-request.ts). A hands-off sandbox switches to the pull request by itself the first time a branch refuses
    anything else (backup-feeds.ts).
-   The seams for what builds on this are on `Backup` below: `registerGate` and `allowedThrough` for the secret check,
+   The seams for what builds on this are on `Backup` below: `registerGate` and `allow` for the secret check,
    `onProblem`, `onCleared`, `problem` and the marks (`markFixing`, `unmarkFixing`, `markHandedOver`) for handing a
    problem to an agent (conversations/land/settle/backup-handover.ts). */
 
 export { BACKUP_BUILTIN } from "./backup-engine.js";
+export type { BackupWiring } from "./backup-engine.js";
 export type { BackupProblemEvent } from "./backup-problems.js";
 
 export interface Backup {
@@ -50,8 +50,6 @@ export interface Backup {
      * context (BackupGateContext.allowedThrough), then sends it as a press.
      */
     readonly allow: (repo: string, through: string, by?: { readonly email: string }) => void;
-    /** The commit a person let through for this repository (`allow`), when they did. */
-    readonly allowedThrough: (repo: string) => string | undefined;
     /**
      * The Push button on the main tree: while hands-off through the gates (sendBackup), otherwise straight to the push
      * run, as it always was. Answers `held` with the gate's problem when one holds it.
@@ -64,9 +62,9 @@ export interface Backup {
     /**
      * SEAM for the secret check, and any other check: a gate is asked before every automatic push and every push while
      * hands-off, in the order registered; the first problem one answers holds the push and stands as the repository's
-     * problem. Answers the unregister.
+     * problem.
      */
-    readonly registerGate: (gate: BackupGate) => () => void;
+    readonly registerGate: (gate: BackupGate) => void;
     /**
      * SEAM for handing problems to an agent: called once per NEW problem (another kind, or other words, than the one
      * standing), never on a repeat of the standing one. Answers the unsubscribe.
@@ -98,29 +96,17 @@ export interface Backup {
     readonly stop: () => void;
 }
 
-/** What the daemon hands the engine from above the git layer when it starts it. */
-export interface BackupWiring {
-    // Saves the main tree's unsaved remainder where the version rule stands (version-landed.ts versionMainTree).
-    readonly save?: (repos: readonly string[]) => Promise<readonly string[]>;
-    // Calls its listener on every settings write and hand edit (settings-store.ts onSettingsFileChange).
-    readonly settingsChanges?: (listener: () => void) => () => void;
-    // Opens or finds a review branch's pull request with the owner's connected account (forge/pull-requests.ts).
-    readonly pullRequests?: PullRequestOpener;
-    // Writes settings `backupDestination` through the settings store, committed as a page's own write.
-    readonly setDestination?: DestinationWriter;
-}
-
 const warn = (engine: Engine, what: string) => (error: Error) => engine.deps.logger.warn({ err: error }, `backup: ${what} failed`);
 
 // Hears ref moves (only the main line's: a batch of conversations' own refs moves nothing backed up), settings
 // changes and the boot's first look; answers the stops.
-const startHearing = (engine: Engine, wiring: BackupWiring): (() => void)[] => {
+const startHearing = (engine: Engine): (() => void)[] => {
     const { deps } = engine;
     const refs = deps.refs ?? ((listener) => subscribeRefChanges((repos, conversations) => conversations === undefined && listener(repos)));
     const stops = [refs((repos) => void refsMoved(engine, repos).catch(warn(engine, "hearing a ref move")))];
-    const settingsChanges = wiring.settingsChanges ?? deps.settingsChanges;
-    if (settingsChanges !== undefined) {
-        stops.push(settingsChanges(() => void settingsMoved(engine).catch(warn(engine, "hearing a settings change"))));
+    const settingsHeard = engine.wiring.settingsChanges?.(() => void settingsMoved(engine).catch(warn(engine, "hearing a settings change")));
+    if (settingsHeard !== undefined) {
+        stops.push(settingsHeard);
     }
     // The settings as they stand now are no change: only a write that moves what backing up reads decides anything.
     void situationOf(engine)
@@ -135,23 +121,21 @@ const startHearing = (engine: Engine, wiring: BackupWiring): (() => void)[] => {
 
 const stopWaits = (engine: Engine): void => {
     for (const rec of engine.records.values()) {
-        if (rec.quiet !== undefined) {
-            clearTimeout(rec.quiet);
-            delete rec.quiet;
-        }
+        clearTimeout(rec.quiet);
+        delete rec.quiet;
         cancelRetry(rec);
     }
 };
 
 export const createBackup = (deps: BackupDeps): Backup => {
     const engine = createEngine(deps);
-    let hearing: (() => void)[] = [];
+    const hearing: (() => void)[] = [];
     // Heard from construction, not from `start`: a push pressed before boot finished still reaches the status.
     const unsettled = deps.pushRuns.onSettled((run) => void settled(engine, run).catch(warn(engine, "reading a settled push")));
     return {
         status: () => statusOf(engine),
         now: async (repos, by) => {
-            const named = repos ?? (await engine.listRepos());
+            const named = repos ?? (await reposOf(engine));
             for (const repo of named) {
                 recordOf(engine, repo).pressing += 1;
             }
@@ -163,7 +147,6 @@ export const createBackup = (deps: BackupDeps): Backup => {
             engine.allowances.set(repo, through);
             consider(engine, repo, "press", by).catch(warn(engine, "sending what was allowed"));
         },
-        allowedThrough: (repo) => engine.allowances.get(repo),
         push: (repo, dir, options) => pushPressed(engine, repo, dir, options),
         landed: (repo) => consider(engine, repo, "landed"),
         followed: (results) => {
@@ -171,34 +154,23 @@ export const createBackup = (deps: BackupDeps): Backup => {
                 void followed(engine, result).catch(warn(engine, "reading what following met"));
             }
         },
-        registerGate: (gate) => {
-            engine.gates.push(gate);
-            return () => {
-                const at = engine.gates.indexOf(gate);
-                if (at !== -1) {
-                    engine.gates.splice(at, 1);
-                }
-            };
-        },
-        onProblem: (listener) => engine.problems.onProblem(listener),
-        markFixing: (repo, conversation) => engine.problems.markFixing(repo, conversation),
-        unmarkFixing: (repo) => engine.problems.unmarkFixing(repo),
-        markHandedOver: (repo) => engine.problems.markHandedOver(repo),
+        registerGate: (gate) => void engine.gates.push(gate),
+        onProblem: engine.problems.onProblem,
+        markFixing: engine.problems.markFixing,
+        unmarkFixing: engine.problems.unmarkFixing,
+        markHandedOver: engine.problems.markHandedOver,
         problem: (repo) => engine.problems.standing(repo)?.problem,
-        onCleared: (listener) => engine.problems.onCleared(listener),
+        onCleared: engine.problems.onCleared,
         start: (wiring = {}) => {
             engine.stopped = false;
-            engine.save = wiring.save ?? engine.save;
-            engine.pullRequests = wiring.pullRequests ?? engine.pullRequests;
-            engine.setDestination = wiring.setDestination ?? engine.setDestination;
-            hearing.push(...startHearing(engine, wiring));
+            engine.wiring = wiring;
+            hearing.push(...startHearing(engine));
         },
         stop: () => {
             engine.stopped = true;
             for (const stop of [...hearing.splice(0), unsettled]) {
                 stop();
             }
-            hearing = [];
             stopWaits(engine);
         },
     };

@@ -72,11 +72,7 @@ export interface RunnerViewTickets {
     readonly revoke: (email?: string) => void;
 }
 
-interface Held {
-    readonly identity: Caller | undefined;
-    readonly runner: string;
-    readonly kind: RunnerViewKind;
-    readonly session: string;
+interface Held extends Omit<RunnerViewRequest, "conversationId"> {
     readonly expiresAt: number;
 }
 
@@ -88,9 +84,6 @@ const refused = (reason: string): RunnerViewAnswer => ({ answer: "runnerView", a
 const assertMayView = (deps: RunnerViewDeps, { identity, runner, conversationId, kind, session }: RunnerViewRequest): void => {
     if (!RUNNER_ID.test(runner)) {
         throw new RunnerViewRefused(`"${runner}" is not a runner's name`);
-    }
-    if (!KINDS.includes(kind)) {
-        throw new RunnerViewRefused(`"${String(kind)}" is not a view of a runner`);
     }
     if (!(session === "" ? kind === "desktop-view" : SESSION.test(session))) {
         throw new RunnerViewRefused(`"${session}" is not a session a ${kind} can name`);
@@ -143,9 +136,6 @@ export const createRunnerViewTickets = (now: () => number = Date.now): RunnerVie
             if (held.runner !== runner || held.kind !== kind || held.session !== (params.get(VIEWS[kind].session) ?? "")) {
                 return refused("the ticket was minted for another view");
             }
-            if (held.identity !== undefined && !tierAtLeast(held.identity.tier, "maintainer")) {
-                return refused("a runner's views are opened by a maintainer");
-            }
             return { answer: "runnerView", allowed: true, ...opt("member", held.identity?.email.toLowerCase()) };
         },
         revoke: (email) => {
@@ -161,7 +151,3 @@ export const createRunnerViewTickets = (now: () => number = Date.now): RunnerVie
 
 // This daemon's one table, which netd's questions are answered from (bootstrap/netd-door.ts).
 export const runnerViewTickets = createRunnerViewTickets();
-
-// What a route calls to hand a person a runner view: the path to open, ticket included. Throws RunnerViewRefused.
-export const mintRunnerViewTicket = (deps: RunnerViewDeps, request: RunnerViewRequest, tickets: RunnerViewTickets = runnerViewTickets): MintedRunnerView =>
-    tickets.mint(deps, request);

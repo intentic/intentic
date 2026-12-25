@@ -50,15 +50,13 @@ export interface Chore {
     readonly run: (sinceMs?: number) => Promise<void>;
 }
 
-export interface ChoreClockDeps {
+interface ChoreClockDeps {
     readonly historyRoot: string;
     readonly logger: Pick<Logger, "warn">;
     readonly now?: () => number;
-    readonly tickMs?: number;
-    readonly warmupMs?: number;
 }
 
-export interface ChoreClock {
+interface ChoreClock {
     // One look at every chore, resolved once each that was due has finished; exposed for tests.
     readonly tick: () => Promise<void>;
     readonly stop: () => void;
@@ -96,8 +94,8 @@ export const startChoreClock = (deps: ChoreClockDeps, chores: readonly Chore[]):
     };
     // allow(product-polling): the housekeeping clock: hourly and daily chores on the wall clock, each held by its own `when` read at each tick.
     const loop = startPeriodic({
-        warmupMs: deps.warmupMs ?? WARMUP_MS,
-        everyMs: deps.tickMs ?? TICK_MS,
+        warmupMs: WARMUP_MS,
+        everyMs: TICK_MS,
         // Not awaited: the clock keeps one run per chore itself, so a daily chore still going must not hold back an
         // hourly one that falls due meanwhile, which skipping the whole tick would.
         run: () => {

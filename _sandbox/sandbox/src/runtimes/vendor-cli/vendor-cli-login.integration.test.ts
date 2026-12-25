@@ -51,11 +51,20 @@ jest.doMock("../../workload/workload-class.js", () => ({
 // Loaded after the mock: a static import would have already evaluated the graph.
 const { deviceCodeOf, releaseCliLogin, startCliLogin } = await import("./vendor-cli-login.js");
 
-// As `kimi login` prints it on stderr, and `grok login --device-auth` on stdout.
+// As `kimi login` 2.1.1 prints it on stderr, and `grok login --device-auth` 1.0.52 on stdout, its hint in dim grey.
 const KIMI =
-    "Opening browser for Kimi device login: https://www.kimi.com/code/authorize_device?user_code=YZOJ-J7NR\nIf the browser did not open, paste the URL above and enter code: YZOJ-J7NR\n";
+    "Opening browser for Kimi device login: https://www.kimi.com/code/authorize_device?user_code=YZOJ-J7NR\nIf the browser did not open, paste the URL above and enter code: YZOJ-J7NR\nCode expires in 1800s.\n";
 const GROK =
-    "To sign in, open this URL in your browser:\r\n\r\n  https://accounts.x.ai/oauth2/device?user_code=K4TC-VC3F\r\n\r\nConfirm this code in your browser:\r\n\r\n  K4TC-VC3F\r\n";
+    "To sign in, open this URL in your browser:\r\n\r\n  https://accounts.x.ai/oauth2/device?user_code=K4TC-VC3F\r\n\r\nConfirm this code in your browser:\r\n\r\n  K4TC-VC3F\r\n\r\n\u001b[90mOnly continue with a code you requested.\u001b[0m\r\n";
+
+test.each([
+    [KIMI, { url: "https://www.kimi.com/code/authorize_device?user_code=YZOJ-J7NR", code: "YZOJ-J7NR" }],
+    [GROK, { url: "https://accounts.x.ai/oauth2/device?user_code=K4TC-VC3F", code: "K4TC-VC3F" }],
+    // Nothing until both the page and a code are out.
+    ["Open https://example.com/device\n", undefined],
+])("the page and code are read off a vendor's device login: %j", (output, code) => {
+    expect(deviceCodeOf(output)).toEqual(code);
+});
 
 describe("the sign-in page", () => {
     const CLI = unstubbed<VendorCli>("cli", { name: "Fake CLI", login: { argv: (binary) => [binary], env: () => ({}), deviceCode: deviceCodeOf } });
@@ -68,17 +77,6 @@ describe("the sign-in page", () => {
         await rm(root, { recursive: true, force: true });
     });
     const attempts = (): Promise<string[]> => readdir(join(root, ".signing-in"));
-
-    test("is offered as soon as the CLI prints it", async () => {
-        const running = nextCli();
-        const started = startCliLogin(CLI, "fake-cli", root);
-        const cli = await running;
-        cli.stderr.write(KIMI);
-        expect(await started).toEqual(
-            expect.objectContaining({ url: "https://www.kimi.com/code/authorize_device?user_code=YZOJ-J7NR", code: "YZOJ-J7NR" }),
-        );
-        await releaseCliLogin((await started).handshake);
-    });
 
     // An attempt's home holds tokens once the CLI has signed in, and only the daemon that started it ever removed it.
     test("starting one clears an attempt a stopped daemon left past its window, and none still inside it", async () => {
@@ -117,15 +115,19 @@ describe("the sign-in page", () => {
         expect(await attempts()).toEqual([]);
     });
 
-    test("never printed by a CLI whose pipes outlive its exit fails once the short grace for its last words passes", async () => {
+    // A login on the test's own clock whose CLI prints no page, with what its caller is told.
+    const hung = async () => {
         jest.useFakeTimers();
         const running = nextCli();
-        const started = startCliLogin(CLI, "fake-cli", root);
-        const cli = await running;
-        const refused = started.then(
+        const refused = startCliLogin(CLI, "fake-cli", root).then(
             () => "offered",
             (error: Error) => error.message,
         );
+        return { cli: await running, refused };
+    };
+
+    test("never printed by a CLI whose pipes outlive its exit fails once the short grace for its last words passes", async () => {
+        const { cli, refused } = await hung();
         cli.exit(1);
         await advanceTimersByTimeAsync(500);
         expect(await refused).toBe("Fake CLI ended before it offered a sign-in page.");
@@ -133,14 +135,7 @@ describe("the sign-in page", () => {
     });
 
     test("not printed in time ends the CLI", async () => {
-        jest.useFakeTimers();
-        const running = nextCli();
-        const started = startCliLogin(CLI, "fake-cli", root);
-        const cli = await running;
-        const refused = started.then(
-            () => "offered",
-            (error: Error) => error.message,
-        );
+        const { cli, refused } = await hung();
         cli.stderr.write("Starting…\n");
         await advanceTimersByTimeAsync(30_000);
         expect(await refused).toBe("Fake CLI did not offer a sign-in page in time.");

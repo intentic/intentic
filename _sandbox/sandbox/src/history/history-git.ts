@@ -21,7 +21,4 @@ export interface WorkspaceHistoryOptions {
     readonly workspace: WorkspacePaths;
     readonly historyRoot: string;
     readonly logger: Logger;
-    // The restore-point collection's prune grace and clock (restore-point-retention.ts); only a test sets them.
-    readonly retentionGraceMs?: number;
-    readonly now?: () => number;
 }

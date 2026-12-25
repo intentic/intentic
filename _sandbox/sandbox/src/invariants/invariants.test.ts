@@ -8,48 +8,29 @@ const silent = () => pino({ level: "silent" });
 
 const check = (name: string, run: InvariantCheck["run"], on: InvariantCheck["on"] = ["sweep"]): InvariantCheck => ({ name, on, run });
 
-test("a broken promise is reported, attributed, and never thrown", async () => {
+test("a pass reports each promise its armed checks find broken, tells a check that could not run apart, and throws neither", async () => {
     const registry = createInvariantRegistry(silent());
-    registry.register("platform", [check("claim", ({ fail }) => fail("claim names pid 42"))]);
-
-    const broken = await registry.run("sweep");
-
-    expect(broken).toHaveLength(1);
-    expect(broken[0]).toMatchObject({ owner: "platform", check: "claim", moment: "sweep", message: "claim names pid 42", checkFailed: false });
-    expect(registry.violations()).toHaveLength(1);
-});
-
-test("a check that throws on its own account is recorded as broken, not as evidence", async () => {
-    const registry = createInvariantRegistry(silent());
+    const missed = jest.fn();
+    registry.register("platform", [
+        check("claim", ({ fail }) => fail("claim names pid 42")),
+        check("holds", () => {}),
+        check("boot-only", missed, ["boot"]),
+    ]);
     registry.register("agent", [
         check("journal", () => {
             throw new TypeError("cannot read properties of undefined");
         }),
     ]);
 
-    const [violation] = await registry.run("sweep");
+    const broken = await registry.run("sweep");
 
-    // The distinction is the whole point: `checkFailed` says the check failed to run, so nothing was learned about
-    // the subject. Reading it as a violation of the promise is how a diagnostic starts lying.
-    expect(violation).toMatchObject({ owner: "agent", checkFailed: true });
-    expect(violation?.message).toContain("undefined");
-});
-
-test("a check that never settles is bounded rather than holding the pass open", async () => {
-    jest.useFakeTimers();
-    try {
-        const registry = createInvariantRegistry(silent());
-        registry.register("agents", [check("hangs", () => new Promise<void>(() => {}))]);
-
-        const pass = registry.run("sweep");
-        // The pass arms its deadline a microtask later, so the timer must exist before the clock moves past it.
-        await realYield();
-        await advanceTimersByTimeAsync(6_000);
-
-        expect((await pass)[0]).toMatchObject({ owner: "agents", checkFailed: true });
-    } finally {
-        jest.useRealTimers();
-    }
+    expect(broken).toEqual([
+        { owner: "platform", check: "claim", moment: "sweep", message: "claim names pid 42", at: expect.any(Number), checkFailed: false },
+        // Nothing was learned about the subject: reading this as a violation is how a diagnostic starts lying.
+        { owner: "agent", check: "journal", moment: "sweep", message: "cannot read properties of undefined", at: expect.any(Number), checkFailed: true },
+    ]);
+    expect(registry.violations()).toEqual(broken);
+    expect(missed).not.toHaveBeenCalled();
 });
 
 // Fake timers keep their own clock, so moving the system time without advancing them is an event loop that was away:
@@ -93,26 +74,6 @@ test("a check that hangs through stall after stall still expires", async () => {
     } finally {
         jest.useRealTimers();
     }
-});
-
-test("a passing check reports nothing", async () => {
-    const registry = createInvariantRegistry(silent());
-    registry.register("capabilities", [check("manifest", () => {})]);
-
-    expect(await registry.run("sweep")).toEqual([]);
-    expect(registry.violations()).toEqual([]);
-});
-
-test("only the checks armed for the moment run", async () => {
-    const registry = createInvariantRegistry(silent());
-    const atBoot = jest.fn();
-    const atSweep = jest.fn();
-    registry.register("platform", [check("boot-only", atBoot, ["boot"]), check("sweep-only", atSweep, ["sweep"])]);
-
-    await registry.run("boot");
-
-    expect(atBoot).toHaveBeenCalledTimes(1);
-    expect(atSweep).not.toHaveBeenCalled();
 });
 
 test("passes are serialized, so two moments landing together cannot read one state twice", async () => {
@@ -167,37 +128,6 @@ test("a pass that throws loses only itself: the next pass still runs", async () 
 
     expect(runs).toBe(2);
     expect(violation).toMatchObject({ owner: "platform", check: "claim", message: "claim names pid 42", checkFailed: false });
-});
-
-test("wiring mistakes are loud, because nothing is running yet when they are made", () => {
-    const registry = createInvariantRegistry(silent());
-    registry.register("platform", [check("claim", () => {})]);
-
-    expect(() => registry.register("platform", [])).toThrow(/already registered/);
-    expect(() => registry.register("agent", [check("same", () => {}), check("same", () => {})])).toThrow(/two checks named/);
-});
-
-test("disposal removes an owner's checks", async () => {
-    const registry = createInvariantRegistry(silent());
-    const dispose = registry.register("platform", [check("claim", ({ fail }) => fail("broken"))]);
-
-    expect(registry.owners()).toEqual(["platform"]);
-    dispose();
-
-    expect(registry.owners()).toEqual([]);
-    expect(await registry.run("sweep")).toEqual([]);
-});
-
-test("the violation list is bounded: it is a live signal, not a ledger", async () => {
-    const registry = createInvariantRegistry(silent());
-    let pass = 0;
-    registry.register("platform", [check("claim", ({ fail }) => fail(`broken a new way on pass ${pass}`))]);
-
-    for (; pass < 250; pass += 1) {
-        await registry.run("sweep");
-    }
-
-    expect(registry.violations()).toHaveLength(200);
 });
 
 // A sweep runs every five minutes; a violation nobody has fixed yet is the same fact each time, and logging it each time

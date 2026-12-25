@@ -13,7 +13,7 @@ import { holdName, workHolds } from "../seams/restart/work-holds.js";
 
 export type WorkKind = "turn" | "land" | "subagent" | "parked-subagent" | "workflow" | "watch" | "extension";
 
-export interface WorkItem {
+interface WorkItem {
     readonly kind: WorkKind;
     // By the name the board or the run shows it under.
     readonly name: string;
@@ -28,7 +28,7 @@ export interface WorkItem {
 //   clock moves on: a parked subagent's booked re-run or its start when memory frees, and an armed watch's next check.
 //   Stopping under either is how it silently never happens. A time an agent set itself is neither: it is a promised wake
 //   (promised-wakes.ts), so the machine may sleep until shortly before it.
-export type WorkPurpose = "restart" | "idle-stop";
+type WorkPurpose = "restart" | "idle-stop";
 
 const RESTART: ReadonlySet<WorkKind> = new Set<WorkKind>(["turn", "land", "subagent", "workflow", "extension"]);
 const WAITS_FOR: Readonly<Record<WorkPurpose, ReadonlySet<WorkKind>>> = {
@@ -36,7 +36,7 @@ const WAITS_FOR: Readonly<Record<WorkPurpose, ReadonlySet<WorkKind>>> = {
     "idle-stop": new Set<WorkKind>([...RESTART, "parked-subagent", "watch"]),
 };
 
-export type WorkingNowDeps = Pick<Services, "agents" | "conversations">;
+type WorkingNowDeps = Pick<Services, "agents" | "conversations">;
 
 // Everything in flight, by kind, read off the actors and the runners at one moment.
 export interface WorkSnapshot {

@@ -7,8 +7,6 @@ import { createDockerStorage } from "../capabilities/handlers/docker-storage.js"
 import { parkedRefRetentionChore } from "../conversations/land/parked-ref-retention.js";
 import { sweepAgedAgents, sweepHeldCheckouts, sweepQuietCheckouts } from "../conversations/registry/archive.js";
 import { runnerCheckoutByAge, sweepCheckoutsOverCap } from "../conversations/registry/quiet-checkouts/quiet-checkouts.js";
-import { cargoWarmRoot, retireAllWarmSnapshots } from "../conversations/worktrees/cargo-warm.js";
-import { overlaysRoot } from "../conversations/worktrees/isolation.js";
 import { type BuildOutputReaper, createBuildOutputReaper } from "../conversations/registry/build-output-sweep/build-output-reaper.js";
 import { reapTmpCargoTargets } from "../conversations/worktrees/build-outputs/tmp-cargo-targets.js";
 import { runningJobsOf } from "../agent/tools/jobs/background-jobs.js";
@@ -151,21 +149,8 @@ const reaperOf = ({ config, services }: BootPhase): BuildOutputReaper =>
     (reaper ??= createBuildOutputReaper({
         archive: services,
         worktreesRoot: join(config.historyRoot, "worktrees"),
-        overlaysRoot: overlaysRoot(config.historyRoot),
         runningJobs: (id) => runningJobsOf(services.conversations, id).length,
     }));
-
-// A pass that freed checkouts' shared-Cargo layers unpinned the snapshots they read; the unused ones go now rather than
-// at the next turn's setup (cargo-warm.ts retireAllWarmSnapshots). Nothing to do where no snapshot was ever made.
-const retireUnpinned = async ({ config, logger }: BootPhase, swept: number): Promise<void> => {
-    if (swept === 0) {
-        return;
-    }
-    const retired = await retireAllWarmSnapshots({ store: cargoWarmRoot(config.historyRoot), overlays: overlaysRoot(config.historyRoot), now: Date.now() });
-    if (retired.length > 0) {
-        logger.info({ retired: retired.length }, "storage: retired shared Cargo snapshots no checkout reads any more");
-    }
-};
 
 export const retentionChores = (phase: BootPhase): Chore[] => {
     const { config, logger, role, services } = phase;
@@ -197,7 +182,9 @@ export const retentionChores = (phase: BootPhase): Chore[] => {
                       // Often enough that a landed checkout's output goes about an hour after the land.
                       everyMs: BUILD_OUTPUT_SWEEP_MS,
                       // No sandbox-wide quiet moment: each checkout is judged by its own conversation (archive.ts).
-                      run: async (): Promise<void> => retireUnpinned(phase, (await reaperOf(phase).sweep(Date.now())).length),
+                      run: async (): Promise<void> => {
+                          await reaperOf(phase).sweep(Date.now());
+                      },
                   },
                   {
                       name: "settled-child-checkouts",
@@ -368,11 +355,7 @@ const runnerReleaseChore = ({ logger, services }: BootPhase): Chore =>
 // Settled checkouts' build output, the disk-pressure watch's first relief: landed first, then the longest idle.
 const buildOutputRelief = (phase: BootPhase): PressureRelief => ({
     name: "settled checkouts' build output",
-    free: async (enough) => {
-        const swept = (await reaperOf(phase).reapUnderPressure(Date.now(), enough)).length;
-        await retireUnpinned(phase, swept);
-        return swept;
-    },
+    free: async (enough) => (await reaperOf(phase).reapUnderPressure(Date.now(), enough)).length,
 });
 
 // One per daemon, as the reaper is: it remembers when it last found nothing to take.

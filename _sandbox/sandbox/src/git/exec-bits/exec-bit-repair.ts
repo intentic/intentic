@@ -6,6 +6,7 @@ import type { Logger } from "pino";
 import type { Services } from "../../composition.js";
 import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
 import { executableOnDiskPaths, markExecutable } from "../changes/changes-index.js";
+import { mapBounded } from "../review/scan-repos.js";
 
 // ONE-TIME REPAIR OF EXECUTABLE BITS a repository stored as 100644. Every daemon git call reads modes with
 // core.fileMode=false (@intentic/base/git), and until 2026-11 a land's version commit re-read its paths from disk under
@@ -19,6 +20,7 @@ import { executableOnDiskPaths, markExecutable } from "../changes/changes-index.
 // The marker lives in the repository's own git dir, so a repository cloned again is looked at again.
 
 const MARKER = "intentic-exec-bits-repaired";
+const OPEN_AT_ONCE = 16;
 
 // Whether a file starts with `#!`: what makes an executable bit on it a script's, rather than a sync's leftover.
 const opensWithShebang = async (path: string): Promise<boolean> => {
@@ -38,22 +40,23 @@ const opensWithShebang = async (path: string): Promise<boolean> => {
 
 /** Records +x for `dir`'s scripts stored 100644, once; answers the paths it marked (empty where it had run before). */
 export const repairExecutableBits = async (dir: string, git: GitRunner = defaultGit): Promise<readonly string[]> => {
-    const marker = (await git(dir, ["rev-parse", "--git-path", MARKER])).stdout.trim();
-    const markerPath = marker.startsWith("/") ? marker : join(dir, marker);
-    if (await pathExists(markerPath)) {
+    const marker = (await git(dir, ["rev-parse", "--path-format=absolute", "--git-path", MARKER])).stdout.trim();
+    if (await pathExists(marker)) {
         return [];
     }
     const candidates = await executableOnDiskPaths(dir, git);
-    const scripts = (await Promise.all(candidates.map(async (path) => ((await opensWithShebang(join(dir, path))) ? [path] : [])))).flat();
+    // A few at a time: a tree a sync left executable whole would open every file it holds at once.
+    const marks = await mapBounded(candidates, OPEN_AT_ONCE, (path) => opensWithShebang(join(dir, path)));
+    const scripts = candidates.filter((_, index) => marks[index] === true);
     await markExecutable(dir, scripts, git);
-    await writeFile(markerPath, `${new Date().toISOString()} ${scripts.length}\n`);
+    await writeFile(marker, `${new Date().toISOString()} ${scripts.length}\n`);
     return scripts;
 };
 
 /** Every main-tree repository, each under its repo lock so no land writes the index meanwhile. Never throws: a repo it
  *  could not repair is logged and looked at again next boot. */
 export const repairWorkspaceExecutableBits = async (services: Pick<Services, "agentWorktrees" | "workspace">, logger: Logger): Promise<void> => {
-    const repos = ["root", ...(await discoverRepos(services.workspace.root).catch((): string[] => []))];
+    const repos = ["root", ...(await discoverRepos(services.workspace.root))];
     for (const repo of repos) {
         try {
             const marked = await services.agentWorktrees.withRepoLock(repo, () => repairExecutableBits(services.agentWorktrees.mainDir(repo)));

@@ -1,6 +1,6 @@
 import type { ShareLimits } from "@intentic/api-contract/ingress";
 import { ISHARE_SUITE, ishareBlobSize } from "@intentic/sandbox-contract/crypto";
-import { ShareManifestSchema, type ShareLinkExpiry, type ShareManifest, type ShareManifestFile } from "@intentic/sandbox-contract/schemas/share-link";
+import { ShareManifestSchema, type ShareLinkExpiry, type ShareManifest } from "@intentic/sandbox-contract/schemas/share-link";
 import { megabytes } from "./share-links-seal.js";
 import { type Snapshot, sizeOf } from "./share-links-snapshot.js";
 
@@ -16,29 +16,7 @@ const EXPIRY_DAYS = { "7d": 7, "30d": 30, "90d": 90 } as const;
 // When a link chosen to last this long from now stops opening; null for never.
 export const expiresAtOf = (expiry: ShareLinkExpiry, now: number): number | null => (expiry === "never" ? null : now + EXPIRY_DAYS[expiry] * DAY_MS);
 
-export interface ManifestParts {
-    readonly version: number;
-    readonly title: string;
-    readonly kind: ShareManifest["kind"];
-    readonly entry: string;
-    // The version's content key, base64url.
-    readonly key: string;
-    readonly files: readonly ShareManifestFile[];
-    readonly createdAt: number;
-    readonly updatedAt: number;
-}
-
-export const manifestOf = (parts: ManifestParts): ShareManifest => ({
-    suite: ISHARE_SUITE,
-    version: parts.version,
-    kind: parts.kind,
-    title: parts.title,
-    createdAt: parts.createdAt,
-    updatedAt: parts.updatedAt,
-    entry: parts.entry,
-    key: parts.key,
-    files: [...parts.files],
-});
+export const manifestOf = (parts: Omit<ShareManifest, "suite">): ShareManifest => ({ suite: ISHARE_SUITE, ...parts });
 
 // What a snapshot's manifest will run to, from the sizes it was taken with.
 const plannedManifestBytes = (title: string, snapshot: Snapshot, now: number): number => {

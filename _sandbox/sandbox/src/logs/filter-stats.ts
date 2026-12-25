@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parseStatsFile, summarizeStats } from "@intentic/output-cleaners/stats";
 import type { DayWindowQuery } from "@intentic/sandbox-contract/schemas/providers/usage";
 import type { InputSavings } from "@intentic/sandbox-contract/schemas/settings";
+import { opt } from "../opt.js";
 import { utcDay } from "../usage/usage-store.js";
 import { logsRoot } from "./log-files.js";
 
@@ -36,5 +37,5 @@ export const readInputSavings = async (historyRoot: string, window: DayWindowQue
         (newest, row) => (typeof row.ts === "number" && row.ts > (newest ?? 0) ? row.ts : newest),
         undefined,
     );
-    return { ...(updatedAt !== undefined ? { updatedAt } : {}), ...summarizeStats(rows, retrievals) };
+    return { ...opt("updatedAt", updatedAt), ...summarizeStats(rows, retrievals) };
 };

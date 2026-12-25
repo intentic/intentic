@@ -11,7 +11,7 @@ const WEEK_MS = 7 * DAY_MS;
 
 const lastFinished = ({ scan }: StorageReport): number => scan?.finishedAt ?? 0;
 
-export interface StorageScanChoreDeps {
+interface StorageScanChoreDeps {
     // The storage service the routes serve; undefined before they stand.
     readonly storage: () => DiskStorage | undefined;
     readonly now?: () => number;

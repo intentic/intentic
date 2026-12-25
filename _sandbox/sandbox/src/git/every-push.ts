@@ -13,18 +13,17 @@ import type { PushRuns } from "./ops/push-run.js";
 // that conversation.
 
 /** One copy's pushes: the copy (undefined for the shared tree) and the push runs it keeps. */
-export interface CopyPushes {
+interface CopyPushes {
     readonly view: GitView | undefined;
     readonly pushRuns: Pick<PushRuns, "held">;
 }
 
-// A copy the caller may read: the shared tree and a branch, or a conversation's copy they are shown. One whose conversation
-// is gone is nobody's to read.
-const shownTo = (services: Pick<Services, "agents">, caller: Caller | undefined, view: GitView | undefined): boolean => {
-    if (view?.agent === undefined) {
+/** Whether the caller is shown the conversation `id`, or none is named: one that is gone is nobody's to read. */
+export const conversationShownTo = (services: Pick<Services, "agents">, caller: Caller | undefined, id: string | undefined): boolean => {
+    if (id === undefined) {
         return true;
     }
-    const entry = services.agents.entry(view.agent);
+    const entry = services.agents.entry(id);
     return entry !== undefined && listedTo(caller, provenanceOf(entry));
 };
 
@@ -36,6 +35,6 @@ export const everyPush =
     (services: Pick<Services, "agents">, copies: () => Iterable<CopyPushes>): PushesFor =>
     (caller) => ({
         pushes: [...copies()]
-            .filter((copy) => shownTo(services, caller, copy.view))
+            .filter((copy) => conversationShownTo(services, caller, copy.view?.agent))
             .flatMap((copy) => copy.pushRuns.held().map((run) => ({ ...opt("view", copy.view), run }))),
     });

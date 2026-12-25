@@ -50,8 +50,6 @@ const ADA_PARENT = { conversationId: "ada-parent-1", cwd: WORKSPACE_ROOT };
 // The conversations a turn acts for, by id; any other acts for the owner.
 const PEOPLE = { [ADA_PARENT.conversationId]: [ADA] } satisfies Readonly<Record<string, readonly string[]>>;
 const ADA_PEOPLE: readonly string[] = [ADA];
-// A status push waits out its five seconds behind the last one; a wait for the next allows for it.
-const PUSHED_MS = 15_000;
 
 const rosterOf = (owner: string) => ({
     [owner]: { email: owner, tier: "owner" } satisfies Caller,
@@ -118,13 +116,15 @@ const side = async (name: string, owner: string): Promise<Side> => {
     const starts = memoryStartWindow();
     const link: LinkTaskDeps = { links: book, turns, conversations, starts, notify: () => undefined, logger: quiet };
     const personOf = async (email: string) => callerOf(callers, email);
+    // Every reading is past the five seconds a status push leaves after the last one, so none waits them out for real.
+    let pushClock = Date.now();
     const startTaking = () => {
         const pusher = createTaskPusher({
             contacts: made.s2s.contacts,
             book,
             status: (row, task) => contactStatusOf({ link }, row, task),
             outbox: made.s2s.outbox,
-            now: Date.now,
+            now: () => (pushClock += 5_001),
             logger: quiet,
         });
         const stops = [registerTakingKinds(made.s2s.kinds, { link, personOf, hear: made.s2s.hear, push: pusher.push }), onLinkTaskStatusNudge(pusher.nudge), pusher.start()];
@@ -174,7 +174,7 @@ const side = async (name: string, owner: string): Promise<Side> => {
         restart: async () => {
             taking.stop();
             taking = startTaking();
-            await taking.pusher.sweep(true);
+            await taking.pusher.resume();
         },
         close: () => {
             taking.stop();
@@ -269,7 +269,7 @@ test("a task handed to a contact runs there; its report comes back pushed, settl
 
     // The turn over there ends: the update is pushed at once, settling the child and waking the parent with the report.
     await noteLinkTurnSettled({ links: b.link.links, logger: quiet }, settled(remote, "p99 is 210ms."));
-    await until("the child settles", () => a.roster()[0]?.status === "completed", PUSHED_MS);
+    await until("the child settles", () => a.roster()[0]?.status === "completed");
     expect(a.linked.report(id)).toBe("p99 is 210ms.");
     await until("the parent is woken", () => a.wakes.length > 0);
     expect(a.wakes[0]?.turn.conversationId).toBe(PARENT.conversationId);
@@ -280,12 +280,12 @@ test("a task handed to a contact runs there; its report comes back pushed, settl
     expect(await a.linked.send(PARENT, id, "And the p50?")).toMatchObject({ ok: true, note: expect.stringContaining("Sent") });
     expect(b.said[1]?.turn.prompt).toContain("And the p50?");
     expect(b.said[1]?.turn.prompt).toContain(`Follow-up from the contact "a" (${a.made.host})`);
-    await until("the child runs again", () => a.roster()[0]?.status === "running", PUSHED_MS);
+    await until("the child runs again", () => a.roster()[0]?.status === "running");
 
     // Stopped from here: stopped over there, and killed here once the stop is pushed back.
     expect(await a.linked.cancel(PARENT, id)).toMatchObject({ ok: true });
     expect(b.stopped).toEqual([remote]);
-    await until("the child ends killed", () => a.roster()[0]?.status === "killed", PUSHED_MS);
+    await until("the child ends killed", () => a.roster()[0]?.status === "killed");
 });
 
 test("a person here watches a task's live status over there by call, held until it moves; another person's or an unknown task is refused", async () => {
@@ -335,7 +335,7 @@ test("a task the contact's owner must allow waits as pending here; their Allow o
     expect(allowed.status).toBe(200);
     expect(S2sContactTaskSchema.parse(allowed.body)).toMatchObject({ requestId: id, state: "running" });
     expect(b.said).toHaveLength(1);
-    await until("the child runs", () => a.roster()[0]?.status === "running", PUSHED_MS);
+    await until("the child runs", () => a.roster()[0]?.status === "running");
     expect((await call(OWNER_B, "POST", `/s2s/contacts/${takingContact}/tasks/${id}`, { approve: true })).status).toBe(409);
 });
 
@@ -355,7 +355,7 @@ test("a question the task parks on over there reaches the parent, and its answer
     };
     b.parkIn(remote, [{ role: "assistant", text: "", question }]);
     noteLinkTurnAwaiting({ conversationId: remote, awaiting: "question", requestId: "q1" });
-    await until("the child is blocked on the question", () => a.roster()[0]?.status === "blocked", PUSHED_MS);
+    await until("the child is blocked on the question", () => a.roster()[0]?.status === "blocked");
     expect(a.linked.pendingQuestion(id)).toMatchObject({ kind: "question", requestId: "q1" });
     await until("the parent hears the question", () => a.wakes.some((wake) => wake.turn.prompt.includes("Which region?")));
 
@@ -380,7 +380,7 @@ test("a person-scoped contact's task runs as that person's own conversation over
 
     await until("the child runs", () => a.roster()[0]?.status === "running");
     await noteLinkTurnSettled(b.link, settled(remote, "Tidied."));
-    await until("the child settles", () => a.roster()[0]?.status === "completed", PUSHED_MS);
+    await until("the child settles", () => a.roster()[0]?.status === "completed");
     expect(a.linked.report(id)).toBe("Tidied.");
 });
 
@@ -494,7 +494,7 @@ test("the taking side restarting mid-task still pushes the task's ending, which 
     // A restart: what was pushed is forgotten, and the boot pushes every live task's status again, which moves nothing here.
     await b.restart();
     await noteLinkTurnSettled({ links: b.link.links, logger: quiet }, settled(remote, "Report sent."));
-    await until("the child settles", () => a.roster()[0]?.status === "completed", PUSHED_MS);
+    await until("the child settles", () => a.roster()[0]?.status === "completed");
     expect(a.linked.report(id)).toBe("Report sent.");
     await until("the parent is woken once", () => a.wakes.length === 1);
 });
@@ -506,7 +506,7 @@ test("an update for a version already taken moves nothing: a settled child is no
     const id = await handed(a, PARENT, "Count the incidents.");
     await until("b starts the task", () => b.said.length === 1);
     await noteLinkTurnSettled({ links: b.link.links, logger: quiet }, settled(b.said[0]?.turn.conversationId ?? "", "Seven."));
-    await until("the parent is woken", () => a.wakes.length === 1, PUSHED_MS);
+    await until("the parent is woken", () => a.wakes.length === 1);
     const status: LinkTaskStatus = { conversationId: b.said[0]?.turn.conversationId ?? "", state: "finished", report: "Seven.", version: 12, updatedAt: Date.now() };
     await a.linked.heard(askingContact, id, status);
     expect(a.wakes).toHaveLength(1);
@@ -523,15 +523,15 @@ test("a task failed over there and run again by itself is live here again: its r
     // Its turn stops on a spent allowance, a re-run of it booked: failed here, saying the re-run is coming.
     const at = Math.floor(Date.now() / 1000) + 3600;
     await noteLinkTurnSettled({ links: b.link.links, logger: quiet }, { ...settled(remote, "Both 640x360."), failure: "Claude usage limit reached.", rerun: { at } });
-    await until("the child fails", () => a.roster()[0]?.status === "failed", PUSHED_MS);
+    await until("the child fails", () => a.roster()[0]?.status === "failed");
     await until("the parent hears the failure", () => a.wakes.length === 1);
     expect(a.wakes[0]?.turn.prompt).toContain("runs the same turn again by itself");
 
     // The re-run starts there: live here again. It ends: the parent hears the report it ended on.
     await noteLinkTurnStarted({ links: b.link.links }, { conversationId: remote, speaker: undefined, prompt: "", resume: "limit", errand: undefined });
-    await until("the child runs again", () => a.roster()[0]?.status === "running", PUSHED_MS);
+    await until("the child runs again", () => a.roster()[0]?.status === "running");
     await noteLinkTurnSettled({ links: b.link.links, logger: quiet }, settled(remote, "Six clips delivered."));
-    await until("the child completes", () => a.roster()[0]?.status === "completed", PUSHED_MS);
+    await until("the child completes", () => a.roster()[0]?.status === "completed");
     expect(a.linked.report(id)).toBe("Six clips delivered.");
     await until("the parent hears the report", () => a.wakes.length === 2);
     expect(a.wakes[1]?.turn.prompt).toContain("Six clips delivered.");
@@ -561,7 +561,7 @@ test("a task sends files back by message: bound to the task, named on its report
 
     // The task ends: its report names the message and its file, and how to take it.
     await noteLinkTurnSettled({ links: b.link.links, logger: quiet }, settled(remote, "One clip sent."));
-    await until("the child settles", () => a.roster()[0]?.status === "completed", PUSHED_MS);
+    await until("the child settles", () => a.roster()[0]?.status === "completed");
     expect(a.linked.report(id)).toContain("One clip sent.");
     expect(a.linked.report(id)).toContain(`- message ${message}: clip.mp4`);
     await until("the parent is woken", () => a.wakes.length === 1);

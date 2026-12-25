@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { defaultGit } from "@intentic/base/git";
 import type { Logger } from "pino";
 import { headSha } from "../changes/changes.js";
 import { initialSubject } from "./project-repo.js";
@@ -22,7 +22,7 @@ import { commitWorktreeRemainder } from "./root-repo.js";
 // is not cut into many commits, short enough that the owner opening the review meanwhile sees it settle.
 const ARRIVAL_QUIET_MS = 10_000;
 // How long after the first commit a quiet folder is still read as arriving.
-export const ARRIVAL_WINDOW_MS = 60 * 60_000;
+const ARRIVAL_WINDOW_MS = 60 * 60_000;
 // More arrival commits than this is not an arrival any more, and keeps the log read short.
 const ARRIVAL_COMMITS_MAX = 50;
 
@@ -38,11 +38,11 @@ export const arrivalLanding = (name: string): boolean => landing.has(name);
 
 // Whether the repo at `dir` still stands at its arrival. An unborn repo is not: there is nothing to tell. One git cannot
 // read throws, for the caller to log.
-export const arrivalOpen = async (dir: string, name: string, now: number, git: GitRunner = defaultGit): Promise<boolean> => {
-    if ((await headSha(dir, git)) === undefined) {
+const arrivalOpen = async (dir: string, name: string): Promise<boolean> => {
+    if ((await headSha(dir)) === undefined) {
         return false;
     }
-    const listing = await git(dir, ["log", "-n", String(ARRIVAL_COMMITS_MAX + 1), "--format=%ct%x09%s", "HEAD"]);
+    const listing = await defaultGit(dir, ["log", "-n", String(ARRIVAL_COMMITS_MAX + 1), "--format=%ct%x09%s", "HEAD"]);
     const commits = listing.stdout.split("\n").filter((line) => line !== "");
     const subject = initialSubject(name);
     if (commits.length === 0 || commits.length > ARRIVAL_COMMITS_MAX || commits.some((line) => line.slice(line.indexOf("\t") + 1) !== subject)) {
@@ -50,20 +50,20 @@ export const arrivalOpen = async (dir: string, name: string, now: number, git: G
     }
     const first = commits.at(-1) ?? "";
     const bornAt = Number(first.slice(0, first.indexOf("\t"))) * 1000;
-    return Number.isFinite(bornAt) && now - bornAt < ARRIVAL_WINDOW_MS;
+    return Number.isFinite(bornAt) && Date.now() - bornAt < ARRIVAL_WINDOW_MS;
 };
 
 // Commits whatever has arrived in the folder since its last arrival commit, if it still stands at its arrival. True
 // when it committed.
-export const commitArrival = async (workspaceRoot: string, name: string, now: number, git: GitRunner = defaultGit): Promise<boolean> => {
+const commitArrival = async (workspaceRoot: string, name: string): Promise<boolean> => {
     const dir = join(workspaceRoot, name);
-    if (!(await arrivalOpen(dir, name, now, git))) {
+    if (!(await arrivalOpen(dir, name))) {
         return false;
     }
-    return commitWorktreeRemainder(name, dir, initialSubject(name), workspaceRoot, git);
+    return commitWorktreeRemainder(name, dir, initialSubject(name), workspaceRoot);
 };
 
-export interface ProjectArrivalDeps {
+interface ProjectArrivalDeps {
     readonly workspaceRoot: string;
     // The project folder's name in /work, which is its repo's name.
     readonly name: string;
@@ -75,8 +75,6 @@ export interface ProjectArrivalDeps {
     // Told when the folder stops landing, so a review that left its rows out reads it again.
     readonly landed?: () => void;
     readonly quietMs?: number;
-    readonly now?: () => number;
-    readonly git?: GitRunner;
 }
 
 // Follows the folder while it arrives; the returned stop ends it. A repo already past its arrival is left at once. One
@@ -84,8 +82,6 @@ export interface ProjectArrivalDeps {
 export const followProjectArrival = (deps: ProjectArrivalDeps): (() => void) => {
     const { workspaceRoot, name, logger } = deps;
     const quietMs = deps.quietMs ?? ARRIVAL_QUIET_MS;
-    const now = deps.now ?? Date.now;
-    const git = deps.git ?? defaultGit;
     const prefix = `${name}/`;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -109,10 +105,10 @@ export const followProjectArrival = (deps: ProjectArrivalDeps): (() => void) => 
             return;
         }
         try {
-            if (await deps.withRepoLock(name, () => commitArrival(workspaceRoot, name, now(), git))) {
+            if (await deps.withRepoLock(name, () => commitArrival(workspaceRoot, name))) {
                 logger.info({ repo: name }, "project folder: what file sync delivered is committed as the folder this sandbox received");
             }
-            if (!(await arrivalOpen(join(workspaceRoot, name), name, now(), git))) {
+            if (!(await arrivalOpen(join(workspaceRoot, name), name))) {
                 stop();
             }
         } catch (error) {
@@ -134,7 +130,7 @@ export const followProjectArrival = (deps: ProjectArrivalDeps): (() => void) => 
         timer = setTimeout(() => void settle(generation), quietMs);
         timer.unref?.();
     };
-    void arrivalOpen(join(workspaceRoot, name), name, now(), git)
+    void arrivalOpen(join(workspaceRoot, name), name)
         .then((open) => {
             if (!open || stopped) {
                 return;

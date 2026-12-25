@@ -5,7 +5,6 @@ import type { HarnessCredential, TurnHooks, TurnSpec } from "../../agent/provide
 import { SteeringQueue } from "../../agent/checkpoints/agent-steering.js";
 import type { HarnessRequest } from "../../agent/run/harness/claude-code-runner.js";
 import type { Services } from "../../composition.js";
-import type { IsolationAnchor } from "../../conversations/worktrees/isolation.js";
 import { opt } from "../../opt.js";
 import { shieldHarnessCredential } from "../../privacy/harness-route.js";
 import { ensureFreshToken } from "../../agent/providers/claude/claude-credentials.js";
@@ -33,7 +32,7 @@ const READ_COST = 0.1;
 const writeCost = (ttlMs: number): number => (ttlMs >= HOUR_MS ? 2 : 1.25);
 
 /** Refreshes one hold may spend: half of what a cold resume rewrites, the other half left for each refresh's own tail. */
-export const claudeWarmBudget = (ttlMs: number): number => Math.floor((writeCost(ttlMs) - READ_COST) / READ_COST / 2);
+const claudeWarmBudget = (ttlMs: number): number => Math.floor((writeCost(ttlMs) - READ_COST) / READ_COST / 2);
 
 // Which of the turn's words-and-place a refresh sends again: what shapes the cached prefix, and what its cost is read
 // by. Every field is named, so one added to TurnSpec does not compile until it is decided here. It was a list of the
@@ -108,7 +107,7 @@ const refreshRequest = (
     recipe: ClaudeWarmRecipe,
     execution: AgentExecutionContext,
     credential: HarnessCredential,
-    anchor: IsolationAnchor | undefined,
+    isolation: TurnSpec["isolation"],
     signal: AbortSignal,
 ): HarnessRequest => ({
     execution,
@@ -117,7 +116,7 @@ const refreshRequest = (
         prompt: KEEP_WARM_PROMPT,
         sessionId: recipe.sessionId,
         steering: new SteeringQueue(),
-        ...opt("isolation", recipe.placement === undefined ? undefined : { plan: recipe.placement.plan, ...opt("anchor", anchor) }),
+        ...opt("isolation", isolation),
     },
     policy: { ...recipe.policy, keepWarm: true },
     tools: recipe.tools,
@@ -158,7 +157,7 @@ async function* sendRefresh(deps: ClaudeWarmDeps, recipe: ClaudeWarmRecipe, sign
             const anchor = recipe.placement?.anchor === undefined ? undefined : await recipe.anchor(recipe.placement.plan);
             const isolation = recipe.placement === undefined ? undefined : { plan: recipe.placement.plan, ...opt("anchor", anchor) };
             const execution = scope.acquire({ localCwd: recipe.spec.cwd, ...opt("isolation", isolation) });
-            yield* deps.agent(refreshRequest(recipe, execution, credential, anchor, signal));
+            yield* deps.agent(refreshRequest(recipe, execution, credential, isolation, signal));
         } finally {
             release();
         }

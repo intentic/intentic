@@ -96,25 +96,26 @@ const AWAITING: Record<ParkKind, { readonly title: string; readonly named: strin
     },
 };
 
-// The waiting card a notification names, as awaiting-detail.ts reads it off the conversation's run.
-export interface AwaitingCard {
+// The waiting card a notification names.
+interface AwaitingCard {
     // Tags the notification, so a second waiting card stands beside the first instead of replacing it.
     readonly requestId: string;
-    // What exactly it waits on, in one line: the question, the tool, the amount and where it goes.
-    readonly detail?: string;
+    // What exactly it waits on, in one line: the question, the tool, the amount and where it goes. Absent for a card the
+    // conversation's run does not show (awaiting-detail.ts).
+    readonly detail?: string | undefined;
 }
 
 // Says who is waiting (the conversation's title) and on what (the card's line), each falling back to the kind's fixed
-// words. A card that could not be read is tagged per conversation, so a later one replaces it.
-export const turnAwaiting = (conversationId: string, kind: ParkKind, card?: AwaitingCard, conversationTitle?: string): PushNotification => {
+// words.
+export const turnAwaiting = (conversationId: string, kind: ParkKind, card: AwaitingCard, conversationTitle?: string): PushNotification => {
     const words = AWAITING[kind];
     const who = summarize(conversationTitle ?? "", 40);
-    const what = summarize(card?.detail ?? "");
+    const what = summarize(card.detail ?? "");
     return {
         title: who === "" ? words.title : `${who}: ${words.named}`,
         body: what === "" ? words.body : what,
         url: conversationUrl(conversationId),
-        tag: `awaiting-${card?.requestId ?? conversationId}`,
+        tag: `awaiting-${card.requestId}`,
         requireInteraction: true,
     };
 };
@@ -329,11 +330,11 @@ export const automationQuarantined = (automationId: string, failures: number, la
 // Withdrawals: an ask that stopped waiting is replaced under its own tag (PushSender.withdraw), only on the devices its
 // persistent notification reached. A replacement that shows something rather than a silent close, since browsers
 // penalise a push that displays nothing; it carries no detail of the ask, which the lock screen already showed.
-export const awaitingResolved = (conversationId: string, tag: string): PushNotification & { readonly tag: string } => ({
+export const awaitingResolved = (conversationId: string, requestId: string): PushNotification & { readonly tag: string } => ({
     title: "No longer waiting",
     body: "The agent is not waiting on you anymore.",
     url: conversationUrl(conversationId),
-    tag,
+    tag: `awaiting-${requestId}`,
 });
 
 export const needResolved = (need: { readonly id: string; readonly conversationId: string }): PushNotification & { readonly tag: string } => ({

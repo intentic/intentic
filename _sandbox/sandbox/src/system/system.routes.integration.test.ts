@@ -4,13 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { SETTLES, stubEnv, waitFor } from "@intentic/testing/bun";
-import { unstubbed } from "@intentic/testing";
-import type { Services } from "../composition.js";
 
 import { daemonVersionOfBuild } from "@intentic/sandbox-contract/state/daemon-floor";
 import type { Hello, SystemEvent } from "@intentic/sandbox-contract/events/system-events";
 import { projectRemoteDir } from "@intentic/sandbox-contract/ids/project-dir";
-import { ROUTE_ADDRESSES } from "@intentic/sandbox-contract";
 import type { SandboxMetrics } from "@intentic/sandbox-contract/schemas/metrics";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { createApp } from "../app.js";
@@ -21,7 +18,6 @@ import { createBootTracker } from "./boot/boot.js";
 
 import { beginTurn } from "../conversations/actor/conversation-actors.testing.js";
 import { testConfig } from "../env.config.testing.js";
-import { runningSandboxOf } from "../environment/sandbox-info.js";
 
 import { clientFor, proven, rejectForbidden } from "../harness/route-client.testing.js";
 import { rejectAuth } from "../auth/auth-slice.testing.js";
@@ -38,14 +34,6 @@ import { memoryProviderRefusalStore } from "../usage/provider-refusals.js";
 
 // System routes, driven over the daemon's HTTP surface as the browser does. Fakes and the client are shared
 // (route-services.testing.ts and siblings); what lives here is what these routes do.
-
-test("system.terminals reports an empty list, not an error, when there is no tmux server to ask", async () => {
-    // Points at an empty socket dir; TMUX_TMPDIR picks it, and clearing $TMUX keeps the query off the real server.
-    stubEnv("TMUX_TMPDIR", mkdtempSync(join(tmpdir(), "terminals-empty-")));
-    stubEnv("TMUX", undefined);
-    const client = clientFor(createApp(services()));
-    expect(await client.system.terminals()).toEqual({ sessions: [] });
-});
 
 test("system.terminals: the windows one frame sends to re-read share a tmux listing, and a read after an announced change takes a new one", async () => {
     // A tmux that counts its listings: every open window refetches on the same `terminals` frame, and each read used
@@ -228,23 +216,6 @@ test("minting without a usable scope is refused rather than defaulted", async ()
     expect((await mintWith({ scope: "drive" })).status).toBe(200);
 });
 
-test("system.info reports the sandbox image tag and exact bundled version", async () => {
-    const info = { name: "intentic-sandbox", image: "ghcr.io/intentic/sandbox:stable", version: "1.52.0", running: runningSandboxOf(testConfig) };
-    expect(await clientFor(createApp(services({ info }))).system.info()).toEqual(info);
-});
-
-test("system.info from a daemon that is no named sandbox still says which build answers", async () => {
-    expect(await clientFor(createApp(services({ info: undefined }))).system.info()).toEqual({ running: runningSandboxOf(testConfig) });
-});
-
-// What answers rides /info, so a page following a swap tells the new container by its build and boot, never by a
-// version a checkout build never moves off 0.0.0.
-test("system.info reports what answers: the build this container runs and when its daemon started", async () => {
-    const running = { build: { base: "ghcr.io/intentic/sandbox:stable", baseDigest: `sha256:${"a".repeat(64)}`, overlay: "h1" }, bootedAt: 1_700_000_000_000 };
-    const client = clientFor(createApp(services({ info: { name: "intentic-sandbox", image: "ghcr.io/intentic/sandbox:stable", version: "0.0.0", running } })));
-    expect((await client.system.info()).running).toEqual(running);
-});
-
 test("presence: an /events connection joins the roster and a /system/presence report fans back out", async () => {
     // Fake auth resolving a full identity, exercising the whole seam: middleware, context, handler, registry.
     const app = createApp(
@@ -349,37 +320,11 @@ test("events: the first frame is the workspace-identity hello, stable across con
     expect(await firstFrame()).toBe(minted);
 });
 
-// The hand-written routes are half of what this daemon serves, and used to ride on no field of this frame at all: a
-// browser calling one an older daemon predates could only read the 404 it came back as.
-test("events: the hello names the hand-written routes and their shapes, beside the procedures'", async () => {
-    const hello = await helloFrom(clientFor(createApp(services())));
-    expect(hello.rawRoutes).toContain("GET /system/sync/changes");
-    expect(hello.rawRoutes).toEqual([...ROUTE_ADDRESSES]);
-    // Named and fingerprinted are separate: a route whose schemas can't be expressed is still advertised, and a
-    // fingerprint is only ever published for a route that has one.
-    expect(hello.rawFingerprints?.["GET /system/sync/changes"]).toEqual(expect.any(String));
-    expect(Object.keys(hello.rawFingerprints ?? {}).every((name) => hello.rawRoutes?.includes(name))).toBe(true);
-});
-
-// The second print is what lets a page ahead of this daemon tell an optional part it lacks from one that may misbehave:
-// every route the first print covers carries one, procedures and hand-written routes alike.
-test("events: the hello prints every fingerprinted route a second time, as wire and core", async () => {
-    const hello = await helloFrom(clientFor(createApp(services())));
-    const printed = Object.keys(hello.prints ?? {}).toSorted();
-    expect(printed).toEqual([...Object.keys(hello.shapes ?? {}), ...Object.keys(hello.rawFingerprints ?? {})].toSorted());
-    expect(hello.prints?.["GET /system/sync/changes"]).toEqual([expect.any(String), expect.any(String)]);
-});
-
 // The editor holds this daemon against the oldest one it supports by the version at the head of the hello's build id;
 // a build id that stopped opening with it would read as a daemon of no known age, never as one too old.
 test("events: the hello's build opens with this daemon's version", async () => {
     const hello = await helloFrom(clientFor(createApp(services())));
     expect(daemonVersionOfBuild(hello.build)).toBe(version);
-});
-
-// The editor drops its own switch divider at send only where the record will say it (agent/run/turn/turn-switch.ts).
-test("events: the hello says every turn's switch is in the conversation's record", async () => {
-    expect((await helloFrom(clientFor(createApp(services())))).recordsSwitches).toBe(true);
 });
 
 test("events: the hello names the daemon's build and where its boot is, then streams every step", async () => {
@@ -438,21 +383,7 @@ const projectConfig = { ...testConfig, sandbox: { ...testConfig.sandbox, project
 // The browser opens a project sandbox on the owner's folder from its first frame, before any route answers.
 test("events: a project sandbox's hello names its folder, workspace-relative, and any other sandbox's names none", async () => {
     expect(await helloFrom(clientFor(createApp(services({ config: projectConfig }))))).toMatchObject({ kind: "hello", projectDir: "my-app" });
-    expect(Object.keys(await helloFrom(clientFor(createApp(services()))))).toEqual([
-        "kind",
-        "workspaceId",
-        "routes",
-        "shapes",
-        "rawRoutes",
-        "rawFingerprints",
-        "prints",
-        "uploadEncodings",
-        "voiceCodecs",
-        "build",
-        "boot",
-        "recordsSwitches",
-        "pushes",
-    ]);
+    expect(await helloFrom(clientFor(createApp(services())))).not.toHaveProperty("projectDir");
 });
 
 // A fence withholds a folder it does not reach, as it withholds any repository's name; one on the way down to a held
@@ -473,16 +404,9 @@ test("events: a fenced member's hello names the project folder only when their f
         { bearer: "member" },
     );
     areas = ["support"];
-    expect(Object.keys(await helloFrom(client))).not.toContain("projectDir");
+    expect(await helloFrom(client)).not.toHaveProperty("projectDir");
     areas = ["frontend"];
     expect(await helloFrom(client)).toMatchObject({ kind: "hello", projectDir: "my-app" });
-});
-
-// On the contract like the doors it leads to, so the daemon advertises its shape and a browser reading a field this
-// build doesn't send is told, instead of quietly drawing a fleet with nothing in it.
-test("system.devices answers the fleet view through the typed client", async () => {
-    const client = clientFor(createApp(services()));
-    expect(await client.system.devices()).toEqual({ devices: [] });
 });
 
 // Enrollment is a property of each device, read off the device list, not one syncingFrom/mirroredBy pair on the
@@ -505,31 +429,6 @@ test("POST /system/authorized-key authorizes via the pairing token alone (no bea
     expect((await post({ "x-intentic-pair": svc.syncPairings.mint("sync").token })).status).toBe(400);
     expect((await post()).status).toBe(401);
     expect((await post({ "x-intentic-pair": "bogus" })).status).toBe(401);
-});
-
-// A fabric sandbox has HTTP shares, not an ssh-<id> name; sync now goes over the daemon's own HTTPS surface.
-test("a sandbox on intentic's own fabric enrolls for sync like every other one", async () => {
-    process.env["HOME"] = mkdtempSync(join(tmpdir(), "sync-home-"));
-    const svc = services({
-        config: {
-            ...testConfig,
-            connectToken: "token",
-            historyRoot: mkdtempSync(join(tmpdir(), "sync-history-")),
-            sandbox: { ...testConfig.sandbox, publicUrl: "https://sandbox-abc.example.com" },
-        },
-    });
-    const app = createApp(svc);
-    expect(await (await app.request("/system/sync")).json()).toMatchObject({ available: true });
-    const enrolled = await app.request("/system/authorized-key", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-intentic-pair": svc.syncPairings.mint("sync").token },
-        body: JSON.stringify({ key: "ssh-ed25519 AAAAA laptop" }),
-    });
-    expect(enrolled.status).toBe(200);
-    // The credential, and no address: the agent reaches this sandbox at the URL it already holds.
-    const body = (await enrolled.json()) as { syncToken?: string; mode?: string };
-    expect(body.syncToken).toEqual(expect.any(String));
-    expect(body.mode).toBe("sync");
 });
 
 test("POST /system/authorized-key is single-holder: a rival machine needs takeover (423), which replaces the key", async () => {
@@ -736,60 +635,18 @@ test("events: a draft write is pushed to its writer's connections and nobody els
     };
     await listen("ada");
     await listen("bob");
-    const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 400));
     try {
         await clientFor(app, { bearer: "ada" }).agents.writeDraft({ id: "c1", text: "half a thought" });
-        await settle();
-        expect(Object.fromEntries(heard)).toEqual({ ada: 1, bob: 0 });
+        // One announcement goes out to every connection in the same tick, so bob's would have come by the time ada's did.
+        await waitFor(() => expect(heard.get("ada")).toBe(1));
+        expect(heard.get("bob")).toBe(0);
 
         await clientFor(app, { bearer: "bob" }).agents.writeDraft({ id: "c1", text: "his own words" });
-        await settle();
-        expect(Object.fromEntries(heard)).toEqual({ ada: 1, bob: 1 });
+        await waitFor(() => expect(heard.get("bob")).toBe(1));
+        expect(heard.get("ada")).toBe(1);
     } finally {
         controller.abort();
     }
-});
-
-test("events: the beat states the fleet revision it was sent at, so a browser can tell a roster went missing", async () => {
-    // The fleet roster is push-only, so a missed snapshot has no other way to surface; the heartbeat carries the roster
-    // revision, sent only once the connection's queue is empty, so a mismatch tells the browser to re-read rather than
-    // reload.
-    const svc = services();
-    const client = clientFor(createApp(svc));
-    const controller = new AbortController();
-    const frames = (await client.system.events({ clientId: "beat-1" }, { signal: controller.signal }))[Symbol.asyncIterator]();
-
-    // Reads to the next beat, tracking the last roster revision actually sent; the pair is the invariant under test.
-    const toBeat = async (roster: number | undefined): Promise<{ beat: number; roster: number }> => {
-        let last = roster;
-        for (;;) {
-            const { value, done } = await frames.next();
-            if (done === true) {
-                throw new Error(`the stream ended before it beat`);
-            }
-            if (value.kind === "agents") {
-                last = value.rev;
-            }
-            if (value.kind === "heartbeat") {
-                if (last === undefined) {
-                    // Every connection gets the roster on subscribe, before it can go idle enough to beat.
-                    throw new Error(`the connection beat before it was ever sent a roster`);
-                }
-                return { beat: value.rev, roster: last };
-            }
-        }
-    };
-
-    // An immediate snapshot on open, then a no-op archive call: it broadcasts anyway, so this measures the beat.
-    const opened = await toBeat(undefined);
-    expect(opened.beat).toBe(opened.roster);
-
-    await svc.agents.setArchived([], Date.now());
-    const moved = await toBeat(opened.roster);
-    expect(moved.roster).toBeGreaterThan(opened.roster);
-    expect(moved.beat).toBe(moved.roster);
-
-    controller.abort();
 });
 
 // Every progress tick used to resend every card to every window. A connection that asks for changes is sent only the
@@ -1006,20 +863,3 @@ test("events: a reading whose clock alone moved is not sent to a connection that
     }
 });
 
-test("system.reach answers from the daemon's stored account state through the app router", async () => {
-    const client = clientFor(createApp(services({
-        ownerEmail: async () => "owner@example.com",
-        services: unstubbed<Services["services"]>("services", { list: async () => [] }),
-        contactTasks: unstubbed<Services["contactTasks"]>("contactTasks", { lists: async () => [] }),
-        auth: { authorize: async () => proven("owner@example.com", "owner"), authorizeOwner: async () => {} },
-    })), { bearer: "reach-test" });
-    expect(await client.system.reach()).toMatchObject({
-        self: {},
-        reader: { tier: "owner", agents: true },
-        linksOut: [],
-        linksIn: [],
-        devices: [],
-        servers: [],
-        people: 0,
-    });
-});

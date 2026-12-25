@@ -1,11 +1,11 @@
 import type { RunnerNixOutcome } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
-import { ORPCError } from "@orpc/client";
 import type { Services } from "../composition.js";
 import { readNixDeclaration } from "../environment/nix/nix-declaration.js";
 import { nixProfileBytes } from "../environment/nix/nix-profile.js";
 import { opt } from "../opt.js";
 import { stateRelPath } from "../state-paths.js";
 import { batchMatters } from "../workspace/watch/batch-relevance.js";
+import { olderRunner } from "./live/runner-calls.js";
 
 /* THE NIX DECLARATION REACHES A RUNNER OVER THEIR LINK (2026-12-24). It is untracked (workspace-state.ts), so no pull
    brings it, and a runner without this sandbox's packages is given no work nobody placed (environment/nix/nix-runner-gap.ts),
@@ -44,7 +44,7 @@ export const pushNixDeclaration = async (
         services.logger[said.level]({ id, ...opt("detail", outcome.detail) }, said.line);
     } catch (err) {
         // An older runner has no `declareNix` and answers NOT_FOUND; it lacks the packages until it is updated.
-        const older = err instanceof ORPCError && err.code === "NOT_FOUND";
+        const older = olderRunner(err);
         services.logger[older ? "info" : "warn"](
             { err, id },
             older ? "runners: this runner is too old to be sent the Nix declaration" : "runners: could not send a runner the Nix declaration",

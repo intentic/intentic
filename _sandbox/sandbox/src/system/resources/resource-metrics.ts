@@ -58,7 +58,6 @@ export interface ProcessRow {
     readonly queued?: boolean | undefined;
 }
 
-
 // Swap and thread count are in /proc/<pid>/status, read in sliced batches via readStatuses instead of 400+ concurrent
 // threadpool jobs; one gone since the scan is not a row.
 const rowOf = (scanned: ScannedProcess, status: ParsedProcStatus | undefined): ProcessRow | undefined => {
@@ -333,7 +332,7 @@ const createResourceSampler = (
         ]);
         previousProcessCpu = processes.cpuByPid;
         lastProcesses = processes.rows.map(knownOf);
-        const snapshot: ResourceSnapshot = {
+        return {
             schema: 2,
             at: new Date().toISOString(),
             uptimeSeconds: Math.round(process.uptime()),
@@ -380,7 +379,6 @@ const createResourceSampler = (
             queue,
             owners: owners(),
         };
-        return snapshot;
     };
 
     return {
@@ -393,12 +391,12 @@ const createResourceSampler = (
     };
 };
 
-export interface ResourceMetrics {
+interface ResourceMetrics {
     readonly sample: () => Promise<void>;
     readonly stop: () => void;
 }
 
-export interface ResourceMetricsOptions {
+interface ResourceMetricsOptions {
     readonly historyRoot: string;
     readonly logger: Pick<Logger, "warn" | "error">;
     readonly owners?: () => Readonly<Record<string, unknown>>;
@@ -406,7 +404,6 @@ export interface ResourceMetricsOptions {
     readonly room?: () => Promise<unknown>;
     // Keeps the samples a cut of the series at `path` drops; absent, they are gone.
     readonly archive?: (path: string, lines: Buffer) => Promise<void>;
-    readonly intervalMs?: number;
     readonly sampler?: ResourceSampler;
     // Names what the workload leaf's OOM killed on each sample (cgroup-oom.ts). The daemon's own, reading the kernel's log
     // and appending to memory-kills.jsonl, where no sampler is supplied; none beside a supplied one unless given.
@@ -447,7 +444,7 @@ const roleCounts = (snapshot: ResourceSnapshot): Record<string, number> => {
 };
 
 // Kills between two samples, with which roles shrank; undefined when nothing was killed.
-export const oomSinceSample = (
+const oomSinceSample = (
     previous: ResourceSnapshot,
     current: ResourceSnapshot,
 ): { readonly kills: Record<string, number>; readonly lostByRole: Record<string, number> } | undefined => {
@@ -482,15 +479,12 @@ export const longHeldPools = (snapshot: ResourceSnapshot): { readonly pool: stri
         return longest === undefined || threshold === undefined || longest < threshold ? [] : [{ pool, heldSeconds: longest, holder }];
     });
 
-const resourceMetricsPath = (historyRoot: string): string => join(logsRoot(historyRoot), RESOURCE_METRICS_FILE);
-
 export const startResourceMetrics = ({
     historyRoot,
     logger,
     owners = () => ({}),
     room,
     archive,
-    intervalMs = SAMPLE_INTERVAL_MS,
     sampler: suppliedSampler,
     oom: suppliedOom,
     onProcesses,
@@ -510,7 +504,7 @@ export const startResourceMetrics = ({
     let warnedPools = new Set<string>();
     // Programs already named as unstamped this run: each is said once (process-summaries.ts unstampedNews).
     const unstampedSaid = new Set<string>();
-    const path = resourceMetricsPath(historyRoot);
+    const path = join(logsRoot(historyRoot), RESOURCE_METRICS_FILE);
     const series = lineLog(path, { cap: { ...SERIES_CAP, ...(archive === undefined ? {} : { dropped: (lines: Buffer) => archive(path, lines) }) } });
     const sample = (): Promise<void> => {
         if (inFlight !== undefined) {
@@ -572,7 +566,7 @@ export const startResourceMetrics = ({
         return inFlight;
     };
     // allow(product-polling): the minute resource series: memory, CPU and PSI readings have no push, and the series is a record over time.
-    const loop = startPeriodic({ warmupMs: 0, everyMs: intervalMs, run: sample });
+    const loop = startPeriodic({ warmupMs: 0, everyMs: SAMPLE_INTERVAL_MS, run: sample });
     return {
         sample,
         stop: () => {

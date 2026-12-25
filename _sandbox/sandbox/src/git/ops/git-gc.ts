@@ -18,7 +18,7 @@ import { type GitQuietProbe, waitForNoGit } from "./stale-git-locks.js";
 // The clock's unit, spelled here: a value import from system/ would close a cycle (system/ imports git/).
 const DAY_MS = 24 * 60 * 60_000;
 
-export const GC_PRUNE_EXPIRE = "2.weeks.ago";
+const GC_PRUNE_EXPIRE = "2.weeks.ago";
 
 // How long to look for a moment with no git running before this repo waits for tomorrow.
 const QUIET_POLLS = 10;
@@ -34,7 +34,7 @@ export interface GitGcDeps extends GitQuietProbe {
 
 const idle = (deps: GitGcDeps): boolean => deps.conversations.liveSessionIds().length === 0;
 
-export const gcArgs = (): readonly string[] => ["-c", `gc.pruneExpire=${GC_PRUNE_EXPIRE}`, "maintenance", "run", "--task=gc", "--quiet"];
+const gcArgs = (): readonly string[] => ["-c", `gc.pruneExpire=${GC_PRUNE_EXPIRE}`, "maintenance", "run", "--task=gc", "--quiet"];
 
 // One pass over the root repo and every nested one, sequential; one repo's failure costs only itself.
 export const runGitGc = async (deps: GitGcDeps): Promise<void> => {

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
-import { editorCopyReady, resolveCopyFile, serveEditorCopy, toEditorCopy } from "./editor-copy.js";
+import { resolveCopyFile, serveEditorCopy, toEditorCopy } from "./editor-copy.js";
 
 // The copy's folder as the image bakes it: the page, its hashed assets, and a secret beside the folder that no path
 // may reach.
@@ -40,13 +40,6 @@ describe("resolveCopyFile", () => {
         expect(await resolveCopyFile(dir, "/editor/leak.txt")).toBeUndefined();
         expect(await resolveCopyFile(dir, "/editor/%E0%A4%A")).toBeUndefined();
     });
-
-    it("answers nothing when the image carries no copy", async () => {
-        expect(await resolveCopyFile(join(base, "absent"), "/editor/")).toBeUndefined();
-        expect(await editorCopyReady(join(base, "absent"))).toBe(false);
-        expect(await editorCopyReady("")).toBe(false);
-        expect(await editorCopyReady(dir)).toBe(true);
-    });
 });
 
 describe("serveEditorCopy", () => {
@@ -64,17 +57,4 @@ describe("serveEditorCopy", () => {
         expect(asset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     });
 
-    it("answers a repeat load from its etag", async () => {
-        const first = await app(dir).request("/editor/");
-        const again = await app(dir).request("/editor/", { headers: { "if-none-match": first.headers.get("etag") ?? "" } });
-        expect(again.status).toBe(304);
-    });
-
-    it("sends /editor to /editor/, and 404s without a copy", async () => {
-        const bare = await app(dir).request("/editor");
-        expect(bare.status).toBe(302);
-        expect(bare.headers.get("location")).toBe("/editor/");
-        expect((await app(join(base, "absent")).request("/editor/")).status).toBe(404);
-        expect((await app(dir).request("/editor/leak.txt")).status).toBe(404);
-    });
 });

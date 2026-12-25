@@ -84,12 +84,6 @@ test("a re-attach while the turn still runs replays what it missed, then follows
     expect(await attached).toEqual([text("a"), text("b"), { kind: "done" }]);
 });
 
-test("nothing held answers none, and follow says so with undefined", () => {
-    const turns = createRemoteTurns();
-    expect(turns.held("nobody")).toEqual({ state: "none", events: 0, acked: 0 });
-    expect(turns.follow("nobody", 0)).toBeUndefined();
-});
-
 test("a second start while the turn runs is refused and leaves the running turn's frames alone", async () => {
     const turns = createRemoteTurns();
     const turn = scripted();
@@ -125,18 +119,6 @@ test("a turn that throws still ends with an error and done", async () => {
     expect(frames.map((frame) => frame.kind)).toEqual(["delta", "error", "done"]);
 });
 
-test("delivering a finished turn lets it go; delivering a running one does not", async () => {
-    const turns = createRemoteTurns();
-    const turn = scripted();
-    void turns.start("c1", turn.run);
-    turns.delivered("c1");
-    expect(turns.held("c1").state).toBe("live");
-    turn.end();
-    await settle();
-    turns.delivered("c1");
-    expect(turns.held("c1").state).toBe("none");
-});
-
 test("the parent's ack is kept, never past the frames held, never backwards", async () => {
     const turns = createRemoteTurns();
     const turn = scripted();
@@ -161,7 +143,8 @@ test("a finished turn nobody collects is dropped once its retention passes", asy
     clock += 50;
     expect(turns.held("c1").state).toBe("finished");
     clock += 100;
-    expect(turns.held("c1").state).toBe("none");
+    expect(turns.held("c1")).toEqual({ state: "none", events: 0, acked: 0 });
+    expect(turns.follow("c1", 0)).toBeUndefined();
 });
 
 test("past its byte budget a turn lets its oldest frames go, and a replay from before them says so", async () => {
@@ -179,7 +162,7 @@ test("past its byte budget a turn lets its oldest frames go, and a replay from b
     expect(frames.filter((frame) => frame.kind === "delta").length).toBeLessThan(4);
 });
 
-test("settle waits for a turn that said done to finish unwinding", async () => {
+test("a turn that said done is let go once it finished unwinding and its branch went home, never before", async () => {
     const turns = createRemoteTurns();
     let release: () => void = () => undefined;
     void turns.start("c1", async function* () {
@@ -189,9 +172,12 @@ test("settle waits for a turn that said done to finish unwinding", async () => {
         });
     });
     await settle();
+    turns.delivered("c1");
     expect(turns.held("c1").state).toBe("live");
-    const settled = turns.settle("c1", 5_000);
+    const settled = turns.settle("c1");
     release();
     await settled;
     expect(turns.held("c1").state).toBe("finished");
+    turns.delivered("c1");
+    expect(turns.held("c1").state).toBe("none");
 });

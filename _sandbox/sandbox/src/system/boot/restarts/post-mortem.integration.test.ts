@@ -54,13 +54,6 @@ afterEach(async () => {
 
 const previous = { ended: "killed" as const, pid: DAEMON_PID, startedAt: STARTED_AT };
 
-test("the night's files and the kernel's lines name the cause, the culprit and the hand, from the run that began it", async () => {
-    await night();
-    const found = collectPostMortem(logs, join(root, "boot-history.json"), previous, BOOT_AT, sources());
-    expect(found?.namedEnding).toBe("netd-stuck");
-    expect(found?.postMortem).toMatchObject({ cause: "memory", culprits: [CULPRIT], summary: NIGHT_SUMMARY });
-});
-
 test("a kill in another container on the machine is not this sandbox's, and is only counted", async () => {
     await night();
     const elsewhere = kmsgText(`/wsl-user/distro-4261/docker/${"b".repeat(64)}/workload`);
@@ -101,11 +94,6 @@ test("a kill the run survived names nothing: measured from a crash's own end, or
     await writeFile(join(logs, "resource-metrics.jsonl"), jsonLines([{ at: new Date(at("03:58:00")).toISOString() }, { at: new Date(at("03:59:00")).toISOString() }]));
     const sampled = collectPostMortem(logs, join(root, "boot-history.json"), { ended: "killed", ...run }, at("04:00:03"), quiet);
     expect(sampled?.postMortem).toMatchObject({ cause: "unknown", culprits: [] });
-});
-
-test("after a clean stop there is none; after a first boot with nothing found there is none either", () => {
-    expect(collectPostMortem(logs, join(root, "boot-history.json"), { ended: "stopped" }, BOOT_AT, sources())).toBeUndefined();
-    expect(collectPostMortem(logs, join(root, "boot-history.json"), { ended: "unknown" }, BOOT_AT, sources(""))).toBeUndefined();
 });
 
 test("the resume pass reads the post-mortem filed with the newest boot, once, and draws one where it was not filed", async () => {

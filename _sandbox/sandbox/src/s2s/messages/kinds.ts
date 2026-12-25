@@ -42,6 +42,12 @@ export interface S2sKinds {
     readonly handlerOf: (kind: S2sPayloadKind) => S2sKindHandler | undefined;
 }
 
+/** A kind only a contact sends, `does` saying what in the refusal: admission lets a stranger send `contact.request` alone. */
+export const fromContact =
+    <K extends S2sPayloadKind>(does: string, handle: (row: ContactRow, received: S2sReceived<K>) => Promise<S2sKindOutcome>): S2sKindHandler<K> =>
+    async (received) =>
+        received.contact === undefined ? { refused: "not_contact", error: `only a contact ${does}` } : handle(received.contact, received);
+
 const isKind = <K extends S2sPayloadKind>(payload: S2sPayload, kind: K): payload is S2sPayloadOf<K> => payload.kind === kind;
 
 export const createS2sKinds = (): S2sKinds => {

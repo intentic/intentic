@@ -64,7 +64,7 @@ export const generationOf = (env: NodeJS.ProcessEnv): number | undefined => {
     return Number.isSafeInteger(generation) && generation > 0 ? generation : undefined;
 };
 
-export interface NetdDoorClaim {
+interface NetdDoorClaim {
     readonly role: ContainerRole;
     readonly traits: Pick<ProfileTraits, "convergeHome">;
     readonly controlPath: string;
@@ -328,7 +328,7 @@ export interface TunnelDoor {
 }
 
 // How this daemon is reached, and its tunnel when that is what reaches it.
-export interface NetdDoor {
+interface NetdDoor {
     readonly reach: ReachPosture;
     readonly tunnel?: TunnelDoor;
 }
@@ -411,7 +411,7 @@ export const netdDoorServer = (preview: PreviewDeps, logger: Pick<Logger, "warn"
     }) as typeof createHttpServer;
 
 // The two sockets intentic-netd names for the daemon it spawns: its control link, and where this daemon serves HTTP.
-export interface NetdSockets {
+interface NetdSockets {
     readonly controlPath: string;
     readonly httpPath: string;
 }

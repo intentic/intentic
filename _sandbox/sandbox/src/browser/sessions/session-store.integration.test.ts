@@ -5,6 +5,7 @@ import { lstat, mkdir, readlink, symlink, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { WORKSPACE_ROOT } from "@intentic/constants";
+import { waitFor } from "@intentic/testing/bun";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import {
     acquireProfileLock,
@@ -117,7 +118,8 @@ test("a profile's holder is the browser its lock names, and never a process that
     try {
         await once(browser, "spawn");
         symlinkSync(`${hostname()}-${String(browser.pid)}`, join(dir, "SingletonLock"));
-        expect(await profileHolder(dir)).toBe(browser.pid);
+        // A busy machine can report the process started before its command line reads as its own.
+        await waitFor(async () => expect(await profileHolder(dir)).toBe(browser.pid));
     } finally {
         browser.kill("SIGKILL");
     }

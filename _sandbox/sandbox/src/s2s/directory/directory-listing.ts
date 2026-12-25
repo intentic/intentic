@@ -10,6 +10,7 @@ import {
     type SandboxIdentityV2,
 } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Logger } from "pino";
+import { dueTimer } from "../due-timer.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
 import type { DirectoryPlatform } from "./directory-platform.js";
 import type { JsonFile } from "../../store/json-file.js";
@@ -22,7 +23,7 @@ import { type ListingFile, openListingFile } from "./listing-store.js";
 // hears. The platform may refuse or hide a card; its words are kept for the Identity section.
 
 // A card is signed again once less than this much of its week is left.
-export const CARD_RENEW_BEFORE_MS = 2 * 24 * 60 * 60 * 1000;
+const CARD_RENEW_BEFORE_MS = 2 * 24 * 60 * 60 * 1000;
 // A card the directory took is announced again this often, less up to ANNOUNCE_JITTER_MS so a fleet does not land at once.
 export const ANNOUNCE_EVERY_MS = 24 * 60 * 60 * 1000;
 export const ANNOUNCE_JITTER_MS = 3 * 60 * 60 * 1000;
@@ -31,8 +32,6 @@ export const BACKOFF_FLOOR_MS = 60 * 1000;
 const BACKOFF_CAP_MS = 60 * 60 * 1000;
 // A platform that refused the card (4xx) is asked again this much later, or at once when the listing changes.
 export const REFUSED_RETRY_MS = 6 * 60 * 60 * 1000;
-// The longest a Node timer can be set for; anything due later is set again from there.
-const TIMER_MAX_MS = 2 ** 31 - 1;
 
 export interface ListingDeps {
     readonly path: string;
@@ -70,7 +69,7 @@ export interface S2sListingService {
 }
 
 // What of the identity document a card is made from: a change in any of it signs a new card.
-export const basisOf = (doc: SandboxIdentityV2): string =>
+const basisOf = (doc: SandboxIdentityV2): string =>
     canonicalJson({ sandbox: doc.sandbox, name: doc.name, host: doc.host, domains: [...doc.domains], fingerprint: doc.fingerprint });
 
 // Where a card says the sandbox is reached: the first own domain its document lists (each listed only while its TXT
@@ -82,21 +81,11 @@ const sameText = (listing: S2sListing, card: S2sDirectoryCard): boolean =>
     canonicalJson({ d: card.description, k: card.keywords, l: card.languages, o: card.offers, p: card.personal === true });
 
 /**
- * Why a new card is due, or undefined when the one held still serves: none held, the listing's words changed, the
+ * Whether a new card is due: none held, the listing's words changed, the
  * identity under it changed (a rotation, a recovery, a domain added or dropped, a rename), or less than two days are left.
  */
-export const cardDue = (file: Pick<ListingFile, "listing" | "card" | "basis">, basis: string, now: number): string | undefined => {
-    if (file.card === null) {
-        return "no card yet";
-    }
-    if (!sameText(file.listing, file.card)) {
-        return "the listing changed";
-    }
-    if (file.basis !== basis) {
-        return "the identity changed";
-    }
-    return file.card.validUntil - now < CARD_RENEW_BEFORE_MS ? "it lapses within two days" : undefined;
-};
+const cardDue = (file: Pick<ListingFile, "listing" | "card" | "basis">, basis: string, now: number): boolean =>
+    file.card === null || !sameText(file.listing, file.card) || file.basis !== basis || file.card.validUntil - now < CARD_RENEW_BEFORE_MS;
 
 const cardFor = (file: ListingFile, doc: SandboxIdentityV2, keySet: S2sKeySetV2, now: number): S2sDirectoryCard =>
     signDirectoryCard(
@@ -208,7 +197,7 @@ const talkerOf = (file: JsonFile<ListingFile>, deps: ListingDeps): (() => Promis
 };
 
 /** When a tick next has something to do with nobody asking, from the file as held; undefined while nothing is. */
-export const listingDueAt = (held: Pick<ListingFile, "listing" | "card" | "withdraw" | "nextAt">, platform: boolean, now: number): number | undefined => {
+const listingDueAt = (held: Pick<ListingFile, "listing" | "card" | "withdraw" | "nextAt">, platform: boolean, now: number): number | undefined => {
     if (!platform || (!held.listing.listed && !held.withdraw)) {
         return undefined;
     }
@@ -223,29 +212,8 @@ export const listingDueAt = (held: Pick<ListingFile, "listing" | "card" | "withd
     return Math.min(held.nextAt ?? now, held.card.validUntil - CARD_RENEW_BEFORE_MS);
 };
 
-// The one timer, set after every tick for whatever that tick left due; none at all while nothing is, or before `start`.
-export const dueTimer = (dueAt: () => Promise<number | undefined>, fire: () => void, now: () => number) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let started = false;
-    return {
-        arm: async (): Promise<void> => {
-            clearTimeout(timer);
-            timer = undefined;
-            const at = started ? await dueAt().catch(() => now() + BACKOFF_FLOOR_MS) : undefined;
-            if (at !== undefined && started) {
-                timer = setTimeout(fire, Math.min(TIMER_MAX_MS, Math.max(0, at - now())));
-                timer.unref();
-            }
-        },
-        start: (): void => {
-            started = true;
-        },
-        stop: (): void => {
-            started = false;
-            clearTimeout(timer);
-        },
-    };
-};
+// A tick's timer, over what that tick left due; a file that could not be read is looked at again after the backoff's floor.
+export const tickTimer = (dueAt: () => Promise<number | undefined>, kick: () => void, now: () => number) => dueTimer(() => dueAt().catch(() => now() + BACKOFF_FLOOR_MS), kick, now);
 
 export const createListing = (deps: ListingDeps): S2sListingService => {
     const file = openListingFile(deps.path);
@@ -269,7 +237,7 @@ export const createListing = (deps: ListingDeps): S2sListingService => {
             const doc = await identity.document();
             const basis = basisOf(doc);
             const now = deps.now();
-            if (cardDue(held, basis, now) === undefined) {
+            if (!cardDue(held, basis, now)) {
                 return held;
             }
             const keySet = await identity.current();
@@ -299,7 +267,7 @@ export const createListing = (deps: ListingDeps): S2sListingService => {
         });
 
     const dueAt = async (): Promise<number | undefined> => listingDueAt(await file.read(), deps.platform !== undefined, deps.now());
-    const timer = dueTimer(dueAt, () => kick(), deps.now);
+    const timer = tickTimer(dueAt, () => kick(), deps.now);
 
     const tick = async (): Promise<void> => {
         try {

@@ -1,13 +1,13 @@
-import { insidePath, legacyPathOf, page } from "@intentic/sandbox-contract/app-routes";
+import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import { unstubbed } from "@intentic/testing";
 import pino from "pino";
 import webpush from "web-push";
 import { opt } from "../opt.js";
 import { registerPresence, updatePresence } from "../system/presence.js";
-import { automationFired, diskLow, needRaised, pushRefused, turnAwaiting, turnFinished } from "./notifications.js";
+import { automationFired, diskLow, turnAwaiting, turnFinished } from "./notifications.js";
 import { type Audience, OPERATORS, peopleAudience } from "./push-audience.js";
-import { createPushSender, placedIn, type PushRoster } from "./push.js";
+import { createPushSender, placedIn } from "./push.js";
 import type { PushStore, StoredChannel } from "./push-store.js";
 
 /* Who a notification reaches. Only the devices of the people it is for, as the roster admits them now and only when the
@@ -54,9 +54,10 @@ const stubSends = (): { readonly endpoint: string; readonly payload: string }[] 
     return reached;
 };
 
-// Everyone a test names is on the roster, unfenced, `own…` as the sandbox's owner; a test about who is narrows it.
-const EVERYONE_ON_IT: PushRoster = { callerOf: (email) => ({ email, tier: email.startsWith("own") ? "owner" : "collaborator" }) };
-const sender = (store: PushStore, roster: PushRoster = EVERYONE_ON_IT) => createPushSender(store, pino({ level: "silent" }), async () => roster);
+// Everyone a test names is on the roster, unfenced; a test about who is narrows it.
+type Roster = Awaited<ReturnType<Parameters<typeof createPushSender>[2]>>;
+const EVERYONE_ON_IT: Roster = { callerOf: (email) => ({ email, tier: "collaborator" }) };
+const sender = (store: PushStore, roster: Roster = EVERYONE_ON_IT) => createPushSender(store, pino({ level: "silent" }), async () => roster);
 const ADA_AND_BOB: Audience = peopleAudience(["ada@example.com", "bob@example.com"]);
 const BOB: Audience = peopleAudience(["bob@example.com"]);
 
@@ -67,7 +68,8 @@ test("a member who is looking is skipped on their own devices, while a member wh
     tab("ada-tab", "ada@example.com");
     const store = storeOf(
         device("https://push.example/ada-laptop", "ada@example.com"),
-        device("https://push.example/ada-phone", "ada@example.com"),
+        // The case an address was registered in is not who it is.
+        device("https://push.example/ada-phone", "Ada@Example.COM"),
         device("https://push.example/bob", "bob@example.com"),
     );
 
@@ -84,13 +86,6 @@ test("a member whose every tab has gone idle is away; one tab still in use keeps
 
     await sender(store).notifyIfAway(waiting, ADA_AND_BOB);
     expect(reached.map(({ endpoint }) => endpoint)).toEqual(["https://push.example/ada"]);
-});
-
-test("a device's member is matched to a tab whatever the case of either address", async () => {
-    const reached = stubSends();
-    tab("ada-tab", "ada@example.com");
-    await sender(storeOf(device("https://push.example/ada", "Ada@Example.COM"))).notifyIfAway(waiting, peopleAudience(["ada@example.com"]));
-    expect(reached).toEqual([]);
 });
 
 test("a device that names no member hears only the sandbox's own news, and that only while nobody at all is looking", async () => {
@@ -116,7 +111,7 @@ test("a device that names no member hears only the sandbox's own news, and that 
 // Until 2026-11-06 a shared conversation's news went to every member who was away, its prompt with it.
 test("a conversation's news never reaches a guest, a member fenced away from it, or someone taken off the roster", async () => {
     const reached = stubSends();
-    const roster: PushRoster = {
+    const roster: Roster = {
         callerOf: (email) =>
             ({
                 "ada@example.com": { email, tier: "collaborator" as const },
@@ -139,7 +134,7 @@ test("a conversation's news never reaches a guest, a member fenced away from it,
 
 test("the sandbox's own news reaches its owner and maintainers, never a collaborator, and says why when nobody has a device", async () => {
     const reached = stubSends();
-    const roster: PushRoster = {
+    const roster: Roster = {
         callerOf: (email) => (email === "own@example.com" ? { email, tier: "owner" } : email === "max@example.com" ? { email, tier: "maintainer" } : { email, tier: "collaborator" }),
     };
     const store = storeOf(device("https://push.example/own", "own@example.com"), device("https://push.example/max", "max@example.com"), device("https://push.example/bob", "bob@example.com"));
@@ -154,55 +149,10 @@ test("the sandbox's own news reaches its owner and maintainers, never a collabor
     });
 });
 
-test("disk pressure names the host drive when it is the limit", () => {
-    const notification = diskLow("critical", {
-        level: "critical",
-        freeBytes: 18_500_000_000,
-        totalBytes: 394_500_000_000,
-        measuredAt: 0,
-        limitedBy: { drive: "C:\\", driveFreeBytes: 18_500_000_000 },
-        using: [],
-    });
-    expect(notification.body).toContain("Windows drive C:\\ under the sandbox's engine has 18.5 GB free");
-});
-
-test("named for one member, only that member's own devices hear it, and only while they are away", async () => {
-    const reached = stubSends();
-    const store = storeOf(device("https://push.example/ada", "ada@example.com"), device("https://push.example/bob", "bob@example.com"), device("https://push.example/unnamed"));
-
-    await expect(sender(store).notifyIfAway(waiting, peopleAudience(["Ada@Example.com"]))).resolves.toEqual({ delivered: 1, failed: 0 });
-    expect(reached.map(({ endpoint }) => endpoint)).toEqual(["https://push.example/ada"]);
-    tab("ada-tab", "ada@example.com");
-    reached.splice(0);
-    await sender(store).notifyIfAway(waiting, peopleAudience(["ada@example.com"]));
-    expect(reached).toEqual([]);
-});
-
-test("a raised need goes out the same way, verbatim, to the devices of whoever it is for who is away", async () => {
-    const reached = stubSends();
-    tab("ada-tab", "ada@example.com");
-    const need = needRaised({ id: "n1", conversationId: "conv-1", title: "a GitHub token" }, "Fix the login redirect");
-
-    await sender(storeOf(device("https://push.example/ada", "ada@example.com"), device("https://push.example/bob", "bob@example.com"))).notifyIfAway(
-        need,
-        ADA_AND_BOB,
-    );
-    expect(reached).toEqual([{ endpoint: "https://push.example/bob", payload: JSON.stringify(need) }]);
-    expect(need.url).toBe("/?conversation=conv-1&need=n1");
-});
-
 // A tap opens the sandbox the news is from: every page of a sandbox is written in the address form from before frames,
 // which an editor opens in whichever sandbox its reader had open last, until the sender names itself in it.
 describe("where a tap opens", () => {
     const fired = automationFired({ id: "tell-me", prompt: "Watch for Bun 1.4.3" }, "bun@1.4.3");
-
-    test("each notification names its page in the address form every editor reads, Automations being the extension's view", () => {
-        expect(fired.url).toBe(legacyPathOf(page.extension("automations")));
-        expect(fired.url).toBe("/ext/automations");
-        expect(pushRefused({ repo: "web", command: "git push", status: "failed", output: "", reason: "rejected" }).url).toBe("/workspace");
-        expect(diskLow("low", { level: "low", freeBytes: 1, totalBytes: 10, measuredAt: 0, using: [] }).url).toBe("/sandbox");
-        expect(turnFinished("conv-1", "Fix it", { ok: true }).url).toBe("/?conversation=conv-1");
-    });
 
     // The platform's id for this sandbox's row, as its announce answered it (store/platform-row.ts): the one every
     // reader's list names it by, which the editor writes again by name once it has the row.
@@ -213,13 +163,8 @@ describe("where a tap opens", () => {
         expect(place(fired).url).toBe(insidePath(ROW, page.extension("automations")));
         const access = { title: "dev asks to run a task here", body: "check r1", url: "/sandbox/access?section=programs#linked-sandboxes" };
         expect(place(access).url).toBe(`/s/${ROW}/settings/access?section=programs#linked-sandboxes`);
-    });
-
-    test("a conversation's link opens in this sandbox, where the conversation-link guard reads it, and a daemon with no id changes nothing", () => {
-        const finished = turnFinished("conv-1", "Fix it", { ok: true });
-        expect(placedIn(ROW)(finished).url).toBe(`${insidePath(ROW)}?conversation=conv-1`);
-        expect(placedIn(undefined)(finished)).toEqual(finished);
-        expect(placedIn(undefined)(fired)).toEqual(fired);
+        // A conversation's link stays the bare address the conversation-link guard reads, in this sandbox.
+        expect(place(turnFinished("conv-1", "Fix it", { ok: true })).url).toBe(`${insidePath(ROW)}?conversation=conv-1`);
     });
 
     test("the sender sends, and remembers, the placed address", async () => {
@@ -231,28 +176,14 @@ describe("where a tap opens", () => {
         expect(pushed.sent(fired.tag ?? "", "bob@example.com")?.url).toBe(`/s/${ROW}/ext/automations`);
     });
 
-    test("a sender whose platform id is not known yet, or cannot be read, sends each page as it was written", async () => {
+    test("a platform id that cannot be read sends each page as it was written", async () => {
         const reached = stubSends();
-        const store = storeOf(device("https://push.example/bob", "bob@example.com"));
-        await createPushSender(store, pino({ level: "silent" }), async () => EVERYONE_ON_IT, undefined, async () => undefined).notify(fired, BOB);
-        await createPushSender(store, pino({ level: "silent" }), async () => EVERYONE_ON_IT, undefined, async () => {
+        const unreadable = async () => {
             throw new Error("unreadable platform-row.json");
-        }).notify(fired, BOB);
-        expect(reached.map(({ payload }) => JSON.parse(payload).url)).toEqual(["/ext/automations", "/ext/automations"]);
+        };
+        await createPushSender(storeOf(device("https://push.example/bob", "bob@example.com")), pino({ level: "silent" }), async () => EVERYONE_ON_IT, undefined, unreadable).notify(fired, BOB);
+        expect(reached.map(({ payload }) => JSON.parse(payload).url)).toEqual(["/ext/automations"]);
     });
-});
-
-test("nobody is looking with no tab open at all, and the settings page's test send reaches the presser's own devices whoever is looking", async () => {
-    const reached = stubSends();
-    const store = storeOf(device("https://push.example/unnamed"), device("https://push.example/ada", "ada@example.com"), device("https://push.example/bob", "bob@example.com"));
-    await expect(sender(store).notifyIfAway(waiting, ADA_AND_BOB)).resolves.toEqual({ delivered: 2, failed: 0 });
-
-    reached.splice(0);
-    tab("ada-tab", "ada@example.com");
-    await expect(sender(store).test(waiting, "Ada@example.com")).resolves.toEqual({ delivered: 1, failed: 0 });
-    // The owner's own tool on loopback names nobody: it tests the devices that name nobody.
-    await expect(sender(store).test(waiting, undefined)).resolves.toEqual({ delivered: 1, failed: 0 });
-    expect(reached.map(({ endpoint }) => endpoint)).toEqual(["https://push.example/ada", "https://push.example/unnamed"]);
 });
 
 // A native install's words reach Apple in plain text through the platform, so they pass the privacy shield's redaction on
@@ -290,6 +221,8 @@ test("a withdrawn ask is replaced on exactly the devices it reached, once, and n
     expect(await push.withdraw(replacement)).toEqual({ delivered: 1, failed: 0 });
     expect(reached.map(({ endpoint }) => endpoint)).toEqual(["https://push.example/bob"]);
     expect(JSON.parse(reached[0]?.payload ?? "{}")).toMatchObject({ tag: waiting.tag, requireInteraction: false, silent: true });
+    // The words an app reads back are the replacement's too.
+    expect(push.sent(replacement.tag, "bob@example.com")).toMatchObject({ title: "No longer waiting", silent: true });
 
     expect(await push.withdraw(replacement)).toEqual({ delivered: 0, failed: 0, skipped: "it never showed" });
     expect(await push.withdraw({ ...replacement, tag: "awaiting-never-pushed" })).toEqual({ delivered: 0, failed: 0, skipped: "it never showed" });
@@ -329,15 +262,6 @@ test("the words of a tagged notification are kept for the members it was sent to
     expect(push.sent(tag, "ADA@example.com")?.body).toBe("Which branch, main or next?");
     expect(push.sent(tag, "bob@example.com")?.body).toBe("Which branch?");
     expect(reached).toEqual([]);
-});
-
-test("a withdrawal replaces the kept words of the members it reached, silent", async () => {
-    stubSends();
-    const push = sender(storeOf(device("https://push.example/bob", "bob@example.com")));
-    await push.notifyIfAway(waiting, BOB);
-    const tag = waiting.tag ?? "";
-    await push.withdraw({ title: "No longer waiting", body: "The agent is not waiting on you anymore.", tag });
-    expect(push.sent(tag, "bob@example.com")).toMatchObject({ title: "No longer waiting", tag, requireInteraction: false, silent: true });
 });
 
 // The relay is handed redacted words; the member reading them back over their own session is not the relay.

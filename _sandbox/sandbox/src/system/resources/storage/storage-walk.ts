@@ -34,7 +34,7 @@ export interface WalkLimits {
     readonly restMs?: number;
 }
 
-export interface WalkOutcome {
+interface WalkOutcome {
     readonly complete: boolean;
     readonly unreadable: number;
 }

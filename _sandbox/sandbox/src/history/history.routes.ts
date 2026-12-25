@@ -4,11 +4,9 @@ import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 
-export type HistoryRoutesDeps = Pick<Services, "history">;
-
 // Workspace history over the daemon-owned snapshots: list / per-snapshot diff / file diff / restore. An
 // unknown snapshot id is NOT_FOUND.
-export const createHistoryRoutes = (services: HistoryRoutesDeps) => {
+export const createHistoryRoutes = (services: Pick<Services, "history">) => {
     const i = implement(historyContract).$context<OrpcContext>();
     return {
         // A turn's snapshot is labelled with its prompt, which names no conversation to check: someone fenced to areas, or a

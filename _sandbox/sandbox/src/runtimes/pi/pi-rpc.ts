@@ -16,7 +16,8 @@ import { parseEnvBlock, splitCommand } from "../acp/acp-spawn.js";
 import { spawnAs } from "../../workload/workload-class.js";
 import { stopTree } from "../../workload/process-group.js";
 import { DAEMON_OWNER, workloadStamp } from "../../seams/workload-stamp.js";
-import { jsonLines, outputTail } from "../stdio/child-output.js";
+import { jsonLines } from "@intentic/base/json-lines";
+import { outputTail } from "../stdio/child-output.js";
 import { createHookSocket, type HookEndpoint } from "../daemon-tools/hook-socket.js";
 import type { PiAgentDir } from "./pi-endpoint.js";
 import { PI_EXTENSION_SOURCE, PI_TURN_ENV, type PiTurnFile } from "./pi-extension.js";
@@ -24,7 +25,7 @@ import { parseJsonOr } from "@intentic/base/json";
 
 // Pi RPC transport: spawns `<command> --mode rpc` and speaks its strict-LF JSONL protocol over stdio. Commands carry a
 // minted `id`; the matching `{type:"response", id}` line resolves it, everything else on stdout is an event handed
-// unparsed to the turn loop (mapping lives in pi-events.ts). Records are split on LF alone (stdio/child-output.ts).
+// unparsed to the turn loop (mapping lives in pi-events.ts). Records are split on LF alone (base json-lines).
 //
 // Each turn's process is started with what the daemon decided for it (PiLaunch): its instructions as Pi's own system
 // prompt flags (`--system-prompt` replaces Pi's base, `--append-system-prompt` adds to it) with `--no-context-files`,
@@ -114,7 +115,6 @@ export interface PiStarted {
 // The seam tests inject through: production is piSpawner below, a fixture is a scripted object.
 export type PiSpawn = (config: AcpAgentConfig, launch: PiLaunch, handlers: PiProcessHandlers) => (PiProcess & Partial<PiStarted>) | Promise<PiProcess & Partial<PiStarted>>;
 
-
 const VERSION = /(\d+)\.(\d+)\.(\d+)/;
 
 // Whether `version` is at or past `floor`; an unreadable version is not.
@@ -132,11 +132,12 @@ export const versionAtLeast = (version: string | undefined, floor: readonly [num
     return true;
 };
 
-// `<command> --version` under the card's environment, asked once per command line and environment for the life of the
-// daemon: an install changes it only with an image rebuild, which restarts the daemon too.
-const versionProbe = () => {
+// `<command> --version` under the card's environment, a version it answered kept per command line and environment for
+// the life of the daemon: an install changes it only with an image rebuild, which restarts the daemon too. No answer (a
+// command not there, one that failed or ran out of time) is asked again.
+export const createVersionProbe = () => {
     const known = new Map<string, Promise<string | undefined>>();
-    return (argv: readonly string[], env: Readonly<Record<string, string>>): Promise<string | undefined> => {
+    return (argv: readonly string[], env: Readonly<Record<string, string>> = {}): Promise<string | undefined> => {
         const key = JSON.stringify([argv, env]);
         let probed = known.get(key);
         if (probed === undefined) {
@@ -147,7 +148,14 @@ const versionProbe = () => {
                 workload: { class: "command" },
                 kind: "probe",
                 captureBytes: 4_096,
-            }).then(({ stdout, stderr }) => VERSION.exec(`${stdout}\n${stderr}`)?.[0]);
+            }).then(({ stdout, stderr, exitCode }) => {
+                // A crash can print a version that is not Pi's (Node signs its stack traces with its own).
+                const version = exitCode === 0 ? VERSION.exec(`${stdout}\n${stderr}`)?.[0] : undefined;
+                if (version === undefined) {
+                    known.delete(key);
+                }
+                return version;
+            });
             known.set(key, probed);
         }
         return probed;
@@ -223,7 +231,7 @@ const piAgentDir = (): string => process.env[PI_AGENT_DIR_ENV] ?? join(homedir()
 // direct child, its cwd /work as the namespace sees it). The turn's files go with the process.
 const startPi = async (
     sessionDir: string,
-    versionOf: ReturnType<typeof versionProbe>,
+    versionOf: ReturnType<typeof createVersionProbe>,
     config: AcpAgentConfig,
     launch: PiLaunch,
 ): Promise<{ readonly proc: ChildProcessByStdio<Writable, Readable, Readable> } & PiStarted> => {
@@ -235,13 +243,18 @@ const startPi = async (
     // In the turn's directory, which an anchored turn's Pi reads at the same path; listening before Pi starts, so its
     // first call finds it, and closed with the process.
     const socket = launch.hooks === undefined ? undefined : createHookSocket(join(dir, "hooks.sock"), launch.hooks);
+    const clear = async (): Promise<void> => {
+        await socket?.close();
+        await rm(dir, { recursive: true, force: true });
+    };
+    let flags: Awaited<ReturnType<typeof turnFlags>>;
     try {
         await socket?.listen();
+        flags = await turnFlags(dir, launch, mcpMounted, socket === undefined ? undefined : join(dir, "hooks.sock"));
     } catch (error) {
-        await rm(dir, { recursive: true, force: true });
+        await clear();
         throw error;
     }
-    const flags = await turnFlags(dir, launch, mcpMounted, socket === undefined ? undefined : join(dir, "hooks.sock"));
     const args = [...rest, "--mode", "rpc", "--session-dir", sessionDir, ...flags.args];
     const { anchor } = launch;
     const entry = anchor === undefined ? { command: head, args } : nsenterArgv(namespaceTargetOf(anchor), anchor.cwd, head, args);
@@ -261,12 +274,7 @@ const startPi = async (
         // Leads a process group, so its stop (stopTree) ends the MCP servers and tool children it started with it.
         detached: true,
     });
-    proc.once("close", () => {
-        void (async () => {
-            await socket?.close();
-            await rm(dir, { recursive: true, force: true });
-        })();
-    });
+    proc.once("close", () => void clear());
     return { proc, ...opt("version", version), mcpMounted };
 };
 
@@ -274,7 +282,7 @@ const startPi = async (
 // composition, not inside a turn.
 export const piSpawner = (sessionDir: string): PiSpawn => {
     mkdirSync(sessionDir, { recursive: true });
-    const versionOf = versionProbe();
+    const versionOf = createVersionProbe();
     return async (config, launch, handlers) => {
         const { proc, ...started } = await startPi(sessionDir, versionOf, config, launch);
 
@@ -291,6 +299,8 @@ export const piSpawner = (sessionDir: string): PiSpawn => {
             settleExit(null);
         });
         proc.on("exit", (code) => settleExit(code));
+        // A Pi that died before reading a command fails the write; its exit is what settles the turn.
+        proc.stdin.on("error", () => undefined);
 
         let exitSettled = false;
         const settleExit = (code: number | null): void => {
@@ -309,8 +319,8 @@ export const piSpawner = (sessionDir: string): PiSpawn => {
 
         const onLine = (line: string): void => {
             const parsed = parseJsonOr(line, undefined);
-            if (parsed === undefined) {
-                return; // Not protocol output: Pi promises JSONL, so a stray line is noise, not a frame.
+            if (typeof parsed !== "object" || parsed === null) {
+                return; // Not protocol output: Pi promises JSONL objects, so a stray line is noise, not a frame.
             }
             const record = parsed as { type?: unknown; id?: unknown } & Record<string, unknown>;
             if (record.type === "response") {
@@ -319,7 +329,7 @@ export const piSpawner = (sessionDir: string): PiSpawn => {
                     pending.delete(record.id as string);
                     resolve({
                         success: record["success"] === true,
-                        ...(typeof record["error"] === "string" ? { error: record["error"] } : {}),
+                        ...opt("error", typeof record["error"] === "string" ? record["error"] : undefined),
                         ...("data" in record ? { data: record["data"] } : {}),
                     });
                 }

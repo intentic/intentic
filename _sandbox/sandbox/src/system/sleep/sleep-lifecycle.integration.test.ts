@@ -59,7 +59,7 @@ test("a fresh check reads automation file saves on create, retime and disable wi
     const sandbox = await boot(root, []);
     const watch = startQuietWatch(quietProbesOf({
         nextWakeAt: async () => (await nextPromisedWake(sandbox.services, "sleep")) ?? 0,
-    }), { logger, checkMs: 1e9 });
+    }), { logger });
     const at = Date.now() + 3_600_000;
     try {
         await watch.check();

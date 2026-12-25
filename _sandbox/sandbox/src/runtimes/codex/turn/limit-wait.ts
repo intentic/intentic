@@ -32,9 +32,7 @@ export interface LimitWait {
    is handed over then. Anything else (a short limit, no instant known, a read that fails) leaves the patience timer as
    the fallback it was. */
 export interface LimitWaitOptions {
-    readonly patienceMs?: number;
     readonly reopensAt?: () => Promise<number | undefined>;
-    readonly now?: () => number;
 }
 
 // When the account reopens, or undefined when that cannot be read: a failed read is only the timer's to answer.
@@ -48,8 +46,6 @@ const reopeningOf = async (read: () => Promise<number | undefined>): Promise<num
 };
 
 export const limitWait = (stop: () => void, options: LimitWaitOptions = {}): LimitWait => {
-    const patienceMs = options.patienceMs ?? RATE_LIMIT_PATIENCE_MS;
-    const now = options.now ?? Date.now;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let handed = false;
     let reopening: number | undefined;
@@ -67,7 +63,7 @@ export const limitWait = (stop: () => void, options: LimitWaitOptions = {}): Lim
     // Hands this wait over when its reopening is past patience, unless it already ended (answered, disposed, handed).
     const lookAhead = async (wait: ReturnType<typeof setTimeout>, read: () => Promise<number | undefined>): Promise<void> => {
         const reopensAt = await reopeningOf(read);
-        if (timer === wait && reopensAt !== undefined && reopensAt * 1000 - now() > patienceMs) {
+        if (timer === wait && reopensAt !== undefined && reopensAt * 1000 - Date.now() > RATE_LIMIT_PATIENCE_MS) {
             reopening = reopensAt;
             handOver();
         }
@@ -77,7 +73,7 @@ export const limitWait = (stop: () => void, options: LimitWaitOptions = {}): Lim
             if (timer !== undefined || handed) {
                 return;
             }
-            const wait = setTimeout(handOver, patienceMs);
+            const wait = setTimeout(handOver, RATE_LIMIT_PATIENCE_MS);
             timer = wait;
             if (options.reopensAt !== undefined) {
                 void lookAhead(wait, options.reopensAt);
@@ -91,7 +87,7 @@ export const limitWait = (stop: () => void, options: LimitWaitOptions = {}): Lim
 };
 
 // The reopening a turn's allowance names for its model, in epoch seconds; undefined while any account may still serve it.
-export const allowanceReopening =
+const allowanceReopening =
     (capacity: () => Promise<FleetCapacity>) =>
     async (): Promise<number | undefined> => {
         const read = await capacity();

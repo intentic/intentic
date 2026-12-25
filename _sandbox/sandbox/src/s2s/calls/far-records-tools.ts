@@ -3,6 +3,7 @@ import { type DiagnosticsAnswer, type DiagnosticsQuery, DiagnosticsQuerySchema }
 import { z } from "zod";
 import { sdk } from "../../engines/claude-sdk.js";
 import { MAX_ANSWER_CHARS } from "../../logs/diagnostics-render.js";
+import type { ToolAnswer } from "../tool-answer.js";
 import type { FarAnswer } from "./far-operate-tools.js";
 
 // READING ANOTHER SANDBOX'S RECORDS, the asking side's tools: `conversations`, `conversation` and `diagnostics` on that
@@ -30,9 +31,6 @@ export interface FarRecordsWords {
     readonly title: string;
     readonly shared: string;
 }
-
-// A type, not an interface: the SDK's result type wants the implicit index signature only an alias carries.
-type ToolAnswer = { content: { type: "text"; text: string }[] };
 
 // A records answer as the model reads it: the far side's JSON, cut at the size every diagnostics answer is held to.
 const recordsAnswer = (text: string): ToolAnswer => ({

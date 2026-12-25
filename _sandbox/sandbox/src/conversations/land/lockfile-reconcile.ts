@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { errorMessage } from "@intentic/base/errors";
-import { defaultGit, type GitRunner } from "@intentic/base/git";
+import type { GitRunner } from "@intentic/base/git";
 import { materializedPaths } from "../../git/changes/changes-porcelain.js";
 import { ownerStamp } from "../../seams/workload-stamp.js";
 
@@ -23,12 +23,9 @@ export type InstallRunner = (dir: string) => Promise<void>;
 
 // `owner` is the conversation landing: the resolution is its work, counted on its card (ownerStamp, by name alone).
 export const lockfileInstall =
-    (owner?: string): InstallRunner =>
+    (owner: string): InstallRunner =>
     async (dir) => {
-        const env: NodeJS.ProcessEnv = { ...process.env, CI: "1", COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" };
-        if (owner !== undefined) {
-            Object.assign(env, ownerStamp(owner));
-        }
+        const env: NodeJS.ProcessEnv = { ...process.env, CI: "1", COREPACK_ENABLE_DOWNLOAD_PROMPT: "0", ...ownerStamp(owner) };
         await promisify(execFile)("pnpm", ["install", "--lockfile-only", "--ignore-scripts"], {
             cwd: dir,
             timeout: RESOLVE_TIMEOUT_MS,
@@ -37,12 +34,10 @@ export const lockfileInstall =
         });
     };
 
-const defaultInstall: InstallRunner = lockfileInstall();
-
 // Whether the delta from `from` to `tip`, the checkout's own commits, changed a manifest without the lockfile beside it.
 // Read between commits, once the land has captured what the checkout held (2026-12-22): asked of the working tree, it
 // spent a status of its own over every file of the checkout right before the capture asked for the same one.
-export const lockfileBehind = async (dir: string, from: string, tip: string, git: GitRunner = defaultGit): Promise<boolean> => {
+const lockfileBehind = async (dir: string, from: string, tip: string, git: GitRunner): Promise<boolean> => {
     // Most repos of a composition stand on the commit they are measured from.
     if (from === tip || !existsSync(join(dir, LOCKFILE))) {
         return false;
@@ -58,8 +53,8 @@ export const reconcileLockfile = async (
     dir: string,
     from: string,
     tip: string,
-    git: GitRunner = defaultGit,
-    install: InstallRunner = defaultInstall,
+    git: GitRunner,
+    install: InstallRunner,
 ): Promise<LockfileReconciliation> => {
     if (!(await lockfileBehind(dir, from, tip, git))) {
         return { outcome: "current" };

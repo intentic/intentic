@@ -3,7 +3,9 @@ import { sharedTitleOf } from "../seal/seal-family.js";
 import type { LandConflict } from "@intentic/sandbox-contract/schemas/agents";
 import type { WorkspaceEvent } from "@intentic/sandbox-contract/schemas/automations";
 import type { Services } from "../../composition.js";
+import { plural } from "@intentic/base/format";
 import { parentOfActor } from "../../auth/principal.js";
+import { inWorkspace } from "./branch/unlanded-paths.js";
 import { holdsChildren, recordedTargetOf, runnerOfParent } from "./land-target.js";
 import type { LandStanding } from "./standing.js";
 import { conversationProfile, isIsolated, type PersistedAgent } from "../registry/agents-store.js";
@@ -76,9 +78,7 @@ export const bookedRerunWords = (rerun: { readonly at?: number | undefined }, ch
 
 // A conflict report's paths as a parent names them: workspace-relative, a nested repo's under its folder.
 const conflictPaths = (conflicts: readonly LandConflict[]): string[] =>
-    conflicts.flatMap(({ repo, paths }) => paths.map(({ path }) => (repo === "root" ? path : `${repo}/${path}`)));
-
-const fileCount = (files: number): string => `${files} file${files === 1 ? "" : "s"}`;
+    conflicts.flatMap(({ repo, paths }) => paths.map(({ path }) => inWorkspace(repo, path)));
 
 // A parent that judges its children's work first (land-target.ts holdsChildren) holds it off its checkout until it merges
 // it: before the first merge, and again once a later turn left more of it on the branch.
@@ -92,7 +92,7 @@ const heldForParent = (
 
 // What such a parent is told of the work waiting for it, and how its policy judges it before it merges.
 const heldWords = (childId: string, files: number): string =>
-    `Its changes (${fileCount(files)}) wait on its branch for you: nothing of them is in your checkout yet. Judge them first where your ` +
+    `Its changes (${plural(files, "file")}) wait on its branch for you: nothing of them is in your checkout yet. Judge them first where your ` +
     `policy asks it (spawn a review or test session on them with \`freshOf: { conversationId: "${childId}", kind: "review" }\` or ` +
     `\`kind: "test"\`), send it what must be fixed, then bring what you accept in with the merge tool (\`agents merge ${childId}\` ` +
     "from a shell). Work you leave unmerged never lands.";
@@ -109,7 +109,7 @@ export const runnerParentWords = (runner: string): string =>
 
 // Where such a child's work stands once its turn ended: in the main tree, or waiting for the owner there.
 const runnerChildWords = (runner: string, landed: boolean, files: number): string =>
-    `You run on the runner "${runner}", so its changes (${fileCount(files)}) went to the main tree, not your checkout: ${ 
+    `You run on the runner "${runner}", so its changes (${plural(files, "file")}) went to the main tree, not your checkout: ${ 
     landed
         ? "they have landed there, and reach your checkout when your branch next moves onto the main line."
         : "they wait there for the owner's Land, under the landing rules. Build nothing of yours on them until they land."}`;
@@ -118,8 +118,8 @@ const runnerChildWords = (runner: string, landed: boolean, files: number): strin
 // agent above took the work (land-target.ts landTargetOf).
 const whereLandedWords = (target: ReturnType<typeof recordedTargetOf>, landedInto: string | undefined, where: string, files: number): string =>
     target.kind === "parent" && landedInto !== target.parent
-        ? `Its changes (${fileCount(files)}) went into the checkout of an agent above you, since yours was put away while you rested: they reach yours when your branch next moves onto that work.`
-        : `Its changes (${fileCount(files)}) are in ${where} now, uncommitted, as an in-process subagent's edits would be: read them there before you build on them.`;
+        ? `Its changes (${plural(files, "file")}) went into the checkout of an agent above you, since yours was put away while you rested: they reach yours when your branch next moves onto that work.`
+        : `Its changes (${plural(files, "file")}) are in ${where} now, uncommitted, as an in-process subagent's edits would be: read them there before you build on them.`;
 
 /**
  * Where a settled child's work went, as its parent reads it beside the report: in the parent's own checkout, as an

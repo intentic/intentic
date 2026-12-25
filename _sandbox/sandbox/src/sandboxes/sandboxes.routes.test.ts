@@ -2,16 +2,9 @@ import { fleetWithheld } from "./sandboxes.routes.js";
 
 // The fleet CLI's routes answer for the turn that calls them, not for the sandbox: a turn whose role or people were
 // not given the owner's account is refused, while a shell no planned turn owns keeps the card-per-create it always had.
-
-test("a turn granted the fleet card goes through", () => {
-    expect(fleetWithheld("fleet", { granted: ["github", "fleet"] })).toBeUndefined();
-});
-
-test("a turn the role or the people's reach kept the card from is refused, by the card's name", () => {
+test("a turn kept from the fleet card is refused by its name; one granted it, or no planned turn at all, goes on to the gate", () => {
     expect(fleetWithheld("fleet", { granted: ["github"] })).toContain('"fleet" card');
-});
-
-test("no fleet connected, or no planned turn to ask about, leaves the decision to the gate behind", () => {
-    expect(fleetWithheld(undefined, { granted: [] })).toBeUndefined();
+    expect(fleetWithheld("fleet", { granted: ["github", "fleet"] })).toBeUndefined();
     expect(fleetWithheld("fleet", undefined)).toBeUndefined();
+    expect(fleetWithheld(undefined, { granted: [] })).toBeUndefined();
 });

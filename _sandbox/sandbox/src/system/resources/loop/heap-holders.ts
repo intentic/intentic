@@ -24,7 +24,7 @@ const EVERY_MS = 3_600_000;
 const HOLDERS = 40;
 const FRAMES = 8;
 
-export interface HeapHolder {
+interface HeapHolder {
     readonly bytes: number;
     // Nearest the allocation first: `name place:line`.
     readonly stack: readonly string[];
@@ -90,7 +90,7 @@ const v8Sampler = (): HeapSampler => {
     };
 };
 
-export interface HeapHoldersOptions {
+interface HeapHoldersOptions {
     readonly sampler?: HeapSampler;
     readonly everyMs?: number;
 }

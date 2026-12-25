@@ -34,9 +34,9 @@ export const BROWSER_LOCK = "SingletonLock";
 export const inFlight = (path: string): boolean => path.endsWith(".part");
 
 // `elsewhere`: it no longer classifies as the category being cleaned, or has left the sandbox's volumes.
-export type KeptReason = "elsewhere" | "protected" | "busy" | "recent";
+type KeptReason = "elsewhere" | "protected" | "busy" | "recent";
 
-export interface CleanPlan {
+interface CleanPlan {
     readonly targets: readonly CleanCandidate[];
     readonly kept: readonly { readonly path: string; readonly reason: KeptReason }[];
 }

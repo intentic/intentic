@@ -42,7 +42,7 @@ import { digestIn, resolveHostedImage } from "./build/hosted-image.js";
 import { hostedSlotUse } from "./plan/hosted-plan.js";
 import { assertHostedIdentity, HostedAlreadyProvisioned, HostedProvisionCancelled, lockHostedSandbox, withHostedApp } from "./hosted-cleanup.js";
 import { ENV_PROJECT_DIR, hostedProjectOf, projectOfEnv } from "./hosted-project.js";
-import { hostedShapeFor, shapeOfRow, volumeOptions } from "./hosted-shape.js";
+import { hostedShapeFor, shapeOfRow, type StoredShape, volumeOptions } from "./hosted-shape.js";
 import { dropHostedMachine } from "./hosted-usage.js";
 import { startAfterUpdate } from "./gate/start-after-update.js";
 import { startHosted } from "./wake/start-hosted.js";
@@ -218,11 +218,7 @@ const tunnelEnvCurrent = (config: Config, connectToken: string, env: Readonly<Re
 };
 
 // A wake's machine, as its row holds it: enough to re-compose its config without changing what it runs on.
-export interface HostedWakeTarget {
-    readonly cpuKind: string;
-    readonly cpus: number;
-    readonly memoryMb: number;
-    readonly volumeGb: number;
+export interface HostedWakeTarget extends StoredShape {
     readonly appName: string;
     readonly machineId: string;
     readonly volumeId: string;
@@ -238,10 +234,10 @@ export interface HostedWakeTarget {
 const HEALABLE_STATES = new Set([`stopped`, `suspended`, `started`]);
 
 /* HOW A MACHINE'S CONFIG READS AROUND ANY IMAGE IT MAY GO BACK TO, composed the way its change composes the target: an
- * overlay with the recipe it carried, or the stock image. The state gate needs it to put back a version Fly no longer
+ * overlay with the recipe it carried, or the stock image, on the row's own guest. The state gate needs it to put back a version Fly no longer
  * holds a config for (gate/state-gate.ts). */
 export const composerFor =
-    (config: Config, args: HostedProvisionArgs, hosted: { appName: string; volumeId: string }, guest?: HostedShape): HostedComposer =>
+    (config: Config, args: HostedProvisionArgs, hosted: StoredShape & { appName: string; volumeId: string }): HostedComposer =>
     (image, environmentHash) =>
         hostedMachineConfig(
             config,
@@ -250,7 +246,7 @@ export const composerFor =
             hosted.volumeId,
             environmentHash === null ? STOCK_OVERLAY : { image, environmentHash },
             image,
-            guest,
+            shapeOfRow(hosted),
         );
 
 /* THE STOCK IMAGE A RESTART OR A WAKE'S HEAL MOVES A MACHINE ONTO: today's digest, unless the owner rolled back from it
@@ -284,16 +280,15 @@ const healHosted = async (
     record: HostedGateRecord | undefined,
 ): Promise<void> => {
     const overlay: HostedOverlay = { image: hosted.image ?? null, environmentHash: hosted.environmentHash ?? null };
-    const guest = shapeOfRow(hosted);
     const stockImage = overlay.image === null ? await stockTargetOf(config, hosted, logger) : config.hosted.image;
-    const target = hostedMachineConfig(config, args, hosted.appName, hosted.volumeId, overlay, stockImage, guest);
+    const target = hostedMachineConfig(config, args, hosted.appName, hosted.volumeId, overlay, stockImage, shapeOfRow(hosted));
     try {
         await switchHostedImage(config, hosted, target, {
             start: true,
             keepImage: true,
             busy: `refuse`,
             record,
-            compose: composerFor(config, args, hosted, guest),
+            compose: composerFor(config, args, hosted),
             facts: overlay.image === null ? STOCK_FACTS : undefined,
             logger,
         });
@@ -315,7 +310,7 @@ const startTrialHosted = async (
     record: HostedGateRecord,
 ): Promise<void> => {
     try {
-        await startOnTrial(config, hosted, { record, compose: composerFor(config, args, hosted, shapeOfRow(hosted)), logger });
+        await startOnTrial(config, hosted, { record, compose: composerFor(config, args, hosted), logger });
     } catch (error) {
         if (!(error instanceof HostedImageKept && error.running)) {
             throw error;
@@ -737,7 +732,7 @@ export const provisionHosted = async (
 export const refreshHosted = async (
     config: Config,
     args: HostedProvisionArgs,
-    hosted: {
+    hosted: StoredShape & {
         appName: string;
         machineId: string;
         volumeId: string;
@@ -754,7 +749,7 @@ export const refreshHosted = async (
     const overlay: HostedOverlay = { image: hosted.image ?? null, environmentHash: hosted.environmentHash ?? null };
     // Resolved to a digest, so a restart on the digest the machine already runs converts nothing and asks nothing.
     const stockImage = overlay.image === null ? await stockTargetOf(config, hosted, logger) : config.hosted.image;
-    const target = hostedMachineConfig(config, placed, hosted.appName, hosted.volumeId, overlay, stockImage);
+    const target = hostedMachineConfig(config, placed, hosted.appName, hosted.volumeId, overlay, stockImage, shapeOfRow(hosted));
     await switchHostedImage(config, hosted, target, {
         start: true,
         keepImage: true,
@@ -770,11 +765,7 @@ export const refreshHosted = async (
 export class HostedNothingKept extends Error {}
 
 // A machine's row as the owner's rollback reads it: what it runs, what it keeps, and its own guest.
-export interface HostedRollbackTarget {
-    readonly cpuKind: string;
-    readonly cpus: number;
-    readonly memoryMb: number;
-    readonly volumeGb: number;
+export interface HostedRollbackTarget extends StoredShape {
     readonly appName: string;
     readonly machineId: string;
     readonly volumeId: string;
@@ -815,7 +806,7 @@ export const rollbackHosted = async (
     }
     const environmentHash = hosted.previousEnvironmentHash ?? null;
     // The machine's project folder rides over from the config it holds (hosted-project.ts).
-    const compose = composerFor(config, { ...args, project: await hostedProjectOf(config, hosted) }, hosted, shapeOfRow(hosted));
+    const compose = composerFor(config, { ...args, project: await hostedProjectOf(config, hosted) }, hosted);
     const skip = await leftDigestOf(config, hosted, logger);
     // The base an earlier overlay was built on is not kept beside it: unknown, which the next rebuild check reads as moved.
     // A refusal puts back the config the machine held as it was: this target's recipe is the earlier version's, not its.

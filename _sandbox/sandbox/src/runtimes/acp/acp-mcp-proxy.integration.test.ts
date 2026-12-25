@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createInterface } from "node:readline";
-import { acpMcpProxyFile, PROXY_BEARER_ENV, PROXY_URL_ENV, stdioProxyServer } from "./acp-mcp-proxy.js";
+import { acpMcpProxyFile, PROXY_BEARER_ENV, PROXY_URL_ENV } from "./acp-mcp-proxy.js";
 
 // The proxy as an agent runs it: the script spawned on node with the env the stdio server names, JSON-RPC in on stdin,
 // what a stand-in door answers out on stdout.
@@ -54,20 +54,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
     await new Promise<void>((settle) => server.close(() => settle()));
-});
-
-test("the stdio server names the proxy on node, its door and bearer in the environment rather than argv", async () => {
-    const script = await acpMcpProxyFile();
-    const config = stdioProxyServer({ name: "ui", url: "http://door/mcp/ui", token: "lease" }, script, "/usr/bin/node");
-    expect(config).toEqual({
-        name: "ui",
-        command: "/usr/bin/node",
-        args: [script],
-        env: [
-            { name: PROXY_URL_ENV, value: "http://door/mcp/ui" },
-            { name: PROXY_BEARER_ENV, value: "lease" },
-        ],
-    });
 });
 
 test("lines go to the door with the bearer, the session and the protocol replayed; JSON, SSE and errors come back as lines", async () => {

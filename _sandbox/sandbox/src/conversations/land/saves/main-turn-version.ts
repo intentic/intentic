@@ -1,25 +1,18 @@
-import { landedCommitMessage } from "@intentic/sandbox-contract/state/landed-commit";
 import type { Services } from "../../../composition.js";
 import { commitOnly } from "../../../git/changes/changes-index.js";
 import { scratchOf, scratchScopeOf } from "../../../git/changes/scratch.js";
-import { committableSubject, commitSubjectFlaw } from "../../../git/ops/commit-message.js";
 import { operationInProgress } from "../../../git/ops/operation.js";
-import { attributionFor, memberOfConversation } from "../../../git/attribution/commit-attribution.js";
-import { type CommitSigner, withConversationTrailer, withTrailers } from "../../../git-identity.js";
-import { opt } from "../../../opt.js";
 import { currentRepos } from "../../../workspace/watch/repo-watch.js";
-import { sharedTitleOf } from "../../seal/seal-family.js";
-import { conversationTrailers } from "../message/landed-subject.js";
 import { committableDirt, dirtyFiles, signDirt, signedDirt } from "./main-tree-dirt.js";
 import { quietSaveRefusal } from "./quiet-save.js";
-import { fallbackSubject, pendingClaims, versionRuleOf } from "../version-landed.js";
+import { conversationCommit, pendingClaims, versionRuleOf } from "../version-landed.js";
 
 // A MAIN-TREE CONVERSATION'S WORK, COMMITTED AT ITS TURN'S END. A conversation without a checkout of its own writes
 // straight into the main tree and never lands, so nothing committed its work: it waited for the owner's next save and went
 // into history as "Your edits", with no word of the conversation it came from. In a hands-off sandbox (and while its
 // version rule stands, as for the quiet save) each such turn now commits what it changed as it ends, whether it finished,
 // failed or was stopped, since nothing else will: under the conversation's title, with its trailer and the person who
-// answers for it named as the owner's policy says, the way a land's commit is made (version-landed.ts commitClaim).
+// answers for it named as the owner's policy says, the way a land's commit is made (version-landed.ts conversationCommit).
 //
 // What the turn changed is read off git, not its tool calls (a shell writes too): each repo's dirty files as the turn
 // opens, signed by size and time, against the same as it closes. A file dirty at the close that was clean at the open,
@@ -48,28 +41,6 @@ const readTree = async (services: Services): Promise<TreeReading> => {
     return new Map(read.flat());
 };
 
-// The message the turn's work goes under in one repo: the conversation's title, made committable as a land's is, with
-// its Test-Note and Allow lines, its trailer and its person.
-const messageOf = async (services: Services, id: string, paths: readonly string[]): Promise<{ message: string; signer: CommitSigner }> => {
-    const entry = services.agents.entry(id);
-    const title = entry === undefined ? undefined : sharedTitleOf(entry);
-    const written = title === undefined || commitSubjectFlaw(title) === undefined ? fallbackSubject(title, id) : ``;
-    const trailers = entry === undefined ? {} : await conversationTrailers(services, entry);
-    const attribution = await attributionFor(services, memberOfConversation(services, id));
-    const message = withTrailers(
-        withConversationTrailer(
-            landedCommitMessage({
-                subject: committableSubject(written, paths),
-                ...opt("testNote", trailers.testNote),
-                ...opt("allows", trailers.allows === undefined ? undefined : [...trailers.allows]),
-            }),
-            id,
-        ),
-        attribution.trailers,
-    );
-    return { message, signer: attribution.signer };
-};
-
 // One repo's share of the turn, committed under the repo's lock: what changed since the opening reading, but scratch,
 // a nested checkout, and the paths a land still owes its own commit. Skipped in a repo halted in a merge, rebase or pick.
 const commitRepo = async (services: Services, id: string, repo: string, before: ReadonlyMap<string, string>): Promise<boolean> => {
@@ -94,7 +65,7 @@ const commitRepo = async (services: Services, id: string, repo: string, before: 
         if (paths.length === 0) {
             return false;
         }
-        const { message, signer } = await messageOf(services, id, paths);
+        const { message, signer } = await conversationCommit(services, id, paths);
         return commitOnly(dir, paths, message, signer);
     });
 };

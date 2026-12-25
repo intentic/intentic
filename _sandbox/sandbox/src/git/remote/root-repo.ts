@@ -11,6 +11,7 @@ import { detachFromSharedLine } from "../../workspace/layout/worktree-links.js";
 import { latchedMainBranch } from "../main-line-lock.js";
 import type { WorkspacePaths } from "../../workspace/workspace.js";
 import { headSha } from "../changes/changes.js";
+import { identity } from "../git.js";
 import { commitIndex, stageAll, unstagePaths } from "../changes/changes-index.js";
 import { scratchOf, scratchScopeOf } from "../changes/scratch.js";
 import { absentSubmodules, committedGitlinks, submodulePaths } from "../gitlinks/gitlinks.js";
@@ -67,10 +68,12 @@ const untrackCommitted = async (
     }
     // `update-index --force-remove`, not `git rm --cached`, which refuses once a nested HEAD no longer matches.
     const drop = ["update-index", "--force-remove", "--", ...paths];
-    const add = added.length === 0 ? undefined : ["add", "--", ...added];
-    const head = await git(root, ["rev-parse", "-q", "--verify", "HEAD"])
-        .then(({ stdout }) => stdout.trim())
-        .catch(() => undefined);
+    const addMoved = async (env?: Record<string, string>): Promise<void> => {
+        if (added.length > 0) {
+            await git(root, ["add", "--", ...added], env);
+        }
+    };
+    const head = await headSha(root, git);
     if (head === undefined) {
         await git(root, drop);
         return;
@@ -80,26 +83,11 @@ const untrackCommitted = async (
     try {
         await git(root, ["read-tree", head], privateIndex);
         await git(root, drop, privateIndex);
-        if (add !== undefined) {
-            await git(root, add, privateIndex);
-        }
+        await addMoved(privateIndex);
         const tree = (await git(root, ["write-tree"], privateIndex)).stdout.trim();
         // Equal trees: the paths were only staged, never committed; skip an empty housekeeping commit.
         if (tree !== (await git(root, ["rev-parse", "HEAD^{tree}"])).stdout.trim()) {
-            const commit = (
-                await git(root, [
-                    "-c",
-                    `user.name=${AGENT_GIT_AUTHOR.name}`,
-                    "-c",
-                    `user.email=${AGENT_GIT_AUTHOR.email}`,
-                    "commit-tree",
-                    tree,
-                    "-p",
-                    head,
-                    "-m",
-                    message,
-                ])
-            ).stdout.trim();
+            const commit = (await git(root, [...identity(AGENT_GIT_AUTHOR), "commit-tree", tree, "-p", head, "-m", message])).stdout.trim();
             // Old-value guard: if HEAD moved during this run, skip; next boot converges again.
             await git(root, ["update-ref", "HEAD", commit, head]);
         }
@@ -107,9 +95,7 @@ const untrackCommitted = async (
         await rm(index, { force: true });
     }
     await git(root, drop);
-    if (add !== undefined) {
-        await git(root, add);
-    }
+    await addMoved();
 };
 
 // A gitlink that reached root's index (add -f, a race) is dropped and the removal committed. Re-runs every boot;
@@ -281,6 +267,25 @@ export const captureWorktreeRemainder = async (
 export const commitWorktreeRemainder = async (...capture: Parameters<typeof captureWorktreeRemainder>): Promise<boolean> =>
     (await captureWorktreeRemainder(...capture)) === "committed";
 
+const commitEmptyToo = async (dir: string, subject: string, git: GitRunner): Promise<void> => {
+    await git(dir, [...identity(AGENT_GIT_AUTHOR), "commit", "-q", "--allow-empty", "-m", subject]);
+};
+
+/** A repository's first commit, taking what its folder holds, or an empty one: a born HEAD is the point (project-repo.ts). */
+export const bornCommit = async (repo: string, dir: string, subject: string, workspaceRoot: string, git: GitRunner): Promise<void> => {
+    if (!(await commitWorktreeRemainder(repo, dir, subject, workspaceRoot, git))) {
+        await commitEmptyToo(dir, subject, git);
+    }
+};
+
+// What a repository made this boot is marked with. The untracked cache keeps repeat status scans stat-cheap.
+const markFresh = async (root: string, definitionSeedEligible: boolean, git: GitRunner): Promise<void> => {
+    await git(root, ["config", "core.untrackedCache", "true"]);
+    if (definitionSeedEligible) {
+        await git(root, ["config", ROOT_FRESH_CONFIG, "true"]);
+    }
+};
+
 // Returns true only when this boot freshly `gitInit`ed the repo; the caller then takes the baseline commit only after
 // converging its own /work-owned files, so they land inside it.
 export const ensureRootRepo = async (
@@ -302,11 +307,8 @@ export const ensureRootRepo = async (
     await syncSkillLinkExcludes(workspace.root);
     await syncRootExcludes(historyRoot, await discoverRepos(workspace.root));
     if (fresh) {
-        // Keeps repeat status scans stat-cheap; nothing is tracked yet, so nothing to untrack.
-        await git(workspace.root, ["config", "core.untrackedCache", "true"]);
-        if (definitionSeedEligible) {
-            await git(workspace.root, ["config", ROOT_FRESH_CONFIG, "true"]);
-        }
+        await markFresh(workspace.root, definitionSeedEligible, git);
+        // Nothing is tracked yet, so nothing to untrack.
         return true;
     }
     await untrackNestedRepos(workspace.root, gitDir, git);
@@ -339,10 +341,7 @@ export const ensureLocalRootRepo = async (
     await gitInit(workspace.root, undefined, git);
     // git init created .git/info; the excludes keep discovered nested repos out of the baseline's `add -A`.
     await writeFile(join(workspace.root, ".git", "info", "exclude"), `${rootExcludes(await discoverRepos(workspace.root)).join("\n")}\n`);
-    await git(workspace.root, ["config", "core.untrackedCache", "true"]);
-    if (definitionSeedEligible) {
-        await git(workspace.root, ["config", ROOT_FRESH_CONFIG, "true"]);
-    }
+    await markFresh(workspace.root, definitionSeedEligible, git);
     return true;
 };
 
@@ -351,17 +350,7 @@ export const ensureLocalRootRepo = async (
 export const commitRootBaseline = async (workspace: WorkspacePaths, git: GitRunner = defaultGit): Promise<void> => {
     // gitStageAll here: an uncommitted `git init` on arrival would otherwise abort the baseline forever.
     await gitStageAll(workspace.root, git);
-    await git(workspace.root, [
-        "-c",
-        `user.name=${AGENT_GIT_AUTHOR.name}`,
-        "-c",
-        `user.email=${AGENT_GIT_AUTHOR.email}`,
-        "commit",
-        "-q",
-        "--allow-empty",
-        "-m",
-        "Initialize workspace",
-    ]);
+    await commitEmptyToo(workspace.root, "Initialize workspace", git);
     const fresh = (await git(workspace.root, ["config", "--get", ROOT_FRESH_CONFIG]).catch(() => undefined))?.stdout.trim() === "true";
     if (fresh) {
         const head = (await git(workspace.root, ["rev-parse", "HEAD"])).stdout.trim();

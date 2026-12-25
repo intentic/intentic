@@ -1,138 +1,54 @@
-import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
+import { commit, newRepo, sh, tempDir, write } from "../git.testing.js";
 import { abortOperation, operationInProgress } from "./operation.js";
 
-// Runs against real halted repos: reads git's own on-disk markers, and a fixture built from what this code expects
-// would only confirm itself.
-
-const run = promisify(execFile);
-const dirs: string[] = [];
-
-afterEach(async () => {
-    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
-
-const git = (dir: string, args: string[]): Promise<{ stdout: string; stderr: string }> => run("git", args, { cwd: dir });
+// Over real halted repos: this reads git's own on-disk markers, and a fixture built from what this code expects would
+// only confirm itself.
 
 // A repo with two branches that changed the SAME line, so merging or picking across them conflicts.
 const conflicting = async (): Promise<string> => {
-    const dir = await mkdtemp(join(tmpdir(), "gitop-"));
-    dirs.push(dir);
-    await git(dir, ["init", "-b", "main"]);
-    await git(dir, ["config", "user.email", "t@example.com"]);
-    await git(dir, ["config", "user.name", "T"]);
-    await writeFile(join(dir, "a.txt"), "base\n");
-    await git(dir, ["add", "."]);
-    await git(dir, ["commit", "-m", "base"]);
-
-    await git(dir, ["checkout", "-b", "other"]);
-    await writeFile(join(dir, "a.txt"), "theirs\n");
-    await git(dir, ["commit", "-am", "theirs"]);
-
-    await git(dir, ["checkout", "main"]);
-    await writeFile(join(dir, "a.txt"), "ours\n");
-    await git(dir, ["commit", "-am", "ours"]);
+    const dir = await newRepo(await tempDir(), { "a.txt": "base\n" });
+    await sh(dir, "checkout", "-q", "-b", "other");
+    await commit(dir, { "a.txt": "theirs\n" });
+    await sh(dir, "checkout", "-q", "main");
+    await commit(dir, { "a.txt": "ours\n" });
+    await commit(dir, { "a.txt": "ours again\n" });
     return dir;
 };
+const halt = (dir: string, ...args: string[]) => expect(sh(dir, ...args)).rejects.toThrow();
 
-test("a clean repo is not mid-anything", async () => {
+test("each halted operation is named, and its abort ends it", async () => {
     const dir = await conflicting();
+    // A rebase that stops on a conflict also writes MERGE_HEAD, which must not offer the wrong abort.
+    for (const [operation, target] of [["merge", "other"], ["cherry-pick", "other"], ["revert", "HEAD~1"], ["rebase", "other"]] as const) {
+        expect(await operationInProgress(dir)).toBeUndefined();
+        await halt(dir, operation, target);
+        expect(await operationInProgress(dir)).toBe(operation);
+        await abortOperation(dir, operation);
+    }
+    expect(await operationInProgress(dir)).toBeUndefined();
+    // `git am` shares the rebase-apply directory with rebase, but `rebase --abort` can't end an `am`.
+    await write(dir, { ".git/one.patch": `${await sh(dir, "format-patch", "-1", "other", "--stdout")}\n` });
+    await halt(dir, "am", ".git/one.patch");
+    expect(await sh(dir, "status")).toContain("am session");
     expect(await operationInProgress(dir)).toBeUndefined();
 });
 
-test("a conflicted merge is reported, and aborting clears it", async () => {
+// Committing a resolved pick by hand clears CHERRY_PICK_HEAD but leaves the rest of the sequence queued.
+test.each(["cherry-pick", "revert"] as const)("a %s with more still queued is reported after its marker is cleared", async (operation) => {
     const dir = await conflicting();
-    await git(dir, ["merge", "other"]).catch(() => undefined);
-
-    expect(await operationInProgress(dir)).toBe("merge");
-    await abortOperation(dir, "merge");
-    expect(await operationInProgress(dir)).toBeUndefined();
+    await halt(dir, operation, ...(operation === "revert" ? ["HEAD~1", "HEAD"] : ["other", "HEAD~1"]));
+    await commit(dir, { "a.txt": "resolved\n" });
+    expect(await operationInProgress(dir)).toBe(operation);
 });
 
-test("a conflicted cherry-pick is reported, and aborting clears it", async () => {
+// A linked worktree's `.git` is a pointer file; the markers live in the per-worktree admin dir it names.
+test("a linked worktree reports its own halted state, and a folder that is no repository none", async () => {
     const dir = await conflicting();
-    await git(dir, ["cherry-pick", "other"]).catch(() => undefined);
-
-    expect(await operationInProgress(dir)).toBe("cherry-pick");
-    await abortOperation(dir, "cherry-pick");
-    expect(await operationInProgress(dir)).toBeUndefined();
-});
-
-test("a conflicted revert is reported", async () => {
-    const dir = await conflicting();
-    // Reverts the commit that produced current content, conflicting with the change made after it.
-    await git(dir, ["revert", "--no-edit", "HEAD~1"]).catch(() => undefined);
-    expect(await operationInProgress(dir)).toBe("revert");
-});
-
-// A rebase that stops on a conflict also writes MERGE_HEAD; checking merge first would misreport it and offer the wrong
-// abort.
-test("a conflicted rebase reports rebase, not the merge marker it also writes", async () => {
-    const dir = await conflicting();
-    await git(dir, ["rebase", "other"]).catch(() => undefined);
-
-    expect(await operationInProgress(dir)).toBe("rebase");
-    await abortOperation(dir, "rebase");
-    expect(await operationInProgress(dir)).toBeUndefined();
-});
-
-// `git am` shares the rebase-apply directory with rebase, but `rebase --abort` can't end an `am`; reporting nothing
-// avoids a button that would fail.
-test("a halted git am is not reported as a rebase", async () => {
-    const dir = await conflicting();
-    const { stdout: patch } = await git(dir, ["format-patch", "-1", "other", "--stdout"]);
-    const patchFile = join(dir, "conflict.patch");
-    await writeFile(patchFile, patch);
-    await git(dir, ["am", patchFile]).catch(() => undefined);
-
-    expect(await operationInProgress(dir)).toBeUndefined();
-});
-
-// Committing a resolved pick by hand clears CHERRY_PICK_HEAD but leaves the sequence queued; a marker-only check would
-// call this repo clean.
-test("a sequence with picks still queued is reported after the marker is cleared", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "gitop-seq-"));
-    dirs.push(dir);
-    // Hand-built sequencer state, standing in for a multi-commit conflicted pick committed by hand.
-    await mkdir(join(dir, ".git", "sequencer"), { recursive: true });
-    await git(dir, ["init", "-b", "main"]);
-    await writeFile(join(dir, ".git", "sequencer", "todo"), "# comment\n\npick abc1234 something queued\n");
-
-    expect(await operationInProgress(dir)).toBe("cherry-pick");
-});
-
-// A linked worktree's `.git` is a pointer file, not a directory; markers live in the per-worktree admin dir it names,
-// read off the pointer rather than `rev-parse --git-dir`.
-test("a linked worktree reports its OWN halted state, through its pointer file", async () => {
-    const dir = await conflicting();
-    const linked = join(dir, "..", `wt-${dirs.length}`);
-    dirs.push(linked);
-    await git(dir, ["worktree", "add", "-q", linked, "other"]);
-
-    // The main checkout stays untouched throughout.
-    await git(linked, ["merge", "main"]).catch(() => undefined);
+    const linked = join(await tempDir(), "linked");
+    await sh(dir, "worktree", "add", "-q", linked, "other");
+    await halt(linked, "merge", "main");
     expect(await operationInProgress(linked)).toBe("merge");
     expect(await operationInProgress(dir)).toBeUndefined();
-
-    await abortOperation(linked, "merge");
-    expect(await operationInProgress(linked)).toBeUndefined();
-});
-
-test("a directory that is not a repo at all reports nothing rather than throwing", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "gitop-bare-"));
-    dirs.push(dir);
-    expect(await operationInProgress(dir)).toBeUndefined();
-});
-
-test("a queued revert sequence is reported as a revert, the todo being shared", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "gitop-seq2-"));
-    dirs.push(dir);
-    await git(dir, ["init", "-b", "main"]);
-    await mkdir(join(dir, ".git", "sequencer"), { recursive: true });
-    await writeFile(join(dir, ".git", "sequencer", "todo"), "revert abc1234 something queued\n");
-
-    expect(await operationInProgress(dir)).toBe("revert");
+    expect(await operationInProgress(await tempDir())).toBeUndefined();
 });

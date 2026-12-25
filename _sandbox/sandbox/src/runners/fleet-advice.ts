@@ -1,5 +1,5 @@
 import { COST_BYTES, PERSON_RESERVE_BYTES, STALL_PERCENT, STALL_SUSTAINED_PERCENT } from "@intentic/constants/memory-room";
-import { type AgentHarness, type AgentProvider, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
+import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import {
     adviceForSession,
     type FleetAdvice,
@@ -148,7 +148,7 @@ export const machineLoad = (facts: RunnerFacts, agents: number, host?: MachineHo
     const cpuRoom = 1 - Math.max(facts.load, (facts.cpuPressure ?? 0) / 100);
     return {
         standing,
-        strain: [...full, ...busy.filter((strain) => !full.includes(strain))],
+        strain: [...full, ...busy],
         cpus: facts.cpus,
         load: facts.load,
         ...opt("memoryFreeMb", facts.memoryFreeMb),
@@ -217,21 +217,13 @@ export const fleetMachine = (runner: RunnerReading, fit: SessionFit): FleetMachi
     };
 };
 
-// The runner to start on instead of here: only while here is not calm, only one that could take the session, and only
-// one strictly better off by standing and by headroom, so a suggestion never trades one busy machine for another. The
-// best standing wins, then the most headroom, then the quieter CPU, then the name, a total order so equal machines do
-// not swap places between two reads.
-export const suggestionFor = (
-    mode: SessionsPlacement,
-    here: MachineLoad,
-    machines: readonly FleetMachine[],
-): FleetAdvice["suggestion"] => {
-    if (mode === "off" || here.standing === "calm") {
-        return undefined;
-    }
+// The best standing wins, then the most headroom, then the quieter CPU, then the name: a total order, so equal machines do
+// not swap places between two reads. With `than`, only a machine strictly better off by standing and by headroom, so work
+// never trades one busy machine for another.
+const bestOf = (machines: readonly FleetMachine[], than?: MachineLoad): { readonly runner: string; readonly name: string } | undefined => {
     const best = machines
         .flatMap((machine) => (machine.unfit === undefined && machine.load !== undefined ? [{ machine, load: machine.load }] : []))
-        .filter(({ load }) => RANK[load.standing] < RANK[here.standing] && load.headroom > here.headroom)
+        .filter(({ load }) => (than === undefined ? load.standing !== "full" : RANK[load.standing] < RANK[than.standing] && load.headroom > than.headroom))
         .toSorted(
             (left, right) =>
                 RANK[left.load.standing] - RANK[right.load.standing] ||
@@ -242,24 +234,17 @@ export const suggestionFor = (
     return best === undefined ? undefined : { runner: best.machine.runner, name: best.machine.name };
 };
 
+// The runner to start on instead of here: only while here is not calm, and only one that could take the session.
+export const suggestionFor = (
+    mode: SessionsPlacement,
+    here: MachineLoad,
+    machines: readonly FleetMachine[],
+): FleetAdvice["suggestion"] => (mode === "off" || here.standing === "calm" ? undefined : bestOf(machines, here));
+
 export type FleetAdviceDeps = Pick<
     Services,
     "runners" | "runnerHub" | "hostHub" | "conversations" | "resources" | "hostReclaim" | "privacyShield" | "sandboxSettings" | "workspace"
 >;
-
-// Whether the shield keeps a session with this provider here: it would refuse it on a runner, as stream-agent.ts does.
-const shieldHolds = async (deps: Pick<Services, "privacyShield">, provider: AgentProvider, conversationId: string | undefined): Promise<boolean> =>
-    (await deps.privacyShield.refusal({ provider, conversationId, route: "runner" })) !== undefined;
-
-const fitOf = async (
-    deps: Pick<Services, "privacyShield">,
-    session: { readonly agent: AgentProvider; readonly harness: AgentHarness; readonly conversationId?: string | undefined },
-    areas: readonly string[] | undefined,
-): Promise<SessionFit> => ({
-    areas: areas !== undefined,
-    shielded: await shieldHolds(deps, session.agent, session.conversationId),
-    travels: credentialsTravel(session.agent, session.harness),
-});
 
 // Work this daemon has already sent somewhere that no measurement shows yet: a child placed a moment ago whose turn has
 // not registered. Counted as the agent it is about to be and the memory it is about to hold, so a burst of siblings placed
@@ -304,9 +289,11 @@ const heldForAgents = (load: MachineLoad, fit: number | undefined, pending: numb
  * How full this sandbox is: every registered turn runs from here, except the ones dispatched to a runner. `forAgent`
  * reads it for one more agent turn nobody waits on (a child the fleet places), full while the door would hold it.
  */
-export const readHere = async (deps: FleetReadDeps, pending: PendingWork = NOTHING_PENDING, forAgent = false): Promise<MachineLoad> => {
+export const readHere = async (deps: FleetReadDeps, pending: PendingWork = NOTHING_PENDING, forAgent = false): Promise<MachineLoad> =>
+    loadHere(deps, await measureHere(deps), pending, forAgent);
+
+const loadHere = (deps: FleetReadDeps, facts: HereFacts, pending: PendingWork = NOTHING_PENDING, forAgent = false): MachineLoad => {
     const elsewhere = [...deps.conversations.inFlightByRunner().values()].reduce((sum, count) => sum + count, 0);
-    const facts = await measureHere(deps);
     const load = machineLoad(lessPending(facts, pending.here), Math.max(0, deps.conversations.activeTurnCount() - elsewhere) + pending.here, facts.host);
     return forAgent ? heldForAgents(load, facts.agentsFit, pending.here) : load;
 };
@@ -382,15 +369,6 @@ const needsInWords = (needs: OffloadNeeds): string =>
         .filter((part) => part !== undefined)
         .join(" and ");
 
-const bestOf = (candidates: readonly { readonly machine: FleetMachine; readonly load: MachineLoad }[]) =>
-    candidates.toSorted(
-        (left, right) =>
-            RANK[left.load.standing] - RANK[right.load.standing] ||
-            right.load.headroom - left.load.headroom ||
-            left.load.load - right.load.load ||
-            left.machine.name.localeCompare(right.machine.name),
-    )[0];
-
 /**
  * Why the runners that refuse disk work refuse it, and what the ones without this sandbox's environment lack, as a
  * clause to end a sentence with; empty where none does.
@@ -414,7 +392,7 @@ const refusalsInWords = (runners: readonly RunnerReading[], lacking: ReadonlyMap
  */
 export const placeCommand = async (deps: FleetReadDeps, ask: CommandAsk): Promise<CommandPlace> => {
     const facts = await measureHere(deps);
-    const here = await readHere(deps);
+    const here = loadHere(deps, facts);
     const hereFits = fitsNeeds(facts, ask.needs, "size");
     if (!ask.eager && hereFits && (here.standing === "calm" || (here.standing === "busy" && ask.durationMs !== undefined && ask.durationMs < SHORT_COMMAND_MS))) {
         return {};
@@ -426,10 +404,9 @@ export const placeCommand = async (deps: FleetReadDeps, ask: CommandAsk): Promis
         .filter((runner) => runner.online && runner.facts !== undefined && !lacking.has(runner.id) && fitsNeeds(runner.facts, ask.needs, "now"))
         // A heavy command carries no model and no sign-in, so nothing but a machine's room decides whether it may go there.
         .map((runner) => fleetMachine(runner, ANY_SESSION));
-    const candidates = fitting.flatMap((machine) => (machine.load === undefined || machine.load.standing === "full" ? [] : [{ machine, load: machine.load }]));
-    const best = ask.eager || !hereFits ? bestOf(candidates) : bestOf(candidates.filter(({ load }) => RANK[load.standing] < RANK[here.standing] && load.headroom > here.headroom));
+    const best = bestOf(fitting, ask.eager || !hereFits ? undefined : here);
     if (best !== undefined) {
-        return { runner: best.machine.runner, name: best.machine.name };
+        return best;
     }
     if (!hereFits) {
         return { why: `no machine has ${needsInWords(ask.needs)} for it right now` };
@@ -487,7 +464,15 @@ export const sessionUnfit = async (
     deps: Pick<Services, "privacyShield">,
     input: FleetAdviceInput,
     areas: readonly string[] | undefined,
-): Promise<SessionUnfit | undefined> => sessionUnfitOf(await fitOf(deps, withRuntimeDefaults(input), areas));
+): Promise<SessionUnfit | undefined> => {
+    const { agent, harness, conversationId } = withRuntimeDefaults(input);
+    return sessionUnfitOf({
+        areas: areas !== undefined,
+        // The shield would refuse the session on a runner, as stream-agent.ts does.
+        shielded: (await deps.privacyShield.refusal({ provider: agent, conversationId, route: "runner" })) !== undefined,
+        travels: credentialsTravel(agent, harness),
+    });
+};
 
 // The advice for one draft (GET /offload/placement): the fleet's, with the draft's own fit applied the way the editor
 // applies it to the two reads it shares (schemas/offload.ts adviceForSession).

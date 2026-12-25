@@ -11,7 +11,7 @@ import { createS2sIdentity } from "../identity/s2s-identity.js";
 import { hostProblem } from "../s2s-wiring.js";
 import { ANNOUNCE_EVERY_MS, ANNOUNCE_JITTER_MS, BACKOFF_FLOOR_MS, createListing, REFUSED_RETRY_MS } from "./directory-listing.js";
 import type { PlatformOutcome } from "./directory-platform.js";
-import { createListedOn, isListedOnRefusal } from "./listed-on.js";
+import { createListedOn } from "./listed-on.js";
 
 // The platforms a sandbox is listed on besides its home, on real files, a real identity and the real home listing, with
 // each platform's directory faked: the consent an editor asks for, the card announced there whenever the home signs one
@@ -34,7 +34,7 @@ interface Answers {
     readonly withdraw: PlatformOutcome<unknown>[];
 }
 
-const setup = (options: { privateHosts?: boolean } = {}) => {
+const setup = () => {
     const root = mkdtempSync(join(tmpdir(), "s2s-listed-on-"));
     const clock = { now: START };
     const identity = createS2sIdentity({
@@ -71,14 +71,14 @@ const setup = (options: { privateHosts?: boolean } = {}) => {
                 return answers.withdraw.shift() ?? { kind: "ok", data: { ok: true } };
             },
         }),
-        hostProblem: (host) => (options.privateHosts === true ? undefined : hostProblem(host, undefined)),
+        hostProblem: (host) => hostProblem(host, undefined),
         now: () => clock.now,
         random: () => 0.5,
         logger: { warn: () => undefined },
     });
     const added = async (platform = OTHER, account = "owner@acme.example") => {
         const answer = await listedOn.add(platform, account);
-        if (isListedOnRefusal(answer)) {
+        if ("refused" in answer) {
             throw new Error(answer.refused);
         }
         return answer;
@@ -111,11 +111,6 @@ test("signs a consent for the account it is given, to one platform, and refuses 
     clock.now += MINUTE;
     await added();
     expect(await listedOn.view()).toEqual({ home: { platformId: "cmhomerow" }, platforms: [{ platform: OTHER, addedAt: START, state: "off" }] });
-});
-
-test("a local platform may be listed on behind the private-hosts switch", async () => {
-    const { listedOn } = setup({ privateHosts: true });
-    expect(isListedOnRefusal(await listedOn.add("https://localhost:6480", "owner@acme.example"))).toBe(false);
 });
 
 test("announces the card the home serves, with its document, once listed; again on a new card, and daily", async () => {
@@ -154,22 +149,6 @@ test("announces the card the home serves, with its document, once listed; again 
     clock.now += 1;
     await listedOn.tick();
     expect(sent).toHaveLength(4);
-});
-
-test("tells its listeners whenever the home listing changes or signs a new card, until they stop listening", async () => {
-    const { home, identity } = setup();
-    const heard = jest.fn();
-    const stop = home.onCardChanged(heard);
-    await home.put(listingOf({}));
-    const afterPut = heard.mock.calls.length;
-    expect(afterPut).toBeGreaterThan(0);
-    await identity.rotate();
-    await home.card();
-    expect(heard.mock.calls.length).toBeGreaterThan(afterPut);
-    stop();
-    const stopped = heard.mock.calls.length;
-    await home.put(listingOf({ listed: false }));
-    expect(heard.mock.calls.length).toBe(stopped);
 });
 
 test("withdraws, signed for that platform, when the listing goes off; and when a person removes the platform", async () => {
@@ -295,7 +274,7 @@ test("arms no timer with no platform to keep up, and one while a platform has a 
     jest.useFakeTimers();
     try {
         const { listedOn, home, added } = setup();
-        const stop = listedOn.start();
+        const stops = [home.onCardChanged(listedOn.kick), listedOn.start()];
         await listedOn.tick();
         expect(jest.getTimerCount()).toBe(0);
         // Listed on another platform while not listed at all: nothing to keep up there either.
@@ -305,7 +284,7 @@ test("arms no timer with no platform to keep up, and one while a platform has a 
         await home.put(listingOf({}));
         await listedOn.tick();
         expect(jest.getTimerCount()).toBe(1);
-        stop();
+        stops.forEach((stop) => stop());
         expect(jest.getTimerCount()).toBe(0);
     } finally {
         jest.useRealTimers();

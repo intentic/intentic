@@ -1,10 +1,10 @@
-import { S2S_MESSAGE_BYTES_MAX } from "@intentic/sandbox-contract/schemas/s2s";
 import type { ContactRow } from "../contacts/contacts-store.js";
 import type { S2sHearing } from "../heard.js";
 import type { S2sDeps } from "../s2s-service.js";
-import type { S2sKindOutcome, S2sKinds, S2sReceived } from "./kinds.js";
+import { fromContact, type S2sKindOutcome, type S2sKinds, type S2sReceived } from "./kinds.js";
 import type { MessageWake } from "./message-wake.js";
-import { attachmentsOf, type StoredFile, type StoredMessage, type ThreadsStore } from "./threads-store.js";
+import { filesOf } from "./send-message.js";
+import { attachmentsOf, type StoredMessage, type ThreadsStore } from "./threads-store.js";
 import { opt } from "../../opt.js";
 
 // A MESSAGE, ITS RECEIPT AND WHAT CHANGES IT, received: a message is filed into the contact's
@@ -22,18 +22,6 @@ export interface MessageKindDeps {
     // Absent (a suite with no conversations), a message asking it is refused.
     readonly wake?: MessageWake | undefined;
 }
-
-type Decoded = { readonly ok: true; readonly files: readonly StoredFile[] } | { readonly ok: false; readonly error: string };
-
-// A message's files decoded, within the drops' limits, each name once.
-const decoded = (attachments: S2sReceived<"message">["payload"]["attachments"]): Decoded => {
-    const files = attachments.map((file) => ({ name: file.name, bytes: Buffer.from(file.data, "base64") }));
-    if (new Set(files.map((file) => file.name)).size !== files.length) {
-        return { ok: false, error: "two files share a name" };
-    }
-    const total = files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
-    return total > S2S_MESSAGE_BYTES_MAX ? { ok: false, error: `a message carries at most ${S2S_MESSAGE_BYTES_MAX / 1024 / 1024} MB of files` } : { ok: true, files };
-};
 
 // Why a message may not be said into the conversation it names; undefined when it may, or names none.
 const wakeRefusal = async (deps: MessageKindDeps, row: ContactRow, conversationId: string | undefined): Promise<string | undefined> => {
@@ -53,8 +41,8 @@ const message = async (deps: MessageKindDeps, row: ContactRow, received: S2sRece
     if (unwakeable !== undefined) {
         return { refused: "floor", error: unwakeable };
     }
-    const files = decoded(payload.attachments);
-    if (!files.ok) {
+    const files = filesOf(payload.attachments);
+    if ("error" in files) {
         return { refused: "malformed", error: files.error };
     }
     const filed = await threads.file(
@@ -65,7 +53,7 @@ const message = async (deps: MessageKindDeps, row: ContactRow, received: S2sRece
             kind: "message",
             ...opt("subject", payload.subject),
             text: payload.text,
-            attachments: attachmentsOf(files.files),
+            attachments: attachmentsOf(files),
             ...opt("as", header.as),
             ...opt("replyTo", header.replyTo),
             ...opt("task", payload.task),
@@ -73,7 +61,7 @@ const message = async (deps: MessageKindDeps, row: ContactRow, received: S2sRece
             receivedAt,
             read: false,
         },
-        files.files,
+        files,
         { envelope: received.envelope, key: received.key },
     );
     if (filed.kind !== "filed") {
@@ -86,13 +74,13 @@ const message = async (deps: MessageKindDeps, row: ContactRow, received: S2sRece
         envelope: header.id,
         subject: payload.subject,
         text: payload.text,
-        attachments: files.files.map((file) => file.name),
+        attachments: files.map((file) => file.name),
         ...opt("task", payload.task),
         at: receivedAt,
     } as const;
     const { wake } = payload;
     const person = row.scope.kind === "person" ? row.scope.person : "";
-    const words = { sandbox: row.name ?? row.document.name, person, text: payload.text, files: files.files.length, thread: filed.thread, message: header.id };
+    const words = { sandbox: row.name ?? row.document.name, person, text: payload.text, files: files.length, thread: filed.thread, message: header.id };
     return {
         stored: true,
         after: async () => {
@@ -104,15 +92,6 @@ const message = async (deps: MessageKindDeps, row: ContactRow, received: S2sRece
     };
 };
 
-const receipt = async (threads: ThreadsStore, row: ContactRow, received: S2sReceived<"receipt">): Promise<S2sKindOutcome> => {
-    const { payload } = received;
-    const thread = await threads.ofMessage(payload.of);
-    if (thread?.contact === row.id && payload.read) {
-        await threads.changeMessage(thread.id, payload.of, (held) => (held.direction === "out" ? { ...held, theyReadAt: payload.at } : held));
-    }
-    return { stored: true };
-};
-
 // The contact's change to one message of a thread with it. Two changes may arrive the other way round, so `change` answers
 // the message as it was for one older than what stands.
 const changed = async (threads: ThreadsStore, row: ContactRow, of: string, change: (held: StoredMessage) => StoredMessage): Promise<S2sKindOutcome> => {
@@ -122,6 +101,9 @@ const changed = async (threads: ThreadsStore, row: ContactRow, of: string, chang
     }
     return { stored: true };
 };
+
+const receipt = async (threads: ThreadsStore, row: ContactRow, { payload }: S2sReceived<"receipt">): Promise<S2sKindOutcome> =>
+    payload.read ? changed(threads, row, payload.of, (held) => (held.direction === "out" ? { ...held, theyReadAt: payload.at } : held)) : { stored: true };
 
 const reactions = async (threads: ThreadsStore, row: ContactRow, { payload }: S2sReceived<"message.reactions">): Promise<S2sKindOutcome> =>
     changed(threads, row, payload.of, (held) =>
@@ -144,16 +126,9 @@ const edit = async (threads: ThreadsStore, row: ContactRow, { payload }: S2sRece
 
 /** Registers `message`, `receipt` and the two changes to a message with the inbox. */
 export const registerMessageKinds = (deps: MessageKindDeps, kinds: Pick<S2sKinds, "register">): void => {
-    kinds.register("message", async (received) =>
-        received.contact === undefined ? { refused: "not_contact", error: "only a contact sends messages" } : message(deps, received.contact, received),
-    );
-    kinds.register("message.reactions", async (received) =>
-        received.contact === undefined ? { refused: "not_contact", error: "only a contact reacts to messages" } : reactions(deps.threads, received.contact, received),
-    );
-    kinds.register("message.edit", async (received) =>
-        received.contact === undefined ? { refused: "not_contact", error: "only a contact edits its messages" } : edit(deps.threads, received.contact, received),
-    );
-    kinds.register("receipt", async (received) =>
-        received.contact === undefined ? { refused: "not_contact", error: "only a contact sends receipts" } : receipt(deps.threads, received.contact, received),
-    );
+    const { threads } = deps;
+    kinds.register("message", fromContact("sends messages", (row, received) => message(deps, row, received)));
+    kinds.register("message.reactions", fromContact("reacts to messages", (row, received) => reactions(threads, row, received)));
+    kinds.register("message.edit", fromContact("edits its messages", (row, received) => edit(threads, row, received)));
+    kinds.register("receipt", fromContact("sends receipts", (row, received) => receipt(threads, row, received)));
 };

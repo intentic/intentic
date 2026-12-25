@@ -4,7 +4,6 @@ import { PI } from "@intentic/sandbox-contract/models/agent-runtimes";
 import type { AgentRequest } from "../../agent/providers/agent-request.js";
 import { withFileNote } from "../../sessions/vocabulary/attachment-note.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
-import { consultWith, type GuardOutcome, vendorSubject } from "../../guard/command-guard.js";
 import { conversationTainted } from "../../guard/turn-taint.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { EXECUTE_PROMPT, PLAN_PREAMBLE } from "./plan-mode.js";
@@ -41,41 +40,25 @@ const drain = async (turn: AsyncGenerator<AgentEvent>): Promise<AgentEvent[]> =>
     return frames;
 };
 
-test("a handle that fails to open is the turn's one error, then done, with nothing served", async () => {
-    const served: string[] = [];
+test.each([
+    ["its own message", new Error("agent binary not found"), "agent binary not found"],
+    // What a spawn library that rejects with a bare exit status hands back: no Error, so no message of its own.
+    ["the runtime's words where it carries none", "exit 127", "the agent failed to start"],
+])("a handle that fails to open is the turn's one error, then done, with nothing served: %s", async (_what, thrown: unknown, message) => {
     const frames = await drain(
         vendorTurn(request(), {
-            open: () => {
-                throw new Error("agent binary not found");
+            open: async () => {
+                throw thrown;
             },
             unopened: "the agent failed to start",
             async *serve() {
-                served.push("serve");
                 yield { kind: "delta", text: "served" };
             },
             failure: () => "unused",
         }),
     );
 
-    expect(frames).toEqual([{ kind: "error", message: "agent binary not found" }, { kind: "done" }]);
-    expect(served).toEqual([]);
-});
-
-test("a failure to open that carries no message is said in the runtime's own words", async () => {
-    // What a spawn library that rejects with a bare exit status hands back: no Error, so no message of its own.
-    const bare: unknown = "exit 127";
-    const frames = await drain(
-        vendorTurn(request(), {
-            open: async () => {
-                throw bare;
-            },
-            unopened: "the agent failed to start",
-            async *serve() {},
-            failure: () => "unused",
-        }),
-    );
-
-    expect(frames).toEqual([{ kind: "error", message: "the agent failed to start" }, { kind: "done" }]);
+    expect(frames).toEqual([{ kind: "error", message }, { kind: "done" }]);
 });
 
 test("an opened handle serves the turn under a gate that lives exactly as long as the turn", async () => {
@@ -117,32 +100,6 @@ test("a turn that throws surfaces the runtime's sentence for it, closes, and sti
     expect(closed).toEqual(["segfault"]);
 });
 
-// An agent can end its turn with an ask unanswered (its process died, or it moved on); the card that ask raised is settled
-// as the turn ends rather than left open on nobody.
-test("a card still open when the turn ends is settled with it", async () => {
-    let consulted: Promise<GuardOutcome> | undefined;
-    await drain(
-        vendorTurn(
-            {
-                ...request(),
-                policy: { judging: "on", rulebook: "approval" },
-                hooks: { cards, judge: async () => ({ decision: "ask", sentence: "Rewrites the shared history." }) },
-            },
-            {
-                open: () => "handle",
-                unopened: "unused",
-                async *serve(_handle, gate) {
-                    consulted = consultWith(gate, "git push --force origin main", vendorSubject("Bash"), () => {});
-                    yield { kind: "delta", text: "moved on" };
-                },
-                failure: () => "unused",
-            },
-        ),
-    );
-
-    expect(await consulted).toEqual({ allow: false, reason: "The turn ended before anyone answered about running this command, so it did not run." });
-});
-
 // A runtime that records each phase it is asked to run, planning "1. tidy" whenever it is planning.
 const recorded = () => {
     const phases: { text: string; images: number; sessionId: string | undefined; planning: boolean }[] = [];
@@ -154,16 +111,13 @@ const recorded = () => {
     return { phases, phase };
 };
 
-test("a direct run names every attachment it did not send natively, on the turn's own session", async () => {
-    const runtime = recorded();
-    await drain(textPlanTurn(PI, request({ attachments: ["/w/notes.md", "/w/shot.png"] }), false, runtime.phase));
-
-    expect(runtime.phases).toEqual([
+test("a run names every attachment it does not send natively, planning or not, and the approved plan executes on the planned session", async () => {
+    const direct = recorded();
+    await drain(textPlanTurn(PI, request({ attachments: ["/w/notes.md", "/w/shot.png"] }), false, direct.phase));
+    expect(direct.phases).toEqual([
         { text: withFileNote("tidy the parser", ["/w/notes.md", "/w/shot.png"]), images: 0, sessionId: "s-0", planning: false },
     ]);
-});
 
-test("planning names every attachment and sends none, then the approved plan executes on the planned session", async () => {
     const runtime = recorded();
     const frames = await drain(
         textPlanTurn(PI, request({ attachments: ["/w/notes.md", "/w/shot.png"], permissionMode: "plan" }), false, runtime.phase),

@@ -23,7 +23,7 @@ import { workingNow } from "../working-now.js";
    A parked subagent and an armed watch are not busy: one waits for memory as held work, which runs the sampler, or for an
    allowance; the other for its own timer. */
 
-export interface DaemonActivity {
+interface DaemonActivity {
     readonly busy: Activity;
     // busy, or a conversation held for memory: what the memory budget's sampler runs for.
     readonly sampling: Activity;
@@ -32,7 +32,7 @@ export interface DaemonActivity {
     readonly stop: () => void;
 }
 
-export type DaemonActivityDeps = Pick<Services, "agents" | "conversations" | "events">;
+type DaemonActivityDeps = Pick<Services, "agents" | "conversations" | "events">;
 
 export const startDaemonActivity = (services: DaemonActivityDeps, mounts: NetworkMountsOptions = {}): DaemonActivity => {
     const working = activityCell(workingNow(services, "restart").length > 0);

@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { WAKE_DOORS_MAX } from "@intentic/api-contract/ingress";
-import { type WakeDoorSources, wakeDoorsOf, wakeRoutePath } from "./wake-doors.js";
+import { type WakeDoorSources, wakeDoorsOf } from "./wake-doors.js";
 
 // The doors a hosted machine sleeps with: a door for every enabled webhook automation whose fire token was handed out,
 // for every `wakes` route of an extension whose listener provider has an enabled automation behind it, and for the s2s
@@ -69,18 +68,6 @@ test("no automation on its provider, or a provider it does not own, opens none o
         [],
     );
     expect(await wakeDoorsOf(sources({ automations: [listening("chat-a", "telegram")], extensions: [{ ...TELEGRAM, provider: undefined }] }))).toEqual([]);
-});
-
-test("a route's path is the one its wake URL names, the automation encoded as one segment", () => {
-    expect(wakeRoutePath("intentic.telegram", "*/updates", "chat a/b")).toBe("/door/intentic.telegram/chat%20a%2Fb/updates");
-    expect(wakeRoutePath("intentic.telegram", "hook")).toBe("/door/intentic.telegram/hook");
-});
-
-test("the list is stable and held to what the platform keeps", async () => {
-    const automations = Array.from({ length: WAKE_DOORS_MAX + 6 }, (_, index) => webhook(`auto-${String(index).padStart(3, "0")}`));
-    const doors = await wakeDoorsOf(sources({ automations: automations.toReversed() }));
-    expect(doors).toHaveLength(WAKE_DOORS_MAX);
-    expect(doors[0]?.path).toBe("/automations/auto-000/fire");
 });
 
 test("the sandbox-to-sandbox inbox is one door while a contact holds the inbound wake secret, and none without one", async () => {

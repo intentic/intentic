@@ -1,8 +1,8 @@
 import { BoundedMap } from "@intentic/base/held";
+import type { CiFailedStep } from "@intentic/sandbox-contract/schemas/ci";
 import { z } from "zod";
 import { opt } from "../opt.js";
 import { readJson } from "./http.js";
-import type { FailedStep } from "./client.js";
 
 /* WHY GITHUB CANCELLED A JOB. Actions reports a job that ran past its `timeout-minutes`, and one no runner ever took, as
    `cancelled`: the same word as a person's cancel or a newer push's. The first is the code's failure (a hang, a test
@@ -12,7 +12,7 @@ import type { FailedStep } from "./client.js";
    cancelled job was never a failed one.) A failed job's annotations are read too: they are where a self-hosted runner
    that lost its connection or was shut down under the job is said (the pipelines extension's fleet-verdict.ts). */
 
-export type CancelCause = "timed_out" | "runner_unavailable";
+type CancelCause = "timed_out" | "runner_unavailable";
 
 // A completed job's conclusions that mean it did not pass (runs.ts githubStatus reads every one but these as failed).
 const NOT_FAILED: ReadonlySet<string> = new Set(["success", "cancelled", "skipped", "neutral", "stale"]);
@@ -93,7 +93,7 @@ interface GithubJobEntry {
 /** A job of a run as main's fix agent hears of it, from the jobs list's entry and its check run's annotations (undefined
  *  where they were not read): failed, or cancelled in a way that is a failure after all (cancelCauseOf); none for any
  *  other. A cancel is a failure only by its annotations, and a job that concluded `timed_out` keeps that as its reason. */
-export const githubFailedStep = (job: GithubJobEntry, annotations: readonly string[] | undefined): FailedStep[] => {
+export const githubFailedStep = (job: GithubJobEntry, annotations: readonly string[] | undefined): CiFailedStep[] => {
     const cause = job.conclusion === "cancelled" && annotations !== undefined ? cancelCauseOf(annotations) : undefined;
     if (cause === undefined && (job.conclusion === null || NOT_FAILED.has(job.conclusion))) {
         return [];
@@ -108,7 +108,7 @@ export const githubFailedStep = (job: GithubJobEntry, annotations: readonly stri
             ...opt("step", step),
             ...opt("steps", step === undefined ? undefined : steps),
             ...opt("reason", reason),
-            ...opt("annotations", annotations !== undefined && annotations.length > 0 ? annotations : undefined),
+            ...opt("annotations", annotations !== undefined && annotations.length > 0 ? [...annotations] : undefined),
             ...opt("runner", job.runner_name === null || job.runner_name === "" ? undefined : job.runner_name),
         },
     ];

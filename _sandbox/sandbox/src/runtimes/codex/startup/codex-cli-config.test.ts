@@ -44,13 +44,7 @@ test.each(["translator", "intentic-zai"])("%s is selected and defined in app-ser
     expect(config).toEqual({ model_provider: id, model_providers: { [id]: provider } });
 });
 
-test("a provider already defined in CODEX_HOME still gets selected at startup", () => {
-    expect(codexAppServerArgv("codex", turn({ modelProvider: "translator" }))).toEqual({
-        command: "codex",
-        args: ["app-server", "--stdio", "-c", 'model_provider="translator"'],
-    });
-});
-
-test("a native turn leaves provider selection to Codex", () => {
+test("a provider already defined in CODEX_HOME is still selected at startup, and a native turn leaves the choice to Codex", () => {
+    expect(codexAppServerArgv("codex", turn({ modelProvider: "translator" })).args).toEqual(["app-server", "--stdio", "-c", 'model_provider="translator"']);
     expect(codexAppServerArgv("codex", turn({}))).toEqual({ command: "codex", args: ["app-server", "--stdio"] });
 });

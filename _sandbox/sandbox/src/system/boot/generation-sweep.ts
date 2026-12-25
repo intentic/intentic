@@ -3,6 +3,7 @@ import type { Logger } from "pino";
 import { opt } from "../../opt.js";
 import { daemonGeneration, type DetachedKind } from "../../seams/workload-stamp.js";
 import { readText } from "../resources/cgroup.js";
+import { heldByPane } from "./leftovers.js";
 import { procUnits, type ScannedProcess, scanProcesses } from "../resources/process-scan.js";
 
 // Before boot starts work, remove processes stamped with earlier INTENTIC_DAEMON_GEN, except tmux-owned or ADOPTED_PROGRAMS survivors.
@@ -12,7 +13,7 @@ import { procUnits, type ScannedProcess, scanProcesses } from "../resources/proc
 // Kernel names (comm, at most 15 characters) of programs meant to survive a daemon restart, adopted rather than
 // ended. dockerd and model servers normally run in a tmux panel and are spared by that already; named here for the
 // child a stamped process started outside one.
-export const ADOPTED_PROGRAMS: ReadonlySet<string> = new Set([
+const ADOPTED_PROGRAMS: ReadonlySet<string> = new Set([
     "Xvfb",
     "Xvnc",
     "openbox",
@@ -58,29 +59,9 @@ export interface GenerationPolicy {
     readonly panePids: ReadonlySet<number>;
 }
 
-export type GenerationVerdict =
+type GenerationVerdict =
     | { readonly kill: true; readonly why: "anchor" | "earlier-anchor" | "earlier-run" }
     | { readonly kill: false; readonly why: "self" | "unstamped" | "this-run" | "tmux" | "adopted" };
-
-const MAX_ANCESTRY = 64;
-
-const underTmux = (candidate: GenerationCandidate, parents: ReadonlyMap<number, number>, panes: ReadonlySet<number>): boolean => {
-    if (candidate.session !== undefined && panes.has(candidate.session)) {
-        return true;
-    }
-    let current = candidate.pid;
-    for (let step = 0; step < MAX_ANCESTRY; step += 1) {
-        if (panes.has(current)) {
-            return true;
-        }
-        const parent = parents.get(current);
-        if (parent === undefined || parent === current || parent <= 1) {
-            return false;
-        }
-        current = parent;
-    }
-    return false;
-};
 
 // An isolation anchor started before anchors were stamped: `sleep infinity`, leading the session `detached` gave it,
 // in a mount namespace of its own, and orphaned. Each of the four alone is common; together they are an anchor.
@@ -114,7 +95,7 @@ export const generationVerdict = (
     if (candidate.detached === "isolation-anchor") {
         return { kill: true, why: "anchor" };
     }
-    if (underTmux(candidate, parents, policy.panePids)) {
+    if (heldByPane(candidate, parents, policy.panePids)) {
         return { kill: false, why: "tmux" };
     }
     if (ADOPTED_PROGRAMS.has(candidate.comm) || candidate.comm.startsWith("tmux")) {
@@ -128,9 +109,9 @@ export const generationVerdict = (
 export const DEADLINE_SLACK_MS = 30_000;
 
 /** The detached children past their own deadline, whichever daemon run started them. */
-export const overdueDetached = (scanned: readonly Pick<ScannedProcess, "pid" | "stamps">[], now: number, slackMs = DEADLINE_SLACK_MS): number[] =>
+export const overdueDetached = (scanned: readonly Pick<ScannedProcess, "pid" | "stamps">[], now: number): number[] =>
     scanned
-        .filter(({ stamps }) => stamps?.deadlineAt !== undefined && stamps.detached !== undefined && stamps.deadlineAt + slackMs < now)
+        .filter(({ stamps }) => stamps?.deadlineAt !== undefined && stamps.detached !== undefined && stamps.deadlineAt + DEADLINE_SLACK_MS < now)
         .map(({ pid }) => pid);
 
 const TERM_GRACE_MS = 3_000;
@@ -164,20 +145,19 @@ const argvOf = async (pid: number): Promise<string[] | undefined> => {
 // allow(silent-catch): a process gone since, or one whose namespace this one may not read, is a namespace unknown.
 const mountNamespace = (pid: number | "self"): Promise<string | undefined> => readlink(`/proc/${pid}/ns/mnt`).catch(() => undefined);
 
-export interface GenerationSweepDeps {
+interface GenerationSweepDeps {
     readonly logger: Pick<Logger, "info" | "warn">;
     // Every live tmux pane's root pid; a failed listing must reject, since it spares exactly what is under them.
     readonly panePids: () => Promise<ReadonlySet<number>>;
-    readonly scan?: () => Promise<readonly ScannedProcess[]>;
 }
 
 /** Once at boot, container owner only: ends what earlier daemon runs left running outside tmux. Never rejects. */
-export const sweepEarlierGenerations = async ({ logger, panePids, scan = scanProcesses }: GenerationSweepDeps): Promise<number> => {
+export const sweepEarlierGenerations = async ({ logger, panePids }: GenerationSweepDeps): Promise<number> => {
     if (process.platform !== "linux") {
         return 0;
     }
     try {
-        const [scanned, panes, ownNamespace] = await Promise.all([scan(), panePids(), mountNamespace("self")]);
+        const [scanned, panes, ownNamespace] = await Promise.all([scanProcesses(), panePids(), mountNamespace("self")]);
         const tmuxServers = scanned.filter((entry) => entry.comm.startsWith("tmux")).map((entry) => entry.pid);
         const policy: GenerationPolicy = {
             generation: daemonGeneration(),

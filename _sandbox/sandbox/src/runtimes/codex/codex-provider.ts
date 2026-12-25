@@ -23,7 +23,7 @@ import { createCodexAgent } from "./codex-agent.js";
 import { stallGuarded } from "../decorators/stall-guard.js";
 import { type CodexCatalog, createCodexCatalog } from "./codex-catalog.js";
 import { writeCodexConfig } from "./codex-config.js";
-import { codexReadiness } from "./codex-readiness.js";
+import { codexUnready, CONNECT_CHATGPT, NO_TRANSLATOR } from "./codex-readiness.js";
 import { CODEX_BINARY_MISSING, codexBinary } from "./codex-path.js";
 import { resolveRoute, type RouteDeps, routeReadiness, routeSlug } from "../../agent/providers/routes/model-routes.js";
 import { fleetCapacityOf } from "../../usage/serviceability/serviceability.js";
@@ -99,10 +99,7 @@ const codexRoute = async (services: CodexPlanDeps, input: AgentTurn): Promise<Co
         return {
             ok: false,
             code: "subscription-required",
-            message:
-                services.config.translator.url === ""
-                    ? "This sandbox has no model translator, so Codex can't run here. Run a sandbox built from the published image."
-                    : "Connect your ChatGPT subscription in Sandbox ▸ Agent to run Codex.",
+            message: services.config.translator.url === "" ? NO_TRANSLATOR : CONNECT_CHATGPT,
         };
     }
     // The privacy shield stands between Codex and the translator; the API-key fallback talks to OpenAI directly, which
@@ -178,7 +175,7 @@ const withCodexAllowance = (services: CodexPlanDeps, credential: CodexCredential
 // real queue (`turn/steer`), like Pi's. A sealed request (a helper's one prompt, or a picture asked of the sandbox's
 // `images` tool) runs with every tool of the loop's own off but the picture one where it asked for a picture
 // (turn/codex-sealed.ts `sealedConfig`).
-export const planCodexTurn = doorServed<CodexPlanDeps, CodexCredential, AgentTurn>(async (services, input, context) => {
+const planCodexTurn = doorServed<CodexPlanDeps, CodexCredential, AgentTurn>(async (services, input, context) => {
     // ChatGPT is Codex's own provider; any other rides its route on the Responses wire.
     const provider = input.agent ?? "codex";
     const route = provider === "codex" ? await codexRoute(services, input) : await hostedCodexRoute(services, input, provider);
@@ -205,14 +202,13 @@ export type CodexAdapterDeps = CodexPlanDeps & Pick<Services, "authRoot" | "code
 const CODEX_ADAPTER: AgentAdapter<"codex", CodexAdapterDeps> = {
     runtime: "codex",
     preflight: planCodexTurn,
-    // Same question planCodexTurn answers, without building a turn: one resolver, so the tooltip and the refusal can't
-    // disagree (codex-readiness.ts).
+    // Same question planCodexTurn answers, without building a turn (codex-readiness.ts).
     health: async (services) => {
-        const readiness = await attemptProbe(() => codexReadiness(services));
-        if (readiness === undefined) {
+        const probed = await attemptProbe(async () => ({ unready: await codexUnready(services) }));
+        if (probed === undefined) {
             return healthUnknown();
         }
-        return readiness.ok ? healthReady() : healthUnavailable(readiness.detail);
+        return probed.unready === undefined ? healthReady() : healthUnavailable(probed.unready);
     },
     // Another provider on Codex needs the CLI and its own route, not a ChatGPT sign-in.
     hostHealth: async (services, provider) => {

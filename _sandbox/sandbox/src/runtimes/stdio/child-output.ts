@@ -1,13 +1,8 @@
 import type { Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 
-// What every runtime reads off the process it started: its JSONL protocol on stdout, and the tail of what it said on the
-// way down. Both decode across chunk boundaries, since a character split between two chunks decoded one chunk at a time
-// is two replacement characters in the record or the error.
-
-// The stream's records, one per LF (never at U+2028/U+2029, which Codex and Pi leave raw inside strings): the one reader
-// lives in base, beside the other protocols that read the same framing.
-export { jsonLines } from "@intentic/base/json-lines";
+// The tail of what a process a runtime started said on the way down, decoded across chunk boundaries, since a character
+// split between two chunks decoded one chunk at a time is two replacement characters in the error.
 
 export interface OutputTail {
     // Keeps what the stream says, with a decoder of its own, so two streams kept in one tail do not split each other's

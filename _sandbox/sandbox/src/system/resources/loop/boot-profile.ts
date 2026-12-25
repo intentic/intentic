@@ -38,7 +38,7 @@ const lastStartFile = (dir: string): JsonFile<LastStart | undefined> =>
         fallback: () => undefined,
     });
 
-export interface BootProfile {
+interface BootProfile {
     readonly stop: () => void;
     /**
      * Resolves once the profiler is sampling, so what came before it is in no profile (at once on a start that is not
@@ -47,7 +47,7 @@ export interface BootProfile {
     readonly ready: Promise<void>;
 }
 
-export interface BootProfileOptions {
+interface BootProfileOptions {
     /** The build that is starting (version.ts buildId). */
     readonly build: string;
     readonly windowMs?: number;

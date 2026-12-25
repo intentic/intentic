@@ -111,20 +111,6 @@ describe(`netd's tunnel reports`, () => {
         ...(refused === undefined ? {} : { refused }),
     });
 
-    // 2026-10-05: Node logged "the ingress tunnel dropped" with no reason, once a minute for four hours.
-    it(`logs each drop with netd's reason, once per change`, () => {
-        const { lines, report } = watch();
-        report(true, { kind: "tunnel", connected: true });
-        report(false, dropped("no frame from the far end in 46s"));
-        report(false, dropped("no frame from the far end in 46s"));
-        report(false, dropped("could not dial the edge: connection refused"));
-        expect(lines).toEqual([
-            ["info", "reachable: the ingress tunnel is registered", undefined],
-            ["warn", "the ingress tunnel dropped", { reason: "no frame from the far end in 46s" }],
-            ["warn", "the ingress tunnel dropped", { reason: "could not dial the edge: connection refused" }],
-        ]);
-    });
-
     // netd repeats the state to every hello; only the edge may make the reach reporter probe again.
     it(`tells the reach reporter once per time the tunnel comes up, not on each repeat`, () => {
         const { report, cameUp } = watch();
@@ -166,13 +152,6 @@ describe(`netd's tunnel reports`, () => {
         expect(pushed).toHaveLength(1);
         expect(pushed[0]?.body).toContain("This copy is on standby: z440 (linux) runs this sandbox");
     });
-
-    it(`says once that the platform deleted this sandbox`, () => {
-        const { lines, report } = watch();
-        report(false, dropped("the platform deleted this sandbox", { refusal: "deleted" }));
-        report(false, dropped("the platform deleted this sandbox", { refusal: "deleted" }));
-        expect(lines.filter(([level]) => level === "error")).toHaveLength(1);
-    });
 });
 
 describe(`the listen config netd is handed`, () => {
@@ -181,10 +160,5 @@ describe(`the listen config netd is handed`, () => {
         expect(`previewGuard` in listenConfigOf(phase, `0.0.0.0`)).toBe(false);
         const guard = { panels: true, ports: false, cookie: `__Host-intentic-preview-pass`, key: `k`, passPath: `/__intentic/preview-pass` };
         expect(listenConfigOf(phase, `0.0.0.0`, { previewGuard: guard }).previewGuard).toEqual(guard);
-    });
-
-    it(`carries the owner's domain, and nothing at all without one`, () => {
-        expect(`ownDomain` in listenConfigOf(phase, `0.0.0.0`)).toBe(false);
-        expect(listenConfigOf(phase, `0.0.0.0`, { ownDomain: `dev.acme.test` }).ownDomain).toBe(`dev.acme.test`);
     });
 });

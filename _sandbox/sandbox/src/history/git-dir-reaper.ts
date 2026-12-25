@@ -35,7 +35,7 @@ const deletionState = async (git: HistoryGitRunner, gitDir: string, worktree: st
     return "deleted";
 };
 
-export interface GitDirReaperOptions {
+interface GitDirReaperOptions {
     readonly workspaceRoot: string;
     readonly historyRoot: string;
     readonly logger: Logger;
@@ -45,7 +45,7 @@ export interface GitDirReaperOptions {
     readonly graceMs: number;
 }
 
-export interface GitDirReaper {
+interface GitDirReaper {
     // One pass over the discovered repos; true when a pointer was written or removed, so discovery may have changed.
     readonly heal: (repos: readonly string[]) => Promise<boolean>;
 }

@@ -19,7 +19,7 @@ import {
 import { opt } from "../../opt.js";
 import type { ContactRow } from "../../s2s/contacts/contacts-store.js";
 import type { S2sHearing } from "../../s2s/heard.js";
-import type { S2sKindOutcome, S2sKinds, S2sReceived } from "../../s2s/messages/kinds.js";
+import { fromContact, type S2sKindOutcome, type S2sKinds, type S2sReceived } from "../../s2s/messages/kinds.js";
 import type { StoredLinkTask, TaskOrigin } from "../task-book.js";
 
 /* THE TAKING SIDE OF A CONTACT'S TASK (2026-11-27): `task.request`, `task.message`,
@@ -135,18 +135,15 @@ const stop = aboutTask<S2sPayloadOf<"task.stop">>(async (deps, row, task) => {
     return stopped.version === task.version ? { stored: true, after: async () => deps.push(task.conversationId) } : { stored: true };
 });
 
-const onlyContacts =
-    <K extends "task.request" | "task.message" | "task.answer" | "task.stop">(act: (row: ContactRow, received: S2sReceived<K>) => Promise<S2sKindOutcome>) =>
-    async (received: S2sReceived<K>): Promise<S2sKindOutcome> =>
-        received.contact === undefined ? { refused: "not_contact", error: "only a contact hands this sandbox tasks" } : act(received.contact, received);
+const HANDS = "hands this sandbox tasks";
 
 /** Registers the taking side's kinds with the inbox; answers their removal. */
 export const registerTakingKinds = (kinds: Pick<S2sKinds, "register">, deps: TakingDeps): (() => void) => {
     const removals = [
-        kinds.register("task.request", onlyContacts((row, received) => request(deps, row, received))),
-        kinds.register("task.message", onlyContacts((row, received) => message(deps, row, received.payload))),
-        kinds.register("task.answer", onlyContacts((row, received) => answer(deps, row, received.payload))),
-        kinds.register("task.stop", onlyContacts((row, received) => stop(deps, row, received.payload))),
+        kinds.register("task.request", fromContact(HANDS, (row, received) => request(deps, row, received))),
+        kinds.register("task.message", fromContact(HANDS, (row, received) => message(deps, row, received.payload))),
+        kinds.register("task.answer", fromContact(HANDS, (row, received) => answer(deps, row, received.payload))),
+        kinds.register("task.stop", fromContact(HANDS, (row, received) => stop(deps, row, received.payload))),
     ];
     return () => {
         for (const remove of removals) {

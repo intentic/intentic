@@ -15,7 +15,7 @@ import { openDocument } from "../../../../store/open-document.js";
    heavy one; a repo never seen here falls back to the caller's cautious default. Kept on /history, a few figures per
    repo and kind, the repos used longest ago going first. */
 
-export const GROWTH_KINDS = ["tree", "tree-run", "checkout"] as const;
+const GROWTH_KINDS = ["tree", "tree-run", "checkout"] as const;
 export type GrowthKind = (typeof GROWTH_KINDS)[number];
 
 // The recent observations a figure is read from, and the share of them it covers.

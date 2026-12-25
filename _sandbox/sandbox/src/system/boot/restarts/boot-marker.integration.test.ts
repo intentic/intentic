@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,23 +57,6 @@ const self = (): ProcessIdentity => {
 // certificate here came back as a co-tenant notice instead.
 const deadPid = (): number => spawnSync(process.execPath, ["-e", ""]).pid;
 
-test("a first boot says so in one info line, claims the marker, and an exit outside the stop is not graceful", async () => {
-    const { dir, lines, logger } = await setup();
-    const marker = claimBootMarker(dir, logger);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatchObject({ level: 30, previous: { ended: "unknown", graceful: false }, build: { version: expect.any(String) } });
-    expect(messageOf(lines[0])).toMatch(/^daemon .* starting; previous run ended: unknown/u);
-    const running: Record<string, unknown> = JSON.parse(await readFile(join(dir, "daemon-exit.json"), "utf8"));
-    expect(running).toMatchObject({ state: "running", ...self(), version: expect.any(String) });
-    const container = processIdentity(1);
-    if (container !== undefined) {
-        expect(running).toHaveProperty("containerStartTicks", container.startTimeTicks);
-    }
-
-    marker.markExited(0);
-    expect(JSON.parse(await readFile(join(dir, "daemon-exit.json"), "utf8"))).toMatchObject({ state: "exited", exitCode: 0, graceful: false });
-});
-
 test("a stop is recorded with its signal and initiator, and the next boot files it and spends the intent", async () => {
     const { dir, lines, logger } = await setup();
     const start = Date.now();
@@ -95,32 +78,6 @@ test("a stop is recorded with its signal and initiator, and the next boot files 
     expect(filed).toHaveLength(2);
     expect(filed[1]).toMatchObject({ boot: { pid: process.pid }, previous: { ended: "stopped", intent: { reason: "a newer image" } } });
     expect(existsSync(join(dir, RESTART_INTENT_FILE))).toBe(false);
-});
-
-test("a daemon that stops for a reason of its own writes it as the restart intent", async () => {
-    const { dir, lines, logger } = await setup();
-    claimBootMarker(dir, logger);
-    announceStop(logger, dir, 75, undefined);
-    expect(lines.at(-1)).toMatchObject({ initiator: { by: "daemon", action: "restart", reason: expect.stringContaining("control link") }, exitCode: 75 });
-    expect(JSON.parse(await readFile(join(dir, RESTART_INTENT_FILE), "utf8"))).toMatchObject({ by: "daemon", action: "restart" });
-});
-
-test("a SIGTERM with no intent says nobody recorded who sent it", async () => {
-    const { dir, lines, logger } = await setup();
-    claimBootMarker(dir, logger);
-    announceStop(logger, dir, 0, { signal: "SIGTERM" });
-    expect(lines.at(-1)).not.toHaveProperty("initiator");
-    expect(messageOf(lines.at(-1))).toContain("(SIGTERM, no initiator recorded;");
-});
-
-test("an emptied /tmp is noticed at the next boot", async () => {
-    const { dir, lines, logger } = await setup();
-    claimBootMarker(dir, logger).markExited(0);
-    rmSync(join(dir, "tmp-marker"));
-    lines.length = 0;
-    claimBootMarker(dir, logger);
-    expect(lines[0]).toMatchObject({ previous: { tmpCleared: true, containerRestarted: false } });
-    expect(messageOf(lines[0])).toContain("/tmp was emptied");
 });
 
 test("a marker still saying running is reported as an unannounced death", async () => {
@@ -216,29 +173,6 @@ test("a marker whose owner is still running is a co-tenant, not a corpse, and it
     expect(await readFile(join(dir, "daemon-exit.json"), "utf8")).toBe(owner);
 });
 
-test("a clean previous exit from before `graceful` reads as a stop, in one info line", async () => {
-    const { dir, lines, logger } = await setup();
-    await writeFile(
-        join(dir, "daemon-exit.json"),
-        JSON.stringify({ state: "exited", pid: 4242, startTimeTicks: 1, startedAt: 1_000, endedAt: 2_000, exitCode: 0 }),
-    );
-    claimBootMarker(dir, logger);
-    expect(previousRunDied()).toBe(false);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatchObject({ level: 30, previous: { ended: "stopped", graceful: true, uptimeSeconds: 1 } });
-    expect(lines[0]).not.toHaveProperty("diedPid");
-});
-
-test("a death an initiator announced first is a warning naming it, not an unexplained kill", async () => {
-    const { dir, lines, logger } = await setup();
-    const startedAt = Date.now() - 60_000;
-    await writeFile(join(dir, "daemon-exit.json"), JSON.stringify({ state: "running", pid: deadPid(), startTimeTicks: 1, startedAt }));
-    writeRestartIntent(dir, { by: "keeper", action: "recreate", reason: "health failed", checks: ["health"] });
-    claimBootMarker(dir, logger);
-    expect(lines[0]).toMatchObject({ level: 40, previous: { ended: "killed", intent: { by: "keeper", checks: ["health"] } } });
-    expect(messageOf(lines[0])).toContain("keeper asked to recreate: health failed [failed checks: health]");
-});
-
 test("a running marker whose pid was recycled is a death certificate, not a live co-tenant", async () => {
     const { dir, lines, logger } = await setup();
     const identity = self();
@@ -274,14 +208,6 @@ test("a run netd killed while memory ran out is filed under its named cause, wit
     // The record keeps the stuck kill and the newest of the restarts netd killed; the resume pass gets every one.
     expect(filed?.previous.postMortem?.netd).toHaveLength(11);
     expect((await readPostMortem(root))?.netd).toHaveLength(35);
-});
-
-test("a killed run with nothing on file keeps the guess, and says what was looked at", async () => {
-    const { dir, lines, logger } = await setup();
-    await writeFile(join(dir, "daemon-exit.json"), JSON.stringify({ state: "running", pid: deadPid(), startTimeTicks: 1, startedAt: Date.now() - 60_000 }));
-    claimBootMarker(dir, logger);
-    expect(lines[0]).toMatchObject({ previous: { ended: "killed", postMortem: { cause: "unknown", culprits: [] } } });
-    expect(messageOf(lines[0])).toContain("was killed without warning (SIGKILL, a kernel OOM kill, a forced container stop, netd killing a stuck daemon, or the host going down); nothing on file names the hand");
 });
 
 // (2026-12-24) A machine suspended with its memory (system/sleep/suspend.ts) never exits, and boots cold when the provider

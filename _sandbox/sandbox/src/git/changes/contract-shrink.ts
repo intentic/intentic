@@ -10,40 +10,32 @@ import { materializedPaths } from "./changes-porcelain.js";
 // Any file with this basename is a wire-contract lock: JSON whose top-level keys are exported schema names.
 const CONTRACT_LOCK_NAME = `contract.lock.json`;
 
+// allow(silent-catch): a lock one side does not have is one added or removed whole, which shrinks nothing listed in it.
+const lockAt = (dir: string, rev: string, path: string, git: GitRunner): Promise<string | undefined> =>
+    git(dir, [`show`, `${rev}:${path}`]).then(({ stdout }) => stdout, () => undefined);
+
+// What the locks among `paths` lose from `before` to `after`.
+const shrinkage = async (paths: readonly string[], before: (path: string) => Promise<string | undefined>, after: (path: string) => Promise<string | undefined>): Promise<string[]> => {
+    const locks = paths.filter((path) => basename(path) === CONTRACT_LOCK_NAME);
+    const removed = await Promise.all(
+        locks.map(async (path) => {
+            const [base, head] = await Promise.all([before(path), after(path)]);
+            return base === undefined || head === undefined ? [] : lockShrinkage(base, head);
+        }),
+    );
+    return removed.flat();
+};
+
 // What committing `paths` would remove from the wire contract vs HEAD (not any merge-base), for each claimed path that
 // is a lock; never throws, since a draft must not fail a land.
-export const claimedContractShrink = async (dir: string, paths: readonly string[], git: GitRunner = defaultGit): Promise<string[]> => {
-    const removed: string[] = [];
-    for (const path of paths.filter((candidate) => basename(candidate) === CONTRACT_LOCK_NAME)) {
-        const base = await git(dir, [`show`, `HEAD:${path}`])
-            .then((result) => result.stdout)
-            .catch(() => undefined);
-        const head = base === undefined ? undefined : await readFile(join(dir, path), `utf8`).catch(() => undefined);
-        if (base !== undefined && head !== undefined) {
-            removed.push(...lockShrinkage(base, head));
-        }
-    }
-    return removed;
-};
+export const claimedContractShrink = (dir: string, paths: readonly string[], git: GitRunner = defaultGit): Promise<string[]> =>
+    shrinkage(paths, (path) => lockAt(dir, `HEAD`, path, git), (path) => readFile(join(dir, path), `utf8`).catch(() => undefined));
 
 // What a branch takes off the wire contract between two of its commits, each lock read at both; never throws, as above.
 export const contractShrinkBetween = async (dir: string, from: string, tip: string, git: GitRunner = defaultGit): Promise<string[]> => {
-    const at = (rev: string, path: string): Promise<string | undefined> =>
-        git(dir, [`show`, `${rev}:${path}`])
-            .then((result) => result.stdout)
-            // allow(silent-catch): a lock one side does not have is one added or removed whole, which shrinks nothing listed in it.
-            .catch(() => undefined);
     const changed = await git(dir, [`diff`, `--name-only`, `--no-renames`, `-z`, from, tip])
         .then((result) => materializedPaths(result.stdout))
         // allow(silent-catch): a span git cannot list is described without a shrink, as an unreadable lock is.
         .catch((): string[] => []);
-    const removed = await Promise.all(
-        changed
-            .filter((path) => basename(path) === CONTRACT_LOCK_NAME)
-            .map(async (path) => {
-                const [base, head] = await Promise.all([at(from, path), at(tip, path)]);
-                return base === undefined || head === undefined ? [] : lockShrinkage(base, head);
-            }),
-    );
-    return removed.flat();
+    return shrinkage(changed, (path) => lockAt(dir, from, path, git), (path) => lockAt(dir, tip, path, git));
 };

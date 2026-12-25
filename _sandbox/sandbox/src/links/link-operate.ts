@@ -59,15 +59,13 @@ export interface OperateParty {
 }
 
 // One operation's answer: what it says at 200, or its refusal in words with the status of what stopped it.
-export type OperateAnswer<T> = { readonly status: 200; readonly body: T } | { readonly status: 404 | 409 | 429 | 503; readonly body: { readonly error: string } };
+type OperateAnswer<T> = { readonly status: 200; readonly body: T } | { readonly status: 404 | 409 | 429 | 503; readonly body: { readonly error: string } };
 
 export interface OperateDeps {
     readonly logger: Pick<Logger, "info" | "warn">;
     // The workspace root: where a relative path is read from, and where a command runs unless it names another.
     readonly root: string;
     readonly place: () => Promise<OperatePlace>;
-    readonly run?: (spec: CheckSpec) => Promise<CheckOutcome>;
-    readonly now?: () => number;
 }
 
 interface ExecJob {
@@ -142,7 +140,7 @@ const counted = (word: string | undefined): number | undefined => {
 };
 
 /** What a read answers, from the read script's output: its first line says what was read, the rest is what it read. */
-export const readAnswerOf = (path: string, outcome: Pick<CheckOutcome, "stdout" | "truncated">, jailed: boolean, window: { readonly start: number; readonly count: number }): LinkReadAnswer => {
+const readAnswerOf = (path: string, outcome: Pick<CheckOutcome, "stdout" | "truncated">, jailed: boolean, window: { readonly start: number; readonly count: number }): LinkReadAnswer => {
     const newline = outcome.stdout.indexOf("\n");
     const head = (newline === -1 ? outcome.stdout : outcome.stdout.slice(0, newline)).split(" ");
     const content = newline === -1 ? "" : outcome.stdout.slice(newline + 1);
@@ -198,10 +196,10 @@ interface ExecStart {
 }
 
 // The commands contacts started here, each readable by the one that started it until a while after it ends.
-const createExecJobs = (deps: Pick<OperateDeps, "logger">, run: NonNullable<OperateDeps["run"]>, now: () => number) => {
+const createExecJobs = (deps: Pick<OperateDeps, "logger">) => {
     const jobs = new Map<string, ExecJob>();
     const prune = (): void => {
-        const at = now();
+        const at = Date.now();
         for (const [id, job] of jobs) {
             if (job.endedAt !== undefined && at - job.endedAt > KEPT_MS) {
                 jobs.delete(id);
@@ -226,7 +224,7 @@ const createExecJobs = (deps: Pick<OperateDeps, "logger">, run: NonNullable<Oper
                 party: party.id,
                 cwd,
                 jailed: place.jailed,
-                startedAt: now(),
+                startedAt: Date.now(),
                 stop: new AbortController(),
                 done: new Promise<void>((resolve) => {
                     finish = resolve;
@@ -238,7 +236,7 @@ const createExecJobs = (deps: Pick<OperateDeps, "logger">, run: NonNullable<Oper
                 "contact: operating, a command",
             );
             // runCheck never rejects; a run that somehow does reads as one that could not start.
-            void run({
+            void runCheck({
                 ...placed(place, cwd, ["bash", "-lc", command]),
                 env: shellEnv(),
                 timeoutMs: start.timeoutS * 1_000,
@@ -255,7 +253,7 @@ const createExecJobs = (deps: Pick<OperateDeps, "logger">, run: NonNullable<Oper
                     job.failed = "it could not be run";
                 })
                 .finally(() => {
-                    job.endedAt = now();
+                    job.endedAt = Date.now();
                     finish();
                     deps.logger.info(
                         { contact: party.id, op: job.id, state: stateOf(job), exitCode: job.outcome?.exitCode, ms: job.endedAt - job.startedAt },
@@ -269,13 +267,13 @@ const createExecJobs = (deps: Pick<OperateDeps, "logger">, run: NonNullable<Oper
 
 // A read or a write: one short command, answered whole, in the same place a command would run.
 const fileCommandOf =
-    (deps: Pick<OperateDeps, "place" | "root">, run: NonNullable<OperateDeps["run"]>) =>
+    (deps: Pick<OperateDeps, "place" | "root">) =>
     async (command: readonly string[], stdin?: string): Promise<{ readonly outcome: CheckOutcome; readonly jailed: boolean } | { readonly refused: string }> => {
         const place = await deps.place();
         if ("refused" in place) {
             return place;
         }
-        const outcome = await run({
+        const outcome = await runCheck({
             ...placed(place, deps.root, command),
             env: shellEnv(),
             timeoutMs: FILE_TIMEOUT_MS,
@@ -303,9 +301,8 @@ export interface Operator {
 }
 
 export const createOperator = (deps: OperateDeps): Operator => {
-    const run = deps.run ?? runCheck;
-    const jobs = createExecJobs(deps, run, deps.now ?? Date.now);
-    const fileCommand = fileCommandOf(deps, run);
+    const jobs = createExecJobs(deps);
+    const fileCommand = fileCommandOf(deps);
     return {
         exec: async (party, exec, signal) => {
             if (jobs.running(party) >= RUNNING_PER_CONTACT) {

@@ -23,7 +23,7 @@ export const sameFilesystem = async (left: string, right: string): Promise<boole
     return a !== undefined && b !== undefined && a.dev === b.dev;
 };
 
-export interface LeftoversDeps {
+interface LeftoversDeps {
     readonly roots: () => Promise<StorageRoots>;
     readonly historyRoot: string;
     readonly named?: () => Promise<ReadonlySet<string>>;

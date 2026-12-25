@@ -39,10 +39,10 @@ export interface HeldSlot {
 }
 
 // Who holds a pool's longest-held slot, so a stuck pool names its command.
-export type QueueHolder = Pick<HeldSlot, "pid" | "command" | "cwd" | "maxHoldSeconds">;
+type QueueHolder = Pick<HeldSlot, "pid" | "command" | "cwd" | "maxHoldSeconds">;
 
 // One holder as a pool lists it: who, for which conversation, under which rule, for how long.
-export interface QueueHolderRow {
+interface QueueHolderRow {
     readonly slot: string;
     readonly pid: number;
     readonly holdSeconds: number;
@@ -220,12 +220,12 @@ export const parseWaiter = (value: unknown, nowSeconds: number): QueueWaiter | u
     };
 };
 
-export interface StateHolder {
+interface StateHolder {
     readonly conversation: string | undefined;
     readonly rule: string | undefined;
 }
 
-export interface PoolQueueFiles {
+interface PoolQueueFiles {
     readonly waiters: readonly QueueWaiter[];
     // Holder identities by pid, as the latest waiter wrote them into state.json.
     readonly holders: ReadonlyMap<number, StateHolder>;
@@ -264,12 +264,13 @@ export const poolQueueFiles = async (poolDir: string, nowSeconds = Math.floor(Da
     return { waiters: living.filter((waiter) => waiter !== undefined), holders };
 };
 
-export const poolSlotCounts = async (root = queueRoot()): Promise<ReadonlyMap<string, number>> => {
+const poolSlotCounts = async (root = queueRoot()): Promise<ReadonlyMap<string, number>> => {
     const pools = await readdir(root, { withFileTypes: true }).catch(() => []);
     const counts = new Map<string, number>();
     await Promise.all(
         pools
-            .filter((entry) => entry.isDirectory())
+            // `.gate` (quiet-lane.ts) sits beside the pools and is none.
+            .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
             .map(async (pool) => {
                 const names = await readdir(join(root, pool.name)).catch(() => [] as string[]);
                 counts.set(pool.name, names.filter((name) => SLOT_FILE.test(name)).length);
@@ -290,20 +291,15 @@ export const summarisePools = (
         const mine = held.filter((slot) => slot.pool === pool);
         const oldestFirst = [...mine].sort((a, b) => b.holderAgeSeconds - a.holderAgeSeconds);
         const waiters = [...(waitersByPool.get(pool) ?? [])].sort((a, b) => b.waitSeconds - a.waitSeconds);
-        const longest = mine.reduce<HeldSlot | undefined>(
-            (oldest, slot) => (oldest === undefined || slot.holderAgeSeconds > oldest.holderAgeSeconds ? slot : oldest),
-            undefined,
-        );
+        const longest = oldestFirst[0];
         summary[pool] = {
             slots,
             held: mine.length,
             longestHoldSeconds: longest?.holderAgeSeconds ?? 0,
             ...(longest === undefined
                 ? {}
-                : { longestHolder: { pid: longest.pid, command: longest.command, cwd: longest.cwd, maxHoldSeconds: longest.maxHoldSeconds } }),
-            ...(oldestFirst.length === 0
-                ? {}
                 : {
+                      longestHolder: { pid: longest.pid, command: longest.command, cwd: longest.cwd, maxHoldSeconds: longest.maxHoldSeconds },
                       holders: oldestFirst.slice(0, LISTED).map((slot) => ({
                           slot: slot.slot,
                           pid: slot.pid,

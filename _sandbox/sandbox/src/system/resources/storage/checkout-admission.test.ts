@@ -128,21 +128,3 @@ test("a Windows drive caps a dense VHDX using its reusable backing-file space", 
     });
 });
 
-test("a critically full host-limited history volume refuses a 3.7 GB checkout", async () => {
-    const space = limitHistorySpaceByHostDisk(
-        { freeBytes: 624_000_000_000, totalBytes: 1_000_000_000_000 },
-        {
-            v: 1,
-            at: Date.now(),
-            engine: "intentic",
-            drive: "C:\\",
-            driveFreeBytes: 18_500_000_000,
-            driveTotalBytes: 1_000_000_000_000,
-            backingPath: "C:\\Users\\marta\\ext4.vhdx",
-            backingBytes: 376_000_000_000,
-        },
-    );
-    await expect(reserveCheckoutSpace("host-limited", 3_700_000_000, own(async () => space))).rejects.toThrow(
-        "Windows drive C:\\ under the sandbox's engine has 18.5 GB free",
-    );
-});

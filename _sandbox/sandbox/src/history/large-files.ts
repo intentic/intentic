@@ -2,7 +2,8 @@ import { mapPool } from "@intentic/base/async";
 import { lstat, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Logger } from "pino";
-import type { HistoryGitRunner } from "./history.js";
+import type { HistoryGitRunner } from "./history-git.js";
+import type { Scope } from "./history-scopes.js";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { readTextIfExists } from "@intentic/base/fs";
 import { commonExcludeOf, literalPattern, mirrorKeptHidden } from "../store/git/kept-hidden-excludes.js";
@@ -21,7 +22,7 @@ const STAT_CONCURRENCY = 32;
 // `core.excludesFile` (largeFilesConfig) by the commands that consult ignores, so `add -A` skips these files and a
 // restore's `clean` leaves them where they are. An exclude rather than a pathspec for exactly that second reason: a
 // file merely left unstaged reads to `clean` as untracked, and a restore would delete it.
-export const largeFilesList = (gitDir: string): string => join(gitDir, "info", "large-files");
+const largeFilesList = (gitDir: string): string => join(gitDir, "info", "large-files");
 
 export const largeFilesConfig = (gitDir: string): readonly string[] => ["-c", `core.excludesFile=${largeFilesList(gitDir)}`];
 
@@ -36,7 +37,7 @@ const sizeOf = async (worktree: string, path: string): Promise<number> => {
 const nulList = (stdout: string): string[] => stdout.split("\0").filter((path) => path !== "");
 
 // Whether a snapshot's `add -A` has anything to stage; one that could not be told is something.
-export type ToStage = "nothing" | "something";
+type ToStage = "nothing" | "something";
 
 /**
  * Brings the scope's left-out list up to date before a snapshot's `add -A`: every file `add -A` is about to stage that
@@ -47,7 +48,7 @@ export type ToStage = "nothing" | "something";
  */
 const leaveOutLargeFiles = async (
     git: HistoryGitRunner,
-    scope: { readonly name: string; readonly gitDir: string; readonly worktree: string },
+    scope: Scope,
     run: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
     logger: Logger,
 ): Promise<ToStage> => {
@@ -105,7 +106,7 @@ const leaveOutLargeFiles = async (
  */
 export const leaveOutOfSnapshot = async (
     git: HistoryGitRunner,
-    scope: { readonly name: string; readonly gitDir: string; readonly worktree: string },
+    scope: Scope,
     run: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
     logger: Logger,
 ): Promise<ToStage> => {
@@ -131,7 +132,7 @@ const patternsOf = (content: string): string[] =>
  * git ignores (netd's feed), so a write to one of those moves nothing a sweep can see. The rows the daemon keeps there say
  * no more than the scope's own do: the dependency dirs, the files kept hidden, and the links it generates.
  */
-export const hidesFromTheFeed = async (scope: { readonly name: string; readonly gitDir: string; readonly worktree: string }): Promise<boolean> => {
+export const hidesFromTheFeed = async (scope: Scope): Promise<boolean> => {
     const exclude = scope.name === "root" ? undefined : await commonExcludeOf(scope.worktree);
     if (exclude === undefined) {
         return false;

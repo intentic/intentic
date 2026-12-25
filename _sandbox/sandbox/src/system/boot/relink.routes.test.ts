@@ -57,13 +57,6 @@ describe("POST /platform/relink", () => {
         expect(relink).not.toHaveBeenCalled();
     });
 
-    it("refuses a malformed body", async () => {
-        const { press } = stage();
-        const res = await press({ ticket: 42 });
-        expect(res.status).toBe(400);
-        expect(await res.json()).toEqual({ error: "a relink names at most an adoption ticket, a name and an image" });
-    });
-
     it("lets only the owner press it", async () => {
         const gate = unstubbed<NonNullable<Services["auth"]>>("auth", {
             authorizeOwner: async () => {

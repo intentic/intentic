@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { pidsOf, procFile, sessionOf } from "../../seams/session-processes.js";
 
 /* HOW MUCH MEMORY ONE OFFLOADED LINE HELD (RunnerCommand frames' `peakMemoryMb`). The line runs in a session of its own
    (runner-command.ts), so everything it started, however deep (rustc under cargo, a linker under rustc), shares that
@@ -26,30 +26,16 @@ const pageSize = (): number => {
     return pageBytes;
 };
 
-// /proc/<pid>/stat after the command name, which may itself hold spaces and parentheses: session is the 4th field
-// there, resident pages the 22nd.
-const SESSION_FIELD = 3;
+// Resident pages in /proc/<pid>/stat, counted after the command name, which may itself hold spaces and parentheses.
 const RSS_FIELD = 21;
 
-/** The resident bytes of every process in session `sid`; undefined where /proc cannot be read. */
-const sessionRssBytes = async (sid: number): Promise<number | undefined> => {
-    let pids: string[];
-    try {
-        pids = (await readdir("/proc")).filter((name) => /^\d+$/u.test(name));
-    } catch {
-        // allow(silent-catch): no procfs, no measurement
-        return undefined;
-    }
+// The resident bytes of every process in session `sid`; 0 where /proc cannot be read.
+const sessionRssBytes = async (sid: number): Promise<number> => {
     let pages = 0;
-    for (const pid of pids) {
-        // allow(silent-catch): a process that ended between the listing and the read held nothing
-        const stat = await readFile(`/proc/${pid}/stat`, "utf8").catch(() => undefined);
-        if (stat === undefined) {
-            continue;
-        }
-        const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-        if (Number(fields[SESSION_FIELD]) === sid) {
-            pages += Number(fields[RSS_FIELD]) || 0;
+    for (const pid of await pidsOf("/proc")) {
+        const stat = await procFile(`/proc/${String(pid)}/stat`);
+        if (sessionOf(stat) === sid) {
+            pages += Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[RSS_FIELD]) || 0;
         }
     }
     return pages * pageSize();
@@ -62,7 +48,7 @@ export interface SessionPeak {
 
 /** Samples a session's memory until stopped. */
 export const watchSessionPeak = (sid: number): SessionPeak => {
-    let peak: number | undefined;
+    let peak = 0;
     let reading = false;
     const sample = (): void => {
         if (reading) {
@@ -71,10 +57,10 @@ export const watchSessionPeak = (sid: number): SessionPeak => {
         reading = true;
         void sessionRssBytes(sid)
             .then((bytes) => {
-                if (bytes !== undefined && bytes > 0) {
-                    peak = Math.max(peak ?? 0, bytes);
-                }
+                peak = Math.max(peak, bytes);
             })
+            // allow(silent-catch): a sample that cannot be read leaves the peak to the others
+            .catch(() => undefined)
             .finally(() => {
                 reading = false;
             });
@@ -86,7 +72,7 @@ export const watchSessionPeak = (sid: number): SessionPeak => {
     return {
         stop: () => {
             clearInterval(timer);
-            return peak === undefined ? undefined : Math.round(peak / 1_048_576);
+            return peak === 0 ? undefined : Math.round(peak / 1_048_576);
         },
     };
 };

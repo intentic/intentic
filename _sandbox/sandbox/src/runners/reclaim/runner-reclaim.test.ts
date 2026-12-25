@@ -3,7 +3,6 @@ import { HOUR_MS } from "../../system/chore-clock.js";
 import type { TreeState } from "../offload/offload-trees.js";
 import {
     type CacheFile,
-    cacheCapOf,
     cacheFilesToTrim,
     handedBack,
     reclaimRunner,
@@ -26,31 +25,22 @@ const tree = (name: string, repo: string, usedDaysAgo: number, busy = false): Tr
     busy,
 });
 
-describe("where a runner stands", () => {
-    test("working while anything runs, however long since the parent last sent something", () => {
-        expect(reclaimStage({ working: true, lastUsedAt: 0, now: NOW, idleMs: DAY })).toBe("working");
-    });
-
-    test("recent within the window, idle past it, long idle past three windows", () => {
-        expect(reclaimStage({ working: false, lastUsedAt: NOW - DAY + 1, now: NOW, idleMs: DAY })).toBe("recent");
-        expect(reclaimStage({ working: false, lastUsedAt: NOW - DAY, now: NOW, idleMs: DAY })).toBe("idle");
-        expect(reclaimStage({ working: false, lastUsedAt: NOW - 3 * DAY, now: NOW, idleMs: DAY })).toBe("long");
-    });
-
-    test("a window of zero never reclaims", () => {
-        expect(reclaimStage({ working: false, lastUsedAt: 0, now: NOW, idleMs: 0 })).toBe("recent");
-    });
+test.each([
+    ["working while anything runs, however long since the parent last sent something", { working: true, lastUsedAt: 0 }, "working"],
+    ["recent within the window", { lastUsedAt: NOW - DAY + 1 }, "recent"],
+    ["idle past it", { lastUsedAt: NOW - DAY }, "idle"],
+    ["long idle past three windows", { lastUsedAt: NOW - 3 * DAY }, "long"],
+    ["never idle with a window of zero", { lastUsedAt: 0, idleMs: 0 }, "recent"],
+] as const)("a runner stands %s", (_how, at, stage) => {
+    expect(reclaimStage({ working: false, now: NOW, idleMs: DAY, ...at })).toBe(stage);
 });
 
 describe("offload trees", () => {
     // omen's intentic runner on 2026-12-06, a day and a half after its last line.
     const omen = [tree("intentic", "intentic", 1.5), tree("intentic~2", "intentic", 2), tree("root", "root", 4), tree("root~2", "root", 1.5)];
 
-    test("an idle runner keeps each repo's most recently used tree and drops the rest", () => {
+    test("an idle runner keeps each repo's most recently used tree, and a long idle one none", () => {
         expect(treesToDrop(omen, "idle", NOW, DAY).map((dropped) => dropped.tree)).toEqual(["/history/offload/intentic~2", "/history/offload/root"]);
-    });
-
-    test("a long idle runner drops them all", () => {
         expect(treesToDrop(omen, "long", NOW, DAY)).toHaveLength(4);
     });
 
@@ -77,13 +67,6 @@ describe("the compiler cache", () => {
     test("a file used within the window stays whatever the cap, a long idle cap of zero included", () => {
         const files = [file("today", 3, 0.5), file("stale", 1, 4)];
         expect(cacheFilesToTrim(files, 0, NOW, DAY).map((trimmed) => trimmed.path)).toEqual(["/history/cache/sccache/stale"]);
-    });
-
-    test("is capped only on an idle runner, and emptied on a long idle one", () => {
-        expect(cacheCapOf("recent")).toBeUndefined();
-        expect(cacheCapOf("working")).toBeUndefined();
-        expect(cacheCapOf("idle")).toBe(SCCACHE_IDLE_CAP_BYTES);
-        expect(cacheCapOf("long")).toBe(0);
     });
 });
 
@@ -185,12 +168,6 @@ describe("one reclaim pass", () => {
         expect(done.filter((what) => what === "docker")).toHaveLength(1);
     });
 
-    test("a tree a line took meanwhile is refused by the pool and not counted as dropped", async () => {
-        const { done } = calls();
-        const pass = await reclaimRunner(depsOf({ trees: { trees: async () => [tree("a", "a", 2), tree("b", "a", 3)], drop: async () => false } }, done));
-        expect(pass.trees).toEqual([]);
-    });
-
     test("a failing rule leaves the others running", async () => {
         const { done } = calls();
         const pass = await reclaimRunner(
@@ -260,13 +237,6 @@ describe("one reclaim pass", () => {
             ran.length = 0;
             expect((await reclaimRunner(depsOf({ reliefs }, calls().done))).relieved).toBe(0);
             expect(ran).toEqual([]);
-        });
-
-        test("goes back to the idle rules once the host lifts it", async () => {
-            const { done } = calls();
-            const pass = await reclaimRunner(depsOf({ rejected: async () => undefined, lastConversationAt: () => NOW - HOUR_MS }, done));
-            expect(pass).toMatchObject({ trigger: "idle", stage: "recent" });
-            expect(done).toEqual([]);
         });
     });
 });

@@ -1,8 +1,9 @@
-import type { BackupDestination, BackupProblemKind, SecretFinding } from "@intentic/sandbox-contract/schemas/git/backup";
+import type { BackupDestination } from "@intentic/sandbox-contract/schemas/git/backup";
 import type { PushSentBy } from "@intentic/sandbox-contract/schemas/git/push-refusal";
 import { errorMessage } from "@intentic/base/errors";
 import { opt } from "../../../opt.js";
 import type { PushRuns, PushStartOptions } from "../../ops/push-run.js";
+import type { MetProblem } from "./backup-problems.js";
 import { reviewBranchOf } from "./backup-review.js";
 
 // THE ONE WAY A BACKUP IS SENT. Every push the backup engine starts (backup-status.ts: the quiet moment, boot, after a
@@ -39,12 +40,7 @@ export interface BackupGateContext {
 }
 
 /** What a gate that holds a push says: a problem in the status's own terms (schemas/git/backup.ts). */
-export interface BackupGateProblem {
-    readonly kind: BackupProblemKind;
-    readonly reason: string;
-    readonly findings?: readonly SecretFinding[] | undefined;
-    readonly paths?: readonly string[] | undefined;
-}
+export type BackupGateProblem = Pick<MetProblem, "kind" | "reason" | "findings" | "paths">;
 
 /** A check before a push: undefined lets it go, a problem holds it. */
 export type BackupGate = (context: BackupGateContext) => Promise<BackupGateProblem | undefined>;
@@ -66,8 +62,9 @@ export interface BackupTarget {
 
 export interface BackupSendDeps {
     readonly pushRuns: Pick<PushRuns, "start">;
-    readonly gates: () => readonly BackupGate[];
-    readonly allowedThrough: (repo: string) => string | undefined;
+    readonly gates: readonly BackupGate[];
+    // The commit a person let go, per repository (backupAllow).
+    readonly allowances: ReadonlyMap<string, string>;
     readonly destination: BackupDestination;
 }
 
@@ -80,14 +77,13 @@ export type BackupSendOutcome =
 /** The gates, in order, until one holds the push. */
 const runGates = async (gates: readonly BackupGate[], context: BackupGateContext): Promise<BackupGateProblem | undefined> => {
     for (const gate of gates) {
-        let problem: BackupGateProblem | undefined;
         try {
-            problem = await gate(context);
+            const problem = await gate(context);
+            if (problem !== undefined) {
+                return problem;
+            }
         } catch (error) {
-            problem = { kind: "other", reason: `the check before backing up could not run: ${errorMessage(error)}` };
-        }
-        if (problem !== undefined) {
-            return problem;
+            return { kind: "other", reason: `the check before backing up could not run: ${errorMessage(error)}` };
         }
     }
     return undefined;
@@ -95,12 +91,12 @@ const runGates = async (gates: readonly BackupGate[], context: BackupGateContext
 
 /** Sends one repository's branch to its remote, unless a gate holds it. */
 export const sendBackup = async (deps: BackupSendDeps, target: BackupTarget): Promise<BackupSendOutcome> => {
-    const held = await runGates(deps.gates(), {
+    const held = await runGates(deps.gates, {
         repo: target.repo,
         dir: target.dir,
         from: target.from,
         to: target.to,
-        allowedThrough: deps.allowedThrough(target.repo),
+        allowedThrough: deps.allowances.get(target.repo),
     });
     if (held !== undefined) {
         return { status: "held", problem: held };

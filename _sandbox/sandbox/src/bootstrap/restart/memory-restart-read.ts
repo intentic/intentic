@@ -7,7 +7,7 @@ import type { BootPhase } from "../boot-phase.js";
 // What the boot reads to tell a restart memory caused from any other (agent/run/turn/recovery/restart-resume-policy.ts):
 // the post-mortem of the run before this one, drawn from what netd and the kernel recorded around its end
 // (system/boot/restarts/post-mortem.ts), undefined after a clean stop. Passed in, so a suite stubs it.
-export interface MemoryRestartReads {
+interface MemoryRestartReads {
     readonly readPostMortem: (historyRoot: string) => Promise<PostMortem | undefined>;
 }
 

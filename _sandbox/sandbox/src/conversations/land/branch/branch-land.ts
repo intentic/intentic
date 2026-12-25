@@ -34,16 +34,8 @@ export const branchLinesOf = async (
     return lines;
 };
 
-/** The branch named by a repository's landing destination. */
-export interface BranchOnto {
-    readonly branch: string;
-}
-
-export const branchOnto = (line: BranchLine | undefined): BranchOnto | undefined =>
-    line === undefined ? undefined : { branch: line.branch };
-
 /** A branch commit never falls back to writing a repository's shared checkout. Called before any planned write. */
-export const assertBranchDestination = (placement: Pick<WorktreePlacement, "branches">, onto: BranchOnto | undefined, repo: string): void => {
+export const assertBranchDestination = (placement: Pick<WorktreePlacement, "branches">, onto: BranchLine | undefined, repo: string): void => {
     const started = placement.branches ?? [];
     if (started.length > 0 && onto === undefined) {
         const destinations = started.map((branch) => `${branch.repo} · ${branch.branch}`).join(", ");

@@ -47,7 +47,7 @@ export const createClaudeSlice = (input: {
         claudeStore,
         claudeSeats,
         claudeSeatCheck: createClaudeSeatCheck({ seats: claudeSeats, refusals: input.providerRefusals, probe: claudeSeatProbe(claudeStore), logger: input.logger }),
-        claudeModels: createClaudeCatalog(claudeStore, input.config, input.workspaceRoot, join(input.authRoot, "claude", "models.json"), undefined, undefined, input.logger),
+        claudeModels: createClaudeCatalog(claudeStore, input.config, input.workspaceRoot, join(input.authRoot, "claude", "models.json"), { logger: input.logger }),
     };
 };
 

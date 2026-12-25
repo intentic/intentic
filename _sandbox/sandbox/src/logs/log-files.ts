@@ -144,7 +144,7 @@ export const listLogFiles = async (root: string): Promise<LogFileEntry[]> => {
         (await walkFiles(root)).filter((path) => !isStaging(path)).map(async (path) => {
             // Raced a prune delete, the file is simply gone.
             const info = await stat(path).catch(undefinedIfMissing);
-            return info === undefined ? undefined : { name: relative(root, path).split(sep).join("/"), sizeBytes: info.size, modifiedAt: Math.round(info.mtimeMs) };
+            return info === undefined ? undefined : { name: relativeName(root, path), sizeBytes: info.size, modifiedAt: Math.round(info.mtimeMs) };
         }),
     );
     return files.filter((file) => file !== undefined).toSorted((a, b) => b.modifiedAt - a.modifiedAt);
@@ -152,7 +152,7 @@ export const listLogFiles = async (root: string): Promise<LogFileEntry[]> => {
 
 // `chunk` from `cut` on, moved forward past the first line break unless `chunk[cut - 1]` is one, so a JSONL tail never
 // opens on half a line. A cut with no line break after it is one line's own tail and is kept whole.
-export const lineAligned = (chunk: Buffer, cut: number): Buffer => {
+const lineAligned = (chunk: Buffer, cut: number): Buffer => {
     if (cut === 0) {
         return chunk;
     }

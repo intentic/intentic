@@ -2,6 +2,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import type { ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { TranscriptFold } from "@intentic/sandbox-contract/transcript-fold";
 import { unstubbed } from "@intentic/testing";
+import { waitFor } from "@intentic/testing/bun";
 import pino from "pino";
 import webpush from "web-push";
 import type { Services } from "../composition.js";
@@ -31,22 +32,20 @@ interface Pushed {
     readonly silent: boolean;
 }
 
-// What each push carried, in order, and whether one is on its way; nothing leaves the process.
-const stubSends = () => {
+// What each push carried, in order; nothing leaves the process. `landing` is what a push waits for before it lands.
+const stubSends = (landing: Promise<void>) => {
     const reached: Pushed[] = [];
-    let flying = 0;
+    let asked = false;
     jest.spyOn(webpush, "setVapidDetails").mockImplementation(() => undefined);
     jest.spyOn(webpush, "sendNotification").mockImplementation(async (_target, payload) => {
-        flying += 1;
-        // A push service answers over the network: the send settles a moment after it is asked.
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        asked = true;
+        await landing;
         // SAFETY: the payload is the JSON push.ts serialised from a PushNotification a line before handing it here.
         const sent = JSON.parse(String(payload)) as { title: string; tag?: string; silent?: boolean };
         reached.push({ title: sent.title, tag: sent.tag, silent: sent.silent === true });
-        flying -= 1;
         return { statusCode: 201, body: "", headers: {} };
     });
-    return { reached, inFlight: () => flying > 0 };
+    return { reached, asked: () => asked };
 };
 
 // One phone, registered by the owner's own tool: it hears every card no one in particular took part in.
@@ -69,13 +68,13 @@ const TITLE = { text: "Clean the build caches", source: "derived" } as const;
 
 // The daemon's reactions, wired as composition wires them: a card that parks is announced (wireReactions), one that
 // stops waiting is withdrawn (conversations-slice.ts `cardSettled`).
-const wired = (allowed: ReadonlySet<string>) => {
-    const { reached, inFlight } = stubSends();
+const wired = (allowed: ReadonlySet<string>, landing = Promise.resolve()) => {
+    const { reached, asked } = stubSends(landing);
     const pushSender = createPushSender(phone, pino({ level: "silent" }), async () => ({ callerOf: () => undefined }));
     const withdrawals: Promise<PushDelivery>[] = [];
     const cards = parkedCards(memoryFleet().conversations, standingFor(allowed), (requestId, conversationId) => {
         if (conversationId !== undefined) {
-            withdrawals.push(pushSender.withdraw(awaitingResolved(conversationId, `awaiting-${requestId}`)));
+            withdrawals.push(pushSender.withdraw(awaitingResolved(conversationId, requestId)));
         }
     });
     const fold = new TranscriptFold([]);
@@ -103,19 +102,10 @@ const wired = (allowed: ReadonlySet<string>) => {
     });
     // The permission card the run holds, by its request id.
     const raisedId = (): string => fold.rows.findLast((row) => row.permission !== undefined)?.permission?.requestId ?? "";
-    return { reached, inFlight, cards, run, deps, announce, settle, raisedId };
+    return { reached, asked, cards, run, deps, announce, settle, raisedId };
 };
 
 const deleteCard = (requestId: string): AgentEvent => ({ kind: "permission", requestId, toolName: "Bash", title: "This command would delete files" });
-
-// Turns the loop until `done` holds, so a step lands where the test means it to: bounded, so a wrong guess fails rather
-// than hangs.
-const until = async (done: () => boolean): Promise<void> => {
-    for (let turn = 0; turn < 200 && !done(); turn += 1) {
-        await new Promise((resolve) => setImmediate(resolve));
-    }
-    expect(done()).toBe(true);
-};
 
 test("a card the conversation's standing yes answers is never pushed, and nothing is left on the lock screen", async () => {
     const { reached, run, deps, settle } = wired(new Set(["conv-1"]));
@@ -158,12 +148,14 @@ test("a card nothing answers on its own is pushed once with its words, and repla
 });
 
 test("a card answered while its push is still on its way is replaced once that push lands, never left standing", async () => {
-    const { reached, inFlight, cards, run, deps, settle, raisedId } = wired(new Set());
+    const landing = Promise.withResolvers<void>();
+    const { reached, asked, cards, run, deps, settle, raisedId } = wired(new Set(), landing.promise);
 
     const answering = raiseRequest(deps, run, deleteCard);
-    await until(inFlight);
+    await waitFor(() => expect(asked()).toBe(true));
     expect(cards.resolve({ kind: "permission", requestId: raisedId(), decision: "once" })).toBe("settled");
     await answering;
+    landing.resolve();
     const { withdrawn } = await settle();
 
     expect(reached.map(({ title, silent }) => [title, silent])).toEqual([

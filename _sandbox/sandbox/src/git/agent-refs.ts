@@ -21,6 +21,21 @@ const listedRefs = async (main: string, prefixes: readonly string[], git: GitRun
     // allow(silent-catch): files this cannot read are git's to read.
     git === defaultGit || git === politeGit ? refsFromFiles(main, prefixes).catch(() => undefined) : undefined;
 
+// The same, from git where the files cannot say.
+const refsUnder = async (main: string, prefixes: readonly string[], git: GitRunner): Promise<RefListing> => {
+    const listed = await listedRefs(main, prefixes, git);
+    if (listed !== undefined) {
+        return listed;
+    }
+    const { stdout } = await git(main, ["for-each-ref", "--format=%(objectname) %(refname)", ...prefixes]);
+    return new Map(
+        stdout.split("\n").flatMap((line): [string, string][] => {
+            const [sha, ref] = line.split(" ");
+            return sha === undefined || ref === undefined ? [] : [[ref, sha]];
+        }),
+    );
+};
+
 // Tip of an agent's branch as the main repo sees it, live or parked; undefined means nothing of this agent's remains.
 // Reads both ref spellings in one for-each-ref, since a crash mid-parkAgentRefs can briefly leave both existing.
 // The daemon's own runners read the two refs off the files first (head-files.ts), the parked one first as git's sorted
@@ -53,39 +68,14 @@ export interface AgentTips {
 // roster read asks this of every repo, and a reading kept per change netd counted lasted no longer than the next commit
 // anywhere in the repo or a minute, so it spawned 18,700 times a day. An unreadable repo has no tips rather than throwing.
 export const agentBranchTips = async (main: string, git: GitRunner): Promise<AgentTips> => {
-    const listed = await listedRefs(main, [`${HEADS}${AGENT}`, parkedRef(AGENT)], git);
-    return listed === undefined
-        ? // allow(silent-catch): an unreadable repo has no agent tips to name, as before; the next pass asks again.
-          readAgentTips(main, git).catch(() => new Map<string, string>())
-        : { get: (branch) => listed.get(parkedRef(branch)) ?? listed.get(`${HEADS}${branch}`) };
-};
-
-const readAgentTips = async (main: string, git: GitRunner): Promise<Map<string, string>> => {
-    const { stdout } = await git(main, ["for-each-ref", "--format=%(objectname) %(refname)", `${HEADS}${AGENT}`, parkedRef(AGENT)]);
-    const tips = new Map<string, string>();
-    for (const line of stdout.split("\n")) {
-        const [sha, ref] = line.split(" ");
-        if (sha === undefined || ref === undefined) {
-            continue;
-        }
-        const branch = ref.startsWith(HEADS) ? ref.slice(HEADS.length) : ref.slice(REFS.length);
-        // The listing is sorted, so the parked spelling (`refs/agent/`) comes before the live one.
-        if (!tips.has(branch)) {
-            tips.set(branch, sha);
-        }
-    }
-    return tips;
+    // allow(silent-catch): an unreadable repo has no agent tips to name, as before; the next pass asks again.
+    const refs = await refsUnder(main, [`${HEADS}${AGENT}`, parkedRef(AGENT)], git).catch(() => new Map<string, string>());
+    return { get: (branch) => refs.get(parkedRef(branch)) ?? refs.get(`${HEADS}${branch}`) };
 };
 
 // Every tip a local branch or a remote-tracking ref names in this repo, each once.
-export const branchTips = async (main: string, git: GitRunner): Promise<string[]> => {
-    const listed = await listedRefs(main, [HEADS, `${REFS}remotes/`], git);
-    const tips =
-        listed === undefined
-            ? (await git(main, ["for-each-ref", "--format=%(objectname)", HEADS, `${REFS}remotes/`])).stdout.split("\n").filter((line) => line !== "")
-            : Array.from(listed.entries(), ([, sha]) => sha);
-    return [...new Set(tips)];
-};
+export const branchTips = async (main: string, git: GitRunner): Promise<string[]> =>
+    [...new Set(Array.from((await refsUnder(main, [HEADS, `${REFS}remotes/`], git)).entries(), ([, sha]) => sha))];
 
 // Name of the branch the user's checkout is on, for rebasing an agent onto it.
 // Undefined on a detached HEAD rather than the literal string "HEAD", which is not a branch to rebase onto.
@@ -114,24 +104,11 @@ export const liveBranchExists = async (main: string, branch: string, git: GitRun
     }
 };
 
-// Every agent branch still on `refs/heads/`, with its tip: the conversations that hold a checkout.
-const liveHeads = async (main: string, git: GitRunner): Promise<(readonly [string, string])[]> => {
-    const listed = await listedRefs(main, [`${HEADS}${AGENT}`], git);
-    if (listed !== undefined) {
-        return [...listed.entries()];
-    }
-    const { stdout } = await git(main, ["for-each-ref", "--format=%(objectname) %(refname)", `${HEADS}${AGENT}`]);
-    return stdout.split("\n").flatMap((line): (readonly [string, string])[] => {
-        const [sha, ref] = line.split(" ");
-        return sha === undefined || ref === undefined ? [] : [[ref, sha]];
-    });
-};
-
 // Parks every branch here belonging to an agent off the board; returns the ids parked. The shelf ref is written before
 // the branch is deleted and rolled back on failure, so a crash cannot lose the commit.
 export const parkAgentRefs = async (main: string, ids: ReadonlySet<string>, git: GitRunner): Promise<string[]> => {
     const parked: string[] = [];
-    for (const [ref, sha] of await liveHeads(main, git)) {
+    for (const [ref, sha] of (await refsUnder(main, [`${HEADS}${AGENT}`], git)).entries()) {
         const branch = ref.slice(HEADS.length);
         if (!ids.has(branch.slice(AGENT.length))) {
             continue;
@@ -154,30 +131,16 @@ export const parkedRefOf = (id: string): string => parkedRef(`${AGENT}${id}`);
 // Every parked branch in this repo, by the conversation id it belongs to, with its tip; read by the retention that
 // lets old ones go (parked-ref-retention.ts). `ids` narrows the read to those conversations.
 export const parkedAgentRefs = async (main: string, git: GitRunner, ids?: readonly string[]): Promise<Map<string, string>> => {
-    const patterns = ids === undefined ? [parkedRef(AGENT)] : ids.map(parkedRefOf);
-    if (patterns.length === 0) {
-        return new Map();
-    }
-    const { stdout } = await git(main, ["for-each-ref", "--format=%(objectname) %(refname)", ...patterns]);
-    const parked = new Map<string, string>();
-    for (const line of stdout.split("\n")) {
-        const [sha, ref] = line.split(" ");
-        if (sha !== undefined && ref !== undefined && ref.startsWith(parkedRef(AGENT))) {
-            parked.set(ref.slice(parkedRef(AGENT).length), sha);
-        }
-    }
-    return parked;
+    const refs = await refsUnder(main, [parkedRef(AGENT)], git);
+    const parked = Array.from(refs.entries(), ([ref, sha]) => [ref.slice(parkedRef(AGENT).length), sha] as const);
+    return new Map(ids === undefined ? parked : parked.filter(([id]) => ids.includes(id)));
 };
 
 // Moves a parked branch back onto `refs/heads/`, a no-op for one that never left; required before `git worktree add`,
 // which would otherwise check the commit out detached.
 export const unparkAgentRef = async (main: string, branch: string, git: GitRunner): Promise<void> => {
-    const listed = await listedRefs(main, [parkedRef(AGENT)], git);
-    const sha =
-        listed === undefined
-            ? (await git(main, ["for-each-ref", "--format=%(objectname)", parkedRef(branch)])).stdout.trim()
-            : (listed.get(parkedRef(branch)) ?? "");
-    if (sha === "") {
+    const sha = (await refsUnder(main, [parkedRef(AGENT)], git)).get(parkedRef(branch));
+    if (sha === undefined) {
         return;
     }
     await git(main, ["update-ref", `${HEADS}${branch}`, sha]);

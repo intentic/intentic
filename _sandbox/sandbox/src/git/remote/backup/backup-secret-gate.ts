@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
 import type { Logger } from "pino";
-import { defaultGit, GIT_GLOBAL_ARGS, type GitRunner } from "@intentic/base/git";
+import { GIT_GLOBAL_ARGS } from "@intentic/base/git";
 import { untranslatedEnv } from "@intentic/base/process";
 import type { SecretFinding } from "@intentic/sandbox-contract/schemas/git/backup";
+import { shaOf } from "./backup-review.js";
 import { COMMIT_MARK, findSecrets, parsePatch, SKIPPED_EXTENSIONS, SKIPPED_NAMES } from "./backup-secrets.js";
 import type { BackupGate, BackupGateContext, BackupGateProblem } from "./backup-send.js";
 
@@ -28,7 +29,7 @@ const READ_TIMEOUT_MS = 30_000;
 // Enough of git's complaint to say why it failed.
 const STDERR_CHARS = 2048;
 
-export interface SecretReadLimits {
+interface SecretReadLimits {
     readonly maxBytes: number;
     readonly maxFileBytes: number;
     readonly maxCommits: number;
@@ -38,8 +39,8 @@ export interface SecretReadLimits {
 const DEFAULT_LIMITS: SecretReadLimits = { maxBytes: MAX_PATCH_BYTES, maxFileBytes: MAX_FILE_BYTES, maxCommits: MAX_COMMITS, timeoutMs: READ_TIMEOUT_MS };
 
 /** What the outgoing commits hold, and whether reading stopped at a limit before git was done. */
-export interface OutgoingSecrets {
-    readonly findings: readonly SecretFinding[];
+interface OutgoingSecrets {
+    readonly findings: SecretFinding[];
     readonly truncated: boolean;
 }
 
@@ -86,16 +87,6 @@ const readCapped = (dir: string, args: readonly string[], limits: SecretReadLimi
         });
     });
 
-// Whether a sha names a commit here: an allowance for a commit history no longer holds lets nothing through.
-const isCommit = async (dir: string, sha: string, git: GitRunner): Promise<boolean> => {
-    try {
-        return (await git(dir, ["rev-parse", "--verify", "--quiet", `${sha}^{commit}`])).stdout.trim() !== "";
-    } catch {
-        // allow(silent-catch): `--verify --quiet` fails, silently, exactly when the sha names no commit.
-        return false;
-    }
-};
-
 // Lockfiles, bundles and snapshots (backup-secrets.ts SKIPPED_*), left out by git so their bytes are never printed.
 const PATHSPECS: readonly string[] = [
     ".",
@@ -136,19 +127,20 @@ const logArgs = (to: string, excluded: readonly string[], limits: SecretReadLimi
 export const outgoingSecrets = async (
     dir: string,
     range: Pick<BackupGateContext, "from" | "to" | "allowedThrough">,
-    limits: Partial<SecretReadLimits> = {},
-    git: GitRunner = defaultGit,
+    given: Partial<SecretReadLimits> = {},
 ): Promise<OutgoingSecrets> => {
-    const allowed = range.allowedThrough !== undefined && (await isCommit(dir, range.allowedThrough, git)) ? range.allowedThrough : undefined;
-    const excluded = [range.from, allowed].filter((sha): sha is string => sha !== undefined);
-    const read = await readCapped(dir, logArgs(range.to, excluded, { ...DEFAULT_LIMITS, ...limits }), { ...DEFAULT_LIMITS, ...limits });
+    const limits = { ...DEFAULT_LIMITS, ...given };
+    // An allowance for a commit history no longer holds lets nothing through.
+    const allowed = range.allowedThrough === undefined ? undefined : await shaOf(dir, range.allowedThrough);
+    const excluded = [range.from, allowed].filter((sha) => sha !== undefined);
+    const read = await readCapped(dir, logArgs(range.to, excluded, limits), limits);
     return { findings: findSecrets(parsePatch(read.text)), truncated: read.truncated };
 };
 
 const whereOf = (finding: SecretFinding): string => (finding.line === undefined ? finding.path : `${finding.path} line ${String(finding.line)}`);
 
 /** The held push as the status says it: the reason names no value, only where and what kind. */
-const secretProblem = (findings: readonly SecretFinding[]): BackupGateProblem => {
+const secretProblem = (findings: SecretFinding[]): BackupGateProblem => {
     const paths = [...new Set(findings.map((finding) => finding.path))];
     const [only] = findings;
     const reason =
@@ -158,19 +150,13 @@ const secretProblem = (findings: readonly SecretFinding[]): BackupGateProblem =>
     return { kind: "secret", reason, findings, paths };
 };
 
-export interface SecretGateDeps {
-    // Told when a push was too large to read whole, so what went unread is on record.
-    readonly logger?: Pick<Logger, "warn">;
-    readonly limits?: Partial<SecretReadLimits>;
-}
-
-/** The gate the backup engine asks before every push it sends (Backup.registerGate). */
+/** The gate the backup engine asks before every push it sends (Backup.registerGate); told of a push too large to read whole. */
 export const createSecretGate =
-    (deps: SecretGateDeps = {}): BackupGate =>
+    (logger: Pick<Logger, "warn">): BackupGate =>
     async (context) => {
-        const read = await outgoingSecrets(context.dir, context, deps.limits);
+        const read = await outgoingSecrets(context.dir, context);
         if (read.truncated) {
-            deps.logger?.warn({ repo: context.repo, to: context.to }, "backup: the secret check read only part of what would be sent");
+            logger.warn({ repo: context.repo, to: context.to }, "backup: the secret check read only part of what would be sent");
         }
         return read.findings.length === 0 ? undefined : secretProblem(read.findings);
     };

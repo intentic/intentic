@@ -132,11 +132,14 @@ const pass = async (deps: HubDeps): Promise<void> => {
     const copies = Object.entries(await deps.whole().keyringCopies.all()).filter(([name]) => isHubEntryName(name));
     const shared = new Set(copies.map(([name]) => name));
     const before = await deps.store.read();
-    let file = before;
+    // A connection sent to a locked keyring is waiting there until its entry comes back shared.
+    const arrived = (saved: HubFile["saved"][number]): boolean => saved.pending && shared.has(saved.entry);
+    let file = before.saved.some(arrived) ? { ...before, saved: before.saved.map((saved) => (arrived(saved) ? { ...saved, pending: false } : saved)) } : before;
     for (const [name, value] of copies) {
         file = await settleEntry(deps, file, name, value);
     }
-    for (const seen of file.seen.filter((record) => !shared.has(record.entry))) {
+    const waiting = new Set(file.saved.filter((saved) => saved.pending).map((saved) => saved.entry));
+    for (const seen of file.seen.filter((record) => !shared.has(record.entry) && !waiting.has(record.entry))) {
         file = await dropEntry(deps, file, seen);
     }
     if (file !== before) {
@@ -146,8 +149,9 @@ const pass = async (deps: HubDeps): Promise<void> => {
     }
 };
 
-/** One reconcile at a time: a call while one runs asks for one more pass after it, and waits for that. */
-export const createHubReconciler = (deps: HubDeps): (() => Promise<void>) => {
+/** One reconcile at a time: a call while one runs asks for one more pass after it, and waits for that. A pass writes the
+ * whole file it read, so `alone` keeps any other writer of it (a save) out of the way meanwhile. */
+export const createHubReconciler = (deps: HubDeps, alone: <T>(task: () => Promise<T>) => Promise<T>): (() => Promise<void>) => {
     let running: Promise<void> | undefined;
     let again = false;
     return async () => {
@@ -158,7 +162,7 @@ export const createHubReconciler = (deps: HubDeps): (() => Promise<void>) => {
         running = (async () => {
             do {
                 again = false;
-                await pass(deps);
+                await alone(() => pass(deps));
             } while (again);
         })().finally(() => {
             running = undefined;

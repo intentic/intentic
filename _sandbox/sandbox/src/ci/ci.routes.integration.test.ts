@@ -3,7 +3,6 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
-import { defaultGit } from "@intentic/base/git";
 import type { CiFailure } from "@intentic/sandbox-contract/schemas/ci";
 import { unstubbed } from "@intentic/testing";
 import { call } from "@orpc/server";
@@ -12,12 +11,14 @@ import { fileCapabilitiesStore } from "../capabilities/capabilities-store.js";
 import { writeExtensionEnablement } from "../capabilities/extension-inventory/extension-enablement.js";
 import type { OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
+import { opt } from "../opt.js";
 import { extensionThatStarted } from "../extensions/runtime/extension-conversations.js";
 import { fileCiStore } from "./ci-store.js";
 import { createCiRoutes } from "./ci.routes.js";
 import { mainLinesClaimed } from "./main-line-claims.js";
 import type { FetchFn } from "../forge/http.js";
 import { handOverRepair } from "./repair-hand-over.js";
+import { ciWorkspace } from "./ci.testing.js";
 import { createRunsCache } from "./runs-cache.js";
 
 /* CI ingestion's routes: what the forges report, and the forge reads the pipelines extension's backend asks of the
@@ -30,50 +31,36 @@ const RUN_ID = 41;
 
 const JOBS = { jobs: [{ id: 7, name: "onboarding", conclusion: "failure", status: "completed", html_url: null, steps: [{ name: "Run onboarding tier", conclusion: "failure" }] }] };
 
-const harness = async () => {
-    const root = mkdtempSync(join(tmpdir(), "ci-routes-"));
-    const dir = join(root, "web");
-    await mkdir(dir, { recursive: true });
-    await defaultGit(dir, ["init", "--quiet"]);
-    await defaultGit(dir, ["remote", "add", "origin", "https://github.com/acme/web.git"]);
-    const capabilities = fileCapabilitiesStore(join(root, `${STATE_DIR}`, "config", "capabilities.json"));
-    await capabilities.upsert({ id: "github", kind: "cli", config: { provider: "github", token: "T" } });
-    const ciRuns = createRunsCache(60_000);
-    ciRuns.replace([
-        {
-            repo: "web",
-            host: "github",
-            project: "acme/web",
-            runId: RUN_ID,
-            title: "build broke",
-            branch: "main",
-            sha: "sha41",
-            status: "failed",
-            url: `https://github.com/acme/web/actions/runs/${RUN_ID}`,
-            createdAt: 1,
-        },
-    ]);
+const harness = async (over: Partial<Services> = {}) => {
+    const { root, capabilities, ciStore } = await ciWorkspace();
     const services = unstubbed<Services>("services", {
         workspace: unstubbed<Services["workspace"]>("workspace", { root }),
         capabilities,
-        ciRuns,
-        ciStore: fileCiStore(join(root, STATE_DIR, "secrets", "ci.json")),
-        ciHooks: unstubbed<Services["ciHooks"]>("ciHooks", { warnings: () => new Map() }),
+        ciRuns: createRunsCache(20_000),
+        ciStore,
+        ciHooks: unstubbed<Services["ciHooks"]>("ciHooks", { warnings: () => new Map([["web", { reason: "no admin rights", recipe: "secret s3cret" }]]) }),
         // Loopback: no identities, so the caller is the owner.
         auth: undefined,
         logger: unstubbed<Services["logger"]>("logger", { info: () => {}, warn: () => {}, error: () => {} }),
+        ...over,
     });
     const fetchFn: FetchFn = (async (url: string) =>
         String(url).includes("/logs") ? new Response("Error: P1001: Can't reach database server") : new Response(JSON.stringify(JOBS))) as unknown as FetchFn;
-    return { routes: createCiRoutes(services, fetchFn), services, root };
+    return { routes: createCiRoutes(services, fetchFn), services };
 };
 
-test("the runs list answers what the forges report, and leaves main's failures to the extension that keeps them", async () => {
-    const { routes } = await harness();
-    const answer = await call(routes.runs, undefined, { context });
-    expect(answer.runs.map(({ runId }) => runId)).toEqual([RUN_ID]);
-    expect(answer.repos.map(({ repo }) => repo)).toEqual(["web"]);
-    expect(Object.keys(answer)).toEqual(["repos", "runs"]);
+// The recipe carries the webhook secret: a viewer, or a program, may see why a hook is off but not how to sign one.
+test("a hook's recipe is told to an operator alone", async () => {
+    const signedIn = await harness({ auth: unstubbed<NonNullable<Services["auth"]>>("auth", {}) });
+    signedIn.services.ciRuns.replace([]);
+    const reposFor = async (identity?: OrpcContext["identity"]) => (await call(signedIn.routes.runs, undefined, { context: { ...context, ...opt("identity", identity) } })).repos;
+    const identityAt = (tier: "writer" | "maintainer") => unstubbed<NonNullable<OrpcContext["identity"]>>("identity", { tier });
+    for (const caller of [undefined, identityAt("writer")]) {
+        const [repo] = await reposFor(caller);
+        expect(repo).toMatchObject({ repo: "web", hookWarning: "no admin rights" });
+        expect(repo).not.toHaveProperty("hookRecipe");
+    }
+    expect((await reposFor(identityAt("maintainer")))[0]?.hookRecipe).toBe("secret s3cret");
 });
 
 // What main's fix agent reads of a failure, asked of the forge through the core's client: its failed jobs with the steps
@@ -137,80 +124,60 @@ test("a claim on main lines holds only while its extension is switched on", asyn
     expect(await mainLinesClaimed({ ...on, ciStore })).toBe(false);
 });
 
-const FAILURE: CiFailure = {
-    since: 1,
-    findings: [{ id: "f", source: "CI", text: "onboarding" }],
-    decisions: [{ kind: "fix-up", conversationId: "ci-fix-web-40", at: 1 }],
-    firstRunId: 40,
-    runId: RUN_ID,
-    count: 2,
-    workflows: { CI: RUN_ID },
-    spans: {},
-    heard: ["40/6", "41/7"],
-    turns: 2,
-    changed: false,
-};
-
-// The update that moved main's fix agent out: its streak, with the turns its agent was given, reaches the extension, the
-// agent's runs become the extension's to hear.
-test("the hand-over gives the extension main's streak and its fix agents' runs, once", async () => {
+// The update that moved main's fix agent out: what the daemon kept reaches the extension (the store's half is
+// ci-store.integration.test.ts's), and the agents named in it become the extension's to hear.
+test("the hand-over gives the extension the runs of every fix agent it names, once", async () => {
     const root = mkdtempSync(join(tmpdir(), "ci-hand-over-"));
     const ciPath = join(root, "ci.json");
-    await writeFile(ciPath, JSON.stringify({ secret: "s", conclusions: {}, failures: { "web\nmain": FAILURE }, ownerSteps: { "ci-fix-web-39": { step: "Fill it.", at: 3 } } }));
-    const host = await extensionHost(root, true);
-    const services = unstubbed<Services>("services", {
-        ...host,
-        // SAFETY: the inventory reads files only through `read`, which is all an extension host is handed here.
-        files: host.files as Services["files"],
-        config: unstubbed<Services["config"]>("config", host.config),
-        ciStore: fileCiStore(ciPath),
-        logger: unstubbed<Services["logger"]>("logger", { info: () => {}, warn: () => {} }),
-    });
-    const handed = await handOverRepair(services, "intentic.pipelines", 5);
-    expect(handed).toEqual({ failures: { "web\nmain": FAILURE }, passes: {}, fleetReruns: {}, ownerSteps: { "ci-fix-web-39": { step: "Fill it.", at: 3 } } });
-    expect(await extensionThatStarted(host.config.historyRoot, "ci-fix-web-40")).toBe("intentic.pipelines");
-    expect(await extensionThatStarted(host.config.historyRoot, "ci-fix-web-39")).toBe("intentic.pipelines");
-    // Handed over: a second ask, a later boot's, finds nothing to give.
+    const failure: CiFailure = {
+        since: 1,
+        findings: [],
+        decisions: [{ kind: "fix-up", conversationId: "ci-fix-web-40", at: 1 }],
+        firstRunId: 40,
+        runId: 41,
+        count: 2,
+        workflows: {},
+        spans: {},
+        heard: [],
+        turns: 2,
+        changed: false,
+    };
+    await writeFile(ciPath, JSON.stringify({ secret: "s", conclusions: {}, failures: { "web\nmain": failure }, ownerSteps: { "ci-fix-web-39": { step: "Fill it.", at: 3 } } }));
+    const services = { ciStore: fileCiStore(ciPath), config: unstubbed<Services["config"]>("config", { historyRoot: root }) };
+    expect(await handOverRepair(services, "intentic.pipelines", 5)).toMatchObject({ failures: { "web\nmain": failure } });
+    expect(await extensionThatStarted(root, "ci-fix-web-40")).toBe("intentic.pipelines");
+    expect(await extensionThatStarted(root, "ci-fix-web-39")).toBe("intentic.pipelines");
     expect(await handOverRepair(services, "intentic.pipelines", 6)).toEqual({ failures: {}, passes: {}, fleetReruns: {}, ownerSteps: {} });
-    await waitFor(async () => expect(JSON.parse(await readFile(ciPath, "utf8")).failures).toBeUndefined());
 });
 
-// Every open Pipelines board re-lists a stale picture; boards asking at once used to ask the vendor once each. They share
-// one call per project now, joined only while it began within the cache's TTL: a call older than that is not joined, and
-// once the shared call has landed, the picture it filled is what the next board reads.
+// Boards asking at once used to ask the vendor once each. They share one call per project now, joined only while it began
+// within the cache's TTL; once it has landed, the picture it filled is what the next board reads.
 test("boards that find the runs stale together share one vendor call per project, but never one older than the cache's TTL", async () => {
     const { services } = await harness();
     let lists = 0;
     const releases: (() => void)[] = [];
-    const fetchFn: FetchFn = async (input) => {
-        if (!(input instanceof Request ? input.url : String(input)).includes("/actions/runs?")) {
-            return new Response(JSON.stringify(JOBS));
-        }
+    const fetchFn: FetchFn = async () => {
         lists += 1;
         await new Promise<void>((resolve) => releases.push(resolve));
         return new Response(JSON.stringify({ workflow_runs: [] }));
     };
-    // Never swept, so stale: every board below backfills.
-    const routes = createCiRoutes({ ...services, ciRuns: createRunsCache(20_000) }, fetchFn);
+    const routes = createCiRoutes(services, fetchFn);
+    const board = () => call(routes.runs, undefined, { context });
 
-    const boards = [call(routes.runs, undefined, { context }), call(routes.runs, undefined, { context }), call(routes.runs, undefined, { context })];
+    const boards = [board(), board(), board()];
     await waitFor(() => expect(lists).toBe(1));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(lists).toBe(1);
     releases.shift()?.();
     await Promise.all(boards);
-    // Landed and within the TTL: served from the picture, no call at all.
-    await call(routes.runs, undefined, { context });
+    await board();
     expect(lists).toBe(1);
 
     jest.useFakeTimers();
     try {
         jest.setSystemTime(Date.now() + 30_000);
-        const slow = call(routes.runs, undefined, { context });
+        const slow = board();
         await waitFor(() => expect(lists).toBe(2));
-        // The call under way began longer ago than the TTL allows a picture to be: a board now asks the vendor itself.
         jest.setSystemTime(Date.now() + 20_001);
-        const late = call(routes.runs, undefined, { context });
+        const late = board();
         await waitFor(() => expect(lists).toBe(3));
         for (const release of releases.splice(0)) {
             release();

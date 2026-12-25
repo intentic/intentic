@@ -123,7 +123,7 @@ export const cacheFilesToTrim = (files: readonly CacheFile[], capBytes: number, 
 };
 
 // The cache's capacity at each stage: a few builds' worth on an idle runner, nothing on a long idle one.
-export const cacheCapOf = (stage: ReclaimStage): number | undefined => {
+const cacheCapOf = (stage: ReclaimStage): number | undefined => {
     if (stage === "long") {
         return 0;
     }

@@ -111,7 +111,7 @@ export const latchedMainBranch = async (dir: string, git: GitRunner = defaultGit
 };
 
 /** Where one shared checkout stands against its main line: `current` undefined is a detached HEAD. */
-export interface MainLineStanding {
+interface MainLineStanding {
     readonly locked: string | undefined;
     readonly current: string | undefined;
     readonly on: boolean;

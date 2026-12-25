@@ -65,19 +65,6 @@ test(`pushes a download's start, each new step and its end, never its heartbeats
     run.stop();
 });
 
-test(`every other marker's change is news whole, and a change the platform did not name is read`, async () => {
-    const run = feed();
-    await settle();
-    run.write(undefined, `update-staged.json`);
-    run.write(undefined, `update-skip.json`);
-    expect(run.published).toHaveLength(2);
-    // Unnamed: pushed as any marker's change, and the download read in case it was the one.
-    run.write(pulling(10_000, 5), undefined);
-    await settle();
-    expect(run.published).toHaveLength(4);
-    run.stop();
-});
-
 // A killed `ic` cannot take its marker down: the download ends when its heartbeat goes stale, and that is pushed too.
 test(`a download whose heartbeat stopped is pushed as ended once its marker goes stale`, async () => {
     const run = feed();

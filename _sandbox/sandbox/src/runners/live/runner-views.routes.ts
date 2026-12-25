@@ -4,7 +4,7 @@ import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
 import type { Caller } from "../../auth/auth.js";
 import type { Services } from "../../composition.js";
-import { mintRunnerViewTicket, type RunnerViewDeps, RunnerViewRefused, type RunnerViewTickets } from "../uplink/runner-view-tickets.js";
+import { type RunnerViewDeps, RunnerViewRefused, type RunnerViewTickets, runnerViewTickets } from "../uplink/runner-view-tickets.js";
 import type { RunnerSockets } from "./runner-calls.js";
 import { runnerOf } from "./runner-stops.js";
 
@@ -18,7 +18,7 @@ export const openRunnerView = (
     services: { readonly auth: unknown; readonly agents: RunnerViewDeps["agents"]; readonly runnerHub: RunnerSockets },
     context: { readonly identity?: Caller | undefined },
     input: RunnerOpenViewInput,
-    tickets?: RunnerViewTickets,
+    tickets: RunnerViewTickets = runnerViewTickets,
 ): RunnerView => {
     const entry = services.agents.entry(input.conversationId);
     if (entry === undefined) {
@@ -29,11 +29,7 @@ export const openRunnerView = (
         throw new ORPCError("BAD_REQUEST", { message: "this conversation runs in this sandbox: open its views here" });
     }
     try {
-        const minted = mintRunnerViewTicket(
-            { auth: services.auth, agents: services.agents },
-            { identity: context.identity, runner, conversationId: entry.id, kind: input.kind, session: input.session ?? "" },
-            tickets,
-        );
+        const minted = tickets.mint(services, { identity: context.identity, runner, conversationId: entry.id, kind: input.kind, session: input.session ?? "" });
         // Asked after the caller is known to be allowed, so a refusal says nothing of a runner's whereabouts.
         if (services.runnerHub.client(runner) === undefined) {
             throw new ORPCError("SERVICE_UNAVAILABLE", { message: services.runnerHub.offline(runner) });

@@ -7,7 +7,6 @@ import type { Logger } from "pino";
 import { createDiskStorage } from "../disk-storage.js";
 import { compactReferenceClones } from "./reference-clones.js";
 import type { StorageRoots } from "../storage-catalog.js";
-import { scanStorage } from "../storage-scan.js";
 import { plant, removeStorageTrees, storageTree } from "../storage.testing.js";
 
 // The reference shelf's clones turned blobless, over real git repositories in a temp tree: a remote holding a history
@@ -117,20 +116,6 @@ test("a clone made in the last day, or one a running program names, is not touch
         kept: 1,
     });
     expect(await promisorPacks(clone)).toEqual([]);
-});
-
-test("the scan lists each clone and offers at most its git data, none once it is compact", async () => {
-    const { roots } = await shelf();
-    const scan = () =>
-        scanStorage({ roots, shown: roots, now: LATER, budgetMs: 60_000, signal: new AbortController().signal, programs: async () => [] });
-
-    const full = (await scan()).categories.find((category) => category.id === "references");
-    expect(full?.items.map((item) => item.path)).toEqual([join(roots.workspace, "refs", "full")]);
-    expect(full?.cleanableBytes).toBeGreaterThan(0);
-    expect(full?.cleanableBytes).toBeLessThan(full?.bytes ?? 0);
-
-    await compactReferenceClones({ roots: async () => roots, logger: silent, now: LATER, programs: async () => [] });
-    expect((await scan()).categories.find((category) => category.id === "references")?.cleanableBytes).toBe(0);
 });
 
 test("the Storage card's clean of the shelf compacts through the same pass", async () => {

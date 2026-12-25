@@ -40,15 +40,10 @@ it("carries a picture as the shield answers for it, and not at all where it answ
     expect(await picture(root, `${SHOTS}/unreadable.png`, painted)).toBeUndefined();
 });
 
-// Skipped rather than failing the share; the card then draws the picture's path as text.
-it("never carries a picture from outside the workspace", async () => {
-    expect(await picture(await workspace(), "../../etc/hosts.png")).toBeUndefined();
-});
-
 // The source is the agent's choice, named in a transcript: a picture beside the vault, or one reached through a folder
 // that links into it or out of /work, must stay where it is. Only the records a conversation's pictures and pages live in
 // are readable inside the control plane.
-it("never carries anything from the control plane outside the records, nor through a symlinked folder", async () => {
+it("never carries anything from outside the workspace, from the control plane outside the records, nor through a symlinked folder", async () => {
     const root = await workspace();
     const vault = join(root, STATE_DIR, "secrets/auth");
     await mkdir(vault, { recursive: true });
@@ -61,7 +56,7 @@ it("never carries anything from the control plane outside the records, nor throu
     await symlink(outside, join(root, "notes/out"));
     // A link inside the records themselves, leading into the vault.
     await symlink(vault, join(root, SHOTS, "k"));
-    for (const source of [`${STATE_DIR}/secrets/auth/token.png`, "notes/k/token.png", "notes/out/host.png", `${SHOTS}/k/token.png`]) {
+    for (const source of ["../../etc/hosts.png", `${STATE_DIR}/secrets/auth/token.png`, "notes/k/token.png", "notes/out/host.png", `${SHOTS}/k/token.png`]) {
         expect(await picture(root, source)).toBeUndefined();
     }
     for (const source of ["notes/k/page.html", `${STATE_DIR}/secrets/auth/page.html`]) {

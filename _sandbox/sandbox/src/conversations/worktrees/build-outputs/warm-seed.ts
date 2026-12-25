@@ -10,8 +10,7 @@ import { spawnAs } from "../../../workload/workload-class.js";
 // A NEW CHECKOUT'S CARGO TARGET, SEEDED FROM ONE THAT ALREADY BUILT (2026-11-19). Every conversation and spawned child
 // started on an empty `target/` and compiled every dependency again: in the shinobi-society audit, 15 conversations
 // rsynced a parent's or a sibling's target by hand (279 s for one copy), and their copies went wrong in exactly the way
-// below. cargo-warm.ts shares one frozen target through overlay mounts, which an unprivileged sandbox cannot make; this
-// copies instead, and needs no privilege.
+// below. This copies one, and needs no privilege.
 //
 // - ONLY WHAT DOES NOT DEPEND ON THE CHECKOUT'S OWN FILES IS COPIED. Cargo judges a unit fresh by comparing its sources'
 //   mtimes with what it recorded, and a copied record of a crate built from the source checkout's files (its

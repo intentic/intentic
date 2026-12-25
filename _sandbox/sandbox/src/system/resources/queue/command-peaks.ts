@@ -50,7 +50,7 @@ export const commandPeaksDocument = defineDocument({
     schema: FileSchema,
 });
 
-export interface LearnedPeak {
+interface LearnedPeak {
     // The words the command is named by, as the wait line quotes them.
     readonly command: string;
     // The largest of its recent peaks, and how many recent runs that is of.

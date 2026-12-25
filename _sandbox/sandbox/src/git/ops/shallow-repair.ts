@@ -12,7 +12,7 @@ import { commonDirOf, gitDirOf } from "../../store/git/git-dir.js";
 // A commit id as the `shallow` file lists it: sha-1, or sha-256 in a repository that uses it.
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
-export type ShallowRepair = "whole" | "repaired" | "kept";
+type ShallowRepair = "whole" | "repaired" | "kept";
 
 // The cuts already found to have history missing behind them, by repository, so the walk is not paid again every hour
 // for a cut nothing here can undo. A new cut is a new key.

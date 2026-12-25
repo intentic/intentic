@@ -1,42 +1,5 @@
 import { PassThrough } from "node:stream";
-import { jsonLines, outputTail } from "./child-output.js";
-
-const linesOf = async (chunks: readonly (string | Buffer)[]): Promise<string[]> => {
-    const stream = new PassThrough();
-    const read = (async () => {
-        const seen: string[] = [];
-        for await (const line of jsonLines(stream)) {
-            seen.push(line);
-        }
-        return seen;
-    })();
-    for (const chunk of chunks) {
-        stream.write(chunk);
-    }
-    stream.end();
-    return read;
-};
-
-// The live failure: Codex wrote an agent message holding a raw U+2028, readline broke the record there, JSON.parse threw
-// on the first half, and the turn died on a valid line.
-test("a record holding a raw line separator inside a string stays one record", async () => {
-    const text = "one\u2028two\u2029three";
-    const record = JSON.stringify({ method: "item/completed", params: { text } });
-    // JSON.stringify leaves both separators raw, as Codex does.
-    expect(record).toContain("\u2028");
-
-    const lines = await linesOf([`${record}\n`]);
-
-    expect(lines).toEqual([record]);
-    expect(JSON.parse(lines[0] ?? "")).toEqual({ method: "item/completed", params: { text } });
-});
-
-test("a character split across two chunks arrives whole, and CRLF, blank lines and an unterminated last record are read", async () => {
-    const bytes = Buffer.from(`{"text":"é"}\r\n\n  \n{"id":2}`);
-    const cut = bytes.indexOf(0xc3) + 1;
-
-    expect(await linesOf([bytes.subarray(0, cut), bytes.subarray(cut)])).toEqual([`{"text":"é"}`, `{"id":2}`]);
-});
+import { outputTail } from "./child-output.js";
 
 // Data events arrive on a later tick than the write that caused them.
 const flushed = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));

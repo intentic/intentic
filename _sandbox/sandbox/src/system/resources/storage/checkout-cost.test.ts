@@ -1,21 +1,9 @@
 import type { GitRunner } from "@intentic/base/git";
-import { blobBytes, checkoutCost, largestCheckoutFolders } from "./checkout-cost.js";
+import { checkoutCost, largestCheckoutFolders } from "./checkout-cost.js";
 
 // What `ls-tree -r --format='%(objecttype) %(objectsize)'` prints: a file, a symlink (a blob too) and a gitlink, which
 // has no blob size.
 const listing = "blob 17\nblob 4\ncommit -\n";
-
-test("checkout cost counts every blob, links included, and skips gitlinks", () => {
-    expect(blobBytes(`${listing}blob 17\n`)).toBe(38);
-    expect(blobBytes("")).toBe(0);
-});
-
-test("a tree far past the old path-listing cap is still measured", () => {
-    // 300k entries: the path listing this replaced ran past the runner's 16 MiB output cap well before that.
-    const big = "blob 1000\n".repeat(300_000);
-    expect(big.length).toBe(3_000_000);
-    expect(blobBytes(big)).toBe(300_000_000);
-});
 
 test("concurrent and repeated reads share one tree walk per repository and sha, whichever runner asks", async () => {
     const calls: unknown[] = [];

@@ -5,6 +5,7 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import { estimateTokens } from "@intentic/base/format";
 import { logsRoot } from "../seams/logs-root.js";
 import { opt } from "../opt.js";
+import { parseRecord } from "./log-read.js";
 
 /* WHAT EACH MCP SERVER'S TOOL DEFINITIONS COST A TURN (historyRoot/logs/tool-schemas.jsonl).
 
@@ -25,7 +26,7 @@ const TOOL_SCHEMAS_FILE = "tool-schemas.jsonl";
 // The heaviest tools a line names, so a fat description can be found without listing the server again.
 const HEAVIEST_KEPT = 3;
 
-export interface ToolSchemaCost {
+interface ToolSchemaCost {
     readonly tools: number;
     readonly chars: number;
     readonly tokens: number;
@@ -44,7 +45,7 @@ export const ToolListingSchema = z.looseObject({
 export type ToolListing = z.infer<typeof ToolListingSchema>;
 
 /** What one tools/list result costs. */
-export const schemaCostOf = (listing: ToolListing): ToolSchemaCost => {
+const schemaCostOf = (listing: ToolListing): ToolSchemaCost => {
     const serialized = listing.tools.map(({ name, description, inputSchema }) => ({ name, json: JSON.stringify({ name, description, inputSchema }) }));
     const sized = serialized.map(({ name, json }) => ({ name, chars: json.length }));
     return {
@@ -66,7 +67,7 @@ const ToolSchemaLine = z.object({
     tokens: z.number(),
     heaviest: z.array(z.object({ name: z.string(), chars: z.number() })),
 });
-export type ToolSchemaLine = z.infer<typeof ToolSchemaLine>;
+type ToolSchemaLine = z.infer<typeof ToolSchemaLine>;
 
 /** Appends one server's listing cost to the file in `logsDir` (historyRoot/logs). */
 export const recordToolSchemas = async (
@@ -85,16 +86,9 @@ export const recordToolSchemas = async (
 const readLines = async (historyRoot: string): Promise<ToolSchemaLine[]> => {
     const raw = (await readFile(join(logsRoot(historyRoot), TOOL_SCHEMAS_FILE), "utf8").catch(undefinedIfMissing)) ?? "";
     return raw.split("\n").flatMap((text) => {
-        if (text.trim() === "") {
-            return [];
-        }
-        try {
-            const parsed = ToolSchemaLine.safeParse(JSON.parse(text));
-            return parsed.success ? [parsed.data] : [];
-        } catch {
-            // allow(silent-catch): a line a killed writer cut short is skipped, as every reader of an append-only log does.
-            return [];
-        }
+        // A line a killed writer cut short is skipped, as every reader of an append-only log does.
+        const parsed = ToolSchemaLine.safeParse(parseRecord(text));
+        return parsed.success ? [parsed.data] : [];
     });
 };
 

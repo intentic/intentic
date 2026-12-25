@@ -1,5 +1,6 @@
 import type { FleetConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { Context } from "hono";
+import { stream } from "hono/streaming";
 import type { AppEnv } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { answerResponse, type CliAnswer, cliBody } from "../http/cli-answer.js";
@@ -21,8 +22,8 @@ import { turnClaimOf, unprovenTurnWords } from "../seams/workload-stamp.js";
 
 /* The `sandboxes` CLI's four routes, scoped to the agent token like the wallet's and the capability ask's. */
 
-// A body field as a non-empty string, or absent. Every field of a create but the name is optional, and the difference
-// between "" and missing is not one worth carrying past the door.
+// A body field as a non-empty string, or absent: the difference between "" and missing is not one worth carrying past the
+// door.
 const filled = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value.trim() : undefined);
 
 // Read fresh per call, so connecting or re-connecting the capability applies to the very next command rather than to
@@ -64,29 +65,25 @@ const callerTurn = async (services: Services, c: Context<AppEnv>): Promise<{ rea
     return refused === undefined ? { conversationId } : { refused: c.json({ error: { type: "withheld", message: refused } }, 403) };
 };
 
-// A move's body: what to move, where, under which manager, and the agent's case. Blank strings read as absent.
-const blank = (value: string | undefined): string | undefined => (value === undefined || value.trim() === "" ? undefined : value.trim());
+// A move's body: what to move, where, under which manager, and the agent's case.
 const MoveBodySchema = z.object({
-    name: z.string().optional().transform(blank),
-    to: z.string().optional().transform(blank),
+    name: z.string().optional().transform(filled),
+    to: z.string().optional().transform(filled),
     manager: z.enum(["ic", "compose"]).optional(),
-    why: z.string().optional().transform(blank),
+    why: z.string().optional().transform(filled),
 });
 
 // A move's answer once it is under way: one JSON object a line, its progress as it comes and its outcome last, so a
-// CLI that holds the connection for the hours a copy takes prints where it is rather than nothing.
-const streamedMove = (run: (onProgress: (progress: MoveProgress) => void) => Promise<CliAnswer>): Response => {
-    const encoder = new TextEncoder();
-    const body = new ReadableStream<Uint8Array>({
-        start: async (controller) => {
-            const send = (line: string): void => controller.enqueue(encoder.encode(`${line}\n`));
-            const answer = await run((progress) => send(JSON.stringify({ progress })));
-            // The answer's body is already JSON (cli-answer.ts), carried as it is.
-            send(`{"status":${answer.status},"answer":${answer.body}}`);
-            controller.close();
-        },
+// CLI that holds the connection for the hours a copy takes prints where it is rather than nothing. The move runs to its
+// end whether or not the CLI is still there: what is written after it went is dropped, where a throw would stop this side
+// watching, and close the relay the copy may be going through.
+const streamedMove = (c: Context<AppEnv>, run: (onProgress: (progress: MoveProgress) => void) => Promise<CliAnswer>): Response => {
+    c.header("content-type", "application/x-ndjson");
+    return stream(c, async (out) => {
+        const answer = await run((progress) => void out.writeln(JSON.stringify({ progress })));
+        // The answer's body is already JSON (cli-answer.ts), carried as it is.
+        await out.writeln(`{"status":${answer.status},"answer":${answer.body}}`);
     });
-    return new Response(body, { status: 200, headers: { "content-type": "application/x-ndjson" } });
 };
 
 // `sandboxes move`: the owner's card, then the move streamed (move-gate.ts, move-run.ts).
@@ -120,7 +117,7 @@ const moveRoute =
         if ("busy" in held) {
             return answerResponse(c, refusalCliAnswer(busyRefusal(held.busy)));
         }
-        return streamedMove(async (onProgress) => {
+        return streamedMove(c, async (onProgress) => {
             try {
                 return moveCliAnswer(await runMove(gate, approved.route, { id: approved.id, plan: approved.plan, manager }, onProgress));
             } finally {

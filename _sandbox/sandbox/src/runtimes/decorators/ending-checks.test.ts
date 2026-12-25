@@ -68,23 +68,16 @@ test("a failing turn check rides one more prompt on the session the run reported
     expect(told[0]?.note).toContain("✗ a.ts: 1 finding");
 });
 
-test("a run that failed, or a turn that was stopped, ends without checks", async () => {
-    const failed = ending("turn-end");
-    await drain(withEndingChecks(request({ turnChecks: checks("✗") }), frames({ kind: "error", message: "boom" }), failed.turnEnding));
-    expect(failed.told).toEqual([]);
-
-    const stop = new AbortController();
-    stop.abort();
-    const stopped = ending("turn-end");
-    await drain(withEndingChecks(request({ turnChecks: checks("✗") }, stop.signal), frames({ kind: "delta", text: "x" }), stopped.turnEnding));
-    expect(stopped.told).toEqual([]);
-});
-
-test("checks that pass say nothing and send nothing", async () => {
-    const { told, turnEnding } = ending("turn-end");
-    const out = await drain(withEndingChecks(request({ turnChecks: checks(undefined) }), frames({ kind: "delta", text: "done" }), turnEnding));
-    expect(out.map((event) => event.kind)).toEqual(["delta"]);
-    expect(told).toEqual([]);
+test("a run that failed, a turn that was stopped, and checks that pass send nothing", async () => {
+    const done: AgentEvent = { kind: "delta", text: "done" };
+    const quiet = async (frame: AgentEvent, output: string | undefined, signal?: AbortSignal) => {
+        const { told, turnEnding } = ending("turn-end");
+        expect(await drain(withEndingChecks(request({ turnChecks: checks(output) }, signal), frames(frame), turnEnding))).toEqual([frame]);
+        expect(told).toEqual([]);
+    };
+    await quiet({ kind: "error", message: "boom" }, "✗");
+    await quiet(done, "✗", AbortSignal.abort());
+    await quiet(done, undefined);
 });
 
 test("a loop with no hook after a call hears the edit checks on the files its edits touched, resolved where it ran", async () => {

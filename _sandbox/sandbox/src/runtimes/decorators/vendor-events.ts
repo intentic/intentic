@@ -71,10 +71,5 @@ export const usageTotals = (): UsageTotals => {
     };
 };
 
-// A tool call's opening frame and its card are built in @intentic/acp-events/tool-cards, where a computer's turns
-// build theirs too. `toolCallOpened` is handed on as it is; `toolCard` reads the files a call names the daemon's way
-// (`workspacePath`).
-export { toolCallOpened } from "@intentic/acp-events/tool-cards";
-
-/** A tool call's card from what the loop said of it (acp-events `toolCard`), its files read onto the workspace's route space. */
+/** A tool call's card from what the loop said of it (acp-events `toolCard`), its files read onto the workspace's route space (`workspacePath`). */
 export const toolCard = (call: Omit<ToolCardCall, "pathOf">): Extract<AgentEvent, { kind: "tool_call" }> => sharedToolCard({ pathOf: workspacePath, ...call });

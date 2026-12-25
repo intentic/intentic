@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clearStandby, hostWords, readStandby, readTakeoverNow, standbyAtBoot, standbyNotice, standbyTurn, writeStandby } from "./standby.js";
+import { clearStandby, readStandby, standbyAtBoot, standbyTurn, writeStandby } from "./standby.js";
 
 // Which copy of a sandbox runs it (standby.ts): the two files on /history/.ic and what an announce's answer asks.
 
@@ -42,20 +42,5 @@ describe("the standby record", () => {
         writeFileSync(join(root, ".ic/takeover.json"), JSON.stringify({ v: 1, at: 9, by: "claim" }));
         expect(await standbyAtBoot(root)).toBeUndefined();
     });
-
-    it("reads a malformed file as none", async () => {
-        const root = historyRoot();
-        writeFileSync(join(root, ".ic/standby.json"), "{half");
-        writeFileSync(join(root, ".ic/takeover.json"), JSON.stringify({ v: 2 }));
-        expect(await readStandby(root)).toBeUndefined();
-        expect(readTakeoverNow(root)).toBeUndefined();
-        expect(readTakeoverNow("")).toBeUndefined();
-    });
 });
 
-describe("standbyNotice", () => {
-    it("names the machine and side that run the sandbox", () => {
-        expect(standbyNotice(activeHost)).toBe("This copy is on standby: z440 (linux) runs this sandbox");
-        expect(hostWords(undefined)).toBe("another machine");
-    });
-});

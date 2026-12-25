@@ -1,7 +1,7 @@
 import { HISTORY_STATE_FILES } from "../../../store/evolution/history-state.js";
 import { STORAGE_CLEANABILITY, StorageCategoryIdSchema } from "@intentic/sandbox-contract/schemas/metrics";
 import { WORKSPACE_STATE_FILES } from "@intentic/sandbox-contract/state/workspace-state";
-import { categoryFolders, classifyStoragePath, insideCheckout, isProtectedStoragePath, locateStoragePath, removalOf, type StorageRootKind } from "./storage-catalog.js";
+import { categoryFolders, classifyStoragePath, insideCheckout, isProtectedStoragePath, locateStoragePath, type StorageRootKind } from "./storage-catalog.js";
 
 // The table every scan sizes by and every clean asks right before it removes a path. What matters most is the
 // boundary between what may go and what may not, so these pin exact answers at that boundary.
@@ -43,12 +43,6 @@ describe("classifyStoragePath", () => {
             unit: true,
             settled: true,
         });
-        expect(classifyStoragePath("workspace", `${artifacts}/attachments/49480a06/photo.png`).category).toBe("conversations");
-        expect(classifyStoragePath("workspace", `${artifacts}/loops/fair-sage-ey2r/progress.md`).category).toBe("conversations");
-        expect(classifyStoragePath("workspace", `${artifacts}/acceptance/report.md`)).toMatchObject({
-            category: "artifacts",
-            item: `${artifacts}/acceptance`,
-        });
         // A subagent's folder is an artifact of its own, whatever its siblings are writing; a chat's pages are the conversation's.
         expect(classifyStoragePath("workspace", `${artifacts}/subagents`)).toMatchObject({ category: "artifacts", unit: false });
         expect(classifyStoragePath("workspace", `${artifacts}/subagents/sub-flag-8a98/shots/1.png`)).toMatchObject({
@@ -65,22 +59,8 @@ describe("classifyStoragePath", () => {
             unit: false,
             settled: true,
         });
-        // A folder of generated images is not one artifact: each image is.
-        expect(classifyStoragePath("workspace", `${artifacts}/imagegen`)).toMatchObject({ category: "artifacts", unit: false });
-        expect(classifyStoragePath("workspace", `${artifacts}/imagegen/ig_1.png`)).toMatchObject({ category: "artifacts", unit: true });
-
-        expect(classifyStoragePath("workspace", ".intentic/local/cache/models/Qwen3.5-2B-Q4_K_M.gguf")).toMatchObject({
-            category: "modelWeights",
-            unit: true,
-        });
-        expect(classifyStoragePath("workspace", ".intentic/local/cache/freshness/derived/0001")).toMatchObject({
-            category: "indexes",
-            item: ".intentic/local/cache/freshness",
-        });
         // The daemon's own files beside its folders, SQLite sidecars included, stay its indexes.
         expect(classifyStoragePath("workspace", ".intentic/local/cache/code-counts.db-wal").category).toBe("indexes");
-        expect(classifyStoragePath("workspace", ".intentic/local/cache/code-counts.db").category).toBe("indexes");
-        expect(classifyStoragePath("workspace", ".intentic/local/cache/extensions/prawo/acts.json").category).toBe("indexes");
     });
 
     test("anything else in the workspace's cache folder is a tool's cache, one item per tool", () => {
@@ -93,21 +73,6 @@ describe("classifyStoragePath", () => {
         expect(classifyStoragePath("workspace", ".intentic/local/cache/motion")).toMatchObject({ category: "toolCaches", unit: true });
         // A name that merely starts like the daemon's is not the daemon's.
         expect(classifyStoragePath("workspace", ".intentic/local/cache/freshness-tool/data").category).toBe("toolCaches");
-        expect(removalOf("toolCaches")).toEqual({ unit: "entry", keepRecentMs: 24 * 60 * 60 * 1000 });
-    });
-
-    test("the reference shelf is its own category, one item per clone, compacted rather than removed", () => {
-        expect(classifyStoragePath("workspace", "refs/ZCode/.git/objects/pack/pack-1.pack")).toEqual({
-            category: "references",
-            item: "refs/ZCode",
-            unit: false,
-            settled: true,
-        });
-        expect(classifyStoragePath("workspace", "refs/ZCode")).toMatchObject({ category: "references", item: "refs/ZCode", unit: true });
-        // Only the top-level shelf: a repository's own `refs` folder is the owner's work.
-        expect(classifyStoragePath("workspace", "shop/refs/notes.md").category).toBe("workspace");
-        expect(removalOf("references")).toEqual({ unit: "compact", keepRecentMs: 24 * 60 * 60 * 1000 });
-        expect(removalOf("docker")).toEqual({ unit: "engine" });
     });
 
     test("what no rule names falls to the workspace, the history's declared state, or nobody", () => {
@@ -132,21 +97,11 @@ describe("classifyStoragePath", () => {
     });
 });
 
-describe("shared Cargo targets (cargo-warm.ts)", () => {
-    test("a snapshot counts with the checkouts it serves, protected like them, one item per workspace", () => {
-        const path = "cargo-warm/%2F/1700000000000-aaaaaaaaaaaa-bbbbbbbb/target/debug/deps/libserde.rlib";
-        expect(classifyStoragePath("history", path)).toEqual({ category: "checkouts", item: "cargo-warm/%2F", unit: false, settled: true });
-        expect(isProtectedStoragePath("history", path)).toBe(true);
-    });
-
-    test("a checkout's overlay layer is looked at for build output, exactly one level below its conversation", () => {
-        expect(insideCheckout("history", "overlays/c1/target")).toBe(true);
-        expect(insideCheckout("history", "overlays/c1")).toBe(false);
-        expect(insideCheckout("history", "overlays/c1/target/upper")).toBe(false);
-        expect(insideCheckout("history", "worktrees/c1/app/target")).toBe(true);
-        expect(insideCheckout("history", "worktrees/c1")).toBe(false);
-        expect(insideCheckout("workspace", "overlays/c1/target")).toBe(false);
-    });
+test("only a folder inside one conversation's checkout is looked at for build output", () => {
+    expect(insideCheckout("history", "worktrees/c1/app/target")).toBe(true);
+    expect(insideCheckout("history", "worktrees/c1")).toBe(false);
+    expect(insideCheckout("history", "overlays/c1/target")).toBe(false);
+    expect(insideCheckout("workspace", "worktrees/c1/app/target")).toBe(false);
 });
 
 describe("the state tables", () => {

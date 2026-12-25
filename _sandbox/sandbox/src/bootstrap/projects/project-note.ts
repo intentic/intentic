@@ -14,13 +14,13 @@ import { textFile } from "../../store/plain-files/text-file.js";
 // sandbox with no project folder of its own drops the block (dropProjectNote): it would tell agents their edits reach
 // the owner's disk, which they no longer do.
 
-export const PROJECT_NOTE_FENCE = "intentic:project";
+const PROJECT_NOTE_FENCE = "intentic:project";
 
 const START = `<!-- ${PROJECT_NOTE_FENCE}:start -->`;
 const END = `<!-- ${PROJECT_NOTE_FENCE}:end -->`;
 
 // `folder` is the path agents reach it by: `/work/<name>` in the container.
-export const projectNote = (folder: string): string =>
+const projectNote = (folder: string): string =>
     [
         "## The owner's project folder",
         "",
@@ -46,13 +46,14 @@ export const convergeProjectNote = async (workspaceRoot: string, name: string): 
 };
 
 // The text without the note's block and the blank lines it stood between; the text itself when it holds none. Pure.
-export const withoutProjectNote = (existing: string): string => {
+const withoutProjectNote = (existing: string): string => {
     const start = existing.indexOf(START);
-    if (start === -1) {
+    const endAt = start === -1 ? -1 : existing.indexOf(END, start);
+    // A block whose end the owner deleted is left alone: what follows it is theirs.
+    if (endAt === -1) {
         return existing;
     }
-    const endAt = existing.indexOf(END, start);
-    const end = endAt === -1 ? existing.length : endAt + END.length;
+    const end = endAt + END.length;
     const before = existing.slice(0, start).trimEnd();
     const after = existing.slice(end).trimStart();
     if (before === "") {

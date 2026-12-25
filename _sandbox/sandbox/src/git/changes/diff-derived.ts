@@ -4,6 +4,7 @@ import { diffContract } from "@intentic/sandbox-contract/contracts/diff.contract
 import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../../composition.js";
 import type { OrpcContext } from "../../app-env.js";
+import { opt, present } from "../../opt.js";
 import { type BlobLocation, createDiffLocator, DiffLocateError, type Which } from "./diff-locate.js";
 import { insideRel } from "@intentic/base/contained";
 
@@ -45,14 +46,14 @@ export const createDiffRoutes = (services: Services) => {
             throw error;
         }
         const relPath = shadowPath(located);
-        return services.derived.deriveBytes(services.workspace.root, bytes, { name: basename(query.path), ...(relPath === undefined ? {} : { relPath }) });
+        return services.derived.deriveBytes(services.workspace.root, bytes, { name: basename(query.path), ...opt("relPath", relPath) });
     };
 
     return i.router({
         derived: i.derived.handler(async ({ input }) => {
             try {
                 const [before, after] = await Promise.all([side(input, "before"), side(input, "after")]);
-                return { ...(before === undefined ? {} : { before }), ...(after === undefined ? {} : { after }) };
+                return present({ before, after });
             } catch (error) {
                 if (error instanceof DiffLocateError) {
                     throw new ORPCError(ORPC_CODE[error.status], { message: error.message });

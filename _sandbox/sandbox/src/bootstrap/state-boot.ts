@@ -16,11 +16,11 @@ import { resealS2sDbAt } from "../s2s/store/s2s-db.js";
 // shapes before any store opens, and committing that episode once the boot chain has converged, the point past which
 // nothing it converted needs undoing.
 
-export const stateRootsOf = (config: Config): StateRoots => ({ workspace: config.workspaceRoot, history: config.historyRoot, auth: authRootOf(config) });
+const stateRootsOf = (config: Config): StateRoots => ({ workspace: config.workspaceRoot, history: config.historyRoot, auth: authRootOf(config) });
 
 // Only the daemon that owns these volumes converts them: the container's claim holder, or a local daemon that is not
 // a run of the code from inside an agent session. Everyone else learns the stamp and converts on read.
-export const mayConverge = (traits: ProfileTraits, role: ContainerRole, env: NodeJS.ProcessEnv = process.env): boolean =>
+const mayConverge = (traits: ProfileTraits, role: ContainerRole, env: NodeJS.ProcessEnv = process.env): boolean =>
     role.container || (!traits.convergeHome && role.roots && env[AGENT_SESSION_ENV] === undefined);
 
 interface StateBoot {

@@ -1,3 +1,4 @@
+import { serialLock } from "@intentic/base/async";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,7 +54,7 @@ const world = async () => {
     };
     const services = fakeServices(members);
     const store = fileHubStore(join(await mkdtemp(join(tmpdir(), "hub-")), "connection-hub.json"));
-    const reconcile = createHubReconciler({ store, logger: pino({ level: "silent" }), whole: () => services });
+    const reconcile = createHubReconciler({ store, logger: pino({ level: "silent" }), whole: () => services }, serialLock());
     return { copies, devin, audited, store, reconcile };
 };
 
@@ -78,19 +79,20 @@ test("a shared key becomes an account here, follows its entry's changes, and goe
     expect((await store.read()).seen).toEqual([]);
 });
 
-test("a connection this sandbox saved stays when the computer stops sharing it back", async () => {
+test("a connection this sandbox saved waits out a locked keyring, is never made twice, and stays when it stops being shared", async () => {
     const { copies, devin, store, reconcile } = await world();
     devin.set("own", { id: "own", apiKey: "key-1", connectedAt: 1 });
-    const value = devinEnvelope("key-1");
-    copies["CONNECTION_DEVIN_CD34"] = value;
-    await store.update(() => ({
-        saved: [{ target: { type: "account", provider: "devin", id: "own" }, entry: "CONNECTION_DEVIN_CD34", machine: "rog", at: 1, pending: false }],
-        seen: [],
-    }));
+    const [entry, target] = ["CONNECTION_DEVIN_CD34", { type: "account", provider: "devin", id: "own" } as const];
+    // Sent while the keyring was locked: passes come and go before the owner unlocks it and the entry is shared back.
+    await store.update(() => ({ saved: [{ target, entry, machine: "rog", at: 1, pending: true }], seen: [{ entry, hash: "sent", target, made: false, at: 1 }] }));
     await reconcile();
+    copies[entry] = devinEnvelope("key-1");
+    await reconcile();
+    expect([...devin.keys()]).toEqual(["own"]);
+    expect((await store.read()).saved.map((saved) => saved.pending)).toEqual([false]);
     expect((await store.read()).seen.map((seen) => seen.made)).toEqual([false]);
 
-    delete copies["CONNECTION_DEVIN_CD34"];
+    delete copies[entry];
     await reconcile();
     expect([...devin.keys()]).toEqual(["own"]);
 });

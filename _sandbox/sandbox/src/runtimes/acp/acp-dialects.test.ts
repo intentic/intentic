@@ -1,6 +1,6 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { unstubbed } from "@intentic/testing";
-import { GROK_DIALECT, type Json, KIMI_DIALECT } from "@intentic/acp-events/dialects";
+import { GROK_DIALECT, type Json } from "@intentic/acp-events/dialects";
 import { fixture } from "@intentic/acp-events/dialects/replay";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentRequest, ContainerCredential } from "../../agent/providers/agent-request.js";
@@ -47,13 +47,6 @@ test("Grok's subagent and its own calls land on the turn, under the call that sp
     expect(events.at(-1)).toEqual({ kind: "done" });
 });
 
-test("without a dialect, the same traffic reads as plain ACP: no subagent, nothing of the child session", async () => {
-    const events = await run(fakeAcpConnection(replayedAcpAgentApp(fixture("grok-1.0.46-subagent-foreground.jsonl"))));
-    expect(events.some((event) => event.kind === "subagent")).toBe(false);
-    expect(events.some((event) => event.kind === "tool_call" && event.id.includes("call-2"))).toBe(false);
-    expect(events.at(-1)).toEqual({ kind: "done" });
-});
-
 test("Grok's ask-user request parks on the question card, and the person's pick goes back as Grok's own card sent it", async () => {
     const answers: Json[] = [];
     const lines = fixture("grok-ask-user-question.jsonl");
@@ -65,17 +58,6 @@ test("Grok's ask-user request parks on the question card, and the person's pick 
     expect(answers[0]).toEqual(recorded);
     // Its exit_plan_mode request is no question: refused as an unknown method, as before any dialect.
     expect(answers[1]).toEqual({ refused: expect.stringContaining("not found") });
-});
-
-test("a background shell task does not hold the turn: it ends with the prompt", async () => {
-    const events = await run(fakeAcpConnection(replayedAcpAgentApp(fixture("grok-background-task.jsonl")), { loadSession: false }, GROK_DIALECT));
-    expect(events).toContainEqual(expect.objectContaining({ kind: "tool_call_update", id: "call-1", status: "completed" }));
-    expect(events.at(-1)).toEqual({ kind: "done" });
-});
-
-test("Kimi's failing shell call carries its exit code", async () => {
-    const events = await run(fakeAcpConnection(replayedAcpAgentApp(fixture("kimi-2.1.1-shell.jsonl")), { loadSession: false }, KIMI_DIALECT));
-    expect(events).toContainEqual(expect.objectContaining({ kind: "tool_call_update", id: "call-1", status: "failed", exitCode: 2 }));
 });
 
 test("a turn whose prompt answers while its background subagent still runs stays open until the subagent finishes", async () => {

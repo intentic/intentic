@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import { MAIN_MOUNT, PACKAGE_STORE, SHARED_STATE } from "../../workload/worktree-paths.js";
-import type { WarmMount } from "./cargo-warm.js";
 import type { IsolationPlan } from "./isolation.js";
 import { OVERLAY_FS_NAME, overlayOptions } from "./layers/overlay-layers.js";
 
@@ -28,8 +27,6 @@ export interface MountFacts {
     readonly shelf: boolean;
     readonly store: boolean;
     readonly volatile: boolean;
-    // The warm Cargo layers this view mounts, each pinned to its snapshot (warmMountsOf).
-    readonly warm?: readonly WarmMount[];
 }
 
 // Where one mirror's overlay layer lives, outside the worktree; the fenced sandbox shares the convention.
@@ -56,12 +53,6 @@ export const mountTable = (plan: IsolationPlan, facts: MountFacts): MountEntry[]
         const options = overlayOptions(join(MAIN_MOUNT, rel), join(layer, "upper"), join(layer, "work"));
         entries.push({ source: OVERLAY_FS_NAME, target: join(plan.root, rel), type: "overlay", options: facts.volatile ? `${options},volatile` : options });
     }
-    // Last, over the checkout's own folders: a target's lower is a snapshot on the history volume, not the main checkout.
-    for (const warm of facts.warm ?? []) {
-        const layer = layerDirOf(plan, warm.rel);
-        const options = overlayOptions(warm.lower, join(layer, "upper"), join(layer, "work"));
-        entries.push({ source: OVERLAY_FS_NAME, target: join(plan.root, warm.rel), type: "overlay", options: facts.volatile ? `${options},volatile` : options });
-    }
     return entries;
 };
 
@@ -77,7 +68,7 @@ export const fstabOf = (entries: readonly MountEntry[]): string =>
 // were 314 spawns, each a fork and exec on a box already paging). Inside the namespace, `/work/<rel>` is the worktree's
 // `<rel>` unless a bind from the main checkout lies over it: there the main checkout's copy is the mount point, and it
 // already exists, since the walk found the mirror there.
-export const mountPointsOf = (plan: IsolationPlan, facts: Pick<MountFacts, "shelf" | "store" | "warm">): string[] => {
+export const mountPointsOf = (plan: IsolationPlan, facts: Pick<MountFacts, "shelf" | "store">): string[] => {
     const fromMain = [...SHARED_STATE, ...(facts.shelf ? [SHELF] : []), ...(facts.store ? [PACKAGE_STORE] : [])];
     const underMain = (rel: string): boolean => fromMain.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`));
     return [
@@ -86,6 +77,5 @@ export const mountPointsOf = (plan: IsolationPlan, facts: Pick<MountFacts, "shel
         ...(facts.shelf ? [join(plan.worktree, SHELF)] : []),
         ...(facts.store ? [join(plan.worktree, PACKAGE_STORE)] : []),
         ...plan.mirrors.filter((rel) => !underMain(rel)).map((rel) => join(plan.worktree, rel)),
-        ...(facts.warm ?? []).map((warm) => join(plan.worktree, warm.rel)),
     ];
 };

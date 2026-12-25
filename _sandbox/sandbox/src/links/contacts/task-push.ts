@@ -40,8 +40,8 @@ export interface TaskPusher {
     readonly nudge: (conversationId: string) => void;
     // As `nudge`, awaited: a status never pushed (a task filed waiting for the owner moved nothing a nudge hears) goes now.
     readonly push: (conversationId: string) => Promise<void>;
-    // Every live task looked at again; `boot` pushes each, and each settled in the last hour, whatever was pushed.
-    readonly sweep: (boot?: boolean) => Promise<void>;
+    // At boot: every live task pushed, and each settled in the last hour, whatever was pushed.
+    readonly resume: () => Promise<void>;
     // Answers the stop, which lets go of every update waiting out its five seconds.
     readonly start: () => () => void;
 }
@@ -150,25 +150,9 @@ const adoptFlights = async (deps: TaskPushDeps, state: PushState): Promise<void>
     }
 };
 
-const sweeperFor =
-    (deps: TaskPushDeps, state: PushState, look: (conversationId: string, force: boolean) => Promise<void>) =>
-    async (boot = false): Promise<void> => {
-        if (boot) {
-            await adoptFlights(deps, state);
-        }
-        const since = deps.now() - BOOT_SETTLED_MS;
-        for (const task of (await deps.book.lists()).flatMap((list) => list.tasks)) {
-            if (LIVE.has(task.state) || (boot && task.updatedAt >= since)) {
-                await look(task.conversationId, boot);
-            }
-        }
-        forgetSettled(state, since);
-    };
-
 export const createTaskPusher = (deps: TaskPushDeps): TaskPusher => {
     const state: PushState = { pushed: new Map(), flights: new Map(), serialize: keyedLock<string>() };
     const look = lookerFor(deps, state);
-    const sweep = sweeperFor(deps, state, look);
     // An update landed, or was let go: the next, if the status moved meanwhile.
     deps.outbox.onSettled(async (entry, settled) => {
         const conversationId = state.flights.get(entry.id);
@@ -188,7 +172,15 @@ export const createTaskPusher = (deps: TaskPushDeps): TaskPusher => {
             void look(conversationId, false).catch(warnFor(deps, conversationId));
         },
         push: (conversationId) => look(conversationId, false),
-        sweep,
+        resume: async () => {
+            await adoptFlights(deps, state);
+            const since = deps.now() - BOOT_SETTLED_MS;
+            for (const task of (await deps.book.lists()).flatMap((list) => list.tasks)) {
+                if (LIVE.has(task.state) || task.updatedAt >= since) {
+                    await look(task.conversationId, true);
+                }
+            }
+        },
         start: () => () => {
             for (const held of state.pushed.values()) {
                 clearTimeout(held.timer);

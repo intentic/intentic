@@ -1,4 +1,5 @@
 import type { Services } from "../../composition.js";
+import { fromContact } from "../messages/kinds.js";
 import { subscribeWorkspaceChanges } from "../../workspace/watch/workspace-watch.js";
 import { filesCallHandlers } from "./files-calls.js";
 import { createFilesHints } from "./files-hints.js";
@@ -12,10 +13,9 @@ type SharingServices = Pick<Services, "s2s" | "workspace" | "areas" | "textSearc
 
 // The mirroring side: `files.changed` heard, and every mirror kept.
 const startMirroring = (services: Pick<Services, "s2s" | "contactMirrors">): (() => void) => {
-    const unregister = services.s2s.kinds.register("files.changed", async ({ contact }) =>
-        contact === undefined
-            ? { refused: "not_contact", error: "only a contact says its files moved" }
-            : { stored: true, after: async () => services.contactMirrors.request(contact.id) },
+    const unregister = services.s2s.kinds.register(
+        "files.changed",
+        fromContact("says its files moved", async ({ id }) => ({ stored: true, after: async () => services.contactMirrors.request(id) })),
     );
     const stopMirrors = services.contactMirrors.start();
     return () => {

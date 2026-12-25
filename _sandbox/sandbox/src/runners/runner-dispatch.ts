@@ -12,7 +12,7 @@ import {
     runnerIncomingRef,
 } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { defaultGit } from "@intentic/base/git";
-import { whenAborted } from "@intentic/base/async";
+import { whenAborted, within } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { mainBranchOf } from "../git/agent-refs.js";
 import type { ConversationWorktree,AgentWorktrees } from "../conversations/worktrees/worktrees.js";
@@ -115,16 +115,6 @@ const relayContextOf = (services: DispatchServices, runnerId: string, conversati
         giveUpAfterMs: services.runnerGiveUpAfterMs,
         onLink: runnerLink === undefined ? undefined : (link) => runnerLink(conversationId, link),
     };
-};
-
-// Waits for `work` (whose own failures it reports itself) at most `ms`.
-const within = async (work: Promise<void>, ms: number): Promise<void> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-        await Promise.race([work, new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)))]);
-    } finally {
-        clearTimeout(timer);
-    }
 };
 
 /** How a turn whose runner could not prepare its workspace ends, nothing having run there: a spawned child placed on the
@@ -231,10 +221,8 @@ const pullOf = async (services: Pick<DispatchServices, "agentWorktrees" | "works
 // Chips and mentions alike: the runner resolves no path of the parent's, so everything the prompt points at ships as
 // bytes (runner-files.ts).
 // An attachment escaping the workspace is left behind (the turn names it; nothing of it crosses).
-const inlineAttachments = async (services: DispatchServices, turn: AgentTurn): Promise<RunnerTurn["attachments"]> => {
-    const inlined = await inlineFiles(services.workspace.root, services.logger, { mentions: [...(turn.attachments ?? []), ...(turn.mentions ?? [])] });
-    return inlined.files;
-};
+const inlineAttachments = async (services: DispatchServices, turn: AgentTurn): Promise<RunnerTurn["attachments"]> =>
+    (await inlineFiles(services.workspace.root, services.logger, { mentions: [...(turn.attachments ?? []), ...(turn.mentions ?? [])] })).files;
 
 // Hard-resets each repo whose incoming ref moved, the sanctioned way to move a checked-out branch, so diff, standing
 // and land read a runner's work like a local turn's. Best-effort: one repo's failure must not hide another's delivery.
@@ -582,7 +570,7 @@ export async function* dispatchRemoteTurn(
         atDone = deliverBranch(services, runnerId, sync("push"), worktree, applied).then((works) => {
             delivered = works;
         });
-        await within(atDone, services.doneDeliveryMs ?? DONE_DELIVERY_MS);
+        await within(atDone, services.doneDeliveryMs ?? DONE_DELIVERY_MS, undefined);
         const notices = await sweepArtifactsHome(home, Date.now() - openedAt + SWEEP_SLACK_MS);
         return [...workFrames(delivered, runnerId), ...notices, ...(await relayed(event))];
     };

@@ -1,6 +1,7 @@
 import { type PresenceReport, UNTOUCHED_AFTER_MS } from "@intentic/sandbox-contract/schemas/logs";
 import type { PresenceUser } from "@intentic/sandbox-contract/events/system-events";
 import type { Caller, VerifiedIdentity } from "../auth/auth.js";
+import { present } from "../opt.js";
 
 // Live connections keyed by clientId, removed in the stream's finally; no TTL sweep needed.
 const entries = new Map<string, PresenceUser>();
@@ -36,8 +37,7 @@ export const registerPresence = (clientId: string, identity: Caller): (() => voi
         email: identity.email,
         tier: identity.tier,
         idle: false,
-        ...(identity.name !== undefined ? { name: identity.name } : {}),
-        ...(identity.picture !== undefined ? { picture: identity.picture } : {}),
+        ...present({ name: identity.name, picture: identity.picture }),
     });
     broadcast();
     return () => {
@@ -68,11 +68,7 @@ export const updatePresence = (identity: VerifiedIdentity, report: PresenceRepor
         tier: entry.tier,
         idle: report.idle,
         ...(report.away === true ? { away: true } : {}),
-        ...(entry.name !== undefined ? { name: entry.name } : {}),
-        ...(entry.picture !== undefined ? { picture: entry.picture } : {}),
-        ...(report.view !== undefined ? { view: report.view } : {}),
-        ...(report.sessionId !== undefined ? { sessionId: report.sessionId } : {}),
-        ...(report.path !== undefined ? { path: report.path } : {}),
+        ...present({ name: entry.name, picture: entry.picture, view: report.view, sessionId: report.sessionId, path: report.path }),
     });
     broadcast();
 };

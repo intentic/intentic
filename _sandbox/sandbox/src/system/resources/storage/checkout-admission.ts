@@ -92,7 +92,7 @@ export const readHistorySpace = async (
 // reserve is the owner's figure, and a second press does not move it.
 const warned = new Set<string>();
 
-export interface CheckoutAdmission {
+interface CheckoutAdmission {
     // This disk's own reading; readHistorySpace at the root by default.
     readonly read?: () => Promise<HistorySpace>;
     // Whose second press goes past the floor (above); absent, none does.

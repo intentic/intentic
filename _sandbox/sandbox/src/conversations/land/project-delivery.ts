@@ -16,7 +16,7 @@ import { type DevicePairing, type DeviceReport, environmentOf } from "@intentic/
 import { isProjectDirName, projectRemoteDir } from "@intentic/sandbox-contract/ids/project-dir";
 import { sandboxIdFromUrl } from "@intentic/sandbox-contract/ids/hostnames";
 import type { WorkspaceEvent } from "@intentic/sandbox-contract/schemas/automations";
-import { defaultGit, type GitRunner, gitBytes } from "@intentic/base/git";
+import { defaultGit, gitBytes } from "@intentic/base/git";
 import { z } from "zod";
 import type { Services } from "../../composition.js";
 import { readObject } from "../../git/changes/blob-reader.js";
@@ -35,7 +35,6 @@ import { waitingLands } from "../delivery-arrivals.js";
 // A subscriber on `agent.landed`, so both doors a land goes through (a turn's own land, and a press of Land) are
 // covered by one reaction, and a land into a parent's checkout, which announces nothing, is never delivered. The
 // computer may be asleep: then the land waits in /history/project-deliveries.json and goes when it next connects.
-
 
 // The machine writes under a restore point and may merge many files; this bounds only a socket gone quiet.
 const DELIVERY_TIMEOUT_MS = 120_000;
@@ -222,10 +221,9 @@ export const deliveryOf = async (
     dir: string,
     from: string,
     tip: string,
-    git: GitRunner = defaultGit,
     maxBytes: number = PROJECT_DELIVERY_MAX_BYTES,
 ): Promise<DeliveryBuild> => {
-    const { stdout } = await git(dir, ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", from, tip]);
+    const { stdout } = await defaultGit(dir, ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", from, tip]);
     const files: DeliveredFile[] = [];
     const kept: Kept[] = [];
     let budget = maxBytes;
@@ -351,17 +349,6 @@ const deliveryBook = (historyRoot: string) => {
         waiting: (): number => waiting,
         read: async (): Promise<ProjectDeliveries> => counted(await file.read()),
         owed: async (landed: Landed): Promise<OwedDelivery | undefined> => counted(await file.read()).queue.find(sameLand(landed)),
-        // Takes this conversation's waiting land of this project out, for the land that carries it now.
-        take: async (landed: Landed): Promise<OwedDelivery | undefined> => {
-            let taken: OwedDelivery | undefined;
-            counted(
-                await file.update((current) => {
-                    taken = current.queue.find(sameLand(landed));
-                    return withoutLand(current, landed);
-                }),
-            );
-            return taken;
-        },
         enqueue: async (owed: OwedDelivery): Promise<void> => {
             counted(await file.update((current) => ({ ...current, queue: [...withoutLand(current, owed).queue, owed] })));
         },
@@ -554,20 +541,6 @@ export const createProjectDelivery = (
         await record(owed, verdict);
     };
 
-    // What is owed for this land: a fresh one carries this conversation's land of the project still waiting, from where
-    // that one started; a retry is the waiting entry itself, unless a later land already carried it.
-    const owedFor = async (
-        landed: Landed,
-        origin: "land" | "retry",
-    ): Promise<{ readonly owed: OwedDelivery; readonly carried: boolean } | undefined> => {
-        if (origin === "retry") {
-            const current = await book.owed(landed);
-            return current === undefined ? undefined : { owed: current, carried: true };
-        }
-        const earlier = await book.take(landed);
-        return { owed: { ...landed, from: earlier?.from ?? landed.from, queuedAt: earlier?.queuedAt ?? now() }, carried: earlier !== undefined };
-    };
-
     // The machine asked (unless the land changed nothing it could be sent), and its answer carried into the sandbox's
     // copy and onto the card.
     const send = async (owed: OwedDelivery, built: DeliveryBuild, folder: string | undefined, client: DeliveryClient | undefined): Promise<void> => {
@@ -609,7 +582,7 @@ export const createProjectDelivery = (
 
     // What a land carries, read off git; a read that broke or ran past the ceiling settles it here.
     const build = async (owed: OwedDelivery, folder: string | undefined): Promise<DeliveryBuild | undefined> => {
-        const built = await deliveryOf(deps.agentWorktrees.mainDir(owed.project), owed.from, owed.tip, defaultGit, maxBytes).catch(
+        const built = await deliveryOf(deps.agentWorktrees.mainDir(owed.project), owed.from, owed.tip, maxBytes).catch(
             async (cause: unknown) => {
                 await settle(owed, {
                     state: "failed",
@@ -634,19 +607,19 @@ export const createProjectDelivery = (
 
     // One land (or a waiting one again), whole: where it goes, what it carries, the machine's answer, and the card.
     const attempt = async (landed: Landed, origin: "land" | "retry"): Promise<void> => {
-        if (origin === "retry" && (await book.owed(landed)) === undefined) {
-            return;
+        const earlier = await book.owed(landed);
+        if (origin === "retry" && earlier === undefined) {
+            return; // A later land carried it already.
         }
         const where = await locate(deps, book, landed.project);
-        const owing = await owedFor(landed, origin);
-        if (owing === undefined) {
-            return;
-        }
-        const { owed, carried } = owing;
+        // A fresh land carries this conversation's land of the project still waiting, from where that one started. The entry
+        // stays queued until this attempt settles or replaces it, so one that breaks leaves the earlier land waiting.
+        const owed: OwedDelivery =
+            origin === "retry" && earlier !== undefined ? earlier : { ...landed, from: earlier?.from ?? landed.from, queuedAt: earlier?.queuedAt ?? now() };
         if (where.kind === "none") {
             // Detached while it waited: said, rather than waiting for good. A fresh land into a folder attached nowhere
             // is simply not a delivery.
-            if (carried) {
+            if (earlier !== undefined) {
                 await settle(owed, { state: "failed", applied: 0, conflicts: [], reason: NOT_ATTACHED });
             }
             return;

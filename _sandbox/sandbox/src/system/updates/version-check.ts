@@ -5,8 +5,6 @@ import { isNewer } from "@intentic/sandbox-contract/state/versions";
 import { onMachineWoke } from "../../seams/sleep/machine-woke.js";
 import { isDevBuild } from "../../version.js";
 
-export { isNewer };
-
 const LATEST_URL = "https://api.github.com/repos/intentic/intentic/releases/latest";
 const TOKEN_URL = "https://ghcr.io/token?scope=repository:intentic/sandbox:pull&service=ghcr.io";
 const MANIFEST_URL = "https://ghcr.io/v2/intentic/sandbox/manifests/";
@@ -141,7 +139,7 @@ export const watchStableOnce = async (): Promise<void> => {
 export const CHASE_DELAYS_MS = [0, 60_000, 3 * 60_000, 10 * 60_000, 30 * 60_000] as const;
 
 // Runs `run` after `ms`, answering how to call it off; a test hands in one that does not make it wait.
-export type ChaseWait = (run: () => void, ms: number) => () => void;
+type ChaseWait = (run: () => void, ms: number) => () => void;
 
 const timerWait: ChaseWait = (run, ms) => {
     const timer = setTimeout(run, ms);
@@ -193,7 +191,7 @@ export const noticeSeenVersions = (seen: readonly string[], running: string | un
 // Boot-time background refresh: warms the cache now, then hourly, with `:stable` watched in between (STABLE_POLL_MS),
 // all unref'd so they never hold the event loop open. A dev build never checks, since its unstamped 0.0.0 baked version
 // would report a permanent, unfixable update prompt.
-export interface VersionCheck {
+interface VersionCheck {
     readonly stop: () => void;
     // Versions the owner's computers announced, and the one this sandbox runs (noticeSeenVersions).
     readonly notice: (seen: readonly string[], running: string | undefined) => void;

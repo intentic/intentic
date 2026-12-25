@@ -12,6 +12,7 @@ import {
     fileDigest,
     keepArtifactCopy,
 } from "../../workspace/files/stored/stored-artifacts.js";
+import { olderRunner } from "../live/runner-calls.js";
 import type { RunnerHub } from "../runner-peer.js";
 
 /* FILES A RUNNER'S TURN MADE, BROUGHT HOME IN PIECES. A file past one socket frame (a take, a trace, a PDF of scans)
@@ -146,7 +147,7 @@ export const sweepArtifactsHome = async (context: ArtifactsHomeContext, withinMs
     try {
         listed = await client.listArtifacts({ withinMs: Math.max(1, Math.ceil(withinMs)) }, askOptions());
     } catch (error) {
-        if (!(error instanceof ORPCError && error.code === "NOT_FOUND")) {
+        if (!olderRunner(error)) {
             context.logger.warn({ err: error, runner: context.runnerId }, "runner dispatch: the runner's artifacts could not be listed");
         }
         return [];

@@ -28,7 +28,7 @@ import { cleanCategory } from "../storage-clean.js";
    gets them from it. A clone made or changed in the last day, or one a running program names, is the plan's to keep
    (../storage-catalog.ts). Daily, and on the Storage card's clean, and when the disk is short. */
 
-export type CompactOutcome = "compacted" | "whole" | "failed";
+type CompactOutcome = "compacted" | "whole" | "failed";
 
 // Git's rewrite holds the old store and the new two at once: room for all of it, and a margin the disk keeps after.
 const ROOM_MARGIN_BYTES = 2 * 2 ** 30;
@@ -149,7 +149,7 @@ export const compactClone = async (dir: string, deps: { readonly logger: Pick<Lo
     }
 };
 
-export interface ReferenceClonesDeps {
+interface ReferenceClonesDeps {
     // The volumes as the Storage scan resolves them (disk-storage.ts resolveStorageRoots), read at each run.
     readonly roots: () => Promise<StorageRoots>;
     readonly logger: Pick<Logger, "info" | "warn">;

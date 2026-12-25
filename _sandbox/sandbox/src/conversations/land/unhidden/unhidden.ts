@@ -80,13 +80,7 @@ const foldersAbove = (path: string): string[] => {
  */
 export const ignoredBeforeLand = async (main: string, from: string, tip: string, git: GitRunner): Promise<IgnoredBefore | undefined> => {
     const written = materializedPaths((await git(main, ["diff", "--name-only", "--no-renames", "-z", from, tip])).stdout);
-    const changed = written.filter(isIgnoreFile);
-    if (changed.length === 0) {
-        return undefined;
-    }
-    const folders = [...new Set(changed.map(folderOf))];
-    const scope = folders.includes("") ? [] : ["--", ...folders];
-    const rows = materializedPaths((await git(main, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z", ...scope])).stdout);
+    const rows = await ignoredUnderFolders(main, written.filter(isIgnoreFile), git);
     return rows.length === 0 ? undefined : { rows, written: new Set(written) };
 };
 
@@ -124,7 +118,9 @@ const unhiddenByRow = (rows: readonly string[], shown: readonly string[]): Map<s
     for (const path of shown) {
         const row = rowHiding(path, files, folders);
         if (row !== undefined) {
-            byRow.set(row, [...(byRow.get(row) ?? []), path]);
+            const held = byRow.get(row) ?? [];
+            held.push(path);
+            byRow.set(row, held);
         }
     }
     return byRow;
@@ -193,8 +189,7 @@ const sizesOf = async (main: string, paths: readonly string[]): Promise<Map<stri
     return sizes;
 };
 
-// Entries summed per key, sorted by path.
-const summed = <T extends UnhiddenEntry>(entries: Iterable<[string, T]>): T[] => [...new Map(entries).values()].toSorted((a, b) => (a.path < b.path ? -1 : 1));
+const byPath = <T extends UnhiddenEntry>(entries: ReadonlyMap<string, T>): T[] => [...entries.values()].toSorted((a, b) => (a.path < b.path ? -1 : 1));
 
 /**
  * After the write, still under the repo lock: moves or hides what the write put on show that `before` had hidden.
@@ -217,14 +212,15 @@ export const settleUnhidden = async (repo: string, main: string, before: Ignored
             const was = moved.get(key) ?? { path: place.move.from, to: place.move.to, files: 0, bytes: 0 };
             moved.set(key, { ...was, files: was.files + went.length, bytes: was.bytes + went.reduce((sum, file) => sum + (sizes.get(file) ?? 0), 0) });
         }
-        const stayed = files.filter((file) => !went.includes(file));
+        const gone = new Set(went);
+        const stayed = files.filter((file) => !gone.has(file));
         if (stayed.length > 0) {
             keptByRow.set(row, stayed);
         }
     });
     await pruneEmptiedDirs(main, [...byRow.keys()].filter((row) => !keptByRow.has(row)).map((row) => row.replace(/\/$/u, "")));
     const kept = await hideInPlace(main, byRow, keptByRow, sizes, before.written);
-    return moved.size === 0 && kept.length === 0 ? undefined : { repo, moved: summed(moved), kept };
+    return moved.size === 0 && kept.length === 0 ? undefined : { repo, moved: byPath(moved), kept };
 };
 
 // Hides what stayed by the rows that hid it before: a folder row whose every file stayed by the row itself (what the old
@@ -248,7 +244,7 @@ const hideInPlace = async (
         const was = entries.get(path) ?? { path, files: 0, bytes: 0 };
         entries.set(path, { path, files: was.files + stayed.length, bytes: was.bytes + stayed.reduce((sum, file) => sum + (sizes.get(file) ?? 0), 0) });
     }
-    return summed(entries);
+    return byPath(entries);
 };
 
 // What each planned write into a main tree had hidden, keyed by repo, read before any write; a write the delta of which

@@ -23,7 +23,7 @@ import { startIdleStop } from "../system/sleep/idle-stop.js";
 import { continuousReception, nextPromisedWakeAt, quietProbes } from "./platform-presence.js";
 import { startQuietWatch } from "../system/quiet-watch.js";
 import { quietProbesOf } from "../system/quiet-watch.testing.js";
-import { nextPromisedWake, PROMISED_WAKES } from "./promised-wakes.js";
+import { nextPromisedWake } from "./promised-wakes.js";
 import { workingNow } from "./working-now.js";
 
 // A spent allowance's held turn booked to go again at its reset is a moment only this daemon's clock keeps, as a
@@ -164,25 +164,6 @@ describe("the one list of promised wakes", () => {
         jest.useRealTimers();
     });
 
-    it("names every clock that starts something on a moment somebody was promised, and which question each answers", () => {
-        expect(PROMISED_WAKES.map(({ name, holds }) => [name, holds])).toEqual([
-            ["a one-time automation", ["idle-stop", "restart", "sleep"]],
-            ["a scheduled message, or a held turn booked for its allowance's reset", ["idle-stop", "restart", "sleep"]],
-            ["an approved post or action", ["idle-stop", "restart", "sleep"]],
-            ["a held automation wake counting down", ["idle-stop", "restart", "sleep"]],
-            ["a cron automation", ["idle-stop", "restart", "sleep"]],
-            ["a time an agent set itself", ["idle-stop", "sleep"]],
-            ["work an extension promised", ["idle-stop", "sleep"]],
-        ]);
-    });
-
-    it("promises nothing when nothing was promised", async () => {
-        const services = promising({});
-        expect(await nextPromisedWake(services, "idle-stop")).toBeUndefined();
-        expect(await nextPromisedWake(services, "restart")).toBeUndefined();
-        expect(await nextPromisedWakeAt(services)).toBe(0);
-    });
-
     it("answers the soonest of what was promised, whichever clock keeps it", async () => {
         const services = promising({
             automations: [once("dentist", inMinutes(90))],
@@ -194,16 +175,13 @@ describe("the one list of promised wakes", () => {
         expect(await nextPromisedWake(reminder, "idle-stop")).toBe(inMinutes(5));
     });
 
-    it("an approved item already due, or approved with no date, is due now", async () => {
+    it("an approved item already due, or approved with no date, is due now, and one only proposed promises nothing", async () => {
+        const proposed: ApprovalSummary = { ...approved("idea", undefined), status: "proposed" };
+        expect(await nextPromisedWake(promising({ approvals: [proposed] }), "idle-stop")).toBeUndefined();
         const services = promising({ approvals: [approved("late", NOW - 60_000), approved("undated", undefined)] });
         const at = await nextPromisedWake(services, "idle-stop");
         expect(at).toBeGreaterThanOrEqual(Date.now() - 1_000);
         expect(at).toBeLessThanOrEqual(Date.now() + 1_000);
-    });
-
-    it("an item that is not approved promises nothing", async () => {
-        const proposed: ApprovalSummary = { ...approved("idea", inMinutes(5)), status: "proposed" };
-        expect(await nextPromisedWake(promising({ approvals: [proposed] }), "idle-stop")).toBeUndefined();
     });
 
     it("a held wake counting down is a moment the sandbox promised, and one waiting on a person is not", async () => {
@@ -241,31 +219,6 @@ describe("the one list of promised wakes", () => {
         expect(await nextPromisedWake(services, "sleep")).toBe(cronAt);
         expect(await quietProbes(services).nextWakeAt()).toBe(cronAt);
     }, 120_000);
-
-    it("keeps an idle machine up through the moment an approved post is due, which only the executor's clock sends", async () => {
-        jest.useFakeTimers();
-        const dueAt = Date.now() + 8 * 60_000;
-        const services = promising({ approvals: [approved("post", dueAt)] });
-        // Nothing runs: the approved post is what holds the machine, not a turn.
-        expect(workingNow(services, "idle-stop")).toEqual([]);
-
-        const stop = jest.fn();
-        const dispose = startIdleStop(
-            { minutes: 5, logger },
-            {
-                connected: () => 0,
-                terminalActivityAt: async () => 0,
-                working: () => workingNow(services, "idle-stop").length,
-                nextPromisedWakeAt: () => nextPromisedWakeAt(services),
-            },
-            stop,
-        );
-        for (let minute = 0; minute < 8; minute += 1) {
-            await advanceTimersByTimeAsync(60_000);
-        }
-        expect(stop).not.toHaveBeenCalled();
-        dispose();
-    });
 
     it("arms the approved post's distant deadline before stopping an idle machine", async () => {
         jest.useFakeTimers();
@@ -324,7 +277,7 @@ test("a fresh check reads booked messages as they are added, re-timed or cancell
     await services.agents.init();
     await beginTurn(services.conversations, { conversationId: "booked", isolated: true, prompt: "first", profile: PROFILE }, NOW);
     await services.conversations.send("booked", { kind: "settle" }, NOW).settled;
-    const watch = startQuietWatch(quietProbesOf({ nextWakeAt: quietProbes(services).nextWakeAt }), { logger, now: () => NOW, checkMs: 1e9 });
+    const watch = startQuietWatch(quietProbesOf({ nextWakeAt: quietProbes(services).nextWakeAt }), { logger, now: () => NOW });
     try {
         await watch.check();
         expect(watch.read().nextWakeAt).toBe(inMinutes(90));

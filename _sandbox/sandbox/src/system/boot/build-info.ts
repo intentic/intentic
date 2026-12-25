@@ -11,7 +11,7 @@ import { buildId, version } from "../../version.js";
 // either the commit is simply absent, as it is for a checkout's dist mounted over the image's. builtAt falls back to
 // the instant buildId() names (version.ts).
 
-export interface BuildInfo {
+interface BuildInfo {
     readonly version: string;
     readonly commit?: string;
     readonly builtAt?: string;
@@ -37,26 +37,19 @@ const stamped = (): z.infer<typeof StampFile> => {
     }
 };
 
-let info: BuildInfo | undefined;
-
-/** This process's build, read once. */
-export const buildInfo = (env: NodeJS.ProcessEnv = process.env): BuildInfo => {
-    if (info !== undefined) {
-        return info;
-    }
+const readBuildInfo = (): BuildInfo => {
     const file = stamped();
-    const commit = Stamp.parse(env["INTENTIC_COMMIT"]) ?? Stamp.parse(env["SOURCE_COMMIT"]) ?? file.commit;
+    const commit = Stamp.parse(process.env["INTENTIC_COMMIT"]) ?? Stamp.parse(process.env["SOURCE_COMMIT"]) ?? file.commit;
     const id = buildId();
     const newest = Number(id.slice(id.lastIndexOf(":") + 1));
     const builtAt = file.builtAt ?? (newest > 0 ? new Date(newest).toISOString() : undefined);
-    info = { version, ...opt("commit", commit), ...opt("builtAt", builtAt) };
-    return info;
+    return { version, ...opt("commit", commit), ...opt("builtAt", builtAt) };
 };
+
+let info: BuildInfo | undefined;
+
+/** This process's build, read once. */
+export const buildInfo = (): BuildInfo => (info ??= readBuildInfo());
 
 /** "0.0.0 (commit 1a2b3c4d5e6f)", for a log line. */
 export const buildText = (build: BuildInfo): string => `${build.version}${build.commit === undefined ? "" : ` (commit ${build.commit.slice(0, 12)})`}`;
-
-/** Test seam: forgets the build read. */
-export const resetBuildInfo = (): void => {
-    info = undefined;
-};

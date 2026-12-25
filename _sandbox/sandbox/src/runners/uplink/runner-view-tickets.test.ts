@@ -1,6 +1,6 @@
 import type { Caller } from "../../auth/auth.js";
 import type { PersistedAgent } from "../../conversations/registry/agents-store.js";
-import { createRunnerViewTickets, mintRunnerViewTicket, type RunnerViewDeps, RunnerViewRefused, type RunnerViewRequest } from "./runner-view-tickets.js";
+import { createRunnerViewTickets, type RunnerViewDeps, RunnerViewRefused, type RunnerViewRequest } from "./runner-view-tickets.js";
 
 const maintainer: Caller = { email: "Maint@Example.test", tier: "maintainer" };
 const writer: Caller = { email: "writer@example.test", tier: "writer" };
@@ -108,10 +108,5 @@ describe("a runner view ticket", () => {
         const { path } = tickets.mint(deps, { identity: maintainer, runner: "r1", conversationId: "c1", kind: "terminal", session: "t" });
         tickets.revoke("maint@example.test");
         expect(tickets.redeem({ runner: "r1", path: "/system/terminal", query: queryOf(path) })).toMatchObject({ allowed: false });
-    });
-
-    test("mints from a table of its own when none is named", () => {
-        const minted = mintRunnerViewTicket(depsOf(agent("r1"), true), { identity: undefined, runner: "r1", conversationId: "c1", kind: "terminal", session: "t" });
-        expect(minted.path).toContain("/system/runner-view/r1/system/terminal?session=t&ticket=");
     });
 });

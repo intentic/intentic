@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { SandboxUsage } from "@intentic/sandbox-contract/schemas/metrics";
+import { opt, present } from "../../opt.js";
 
 // The sandbox's own cgroup v2 figures, raw, for CPU, pressure and the minute log; /proc/pressure describes the host and
 // stands in only where the cgroup keeps none. Whether there is room is not read here: that is the resource budget's one
@@ -45,7 +46,7 @@ export const readPressure = async (read: ReadText = readText): Promise<Pressure>
 };
 
 // A single-number file; `max`, empty and unreadable all mean no value.
-const numeric = (text: string | undefined): number | undefined => {
+export const cgroupNumber = (text: string | undefined): number | undefined => {
     const trimmed = text?.trim() ?? "";
     return /^\d+$/u.test(trimmed) ? Number(trimmed) : undefined;
 };
@@ -99,13 +100,7 @@ const memoryBreakdownOf = (memory: Readonly<Record<string, number>>): SandboxUsa
         fileBytes === undefined || inactiveFileCacheBytes === undefined
             ? undefined
             : memoryCounter(fileBytes - inactiveFileCacheBytes - (sharedMemoryBytes ?? 0));
-    const breakdown = {
-        ...(anonymousBytes === undefined ? {} : { anonymousBytes }),
-        ...(sharedMemoryBytes === undefined ? {} : { sharedMemoryBytes }),
-        ...(countedFileCacheBytes === undefined ? {} : { countedFileCacheBytes }),
-        ...(kernelBytes === undefined ? {} : { kernelBytes }),
-        ...(inactiveFileCacheBytes === undefined ? {} : { inactiveFileCacheBytes }),
-    };
+    const breakdown = present({ anonymousBytes, sharedMemoryBytes, countedFileCacheBytes, kernelBytes, inactiveFileCacheBytes });
     return Object.keys(breakdown).length === 0 ? undefined : breakdown;
 };
 
@@ -127,9 +122,8 @@ export const readCgroup = async (read: ReadText = readText): Promise<CgroupReadi
     // `max 100000` is no quota; `150000 100000` is one and a half cores.
     const [quota, period] = (cpuMax ?? "").trim().split(/\s+/u);
     const cores = Number(quota) / Number(period);
-    const memoryBytes = numeric(current);
+    const memoryBytes = cgroupNumber(current);
     const memory = flatKeyed(memoryStat);
-    const memoryBreakdown = memoryBreakdownOf(memory);
     return {
         cpuUsageMicros: cpu["usage_usec"],
         cpuThrottle:
@@ -139,10 +133,10 @@ export const readCgroup = async (read: ReadText = readText): Promise<CgroupReadi
         cpuQuotaCores: Number.isFinite(cores) && cores > 0 ? cores : undefined,
         memoryBytes,
         workingSetBytes: memoryBytes === undefined ? undefined : Math.max(0, memoryBytes - (memory["inactive_file"] ?? 0)),
-        memoryLimitBytes: numeric(max),
-        ...(memoryBreakdown === undefined ? {} : { memoryBreakdown }),
-        swapBytes: numeric(swap),
-        swapLimitBytes: numeric(swapMax),
+        memoryLimitBytes: cgroupNumber(max),
+        ...opt("memoryBreakdown", memoryBreakdownOf(memory)),
+        swapBytes: cgroupNumber(swap),
+        swapLimitBytes: cgroupNumber(swapMax),
         memoryEvents: flatKeyed(events),
         pressure,
     };

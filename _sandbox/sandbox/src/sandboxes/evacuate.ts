@@ -2,7 +2,7 @@ import { evacuationFits, type SandboxEvacuateAsk, type SandboxEvacuateLine, type
 import type { Device } from "@intentic/sandbox-contract/schemas/devices";
 import { ORPCError } from "@orpc/server";
 import { backgroundLines, HANDOVER, planEditorMove, startEditorMove } from "./editor-move.js";
-import type { MoveGateDeps } from "./move-gate.js";
+import { gigabytes, type MoveGateDeps } from "./move-gate.js";
 import { ownSandboxes } from "./sandbox-backups.js";
 
 /* EMPTYING A COMPUTER (2026-12-15, sandboxMoves.evacuatePlan / sandboxMoves.evacuate): every sandbox on one of the
@@ -21,7 +21,7 @@ const hostOf = (devices: readonly Device[], hostId: string): Device => {
 };
 
 /** The sandboxes to move, in order: the asked ones (or every one `from` keeps), the page's own last. Pure. */
-export const evacuationOrder = (from: Device, slugs: readonly string[] | undefined, self: string | undefined): string[] => {
+const evacuationOrder = (from: Device, slugs: readonly string[] | undefined, self: string | undefined): string[] => {
     const chosen = slugs ?? ownSandboxes(from.sandboxes ?? []);
     return [...chosen.filter((slug) => slug !== self), ...chosen.filter((slug) => slug === self)];
 };
@@ -52,8 +52,6 @@ export const planEvacuation = async (deps: MoveGateDeps, ask: SandboxEvacuateAsk
     }
     return plan;
 };
-
-const gigabytes = (bytes: number): string => `${(bytes / 1e9).toFixed(1)} GB`;
 
 /** One sandbox's move, its lines passed on: how it ended. */
 const moveOne = async (

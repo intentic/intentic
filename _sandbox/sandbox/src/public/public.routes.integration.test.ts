@@ -9,7 +9,7 @@ import { PUBLIC_DIR } from "@intentic/workspace-ignore";
 import { errorCode, routesClient } from "../harness/route-client.testing.js";
 import { testConfig } from "../env.config.testing.js";
 import { workspacePaths } from "../workspace/workspace.js";
-import { createPublicRoutes, type PublicRoutesDeps } from "./public.routes.js";
+import { createPublicRoutes } from "./public.routes.js";
 
 // The owner's side of the outbox; unpublish feeds a browser path to a recursive rm, so refusals matter most.
 
@@ -22,13 +22,8 @@ const outboxWorkspace = async (): Promise<ReturnType<typeof workspacePaths>> => 
     return workspacePaths(root);
 };
 
-const publicDeps = (workspace: ReturnType<typeof workspacePaths>, overrides: Partial<PublicRoutesDeps> = {}): PublicRoutesDeps => ({
-    config: { ...testConfig, zone: "example.com", connectToken: "tok" },
-    workspace,
-    ...overrides,
-});
-
-const client = (workspace: ReturnType<typeof workspacePaths>) => routesClient(publicContract, createPublicRoutes(publicDeps(workspace)));
+const client = (workspace: ReturnType<typeof workspacePaths>) =>
+    routesClient(publicContract, createPublicRoutes({ config: { ...testConfig, zone: "example.com", connectToken: "tok" }, workspace }));
 
 // Must compare the resolved path, not the raw input, or a spelling like `./share` would bypass the guard while rm
 // removes it and the link row still promises it.
@@ -41,27 +36,12 @@ test("unpublish refuses the share directory however the path is spelled", async 
     }
 });
 
-test("unpublish withdraws an ordinary published file", async () => {
-    const workspace = await outboxWorkspace();
-    await expect(client(workspace).unpublish({ path: "notes.md" })).resolves.toEqual({ ok: true });
-    expect(existsSync(join(workspace.root, PUBLIC_DIR, "notes.md"))).toBe(false);
-    // The share tree is untouched by an unrelated withdrawal.
-    expect(existsSync(join(workspace.root, PUBLIC_DIR, SHARE_DIR, "index.html"))).toBe(true);
-});
-
 test("unpublish refuses a path that leaves the outbox", async () => {
     const workspace = await outboxWorkspace();
     const outside = join(workspace.root, "keep.txt");
     await writeFile(outside, "not published");
     expect(await errorCode(client(workspace).unpublish({ path: "../keep.txt" }))).toBe("BAD_REQUEST");
     expect(existsSync(outside)).toBe(true);
-});
-
-// Shared conversations aren't in this list; they have their own list, titles, and withdraw action.
-test("list reports published files and omits the shared conversations", async () => {
-    const workspace = await outboxWorkspace();
-    const listed = await client(workspace).list();
-    expect(listed.files.map((file) => file.path)).toEqual(["notes.md"]);
 });
 
 // A folder linking into the vault passes a lexical check (`notes/k/x.json` names no control-plane path) while the copy
@@ -86,11 +66,17 @@ test("publish refuses a file reached through a symlinked folder out of the works
     expect(await readdir(join(workspace.root, PUBLIC_DIR))).not.toContain("host.txt");
 });
 
-test("publish copies an ordinary file", async () => {
+test("a file is published by copying it, listed without the shared conversations, and withdrawn alone", async () => {
     const workspace = await outboxWorkspace();
     await writeFile(join(workspace.root, "report.md"), "# report");
     await expect(client(workspace).publish({ path: "report.md" })).resolves.toMatchObject({ path: "report.md" });
     expect(await readFile(join(workspace.root, PUBLIC_DIR, "report.md"), "utf8")).toBe("# report");
+    expect((await client(workspace).list()).files.map((file) => file.path)).toEqual(["notes.md", "report.md"]);
+
+    await expect(client(workspace).unpublish({ path: "notes.md" })).resolves.toEqual({ ok: true });
+    expect((await client(workspace).list()).files.map((file) => file.path)).toEqual(["report.md"]);
+    expect(existsSync(join(workspace.root, "report.md"))).toBe(true);
+    expect(existsSync(join(workspace.root, PUBLIC_DIR, SHARE_DIR, "index.html"))).toBe(true);
 });
 
 // A folder in the outbox linking elsewhere would carry a recursive rm out of it while the path still reads as inside.

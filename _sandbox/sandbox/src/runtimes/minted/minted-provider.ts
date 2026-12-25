@@ -43,8 +43,8 @@ const SEED_MODELS: Record<MintedProvider, readonly Model[]> = {
 // `Record`, not a lookup with a fallback: a provider without a driver would be a Connect button that throws when
 // pressed, found by a user instead of the compiler.
 const LOGIN_DRIVERS: Record<MintedProvider, MintedLoginDriver> = {
-    meta: metaLoginDriver(),
-    zai: zaiLoginDriver(),
+    meta: metaLoginDriver,
+    zai: zaiLoginDriver,
 };
 
 // One provider's slice: its store, per-estate catalogs and sign-in, held together since a catalog must read its own
@@ -128,10 +128,6 @@ export const createMintedSlice = (input: { readonly authRoot: string; readonly l
     });
     return { minted: Object.fromEntries(slices) as MintedSlices };
 };
-
-// The seed floor a provider falls back to, for the test that asserts every minted provider has one that its own
-// ordering rule would actually seat first.
-export const seedModelsOf = (provider: MintedProvider): readonly Model[] => SEED_MODELS[provider];
 
 // No adapter of its own: Z.ai rides the Claude Code loop, and Meta's own loop is Muse Code (runtimes/muse), an adapter
 // that also serves endpoints, so it sits in the runtime table beside ACP's. What's left is what every provider owes: a

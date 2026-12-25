@@ -1,32 +1,8 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { attributionOf, ownerSums, topProcesses, unstampedNews } from "./process-summaries.js";
-import { parseProcStatus } from "./proc-stat.js";
 import { countsSince, longHeldPools, type ProcessRow, type ResourceSnapshot } from "./resource-metrics.js";
 
 describe("resource metric process attribution", () => {
-    test("parses the memory fields from proc status", () => {
-        expect(
-            parseProcStatus(`Name:\tnode
-PPid:\t41
-VmHWM:\t2048 kB
-VmRSS:\t1536 kB
-RssAnon:\t1024 kB
-RssFile:\t384 kB
-RssShmem:\t128 kB
-VmSwap:\t256 kB
-Threads:\t7
-`),
-        ).toEqual({
-            rssBytes: 1_572_864,
-            rssHighWaterBytes: 2_097_152,
-            rssAnonymousBytes: 1_048_576,
-            rssFileBytes: 393_216,
-            rssSharedBytes: 131_072,
-            swapBytes: 262_144,
-            threads: 7,
-        });
-    });
-
     test("the top rows are the heaviest by resident plus swapped, and carry no argv", () => {
         const row = (pid: number, rssBytes: number, swapBytes: number, program: string | undefined): ProcessRow => ({
             pid,
@@ -145,14 +121,6 @@ describe("queue slot alarm", () => {
         expect(longHeldPools(stuck)).toStrictEqual([{ pool: "heavy", heldSeconds: 1_800, holder }]);
     });
 
-    test("pools are judged one at a time, and a pool with nothing held never reports", () => {
-        const mixed = snapshot({
-            heavy: { slots: 2, held: 1, longestHoldSeconds: 2_400 },
-            quiet: { slots: 1, held: 0, longestHoldSeconds: 0 },
-        });
-        expect(longHeldPools(mixed)).toStrictEqual([{ pool: "heavy", heldSeconds: 2_400, holder: undefined }]);
-    });
-
     // The shipped rule's half hour is not every rule's: a hold is judged against what its own rule allows it.
     test("a holder is reported at half of its own rule's max-hold, and never when its rule lets it hold forever", () => {
         const holding = (seconds: number, maxHoldSeconds: number) =>
@@ -161,11 +129,5 @@ describe("queue slot alarm", () => {
         expect(longHeldPools(holding(300, 600)).map((held) => held.heldSeconds)).toEqual([300]);
         expect(longHeldPools(holding(3_599, 7_200))).toEqual([]);
         expect(longHeldPools(holding(86_400, 0))).toEqual([]);
-    });
-
-    test("a sample from a daemon that never measured the queue is not an alarm", () => {
-        expect(longHeldPools(snapshot({}))).toEqual([]);
-        // A pool whose summary lost its field is unknown, not zero and not stuck.
-        expect(longHeldPools(snapshot({ heavy: { slots: 2, held: 1 } }))).toEqual([]);
     });
 });

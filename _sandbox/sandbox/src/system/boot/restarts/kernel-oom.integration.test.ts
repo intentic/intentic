@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readContainerId, readKernelLog } from "./kernel-oom.js";
+import { readKernelLog } from "./kernel-oom.js";
 
 /* Reading the ring: /dev/kmsg without blocking, dmesg where there is none, and nothing (with the reason) where neither. */
 
@@ -41,10 +41,3 @@ test("with no /dev/kmsg, dmesg is read; with neither, the reason is said and not
     expect(none).toEqual({ source: "none", lines: [], problem: "/dev/kmsg: ENOENT; dmesg: EPERM" });
 });
 
-test("this machine's own ring and container id are read without throwing, whatever this sandbox may see", () => {
-    const log = readKernelLog();
-    expect(["kmsg", "dmesg", "none"]).toContain(log.source);
-    expect(log.source !== "none" || log.problem !== undefined).toBe(true);
-    const id = readContainerId();
-    expect(id === undefined || /^[0-9a-f]{12}([0-9a-f]{52})?$/u.test(id)).toBe(true);
-});

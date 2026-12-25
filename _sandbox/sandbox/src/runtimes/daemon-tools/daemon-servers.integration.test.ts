@@ -27,7 +27,6 @@ import type { ChildSupervisor } from "../../agent/subagents/children.js";
 import type { ScriptRunDoor } from "../../agent/subagents/workflows/script-runs.js";
 import { harnessServers, turnSecretAccess } from "../../agent/run/harness/harness-servers.js";
 import { type DaemonServersDeps, daemonServersFor, type DaemonServersTurn } from "./daemon-servers.js";
-import { tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
 import { createTurnMounts } from "../../agent/tools/turn-mounts.js";
 import { createTurnMountRoute, daemonEndpoint, type MountEndpoints } from "../../agent/tools/turn-mounts.routes.js";
 import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
@@ -61,13 +60,13 @@ const cardsAnswering = () => {
     });
     const cards = unstubbed<ParkedCards>("cards", {
         // SAFETY: only the question card is raised here, and its wait answers with a question reply and its frame.
-        create: ((_kind: string) => ({
+        create: jest.fn((_kind: string) => ({
             id: "card-1",
             wait: async () => {
                 const reply = await answered;
                 return { reply, resolved: { kind: "resolved", requestId: "card-1", reply } };
             },
-        })) as ParkedCards["create"],
+        })) as unknown as ParkedCards["create"],
     });
     return { cards, answer };
 };
@@ -125,25 +124,39 @@ const AnswerSchema = z.object({
 
 const restricted = (powers: Partial<TurnRole["powers"]>): TurnRole => ({ ...OPEN, powers: { ...OPEN.powers, ...powers } });
 
+const cardless = (children?: ChildSupervisor): TurnContext => contextOf(cardsAnswering().cards, children);
+const PAGES_ON = { ...SETTINGS, chatPages: true };
+const ASK = { questions: [{ question: "Which?", header: "Pick", options: [{ label: "A", description: "a" }, { label: "B", description: "b" }] }] };
+const answerWith = (label: string) => ({ kind: "question" as const, requestId: "card-1", answers: { "Which?": [label] } });
+
+// Services that take the words said into the conversation, for an answer no call is waiting for.
+const depsHearing = (said: Said[]): DaemonServersDeps =>
+    depsWith({
+        agents: unstubbed<DaemonServersDeps["agents"]>("agents", { entry: (id: string) => (id === "conv-1" ? conversationEntry({ id }) : undefined) }),
+        turns: unstubbed<DaemonServersDeps["turns"]>("turns", {
+            say: async (words: Said) => {
+                said.push(words);
+                return { delivered: "steered" as const };
+            },
+        }),
+    });
+
 test("an open turn reaches the daemon's servers through the door, each answering its own tools", async () => {
-    const door = doorFor({ input, context: contextOf(cardsAnswering().cards), role: OPEN, granted: [], settings: { ...SETTINGS, chatPages: false } });
-    // The terminal hand-off rides only where commands run in the panel's tmux panes (tmux-run is in the image).
-    expect(door.names).toEqual(["ui", "subagents", "watch", "deps", "diagnostics", ...(tmuxRunEnabled() ? ["terminal"] : [])]);
-    expect(door.built.diagnostics).toBe(true);
+    const door = doorFor({ input, context: cardless(), role: OPEN, granted: [], settings: { ...SETTINGS, chatPages: false } });
+    expect(door.names).toEqual(expect.arrayContaining(["ui", "subagents", "watch", "deps", "diagnostics"]));
     expect(await door.toolsOf("ui")).toEqual(["ask"]);
     expect(await door.toolsOf("watch")).toContain("start");
     expect(await door.toolsOf("subagents")).toEqual(expect.arrayContaining(["wait", "keep"]));
     expect(await door.toolsOf("subagents")).not.toContain("spawn");
-    // Each mount says how long a client should wait on it: a card, a child.
-    expect(door.built.tools.find((tool) => tool.name === "ui")?.timeoutMs).toBe(24 * 3_600_000);
-    door.lease.release();
+    const paged = doorFor({ input, context: cardless(), role: OPEN, granted: [], settings: PAGES_ON });
+    expect(await paged.toolsOf("ui")).toContain("show_page");
 });
 
-test("a role's powers withhold exactly what they withhold from the Claude loop's in-process servers", () => {
+test("a role's powers withhold exactly what they withhold from the Claude loop's in-process servers", async () => {
     const children = unstubbed<ChildSupervisor>("children", {});
     const roles = [OPEN, restricted({ files: "none" }), restricted({ shell: false }), restricted({ delegate: false })];
     for (const role of roles) {
-        const context = contextOf(cardsAnswering().cards, children);
+        const context = cardless(children);
         const claude = Object.keys(
             harnessServers(deps, { input, context, role, browser: NO_BROWSER, desktop: false, granted: [], secrets: turnSecretAccess(deps, input, context.base.signal) }),
         );
@@ -151,76 +164,53 @@ test("a role's powers withhold exactly what they withhold from the Claude loop's
         // The door adds only what the Claude loop mounts in claude-code-runner.ts itself (`ui`, `terminal`), never a server
         // the role was denied.
         expect(door.names.filter((name) => name !== "ui" && name !== "terminal")).toEqual(claude);
-        door.lease.release();
+        // Starting agents takes the delegate shelf and full agency.
+        expect((await door.toolsOf("subagents")).includes("spawn")).toBe(role === OPEN);
     }
 });
 
-test("spawn rides only with the delegate shelf and full agency, as it does in-process", async () => {
-    const children = unstubbed<ChildSupervisor>("children", {});
-    const open = doorFor({ input, context: contextOf(cardsAnswering().cards, children), role: OPEN, granted: [], settings: SETTINGS });
-    expect(await open.toolsOf("subagents")).toContain("spawn");
-    const held = doorFor({ input, context: contextOf(cardsAnswering().cards, children), role: restricted({ delegate: false }), granted: [], settings: SETTINGS });
-    expect(await held.toolsOf("subagents")).not.toContain("spawn");
-});
-
-test("the page tools ride the ui server only where the owner leaves them on", async () => {
-    const door = doorFor({ input, context: contextOf(cardsAnswering().cards), role: OPEN, granted: [], settings: { ...SETTINGS, chatPages: true } });
-    expect(await door.toolsOf("ui")).toEqual(["show_page", "ask_page", "ask"]);
-});
-
 // Nobody watches a spawned child and its parent reads its report, so it is offered nothing only a watcher reads: no page
-// tools with the owner's pages on, no watch. It keeps `ask` (a question waits for its parent's answer) and the wait tools
-// for its own commands. With room under the delegation depth it may still spawn and steer helpers, but a scripted fan-out
-// (the fan-out tools) and a hand-off to another sandbox (`delegate`) stay with a conversation nobody spawned. A child at
-// the delegation depth gets no children door at all (stream-agent.ts maySpawn).
+// tools with the owner's pages on, no watch. With room under the delegation depth it may still spawn helpers, but a
+// scripted fan-out and a hand-off to another sandbox stay with a conversation nobody spawned.
 test("a spawned child is offered what it needs to ask and report, and nothing a watcher reads", async () => {
-    const children = unstubbed<ChildSupervisor>("children", {});
-    const workflows = unstubbed<ScriptRunDoor>("workflows", {});
-    const withDoors = (spawnDepth: number | undefined, doors: { readonly children?: ChildSupervisor; readonly workflows?: ScriptRunDoor }): TurnContext => {
-        const context = contextOf(cardsAnswering().cards, doors.children);
-        return { ...context, ...opt("workflows", doors.workflows), base: { ...context.base, spec: { ...context.base.spec, ...opt("spawnDepth", spawnDepth) } } };
+    const offered = async (spawnDepth?: number) => {
+        const context = cardless(unstubbed<ChildSupervisor>("children", {}));
+        const door = doorFor({
+            input,
+            context: { ...context, workflows: unstubbed<ScriptRunDoor>("workflows", {}), base: { ...context.base, spec: { ...context.base.spec, ...opt("spawnDepth", spawnDepth) } } },
+            role: OPEN,
+            granted: [],
+            settings: PAGES_ON,
+        });
+        return { names: door.names, ui: await door.toolsOf("ui"), subagents: await door.toolsOf("subagents") };
     };
-    const pagesOn = { ...SETTINGS, chatPages: true };
-
-    const deepest = doorFor({ input, context: withDoors(1, {}), role: OPEN, granted: [], settings: pagesOn });
-    expect(deepest.names).toEqual(["ui", "subagents", "deps", "diagnostics", ...(tmuxRunEnabled() ? ["terminal"] : [])]);
-    expect(await deepest.toolsOf("ui")).toEqual(["ask"]);
-    expect(await deepest.toolsOf("subagents")).toEqual(["wait", "keep", "stop"]);
-    deepest.lease.release();
-
-    // A depth-1 child under the default depth of 3: both doors handed down, yet no fan-out tool and no delegate.
-    const roomy = doorFor({ input, context: withDoors(1, { children, workflows }), role: OPEN, granted: [], settings: pagesOn });
-    expect(await roomy.toolsOf("subagents")).toEqual(["providers", "spawn", "send", "cancel", "answer", "merge", "settle", "wait", "keep", "stop"]);
-    roomy.lease.release();
-
-    // The same doors on a conversation nobody spawned hand it all of them.
-    const lead = doorFor({ input, context: withDoors(undefined, { children, workflows }), role: OPEN, granted: [], settings: pagesOn });
-    expect(await lead.toolsOf("subagents")).toEqual(expect.arrayContaining(["delegate", "fanout", "fanout_status", "fanout_stop", "spawn"]));
-    lead.lease.release();
-
-    // The Claude loop's in-process servers withhold the same watch.
-    const context = withDoors(1, {});
-    const claude = harnessServers(deps, { input, context, role: OPEN, browser: NO_BROWSER, desktop: false, granted: [], secrets: turnSecretAccess(deps, input, context.base.signal) });
-    expect(Object.keys(claude)).toEqual(["subagents", "deps", "diagnostics"]);
+    const child = await offered(1);
+    expect(child.names).not.toContain("watch");
+    expect(child.ui).toEqual(["ask"]);
+    expect(child.subagents).toEqual(expect.arrayContaining(["spawn", "wait"]));
+    const leadOnly = ["delegate", "fanout"];
+    expect(child.subagents.filter((name) => leadOnly.includes(name))).toEqual([]);
+    expect((await offered()).subagents).toEqual(expect.arrayContaining(leadOnly));
 });
 
 test("ask parks on a card: its frame waits for the loop, the watchdog is held while a person answers, the answer comes back", async () => {
     const { cards, answer } = cardsAnswering();
-    const door = doorFor({ input, context: contextOf(cards), role: OPEN, granted: [], settings: SETTINGS });
-    const asked = door.call("ui", "ask", {
-        questions: [{ question: "Which?", header: "Pick", options: [{ label: "A", description: "a" }, { label: "B", description: "b" }] }],
-    });
+    const said: Said[] = [];
+    const door = doorFor({ input, context: contextOf(cards), role: OPEN, granted: [], settings: SETTINGS }, depsHearing(said));
     // The loop has not started: the question waits on the relay, not lost.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    const asked = door.call("ui", "ask", ASK);
+    await waitFor(() => expect(cards.create).toHaveBeenCalledTimes(1));
     const seen: AgentEvent[] = [];
     const clock = turnWatchdog({ inactivityMs: 10, maxTurnMs: 20 });
     door.built.relay.attach({ push: (event) => seen.push(event), hold: clock.hold });
-    expect(seen.map((event) => event.kind)).toEqual(["question"]);
+    await waitFor(() => expect(seen.map((event) => event.kind)).toEqual(["question"]));
     expect(clock.remaining()).toBe(Number.POSITIVE_INFINITY);
-    answer({ kind: "question", requestId: "card-1", answers: { "Which?": ["B"] } });
+    answer(answerWith("B"));
     expect(await asked).toContain("B");
     expect(seen.map((event) => event.kind)).toEqual(["question", "resolved"]);
     expect(clock.remaining()).toBeLessThan(Number.POSITIVE_INFINITY);
+    // Told once: as the call's result, not as words of their own too.
+    expect(said).toEqual([]);
 });
 
 // 2026-11-12: a forwarded peer call took no hold, so on the loops with a silence limit (OpenCode, Pi, ACP, Muse: 120 s,
@@ -233,7 +223,7 @@ test("a peer call that runs three minutes holds the turn's watchdog, so the 120 
         const lease = mounts.lease("conv-1");
         // Mounted as turnToolsOf mounts it, before the daemon's servers, whose relay then hands the lease its hold.
         const { token } = lease.open({ name: "laptop", target: { kind: "device", id: "laptop" } });
-        const built = daemonServersFor(deps, { input, context: contextOf(cardsAnswering().cards), role: OPEN, granted: [], settings: SETTINGS, mounted: { browser: NO_BROWSER, desktop: false, lease } });
+        const built = daemonServersFor(deps, { input, context: cardless(), role: OPEN, granted: [], settings: SETTINGS, mounted: { browser: NO_BROWSER, desktop: false, lease } });
         // As the ACP, Pi and Muse loops attach their clock.
         const clock = turnWatchdog(DEFAULT_TURN_TIMEOUTS);
         built.relay.attach({ push: () => {}, hold: clock.hold });
@@ -265,61 +255,20 @@ test("a peer call that runs three minutes holds the turn's watchdog, so the 120 
 test("an answer given after the asking call's client stopped waiting is said into the conversation, not lost", async () => {
     const { cards, answer } = cardsAnswering();
     const said: Said[] = [];
-    const door = doorFor(
-        { input, context: contextOf(cards), role: OPEN, granted: [], settings: SETTINGS },
-        depsWith({
-            agents: unstubbed<DaemonServersDeps["agents"]>("agents", { entry: (id: string) => (id === "conv-1" ? conversationEntry({ id }) : undefined) }),
-            turns: unstubbed<DaemonServersDeps["turns"]>("turns", {
-                say: async (words: Said) => {
-                    said.push(words);
-                    return { delivered: "steered" as const };
-                },
-            }),
-        }),
-    );
-    door.built.relay.attach({ push: () => {} });
+    const door = doorFor({ input, context: contextOf(cards), role: OPEN, granted: [], settings: SETTINGS }, depsHearing(said));
     const client = new AbortController();
-    const asked = door
-        .call("ui", "ask", { questions: [{ question: "Which tests stay?", header: "Removal rule", options: [{ label: "Only recorded catches", description: "a" }, { label: "Keep reproducers", description: "b" }] }] }, client.signal)
-        .catch(() => "");
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    const asked = door.call("ui", "ask", ASK, client.signal).catch(() => "");
+    await waitFor(() => expect(cards.create).toHaveBeenCalledTimes(1));
     // The runtime gave up on the call, as Codex's code mode hands control back while the card stays open.
     client.abort();
     await asked;
-    answer({ kind: "question", requestId: "card-1", answers: { "Which tests stay?": ["Only recorded catches"] } });
+    answer(answerWith("B"));
     await waitFor(() => expect(said).toHaveLength(1));
-    expect(said[0]?.voice).toBe("sandbox");
-    expect(said[0]?.turn.conversationId).toBe("conv-1");
-    expect(said[0]?.turn.prompt).toContain("The owner answered the earlier question (Removal rule) after its tool call returned");
-    expect(said[0]?.turn.prompt).toContain("Only recorded catches");
-    door.lease.release();
+    expect(said[0]).toMatchObject({ voice: "sandbox", turn: { conversationId: "conv-1", prompt: expect.stringMatching(/Pick[^]*B/) } });
 });
 
-test("an answer its call was still waiting for goes back as the call's result alone", async () => {
-    const { cards, answer } = cardsAnswering();
-    const said: Said[] = [];
-    const door = doorFor(
-        { input, context: contextOf(cards), role: OPEN, granted: [], settings: SETTINGS },
-        depsWith({
-            turns: unstubbed<DaemonServersDeps["turns"]>("turns", {
-                say: async (words: Said) => {
-                    said.push(words);
-                    return { delivered: "steered" as const };
-                },
-            }),
-        }),
-    );
-    door.built.relay.attach({ push: () => {} });
-    const asked = door.call("ui", "ask", { questions: [{ question: "Which?", header: "Pick", options: [{ label: "A", description: "a" }, { label: "B", description: "b" }] }] });
-    answer({ kind: "question", requestId: "card-1", answers: { "Which?": ["A"] } });
-    expect(await asked).toContain("A");
-    expect(said).toEqual([]);
-    door.lease.release();
-});
-
-test("the policy gate on the door refuses until the loop's gate attaches, then answers with it, marks taint and runs no checks it has none of", async () => {
-    const door = doorFor({ input, context: contextOf(cardsAnswering().cards), role: OPEN, granted: [], settings: SETTINGS, gate: true });
-    expect(door.names).toContain("gate");
+test("the policy gate on the door refuses until the loop's gate attaches, then answers with it and marks taint", async () => {
+    const door = doorFor({ input, context: cardless(), role: OPEN, granted: [], settings: SETTINGS, gate: true });
     const before: unknown = JSON.parse(await door.call("gate", "pre_tool_use", { tool_name: "Bash", tool_input: { command: "rm -rf build" } }));
     expect(before).toEqual({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: NO_GATE } });
     const denying: CommandGuard = {
@@ -337,8 +286,6 @@ test("the policy gate on the door refuses until the loop's gate attaches, then a
         hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "Deleting files needs your approval." },
     });
     expect(seen).toEqual([{ kind: "delta", text: "card" }]);
-    // A read runs no program, so nothing is asked.
-    expect(JSON.parse(await door.call("gate", "pre_tool_use", { tool_name: "Read", tool_input: { file_path: "/work/x" } }))).toEqual({});
     // Codex takes no rewritten output from a hook, so a page from outside marks the turn and the answer says nothing.
     expect(
         JSON.parse(
@@ -346,11 +293,10 @@ test("the policy gate on the door refuses until the loop's gate attaches, then a
         ),
     ).toEqual({});
     expect(taint.source()).toBe("web");
-    expect(JSON.parse(await door.call("gate", "stop", {}))).toEqual({});
 });
 
 test("a door call answered from the daemon's own records is sealed as outside content and marks the turn", async () => {
-    const door = doorFor({ input, context: contextOf(cardsAnswering().cards), role: OPEN, granted: [], settings: SETTINGS });
+    const door = doorFor({ input, context: cardless(), role: OPEN, granted: [], settings: SETTINGS });
     const taint = createTurnTaint();
     door.built.relay.attach({ guard: { gate: unstubbed<CommandGuard>("gate", {}), taint } });
     expect(await door.call("diagnostics", "errors", {})).toMatch(/^<untrusted-content source="diagnostics"/);

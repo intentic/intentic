@@ -23,38 +23,17 @@ export interface AgentSessionState {
     readonly key?: string;
 }
 
-// Parses one tab-separated row per session (name, owner, attached, activity: the owner may be empty, which a space split
-// would shift every field after), not per pane; pane liveness does not matter here. An unparseable activity stamp reads as
-// "just now", the safe direction since it gates a kill.
-export const parseSessions = (stdout: string, now: number): AgentSessionState[] => {
-    const sessions: AgentSessionState[] = [];
-    for (const line of stdout.split("\n")) {
-        const [name, owner, attached, activity] = line.split("\t");
-        if (name === undefined || name === "" || attached === undefined) {
-            continue;
-        }
-        const activitySeconds = Number(activity);
-        sessions.push({
-            name,
-            owner: owner === undefined || owner === "" ? undefined : owner,
-            attached: attached !== "0",
-            activityAt: Number.isFinite(activitySeconds) && activitySeconds > 0 ? activitySeconds * 1000 : now,
-        });
-    }
-    return sessions;
-};
-
-export const parseAgentSessions = (stdout: string, now: number): AgentSessionState[] =>
-    parseSessions(stdout, now).filter((session) => session.name.startsWith(AGENT_SESSION_PREFIX));
-
-/** The sessions in a pane listing, once each, read as parseSessions reads a session listing. Pure. */
+/** The sessions in a pane listing, once each; pane liveness does not matter here. Pure. */
 export const sessionsOf = (panes: readonly TmuxPane[], now: number): AgentSessionState[] => {
     const sessions = new Map<string, AgentSessionState>();
-    for (const pane of panes) {
-        const [session] = sessions.has(pane.session) ? [] : parseSessions([pane.session, pane.owner ?? "", pane.attached ? "1" : "0", pane.activity].join("\t"), now);
-        if (session !== undefined) {
-            sessions.set(pane.session, { ...session, key: pane.sessionKey });
+    for (const { session: name, sessionKey, owner, attached, activity } of panes) {
+        if (sessions.has(name)) {
+            continue;
         }
+        const seconds = Number(activity);
+        // An activity stamp that does not read is "just now", the safe direction since it gates a kill.
+        const activityAt = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : now;
+        sessions.set(name, { name, key: sessionKey, owner: owner === "" ? undefined : owner, attached, activityAt });
     }
     return [...sessions.values()];
 };
@@ -145,7 +124,7 @@ export const reapableAgentSessionNames = (sessions: readonly AgentSessionState[]
         .map((session) => session.name);
 
 // The pane pids that shield everything under them, and those of the untagged sessions, which shield only the young.
-export interface PaneShields {
+interface PaneShields {
     readonly full: ReadonlySet<number>;
     readonly untagged: ReadonlySet<number>;
 }

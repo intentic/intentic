@@ -90,7 +90,8 @@ const ensureLocalCertificate = async (config: Config, logger: Logger): Promise<L
     if (config.platform.url === "" || config.connectToken === "") {
         return undefined;
     }
-    // Learns the name while asserting the wildcard; a check reasserts anyway, so this call costs nothing extra.
+    // Learns the name while asserting the wildcard, on every check: a valid certificate doesn't mean its DNS record still
+    // resolves.
     const hostname = await relayChallenge(config, undefined).catch((error: unknown) => {
         logger.warn({ err: error }, "could not reach the platform for the loopback DNS record");
         return undefined;
@@ -100,10 +101,6 @@ const ensureLocalCertificate = async (config: Config, logger: Logger): Promise<L
     }
     const existing = readUsable(config, hostname, Date.now());
     if (existing !== undefined) {
-        // A valid cert doesn't mean its DNS record still resolves; re-asserted every check, not only at issuance.
-        await relayChallenge(config, undefined).catch((error: unknown) => {
-            logger.warn({ err: error, hostname }, "could not re-assert the loopback DNS record, the certified shortcut may not resolve");
-        });
         return existing;
     }
     const paths = pathsFor(config);

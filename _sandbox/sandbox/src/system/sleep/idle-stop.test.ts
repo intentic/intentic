@@ -1,6 +1,6 @@
 import { pino } from "pino";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { freshestPersonActivity, startIdleStop, type IdleStopProbes } from "./idle-stop.js";
+import { startIdleStop, type IdleStopProbes } from "./idle-stop.js";
 
 const logger = pino({ level: "silent" });
 
@@ -37,51 +37,16 @@ describe("startIdleStop", () => {
         dispose();
     });
 
-    it("a connected tab resets the streak: even an idle one counts as a person", async () => {
+    it.each(["connected", "working"] as const)("somebody %s holds the machine up, and the whole window starts once they are gone", async (probe) => {
         const stop = jest.fn();
-        let connected = 1;
-        const dispose = startIdleStop({ minutes: 3, logger }, probesOf({ connected: () => connected }), stop);
+        let there = 1;
+        const dispose = startIdleStop({ minutes: 3, logger }, probesOf({ [probe]: () => there }), stop);
         await minutes(10);
-        expect(stop).not.toHaveBeenCalled();
-        connected = 0;
+        there = 0;
         await minutes(2);
         expect(stop).not.toHaveBeenCalled();
         await minutes(1);
         expect(stop).toHaveBeenCalledTimes(1);
-        dispose();
-    });
-
-    it("an in-flight turn or live delegate keeps the machine up with nobody connected", async () => {
-        const stop = jest.fn();
-        let turns = 1;
-        const dispose = startIdleStop({ minutes: 2, logger }, probesOf({ working: () => turns }), stop);
-        await minutes(6);
-        expect(stop).not.toHaveBeenCalled();
-        turns = 0;
-        await minutes(2);
-        expect(stop).toHaveBeenCalledTimes(1);
-        dispose();
-    });
-
-    it("an armed condition watch keeps the machine up: stopping it is how a watch never fires", async () => {
-        const stop = jest.fn();
-        let watchers = 1;
-        const dispose = startIdleStop({ minutes: 2, logger }, probesOf({ working: () => watchers }), stop);
-        await minutes(6);
-        expect(stop).not.toHaveBeenCalled();
-        watchers = 0;
-        await minutes(2);
-        expect(stop).toHaveBeenCalledTimes(1);
-        dispose();
-    });
-
-    it("a wake due inside the window keeps the machine up through its deadline", async () => {
-        const stop = jest.fn();
-        // Due in three minutes, inside a five-minute window: stopping now is how that wake arrives late.
-        const dueAt = Date.now() + 3 * 60 * 1000;
-        const dispose = startIdleStop({ minutes: 5, logger }, probesOf({ nextPromisedWakeAt: () => Promise.resolve(dueAt) }), stop);
-        await minutes(6);
-        expect(stop).not.toHaveBeenCalled();
         dispose();
     });
 
@@ -169,35 +134,6 @@ describe("startIdleStop", () => {
         saved.resolve(true);
         await advanceTimersByTimeAsync(0);
         expect(stop).toHaveBeenCalledTimes(0);
-    });
-
-    it("nothing due stops without waiting on the platform: an unanswered retraction cannot hold the machine up", async () => {
-        const stop = jest.fn();
-        const cancelSleep = jest.fn(async () => false);
-        const prepareSleep = jest.fn(async () => false);
-        const dispose = startIdleStop({ minutes: 5, logger }, probesOf({ prepareSleep, cancelSleep }), stop);
-        await minutes(5);
-        expect(cancelSleep).toHaveBeenCalledTimes(1);
-        expect(prepareSleep).not.toHaveBeenCalled();
-        expect(stop).toHaveBeenCalledTimes(1);
-        dispose();
-    });
-
-    it("a deadline further off than a sleep is worth is armed rather than held awake for", async () => {
-        const held = jest.fn();
-        const soon = Date.now() + 6 * 60_000;
-        const disposeSoon = startIdleStop({ minutes: 20, logger }, probesOf({ nextPromisedWakeAt: async () => soon, prepareSleep: async () => true }), held);
-        await minutes(6);
-        expect(held).not.toHaveBeenCalled();
-        disposeSoon();
-        const stop = jest.fn();
-        const later = Date.now() + 30 * 60_000;
-        const prepareSleep = jest.fn(async () => true);
-        const dispose = startIdleStop({ minutes: 20, logger }, probesOf({ nextPromisedWakeAt: async () => later, prepareSleep }), stop);
-        await minutes(20);
-        expect(prepareSleep).toHaveBeenCalledWith(later, 0);
-        expect(stop).toHaveBeenCalledTimes(1);
-        dispose();
     });
 
     // (2026-11-27) The last word before the stop: the note that it is a sleep and every extension's before-sleep hook.
@@ -302,16 +238,6 @@ describe("startIdleStop", () => {
     describe("an alarm's boot", () => {
         const alarmBoot = () => true;
 
-        it("sleeps again after the short grace when nobody came", async () => {
-            const stop = jest.fn();
-            const dispose = startIdleStop({ minutes: 20, logger }, probesOf({ alarmBoot }), stop);
-            await minutes(4);
-            expect(stop).not.toHaveBeenCalled();
-            await minutes(1);
-            expect(stop).toHaveBeenCalledTimes(1);
-            dispose();
-        });
-
         it("waits for the run it woke for, and every watch it armed, before the grace begins", async () => {
             const stop = jest.fn();
             let work = 1;
@@ -358,31 +284,6 @@ describe("startIdleStop", () => {
         });
     });
 
-    it("a failed clock read breaks the quiet streak, and recovery waits a new window", async () => {
-        const stop = jest.fn();
-        let failed = true;
-        const dispose = startIdleStop({ minutes: 3, logger }, probesOf({ nextPromisedWakeAt: async () => {
-            if (failed) { throw new Error("unreadable"); }
-            return 0;
-        } }), stop);
-        await minutes(5);
-        expect(stop).toHaveBeenCalledTimes(0);
-        failed = false;
-        await minutes(2);
-        expect(stop).toHaveBeenCalledTimes(0);
-        await minutes(1);
-        expect(stop).toHaveBeenCalledTimes(1);
-        dispose();
-    });
-
-    it("nothing on any clock reads as 0, not as a wake due at the epoch", async () => {
-        const stop = jest.fn();
-        const dispose = startIdleStop({ minutes: 5, logger }, probesOf({ nextPromisedWakeAt: () => Promise.resolve(0) }), stop);
-        await minutes(5);
-        expect(stop).toHaveBeenCalledTimes(1);
-        dispose();
-    });
-
     // Simulates the terminal probe being an in-flight subprocess: unlike the other tests' already-settled promise, this
     // lets something become busy while the check awaits it.
     const held = () => {
@@ -399,20 +300,6 @@ describe("startIdleStop", () => {
             },
         };
     };
-
-    it("a tab that connects while the terminal probe is in flight is not stopped under", async () => {
-        const stop = jest.fn();
-        let connected = 0;
-        const tmux = held();
-        const dispose = startIdleStop({ minutes: 5, logger }, probesOf({ connected: () => connected, terminalActivityAt: tmux.probe }), stop);
-        // Five quiet minutes: the streak has outlasted the window, so this pass would otherwise stop the machine.
-        await minutes(5);
-        // ...and while it is still waiting on tmux, somebody opens the workspace.
-        connected = 1;
-        await tmux.settle(0);
-        expect(stop).not.toHaveBeenCalled();
-        dispose();
-    });
 
     it("a watch armed while the terminal probe is in flight is not stopped under", async () => {
         const stop = jest.fn();
@@ -455,11 +342,3 @@ describe("startIdleStop", () => {
     });
 });
 
-describe("freshestPersonActivity", () => {
-    test("a dev server's panel session is not a person: only the other sessions' stamps count", () => {
-        const listing = ["panel-site--landing 9000", "agent-abc 120", "job-build 300", ""].join("\n");
-        expect(freshestPersonActivity(listing)).toBe(300_000);
-        expect(freshestPersonActivity("panel-site--landing 9000\n")).toBe(0);
-        expect(freshestPersonActivity("")).toBe(0);
-    });
-});

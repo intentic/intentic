@@ -1,4 +1,5 @@
 import { errorMessage } from "@intentic/base/errors";
+import { parseJsonWith } from "@intentic/base/json";
 import {
     RUNNER_FLEET_CONVERSATION_HEADER,
     RUNNER_FLEET_DOOR_HEADER,
@@ -37,11 +38,12 @@ const WAIT_DEFAULT_S = 600;
 const WAIT_MAX_S = 1800;
 const ANSWER_MARGIN_MS = 60_000;
 
-export type ParentFleetAnswer =
+/** What a door of the parent's says to one ask. */
+export type ParentDoorAnswer =
     | { readonly kind: "answered"; readonly status: number; readonly body: string }
-    // The parent placed no such conversation on this runner: it is this runner's own, read here.
+    // The parent placed no such conversation on this runner: it is this runner's own, served here.
     | { readonly kind: "not-placed" }
-    // The parent has no door for this (an older build), or refused this runner's token: read here, as before it existed.
+    // The parent has no door for this (an older build), or refused this runner's token: served here, as before it existed.
     | { readonly kind: "no-door"; readonly status: number }
     | { readonly kind: "unreachable"; readonly message: string };
 
@@ -54,48 +56,46 @@ export interface ParentFleetWriteAsk {
 }
 
 /** One fleet read asked of the parent, or a write with `write`: `rest` is the path after `/fleet` with its query. */
-export type ParentFleetCall = (rest: string, conversationId: string, signal?: AbortSignal, write?: ParentFleetWriteAsk) => Promise<ParentFleetAnswer>;
+export type ParentFleetCall = (rest: string, conversationId: string, signal?: AbortSignal, write?: ParentFleetWriteAsk) => Promise<ParentDoorAnswer>;
 
-const notPlaced = (body: string): boolean => {
+/** One ask of a door of the parent's, for `conversationId`: `door` is the header only that door answers with. */
+export const askParentDoor = async (
+    identity: RunnerIdentity,
+    conversationId: string,
+    ask: { readonly url: string; readonly door: string; readonly timeoutMs: number; readonly signal?: AbortSignal | undefined; readonly body?: string; readonly headers?: Record<string, string> },
+): Promise<ParentDoorAnswer> => {
+    const timeout = AbortSignal.timeout(ask.timeoutMs);
     try {
-        return RunnerFleetNotPlacedSchema.safeParse(JSON.parse(body)).success;
-    } catch {
-        // allow(silent-catch): a body that is not JSON is no refusal of the door's own
-        return false;
+        const response = await fetch(ask.url, {
+            headers: { authorization: `Bearer ${identity.token}`, [RUNNER_FLEET_CONVERSATION_HEADER]: conversationId, ...ask.headers },
+            signal: ask.signal === undefined ? timeout : AbortSignal.any([ask.signal, timeout]),
+            ...(ask.body === undefined ? {} : { method: "POST", body: ask.body }),
+        });
+        if (response.headers.get(ask.door) === null) {
+            // A proxy's 502 or a daemon that cannot read its enrollments is a parent not answering, not one without the door.
+            return response.status >= 500 ? { kind: "unreachable", message: `it answered ${response.status}` } : { kind: "no-door", status: response.status };
+        }
+        const body = await response.text();
+        return response.status === 404 && parseJsonWith(body, RunnerFleetNotPlacedSchema) !== undefined
+            ? { kind: "not-placed" }
+            : { kind: "answered", status: response.status, body };
+    } catch (error) {
+        return { kind: "unreachable", message: timeout.aborted ? `no answer in ${Math.round(ask.timeoutMs / 1000)}s` : errorMessage(error) };
     }
-};
-
-// The request a read or a write goes as: GET naming the conversation, or POST with the shell's body and a message's sender.
-const requestOf = (identity: RunnerIdentity, conversationId: string, signal: AbortSignal, write: ParentFleetWriteAsk | undefined): RequestInit => {
-    const headers = new Headers({ authorization: `Bearer ${identity.token}`, [RUNNER_FLEET_CONVERSATION_HEADER]: conversationId });
-    if (write === undefined) {
-        return { headers, signal };
-    }
-    headers.set("content-type", "application/json");
-    if (write.senderTurn !== undefined) {
-        headers.set(RUNNER_FLEET_SENDER_TURN_HEADER, write.senderTurn);
-    }
-    return { method: "POST", headers, body: write.body, signal };
 };
 
 export const parentFleetCall =
     (identity: RunnerIdentity): ParentFleetCall =>
-    async (rest, conversationId, signal, write) => {
-        const timeoutMs = write?.timeoutMs ?? FLEET_READ_TIMEOUT_MS;
-        const timeout = AbortSignal.timeout(timeoutMs);
-        try {
-            const either = signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
-            const response = await fetch(runnerFleetUrl(identity.parentUrl, rest), requestOf(identity, conversationId, either, write));
-            if (response.headers.get(RUNNER_FLEET_DOOR_HEADER) === null) {
-                // A proxy's 502 or a daemon that cannot read its enrollments is a parent not answering, not one without the door.
-                return response.status >= 500 ? { kind: "unreachable", message: `it answered ${response.status}` } : { kind: "no-door", status: response.status };
-            }
-            const body = await response.text();
-            return response.status === 404 && notPlaced(body) ? { kind: "not-placed" } : { kind: "answered", status: response.status, body };
-        } catch (error) {
-            return { kind: "unreachable", message: timeout.aborted ? `no answer in ${Math.round(timeoutMs / 1000)}s` : errorMessage(error) };
-        }
-    };
+    (rest, conversationId, signal, write) =>
+        askParentDoor(identity, conversationId, {
+            url: runnerFleetUrl(identity.parentUrl, rest),
+            door: RUNNER_FLEET_DOOR_HEADER,
+            timeoutMs: write?.timeoutMs ?? FLEET_READ_TIMEOUT_MS,
+            signal,
+            ...(write === undefined
+                ? {}
+                : { body: write.body, headers: { "content-type": "application/json", ...opt(RUNNER_FLEET_SENDER_TURN_HEADER, write.senderTurn) } }),
+        });
 
 export type FleetRelayDeps = Pick<Services, "runnerParent" | "logger">;
 
@@ -123,13 +123,8 @@ const json = (body: string, status: number): Response => new Response(body, { st
 // parent's machine, not this one, where a turn looking for them would find nothing.
 const AnswerObjectSchema = z.record(z.string(), z.unknown());
 const fromParent = (body: string): string => {
-    try {
-        const parsed = AnswerObjectSchema.safeParse(JSON.parse(body));
-        return parsed.success ? JSON.stringify({ ...parsed.data, answeredBy: "parent" }) : body;
-    } catch {
-        // allow(silent-catch): a body that is not JSON is relayed as it came
-        return body;
-    }
+    const parsed = parseJsonWith(body, AnswerObjectSchema);
+    return parsed === undefined ? body : JSON.stringify({ ...parsed, answeredBy: "parent" });
 };
 
 // The parent's fleet and the conversation a turn here proves it is, where that turn's fleet is the parent's: a turn the
@@ -144,7 +139,7 @@ const relayedTurn = (services: FleetRelayDeps, c: Context<AppEnv>): { readonly f
 };
 
 // The parent's answer as this daemon gives it, or undefined to answer here; `unreachable` words a parent that did not answer.
-const relayedAnswer = (services: FleetRelayDeps, named: string, answer: ParentFleetAnswer, unreachable: (why: string) => string): Response | undefined => {
+const relayedAnswer = (services: FleetRelayDeps, named: string, answer: ParentDoorAnswer, unreachable: (why: string) => string): Response | undefined => {
     switch (answer.kind) {
         case "answered":
             return json(fromParent(answer.body), answer.status);
@@ -186,12 +181,8 @@ export const writeDeadlineMs = (write: RunnerFleetWrite, body: string): number =
     if (write !== "/message") {
         return FLEET_WRITE_TIMEOUT_MS;
     }
-    let asked: z.infer<typeof WaitAskSchema> = {};
-    try {
-        asked = WaitAskSchema.safeParse(JSON.parse(body)).data ?? {};
-    } catch {
-        // allow(silent-catch): a body that is not JSON is the parent's to refuse, in its own words, well within this
-    }
+    // A body that is not JSON is the parent's to refuse, in its own words, well within this.
+    const asked = parseJsonWith(body, WaitAskSchema) ?? {};
     if (asked.wait !== true && asked.timeoutSeconds === undefined) {
         return FLEET_WRITE_TIMEOUT_MS;
     }

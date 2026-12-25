@@ -84,12 +84,12 @@ const defaultRuntimeProbes: RuntimeProbes = {
 };
 
 // Where a timed sample's failure is said: the daemon's logger, handed in by the /events route that subscribes.
-export type SampleFailed = Pick<Logger, "warn">;
+type SampleFailed = Pick<Logger, "warn">;
 
 // Factory so a test can supply its own probes and clock. A first reading only establishes the baseline and publishes
 // nothing; a slow probe's tick is skipped rather than queued, never overlapping itself. A probe that fails rejects
 // `sample` with the baseline kept, so a failed reading never reads as a change.
-export const createRuntimeSampler = (probes: RuntimeProbes = defaultRuntimeProbes, intervalMs = SAMPLE_MS) => {
+export const createRuntimeSampler = (probes: RuntimeProbes = defaultRuntimeProbes) => {
     const seen = new Map<string, string>();
     let sampling = false;
     let interval: ReturnType<typeof setInterval> | undefined;
@@ -141,7 +141,7 @@ export const createRuntimeSampler = (probes: RuntimeProbes = defaultRuntimeProbe
             // Baseline immediately, so the first real change is caught one interval from now rather than two.
             void tick(failed);
             // allow(product-polling): nothing announces a pane dying or a port opening; sampled only while an /events connection is subscribed.
-            interval = setInterval(() => void tick(failed), intervalMs);
+            interval = setInterval(() => void tick(failed), SAMPLE_MS);
             interval.unref();
         },
         stop: (): void => {

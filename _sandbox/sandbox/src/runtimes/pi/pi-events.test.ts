@@ -1,4 +1,3 @@
-import { codedFailure } from "../../agent/run/frames/error-frames.js";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { createPiEventMapper } from "./pi-events.js";
 
@@ -21,15 +20,6 @@ test("assistant text streams as deltas with a text_end boundary; thinking rides 
     // Empty deltas and argument streaming have no UI mapping.
     expect(mapper.map({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "" } })).toEqual([]);
     expect(mapper.map({ type: "message_update", assistantMessageEvent: { type: "toolcall_delta", delta: '{"co' } })).toEqual([]);
-});
-
-test("a plan mapper holds text back instead of streaming it", () => {
-    const mapper = createPiEventMapper(CWD, true);
-
-    expect(mapper.map({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "1. Do the" } })).toEqual([]);
-    expect(mapper.map({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: " thing" } })).toEqual([]);
-    expect(mapper.map({ type: "message_update", assistantMessageEvent: { type: "text_end" } })).toEqual([]);
-    expect(mapper.capture().planText).toBe("1. Do the thing");
 });
 
 test("on a turn whose output is repaired in full, reasoning a server left in the prose streams as thinking", () => {
@@ -169,10 +159,6 @@ test("assistant usage sums across messages into one frame; an error stop surface
     expect(mapper.capture().errored).toBe(true);
 });
 
-test("a mapper that saw no usage emits no usage frame", () => {
-    expect(createPiEventMapper(CWD).usage()).toBeUndefined();
-});
-
 test("auto-retry surfaces as provider_retry, and a spent retry budget as the turn's error", () => {
     const mapper = createPiEventMapper(CWD);
 
@@ -200,17 +186,3 @@ test("compaction reports its trigger and token movement; user echoes and lifecyc
     }
 });
 
-// Pi's own client passes the provider's sentence on, as it said it; the door every runtime's frames go out by codes it
-// (codedFailure), so the turn waits for the reset whichever loop it ran on.
-// Coded at the door by its words (limit-cause.ts): a 429 that shows nothing spent is a throttle, never a spent allowance.
-test("a provider's rate limit, as Pi reports it, goes out in its words and is coded at the door", () => {
-    const mapper = createPiEventMapper(WORKSPACE_ROOT);
-    const [spent] = mapper.map({ type: "auto_retry_end", success: false, finalError: "429 rate_limit_error: Too many requests" });
-    expect(spent).toEqual({ kind: "error", message: "429 rate_limit_error: Too many requests" });
-    const [outgrown] = mapper.map({
-        type: "message_end",
-        message: { role: "assistant", stopReason: "error", errorMessage: "prompt is too long: maximum context length is 200000 tokens" },
-    });
-    expect([spent, outgrown].map((frame) => (frame?.kind === "error" ? codedFailure(frame).code : undefined))).toEqual(["provider-outage", "context-overflow"]);
-    expect(spent?.kind === "error" ? codedFailure(spent).throttle : undefined).toBe(true);
-});

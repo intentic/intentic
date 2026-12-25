@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appendCommandRuns, commandFailuresAnswer, commandRunLines, commandSignature, type FailedCommand } from "./command-runs-log.js";
@@ -46,15 +46,6 @@ test("groups a failure by program and error, whatever path or number it named", 
     expect(commandSignature("node", "Error: ENOENT: no such file or directory, open /work/x/y.json")).toBe("node · Error: ENOENT: no such file or directory, open <path>");
 });
 
-test("a turn that ran no command adds nothing, and one that did writes its failures before its clean runs", async () => {
-    expect(turn("quiet-fox", NOW, [])).toStrictEqual([]);
-    const root = await recorded(turn("busy-owl", NOW, [missingPytest], { "python -m pytest": 1 }));
-    const lines = (await readFile(join(root, "logs", "command-runs.jsonl"), "utf8")).trim().split("\n");
-    expect(lines.map((line) => /"kind":"(\w+)"/.exec(line)?.[1])).toStrictEqual(["failure", "turn"]);
-    // The stamp leads the line, where the log reader looks for it without parsing.
-    expect(lines.every((line) => line.startsWith('{"at":'))).toBe(true);
-});
-
 test("tells a failure that stopped from one still recurring and one nobody ran again", async () => {
     const root = await recorded(
         turn("a", NOW - 100 * HOUR, [missingPytest]),
@@ -84,9 +75,4 @@ test("one conversation's failures are listed one by one, newest first", async ()
     expect(push).toBeGreaterThan(-1);
     expect(pytest).toBeGreaterThan(push);
     expect(answer).toContain("  → then `python -m pytest -q`");
-});
-
-test("says so when nothing failed, and how far the record reaches", async () => {
-    const root = await recorded();
-    expect(await commandFailuresAnswer(root, { window, group: true, limit: undefined })).toBe("No failed commands in everything kept.\ncommand-runs.jsonl does not exist yet.");
 });

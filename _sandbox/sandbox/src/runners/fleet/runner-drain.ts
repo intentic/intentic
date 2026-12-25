@@ -1,3 +1,5 @@
+import { unlessAborted } from "@intentic/base/async";
+
 /* A RUNNER WHOSE UPDATE IS UNDER WAY TAKES NO NEW WORK (2026-12-15). The update chore (system/updates/runner-updates.ts)
    asks for a runner's update once two looks ten minutes apart found nothing of this sandbox running there, and the
    machine then spends minutes pulling the image before it restarts the container. Nothing kept work off the runner in
@@ -31,20 +33,19 @@ export const drainRunner = (runnerId: string): (() => void) => {
     if (held !== undefined) {
         return held.end;
     }
-    let resolve: () => void = () => undefined;
-    const done = new Promise<void>((settle) => {
-        resolve = settle;
-    });
-    const ceiling = setTimeout(() => end(), DRAIN_CEILING_MS);
-    ceiling.unref?.();
-    const drain: Drain = { done, end: () => end() };
-    const end = (): void => {
-        clearTimeout(ceiling);
-        if (DRAINING.get(runnerId) === drain) {
-            DRAINING.delete(runnerId);
-        }
-        resolve();
+    const { promise: done, resolve } = Promise.withResolvers<void>();
+    const drain: Drain = {
+        done,
+        end: () => {
+            clearTimeout(ceiling);
+            if (DRAINING.get(runnerId) === drain) {
+                DRAINING.delete(runnerId);
+            }
+            resolve();
+        },
     };
+    const ceiling = setTimeout(drain.end, DRAIN_CEILING_MS);
+    ceiling.unref?.();
     DRAINING.set(runnerId, drain);
     return drain.end;
 };
@@ -52,22 +53,8 @@ export const drainRunner = (runnerId: string): (() => void) => {
 /** Resolves once the runner is no longer draining (at once when it is not), or when `signal` aborts. */
 export const drainEnded = async (runnerId: string, signal?: AbortSignal): Promise<void> => {
     const drain = DRAINING.get(runnerId);
-    if (drain === undefined || signal?.aborted === true) {
-        return;
-    }
-    if (signal === undefined) {
-        await drain.done;
-        return;
-    }
-    let onAbort: () => void = () => undefined;
-    const aborted = new Promise<void>((resolve) => {
-        onAbort = resolve;
-        signal.addEventListener("abort", onAbort, { once: true });
-    });
-    try {
-        await Promise.race([drain.done, aborted]);
-    } finally {
-        signal.removeEventListener("abort", onAbort);
+    if (drain !== undefined) {
+        await unlessAborted(drain.done, signal, undefined);
     }
 };
 

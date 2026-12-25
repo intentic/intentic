@@ -157,7 +157,7 @@ const INCREMENTAL = "incremental";
 
 // A Cargo target's incremental caches: `<target>/<profile>/incremental`, and `<target>/<triple>/<profile>/incremental`
 // for a cross build (the wasm32 one beside debug/).
-export const incrementalDirs = async (target: string): Promise<string[]> => {
+const incrementalDirs = async (target: string): Promise<string[]> => {
     const found: string[] = [];
     const walk = async (dir: string, depth: number): Promise<void> => {
         const entries = (await readdir(dir, { withFileTypes: true }).catch(undefinedIfMissing)) ?? [];
@@ -185,8 +185,7 @@ export type PruneScope = "all" | "incremental";
 // it is a Cargo target (a Gradle or Flutter folder has none, and is left whole for the full pass).
 const unitsOf = async (path: string, scope: PruneScope): Promise<string[]> => {
     if (scope === "all") {
-        // An empty one frees nothing, and under a shared Cargo target it is the overlay's mount point: removed from the
-        // daemon's side it would unmount the layer inside a namespace still holding it (cargo-warm.ts).
+        // An empty one frees nothing.
         const entries = (await readdir(path).catch(undefinedIfMissing)) ?? [];
         return entries.length === 0 ? [] : [path];
     }

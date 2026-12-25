@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { errorMessage, stderrOf } from "@intentic/base/errors";
 import type { PushRefusal } from "@intentic/sandbox-contract/schemas/git/push-refusal";
 import type { CommitSigner } from "../git-identity.js";
@@ -12,6 +15,17 @@ export const identity = (signer: CommitSigner): string[] => [
     `user.email=${signer.email}`,
     ...(signer.author === undefined ? [] : ["-c", `author.name=${signer.author.name}`, "-c", `author.email=${signer.author.email}`]),
 ];
+
+// Runs `task` with an empty index of its own (`env`, for every git call it makes), so what the repository has staged stays
+// as it is and out of what the task writes.
+export const withPrivateIndex = async <T>(task: (env: { readonly GIT_INDEX_FILE: string }) => Promise<T>): Promise<T> => {
+    const scratch = await mkdtemp(join(tmpdir(), "intentic-index-"));
+    try {
+        return await task({ GIT_INDEX_FILE: join(scratch, "index") });
+    } finally {
+        await rm(scratch, { recursive: true, force: true });
+    }
+};
 
 // Matches git's verdict prefixes (fatal/error/ERROR/warning/remote:); advice and hint lines carry none.
 const VERDICT = /^(?:fatal|error|warning|remote):/i;

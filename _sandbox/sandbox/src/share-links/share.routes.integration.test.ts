@@ -131,17 +131,13 @@ describe("a share of some turns", () => {
         { role: "assistant", text: "second answer", rowId: "a2" },
     ];
 
-    test("lists the turns to pick from, each by the row it opens with", async () => {
+    test("lists the turns to pick from, each by the row it opens with, of a conversation it knows", async () => {
         const { routes } = await routesOver(rows);
         const answer = await call(routes.turns, { id: "c1" }, { context });
         expect(answer.turns.map((turn) => [turn.id, turn.text])).toEqual([
             ["u1", "first question"],
             ["u2", "second question"],
         ]);
-    });
-
-    test("refuses a conversation it does not know", async () => {
-        const { routes } = await routesOver(rows);
         await expect(call(routes.turns, { id: "nope" }, { context })).rejects.toThrow("unknown conversation");
         await expect(call(routes.create, { conversationId: "nope", title: "x", detail: "messages" }, { context })).rejects.toThrow("unknown conversation");
     });

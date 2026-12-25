@@ -1,3 +1,4 @@
+import { retryAfterMs } from "@intentic/base/async";
 import { S2S_OUTBOX_BACKOFF_BASE_MS, S2S_OUTBOX_BACKOFF_MAX_MS, S2S_OUTBOX_KEEP_MS } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Lost } from "../contacts/contact-whereabouts.js";
 
@@ -24,23 +25,13 @@ export type Verdict =
     | { readonly kind: "refused"; readonly reason: string };
 
 /** The wait before attempt `attempts + 1`, after `attempts` that did not land: 30 s, 1 min, 2 min, … up to 30 min. */
-export const backoffMs = (attempts: number): number => Math.min(S2S_OUTBOX_BACKOFF_BASE_MS * 2 ** Math.max(0, attempts - 1), S2S_OUTBOX_BACKOFF_MAX_MS);
-
-/** The far side's Retry-After as a wait from `now`: seconds, or an HTTP date; undefined when absent or unreadable. */
-export const retryAfterMs = (header: string | undefined, now: number): number | undefined => {
-    const text = header?.trim() ?? "";
-    if (text === "") {
-        return undefined;
-    }
-    const seconds = /^\d+$/u.test(text) ? Number(text) * 1000 : Date.parse(text) - now;
-    return Number.isFinite(seconds) ? Math.min(Math.max(0, seconds), RETRY_AFTER_MAX_MS) : undefined;
-};
+const backoffMs = (attempts: number): number => Math.min(S2S_OUTBOX_BACKOFF_BASE_MS * 2 ** Math.max(0, attempts - 1), S2S_OUTBOX_BACKOFF_MAX_MS);
 
 /**
  * Whether an answer is worth another attempt later: none at all, 404, 429, 5xx, 401 (too old for the door), and
  * `recipient`: another sandbox answers where the contact was, so the contact is looked for meanwhile.
  */
-export const retryable = ({ status, code }: Pick<Attempted, "status" | "code">): boolean =>
+const retryable = ({ status, code }: Pick<Attempted, "status" | "code">): boolean =>
     status === 0 || status === 401 || status === 404 || status === 429 || status >= 500 || code === "recipient";
 
 /**
@@ -83,7 +74,7 @@ export const verdictOf = (attempt: Attempted, attempts: number, firstAt: number,
     if (!retryable(attempt)) {
         return { kind: "refused", reason };
     }
-    const at = now + (retryAfterMs(attempt.retryAfter, now) ?? backoffMs(attempts));
+    const at = now + (retryAfterMs(attempt.retryAfter, { now, capMs: RETRY_AFTER_MAX_MS }) ?? backoffMs(attempts));
     return at - firstAt > S2S_OUTBOX_KEEP_MS ? { kind: "refused", reason: `not taken within a week: ${reason}` } : { kind: "retry", at, reason };
 };
 

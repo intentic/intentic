@@ -31,7 +31,7 @@ const nameOf = (id: string): string | undefined => (UNNAMED.test(id) ? undefined
 
 // `diff --raw -z`: `:<mode> <mode> <src> <dst> <status>`, then the path, or for a rename or copy its source and then the
 // path. Keyed by the path a row carries.
-export const parseRawZ = (stdout: string): Map<string, Names> => {
+const parseRawZ = (stdout: string): Map<string, Names> => {
     const parts = stdout.split("\0");
     const names = new Map<string, Names>();
     let cursor = 0;

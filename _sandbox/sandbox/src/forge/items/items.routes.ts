@@ -7,8 +7,8 @@ import type { GitHost } from "../../capabilities/cli/git-access.js";
 import { ciProjects, type CiProject } from "../../ci/projects.js";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
-import { forgeClientFor } from "../client.js";
 import type { FetchFn } from "../http.js";
+import { projectPage } from "../projects.js";
 import { type ForgeItemsClient, forgeItemsFor } from "./items-client.js";
 
 // The forge routes (contracts/forge.contract.ts): the issues and pull requests open on every mapped repository, read for
@@ -60,7 +60,7 @@ export const createForgeRoutes = (services: Services, fetchFn: FetchFn = fetch) 
                         repo: project.repo,
                         host: project.account.provider,
                         project: project.project,
-                        url: forgeClientFor(project.account.provider, fetchFn).projectUrl(project),
+                        url: projectPage(project),
                         ...opt("login", await loginOf(project.account, forgeItemsFor(project.account.provider, fetchFn), warnLogin)),
                     }),
                 ),

@@ -6,7 +6,7 @@ import type { TranscriptPlan, TranscriptRow } from "@intentic/sandbox-contract/e
 import type { Services } from "../composition.js";
 import type { LiveRun } from "../conversations/actor/conversation-holdings.js";
 import { opt } from "../opt.js";
-import { type AwaitingCard, turnAwaiting } from "./notifications.js";
+import { turnAwaiting } from "./notifications.js";
 import type { PushDelivery } from "./push.js";
 
 // What a waiting card asks, read off the conversation's run as its notification goes out: every raiser announces the
@@ -23,8 +23,6 @@ interface RowCard {
 
 const onRow = <C extends { readonly requestId: string; readonly status: string }>(card: C | undefined, line: (card: C) => string | undefined): RowCard | undefined =>
     card === undefined ? undefined : { requestId: card.requestId, pending: card.status === "pending", ...opt("detail", line(card)) };
-
-const asAwaiting = ({ requestId, detail }: RowCard): AwaitingCard => ({ requestId, ...opt("detail", detail) });
 
 // The first question, and how many more stand behind it on the same card.
 const asked = (questions: readonly AskQuestion[]): string | undefined => {
@@ -62,14 +60,6 @@ const LINES = {
 const approversOf = (rows: readonly TranscriptRow[], requestId: string): readonly string[] | undefined =>
     rows.findLast((row) => row.credentialOffer?.requestId === requestId)?.credentialOffer?.offer.approvers;
 
-// The newest card of this kind still waiting on its answer; undefined when the rows hold none.
-export const awaitingCard = (rows: readonly TranscriptRow[], kind: ParkKind): AwaitingCard | undefined => {
-    const read = LINES[kind];
-    const row = rows.findLast((candidate) => read(candidate)?.pending === true);
-    const card = row === undefined ? undefined : read(row);
-    return card === undefined ? undefined : asAwaiting(card);
-};
-
 // The card of this kind the rows hold under this request id, waiting or not.
 const raisedCard = (rows: readonly TranscriptRow[], kind: ParkKind, requestId: string): RowCard | undefined => {
     const read = LINES[kind];
@@ -78,12 +68,10 @@ const raisedCard = (rows: readonly TranscriptRow[], kind: ParkKind, requestId: s
 };
 
 // A card parking a conversation, as the announcement found it: `run` is that conversation's run, which holds the row.
-export interface ParkedOn {
+interface ParkedOn {
     readonly conversationId: string;
     readonly kind: ParkKind;
-    // The card it parked on, which every announcement in the daemon names; without one, the newest card of the kind
-    // still waiting is read as it.
-    readonly requestId?: string;
+    readonly requestId: string;
     readonly run: Pick<LiveRun, "rows"> | undefined;
     // Sent even while its person is active elsewhere in the editor (guard/card-offers.ts).
     readonly insist?: boolean;
@@ -93,38 +81,28 @@ export interface ParkedOn {
 // answers cards on their own (the owner away, the conversation's standing yes) or by a person quicker than the push.
 const ANSWERED: PushDelivery = { delivered: 0, failed: 0, skipped: "answered before anyone was told" };
 
-/* The card to tell its people of, or `answered` when nobody needs telling; undefined when it cannot be read, which is
- * told in the kind's own words. Nobody is told of a card before the registry says it still waits on a person: what
+/* The card's row, or `answered` when nobody needs telling; undefined when it cannot be read, which is told in the kind's
+ * own words. Nobody is told of a card before the registry says it still waits on a person: what
  * answers a card on its own was asked as it was raised, and the standing yes is a read of a file, so the push waits for
  * it rather than racing it (conversations/actor/parked-cards.ts `waitsOnPerson`). A card the turn raised itself is
  * announced just before its frame folds into the run (agent/run/turn/turn-runs.ts), one raised outside the turn just
  * after (card-offers.ts), so its row is read a microtask on at the soonest. */
-const cardToTell = async (services: Partial<Pick<Services, "cards">>, parked: ParkedOn): Promise<AwaitingCard | "answered" | undefined> => {
+const cardToTell = async (services: Partial<Pick<Services, "cards">>, { requestId, kind, run }: ParkedOn): Promise<RowCard | "answered" | undefined> => {
     await Promise.resolve();
-    const waits = parked.requestId === undefined ? undefined : await services.cards?.waitsOnPerson(parked.requestId);
-    if (waits === false) {
+    if ((await services.cards?.waitsOnPerson(requestId)) === false) {
         return "answered";
     }
-    if (parked.run === undefined) {
-        return undefined;
-    }
-    if (parked.requestId === undefined) {
-        return awaitingCard(parked.run.rows, parked.kind);
-    }
-    const raised = raisedCard(parked.run.rows, parked.kind, parked.requestId);
-    if (raised === undefined) {
-        return undefined;
-    }
-    return raised.pending ? asAwaiting(raised) : "answered";
+    const raised = run === undefined ? undefined : raisedCard(run.rows, kind, requestId);
+    return raised?.pending === false ? "answered" : raised;
 };
 
 // Pushes the card to the devices of the people it waits on: while they are away, or whether or not they are when it
 // insists.
-const pushCard = (services: Pick<Services, "agents" | "pushSender">, parked: ParkedOn, card: AwaitingCard | undefined): Promise<PushDelivery> => {
+const pushCard = (services: Pick<Services, "agents" | "pushSender">, parked: ParkedOn, card: RowCard | undefined): Promise<PushDelivery> => {
     const title = services.agents.entry(parked.conversationId)?.social.title?.text;
-    const notification = turnAwaiting(parked.conversationId, parked.kind, card, title);
+    const notification = turnAwaiting(parked.conversationId, parked.kind, { requestId: parked.requestId, detail: card?.detail }, title);
     // The people the conversation's cards wait on (push-audience.ts); a credential's, the people named on it.
-    const approvers = parked.kind === "credential_offer" && card !== undefined && parked.run !== undefined ? approversOf(parked.run.rows, card.requestId) : undefined;
+    const approvers = parked.kind === "credential_offer" && parked.run !== undefined ? approversOf(parked.run.rows, parked.requestId) : undefined;
     const to = askedAudience((id) => services.agents.entry(id), parked.conversationId, approvers);
     return parked.insist === true ? services.pushSender.notify(notification, to) : services.pushSender.notifyIfAway(notification, to);
 };
@@ -144,7 +122,7 @@ export const notifyAwaiting = async (
         {
             conversationId: parked.conversationId,
             kind: parked.kind,
-            ...opt("requestId", parked.requestId),
+            requestId: parked.requestId,
             delivered: delivery.delivered,
             failed: delivery.failed,
             ...opt("skipped", delivery.skipped),

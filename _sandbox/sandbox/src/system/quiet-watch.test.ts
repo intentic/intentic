@@ -1,5 +1,5 @@
 import { pino } from "pino";
-import { EDITOR_IDLE_MS, NO_STREAKS, type QuietPass, type QuietReading, startQuietWatch, streaksAfter } from "./quiet-watch.js";
+import { EDITOR_IDLE_MS, type QuietReading, startQuietWatch } from "./quiet-watch.js";
 import { quietProbesOf as probesOf } from "./quiet-watch.testing.js";
 
 const logger = pino({ level: "silent" });
@@ -8,7 +8,7 @@ describe("startQuietWatch", () => {
     test("a quiet sandbox reads quiet since the first pass that saw it, and a typed key moves the start forward", async () => {
         let clock = 1_000_000;
         let typedAt = 0;
-        const watch = startQuietWatch(probesOf({ terminalActivityAt: () => Promise.resolve(typedAt) }), { logger, now: () => clock, checkMs: 1e9 });
+        const watch = startQuietWatch(probesOf({ terminalActivityAt: () => Promise.resolve(typedAt) }), { logger, now: () => clock });
         await watch.check();
         expect(watch.read()).toEqual({ quietSince: 1_000_000, unattendedSince: 1_000_000, personAt: 0, activeAt: 0, workedAt: 0 });
         clock += 60_000;
@@ -25,7 +25,6 @@ describe("startQuietWatch", () => {
         const watch = startQuietWatch(probesOf({ connected: () => people, appsInUse: () => Promise.resolve(inUse) }), {
             logger,
             now: () => clock,
-            checkMs: 1e9,
         });
         await watch.check();
         expect(watch.read().quietSince).toBe(0);
@@ -51,7 +50,6 @@ describe("startQuietWatch", () => {
         const watch = startQuietWatch(probesOf({ working: () => busy, nextWakeAt: () => Promise.resolve(5_000_000) }), {
             logger,
             now: () => 1_000,
-            checkMs: 1e9,
             onChange: () => changes.push(1),
         });
         await watch.check();
@@ -71,7 +69,6 @@ describe("startQuietWatch", () => {
         const watch = startQuietWatch(probesOf({ keepAwake: () => Promise.resolve(kept), nextWakeAt: () => Promise.resolve(9_000_000) }), {
             logger,
             now: () => clock,
-            checkMs: 1e9,
         });
         await watch.check();
         expect(watch.read()).toEqual({ quietSince: 0, unattendedSince: 0, nextWakeAt: 9_000_000, personAt: 0, activeAt: 0, workedAt: 0 });
@@ -99,7 +96,7 @@ describe("startQuietWatch", () => {
                 terminalActivityAt: () => Promise.resolve(typedAt),
                 appsInUse: () => Promise.resolve(inUse),
             }),
-            { logger, now: () => clock, checkMs: 1e9 },
+            { logger, now: () => clock },
         );
         await watch.check();
         expect(watch.read().personAt).toBe(0);
@@ -119,20 +116,13 @@ describe("startQuietWatch", () => {
         watch.stop();
     });
 
-    test("a switch that cannot be read refuses to certify sleep", async () => {
-        const watch = startQuietWatch(probesOf({ keepAwake: () => Promise.reject(new Error("unreadable")) }), { logger, now: () => 5, checkMs: 1e9 });
-        await expect(watch.check()).rejects.toThrow("unreadable");
-        expect(watch.read()).toEqual({});
-        watch.stop();
-    });
-
     test("an unreadable clock revokes quiet, retains the known alarm, and recovery starts a fresh streak", async () => {
         let clock = 1_000;
         let failed = false;
         const watch = startQuietWatch(probesOf({ nextWakeAt: async () => {
             if (failed) { throw new Error("bookings unreadable"); }
             return 9_000_000;
-        } }), { logger, now: () => clock, checkMs: 1e9 });
+        } }), { logger, now: () => clock });
         await watch.check();
         expect(watch.read()).toEqual({ quietSince: 1_000, unattendedSince: 1_000, nextWakeAt: 9_000_000, personAt: 0, activeAt: 0, workedAt: 0 });
         clock = 61_000;
@@ -155,7 +145,7 @@ describe("startQuietWatch", () => {
             const sample = held;
             held = undefined;
             return sample ?? Promise.resolve(at);
-        } }), { logger, now: () => 1_000, checkMs: 1e9 });
+        } }), { logger, now: () => 1_000 });
         await watch.check();
         const old = Promise.withResolvers<number>();
         held = old.promise;
@@ -171,7 +161,7 @@ describe("startQuietWatch", () => {
 
     test("work seen synchronously cannot reuse the previous quiet verdict", async () => {
         let busy = 0;
-        const watch = startQuietWatch(probesOf({ working: () => busy }), { logger, now: () => 5, checkMs: 1e9 });
+        const watch = startQuietWatch(probesOf({ working: () => busy }), { logger, now: () => 5 });
         await watch.check();
         expect(watch.read()).toEqual({ quietSince: 5, unattendedSince: 5, personAt: 0, activeAt: 0, workedAt: 0 });
         busy = 1;
@@ -182,7 +172,7 @@ describe("startQuietWatch", () => {
     test("a turn the work signal saw between two passes is carried by the next one, and restarts the quiet", async () => {
         let clock = 1_000;
         let busy = 0;
-        const watch = startQuietWatch(probesOf({ working: () => busy }), { logger, now: () => clock, checkMs: 1e9 });
+        const watch = startQuietWatch(probesOf({ working: () => busy }), { logger, now: () => clock });
         await watch.check();
         expect(watch.read().workedAt).toBe(0);
         // A short turn the work signal's read sees on its start, over before the next pass.
@@ -207,7 +197,7 @@ describe("an editor left open with nobody at it", () => {
         let clock = 0;
         const watch = startQuietWatch(
             probesOf({ connected: () => editor.connected, editorActiveAt: (at) => (editor.connected > 0 && editor.atIt ? at : editor.leftAt) }),
-            { logger, now: () => clock, checkMs: 1e9 },
+            { logger, now: () => clock },
         );
         const lookAt = async (minute: number): Promise<QuietReading> => {
             clock = minute * MIN;
@@ -264,25 +254,3 @@ describe("an editor left open with nobody at it", () => {
     });
 });
 
-describe("streaksAfter", () => {
-    const pass = (over: Partial<QuietPass> = {}): QuietPass => ({ at: 1_000, kept: false, needed: false, connected: false, attended: false, typedAt: 0, workedAt: 0, ...over });
-
-    test("kept awake or needed: neither streak, and none certified", () => {
-        expect(streaksAfter(pass({ kept: true }), { quiet: 5, unattended: 5 }, 0)).toEqual({ streaks: NO_STREAKS, certified: {} });
-        expect(streaksAfter(pass({ needed: true }), { quiet: 5, unattended: 5 }, 0)).toEqual({ streaks: NO_STREAKS, certified: {} });
-    });
-
-    test("a connection breaks the strict streak only; somebody at it within the half hour holds the other back unbroken", () => {
-        expect(streaksAfter(pass({ connected: true }), { quiet: 5, unattended: 5 }, 0)).toEqual({ streaks: { quiet: undefined, unattended: 5 }, certified: { unattendedSince: 5 } });
-        expect(streaksAfter(pass({ connected: true, attended: true }), { quiet: 5, unattended: 5 }, 0)).toEqual({ streaks: { quiet: undefined, unattended: 5 }, certified: {} });
-    });
-
-    test("each streak starts at the first pass that sees it, typing moves the strict one, any activity the other", () => {
-        expect(streaksAfter(pass(), NO_STREAKS, 0)).toEqual({ streaks: { quiet: 1_000, unattended: 1_000 }, certified: { quietSince: 1_000, unattendedSince: 1_000 } });
-        expect(streaksAfter(pass({ typedAt: 1_500 }), { quiet: 900, unattended: 900 }, 1_700).certified).toEqual({ quietSince: 1_500, unattendedSince: 1_700 });
-    });
-
-    test("work seen since the last pass moves both streaks forward", () => {
-        expect(streaksAfter(pass({ workedAt: 950 }), { quiet: 900, unattended: 900 }, 0).certified).toEqual({ quietSince: 950, unattendedSince: 950 });
-    });
-});

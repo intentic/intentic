@@ -5,6 +5,7 @@ import type { S2sDirectoryCard, S2sDirectoryHit, S2sDirectoryQuery, S2sDirectory
 import { DIRECTORY_SEARCH_LIMIT_MAX } from "@intentic/api-contract/ingress";
 import { opt } from "../../opt.js";
 import { windowLimiter } from "../admission.js";
+import { transient } from "../contacts/contact-whereabouts.js";
 import { type ContactRow, type ContactsStore, continuityOf, foremost, foundAt } from "../contacts/contacts-store.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
 import type { DirectoryPlatform, PlatformOutcome } from "./directory-platform.js";
@@ -16,9 +17,9 @@ import type { DirectoryPlatform, PlatformOutcome } from "./directory-platform.js
 // did not answer (asleep, offline) is kept, unconfirmed, with why. Never a contact: a hit leads to `contacts add`.
 
 // Cards checked at once.
-export const SEARCH_CONCURRENCY = 4;
+const SEARCH_CONCURRENCY = 4;
 // How long an address's resolution is reused: one that answered (or contradicted), and one that did not.
-export const RESOLVE_CACHE_MS = 5 * 60 * 1000;
+const RESOLVE_CACHE_MS = 5 * 60 * 1000;
 const RESOLVE_MISS_CACHE_MS = 60 * 1000;
 // Fresh resolutions all searches together may start in a minute; past it, a card is shown unconfirmed, unchecked.
 const RESOLVES_PER_MINUTE = 40;
@@ -33,8 +34,6 @@ export interface SearchDeps {
     // Why a host is no address this layer fetches from (s2s-wiring.ts hostProblem), or undefined.
     readonly hostProblem: (host: string) => string | undefined;
     readonly contacts: Pick<ContactsStore, "list">;
-    // The issuer fingerprints this sandbox trusts for attestations.
-    readonly trustedIssuers: () => Promise<readonly string[]>;
     readonly now: () => number;
 }
 
@@ -53,9 +52,6 @@ interface Cached {
     readonly ttl: number;
     readonly resolved: Promise<ResolvedAddress>;
 }
-
-// Why a resolution leaves the card shown but unconfirmed (the address did not answer), rather than contradicted.
-const TRANSIENT: ReadonlySet<string> = new Set(["unreachable", "dns"]);
 
 // This sandbox's contact a hit is, among those the caller may use, an accepted one first: the one pinned to its key (the
 // document's, where its address served one, else the card's), or, only while nothing served says another key is there now,
@@ -79,9 +75,6 @@ const unconfirmed = (card: S2sDirectoryCard, problem: string): S2sDirectoryHit =
     vouches: 0,
     trustedVouches: 0,
 });
-
-const withContact = (hit: S2sDirectoryHit, contact: S2sDirectoryHit["contact"]): S2sDirectoryHit =>
-    contact === undefined ? hit : { ...hit, contact };
 
 // The address resolved, reused while its entry holds (RESOLVE_CACHE_MS, or RESOLVE_MISS_CACHE_MS for one that did not
 // answer); undefined when this minute's fresh lookups are spent.
@@ -114,7 +107,7 @@ const cachedResolver = (deps: Pick<SearchDeps, "resolve" | "now">): ((address: s
             cache.delete(oldest);
         }
         const answer = await pending;
-        if (!answer.ok && TRANSIENT.has(answer.code)) {
+        if (!answer.ok && transient(answer.code)) {
             cache.set(address, { at: now, ttl: RESOLVE_MISS_CACHE_MS, resolved: pending });
         }
         return answer;
@@ -124,42 +117,32 @@ const cachedResolver = (deps: Pick<SearchDeps, "resolve" | "now">): ((address: s
 export const createDirectorySearch = (deps: SearchDeps): DirectorySearch => {
     const resolved = cachedResolver(deps);
 
-    // A hit for the card, or "dropped" when the identity at its own address contradicts it.
-    const hitOf = async (
-        card: S2sDirectoryCard,
-        rows: readonly ContactRow[],
-        usable: (row: ContactRow) => boolean,
-        trusted: readonly string[],
-    ): Promise<S2sDirectoryHit | "dropped"> => {
+    // A hit for the card, or undefined when the identity at its own address contradicts it.
+    const hitOf = async (card: S2sDirectoryCard, rows: readonly ContactRow[], usable: (row: ContactRow) => boolean): Promise<S2sDirectoryHit | undefined> => {
         const address = normalizeAddress(card.address);
         // A card naming a private or local host can never be checked from here, and no contact could be made with it.
         if (address === undefined || deps.hostProblem(address) !== undefined) {
-            return "dropped";
+            return undefined;
         }
         const answer = await resolved(address);
-        if (answer === undefined) {
-            return withContact(
-                unconfirmed(card, "not checked: this sandbox looked up many addresses this minute; search again shortly"),
-                contactAt(rows, { address, key: { fingerprint: card.fingerprint }, served: false }, usable),
-            );
-        }
-        if (!answer.ok) {
-            return TRANSIENT.has(answer.code) ? withContact(unconfirmed(card, answer.message), contactAt(rows, { address, key: { fingerprint: card.fingerprint }, served: false }, usable)) : "dropped";
+        if (answer?.ok !== true) {
+            const problem = answer === undefined ? "not checked: this sandbox looked up many addresses this minute; search again shortly" : transient(answer.code) ? answer.message : undefined;
+            return problem === undefined ? undefined : { ...unconfirmed(card, problem), ...opt("contact", contactAt(rows, { address, key: { fingerprint: card.fingerprint }, served: false }, usable)) };
         }
         const now = deps.now();
         if (!verifyDirectoryCard(card, answer.document, { now }).ok) {
-            return "dropped";
+            return undefined;
         }
-        const vouches = verifyAttestations(answer.document, { now, trustedIssuers: trusted }).filter((checked) => checked.check.ok);
-        const hit: S2sDirectoryHit = {
+        return {
             card,
             confirmed: true,
             // A domain's TXT record named the key the document carries (resolveAddress checked it), not a platform host alone.
             ownDomain: answer.txt !== undefined && answer.address !== answer.host,
-            vouches: vouches.length,
-            trustedVouches: vouches.filter((checked) => checked.check.ok && checked.check.trusted).length,
+            vouches: verifyAttestations(answer.document, { now }).filter(({ check }) => check.ok).length,
+            // The daemon trusts no attestation issuer of its own yet: an issuer list is the network extension's setting.
+            trustedVouches: 0,
+            ...opt("contact", contactAt(rows, { address, key: answer.document, served: true }, usable)),
         };
-        return withContact(hit, contactAt(rows, { address, key: answer.document, served: true }, usable));
     };
 
     return {
@@ -183,17 +166,17 @@ export const createDirectorySearch = (deps: SearchDeps): DirectorySearch => {
             const cards = answer.data.entries
                 .map((entry) => entry.card)
                 .filter((card) => card.sandbox !== own.sandbox && card.fingerprint !== own.fingerprint);
-            const [rows, trusted] = await Promise.all([deps.contacts.list(), deps.trustedIssuers()]);
-            const checked: (S2sDirectoryHit | "dropped")[] = Array.from({ length: cards.length }, () => "dropped");
-            await mapPool(
-                cards.map((card, index) => ({ card, index })),
-                SEARCH_CONCURRENCY,
-                async ({ card, index }) => {
-                    checked[index] = await hitOf(card, rows, usable, trusted);
-                },
-            );
-            const hits = checked.filter((hit): hit is S2sDirectoryHit => hit !== "dropped").slice(0, query.limit);
-            return { kind: "ok", results: { hits, dropped: checked.filter((hit) => hit === "dropped").length } };
+            const rows = await deps.contacts.list();
+            const checked = new Map<S2sDirectoryCard, S2sDirectoryHit>();
+            await mapPool(cards, SEARCH_CONCURRENCY, async (card) => {
+                const hit = await hitOf(card, rows, usable);
+                if (hit !== undefined) {
+                    checked.set(card, hit);
+                }
+            });
+            // In the directory's order, however the checks came back.
+            const hits = cards.flatMap((card) => checked.get(card) ?? []);
+            return { kind: "ok", results: { hits: hits.slice(0, query.limit), dropped: cards.length - hits.length } };
         },
     };
 };

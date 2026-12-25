@@ -4,6 +4,7 @@ import { z } from "zod";
 import { sdk } from "../../engines/claude-sdk.js";
 import { opt } from "../../opt.js";
 import type { ContactToolGroup, MountedContact } from "../contacts/contact-mounts.js";
+import { answer, signalOf } from "../tool-answer.js";
 
 /* A CONTACT'S FILES TOOLS (2026-12-14), the mirroring side: the third group of a contact's tool server
  * (s2s/contacts/contact-mounts.ts), for a contact that says it shares files with this sandbox (`theirGrants.files`).
@@ -13,12 +14,6 @@ import type { ContactToolGroup, MountedContact } from "../contacts/contact-mount
  *   now (each against the hash it was read at), then the mirror synced, so the copy here shows them at once;
  * - `sync_files`: the mirror synced now.
  * Reading the mirror itself (refs/mirrors/<name>) needs no tool: it is files, for grep, cat and anything else. */
-
-type ToolAnswer = { content: { type: "text"; text: string }[] };
-
-const answer = <Payload extends object>(payload: Payload): ToolAnswer => ({ content: [{ type: "text", text: JSON.stringify(payload) }] });
-
-const CallExtraSchema = z.object({ signal: z.instanceof(AbortSignal) });
 
 // How much of a file one read shows: a longer one reads on from `offset`.
 const READ_SHOWN = 100_000;
@@ -68,7 +63,7 @@ const searchTool = (contact: MountedContact, words: string) =>
             after: z.string().max(400).optional().describe("The cursor the previous page answered, to read on."),
         },
         async (input, extra) => {
-            const found = await contact.call("files.search", { ...input, ...opt("folder", input.folder === undefined ? undefined : farPath(contact.mirror.status(), input.folder)) }, CallExtraSchema.safeParse(extra).data?.signal);
+            const found = await contact.call("files.search", { ...input, ...opt("folder", input.folder === undefined ? undefined : farPath(contact.mirror.status(), input.folder)) }, signalOf(extra));
             return found.ok ? answer({ ok: true, ...found.value }) : answer({ ok: false, message: found.message });
         },
         { annotations: toolAnnotations("read") },
@@ -91,7 +86,7 @@ const readTool = (contact: MountedContact, words: string) =>
         },
         async ({ reads }, extra) => {
             const status = contact.mirror.status();
-            const read = await contact.call("files.read", { reads: reads.map((one) => ({ path: farPath(status, one.path), ...opt("offset", one.offset), length: READ_SHOWN })) }, CallExtraSchema.safeParse(extra).data?.signal);
+            const read = await contact.call("files.read", { reads: reads.map((one) => ({ path: farPath(status, one.path), ...opt("offset", one.offset), length: READ_SHOWN })) }, signalOf(extra));
             return read.ok ? answer({ ok: true, files: read.value.files.map(shown) }) : answer({ ok: false, message: read.message });
         },
         { annotations: toolAnnotations("read") },
@@ -144,7 +139,7 @@ const changeTool = (contact: MountedContact, words: string) =>
         },
         async ({ changes, note }, extra) => {
             const status = contact.mirror.status();
-            const wrote = await contact.call("files.write", { changes: changes.map((change) => wireChange(status, change)), ...opt("note", note) }, CallExtraSchema.safeParse(extra).data?.signal);
+            const wrote = await contact.call("files.write", { changes: changes.map((change) => wireChange(status, change)), ...opt("note", note) }, signalOf(extra));
             if (!wrote.ok) {
                 return answer({ ok: false, message: wrote.message });
             }
