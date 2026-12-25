@@ -5,6 +5,8 @@ import android.app.AlertDialog
 import dev.intentic.app.R
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Request
+import dev.intentic.app.core.SessionState
+import dev.intentic.app.state.AppState
 import dev.intentic.device.IntenticDevice
 
 /**
@@ -12,8 +14,16 @@ import dev.intentic.device.IntenticDevice
  * talk in this app, and an agent that cannot be heard cannot help either. How the phone is let go is said instead.
  */
 object SignOut {
+    /** Asks first, whose account named: one stray press at the foot of a list ended the session, and signing in again takes a code or a browser. */
     fun ask(activity: Activity) {
-        if (!kept(activity)) Calls.send(Request.SignOut)
+        if (kept(activity)) return
+        val email = (AppState.snapshot.session as? SessionState.SignedIn)?.content?.email ?: return Calls.send(Request.SignOut)
+        AlertDialog.Builder(activity)
+            .setTitle(R.string.shell_words_sign_out)
+            .setMessage(email)
+            .setNegativeButton(R.string.ui_action_cancel, null)
+            .setPositiveButton(R.string.shell_words_sign_out) { _, _ -> Calls.send(Request.SignOut) }
+            .show()
     }
 
     /** Whether this phone stays signed in, having said why. */

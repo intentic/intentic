@@ -3,6 +3,7 @@ import { waitFor } from "@intentic/testing/bun";
 import { useTheme } from "@intentic/ui/theme";
 import { homePath, insidePath, page } from "@intentic/sandbox-contract/app-routes";
 import type { DaemonSession } from "@intentic/sandbox-contract/schemas/system";
+import { effectScope, nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import type { IntenticNative, NativeMessage } from "../app/environments/nativeApp";
 import { THEME_ROW } from "../skins/themeRow";
@@ -12,6 +13,7 @@ import { useSkin } from "../skins/useSkin";
 // the first read of the flag on, so the tab says so before the module is loaded; every case stands up its own router.
 sessionStorage.setItem(`intentic.embed`, `native`);
 const { NATIVE_LOOKS } = await import(`../app/environments/nativeApp`);
+const { nativePageBar, useOwnBar } = await import(`../app/environments/nativeBar`);
 const { hasStepBack, installNativeApp, nativeRoutedPath, nativeScreen, withoutEmbedQuery } = await import(`./nativeHandoff`);
 
 const view = { render: () => null };
@@ -27,6 +29,8 @@ const appHearing = () => {
         open: (path) => void told.push({ kind: `open`, path }),
         signOut: () => void told.push({ kind: `signOut` }),
         routed: (path, title, canGoBack) => void told.push({ kind: `routed`, path, title, canGoBack }),
+        back: () => void told.push({ kind: `back` }),
+        head: (title, own) => void told.push({ kind: `head`, title, own }),
     };
     window.intenticNative = native;
     return { opened: () => told.flatMap((message) => (message.kind === `open` ? [message.path] : [])), told };
@@ -86,6 +90,7 @@ beforeEach(() => {
     useSkin().setSkin(`system`);
     localStorage.clear();
     sessionStorage.removeItem(`intentic.embed.look`);
+    sessionStorage.removeItem(`intentic.embed.back`);
     delete window.intenticNative;
     delete window.intenticEmbed;
     useTheme().hand(undefined);
@@ -188,7 +193,7 @@ describe(`the app's address keys`, () => {
         expect(
             withoutEmbedQuery({
                 path: `/settings`,
-                query: { embed: `native`, look: `dark`, phone: `pair`, newagent: `sheet`, tab: `x` },
+                query: { embed: `native`, look: `dark`, phone: `pair`, newagent: `sheet`, back: `app`, bar: `1`, tab: `x` },
                 hash: `#voice`,
             }),
         ).toEqual({
@@ -303,12 +308,131 @@ describe(`the app asking for a step back`, () => {
         expect(history.at()).toBe(4);
     });
 
+    // Drawn as Back's preview: a page said to have a step back kept the app from showing what Back would uncover.
+    it(`tells the app there is none as the route it opened lands, and one again past it`, async () => {
+        const { router, embed, history } = stage(3);
+        await router.push(inside(page.account()));
+        const app = appHearing();
+        embed.open(inside(page.sandboxSettings(`access`)));
+        await waitFor(() => expect(history.at()).toBe(4));
+        history.forward();
+        await router.push(inside(page.sandboxSettings(`models`)));
+        expect(app.told).toEqual([
+            { kind: `routed`, path: `/sandbox/access?sandbox=sbx_1`, title: `Sandbox`, canGoBack: false },
+            { kind: `routed`, path: `/sandbox/models?sandbox=sbx_1`, title: `Sandbox`, canGoBack: true },
+        ]);
+    });
+
     it(`is the plain rule: an entry above the one opened on`, () => {
         expect(hasStepBack(5, 4)).toBe(true);
         expect(hasStepBack(4, 4)).toBe(false);
         expect(hasStepBack(3, 4)).toBe(false);
         expect(hasStepBack(undefined, 4)).toBe(false);
         expect(hasStepBack(5, undefined)).toBe(false);
+    });
+});
+
+describe(`a way back pressed on the page`, () => {
+    it(`is the app's on the entry the app opened, and the page's own past it`, async () => {
+        sessionStorage.setItem(`intentic.embed.back`, `app`);
+        const { router, history } = stage(3);
+        await router.push(inside(page.account()));
+        const app = appHearing();
+        router.back();
+        expect(app.told).toEqual([{ kind: `back` }]);
+        expect(router.currentRoute.value.fullPath).toBe(inside(page.account()));
+
+        await router.push(inside(page.sandboxSettings()));
+        history.forward();
+        app.told.length = 0;
+        router.back();
+        await waitFor(() => expect(router.currentRoute.value.fullPath).toBe(inside(page.account())));
+        expect(app.told.filter((message) => message.kind === `back`)).toEqual([]);
+    });
+
+    it(`stays the page's in an app that never said it takes one`, async () => {
+        const { router } = stage(3);
+        await router.push(inside(page.account()));
+        await router.push(inside(page.sandboxSettings()));
+        const app = appHearing();
+        router.back();
+        await waitFor(() => expect(router.currentRoute.value.fullPath).toBe(inside(page.account())));
+        expect(app.told.filter((message) => message.kind === `back`)).toEqual([]);
+    });
+});
+
+it(`says with a route that its screen is still to be drawn, to an app that waits for it`, async () => {
+    sessionStorage.setItem(`intentic.embed.back`, `app`);
+    const { router } = stage();
+    const posted: string[] = [];
+    window.intenticNative = { postMessage: (message) => void posted.push(message) };
+    await router.push(inside(page.account()));
+    expect(JSON.parse(posted[0] ?? ``)).toEqual({ kind: `routed`, path: `/settings?sandbox=sbx_1`, title: `Settings`, canGoBack: false, later: true });
+});
+
+describe(`the bar the app draws over the page`, () => {
+    // Each case's `stage` installed a page of its own over the one bar, and each says the head: the repeats are theirs.
+    const heads = (told: readonly NativeMessage[]) => {
+        const said = told.filter((message) => message.kind === `head`);
+        return said.filter((head, index) => JSON.stringify(head) !== JSON.stringify(said[index - 1]));
+    };
+
+    it(`wears the first head's name, follows it, and goes for a screen with a bar of its own`, async () => {
+        sessionStorage.setItem(`intentic.embed.back`, `app`);
+        const { embed } = stage();
+        const app = appHearing();
+        const title = ref(`Usage`);
+        const shown = nativePageBar.offer(() => title.value);
+        const inner = nativePageBar.offer(() => `This month`);
+        await nextTick();
+        expect(heads(app.told)).toEqual([]);
+        expect(nativePageBar.up.value).toBe(false);
+
+        embed.setBar(true);
+        await nextTick();
+        expect(shown.held.value).toBe(true);
+        expect(inner.held.value).toBe(false);
+        title.value = `Spending`;
+        await nextTick();
+        shown.withdraw();
+        await nextTick();
+        const screen = effectScope();
+        const standing = ref(true);
+        screen.run(() => useOwnBar(() => standing.value));
+        await nextTick();
+        standing.value = false;
+        await nextTick();
+        standing.value = true;
+        await nextTick();
+        expect(heads(app.told)).toEqual([
+            { kind: `head`, title: `Usage`, own: false },
+            { kind: `head`, title: `Spending`, own: false },
+            { kind: `head`, title: `This month`, own: false },
+            { kind: `head`, title: `This month`, own: true },
+            { kind: `head`, title: `This month`, own: false },
+            { kind: `head`, title: `This month`, own: true },
+        ]);
+        screen.stop();
+        await nextTick();
+        expect(heads(app.told).at(-1)).toEqual({ kind: `head`, title: `This month`, own: false });
+        inner.withdraw();
+        embed.setBar(false);
+    });
+
+    // The app forgets the last page's name as it opens another, so a page with the same one still says it.
+    it(`is told the head again once a page has landed`, async () => {
+        sessionStorage.setItem(`intentic.embed.back`, `app`);
+        const { router, embed } = stage();
+        const app = appHearing();
+        const head = nativePageBar.offer(() => `Account`);
+        embed.setBar(true);
+        await nextTick();
+        app.told.length = 0;
+        await router.push(inside(page.account()));
+        await nextTick();
+        expect(app.told.map((message) => message.kind)).toEqual([`routed`, `head`]);
+        head.withdraw();
+        embed.setBar(false);
     });
 });
 

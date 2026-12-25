@@ -162,7 +162,7 @@ class TranscriptList(
                 val line = LINE.find(reference)
                 val path = if (line == null) reference else reference.substring(0, line.range.first)
                 val address = "/workspace/" + path.trimStart('/').split('/').joinToString("/") { Uri.encode(it) }
-                WebActivity.open(context, WebActivity.onSandbox(address, AppState.snapshot.open) + (line?.let { "#L${it.groupValues[1]}" } ?: ""))
+                WebActivity.open(context, WebActivity.onSandbox(address, AppState.snapshot.open) + (line?.let { "#L${it.groupValues[1]}" } ?: ""), path.trimEnd('/').substringAfterLast('/'))
             }
             else -> try {
                 val address = Uri.parse(target)

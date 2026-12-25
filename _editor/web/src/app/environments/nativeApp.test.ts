@@ -106,6 +106,21 @@ describe(`whether this page is the app's`, () => {
         expect(tabHolds()).toEqual({});
     });
 
+    // And for one that answers a page's way back and draws a bar over it: the bar is said on every load the app starts, so
+    // one that names none has none, while a reload keeps what the app last said.
+    it(`keeps whether the app takes a way back and draws a bar, and forgets both with the app`, async () => {
+        expect(readEmbed(`?embed=native&back=app&bar=1`)).toBe(true);
+        expect((await load()).nativeTakesBack()).toBe(true);
+        expect((await load()).nativeBarKept()).toBe(true);
+        expect(readEmbed(`?dir=src`)).toBe(true);
+        expect((await load()).nativeBarKept()).toBe(true);
+        expect(readEmbed(`?embed=native&back=app`)).toBe(true);
+        expect((await load()).nativeTakesBack()).toBe(true);
+        expect((await load()).nativeBarKept()).toBe(false);
+        expect(readEmbed(`?embed=off&back=app&bar=1`)).toBe(false);
+        expect(tabHolds()).toEqual({});
+    });
+
     it(`names a download for the app to save, and leaves a browser's address alone`, async () => {
         const url = `https://box.example/workspace/media?path=a&download=1`;
         expect((await load()).downloadAddress(url, `über report.md`)).toBe(url);

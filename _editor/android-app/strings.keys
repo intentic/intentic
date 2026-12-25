@@ -73,7 +73,6 @@ auth.desktopAuth.openInBrowser
 # The web's screens, in the shared WebView.
 shared.workspace
 shared.sandboxHub
-shared.settings
 shared.capabilities
 sandbox.words.devicesSection
 shared.browsers
@@ -618,3 +617,16 @@ phoneRules.page.yours
 # Signing out on a phone somebody else manages (shell/SignOut.kt).
 phoneRules.signedIn.title
 phoneRules.signedIn.note
+
+# The frame around a web screen: a page still loading, or one that did not (web/WebCover.kt).
+sandbox.wait.late
+sandbox.diagnosis.offlineTitle
+sandbox.diagnosis.platformDownTitle
+ui.await.couldntLoad
+ui.action.tryAgain
+
+# The names of the pages More's Needs you rows open.
+shared.models
+sandbox.words.environment
+sandbox.sandboxNav.extensions
+sandbox.words.access

@@ -1,5 +1,6 @@
 import { afterPaint } from "../afterPaint";
 import { desktopVersion, openDesktopLink } from "../../app/environments/desktop";
+import { nativeTakesBack } from "../../app/environments/nativeApp";
 
 // THE FIRST SCREEN, SAID TO THE APP ONCE IT IS DRAWN (2026-11-29). The desktop app builds a face (This computer's window,
 // the workspace) the first time a press asks for it, under the face on screen, and swaps it in once its page says the
@@ -11,11 +12,15 @@ import { desktopVersion, openDesktopLink } from "../../app/environments/desktop"
 // So the page says `drawn` once its first route has mounted (App.vue), every part of that screen that would otherwise
 // come in a moment later has let go (`holdFirstScreenUntil`), and a frame of it has been painted. `ready` promises it
 // (`screen=later`): an app waits for a `drawn` only from a page that said one follows, and an app from before the verb
-// drops the link. Outside the app nothing is said.
+// drops the link. Outside an app nothing is said.
+//
+// The Android app waits for its page's screens the same way, the first one with these holds (nativeDrawn.ts).
 
 // The longest the page holds its first screen back for its parts, from its first route mounting: a part whose wait never
 // ends (a sidecar that never says hello) must not hold the app's press for good. The app has a cap of its own.
 const LONGEST_MS = 3_000;
+// In the Android app nothing waits on a press meanwhile, and the cover says it is loading: the page may take its time.
+const LONGEST_NATIVE_MS = 8_000;
 
 // allow(module-state): one page, one first screen
 let routeMounted = false;
@@ -23,10 +28,14 @@ let routeMounted = false;
 let holds = 0;
 // allow(module-state): whether `drawn` has been said, once per page
 let said = false;
+let drawn: () => void = () => undefined;
+/** Resolves once the first screen is drawn, inside an app; never outside one, where nothing waits for it. */
+export const firstScreen = new Promise<void>((resolve) => (drawn = resolve));
 // allow(module-state): the cap on the holds, from the route mounting
 let cap: ReturnType<typeof setTimeout> | undefined;
 
-const inApp = (): boolean => desktopVersion() !== undefined;
+const inDesktop = (): boolean => desktopVersion() !== undefined;
+const inApp = (): boolean => inDesktop() || nativeTakesBack();
 
 const say = async (): Promise<void> => {
     if (said) {
@@ -37,7 +46,10 @@ const say = async (): Promise<void> => {
     // Two painted frames: the one with the screen in it, and one for it to have reached the compositor.
     await afterPaint();
     await afterPaint();
-    openDesktopLink(`intentic://window?do=drawn`);
+    if (inDesktop()) {
+        openDesktopLink(`intentic://window?do=drawn`);
+    }
+    drawn();
 };
 
 const settle = (): void => {
@@ -48,7 +60,7 @@ const settle = (): void => {
 
 /** The bar is up, and the first screen will be said when drawn (WindowControls.vue, as it mounts). */
 export const announceBarReady = (): void => {
-    if (inApp()) {
+    if (inDesktop()) {
         openDesktopLink(`intentic://window?do=ready&screen=later`);
     }
 };
@@ -76,6 +88,6 @@ export const firstRouteMounted = (): void => {
         return;
     }
     routeMounted = true;
-    cap = setTimeout(() => void say(), LONGEST_MS);
+    cap = setTimeout(() => void say(), inDesktop() ? LONGEST_MS : LONGEST_NATIVE_MS);
     settle();
 };

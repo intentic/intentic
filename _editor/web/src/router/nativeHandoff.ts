@@ -4,18 +4,23 @@ import type { LocationQuery, RouteLocationNormalized, RouteLocationRaw, Router }
 import { z } from "zod";
 import {
     ASK_QUERY,
+    BACK_QUERY,
+    BAR_QUERY,
     EMBED_QUERY,
     embedded,
     LOOK_QUERY,
     type NativeLook,
     nativeLook,
     nativeLookOf,
+    nativeTakesBack,
     PHONE_QUERY,
     rememberLook,
     tellNative,
 } from "../app/environments/nativeApp";
+import { installNativeBar, setNativeBar } from "../app/environments/nativeBar";
 import { type ThemeRow, themeRowLook } from "../skins/themeRow";
 import { returnPath } from "../lib/routes/signIn";
+import { tellWhenDrawn } from "../lib/windows/nativeDrawn";
 import { legacyPathOf, legacySandbox, page, type PageLink, parseAppPath, topPath } from "@intentic/sandbox-contract/app-routes";
 import { linkOf, sandboxOfAddress } from "../lib/routes/links";
 import { AGENT_VIEW, CHANGES_VIEW } from "../lib/routes/phoneScreens";
@@ -27,9 +32,12 @@ import { linkedConversation } from "./conversationLink";
 // - a navigation to a screen the app draws itself is handed to it (`intenticNative.open`) and goes nowhere here, whoever
 //   started it: a link, a press, a redirect, a guard sending a signed-out reader to /login;
 // - the app's back gesture and toolbar ask this page for a step back through `intenticEmbed.back()`, which answers
-//   whether there was one, so the app closes the WebView when there was not;
+//   whether there was one, so the app closes the WebView when there was not. A page's own way back (`router.back()`)
+//   keeps to the same rule: with no step of the page's left it is the app's to answer (the `back` message), since what
+//   lies under the entry the app opened is whatever this page showed before, in another tab or over another conversation;
 // - the app shows another route in the warm page with `intenticEmbed.open(path)`, hands over the look it wears with
-//   `setLook`, and a daemon session it already holds with `adoptSession`.
+//   `setLook`, says whether its own bar stands over the page with `setBar` (nativeBar.ts), and hands over a daemon session
+//   it already holds with `adoptSession`.
 //
 // The app is told every address in the form addresses had before frames (legacy.ts `legacyPathOf`), its sandbox named
 // as `?sandbox=`: every installed app parses `/agents/<id>` to open a conversation natively and reads `?sandbox=` to hand
@@ -103,12 +111,13 @@ export const nativeRoutedPath = (to: NativeRoute): string => {
 };
 
 /** The route without the app's own address keys, which the page has read and remembered; undefined when the app did not
- *  write it. Only beside `embed` or `look` are the other two the app's: elsewhere `?phone=` is a sign-in link's. */
+ *  write it. Only beside `embed` or `look` are the others the app's: elsewhere `?phone=` is a sign-in link's. */
 export const withoutEmbedQuery = (to: Pick<RouteLocationNormalized, `path` | `query` | `hash`>): RouteLocationRaw | undefined => {
     if (!(EMBED_QUERY in to.query) && !(LOOK_QUERY in to.query)) {
         return undefined;
     }
-    const { [EMBED_QUERY]: _embed, [LOOK_QUERY]: _look, [PHONE_QUERY]: _phone, [ASK_QUERY]: _ask, ...query } = to.query;
+    const { [EMBED_QUERY]: _embed, [LOOK_QUERY]: _look, [PHONE_QUERY]: _phone, [ASK_QUERY]: _ask, [BACK_QUERY]: _back, [BAR_QUERY]: _bar, ...query } =
+        to.query;
     return { path: to.path, query, hash: to.hash, replace: true };
 };
 
@@ -124,6 +133,8 @@ export interface IntenticEmbed {
     open(path: string): boolean;
     /** Wears one of the four looks over the reader's own choice, without storing it; false for a look it does not know. */
     setLook(look: string): boolean;
+    /** Whether the app's own bar stands over the page from here on, its way back and the page's name on it. */
+    setBar(up: boolean): void;
     /** Keeps a daemon session the app already holds for a sandbox, so this page needs no sign-in of its own there. */
     adoptSession(sandboxId: string, session: DaemonSession): boolean;
 }
@@ -166,7 +177,18 @@ export const installNativeApp = (router: Router, host: NativeAppHost): void => {
     const stepBack = host.stepBack ?? (() => globalThis.history.back());
     // The entry the app opened this page on: back never goes below it, since what lies under it is the app's.
     let root = position();
+    // Between the app asking for a route and the page having shown it, every entry the page lands on is the app's.
+    let opening = 0;
     const canGoBack = (): boolean => hasStepBack(position(), root);
+    const bar = installNativeBar();
+
+    // Every way back a page draws is `router.back()`, and history does not know which entries are the app's.
+    const plainBack = router.back;
+    router.back = () => {
+        if (canGoBack() || !nativeTakesBack() || !tellNative({ kind: `back` })) {
+            plainBack();
+        }
+    };
 
     const look = nativeLook();
     if (look !== undefined) {
@@ -188,9 +210,12 @@ export const installNativeApp = (router: Router, host: NativeAppHost): void => {
     });
 
     router.afterEach((to, _from, failure) => {
-        root ??= position();
+        root = opening > 0 ? position() : (root ?? position());
         if (failure === undefined) {
-            tellNative({ kind: `routed`, path: nativeRoutedPath(to), title: to.meta.title?.() ?? ``, canGoBack: canGoBack() });
+            const said = { kind: `routed`, path: nativeRoutedPath(to), title: to.meta.title?.() ?? ``, canGoBack: canGoBack() } as const;
+            tellNative(nativeTakesBack() ? { ...said, later: true } : said);
+            void tellWhenDrawn();
+            bar.settled();
         }
     });
 
@@ -207,11 +232,14 @@ export const installNativeApp = (router: Router, host: NativeAppHost): void => {
             if (path === undefined || returnPath(path) !== path || nativeScreen(router.resolve(path)) !== undefined) {
                 return false;
             }
-            void host.show(path).then(() => {
+            opening += 1;
+            void host.show(path).finally(() => {
+                opening -= 1;
                 root = position();
             });
             return true;
         },
+        setBar: setNativeBar,
         setLook: (asked) => {
             const named = nativeLookOf(WordSchema.safeParse(asked).data);
             if (named === undefined) {

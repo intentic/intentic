@@ -294,6 +294,16 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
         shell?.routed(path, title, canGoBack)
     }
 
+    override val barred: Boolean get() = shell?.barred == true
+
+    override fun headed(title: String, own: Boolean) {
+        shell?.headed(title, own)
+    }
+
+    override fun back() {
+        shell?.pageBack()
+    }
+
     override fun choose(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams) {
         chosen?.onReceiveValue(null)
         chosen = callback

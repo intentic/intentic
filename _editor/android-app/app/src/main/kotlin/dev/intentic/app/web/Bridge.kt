@@ -28,13 +28,22 @@ sealed interface PageMessage {
 
     data class SetLook(val look: String) : PageMessage
 
-    data class Routed(val path: String, val title: String, val canGoBack: Boolean) : PageMessage
+    /** The page moved; [later] while its first screen is still to be drawn, which [Drawn] says. */
+    data class Routed(val path: String, val title: String, val canGoBack: Boolean, val later: Boolean = false) : PageMessage
+
+    data object Drawn : PageMessage
 
     /** Words a page offered for a conversation's composer: the conversation opens with them in its draft, unsent. */
     data class Compose(val conversationId: String, val text: String) : PageMessage
 
     /** Words a page offered for a new agent (Files' "Ask an agent about this"): the New agent sheet opens with them in its box. */
     data class Ask(val text: String) : PageMessage
+
+    /** A way back pressed on the page where it has no step of its own left. */
+    data object Back : PageMessage
+
+    /** The page's head, for the bar the app draws over it: its name, or a whole bar of the page's [own] instead. */
+    data class Head(val title: String, val own: Boolean) : PageMessage
 
     /** The app's own script reading a `blob:` download back (Downloads.kt), not the page's contract. */
     data class Download(val name: String, val mime: String, val data: String) : PageMessage
@@ -52,9 +61,12 @@ sealed interface PageMessage {
                 "open" -> text("path")?.let(::Open)
                 "signOut" -> SignOut
                 "setLook" -> text("look")?.let(::SetLook)
-                "routed" -> Routed(text("path").orEmpty(), text("title").orEmpty(), message.flag("canGoBack"))
+                "routed" -> Routed(text("path").orEmpty(), text("title").orEmpty(), message.flag("canGoBack"), message.flag("later"))
+                "drawn" -> Drawn
                 "compose" -> text("conversationId")?.let { Compose(it, text("text").orEmpty()) }
                 "ask" -> text("text")?.let(::Ask)
+                "back" -> Back
+                "head" -> Head(text("title").orEmpty(), message.flag("own"))
                 "download" -> text("data")?.let { Download(text("name").orEmpty().ifEmpty { "download" }, text("mime").orEmpty(), it) }
                 else -> null
             }
@@ -94,8 +106,9 @@ internal object Bridge {
         when (val message = PageMessage.of(json)) {
             is PageMessage.Routed -> {
                 WebHost.up()
-                WebHost.routed(message.path)
+                WebHost.routed(message.path, message.later)
                 WebHost.screen?.routed(message.path, message.title, message.canGoBack)
+                WebHost.goOn()
             }
             is PageMessage.Open -> open(message.path)
             PageMessage.SignOut -> {
@@ -117,6 +130,9 @@ internal object Bridge {
                 it.startActivity(if (only) NewAgent.intent(it, message.text) else ConversationActivity.intent(it, message.conversationId, message.text))
             }
             is PageMessage.Ask -> WebHost.screen?.activity?.let { it.startActivity(NewAgent.intent(it, message.text)) }
+            PageMessage.Drawn -> WebHost.painted()
+            PageMessage.Back -> WebHost.screen?.back()
+            is PageMessage.Head -> WebHost.headed(message.title, message.own)
             is PageMessage.Download -> WebHost.screen?.activity?.let { Downloads.save(it, message.name, message.mime, message.data) }
             null -> Log.d("WebHost", "a message this app does not know")
         }

@@ -4,11 +4,15 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.net.http.SslError
 import android.util.Log
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.browser.customtabs.CustomTabsIntent
@@ -51,6 +55,27 @@ internal class WebClient(private val origin: String) : WebViewClient() {
         WebHost.reloading()
     }
 
+    // The page's own load, failed: said on the cover (WebCover.kt) in the app's words. The engine's error page under it is
+    // never seen. A load cut short by the next one is not a failure.
+    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+        if (!request.isForMainFrame || error.description?.contains("ERR_ABORTED") == true) return
+        Log.w("WebHost", "the page did not load: ${error.description} (${error.errorCode})")
+        WebHost.failed()
+    }
+
+    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+        if (!request.isForMainFrame || response.statusCode < SERVER_ERROR) return
+        Log.w("WebHost", "the page did not load: ${response.statusCode}")
+        WebHost.failed()
+    }
+
+    // Refused, as by default; the default leaves the page blank, saying nothing.
+    override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+        handler.cancel()
+        Log.w("WebHost", "a certificate was refused (${error.primaryError})")
+        if ("${Uri.parse(error.url).scheme}://${Uri.parse(error.url).authority}" == origin && !WebHost.isUp) WebHost.failed()
+    }
+
     // The page's renderer died (out of memory, or killed): a WebView whose renderer is gone cannot be used again, so it
     // is let go and made afresh by the next screen that asks for one.
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -61,6 +86,10 @@ internal class WebClient(private val origin: String) : WebViewClient() {
         WebHost.gone()
         screen?.pageGone()
         return true
+    }
+
+    private companion object {
+        const val SERVER_ERROR = 500
     }
 }
 

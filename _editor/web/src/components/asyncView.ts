@@ -4,6 +4,7 @@ import { useRouter } from "vue-router";
 import { t } from "@intentic/ui/i18n";
 import { finishBoot } from "../app/perf/boot";
 import { pageImprint } from "../lib/routes/pageImprint";
+import { heldFromDrawn } from "../lib/windows/nativeDrawn";
 import ChunkLoadNotice from "./chunk/ChunkLoadNotice.vue";
 import { useChunkLoaded, viewChunk } from "./chunk/viewChunk";
 
@@ -68,6 +69,8 @@ export const asyncView = (load: Loader, outline?: Component, options: { readonly
                     }
                 },
             );
+            // Without an outline there is nothing to see until the code is here: the Android app's cover stands till then.
+            heldFromDrawn(() => outline === undefined && chunk.landed() === undefined && view.value.state !== `failed`);
             // Per path, not per route: one hub's sections are different pages, and so are one page's parts (pageImprint).
             const imprint = computed(() => (outline === undefined ? undefined : `route:${pageImprint(router.currentRoute.value)}`));
 

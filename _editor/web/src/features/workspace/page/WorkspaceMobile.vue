@@ -79,6 +79,7 @@ import { basename, parentDir } from "@intentic/ui/path";
 import { useT } from "@intentic/ui/i18n";
 import { accessWords } from "../../../client/sandbox/access/accessWords";
 import { useTier } from "../../../client/sandbox/useTier";
+import { useOwnBar } from "../../../app/environments/nativeBar";
 
 // Drill-down file browser (one directory per screen), a search over the whole workspace by name or by text, the
 // Changes/Restore Points panels, and a full-screen read-only viewer. Navigation state lives in the route (`?dir=`,
@@ -93,6 +94,8 @@ const router = useRouter();
 const layout = useLayout();
 // Published by the shell off the Menu (Files is not a tab); undefined on Review's own Changes panel.
 const back = usePageBack();
+// Every state of this screen opens with a row of its own that names it and goes back, so the app's bar gives way to it.
+useOwnBar();
 const words = useVocabulary();
 const { maker } = useAudience();
 const changes = useChanges(workspaceView);

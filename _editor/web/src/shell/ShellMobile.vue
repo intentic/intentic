@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useHomeCommand } from "./commands/useHomeCommand";
 import { useGettingStarted } from "../features/gettingStarted/useGettingStarted";
-import { type PageBack, providePageBack, useDevice } from "@intentic/ui";
+import { type PageBack, providePageBack, providePageBar, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
@@ -17,6 +17,7 @@ import SandboxGate from "../features/sandbox/gates/SandboxGate.vue";
 import { useEdgeBack } from "./edgeBack";
 import { useKeybindings } from "../workbench/commands/useKeybindings";
 import { embedded } from "../app/environments/nativeApp";
+import { nativeBarUp, nativePageBar } from "../app/environments/nativeBar";
 
 // Mobile chrome: one screen at a time. The first is the board (/agents) of the sandbox open last, with the rail down its
 // left (MobileRail.vue) holding every other place (lib/routes/firstScreens.ts `rootLanding`). Home (/home), the list
@@ -26,8 +27,8 @@ import { embedded } from "../app/environments/nativeApp";
 // (/agents/:id) is the board's drill-down, back by its own arrow. Everything else is a full-screen page the rail opened, with the way back drawn at its top. h-dvh tracks the
 // browser's UI chrome. No tab bar, chat column, or docked terminal: chat and terminal are full-screen routes.
 // Inside the Android app's WebView (app/environments/nativeApp.ts) the board, a conversation and the menu are the app's
-// own screens, and its toolbar and system back are the way between them: this shell draws no rail, no back arrow and no
-// edge swipe there, only the page.
+// own screens, and its toolbar and system back are the way between them: this shell draws no rail and no edge swipe there,
+// only the page, whose head leaves its name and its way back to the app's bar where one stands over it (nativeBar.ts).
 
 const t = useT();
 useHomeCommand();
@@ -52,7 +53,11 @@ watch([() => route.path, sandbox.activeSandboxId], () => {
 // Undefined on the board and a conversation under it: the board is home, and a conversation's screen carries its own
 // arrow. Otherwise steps back when history.state.back shows one exists, else falls back to the board.
 const back = computed<PageBack | undefined>(() => {
-    if (inApp || ownsWayBack(route.path) || (onHome.value && routeSandbox(route) === undefined)) {
+    if (inApp) {
+        // For a screen that is a bar of its own (an open file's); a head under the app's bar draws none (PageHeader).
+        return nativeBarUp.value ? { label: t(`ui.action.back`), go: () => router.back() } : undefined;
+    }
+    if (ownsWayBack(route.path) || (onHome.value && routeSandbox(route) === undefined)) {
         return undefined;
     }
     // One sandbox's home conversation is the list's drill-down: an edge swipe goes back to the list. Nothing is drawn
@@ -73,6 +78,9 @@ const back = computed<PageBack | undefined>(() => {
     };
 });
 providePageBack(back);
+if (inApp) {
+    providePageBar(nativePageBar);
+}
 
 // The same way back, from the page's left edge (edgeBack.ts): the shell's back where it draws one, and on an agent's
 // screen the board, where that screen's own arrow goes (AgentDetail's link to /agents, which it pushes, so this does too).

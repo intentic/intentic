@@ -34,11 +34,13 @@ import dev.intentic.app.web.WebScreen
  * The signed-in app (redesign area 3): the root screens under the [Dock], in the one activity. Agents is the board;
  * Workspace, Messages and Run are the one warm WebView ([WebHost]) kept here, a tab's press a visibility swap and a
  * route change inside the page (no activity, no reload, the board's list alive under it); More is native. A web place
- * opened from More or a sheet (Terminal, Settings, Add sandbox) shows in the same WebView with the page's title over it,
- * the dock still under it with the tab it was opened over picked; its Back steps back through the page, then returns to
- * the tab it came from, and a tile's press goes to that tab. The screens run to the window's foot under the dock: a
+ * opened from More or a sheet (Terminal, Account, Add sandbox) shows in the same WebView under a bar with its name, the
+ * one name and way back on the screen (the page's head leaves both to it), the dock still under it with the tab it was
+ * opened over picked; its Back steps back through the page, then returns to the tab it came from, and a tile's press goes
+ * to that tab. A path that is a tab's own (More's unread messages) opens in that tab. The screens run to the window's foot under the dock: a
  * native one scrolls under its glass and pads its end by what the dock keeps; a page stops above it. Back on a tab steps
- * back through its page, then returns to Agents; on Agents it is the system's, which leaves the app. Leaving a tab or a
+ * back through its page, to the tab's own first page, then returns to Agents (or to where the tab was opened from); on
+ * Agents it is the system's, which leaves the app. Leaving a tab or a
  * place is shown as the predictive back gesture runs.
  */
 @SuppressLint("ViewConstructor")
@@ -47,7 +49,7 @@ class Shell(
     private val screen: WebScreen,
     openAgent: (BoardCard) -> Unit,
     newAgent: () -> Unit,
-    signOut: () -> Unit,
+    private val signOut: () -> Unit,
     // Redesign area 6: the New agent sheet, built as the first of the pieces made once the board is up.
     private val prepareNewAgent: () -> Unit = {},
 ) : FrameLayout(activity) {
@@ -56,8 +58,8 @@ class Shell(
     // Each a Dialog with its own window: made after the first frame (in [prepare]), not before it.
     private val sandboxSheet by lazy(LazyThreadSafetyMode.NONE) { SandboxSheet(activity, ::switchTo, ::openPlace) }
     // The account's places, drawn by its sheet and by More alike (redesign area 3b).
-    private val places by lazy(LazyThreadSafetyMode.NONE) { AccountPlaces(activity, ::openPlace) }
-    private val accountSheet by lazy(LazyThreadSafetyMode.NONE) { AccountSheet(activity, places, signOut) }
+    private val places by lazy(LazyThreadSafetyMode.NONE) { AccountPlaces(activity, ::openPlace, signOut) }
+    private val accountSheet by lazy(LazyThreadSafetyMode.NONE) { AccountSheet(activity, places) }
     private var awaySheet: AwaySheet? = null
     private val board = BoardView(activity, openAgent, newAgent, ::showSandboxes, ::showAccount, ::showAway)
     private var more: MoreView? = null
@@ -102,8 +104,17 @@ class Shell(
 
     /** A web place over [tab], from More or a sheet; null on the tab itself. */
     private var place: Place? = null
-    private val routes = HashMap<Tab, String>()
+    // Where each web tab's page was left, and whose sandbox those routes are of.
+    private val spots = HashMap<Tab, Spot>()
     private var routesOf: String? = null
+    private var tabs = setOf(Tab.AGENTS, Tab.MORE)
+    // The native tab a web one was opened from by a press on it, which Back returns to.
+    private var from: Tab? = null
+    // Whether the page was put back past its first page, so its own history starts there and not at the first.
+    private var keptDeep = false
+    // What the page calls itself, for a place's bar: its head's name, and its route's.
+    private var head = ""
+    private var routeTitle = ""
     private var webRoute: String? = null
     private var awaiting: String? = null
     private var canGoBack = false
@@ -119,7 +130,6 @@ class Shell(
     private val back: OnBackPressedCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
             settle()
-            val leave = { if (place != null) closePlace() else select(Tab.AGENTS) }
             if ((place != null || tab.web) && canGoBack) WebHost.back { stepped -> if (!stepped) leave() } else leave()
         }
 
@@ -171,11 +181,16 @@ class Shell(
 
     fun save(state: Bundle) {
         state.putString(TAB, tab.name)
-        for ((each, route) in routes) state.putString("$ROUTE${each.name}", route)
+        for ((each, spot) in spots) {
+            state.putString("$ROUTE${each.name}", spot.at)
+            state.putBoolean("$DEEP${each.name}", spot.deep)
+        }
         routesOf?.let { state.putString(ROUTES_OF, it) }
         place?.let {
             state.putString(PLACE_PATH, it.path)
             state.putString(PLACE_TITLE, it.title)
+            state.putString(PLACE_AT, it.spot.at)
+            state.putBoolean(PLACE_DEEP, it.spot.deep)
         }
     }
 
@@ -183,11 +198,11 @@ class Shell(
         snapshot = next
         if (next.open != routesOf) {
             // Another sandbox: every tab from its root, on it.
-            routes.clear()
+            spots.clear()
             routesOf = next.open
-            if (place == null && tab.web) showWeb(root(tab))
+            if (place == null && tab.web) showSpot(rootOf(tab))
         }
-        val tabs = tabsFor(next)
+        tabs = tabsFor(next)
         dock.shown(tabs)
         dock.counts(next.barCounts)
         board.render(next)
@@ -212,8 +227,11 @@ class Shell(
         if (place == null && !tab.web) return
         if (WebHost.screen === screen && webHolder.childCount > 0) return
         webRoute = null
-        showWeb(place?.path ?: routes[tab] ?: root(tab))
+        showSpot(place?.spot ?: spots[tab] ?: rootOf(tab))
     }
+
+    /** Whether a bar of the shell's stands over the page: on a place, never on a tab. */
+    val barred: Boolean get() = place != null
 
     fun routed(path: String, title: String, canGoBack: Boolean) {
         webRoute = path
@@ -223,18 +241,32 @@ class Shell(
         val asked = awaiting
         awaiting = null
         if (asked != null && section(asked) != section(path)) return
-        when {
-            place != null -> if (title.isNotEmpty()) placeTitle.text = title
-            tab.web -> routes[tab] = path
-        }
+        val spot = place?.spot ?: if (tab.web) spots.getOrPut(tab) { rootOf(tab) } else return
+        spot.at = path
+        spot.deep = canGoBack || keptDeep
+        routeTitle = title
+        namePlace()
     }
 
-    /** The page's renderer died, and the WebView with it: Agents, until a web tab is pressed and makes another. */
+    /** What the page's head goes by, for the place's bar, which goes for a page that draws a whole one itself. */
+    fun headed(title: String, own: Boolean) {
+        head = title
+        placeBar.visibility = if (place != null && !own) VISIBLE else GONE
+        namePlace()
+    }
+
+    /** A way back pressed on the page, at the page it was opened on. */
+    fun pageBack() {
+        if (place != null || tab.web) leave()
+    }
+
+    /** The page's renderer died, and the WebView with it: another is made here, or as the app is next looked at. */
     fun pageGone() {
         webHolder.removeAllViews()
         webRoute = null
         awaiting = null
-        if (place != null) closePlace(Tab.AGENTS) else select(Tab.AGENTS)
+        canGoBack = false
+        if (started) resumed()
     }
 
     /** The page handed over the app's home: the board, here. */
@@ -244,6 +276,7 @@ class Shell(
     }
 
     fun select(next: Tab) {
+        from = null
         if (place != null) {
             closePlace(next)
             return
@@ -253,7 +286,10 @@ class Shell(
             when (next) {
                 Tab.AGENTS -> board.toTop()
                 Tab.MORE -> more?.toTop()
-                else -> showWeb(root(next).also { routes.remove(next) })
+                else -> {
+                    spots.remove(next)
+                    showSpot(rootOf(next))
+                }
             }
             dock.reveal()
             return
@@ -262,16 +298,54 @@ class Shell(
         show()
     }
 
-    /** A web screen of the open sandbox over the tab, with no bar: More's places, the sheets' Settings and Add. */
-    fun openPlace(path: String, title: String) = showPlace(if (path.startsWith(HOME)) path else WebActivity.onSandbox(path, snapshot.open), title)
+    /** A web screen of the open sandbox, under [title]: over the tab, or in the tab whose own it is. */
+    fun openPlace(path: String, title: String) {
+        val full = if (path.startsWith(HOME)) path else WebActivity.onSandbox(path, snapshot.open)
+        val own = tabFor(path, tabs) ?: return showPlace(Place(full, title))
+        val here = tab
+        place = null
+        placeBar.visibility = GONE
+        canGoBack = false
+        spots[own] = Spot(full)
+        tab = own
+        show()
+        from = here.takeIf { !it.web }
+    }
 
-    private fun showPlace(full: String, title: String) {
-        place = Place(full, title)
-        placeTitle.text = title
+    private fun showPlace(next: Place) {
+        place = next
+        head = ""
+        routeTitle = ""
         placeBar.visibility = VISIBLE
+        namePlace()
         canGoBack = false
         show()
-        showWeb(full)
+        showSpot(next.spot)
+    }
+
+    private fun namePlace() {
+        val over = place ?: return
+        val name = placeName(over.title, over.spot.deep, head, routeTitle)
+        if (placeTitle.text.toString() != name) placeTitle.text = name
+    }
+
+    // The page has no step back of its own: to the first page of the tab or the place, where it was put back past it;
+    // then out of it, to where it was opened from.
+    private fun leave() {
+        val spot = place?.spot ?: spots[tab]?.takeIf { tab.web }
+        val first = place?.path ?: if (tab.web) root(tab) else null
+        val came = from
+        when {
+            spot != null && first != null && pastFirst(spot, first) -> {
+                canGoBack = false
+                spot.at = first
+                spot.deep = false
+                showSpot(spot)
+            }
+            place != null -> closePlace()
+            came != null && tab.web -> select(came)
+            else -> select(Tab.AGENTS)
+        }
     }
 
     fun detachWeb() = WebHost.detach(screen)
@@ -311,7 +385,7 @@ class Shell(
         if (!web && (WebHost.screen === screen || WebHost.screen == null)) WebHost.shown(false)
         val moreShown = place == null && tab == Tab.MORE
         if (moreShown) moreView().visibility = VISIBLE else more?.visibility = INVISIBLE
-        if (place == null && tab.web) showWeb(routes[tab] ?: root(tab))
+        if (place == null && tab.web) showSpot(spots[tab] ?: rootOf(tab))
         dock.picked(tab)
         // The glass blurs a native screen under it; a page stops above it, and is never replayed into the blur.
         dock.frosted(!web)
@@ -319,6 +393,11 @@ class Shell(
         padWeb()
         back.isEnabled = place != null || tab != Tab.AGENTS
         watch()
+    }
+
+    private fun showSpot(spot: Spot) {
+        keptDeep = spot.deep
+        showWeb(spot.at)
     }
 
     // The WebView in this pane, moved to [path] unless it is already there.
@@ -329,7 +408,7 @@ class Shell(
             webRoute = null
         }
         WebHost.shown(true)
-        if (path == webRoute) return
+        if (path == webRoute) return WebHost.bar()
         awaiting = path
         WebHost.show(path)
     }
@@ -337,10 +416,12 @@ class Shell(
     // A route's first segment, its section: `/workspace/src?sandbox=…` is the workspace's.
     private fun section(path: String): String = path.substringBefore('?').substringBefore('#').trim('/').substringBefore('/')
 
+    private fun rootOf(tab: Tab) = Spot(root(tab))
+
     private fun root(tab: Tab): String = WebActivity.onSandbox(tab.path ?: "/workspace", snapshot.open)
 
     private fun moreView(): MoreView =
-        more ?: MoreView(activity, ::openPlace, ::showAccount, places).also { view ->
+        more ?: MoreView(activity, ::openPlace, places).also { view ->
             more = view
             view.visibility = INVISIBLE
             view.render(snapshot)
@@ -351,7 +432,11 @@ class Shell(
 
     private fun padWeb() = webPane.setPadding(bars.left, bars.top, bars.right, footprint)
 
-    private fun leaving(): Boolean = !canGoBack || (place == null && !tab.web)
+    private fun leaving(): Boolean {
+        if (place == null && !tab.web) return true
+        val spot = place?.spot ?: spots[tab] ?: return !canGoBack
+        return !canGoBack && !pastFirst(spot, place?.path ?: root(tab))
+    }
 
     private fun settle() {
         for (pane in listOfNotNull(webPane, more)) {
@@ -376,7 +461,7 @@ class Shell(
         // The New agent sheet first: the board's own press, and what a share or a shortcut opens.
         pieces.add(prepareNewAgent)
         pieces.add { sandboxSheet.prepare(snapshot) }
-        pieces.add { accountSheet.prepare(email(), pictureOf(snapshot.session)) }
+        pieces.add { accountSheet.prepare(email()) }
         pieces.add { awaySheet() }
         pieces.add { moreView() }
         // The shared WebView: making one loads the browser engine, a cost no start should wait for. Its page loads the
@@ -422,16 +507,18 @@ class Shell(
 
     private fun put(state: Bundle, tabs: Set<Tab>) {
         if (state.getString(ROUTES_OF) == snapshot.open) {
-            for (each in Tab.entries) state.getString("$ROUTE${each.name}")?.let { routes[each] = it }
+            for (each in Tab.entries) state.getString("$ROUTE${each.name}")?.let { spots[each] = Spot(it, state.getBoolean("$DEEP${each.name}")) }
         }
         val saved = state.getString(TAB)?.let { name -> Tab.entries.firstOrNull { it.name == name } }
         if (saved != null && saved in tabs && saved != tab) select(saved)
-        state.getString(PLACE_PATH)?.let { showPlace(it, state.getString(PLACE_TITLE).orEmpty()) }
+        state.getString(PLACE_PATH)?.let { path ->
+            showPlace(Place(path, state.getString(PLACE_TITLE).orEmpty(), Spot(state.getString(PLACE_AT) ?: path, state.getBoolean(PLACE_DEEP))))
+        }
     }
 
     private fun showSandboxes() = sandboxSheet.show(snapshot)
 
-    private fun showAccount() = accountSheet.show(email(), pictureOf(snapshot.session))
+    private fun showAccount() = accountSheet.show(email())
 
     // The moon's sheet (redesign area 3b): made after the first frame, as the others are.
     private fun awaySheet(): AwaySheet = awaySheet ?: AwaySheet(activity, ::openPlace).also {
@@ -445,14 +532,18 @@ class Shell(
 
     private fun switchTo(sandbox: SandboxRow) = Calls.send(Request.OpenSandbox(RequestOpenSandboxInner(sandbox = sandbox.id)))
 
-    private data class Place(val path: String, val title: String)
+    /** A web place: the path it was opened on, the word pressed for it, and where its page is now. */
+    private class Place(val path: String, val title: String, val spot: Spot = Spot(path))
 
     companion object {
         private const val TAB = "shell.tab"
         private const val ROUTE = "shell.route."
+        private const val DEEP = "shell.deep."
         private const val ROUTES_OF = "shell.routesOf"
         private const val PLACE_PATH = "shell.place"
         private const val PLACE_TITLE = "shell.placeTitle"
+        private const val PLACE_AT = "shell.placeAt"
+        private const val PLACE_DEEP = "shell.placeDeep"
         // Home, the account's, names no sandbox (its Add sandbox dialog, a setup to finish).
         private const val HOME = "/home"
         private const val PEEK = 24f
@@ -460,4 +551,26 @@ class Shell(
         // The foot's fade, top to bottom: clear at the dock's top, nearly the canvas along the system's bars.
         private val FOOT_FADE = floatArrayOf(0f, 0.32f, 0.7f, 0.9f)
     }
+}
+
+/** Where the page of a web tab or a place is, and whether it is [deep]er than the one it was opened on. */
+internal class Spot(var at: String, var deep: Boolean = false)
+
+/** Whether [spot] is another page than the [first] one, its sandbox and its place on the page aside. */
+internal fun pastFirst(spot: Spot, first: String): Boolean = spot.deep && bare(spot.at) != bare(first)
+
+/** The name on a place's bar: the word pressed for it, and past its first page what the page's head goes by, or its route. */
+internal fun placeName(pressed: String, deep: Boolean, head: String, route: String): String =
+    (if (deep) listOf(head, route, pressed) else listOf(pressed, head, route)).firstOrNull(String::isNotEmpty).orEmpty()
+
+/** The tab of [shown] whose own page [path] is, if any. */
+internal fun tabFor(path: String, shown: Set<Tab>): Tab? {
+    val route = path.substringBefore('?').substringBefore('#')
+    return shown.firstOrNull { tab -> tab.path != null && (route == tab.path || route.startsWith("${tab.path}/")) }
+}
+
+private fun bare(path: String): String {
+    val route = path.substringBefore('#')
+    val asks = route.substringAfter('?', "").split('&').filter { it.isNotEmpty() && !it.startsWith("sandbox=") }.sorted()
+    return (listOf(route.substringBefore('?').trimEnd('/')) + asks).joinToString("&")
 }

@@ -68,7 +68,6 @@
     <string name="auth_desktop_auth_open_in_browser">Abrir esto en tu navegador</string>
     <string name="shared_workspace">Espacio de trabajo</string>
     <string name="shared_sandbox_hub">Sandbox</string>
-    <string name="shared_settings">Ajustes</string>
     <string name="shared_capabilities">Conexiones</string>
     <string name="sandbox_words_devices_section">Dispositivos</string>
     <string name="shared_browsers">Navegadores</string>
@@ -673,4 +672,13 @@
     <string name="phone_rules_page_yours">Tu teléfono</string>
     <string name="phone_rules_signed_in_title">Este teléfono sigue con la sesión iniciada</string>
     <string name="phone_rules_signed_in_note">%1$s lo gestiona y llega a él mediante esta aplicación. Puede liberarlo desde su sandbox, y aquí cualquiera que tenga su código de recuperación.</string>
+    <string name="sandbox_wait_late">Está tardando más de lo habitual</string>
+    <string name="sandbox_diagnosis_offline_title">Estás sin conexión</string>
+    <string name="sandbox_diagnosis_platform_down_title">No se puede acceder a Intentic</string>
+    <string name="ui_await_couldnt_load">No se pudo cargar</string>
+    <string name="ui_action_try_again">Inténtalo de nuevo</string>
+    <string name="shared_models">Modelos</string>
+    <string name="sandbox_words_environment">Entorno</string>
+    <string name="sandbox_sandbox_nav_extensions">Extensiones</string>
+    <string name="sandbox_words_access">Acceso</string>
 </resources>

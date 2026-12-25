@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, ui, useDevice } from "@intentic/ui";
+import { Button, Icon, ui, useDevice, usePageBar } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, onMounted, provide, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -39,6 +39,9 @@ const { record, reading, read, page, asked, settling, submit, dismiss } = usePag
     () => conversationId.value,
     () => pageId.value,
 );
+// The page's name, on the app's bar where the app draws one over this screen (its header is then only for Dismiss).
+const title = computed(() => page.value?.title ?? t(`chat.chatPages.screenTitle`));
+const { named } = usePageBar(() => title.value);
 // Its paths are the agent's own copy of the workspace where it has one, as its chat's are (agentTabOf).
 watch(
     [record, () => agentById(conversationId.value)?.branch],
@@ -91,11 +94,15 @@ const back = (): void => {
 
 <template>
     <div class="flex h-full min-h-0 flex-col bg-canvas" data-chat-page-screen>
-        <header class="flex min-h-12 shrink-0 items-center gap-1 border-b border-line pr-3" :class="inApp ? `pl-3.5` : `pl-1`">
+        <header
+            v-if="!named || asked?.status === `pending`"
+            class="flex min-h-12 shrink-0 items-center justify-end gap-1 border-b border-line pr-3"
+            :class="inApp ? `pl-3.5` : `pl-1`"
+        >
             <button v-if="!inApp" type="button" :class="ui.iconButton({ size: `lg` }, `shrink-0`)" :aria-label="t(`ui.action.back`)" @click="back">
                 <Icon name="arrow-left" class="text-base" />
             </button>
-            <h1 class="min-w-0 flex-1 truncate text-sm font-medium">{{ page?.title ?? t(`chat.chatPages.screenTitle`) }}</h1>
+            <h1 v-if="!named" class="min-w-0 flex-1 truncate text-sm font-medium">{{ title }}</h1>
             <Button v-if="asked?.status === `pending`" tier="quiet" size="small" :disabled="settling" :label="t(`chat.chatPages.dismiss`)" @click="void dismiss()" />
         </header>
         <p v-if="asked?.status === `pending`" class="shrink-0 px-3.5 pt-2 text-xs text-muted">{{ t(`chat.chatPages.askHint`) }}</p>

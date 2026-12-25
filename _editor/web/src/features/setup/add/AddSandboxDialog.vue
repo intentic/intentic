@@ -11,11 +11,13 @@
      use. -->
 <script setup lang="ts">
 import { isHostedTierId } from "@intentic/constants";
-import { Button, Modal, useDevice } from "@intentic/ui";
+import { Button, Modal, overlayBackSettled, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { desktopVersion } from "../../../app/environments/desktop";
+import { nativeTakesBack } from "../../../app/environments/nativeApp";
+import { useOwnBar } from "../../../app/environments/nativeBar";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { AGAIN_VALUE } from "../../../models/sandbox/finishOnHome";
 import { finishableSandboxes } from "../../../models/sandbox/live/roster";
@@ -74,6 +76,28 @@ const close = (): void => {
         endAddSandbox();
     }
 };
+// Put away by the reader. In the Android app, Home was opened for this ask alone, so its screen goes with the dialog
+// rather than leaving them on a second home; the dialog's own step back first (useBackDismiss.ts).
+const putAway = async (): Promise<void> => {
+    close();
+    if (nativeTakesBack() && route.name === `home`) {
+        await nextTick();
+        await overlayBackSettled();
+        router.back();
+    }
+};
+// Left by the app's own way back, or for one of its tabs, the page is only sent elsewhere: the dialog stood over whatever
+// it showed next.
+watch(
+    () => nativeTakesBack() && route.name === `home`,
+    (here, before) => {
+        if (before && !here && addSandboxAsked.value) {
+            close();
+        }
+    },
+);
+// The dialog has the name and a way out: the Android app's bar over it said both again.
+useOwnBar(() => addSandboxAsked.value);
 // Its first start is on screen. A phone that asked from Home's list is taken into the new sandbox's chat, which is where
 // its first run asks what to run on: closed onto the list, a newcomer was left to press the one sandbox in it.
 const shown = (): void => {
@@ -144,7 +168,7 @@ const machineFailed = computed(() => started.value?.kind === `machine` && onMach
         :open="addSandboxAsked"
         size="md"
         :header="t(`setup.addSandbox.title`)"
-        @update:open="(open: boolean) => open || close()"
+        @update:open="(open: boolean) => open || putAway()"
     >
         <p v-if="started === undefined && atOnce" class="flex items-center gap-2 text-sm text-muted">
             <Icon name="spinner" spin aria-hidden="true" />
@@ -161,7 +185,7 @@ const machineFailed = computed(() => started.value?.kind === `machine` && onMach
         <template #footer>
             <div class="flex w-full flex-wrap items-center justify-end gap-2">
                 <template v-if="started === undefined && !atOnce">
-                    <Button :label="t(`ui.action.cancel`)" tier="quiet" @click="close" />
+                    <Button :label="t(`ui.action.cancel`)" tier="quiet" @click="putAway" />
                     <Button
                         :label="pick === ATTACH ? t(`ui.action.connect`) : (paidPlan?.label ?? t(`ui.action.create`))"
                         :tier="paidPlan?.paid ? `loud` : `accent`"
@@ -172,7 +196,7 @@ const machineFailed = computed(() => started.value?.kind === `machine` && onMach
                 </template>
                 <template v-else-if="started !== undefined">
                     <Button v-if="machineFailed" :label="t(`ui.action.tryAgain`)" tier="accent" @click="here.add.retry" />
-                    <Button :tier="machineFailed ? `quiet` : `accent`" :label="t(`ui.action.close`)" @click="close" />
+                    <Button :tier="machineFailed ? `quiet` : `accent`" :label="t(`ui.action.close`)" @click="putAway" />
                 </template>
             </div>
         </template>

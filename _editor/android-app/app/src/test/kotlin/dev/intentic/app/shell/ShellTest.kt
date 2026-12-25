@@ -5,6 +5,8 @@ import dev.intentic.app.core.EventSandboxesInner
 import dev.intentic.app.sandboxRow
 import dev.intentic.app.state.Snapshot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShellTest {
@@ -49,6 +51,38 @@ class ShellTest {
         assertEquals("Messages" to 11f * 60 / 80, fitName("Messages", room = 60f, base = 11f, least = 8f, wide = wide))
         assertEquals("Espacio" to 11f * 60 / 70, fitName("Espacio de trabajo", room = 60f, base = 11f, least = 9.5f, wide = wide))
         assertEquals("Przestrzeń" to 11f * 60 / 100, fitName("Przestrzeń robocza", room = 60f, base = 11f, least = 9.5f, wide = wide))
+    }
+
+    @Test
+    fun aPathThatIsATabsOwnOpensInThatTab() {
+        val all = Tab.entries.toSet()
+        assertEquals(Tab.MESSAGES, tabFor("/messages", all))
+        assertEquals(Tab.WORKSPACE, tabFor("/workspace?panel=changes&sandbox=a", all))
+        assertEquals(Tab.WORKSPACE, tabFor("/workspace/src/a.ts#L3", all))
+        assertEquals(Tab.RUN, tabFor("/ext/run", all))
+        assertEquals(null, tabFor("/ext/runs", all))
+        assertEquals(null, tabFor("/sandbox/models", all))
+        // A tab this reader does not have.
+        assertEquals(null, tabFor("/ext/run", setOf(Tab.AGENTS, Tab.WORKSPACE, Tab.MORE)))
+    }
+
+    @Test
+    fun backStandsOnATabsFirstPageBeforeItLeavesTheTab() {
+        assertTrue(pastFirst(Spot("/workspace/src/a.ts?sandbox=a", deep = true), "/workspace?sandbox=a"))
+        assertTrue(pastFirst(Spot("/workspace?dir=src&sandbox=a", deep = true), "/workspace?sandbox=a"))
+        // Come back to the first page by a link on the page.
+        assertFalse(pastFirst(Spot("/workspace?sandbox=a", deep = true), "/workspace"))
+        // The first page, where it landed under another address of its own.
+        assertFalse(pastFirst(Spot("/ext/run?tab=processes&sandbox=a", deep = false), "/ext/run?sandbox=a"))
+    }
+
+    @Test
+    fun aPlaceKeepsTheWordPressedForItUntilItsPageGoesDeeper() {
+        assertEquals("Sandbox settings", placeName("Sandbox settings", deep = false, head = "Settings", route = "Sandbox"))
+        assertEquals("Models", placeName("Sandbox settings", deep = true, head = "Models", route = "Sandbox"))
+        assertEquals("Sandbox", placeName("Sandbox settings", deep = true, head = "", route = "Sandbox"))
+        assertEquals("Launch plan", placeName("", deep = false, head = "Launch plan", route = ""))
+        assertEquals("", placeName("", deep = false, head = "", route = ""))
     }
 
     @Test

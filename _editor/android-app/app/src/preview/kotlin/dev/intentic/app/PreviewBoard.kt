@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import dev.intentic.app.board.AskSource
@@ -102,6 +103,7 @@ class PreviewBoard : Activity() {
         intent.getStringExtra("web")?.let {
             WebHost.base = it
             WebHost.sessionless = true
+            WebHost.heard = { message -> Log.i("WebBridge", message) }
         }
         if (Catalog.providers.isEmpty()) Catalog.providers = MODELS
         Calls.preview = ::answer
@@ -206,6 +208,13 @@ class PreviewBoard : Activity() {
         // The core's own first word on the watch of other sandboxes (signed out here: nothing waits) comes once the board
         // shows, after this fixture: what waits is said again past it.
         Handler(Looper.getMainLooper()).postDelayed({ AppState.apply(Event.Waiting(EventWaitingInner(sandboxes = waiting))) }, WAITING_AGAIN)
+        // So does the core's word that a signed-out account has no sandboxes, whenever it says it: the fixture's again.
+        kept?.close()
+        kept = AppState.watch { said ->
+            if (said.session is SessionState.SignedIn && said.sandboxes.isEmpty()) {
+                Handler(Looper.getMainLooper()).post { AppState.apply(Event.Sandboxes(EventSandboxesInner(sandboxes = sandboxes, open = "demo"))) }
+            }
+        }
         try {
             startActivity(forward())
         } catch (_: SecurityException) {
@@ -341,6 +350,7 @@ class PreviewBoard : Activity() {
     }
 
     private companion object {
+        var kept: AutoCloseable? = null
         const val WAITING_AGAIN = 2_000L
         const val PICTURE_W = 540
         const val LOGO_SIDE = 256

@@ -1,4 +1,4 @@
-import { computed, inject, provide, type ComputedRef, type InjectionKey } from "vue";
+import { computed, inject, onScopeDispose, provide, type ComputedRef, type InjectionKey } from "vue";
 
 // Published by the shell, worn by <PageHeader>: the way out of a full-screen view on a phone (desktop keeps its rail on
 // screen). Provided, not a prop, since only the shell knows whether there's history behind a route, and a header can
@@ -20,4 +20,31 @@ export function usePageBack(): ComputedRef<PageBack | undefined> {
         PAGE_BACK,
         computed(() => undefined),
     );
+}
+
+// THE HOST'S OWN BAR. Inside the Android app a page opened from its menu or over a conversation stands under a bar the
+// app draws, with a way back and a name on it. A head under that bar said the page's name a second time, a line lower,
+// and spent a row of the screen on it. The host publishes the bar, the page's head hands it the name, and draws only
+// what the bar has not: its controls and what it says about itself.
+export interface PageBar {
+    /** Whether the host draws its bar over the page now. */
+    readonly up: ComputedRef<boolean>;
+    /** Offers a head's name for the bar; the first head still offering names it. */
+    readonly offer: (name: () => string) => { readonly held: ComputedRef<boolean>; readonly withdraw: () => void };
+}
+
+const PAGE_BAR: InjectionKey<PageBar> = Symbol(`ui.page.bar`);
+
+export const providePageBar = (bar: PageBar): void => provide(PAGE_BAR, bar);
+
+/** Offers `name` to the host's bar while this scope lives: whether the bar wears it, and whether there is a bar at all. */
+export function usePageBar(name: () => string): { readonly named: ComputedRef<boolean>; readonly up: ComputedRef<boolean> } {
+    const bar = inject(PAGE_BAR, undefined);
+    if (bar === undefined) {
+        const none = computed(() => false);
+        return { named: none, up: none };
+    }
+    const { held, withdraw } = bar.offer(name);
+    onScopeDispose(withdraw);
+    return { named: computed(() => bar.up.value && held.value), up: bar.up };
 }

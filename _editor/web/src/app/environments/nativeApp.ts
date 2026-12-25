@@ -11,17 +11,26 @@ export const LOOK_QUERY = `look`;
 export const PHONE_QUERY = `phone`;
 // `&newagent=sheet`: an app build whose New agent sheet takes words from a page (the `ask` message below).
 export const ASK_QUERY = `newagent`;
+// `&back=app`: an app build that answers a page's own way back where the page has none left (the `back` message), and
+// names the bar it draws over the page by what the page says of its head (`head`).
+export const BACK_QUERY = `back`;
+// `&bar=1`: the app draws a bar over the page now, with its way back and the page's name (nativeBar.ts).
+export const BAR_QUERY = `bar`;
 const EMBED_NATIVE = `native`;
 const PHONE_PAIR = `pair`;
 const ASK_SHEET = `sheet`;
+const BACK_APP = `app`;
+const BAR_UP = `1`;
 // This tab's session storage: it outlives a reload and every in-app navigation that drops the query, and dies with the
 // WebView. Never localStorage: a browser on the same origin must not wake up as the app's.
 const EMBED_KEY = `intentic.embed`;
 const LOOK_KEY = `intentic.embed.look`;
 const PHONE_KEY = `intentic.embed.phone`;
 const ASK_KEY = `intentic.embed.ask`;
+const BACK_KEY = `intentic.embed.back`;
+const BAR_KEY = `intentic.embed.bar`;
 /** The tab's keys, which a self-heal's wipe keeps (selfHeal.ts). */
-export const EMBED_TAB_KEYS: readonly string[] = [EMBED_KEY, LOOK_KEY, PHONE_KEY, ASK_KEY];
+export const EMBED_TAB_KEYS: readonly string[] = [EMBED_KEY, LOOK_KEY, PHONE_KEY, ASK_KEY, BACK_KEY, BAR_KEY];
 
 /** The looks the app can hand over: Settings ▸ Appearance's four (skins/themeRow.ts). */
 export const NATIVE_LOOKS = [`system`, `light`, `dark`, `silver`] as const;
@@ -37,13 +46,23 @@ export type NativeMessage =
     | { readonly kind: `open`; readonly path: string }
     | { readonly kind: `signOut` }
     | { readonly kind: `setLook`; readonly look: NativeLook }
-    | { readonly kind: `routed`; readonly path: string; readonly title: string; readonly canGoBack: boolean }
+    // `later`: the screen it leads to is not drawn yet, and `drawn` below follows when it is.
+    | { readonly kind: `routed`; readonly path: string; readonly title: string; readonly canGoBack: boolean; readonly later?: true }
     // Words a page offered for a conversation's composer (`intentic.send` on a page shown full screen): the app opens that
     // conversation with them after whatever is written there, never sent.
     | { readonly kind: `compose`; readonly conversationId: string; readonly text: string }
     // Words for a conversation that does not exist yet: the app's New agent sheet opens with them in its box, never sent.
     // Only to an app that takes them (`nativeAsks`); an older build drops a message it does not know.
-    | { readonly kind: `ask`; readonly text: string };
+    | { readonly kind: `ask`; readonly text: string }
+    // A way back pressed on the page where the page has no step of its own left: the app goes back from the screen that
+    // shows it, as its own bar would. Only to an app that answers it (`nativeTakesBack`).
+    | { readonly kind: `back` }
+    // The screen the last `routed` led to is drawn, which that one said would follow (lib/windows/nativeDrawn.ts): the app's
+    // cover over the page comes down.
+    | { readonly kind: `drawn` }
+    // The page's head, for the bar the app draws over it (nativeBar.ts): the name it wears, empty for none, and `own` for
+    // a screen that draws a whole bar itself, way back included, whose app bar goes.
+    | { readonly kind: `head`; readonly title: string; readonly own: boolean };
 
 /** The app's object, as either injection presents it. Every member is optional: this page ships ahead of app builds. */
 export interface IntenticNative {
@@ -54,6 +73,9 @@ export interface IntenticNative {
     routed?(path: string, title: string, canGoBack: boolean): void;
     compose?(conversationId: string, text: string): void;
     ask?(text: string): void;
+    back?(): void;
+    drawn?(): void;
+    head?(title: string, own: boolean): void;
     postMessage?(message: string): void;
 }
 
@@ -78,7 +100,7 @@ const write = (key: string, value: string | undefined): void => {
  * tab keeps it, any other `?embed=` turns it off and forgets it, and an address without one is whatever the tab
  * remembers. The look an address names (`&look=`) is kept beside it, for a reload whose address no longer says, and so
  * is what the app's build can do for a page: pair this phone itself (`&phone=pair`), take words for a new agent
- * (`&newagent=sheet`).
+ * (`&newagent=sheet`), take its way back (`&back=app`) and whether it draws a bar over it (`&bar=1`).
  */
 export const readEmbed = (search: string): boolean => {
     const query = new URLSearchParams(search);
@@ -90,10 +112,11 @@ export const readEmbed = (search: string): boolean => {
     const look = nativeLookOf(query.get(LOOK_QUERY));
     const phone = query.get(PHONE_QUERY);
     const asks = query.get(ASK_QUERY);
+    const back = query.get(BACK_QUERY);
     if (!on) {
-        write(LOOK_KEY, undefined);
-        write(PHONE_KEY, undefined);
-        write(ASK_KEY, undefined);
+        for (const key of EMBED_TAB_KEYS) {
+            write(key, undefined);
+        }
         return on;
     }
     if (look !== undefined) {
@@ -105,8 +128,18 @@ export const readEmbed = (search: string): boolean => {
     if (asks !== null) {
         write(ASK_KEY, asks === ASK_SHEET ? ASK_SHEET : undefined);
     }
+    if (back !== null && asked !== null) {
+        write(BACK_KEY, back === BACK_APP ? BACK_APP : undefined);
+    }
+    // Said on every load the app starts: one that names no bar has none. A reload keeps what the app last said.
+    if (asked !== null) {
+        rememberBar(query.get(BAR_QUERY) === BAR_UP);
+    }
     return on;
 };
+
+/** Keeps whether the app draws a bar over the page, so a reload stands under it too. */
+export const rememberBar = (up: boolean): void => write(BAR_KEY, up ? BAR_UP : undefined);
 
 // Read once per page, from the address it was loaded at, before the router drops the query.
 let mode: boolean | undefined;
@@ -129,6 +162,12 @@ export const nativePairsPhone = (): boolean => embedded() && read(PHONE_KEY) ===
 
 /** Whether the app this page is in opens its New agent sheet on words a page hands it (the `ask` message). */
 export const nativeAsks = (): boolean => embedded() && read(ASK_KEY) === ASK_SHEET;
+
+/** Whether the app this page is in takes a page's way back where the page has none left (the `back` message). */
+export const nativeTakesBack = (): boolean => embedded() && read(BACK_KEY) === BACK_APP;
+
+/** Whether the app drew a bar over this page when it last said (nativeBar.ts keeps what it says from then on). */
+export const nativeBarKept = (): boolean => embedded() && read(BAR_KEY) === BAR_UP;
 
 /**
  * A download's address as the app saves it: in the app, the name to save it under rides in the fragment, which no server
@@ -180,6 +219,15 @@ const byMethod = (native: IntenticNative, message: NativeMessage): boolean => {
         case `ask`:
             native.ask?.(message.text);
             return native.ask !== undefined;
+        case `back`:
+            native.back?.();
+            return native.back !== undefined;
+        case `drawn`:
+            native.drawn?.();
+            return native.drawn !== undefined;
+        case `head`:
+            native.head?.(message.title, message.own);
+            return native.head !== undefined;
     }
 };
 

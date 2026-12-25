@@ -290,7 +290,7 @@ export { default as Page } from "./components/layout/Page.vue";
 export { default as PageAction } from "./components/layout/PageAction.vue";
 export { default as PageHeader } from "./components/layout/PageHeader.vue";
 // Escape hatch for a full-screen view; <PageHeader> consumes it, the mobile shell (in the web app) provides it.
-export { type PageBack, providePageBack, usePageBack } from "./components/layout/pageBack.js";
+export { type PageBack, type PageBar, providePageBack, providePageBar, usePageBack, usePageBar } from "./components/layout/pageBack.js";
 export { default as RoleFace } from "./components/brand/RoleFace.vue";
 // RoleFace under its name before personas were renamed roles, for extensions built against it.
 export { default as PersonaFace } from "./components/brand/RoleFace.vue";

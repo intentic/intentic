@@ -22,6 +22,7 @@ import dev.intentic.app.board.SandboxSheet
 import dev.intentic.app.core.NeedsKind
 import dev.intentic.app.core.NeedsRow
 import dev.intentic.app.core.SandboxRow
+import dev.intentic.app.core.SessionState
 import dev.intentic.app.push.NotifyPermission
 import dev.intentic.app.state.Snapshot
 import dev.intentic.app.ui.Lift
@@ -38,15 +39,13 @@ import dev.intentic.device.IntenticDevice
  * own sentences (`sandboxAttention.ts`), and what is only worth knowing; then the open sandbox's places the bar has no tile for, each opening its web
  * screen, Devices saying how many computers are live; then This phone, whose Notifications row says whether this phone
  * is told and whose Agent on this phone row where the phone stands as a sandbox's tool (device/IntenticPhone.kt); then
- * the Account, the avatar's sheet's own places ([AccountPlaces], redesign area 3b), as the mock lists
- * them. The avatar in the header still opens that sheet, with the address and Sign out; sandboxes are the board's
- * sandbox sheet.
+ * the Account, every row of the board's avatar's sheet ([AccountPlaces], redesign area 3b), so there is no avatar here to
+ * open a sheet that repeats the page under it. Sandboxes are the board's sandbox sheet.
  */
 @SuppressLint("ViewConstructor")
 class MoreView(
     private val activity: ComponentActivity,
     private val place: (path: String, title: String) -> Unit,
-    account: () -> Unit,
     private val places: AccountPlaces,
 ) : LinearLayout(activity) {
     private val ui = Ui(activity)
@@ -66,7 +65,7 @@ class MoreView(
     private var sandbox: SandboxRow? = null
     // Redesign area 3b: the Account group, and the Devices row's count of live computers.
     private val accountGroup = group()
-    private val face = AvatarFace(ui)
+    private var email: String? = null
     private val scroller = ScrollView(activity)
 
     /** Told each scroll, by how far (positive toward the end) and whether it stands at either end: the dock's. */
@@ -94,13 +93,12 @@ class MoreView(
         val title = ui.barTitle(activity.getString(R.string.browsers_browsers_more)).apply {
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
             setPadding(ui.dp(6), 0, 0, 0)
-        }
-        val avatar = ui.iconButton(R.drawable.glyph_user, activity.getString(R.string.shell_words_account)) { account() }.apply {
-            setImageDrawable(face)
+            // As tall as the board's header, so the screens' names stand on one line across the dock's tabs.
+            minHeight = ui.dp(56)
+            gravity = android.view.Gravity.CENTER_VERTICAL
         }
         addView(
-            ui.row(title, avatar).apply {
-                minimumHeight = ui.dp(56)
+            ui.row(title).apply {
                 setPadding(ui.dp(14), 0, ui.dp(2), 0)
                 padForBars(bottom = false)
             },
@@ -154,7 +152,11 @@ class MoreView(
 
     /** Redraws only the group whose words moved: Needs you on a new count, the places on another sandbox or tier. */
     fun render(snapshot: Snapshot) {
-        face.picture(pictureOf(snapshot.session))
+        val nextEmail = (snapshot.session as? SessionState.SignedIn)?.content?.email
+        if (nextEmail != email) {
+            email = nextEmail
+            fillAccount()
+        }
         val nextNeeds = snapshot.barCounts?.needs.orEmpty()
         if (nextNeeds != needs) {
             needs = nextNeeds
@@ -244,9 +246,8 @@ class MoreView(
         label.visibility = shown
         group.visibility = shown
         for (row in rows) {
-            val (icon, path) = whereNeeds(row.kind)
-            val words = sentence(row)
-            group.addView(menuRow(icon, words, null, wrap = true) { place(path, words) })
+            val answered = whereNeeds(row.kind)
+            group.addView(menuRow(answered.icon, sentence(row), null, wrap = true) { place(answered.path, activity.getString(answered.label)) })
         }
         divide(group)
     }
@@ -289,13 +290,13 @@ class MoreView(
         devicesRow?.contentDescription = if (words.isEmpty()) null else "$title, $words"
     }
 
-    // The account's places, from the sheet's own list: drawn again only when its rows change (a new count).
+    // The account's places, from the sheet's own list: drawn again only when its rows change (a new count, another account).
     private fun fillAccount() {
         accountGroup.removeAllViews()
-        for (row in places.rows()) {
-            val count = row.count?.let { value(it.toString()).apply { fontFeatureSettings = "tnum" } }
+        for (row in places.rows(email)) {
+            val value = row.value?.let { value(it).apply { fontFeatureSettings = "tnum" } }
             accountGroup.addView(
-                menuRow(row.icon, row.title, count, outward = row.outward) { row.open() }.apply {
+                menuRow(row.icon, row.title, value, goes = row.goes) { row.open() }.apply {
                     row.described?.let { contentDescription = "${row.title}, $it" }
                 },
             )
@@ -342,8 +343,16 @@ class MoreView(
     }
 
     // One row of a group (the mock's `.mrow`): its glyph in the accent, its words, a value, and a chevron (the web's
-    // external-link mark on one that leaves the app, as the avatar's sheet draws it); 50 tall.
-    private fun menuRow(icon: Int, title: String, value: TextView?, wrap: Boolean = false, outward: Boolean = false, onClick: () -> Unit): View {
+    // external-link mark on one that leaves the app, as the avatar's sheet draws it, and none on one that goes nowhere);
+    // 50 tall.
+    private fun menuRow(
+        icon: Int,
+        title: String,
+        value: TextView?,
+        wrap: Boolean = false,
+        goes: AccountPlaces.Goes = AccountPlaces.Goes.IN,
+        onClick: () -> Unit,
+    ): View {
         val glyph = ImageView(activity).apply {
             setImageDrawable(ui.icon(icon, R.color.accent))
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -355,7 +364,8 @@ class MoreView(
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
         val chevron = ImageView(activity).apply {
-            setImageDrawable(ui.icon(if (outward) R.drawable.glyph_external_link else R.drawable.glyph_chevron_right, R.color.faint))
+            if (goes == AccountPlaces.Goes.ACTS) visibility = GONE
+            setImageDrawable(ui.icon(if (goes == AccountPlaces.Goes.OUT) R.drawable.glyph_external_link else R.drawable.glyph_chevron_right, R.color.faint))
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             layoutParams = LayoutParams(ui.dp(14), ui.dp(14)).apply { marginStart = ui.dp(10) }
         }
@@ -370,7 +380,13 @@ class MoreView(
         }
     }
 
-    private fun value(text: String): TextView = ui.text(text, Ui.Type.META, R.color.muted).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+    private fun value(text: String): TextView = ui.text(text, Ui.Type.META, R.color.muted).apply {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        // An address longer than the row gives up its middle, never the row's name.
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.MIDDLE
+        maxWidth = ui.dp(VALUE_WIDTH)
+    }
 
     // A group's label, the lane's (`.lane`): muted, a heading to TalkBack.
     private fun label(text: String): TextView =
@@ -419,6 +435,7 @@ class MoreView(
 
     private companion object {
         const val GROUP_RADIUS = 18f
+        const val VALUE_WIDTH = 200
         const val SETTINGS = "/sandbox"
         const val DEVICES = "/devices"
         const val CAPABILITIES = "/capabilities"
@@ -432,26 +449,32 @@ class MoreView(
             Place(R.string.sandbox_access_profiles_sandbox, R.drawable.glyph_cog, SETTINGS, floor = "guest"),
         )
 
-        // Each row's glyph and where it is answered, as `sandboxAttention.ts` points them.
-        fun whereNeeds(kind: NeedsKind): Pair<Int, String> =
+        /** Where a row is answered, under the name its page goes by, and the row's glyph. */
+        private class Answered(val icon: Int, val path: String, val label: Int)
+
+        // As `sandboxAttention.ts` points them.
+        private fun whereNeeds(kind: NeedsKind): Answered =
             when (kind) {
-                NeedsKind.Disk -> R.drawable.glyph_database to "/sandbox#sandbox-storage"
-                NeedsKind.Gpu -> R.drawable.glyph_exclamation_triangle to "/sandbox"
-                NeedsKind.Away, NeedsKind.Uninstalled, NeedsKind.Unlinked, NeedsKind.Sync, NeedsKind.Ports -> R.drawable.glyph_desktop to DEVICES
+                NeedsKind.Disk -> Answered(R.drawable.glyph_database, "/sandbox#sandbox-storage", R.string.sandbox_access_profiles_sandbox)
+                NeedsKind.Gpu -> Answered(R.drawable.glyph_exclamation_triangle, "/sandbox", R.string.sandbox_access_profiles_sandbox)
+                NeedsKind.Away, NeedsKind.Uninstalled, NeedsKind.Unlinked, NeedsKind.Sync, NeedsKind.Ports ->
+                    Answered(R.drawable.glyph_desktop, DEVICES, R.string.sandbox_words_devices_section)
                 NeedsKind.CiDiskUnkept, NeedsKind.CiDiskStopped, NeedsKind.CiDiskFailing, NeedsKind.CiDiskShort, NeedsKind.CiDiskHeld ->
-                    R.drawable.glyph_database to DEVICES
-                NeedsKind.Backup -> R.drawable.glyph_cloud_upload to "/workspace?panel=changes"
-                NeedsKind.NoAccount -> R.drawable.glyph_sparkles to "/sandbox/models"
-                NeedsKind.Rebuild, NeedsKind.Apply -> R.drawable.glyph_exclamation_triangle to "/sandbox/environment#sandbox-rebuild"
-                NeedsKind.Building -> R.drawable.glyph_box to "/sandbox/environment#sandbox-rebuild"
-                NeedsKind.Proposal -> R.drawable.glyph_exclamation_triangle to "/sandbox/environment"
-                NeedsKind.MovedExtension -> R.drawable.glyph_sliders_h to "$CAPABILITIES/extension"
-                NeedsKind.Extensions -> R.drawable.glyph_sliders_h to "/sandbox/extensions"
-                NeedsKind.NoRemote -> R.drawable.glyph_code to "/sandbox/environment#sandbox-publish"
-                NeedsKind.Update, NeedsKind.UpdateReady -> R.drawable.glyph_arrow_circle_up to "/sandbox#sandbox-update-action"
-                NeedsKind.Access -> R.drawable.glyph_users to "/sandbox/access"
-                NeedsKind.Unread -> R.drawable.glyph_envelope to "/messages"
-                NeedsKind.Contacts -> R.drawable.glyph_users to "/messages"
+                    Answered(R.drawable.glyph_database, DEVICES, R.string.sandbox_words_devices_section)
+                NeedsKind.Backup -> Answered(R.drawable.glyph_cloud_upload, "/workspace?panel=changes", R.string.shared_changes)
+                NeedsKind.NoAccount -> Answered(R.drawable.glyph_sparkles, "/sandbox/models", R.string.shared_models)
+                NeedsKind.Rebuild, NeedsKind.Apply ->
+                    Answered(R.drawable.glyph_exclamation_triangle, "/sandbox/environment#sandbox-rebuild", R.string.sandbox_words_environment)
+                NeedsKind.Building -> Answered(R.drawable.glyph_box, "/sandbox/environment#sandbox-rebuild", R.string.sandbox_words_environment)
+                NeedsKind.Proposal -> Answered(R.drawable.glyph_exclamation_triangle, "/sandbox/environment", R.string.sandbox_words_environment)
+                NeedsKind.MovedExtension -> Answered(R.drawable.glyph_sliders_h, "$CAPABILITIES/extension", R.string.shared_capabilities)
+                NeedsKind.Extensions -> Answered(R.drawable.glyph_sliders_h, "/sandbox/extensions", R.string.sandbox_sandbox_nav_extensions)
+                NeedsKind.NoRemote -> Answered(R.drawable.glyph_code, "/sandbox/environment#sandbox-publish", R.string.sandbox_words_environment)
+                NeedsKind.Update, NeedsKind.UpdateReady ->
+                    Answered(R.drawable.glyph_arrow_circle_up, "/sandbox#sandbox-update-action", R.string.sandbox_access_profiles_sandbox)
+                NeedsKind.Access -> Answered(R.drawable.glyph_users, "/sandbox/access", R.string.sandbox_words_access)
+                NeedsKind.Unread -> Answered(R.drawable.glyph_envelope, "/messages", R.string.sandbox_messages_view_title)
+                NeedsKind.Contacts -> Answered(R.drawable.glyph_users, "/messages", R.string.sandbox_messages_view_title)
             }
     }
 }

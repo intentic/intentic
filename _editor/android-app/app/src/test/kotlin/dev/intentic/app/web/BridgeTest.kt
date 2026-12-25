@@ -12,6 +12,14 @@ class BridgeTest {
         assertEquals(PageMessage.SignOut, PageMessage.of("""{"kind":"signOut"}"""))
         assertEquals(PageMessage.Compose("c1", "fix it"), PageMessage.of("""{"kind":"compose","conversationId":"c1","text":"fix it"}"""))
         assertEquals(PageMessage.Ask("@web/README.md "), PageMessage.of("""{"kind":"ask","text":"@web/README.md "}"""))
+        assertEquals(
+            PageMessage.Routed("/workspace", "Workspace", canGoBack = false, later = true),
+            PageMessage.of("""{"kind":"routed","path":"/workspace","title":"Workspace","canGoBack":false,"later":true}"""),
+        )
+        assertEquals(PageMessage.Drawn, PageMessage.of("""{"kind":"drawn"}"""))
+        assertEquals(PageMessage.Back, PageMessage.of("""{"kind":"back"}"""))
+        assertEquals(PageMessage.Head("Models", false), PageMessage.of("""{"kind":"head","title":"Models","own":false}"""))
+        assertEquals(PageMessage.Head("", true), PageMessage.of("""{"kind":"head","title":"","own":true}"""))
         assertEquals(PageMessage.SetLook("sanctum"), PageMessage.of("""{"kind":"setLook","look":"sanctum"}"""))
         assertEquals(
             PageMessage.Routed("/workspace?dir=drop", "Workspace", true),

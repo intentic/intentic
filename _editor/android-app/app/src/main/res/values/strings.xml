@@ -67,7 +67,6 @@
     <string name="auth_desktop_auth_open_in_browser">Open this in your browser</string>
     <string name="shared_workspace">Workspace</string>
     <string name="shared_sandbox_hub">Sandbox</string>
-    <string name="shared_settings">Settings</string>
     <string name="shared_capabilities">Connections</string>
     <string name="sandbox_words_devices_section">Devices</string>
     <string name="shared_browsers">Browsers</string>
@@ -649,4 +648,13 @@
     <string name="phone_rules_page_yours">Your phone</string>
     <string name="phone_rules_signed_in_title">This phone stays signed in</string>
     <string name="phone_rules_signed_in_note">%1$s manages it and reaches it through this app. They can release it from their sandbox, and anyone with its recovery code can release it here.</string>
+    <string name="sandbox_wait_late">Taking longer than usual</string>
+    <string name="sandbox_diagnosis_offline_title">You\'re offline</string>
+    <string name="sandbox_diagnosis_platform_down_title">Can\'t reach Intentic</string>
+    <string name="ui_await_couldnt_load">Couldn\'t load this</string>
+    <string name="ui_action_try_again">Try again</string>
+    <string name="shared_models">Models</string>
+    <string name="sandbox_words_environment">Environment</string>
+    <string name="sandbox_sandbox_nav_extensions">Extensions</string>
+    <string name="sandbox_words_access">Access</string>
 </resources>

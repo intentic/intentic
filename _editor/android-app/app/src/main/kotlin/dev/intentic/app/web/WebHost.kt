@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.MutableContextWrapper
 import android.content.res.Configuration
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -54,17 +56,42 @@ object WebHost {
     private var view: WebView? = null
     private var wrapper: MutableContextWrapper? = null
 
-    // What a screen adds: the WebView under a plain cover in the canvas of the look. While no screen shows the page it
-    // keeps the last frame it drew, so a screen that sent it elsewhere showed that frame (Browsers, pressing
-    // Capabilities next) until the page had routed and drawn again. The cover is up from the ask to that drawing.
+    // What a screen adds: the WebView under a cover in the canvas of the look ([WebCover]). While no screen shows the page
+    // it keeps the last frame it drew, so a screen that sent it elsewhere showed that frame (Browsers, pressing
+    // Capabilities next) until the page had routed and drawn again. The cover is up from the ask to that drawing: plain
+    // for a moment, then saying it loads, and what is wrong once a load failed. Before it said so, a first load on a slow
+    // network was an empty screen for as long as it took, and a failed one Chromium's own page, black on black.
     private var frame: FrameLayout? = null
-    private var cover: View? = null
+    private var cover: WebCover? = null
+    private var veil: Veil? = null
     private var covering: String? = null
-    private var heardSince = 0
-    private val uncoverLate = Runnable { uncover() }
+    private val spin = Runnable { if (veil == Veil.PLAIN) wear(Veil.LOADING) }
+    private val late = Runnable { if (veil == Veil.LOADING) wear(Veil.SLOW) }
+    // A page that said its drawing follows, and has not drawn, has nothing under the cover to show.
+    private val uncoverLate = Runnable { if (later) wear(Veil.SLOW) else uncover() }
 
-    // The route the page last said it drew, whichever screen showed it.
+    // The route the page last said it drew, whichever screen showed it, and the one it was last asked for.
     private var drawn: String? = null
+    private var asked: String? = null
+
+    // From an ask to the route it lands on, what the page says of its head is still the last page's; [opened] once the
+    // page itself has been asked, before which a route it says is the last one finishing.
+    private var moving = false
+    private var opened = false
+
+    // The screen the last route led to is not drawn yet, and the page will say when it is.
+    private var later = false
+
+    // What the last load ended in, until the page is up again; the loads tried since by themselves, and how many times in
+    // a row the page died under a reader.
+    private var failure: Veil? = null
+    private var tries = 0
+    private var pressed = false
+    private var loads = 0
+    private var deaths = 0
+    private var diedAt = 0L
+    private val again = Runnable { tryAgain() }
+    private var network: ConnectivityManager.NetworkCallback? = null
 
     // The app's context in the app's theme, the page's context while no screen shows it. The WebView tells the page the
     // light it is in (`prefers-color-scheme`) from its context's theme (`isLightTheme`), and the application context
@@ -103,6 +130,8 @@ object WebHost {
         if (on == showing) return
         showing = on
         if (on) page.onResume() else page.onPause()
+        // A load that failed out of sight is tried again as someone looks.
+        if (on && failure != null) main.post(again) else if (!on) main.removeCallbacks(again)
     }
 
     /**
@@ -121,9 +150,13 @@ object WebHost {
         val page = view ?: make(activity.applicationContext).also { view = it }
         wrapper?.baseContext = activity
         light(page, activity)
-        cover?.setBackgroundColor(activity.getColor(R.color.canvas))
         val holder = frame!!
         (holder.parent as? ViewGroup)?.removeView(holder)
+        cover?.let(holder::removeView)
+        cover = WebCover(activity, ::pressAgain).also {
+            it.wear(veil)
+            holder.addView(it, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
         this.screen = screen
         return holder
     }
@@ -132,6 +165,9 @@ object WebHost {
         if (this.screen !== screen) return
         shown(false)
         (frame?.parent as? ViewGroup)?.removeView(frame)
+        // Made in the screen's own look, and gone with it.
+        cover?.let { frame?.removeView(it) }
+        cover = null
         wrapper?.baseContext = themed ?: screen.activity.applicationContext
         this.screen = null
     }
@@ -152,20 +188,24 @@ object WebHost {
 
     /** Shows [path]: the first load, or a move inside the page once it is up. */
     fun show(path: String) {
-        if (!loaded || stalled(ready, SystemClock.elapsedRealtime() - loadedAt)) {
-            // What waited for the load that never came up asks for the screens before this one.
-            whenReady.clear()
-            adopted.clear()
-            load(path)
-            return
-        }
+        if (!loaded || failure != null || stalled(ready, SystemClock.elapsedRealtime() - loadedAt)) return load(path)
+        asked = path
+        moving = true
+        opened = false
+        later = false
         coverFor(path)
         whenUp {
+            // Another was asked for while this one waited for the page, or for its sandbox's session.
+            if (asked != path) return@whenUp
+            bar()
             adopt(sandboxOf(path)) {
+                if (asked != path) return@adopt
+                opened = true
                 // False for a screen the app draws (or a path the page refuses): the app shows it itself, as it would
                 // had the page handed it over.
                 run("window.intenticEmbed.open(${quoted(path)})") { answer ->
                     if (answer != "true") {
+                        moving = false
                         uncover()
                         Bridge.open(path)
                     }
@@ -174,36 +214,80 @@ object WebHost {
         }
     }
 
-    /** The page said it routed to [path]: once that route is drawn, the cover asked for it comes down. */
-    internal fun routed(path: String) {
+    /** Tells the page whether the screen showing it draws a bar over it, which its head then does not repeat. */
+    fun bar() = run("window.intenticEmbed && window.intenticEmbed.setBar && window.intenticEmbed.setBar(${screen?.barred == true})") {}
+
+    /**
+     * The page said it routed to [path]: once that route is drawn, the cover asked for it comes down. A route lands before
+     * the shell or the view it leads to has come, and says that word of the drawing follows ([later]): then the cover waits
+     * for [painted].
+     */
+    internal fun routed(path: String, later: Boolean) {
         drawn = path
+        // Said before the page was asked, it is the page finishing the last one.
+        if (!opened) return
+        moving = false
+        this.later = later
         val asked = covering ?: return
-        // The first route said in another place may be the page finishing the last one; a second is a redirect.
-        if (place(asked) != place(path) && ++heardSince < 2) return
-        val page = view ?: return uncover()
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.VISUAL_STATE_CALLBACK)) {
-            WebViewCompat.postVisualStateCallback(page, 0L) { if (covering == asked) uncover() }
+        if (later) return
+        if (place(asked) != place(path)) {
+            // A redirect, once the page has had a moment to say another.
+            main.removeCallbacks(uncoverLate)
+            main.postDelayed(uncoverLate, REDIRECT_MS)
         } else {
-            page.postOnAnimation { page.postOnAnimation { if (covering == asked) uncover() } }
+            reveal(asked)
         }
     }
 
+    /** What the last route led to is drawn. */
+    internal fun painted() {
+        if (!later) return
+        later = false
+        covering?.let(::reveal)
+    }
+
+    // The cover asked for [path] comes down with the frame the page has drawn under it.
+    private fun reveal(path: String) {
+        val page = view ?: return uncover()
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.VISUAL_STATE_CALLBACK)) {
+            WebViewCompat.postVisualStateCallback(page, 0L) { if (covering == path) uncover() }
+        } else {
+            page.postOnAnimation { page.postOnAnimation { if (covering == path) uncover() } }
+        }
+    }
+
+    /** The page's head, for the bar of the screen showing it. */
+    internal fun headed(title: String, own: Boolean) {
+        if (!moving) screen?.headed(title, own)
+    }
+
     // Up while the page moves to another place than the one it last drew; a route in the same place (a step inside
-    // Settings) moves under the reader's eyes as it does on the web. Never up for longer than [COVER_MS]: a route
-    // the page never reports (a redirect elsewhere) shows whatever it drew.
+    // Settings) moves under the reader's eyes as it does on the web. Up for [COVER_MS] at most over a page with
+    // something drawn: a route it never reports (a redirect elsewhere) shows whatever it drew.
     private fun coverFor(path: String) {
-        if (place(path) == drawn?.let(::place)) return uncover()
+        if (ready && veil == null && place(path) == drawn?.let(::place)) return
         covering = path
-        heardSince = 0
-        cover?.visibility = View.VISIBLE
-        main.removeCallbacks(uncoverLate)
-        main.postDelayed(uncoverLate, COVER_MS)
+        settleTimers()
+        // One still under way keeps the mark it already shows, and is not late for what was asked for only now.
+        if (veil == null || veil?.failed == true) wear(Veil.PLAIN) else if (ready && veil == Veil.SLOW) wear(Veil.LOADING)
+        main.postDelayed(spin, SPIN_MS)
+        if (ready) main.postDelayed(uncoverLate, COVER_MS) else main.postDelayed(late, LATE_MS)
     }
 
     private fun uncover() {
+        if (failure != null) return
         covering = null
-        cover?.visibility = View.GONE
-        main.removeCallbacks(uncoverLate)
+        settleTimers()
+        wear(null)
+    }
+
+    private fun settleTimers() = listOf(spin, late, uncoverLate).forEach(main::removeCallbacks)
+
+    private fun wear(next: Veil?) {
+        veil = next
+        cover?.wear(next)
+        // TalkBack reads what stands over the page, not the page behind it.
+        view?.importantForAccessibility = if (next == null) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
 
     // A route's place: its first segment and the sandbox it is of (`/capabilities?sandbox=a` is not `/capabilities?sandbox=b`).
@@ -232,22 +316,120 @@ object WebHost {
         whenReady.clear()
         adopted.clear()
         drawn = null
+        asked = null
+        recovered()
         uncover()
     }
 
-    private fun load(path: String) {
+    // [quiet]: tried again by itself, under the words that say what is wrong, which stay until the page is up.
+    private fun load(path: String, quiet: Boolean = false) {
         val page = view ?: return
-        coverFor(path)
+        // What waited for a load that never came up asks for the screens before this one.
+        whenReady.clear()
+        adopted.clear()
+        main.removeCallbacks(again)
+        asked = path
+        drawn = null
         loaded = true
         ready = false
+        moving = true
+        opened = true
+        later = false
         loadedAt = SystemClock.elapsedRealtime()
+        loads += 1
+        if (quiet) {
+            covering = path
+            // One that hangs is no better than one that failed.
+            main.postDelayed(again, LOAD_MS)
+        } else {
+            if (deaths >= DEATHS && !pressed) return fail(Veil.BROKEN)
+            failure = null
+            coverFor(path)
+            screen?.headed("", false)
+        }
         session(null) {
             val joiner = if ('?' in path) '&' else '?'
             // `phone=pair`: this app pairs the phone itself (device/IntenticPhone.kt), so a phone card's Connect offers that
             // rather than another app to install; the link it opens comes back to WebClient.
             // `newagent=sheet`: this app opens its New agent sheet on the words a page hands it (PageMessage.Ask).
-            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}&phone=pair&newagent=sheet")
+            // `back=app`: this app answers the page's own way back where the page has none left, and wears its head's name
+            // on the bar it draws over it; `bar=1` while it draws one.
+            val barred = if (screen?.barred == true) "&bar=1" else ""
+            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}&phone=pair&newagent=sheet&back=app$barred")
         }
+    }
+
+    // --- A load that failed -------------------------------------------------------------------------------------------
+
+    /** The page's main frame did not load: no network, no answer ([offline] is asked of the phone), or the server's failure. */
+    internal fun failed() = fail(if (offline()) Veil.OFFLINE else Veil.UNREACHABLE)
+
+    private fun fail(why: Veil) {
+        if (!loaded) return
+        // A press must be seen to do something, even where the answer is the same at once.
+        val seen = SystemClock.elapsedRealtime() - loadedAt
+        if (pressed && seen < PRESS_MS) {
+            val mine = loads
+            main.postDelayed({ if (mine == loads && !ready) fail(why) }, PRESS_MS - seen)
+            return
+        }
+        pressed = false
+        ready = false
+        failure = why
+        whenReady.clear()
+        settleTimers()
+        wear(why)
+        screen?.headed("", false)
+        listen(why == Veil.OFFLINE)
+        main.removeCallbacks(again)
+        if (why != Veil.BROKEN) main.postDelayed(again, retryAfter(tries))
+    }
+
+    // Up again, or let go: nothing failed, and nothing is tried by itself.
+    private fun recovered() {
+        failure = null
+        tries = 0
+        pressed = false
+        listen(false)
+        main.removeCallbacks(again)
+    }
+
+    // Try again, pressed on the cover.
+    private fun pressAgain() {
+        tries = 0
+        deaths = 0
+        pressed = true
+        load(drawn ?: asked ?: return)
+        wear(Veil.LOADING)
+    }
+
+    // By itself while someone looks at it, less and less often, and at once when this phone is back online.
+    private fun tryAgain() {
+        val path = drawn ?: asked
+        if (failure == null || failure == Veil.BROKEN || path == null || !showing) return
+        tries += 1
+        if (frame?.windowVisibility == View.VISIBLE) {
+            load(path, quiet = true)
+        } else {
+            main.postDelayed(again, retryAfter(tries))
+        }
+    }
+
+    private fun connectivity(): ConnectivityManager? = themed?.getSystemService(ConnectivityManager::class.java)
+
+    private fun offline(): Boolean = connectivity().let { it != null && it.activeNetwork == null }
+
+    private fun listen(on: Boolean) {
+        val connections = connectivity() ?: return
+        network?.let(connections::unregisterNetworkCallback)
+        network = null
+        if (!on) return
+        network = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                main.removeCallbacks(again)
+                main.post(again)
+            }
+        }.also { connections.registerDefaultNetworkCallback(it, main) }
     }
 
     // The core's sessions for the page: the platform cookie (set before any load reads it) and, for [sandbox] or the
@@ -302,31 +484,64 @@ object WebHost {
         if (ready) work() else whenReady.add(work)
     }
 
+    /** How long after the [tries]th load that failed the next one starts by itself. */
+    internal fun retryAfter(tries: Int): Long = RETRY_MS[tries.coerceAtMost(RETRY_MS.lastIndex)]
+
+    /** Whether the page has its router up. */
+    internal val isUp: Boolean get() = ready
+
     /** The page's first `routed`: its router, and `intenticEmbed` with it, is up. */
     internal fun up() {
         if (ready) return
         ready = true
+        recovered()
+        main.removeCallbacks(late)
+        if (covering != null) main.postDelayed(uncoverLate, FIRST_MS)
+        // The screen may have changed since the address said whether it draws a bar.
+        bar()
+    }
+
+    /** That first route is heard by everyone: what was asked for while the page loaded goes ahead. */
+    internal fun goOn() {
         val waiting = whenReady.toList()
         whenReady.clear()
         waiting.forEach { it() }
     }
 
-    /** A main-frame load began again (a reload): the page is not up until it routes. */
+    /** A main-frame load began: the page is not up until it routes. One the page began itself is covered as a first load is. */
     internal fun reloading() {
+        val itself = ready
         ready = false
         loadedAt = SystemClock.elapsedRealtime()
+        if (!itself) return
+        moving = true
+        opened = true
+        (drawn ?: asked)?.let(::coverFor)
+        screen?.headed("", false)
     }
 
+    /** The renderer died: the WebView is let go, and the screen showing it asks for another. */
     internal fun gone() {
+        // Dying under a reader, again and again, is the page's own doing; out of sight it is the phone taking memory back.
+        val now = SystemClock.elapsedRealtime()
+        if (showing && frame?.windowVisibility == View.VISIBLE) {
+            deaths = if (now - diedAt < DEATHS_MS) deaths + 1 else 1
+            diedAt = now
+        }
         view = null
         (frame?.parent as? ViewGroup)?.removeView(frame)
         frame = null
         cover = null
+        screen = null
+        showing = false
         drawn = null
-        uncover()
+        asked = null
         loaded = false
         ready = false
+        whenReady.clear()
         adopted.clear()
+        recovered()
+        uncover()
     }
 
     private fun run(script: String, answer: (String?) -> Unit) {
@@ -375,20 +590,11 @@ object WebHost {
         }
     }
 
-    // The frame and its cover are made in the app's own context, as they outlive every screen that shows them. The
-    // cover takes the presses meant for the page it hides.
+    // The frame is made in the app's own context, as it outlives every screen that shows it; its cover is each screen's.
     private fun framed(page: WebView, theme: Context) {
         val match = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        val sheet = View(theme).apply {
-            setBackgroundColor(theme.getColor(R.color.canvas))
-            isClickable = true
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            visibility = if (covering != null) View.VISIBLE else View.GONE
-        }
-        cover = sheet
         frame = FrameLayout(theme).apply {
             addView(page, match)
-            addView(sheet, FrameLayout.LayoutParams(match))
             // Every screen that shows the page already keeps it clear of the system bars and the cutout. Told them as
             // well, the page kept clear of them a second time (`env(safe-area-inset-bottom)`, ShellMobile.vue): a band
             // the navigation bar's height, empty, along the foot of every place. The keyboard's insets still reach it.
@@ -401,8 +607,25 @@ object WebHost {
         }
     }
 
-    private const val COVER_MS = 1500L
+    // The cover: plain until a reader would wonder, then a mark that it loads; a load that is late says so; and how long a
+    // page already up may take to say where it went.
+    private const val SPIN_MS = 400L
+    private const val LATE_MS = 10_000L
+    private const val COVER_MS = 8_000L
+    private const val REDIRECT_MS = 700L
 
-    // Past a slow phone's first load on a slow network, short of a reader giving up on the app.
-    private const val LOAD_MS = 20_000L
+    // Past the longest the page itself waits for its first screen (`firstScreenDrawn.ts`).
+    private const val FIRST_MS = 10_000L
+
+    // How long a press of Try again shows for, and when a failed load is tried by itself.
+    private const val PRESS_MS = 700L
+    private val RETRY_MS = longArrayOf(4_000, 10_000, 20_000, 40_000, 60_000)
+
+    // The page dying this often within this long is not reloaded again until a press asks.
+    private const val DEATHS = 2
+    private const val DEATHS_MS = 60_000L
+
+    // Past a slow phone's first load on a slow network. A press while one is late starts it again (the cover offers it), so
+    // a tab pressed over it waits with it rather than throwing away what has arrived.
+    private const val LOAD_MS = 45_000L
 }

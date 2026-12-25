@@ -10,13 +10,17 @@ import dev.intentic.app.core.Request
 
 /**
  * The account's own places (redesign area 3; 3b put them in More too), as the web's account panel (`AccountPanel.vue`)
- * lists them: Settings, Recently deleted while a deleted sandbox can still come back, and the community. The avatar's
- * sheet and More's Account group draw the same [rows], each in its own face. How many sandboxes can come back is asked
- * of the platform once for both, each time either comes up, as the web's panel asks; a new count redraws both.
+ * lists them: Account (its page's own name) with whose it is, Recently deleted while a deleted sandbox can still come
+ * back, the community, and Sign out. The avatar's sheet and More's Account group draw the same [rows], each in its own
+ * face. How many sandboxes can come back is asked of the platform once for both, each time either comes up, as the web's
+ * panel asks; a new count redraws both.
  */
-class AccountPlaces(private val activity: Activity, private val place: (path: String, title: String) -> Unit) {
-    /** One place: its words, its glyph, the count at its end, what TalkBack hears beside the words, and its press. */
-    class Row(val title: String, val icon: Int, val count: Int?, val described: String?, val outward: Boolean, val open: () -> Unit)
+class AccountPlaces(private val activity: Activity, private val place: (path: String, title: String) -> Unit, private val signOut: () -> Unit) {
+    /** Where a row's press goes: a page in the app, a page outside it, or nowhere, since it does something here. */
+    enum class Goes { IN, OUT, ACTS }
+
+    /** One place: its words, its glyph, the value beside them (whose account, how many), what TalkBack hears for it, and its press. */
+    class Row(val title: String, val icon: Int, val goes: Goes, val value: String? = null, val described: String? = value, val open: () -> Unit)
 
     private val listeners = ArrayList<() -> Unit>()
 
@@ -24,17 +28,18 @@ class AccountPlaces(private val activity: Activity, private val place: (path: St
     var deleted = 0
         private set
 
-    fun rows(): List<Row> {
-        val settings = activity.getString(R.string.shared_settings)
-        val rows = arrayListOf(Row(settings, R.drawable.glyph_cog, null, null, outward = false) { place("/settings", settings) })
+    fun rows(email: String?): List<Row> {
+        val account = activity.getString(R.string.shell_words_account)
+        val rows = arrayListOf(Row(account, R.drawable.glyph_user, Goes.IN, email) { place(ACCOUNT, account) })
         if (deleted > 0) {
             val title = activity.getString(R.string.sandbox_words_recently_deleted)
             val described = activity.resources.getQuantityString(R.plurals.sandbox_recently_deleted_to_restore, deleted, deleted)
-            rows += Row(title, R.drawable.glyph_trash, deleted, described, outward = false) { place("/deleted-sandboxes", title) }
+            rows += Row(title, R.drawable.glyph_trash, Goes.IN, deleted.toString(), described) { place("/deleted-sandboxes", title) }
         }
-        rows += Row(activity.getString(R.string.community_row), R.drawable.glyph_discord, null, null, outward = true) {
+        rows += Row(activity.getString(R.string.community_row), R.drawable.glyph_discord, Goes.OUT) {
             CustomTabsIntent.Builder().build().launchUrl(activity, Uri.parse(COMMUNITY_DISCORD_URL))
         }
+        rows += Row(activity.getString(R.string.shell_words_sign_out), R.drawable.glyph_sign_out, Goes.ACTS, open = signOut)
         return rows
     }
 
@@ -53,6 +58,8 @@ class AccountPlaces(private val activity: Activity, private val place: (path: St
     }
 
     companion object {
+        private const val ACCOUNT = "/settings"
+
         // _tools/constants COMMUNITY_DISCORD_URL.
         private const val COMMUNITY_DISCORD_URL = "https://discord.gg/3veuzYp32T"
 

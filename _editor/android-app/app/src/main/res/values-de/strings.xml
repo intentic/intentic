@@ -67,7 +67,6 @@
     <string name="auth_desktop_auth_open_in_browser">Im Browser öffnen</string>
     <string name="shared_workspace">Workspace</string>
     <string name="shared_sandbox_hub">Sandbox</string>
-    <string name="shared_settings">Einstellungen</string>
     <string name="shared_capabilities">Verbindungen</string>
     <string name="sandbox_words_devices_section">Geräte</string>
     <string name="shared_browsers">Browser</string>
@@ -649,4 +648,13 @@
     <string name="phone_rules_page_yours">Ihr Telefon</string>
     <string name="phone_rules_signed_in_title">Dieses Telefon bleibt angemeldet</string>
     <string name="phone_rules_signed_in_note">%1$s verwaltet es und erreicht es über diese App. Freigeben kann es %1$s in der eigenen Sandbox, und hier jeder, der den Wiederherstellungscode hat.</string>
+    <string name="sandbox_wait_late">Dauert länger als sonst</string>
+    <string name="sandbox_diagnosis_offline_title">Sie sind offline</string>
+    <string name="sandbox_diagnosis_platform_down_title">Intentic ist nicht erreichbar</string>
+    <string name="ui_await_couldnt_load">Konnte nicht geladen werden</string>
+    <string name="ui_action_try_again">Erneut versuchen</string>
+    <string name="shared_models">Modelle</string>
+    <string name="sandbox_words_environment">Umgebung</string>
+    <string name="sandbox_sandbox_nav_extensions">Erweiterungen</string>
+    <string name="sandbox_words_access">Zugriff</string>
 </resources>
