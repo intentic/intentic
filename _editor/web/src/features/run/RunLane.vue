@@ -3,7 +3,7 @@
      that cannot take a run now, and why. Picked in the index it stands alone, unfolded, and a computer also lists the apps
      set up for another one that could start here. -->
 <script setup lang="ts">
-import { Icon, RowGroup, RowNote, toneInk } from "@intentic/ui";
+import { Icon, RowGroup, RowNote, toneInk, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, ref } from "vue";
 import AppDock from "./apps/AppDock.vue";
@@ -33,14 +33,16 @@ const apps = inject(APPS_STATE, undefined);
 const appsState = computed(() => apps?.value);
 const placeInfo = computed(() => apps?.value?.places.find((info) => info.place === appPlaceOfLane(lane.value.place)));
 
-// What could start here, folded past a screenful: what runs leads, the rest is on request. Never folded to hide one row.
-const FOLD = 8;
+// What could start here, folded past a screenful: what runs leads, the rest is on request. Never folded to hide one row. A
+// phone's screen is that small, and the places under this one were three of them away.
+const { mobile } = useDevice();
+const fold = computed(() => (mobile.value ? 3 : 8));
 const unfolded = ref(false);
 // Among every place, what waits for a computer that cannot take a run now is a count, not a column of disabled presses; by
 // itself or searched for, it is named.
 const counted = computed(() => on === `all` && lane.value.block !== undefined);
 const idle = computed(() => (counted.value ? [] : lane.value.idle));
-const shownIdle = computed(() => (on === `all` && showRepo && !unfolded.value && idle.value.length > FOLD + 1 ? idle.value.slice(0, FOLD) : idle.value));
+const shownIdle = computed(() => (on === `all` && showRepo && !unfolded.value && idle.value.length > fold.value + 1 ? idle.value.slice(0, fold.value) : idle.value));
 const hiddenIdle = computed(() => idle.value.length - shownIdle.value.length);
 const waiting = computed(() => (counted.value ? lane.value.idle.length : 0));
 const elsewhere = computed(() => (on === `alone` ? lane.value.elsewhere : []));

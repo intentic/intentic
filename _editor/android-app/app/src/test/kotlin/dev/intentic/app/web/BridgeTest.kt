@@ -19,6 +19,10 @@ class BridgeTest {
         assertEquals(PageMessage.Drawn, PageMessage.of("""{"kind":"drawn"}"""))
         assertEquals(PageMessage.Back, PageMessage.of("""{"kind":"back"}"""))
         assertEquals(PageMessage.Paste, PageMessage.of("""{"kind":"paste"}"""))
+        assertEquals(
+            PageMessage.Share("https://port-a.example.dev/", "shop"),
+            PageMessage.of("""{"kind":"share","url":"https://port-a.example.dev/","title":"shop"}"""),
+        )
         assertEquals(PageMessage.Head("Models", false), PageMessage.of("""{"kind":"head","title":"Models","own":false}"""))
         assertEquals(PageMessage.Head("", true), PageMessage.of("""{"kind":"head","title":"","own":true}"""))
         assertEquals(PageMessage.SetLook("sanctum"), PageMessage.of("""{"kind":"setLook","look":"sanctum"}"""))

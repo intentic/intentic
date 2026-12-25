@@ -2,6 +2,7 @@ import type { WalletApprover, WalletOwnerStatus, WalletPaymentRow } from "@inten
 import { walletApprovalDigest } from "@intentic/sandbox-contract/protocol/wallet/wallet-approval";
 import type { WalletNetwork } from "@intentic/sandbox-contract/schemas/capabilities";
 import { normalizeUsd } from "@intentic/sandbox-contract/protocol/x402";
+import { tabHandOff } from "@intentic/ui";
 import { useQuery } from "@tanstack/vue-query";
 import { computed, type MaybeRefOrGetter, toValue } from "vue";
 import { apiClient } from "../../lib/useApi";
@@ -88,20 +89,22 @@ export const withdraw = async (network: WalletNetwork, to: string, amountUsd: st
 
 /**
  * Where money is added: an on-ramp for this wallet, or a test faucet. The tab is opened in the press's own tick, which a
- * popup blocker allows, and sent to the page once the platform names it; undefined when the browser opened none, so the
- * page offers the address as a link instead.
+ * popup blocker allows, and sent to the page once the platform names it; `opened` is false when the browser opened none,
+ * so the page offers the address as a link instead. A shell that holds no tab (the kit's heldTab.ts) is handed the address.
  */
 export const openFunding = async (
     network: WalletNetwork,
 ): Promise<{ readonly url: string; readonly kind: `onramp` | `faucet`; readonly opened: boolean }> => {
-    const tab = window.open(`about:blank`, `_blank`);
+    const handOff = tabHandOff();
+    const tab = handOff === undefined ? window.open(`about:blank`, `_blank`) : null;
     try {
         const { url, kind } = await apiClient.wallet.fund({ network });
         if (tab !== null) {
             tab.opener = null;
             tab.location.replace(url);
         }
-        return { url, kind, opened: tab !== null };
+        handOff?.(url);
+        return { url, kind, opened: tab !== null || handOff !== undefined };
     } catch (caught) {
         tab?.close();
         throw caught;

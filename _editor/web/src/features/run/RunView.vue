@@ -13,10 +13,12 @@
 import { deviceOfPlace } from "@intentic/sandbox-contract/schemas/native-apps";
 import { RUN_TARGETS_FILE } from "@intentic/sandbox-contract/schemas/run-targets";
 import {
+    type ActionItem,
     Button,
     EmptyState,
     Icon,
     Notice,
+    OverflowActions,
     PageAction,
     type PickerOption,
     ProjectChip,
@@ -27,6 +29,7 @@ import {
     SkeletonRows,
     SplitView,
     ui,
+    useDevice,
     usePageBack,
     useRailMemory,
 } from "@intentic/ui";
@@ -161,6 +164,22 @@ const broken = computed(() => (declared.value ?? []).filter((entry) => entry.err
 const portsLink = here(page.sandboxSettings(`ports`));
 const portsShown = computed(() => sectionReachable(portsLink));
 
+// On a phone the lanes start under one line of head: the pick of a repository stays on it, and what is pressed now and then
+// is behind its ⋯, everything shared from here among it.
+const { mobile } = useDevice();
+const sharedLink = here(page.sandboxSettings(`public`));
+const more = computed((): ActionItem[] => {
+    const file = pickedFile.value;
+    return [
+        ...(nativeApps.available.value ? [{ id: `get`, label: t(`run.apps.getApps`), icon: `plus`, run: () => getApps() } satisfies ActionItem] : []),
+        ...(portsShown.value ? [{ id: `ports`, label: t(`run.view.portsPage`), icon: `ports`, run: () => void router.push(portsLink) } satisfies ActionItem] : []),
+        ...(sectionReachable(sharedLink)
+            ? [{ id: `shared`, label: t(`shareLinks.shareLinkDialog.allShared`), icon: `send`, run: () => void router.push(sharedLink) } satisfies ActionItem]
+            : []),
+        ...(file === undefined ? [] : [{ id: `file`, label: t(`run.view.editFile`, { file: fileName }), icon: `file-edit`, run: () => openFile(file.path) } satisfies ActionItem]),
+    ];
+});
+
 // Nothing says how to run anything: no place at all, or, with a repository picked, nothing of it on any (the programs
 // installed in a place are drawn all the same). Said on the page of every place alone.
 const nothing = computed(() => {
@@ -211,8 +230,9 @@ const EXAMPLE = `{
             <!-- The open project, and the way out of it: the same scope every other area narrows by. -->
             <ProjectChip :project="projectScope" :hidden="projectHidden" noun="repositories" @clear="setProjectScope(undefined)" />
             <RepoPicker v-model="picked" :repos="repoOptions" :all="everyRepo" />
+            <OverflowActions v-if="mobile" :actions="more" :header="t(`run.view.title`)" />
             <PageAction
-                v-if="pickedFile !== undefined"
+                v-if="!mobile && pickedFile !== undefined"
                 quiet
                 icon="file-edit"
                 :label="t(`run.view.editFile`, { file: fileName })"
@@ -220,7 +240,7 @@ const EXAMPLE = `{
                 @click="openFile(pickedFile.path)"
             />
             <RouterLink
-                v-if="portsShown"
+                v-if="!mobile && portsShown"
                 :to="portsLink"
                 :class="ui.iconButton({ size: `lg` }, `text-base in-[.view-header]:size-7 in-[.view-header]:text-sm`)"
                 :aria-label="t(`run.view.portsPage`)"
@@ -228,7 +248,7 @@ const EXAMPLE = `{
             >
                 <Icon name="ports" />
             </RouterLink>
-            <Button v-if="nativeApps.available.value" tier="boring" size="small" :label="t(`run.apps.getApps`)" data-get-apps @click="getApps()">
+            <Button v-if="!mobile && nativeApps.available.value" tier="boring" size="small" :label="t(`run.apps.getApps`)" data-get-apps @click="getApps()">
                 <template #icon><Icon name="plus" /></template>
             </Button>
         </template>

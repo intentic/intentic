@@ -51,6 +51,9 @@ sealed interface PageMessage {
     /** Paste pressed on the page, whose WebView never lets it read the clipboard: into the field with the focus. */
     data object Paste : PageMessage
 
+    /** A link the page hands on, for the phone's share sheet, which a WebView cannot open: [title] is what it is of. */
+    data class Share(val url: String, val title: String) : PageMessage
+
     /** The app's own script reading a `blob:` download back (Downloads.kt), not the page's contract. */
     data class Download(val name: String, val mime: String, val data: String) : PageMessage
 
@@ -73,6 +76,7 @@ sealed interface PageMessage {
                 "ask" -> text("text")?.let(::Ask)
                 "back" -> Back
                 "paste" -> Paste
+                "share" -> text("url")?.let { Share(it, text("title").orEmpty()) }
                 "head" -> Head(text("title").orEmpty(), message.flag("own"))
                 "download" -> text("data")?.let { Download(text("name").orEmpty().ifEmpty { "download" }, text("mime").orEmpty(), it) }
                 else -> null
@@ -148,10 +152,18 @@ internal object Bridge {
             PageMessage.Drawn -> WebHost.painted()
             PageMessage.Back -> WebHost.screen?.back()
             PageMessage.Paste -> WebHost.paste()
+            is PageMessage.Share -> WebHost.screen?.activity?.let { share(it, message) }
             is PageMessage.Head -> WebHost.headed(message.title, message.own)
             is PageMessage.Download -> WebHost.screen?.activity?.let { Downloads.save(it, message.name, message.mime, message.data) }
             null -> Log.d("WebHost", "a message this app does not know")
         }
+    }
+
+    // The link alone is what is sent on: a messenger shows its title from the page itself. A mail's subject is the title.
+    private fun share(context: Context, link: PageMessage.Share) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link.url)
+        if (link.title.isNotEmpty()) send.putExtra(Intent.EXTRA_SUBJECT, link.title).putExtra(Intent.EXTRA_TITLE, link.title)
+        context.startActivity(Intent.createChooser(send, null))
     }
 
     fun open(path: String) {

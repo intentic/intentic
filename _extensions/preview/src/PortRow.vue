@@ -1,26 +1,22 @@
 <!-- One port, explained: which port, what it is, and where it came from, with the raw command line, directory and pid one click down. -->
 <script setup lang="ts">
-import { Button, DisclosureRow, type IconName, Icon, InfoTable, shownAddress, StatusBadge, ui } from "@intentic/extension-ui";
+import { Button, DisclosureRow, Icon, InfoTable, shownAddress, StatusBadge, ui } from "@intentic/extension-ui";
 import type { PortSummary } from "@intentic/sandbox-contract/schemas/ports";
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
+import { ORIGIN_ICONS, portFacts } from "./portWords";
 import SharePreview from "./SharePreview.vue";
 import { t } from "./i18n.js";
 
-const { entry, busy = false } = defineProps<{ entry: PortSummary; busy?: boolean }>();
+const { entry, asked = false, busy = false } = defineProps<{ entry: PortSummary; /** A link named this port: it stands open and in view. */ asked?: boolean; busy?: boolean }>();
 const emit = defineEmits<{ preview: []; stop: []; terminal: [session: string] }>();
 
-// Origin marks must match the corresponding section's icon.
-const ORIGIN_ICONS = {
-    terminal: `terminal`,
-    agent: `robot`,
-    panel: `play`,
-    extension: `extensions`,
-    container: `box`,
-    sandbox: `server`,
-    unknown: `question-circle`,
-} as const satisfies Record<PortSummary[`origin`], IconName>;
-
-const open = ref(false);
+const open = ref(asked);
+const row = ref<InstanceType<typeof DisclosureRow> | null>(null);
+onMounted(() => {
+    if (asked) {
+        row.value?.$el.scrollIntoView({ block: `center` });
+    }
+});
 
 const openTerminal = (): void => {
     if (entry.session !== undefined) {
@@ -28,18 +24,11 @@ const openTerminal = (): void => {
     }
 };
 
-// The facts the headline no longer shows, in the order somebody debugging asks for them. Always four rows, so
-// an absent one reads as "we looked and there was nothing" rather than as a row that quietly went missing.
-const details = computed<string[][]>(() => [
-    [t(`portRow.command`), entry.command ?? t(`portRow.commandUnreadable`)],
-    [t(`portRow.folder`), entry.cwd ?? t(`portRow.notReadable`)],
-    [t(`portRow.terminal`), entry.session ?? t(`portRow.noTerminal`)],
-    [t(`portRow.address`), `${entry.host}:${entry.port}${entry.pid === undefined ? `` : `  ·  ${t(`portRow.process`, { pid: entry.pid })}`}`],
-]);
+const details = computed(() => portFacts(entry));
 </script>
 
 <template>
-    <DisclosureRow v-model:open="open" density="compact" hit="pair">
+    <DisclosureRow ref="row" v-model:open="open" density="compact" hit="pair">
         <!-- The origin glyph and the port number share the lead column; the trailing chevron is the pair's hit area. -->
         <template #lead="{ iconClass }">
             <Icon :name="ORIGIN_ICONS[entry.origin]" class="shrink-0 text-muted" :class="iconClass" />

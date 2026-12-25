@@ -18,11 +18,14 @@ export const BACK_QUERY = `back`;
 export const BAR_QUERY = `bar`;
 // `&paste=app`: an app build that pastes into the page's focused field when asked (the `paste` message).
 export const PASTE_QUERY = `paste`;
+// `&share=app`: an app build that opens the phone's share sheet on a link a page hands it (the `share` message).
+export const SHARE_QUERY = `share`;
 const EMBED_NATIVE = `native`;
 const PHONE_PAIR = `pair`;
 const ASK_SHEET = `sheet`;
 const BACK_APP = `app`;
 const PASTE_APP = `app`;
+const SHARE_APP = `app`;
 const BAR_UP = `1`;
 // This tab's session storage: it outlives a reload and every in-app navigation that drops the query, and dies with the
 // WebView. Never localStorage: a browser on the same origin must not wake up as the app's.
@@ -33,8 +36,9 @@ const ASK_KEY = `intentic.embed.ask`;
 const BACK_KEY = `intentic.embed.back`;
 const BAR_KEY = `intentic.embed.bar`;
 const PASTE_KEY = `intentic.embed.paste`;
+const SHARE_KEY = `intentic.embed.share`;
 /** The tab's keys, which a self-heal's wipe keeps (selfHeal.ts). */
-export const EMBED_TAB_KEYS: readonly string[] = [EMBED_KEY, LOOK_KEY, PHONE_KEY, ASK_KEY, BACK_KEY, BAR_KEY, PASTE_KEY];
+export const EMBED_TAB_KEYS: readonly string[] = [EMBED_KEY, LOOK_KEY, PHONE_KEY, ASK_KEY, BACK_KEY, BAR_KEY, PASTE_KEY, SHARE_KEY];
 
 /** The looks the app can hand over: Settings ▸ Appearance's four (skins/themeRow.ts). */
 export const NATIVE_LOOKS = [`system`, `light`, `dark`, `silver`] as const;
@@ -69,7 +73,10 @@ export type NativeMessage =
     | { readonly kind: `head`; readonly title: string; readonly own: boolean }
     // Paste pressed on the page: a WebView refuses a page the clipboard, so the app presses the keys for it, and the field
     // with the focus hears a paste like any other. Only to an app that does (`nativePastes`).
-    | { readonly kind: `paste` };
+    | { readonly kind: `paste` }
+    // A link to send on: a WebView has no `navigator.share`, so the app opens the phone's share sheet with it. `title` names
+    // what it is of, empty for nothing. Only to an app that does (`nativeShares`).
+    | { readonly kind: `share`; readonly url: string; readonly title: string };
 
 /** The app's object, as either injection presents it. Every member is optional: this page ships ahead of app builds. */
 export interface IntenticNative {
@@ -84,6 +91,7 @@ export interface IntenticNative {
     drawn?(): void;
     head?(title: string, own: boolean): void;
     paste?(): void;
+    share?(url: string, title: string): void;
     postMessage?(message: string): void;
 }
 
@@ -108,8 +116,8 @@ const write = (key: string, value: string | undefined): void => {
  * tab keeps it, any other `?embed=` turns it off and forgets it, and an address without one is whatever the tab
  * remembers. The look an address names (`&look=`) is kept beside it, for a reload whose address no longer says, and so
  * is what the app's build can do for a page: pair this phone itself (`&phone=pair`), take words for a new agent
- * (`&newagent=sheet`), take its way back (`&back=app`), paste for it (`&paste=app`) and whether it draws a bar over it
- * (`&bar=1`).
+ * (`&newagent=sheet`), take its way back (`&back=app`), paste for it (`&paste=app`), share a link for it (`&share=app`)
+ * and whether it draws a bar over it (`&bar=1`).
  */
 export const readEmbed = (search: string): boolean => {
     const query = new URLSearchParams(search);
@@ -143,6 +151,7 @@ export const readEmbed = (search: string): boolean => {
     // Said on every load the app starts: one that names no bar has none. A reload keeps what the app last said.
     if (asked !== null) {
         write(PASTE_KEY, query.get(PASTE_QUERY) === PASTE_APP ? PASTE_APP : undefined);
+        write(SHARE_KEY, query.get(SHARE_QUERY) === SHARE_APP ? SHARE_APP : undefined);
         rememberBar(query.get(BAR_QUERY) === BAR_UP);
     }
     return on;
@@ -178,6 +187,9 @@ export const nativeTakesBack = (): boolean => embedded() && read(BACK_KEY) === B
 
 /** Whether the app this page is in pastes into the field with the focus when asked (the `paste` message). */
 export const nativePastes = (): boolean => embedded() && read(PASTE_KEY) === PASTE_APP;
+
+/** Whether the app this page is in opens the phone's share sheet on a link (the `share` message). */
+export const nativeShares = (): boolean => embedded() && read(SHARE_KEY) === SHARE_APP;
 
 /** Whether the app drew a bar over this page when it last said (nativeBar.ts keeps what it says from then on). */
 export const nativeBarKept = (): boolean => embedded() && read(BAR_KEY) === BAR_UP;
@@ -244,6 +256,9 @@ const byMethod = (native: IntenticNative, message: NativeMessage): boolean => {
         case `paste`:
             native.paste?.();
             return native.paste !== undefined;
+        case `share`:
+            native.share?.(message.url, message.title);
+            return native.share !== undefined;
     }
 };
 

@@ -27,6 +27,7 @@ const {
     selected = false,
     flush = false,
     wideControl = false,
+    oneLine = false,
     headerButton = false,
     headlineGuard = false,
     href,
@@ -64,6 +65,9 @@ const {
     // half the free space and wrap a wide control that still fits), so a wrapping control (many swatches) stays
     // on one line while there is room and takes a line of its own — never squeezing the title — when there isn't.
     wideControl?: boolean;
+    // Keeps the trailing cluster beside the headline however narrow that leaves it, for a phone row whose cluster is known
+    // to be small (one press and a ⋯) and whose headline ellipsises: the tier's floor would wrap it over a few pixels.
+    oneLine?: boolean;
     // Makes the left region (lead, title, description) one `<button>`, with `#meta`/`#control` outside it as
     // separate controls; for <DisclosureRow>, so trailing verbs don't nest inside the toggle.
     headerButton?: boolean;
@@ -218,9 +222,11 @@ const washes = computed(() => interactive || selected || href !== undefined || a
                 // instead of reserving the tier's floor and pushing the control onto a line of its own. From `md` up every
                 // headline reserves the floor, so a long title takes an ellipsis rather than a second line for the cluster.
                 // A chevron alone is no cluster to make room for: a long title went on one line and the chevron on another.
-                description === undefined && !$slots[`description`] && ($slots[`meta`] || $slots[`control`])
-                    ? [`basis-auto`, TIERS[tier].headlineWide]
-                    : TIERS[tier].headline,
+                oneLine
+                    ? `basis-0`
+                    : description === undefined && !$slots[`description`] && ($slots[`meta`] || $slots[`control`])
+                      ? [`basis-auto`, TIERS[tier].headlineWide]
+                      : TIERS[tier].headline,
                 headerButton
                     ? `cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-500`
                     : ``,

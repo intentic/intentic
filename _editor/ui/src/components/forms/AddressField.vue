@@ -5,6 +5,7 @@ import CopyButton from "../primitives/CopyButton.vue";
 import Icon from "../primitives/Icon.vue";
 import { computed, nextTick, ref } from "vue";
 import { useT } from "../../i18n/index.js";
+import { useAddressShare } from "../../lib/address/shareAddress.js";
 import { shownAddress } from "../../lib/address/shownAddress.js";
 import { ui } from "../../lib/ui.js";
 
@@ -15,6 +16,7 @@ const {
     copyLabel,
     openLabel,
     openable = false,
+    shareTitle,
 } = defineProps<{
     // The address shown, and what copy and open act on. Editing never changes it; the caller does, after `submit`.
     value: string;
@@ -26,12 +28,15 @@ const {
     openLabel?: string;
     // An open-in-new-tab press beside copy, for an address that is a page to visit.
     openable?: boolean;
+    // What the link is of: named, a phone with a share sheet has a press for it beside the others.
+    shareTitle?: string;
 }>();
 
 // `cancel` is Escape: the caller may want the focus somewhere of its own.
 const emit = defineEmits<{ submit: [text: string]; cancel: [] }>();
 
 const t = useT();
+const share = useAddressShare();
 const input = ref<HTMLInputElement | undefined>();
 // What the owner has typed since focusing; undefined shows `value`.
 const draft = ref<string>();
@@ -178,5 +183,14 @@ defineExpose({ focus });
         >
             <Icon name="external-link" class="text-2xs" />
         </a>
+        <button
+            v-if="share !== undefined && shareTitle !== undefined && openUrl !== undefined"
+            type="button"
+            :class="ui.iconButton({ tone: `subtle` }, `shrink-0`)"
+            :aria-label="t(`ui.action.share`)"
+            @click="share({ url: value, title: shareTitle })"
+        >
+            <Icon name="send" class="text-2xs" />
+        </button>
     </div>
 </template>

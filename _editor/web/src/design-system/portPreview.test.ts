@@ -1,5 +1,5 @@
 import "@intentic/testing/dom";
-import { openForwardedPort } from "@intentic/ui";
+import { openForwardedPort, provideTabHandOff } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 
 // A localhost link opens as a port preview: forward, wait for the address, navigate the tab opened on the click. A
@@ -31,6 +31,7 @@ beforeEach(() => {
     });
 });
 afterEach(() => {
+    provideTabHandOff(undefined);
     for (const { name, held } of replaced) {
         if (held === undefined) {
             Reflect.deleteProperty(globalThis, name);
@@ -98,12 +99,14 @@ test("a list that cannot be read leaves the forward's own failure to report", as
 });
 
 // The desktop app hands every window.open to the system browser, a blank one too (Windows then offers a Store app for
-// `about:blank`), so a hand-off opens nothing on the click and gets the finished address instead.
+// `about:blank`), and an Android WebView gives back the page's own window for one, which the wait's words would replace: a
+// hand-off opens nothing on the click and gets the finished address instead.
 test("a hand-off opens no blank tab and is given the preview address once it serves", async () => {
     const open = jest.fn(() => tab);
     Object.defineProperty(globalThis, `open`, { value: open, configurable: true, writable: true });
     const handOff = jest.fn();
-    openForwardedPort({ port: 5173, path: `/app`, forward: async () => PREVIEW, handOff });
+    provideTabHandOff(handOff);
+    openForwardedPort({ port: 5173, path: `/app`, forward: async () => PREVIEW });
     await settle();
     expect(open).not.toHaveBeenCalled();
     expect(handOff).toHaveBeenCalledWith(`${PREVIEW}/app`);
@@ -112,8 +115,18 @@ test("a hand-off opens no blank tab and is given the preview address once it ser
 test("a hand-off whose forward fails says so only through onError", async () => {
     const handOff = jest.fn();
     const onError = jest.fn();
-    openForwardedPort({ port: 5173, forward: async () => undefined, handOff, onError });
+    provideTabHandOff(handOff);
+    openForwardedPort({ port: 5173, forward: async () => undefined, onError });
     await settle();
     expect(handOff).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledWith(t(`ui.portPreview.noPublicHostname`));
+});
+
+test("a hand-off opens nothing after a reader who has left the screen they pressed on", async () => {
+    const handOff = jest.fn();
+    provideTabHandOff(handOff);
+    let there = true;
+    const opening = openForwardedPort({ port: 5173, forward: async () => { there = false; return PREVIEW; }, stillWanted: () => there });
+    await opening;
+    expect(handOff).not.toHaveBeenCalled();
 });

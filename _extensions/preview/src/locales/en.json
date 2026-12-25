@@ -13,6 +13,7 @@
         "noTerminal": "none: nothing here can show its output or stop it",
         "notForwardable": "not forwardable",
         "notReadable": "not readable",
+        "open": "Open",
         "openPortPreviewIn": "Open the port {port} preview in a new tab",
         "openTerminal": "Open terminal",
         "preview": "Preview",
@@ -22,6 +23,7 @@
         "terminal": "Terminal"
     },
     "portsView": {
+        "nothingOnPort": "Nothing is listening on port {port}.",
         "nothingYoursListeningYet": "Nothing of yours is listening yet.",
         "sandboxInternals": "Sandbox internals",
         "scanningListeningPorts": "Scanning for listening ports…",
@@ -63,6 +65,7 @@
     },
     "common": {
         "actionFailed": "The action failed.",
+        "more": "More",
         "newTab": "New tab"
     },
     "sharedLinks": {

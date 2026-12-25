@@ -7,6 +7,8 @@ export { clipboardOf, COPIED_MS, type Copied, readClipboard, useCopied, writeCli
 // `appLink` applies the matching anchor attributes for surfaces with no router.
 export { appLink, browserOwnsClick } from "./lib/link.js";
 export { provideShownAddress, shownAddress } from "./lib/address/shownAddress.js";
+export { provideAddressShare, type SharedAddress, useAddressShare } from "./lib/address/shareAddress.js";
+export { provideTabHandOff, tabHandOff } from "./lib/address/heldTab.js";
 // Waiting for a freshly minted preview hostname, and the tab-opening dance for a forwarded port.
 export {
     openForwardedPort,

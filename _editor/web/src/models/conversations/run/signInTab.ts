@@ -1,10 +1,10 @@
 import { withTimeout } from "@intentic/base/async";
+import { tabHandOff } from "@intentic/ui";
 import { writeClipboard } from "@intentic/ui/clipboard";
 import { t } from "@intentic/ui/i18n";
 import { PROVIDER_BRAND_PATHS, type ProviderBrand, providerFillRule } from "@intentic/constants";
 import { lessMotion } from "@intentic/ui/motion";
 import { ref } from "vue";
-import { desktopApp } from "../../../app/environments/desktop";
 
 // ONE PRESS TO THE PROVIDER'S PAGE. "Add account" used to start the sign-in and then wait for a second press, "Open
 // claude.ai", because the page's address exists only once the sandbox has minted the attempt, and a browser lets a page
@@ -18,9 +18,9 @@ import { desktopApp } from "../../../app/environments/desktop";
 // refuses even that (Firefox and Safari want a press of their own) gets the code drawn in the held tab with one button
 // that copies it there and goes on, so the reader never has to come back here to read it.
 //
-// The desktop app has no popup blocker in the way: every `window.open` leaves for the system browser (hosted.rs
-// `on_new_window`), so it opens the page when the address arrives, with nothing held. Without a press behind the start
-// (a link that arrived by address) nothing is held at all, and the panel offers the page's own Open button as before.
+// The desktop app and the phone's hold no tab (the kit's heldTab.ts), and no popup blocker is in their way: they open the
+// page when its address arrives. Without a press behind the start (a link that arrived by address) nothing is held at all,
+// and the panel offers the page's own Open button as before.
 
 // How long the held tab waits on the clipboard before drawing the code instead. A write normally lands at once or is
 // refused at once; one left pending (a permission prompt elsewhere holding the clipboard) must not leave the reader on a
@@ -238,15 +238,15 @@ const holdBrowserTab = (destination: string, brand: ProviderBrand | undefined): 
     };
 };
 
-const desktopHandOff: SignInTab = {
+const handedOff = (open: (url: string) => void): SignInTab => ({
     send: async (url, code) => {
         // Copied before the browser takes the screen, while this window is still the focused one.
         const copied = code !== `` && (await writeClipboard(code));
-        window.open(url);
+        open(url);
         return { sent: true, copied };
     },
     release: () => undefined,
-};
+});
 
 // Called inside the press that starts a sign-in, before anything is awaited: the only moment a tab may be opened.
 // `destination` is the site the tab is waiting for, said in it meanwhile; `brand` the mark it shows while it waits.
@@ -256,5 +256,6 @@ export const holdSignInTab = (destination: string, brand?: ProviderBrand): SignI
     if (navigator.userActivation?.isActive === false) {
         return undefined;
     }
-    return desktopApp() === undefined ? holdBrowserTab(destination, brand) : desktopHandOff;
+    const handOff = tabHandOff();
+    return handOff === undefined ? holdBrowserTab(destination, brand) : handedOff(handOff);
 };

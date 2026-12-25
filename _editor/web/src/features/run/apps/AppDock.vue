@@ -2,12 +2,14 @@
      one that runs, a greyed icon in a ring while it installs, a question mark while its installer asks something, a mark
      on one whose last open or install failed. Pressing one
      opens it (an install on its way opens its page instead); resting on one, or reaching it by keyboard, raises its peek:
-     how it runs here, where it opens and the other place it could, what it is doing now, and Open, Quit and Details. -->
+     how it runs here, where it opens and the other place it could, what it is doing now, and Open, Quit and Details. On a
+     phone, which rests on nothing, holding one opens the same in a sheet. -->
 <script setup lang="ts">
 import type { AppPlaceInfo, AppsState } from "@intentic/sandbox-contract/schemas/native-apps";
-import { AnchoredOverlay, Button, Icon, ProgressRing, ui, useHoverIntent } from "@intentic/ui";
+import { type ActionItem, ActionSheet, AnchoredOverlay, Button, Icon, ProgressRing, ui, useDevice, useHoverIntent } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, inject, shallowRef } from "vue";
+import { computed, inject, ref, shallowRef, watch } from "vue";
+import AppFacts from "./AppFacts.vue";
 import AppMark from "./AppMark.vue";
 import { APPS_ROUTE } from "./appsRoute";
 import AppQuit from "./AppQuit.vue";
@@ -57,13 +59,14 @@ const details = (item: DockItem): void => {
 
 /* ---- The peek: one card per dock, hanging off whichever icon raised it ---------------------------------------- */
 
+const { mobile } = useDevice();
 const hover = useHoverIntent({ open: 300, close: 150, warm: 500 });
 const anchor = shallowRef<HTMLElement>();
 const peeked = shallowRef<DockItem>();
 // The icon is taken when the pointer arrives, not when the card opens: by then the event no longer names it.
 const raiseAfter = (event: Event, item: DockItem, now: boolean): void => {
     const el = event.currentTarget;
-    if (!(el instanceof HTMLElement)) {
+    if (mobile.value || !(el instanceof HTMLElement)) {
         return;
     }
     const raise = (): void => {
@@ -124,15 +127,60 @@ const openElsewhere = (): void => {
         hover.hide();
     }
 };
+
+/* ---- The same held on a phone ---------------------------------------------------------------------------------- */
+
+const sheet = ref(false);
+const hold = (item: DockItem): void => {
+    peeked.value = item;
+    sheet.value = true;
+};
+const sheetActions = computed((): ActionItem[] => {
+    const item = current.value;
+    if (item === undefined) {
+        return [];
+    }
+    const { app, listing } = item;
+    const can = openable(item);
+    // One asked to quit that is still there is ended outright (AppQuit.vue).
+    const force = app !== undefined && presses.stillOpen(app);
+    return [
+        ...(can && app !== undefined ? [{ id: `open`, label: t(`ui.action.open`), icon: `external-link`, run: () => press(item) } satisfies ActionItem] : []),
+        ...(can && elsewhere.value !== undefined
+            ? [{ id: `elsewhere`, label: elsewhere.value.label, icon: elsewhere.value.where === `desktop` ? `globe` : `screen`, run: openElsewhere } satisfies ActionItem]
+            : []),
+        ...(listing === undefined ? [] : [{ id: `details`, label: t(`run.apps.details`), icon: `info-circle`, run: () => details(item) } satisfies ActionItem]),
+        ...(quittable(item) && app !== undefined
+            ? [
+                  {
+                      id: `quit`,
+                      label: force ? t(`run.apps.forceQuit`) : t(`run.apps.quit`),
+                      icon: `times`,
+                      danger: force,
+                      note: force ? t(`run.apps.forceQuitNote`) : undefined,
+                      disabled: presses.quitting(app),
+                      run: () => presses.quit(app, force),
+                  } satisfies ActionItem,
+              ]
+            : []),
+    ];
+});
+watch(sheet, (shown) => {
+    if (!shown && current.value?.app !== undefined) {
+        presses.quitSeen(current.value.app);
+    }
+});
 </script>
 
 <template>
-    <div class="flex flex-wrap gap-1 px-2.5 py-2.5">
+    <div class="gap-1 px-2.5 py-2.5" :class="mobile ? `grid grid-cols-4` : `flex flex-wrap`">
         <button
             v-for="item in items"
             :key="item.key"
+            v-longpress="mobile ? () => hold(item) : undefined"
             type="button"
-            class="group relative flex w-18 flex-col items-center gap-1.5 rounded-lg pt-1.5 pb-1 transition-colors hover:bg-overlay focus-visible:bg-overlay focus:outline-none"
+            class="group relative flex flex-col items-center gap-1.5 rounded-lg pt-1.5 pb-1 transition-colors hover:bg-overlay focus-visible:bg-overlay focus:outline-none"
+            :class="mobile ? `w-full` : `w-18`"
             :aria-label="item.name"
             :data-app-dock-item="item.key"
             @click="press(item)"
@@ -161,12 +209,7 @@ const openElsewhere = (): void => {
         <AnchoredOverlay v-model="open" :anchor="anchor" side="bottom" cross="start" :gap="4" :restore-focus="false">
             <div v-if="current !== undefined" class="flex w-60 flex-col gap-2.5 p-3" @pointerenter="hover.cancel()" @pointerleave="hover.leave()">
                 <p class="text-sm font-medium text-content">{{ current.name }}</p>
-                <dl class="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs">
-                    <template v-for="fact in facts" :key="fact.label">
-                        <dt class="text-muted">{{ fact.label }}</dt>
-                        <dd class="break-words" :class="fact.danger ? `text-danger` : `text-content`">{{ fact.value }}</dd>
-                    </template>
-                </dl>
+                <AppFacts :facts="facts" />
                 <button v-if="elsewhere !== undefined && openable(current)" type="button" :class="ui.textButton({ tone: `quiet` })" @click="openElsewhere">
                     {{ elsewhere.label }}
                 </button>
@@ -184,5 +227,8 @@ const openElsewhere = (): void => {
                 </div>
             </div>
         </AnchoredOverlay>
+        <ActionSheet v-if="mobile" v-model="sheet" :actions="sheetActions" :header="current?.name">
+            <AppFacts :facts="facts" class="px-3 pb-2" />
+        </ActionSheet>
     </div>
 </template>

@@ -1,4 +1,5 @@
 import { t } from "../../i18n/index.js";
+import { tabHandOff } from "./heldTab.js";
 import { shownAddress } from "./shownAddress.js";
 
 // Preview hostnames may not resolve yet when minted, and both an iframe and a raw tab fail silently if used too
@@ -117,12 +118,10 @@ export interface ForwardedPortTab {
     // Caller's route to GET /ports: the address the daemon lists for this port once it is forwarded, else undefined.
     // Asked only after `forward` failed (forwardOrListed).
     readonly listed?: (port: number) => Promise<string | undefined>;
-    // Optional extra place to show the error; the opened tab always shows it too.
+    // Another place to show the error. A held tab shows it too; where none is held (heldTab.ts) this is the only one.
     readonly onError?: (message: string) => void;
-    // Where no tab can be held on the click: the desktop app hands every `window.open` to the system browser, so a held
-    // blank tab reaches the OS as `about:blank` (Windows then offers a Store app for it) and leaves nothing to navigate.
-    // Given this, no tab is opened; the preview address goes here once it serves, and failures only reach `onError`.
-    readonly handOff?: (url: string) => void;
+    // Whether the reader is still where they pressed, for the wait where no tab is held: gone, nothing opens after them.
+    readonly stillWanted?: () => boolean;
 }
 
 // A forward the daemon carried out can still fail here: its answer lost on the way back while the port is forwarded, so
@@ -152,16 +151,19 @@ const forwardOrListed = async (
 };
 
 // Forwards a port, opening a tab synchronously within the click's user activation (a later open would hit a
-// popup blocker). `opener` is severed by hand, not via `noopener`, which would leave no handle to navigate.
-export const openForwardedPort = ({ port, path = "", forward, listed, onError, handOff }: ForwardedPortTab): void => {
+// popup blocker). `opener` is severed by hand, not via `noopener`, which would leave no handle to navigate. Where a tab
+// cannot be held (heldTab.ts) none is opened, and the address is handed over once it serves. Settles once the reader is on
+// their way or has been told why not: with no tab to narrate the wait, the press itself says it.
+export const openForwardedPort = async ({ port, path = "", forward, listed, onError, stillWanted }: ForwardedPortTab): Promise<void> => {
+    const handOff = tabHandOff();
     const tab = handOff === undefined ? window.open("", "_blank") : null;
     if (tab !== null) {
         tab.opener = null;
     }
     // The tab, if still open; a closed or blocked tab means nothing left to narrate to.
     const live = (): Window | undefined => (tab !== null && !tab.closed ? tab : undefined);
-    // Still worth carrying on: a held tab while it is open, a hand-off always.
-    const wanted = (): boolean => handOff !== undefined || live() !== undefined;
+    // Still worth carrying on: a held tab while it is open, a hand-off while the press's own screen says so.
+    const wanted = (): boolean => (handOff === undefined ? live() !== undefined : stillWanted?.() !== false);
     const show = (text: string): void => {
         const showing = live();
         if (showing !== undefined) {
@@ -183,32 +185,30 @@ export const openForwardedPort = ({ port, path = "", forward, listed, onError, h
         }
     };
     show(t(`ui.portPreview.forwarding`, { port }));
-    void (async () => {
-        try {
-            const previewUrl = await forwardOrListed(port, forward, listed);
-            if (previewUrl === undefined) {
-                fail(t(`ui.portPreview.noPublicHostname`));
-                return;
-            }
-            show(t(`ui.portPreview.waitingFor`, { url: previewUrl }));
-            const probe = await probePreview(previewUrl, { stillWanted: wanted });
-            if (probe.outcome === "unreachable") {
-                fail(t(`ui.portPreview.unreachable`, { url: previewUrl }));
-            } else if (probe.outcome === "reached" && probe.state !== "serving") {
-                fail(t(`ui.portPreview.lapsed`, { port }));
-            } else if (probe.outcome === "reached") {
-                arrive(shownAddress(`${previewUrl}${path}`));
-            }
-        } catch (error) {
-            fail(
-                error instanceof TypeError
-                    ? t(`ui.portPreview.unanswered`, { port })
-                    : error instanceof Error
-                      ? error.message
-                      : t(`ui.portPreview.failed`, { port }),
-            );
+    try {
+        const previewUrl = await forwardOrListed(port, forward, listed);
+        if (previewUrl === undefined) {
+            fail(t(`ui.portPreview.noPublicHostname`));
+            return;
         }
-    })();
+        show(t(`ui.portPreview.waitingFor`, { url: previewUrl }));
+        const probe = await probePreview(previewUrl, { stillWanted: wanted });
+        if (probe.outcome === "unreachable") {
+            fail(t(`ui.portPreview.unreachable`, { url: previewUrl }));
+        } else if (probe.outcome === "reached" && probe.state !== "serving") {
+            fail(t(`ui.portPreview.lapsed`, { port }));
+        } else if (probe.outcome === "reached") {
+            arrive(shownAddress(`${previewUrl}${path}`));
+        }
+    } catch (error) {
+        fail(
+            error instanceof TypeError
+                ? t(`ui.portPreview.unanswered`, { port })
+                : error instanceof Error
+                  ? error.message
+                  : t(`ui.portPreview.failed`, { port }),
+        );
+    }
 };
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::1]"]);

@@ -98,6 +98,7 @@ const remove = (): void => {
         presses.remove(installed.value);
     }
 };
+// Its mark keeps to its words, whatever wraps under them.
 const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-3 py-2 text-xs text-content`;
 </script>
 
@@ -181,8 +182,10 @@ const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-
 
             <!-- The installer asks something: in its window on the sandbox's desktop, or on the computer's own screen. -->
             <div v-else-if="waiting && job !== undefined" :class="[STRIP, toneFill(`warning`, `soft`)]">
-                <Icon name="question-circle" class="text-warning" />
-                <span class="min-w-0 grow basis-64">{{ asks }}</span>
+                <span class="flex min-w-0 grow basis-64 items-baseline gap-x-3">
+                    <Icon name="question-circle" class="shrink-0 text-warning" />
+                    <span class="min-w-0">{{ asks }}</span>
+                </span>
                 <span class="ml-auto flex flex-wrap items-baseline gap-1.5">
                     <Button tier="quiet" size="small" :label="t(`run.apps.letAgentAnswer`)" @click="presses.answerByAgent(job, row.place)" />
                     <Button tier="accent" size="small" :label="t(`run.apps.answerIt`)" @click="presses.answer(job)" />
@@ -190,8 +193,10 @@ const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-
             </div>
 
             <div v-else-if="failed && job !== undefined" :class="[STRIP, toneFill(`danger`, `soft`)]">
-                <Icon name="exclamation-circle" class="text-danger" />
-                <span class="min-w-0 grow basis-64 break-words">{{ jobWords(job) }}</span>
+                <span class="flex min-w-0 grow basis-64 items-baseline gap-x-3">
+                    <Icon name="exclamation-circle" class="shrink-0 text-danger" />
+                    <span class="min-w-0 break-words">{{ jobWords(job) }}</span>
+                </span>
                 <Button
                     tier="accent"
                     size="small"
@@ -205,8 +210,10 @@ const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-
             </div>
 
             <div v-else-if="installed?.problem !== undefined" :class="[STRIP, toneFill(`danger`, `soft`)]">
-                <Icon name="exclamation-circle" class="text-danger" />
-                <span class="min-w-0 grow basis-64 break-words">{{ installed.problem }}</span>
+                <span class="flex min-w-0 grow basis-64 items-baseline gap-x-3">
+                    <Icon name="exclamation-circle" class="shrink-0 text-danger" />
+                    <span class="min-w-0 break-words">{{ installed.problem }}</span>
+                </span>
                 <Button
                     tier="accent"
                     size="small"
@@ -221,13 +228,15 @@ const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-
 
             <!-- One press lifts what blocks this way here; once pressed, what it waits on, and where that is answered. -->
             <div v-else-if="blocked && fit?.lift !== undefined && block === undefined" :class="[STRIP, toneFill(`warning`, `soft`)]">
-                <Icon name="circle-half" class="text-warning" />
-                <span class="min-w-0 grow basis-64">
-                    <template v-if="lifted === undefined">
-                        {{ fit.note ?? t(`run.apps.cantRunHere`) }}
-                        <span v-if="fit.lift.kind === `environment`" class="text-muted">{{ t(`run.apps.liftAdds`, { adds: fit.lift.adds }) }}</span>
-                    </template>
-                    <template v-else>{{ t(`run.apps.liftWaits`) }}</template>
+                <span class="flex min-w-0 grow basis-64 items-baseline gap-x-3">
+                    <Icon name="circle-half" class="shrink-0 text-warning" />
+                    <span class="min-w-0">
+                        <template v-if="lifted === undefined">
+                            {{ fit.note ?? t(`run.apps.cantRunHere`) }}
+                            <span v-if="fit.lift.kind === `environment`" class="text-muted">{{ t(`run.apps.liftAdds`, { adds: fit.lift.adds }) }}</span>
+                        </template>
+                        <template v-else>{{ t(`run.apps.liftWaits`) }}</template>
+                    </span>
                 </span>
                 <Button
                     v-if="lifted === undefined"

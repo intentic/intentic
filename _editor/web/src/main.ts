@@ -65,6 +65,7 @@ import { startEditorRunners } from "./shell/editorRunners";
 import { productRouteWords, productWords, routePatternOf } from "./router/routePattern";
 import { installNotificationTaps } from "./workbench/notifications/notificationTaps";
 import { installWebChunkRecovery } from "./lib/platform/chunkRecovery";
+import { installHandOffs } from "./lib/platform/handOffs";
 import { installOfflineCopy } from "./workbench/offline/appWorker";
 import "./styles.css";
 
@@ -140,6 +141,8 @@ highlightInWorker();
 installDesktopLinks();
 // Addresses people read, copy or open are the ones under the sandbox's own domain, once it answers at one.
 installShownAddresses();
+// The way out of a shell that holds no tabs, and the share sheet of a phone's app.
+installHandOffs();
 // The app's window going full screen with the page, which no webview does by itself (environments/desktop.ts).
 installDesktopFullscreen();
 installAppOffer();

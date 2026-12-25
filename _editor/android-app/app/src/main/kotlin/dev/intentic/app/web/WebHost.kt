@@ -390,8 +390,9 @@ object WebHost {
             // `newagent=sheet`: this app opens its New agent sheet on the words a page hands it (PageMessage.Ask).
             // `back=app`: this app answers the page's own way back where the page has none left, and wears its head's name
             // on the bar it draws over it; `bar=1` while it draws one. `paste=app`: it pastes for the page ([paste]).
+            // `share=app`: it opens the phone's share sheet on a link the page hands it (PageMessage.Share).
             val barred = if (screen?.barred == true) "&bar=1" else ""
-            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}&phone=pair&newagent=sheet&back=app&paste=app$barred")
+            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}&phone=pair&newagent=sheet&back=app&paste=app&share=app$barred")
         }
     }
 

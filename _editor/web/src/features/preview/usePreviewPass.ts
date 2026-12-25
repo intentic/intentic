@@ -1,4 +1,4 @@
-import type { NoticeModel } from "@intentic/ui";
+import { type NoticeModel, tabHandOff } from "@intentic/ui";
 import { noticeFrom, noticeOf } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { computed, onMounted, onUnmounted, ref } from "vue";
@@ -34,23 +34,30 @@ export function usePreviewPass(frame: () => MessageEventSource | null | undefine
 
     // The preview in a tab of its own, through a pass of its own: the way on when this browser keeps no pass in a frame.
     // The tab is opened on the press itself, before the wait, so a popup blocker counts it as the person's, and cut from
-    // this window, so the preview it lands on cannot steer the editor; it is sent on once the daemon answers.
+    // this window, so the preview it lands on cannot steer the editor; it is sent on once the daemon answers. A shell that
+    // holds no tab (the kit's heldTab.ts) is handed the finished address.
     const openOwnTab = async (href: string): Promise<void> => {
-        const opened = window.open(``, `_blank`);
+        const handOff = tabHandOff();
+        const opened = handOff === undefined ? window.open(``, `_blank`) : undefined;
         if (opened === null) {
             return;
         }
-        opened.opener = null;
+        if (opened !== undefined) {
+            opened.opener = null;
+        }
         try {
             const passed = passLinkFor((await sandboxRpc.ports.previewPass({ url: href })).url, href);
             if (passed === undefined) {
-                opened.close();
+                opened?.close();
                 notice.value = noticeOf(t(`preview.previewPanel.passRefused`));
                 return;
             }
-            opened.location.href = passed;
+            handOff?.(passed);
+            if (opened !== undefined) {
+                opened.location.href = passed;
+            }
         } catch (error) {
-            opened.close();
+            opened?.close();
             notice.value = noticeFrom(error, t(`preview.previewPanel.passRefused`));
         }
     };

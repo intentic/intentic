@@ -16,6 +16,7 @@ import {
     PASTE_QUERY,
     PHONE_QUERY,
     rememberLook,
+    SHARE_QUERY,
     tellNative,
 } from "../app/environments/nativeApp";
 import { installNativeBar, setNativeBar } from "../app/environments/nativeBar";
@@ -125,6 +126,7 @@ export const withoutEmbedQuery = (to: Pick<RouteLocationNormalized, `path` | `qu
         [BACK_QUERY]: _back,
         [BAR_QUERY]: _bar,
         [PASTE_QUERY]: _paste,
+        [SHARE_QUERY]: _share,
         ...query
     } = to.query;
     return { path: to.path, query, hash: to.hash, replace: true };

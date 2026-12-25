@@ -4,7 +4,7 @@
      answer is one quiet line; the rest of the catalog stands. -->
 <script setup lang="ts">
 import type { AppCategory, AppPlaceInfo, AppsState } from "@intentic/sandbox-contract/schemas/native-apps";
-import { Button, EmptyState, Icon, SearchBar, Section, SegmentedControl } from "@intentic/ui";
+import { Button, EmptyState, Icon, SearchBar, Section, SegmentedControl, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, ref } from "vue";
 import CatalogGrid from "../../../components/catalog/CatalogGrid.vue";
@@ -66,6 +66,8 @@ const forPlace = computed({ get: () => place?.place ?? ``, set: (next: string) =
 /* ---- Not in the catalog ---------------------------------------------------------------------------------------- */
 
 const picker = ref<HTMLInputElement>();
+// A phone has no installer to hand over: what it can install from a file is on the computer the file is on.
+const { mobile } = useDevice();
 const accept = computed(() => acceptedFiles(state).join(`,`));
 const askAgent = (): void => {
     if (place !== undefined) {
@@ -126,7 +128,7 @@ const picked = (event: Event): void => {
                     <template #icon><Icon name="sparkles" /></template>
                 </Button>
                 <Button
-                    v-if="accept !== ``"
+                    v-if="accept !== `` && !mobile"
                     tier="boring"
                     size="small"
                     :label="t(`run.apps.installFromFile`)"

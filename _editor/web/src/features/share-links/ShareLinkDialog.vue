@@ -9,7 +9,7 @@
      change who may open it. It hangs off the press that opened it where there is one (ShareLinkFrame.vue). -->
 <script setup lang="ts">
 import type { ShareLink } from "@intentic/sandbox-contract/schemas/share-link";
-import { AddressField, Button, ChoiceRows, type ChoiceRow, explorerColorClass, Icon, type IconName, iconForEntry, InlineRename, Notice, shownAddress, writeClipboard } from "@intentic/ui";
+import { AddressField, Button, ChoiceRows, type ChoiceRow, explorerColorClass, Icon, type IconName, iconForEntry, InlineRename, Notice, shownAddress, useAddressShare, writeClipboard } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, onBeforeUnmount, ref, useId, useTemplateRef, watch } from "vue";
@@ -346,6 +346,14 @@ onBeforeUnmount(() => {
     }
 });
 
+// On a phone the link is made to be sent: its share sheet is the step, and Done puts the panel away beside it.
+const share = useAddressShare();
+const sendOn = computed(() => {
+    const url = address.value;
+    const send = share.value;
+    return url === undefined || send === undefined ? undefined : (): void => send({ url, title: subjectTitle.value });
+});
+
 const appShared = computed(() => source.value?.kind === `app`);
 </script>
 
@@ -458,7 +466,10 @@ const appShared = computed(() => source.value?.kind === `app`);
                     :label="t(`shareLinks.shareLinkDialog.allShared`)"
                     @click="close"
                 />
-                <Button tier="accent" :size="small ? `small` : undefined" :label="t(`ui.action.done`)" @click="close" />
+                <Button :tier="sendOn === undefined ? `accent` : `quiet`" :size="small ? `small` : undefined" :label="t(`ui.action.done`)" @click="close" />
+                <Button v-if="sendOn" tier="accent" :size="small ? `small` : undefined" :label="t(`ui.action.share`)" @click="sendOn">
+                    <template #icon><Icon name="send" /></template>
+                </Button>
             </template>
             <template v-else-if="phase === `failed`">
                 <Button tier="quiet" :size="small ? `small` : undefined" :label="t(`ui.action.cancel`)" @click="close" />

@@ -120,6 +120,7 @@ const update = (row: SharedAlready): Promise<void> =>
                     v-if="row.url"
                     :value="row.url"
                     openable
+                    :share-title="row.title"
                     :copy-label="t(`shareLinks.shareLinkDialog.copyLink`)"
                     :open-label="t(`shareLinks.shareLinkDialog.openLink`)"
                 />

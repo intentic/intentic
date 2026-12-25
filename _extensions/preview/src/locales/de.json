@@ -13,6 +13,7 @@
         "noTerminal": "keines: Hier kann nichts seine Ausgabe zeigen oder ihn stoppen",
         "notForwardable": "nicht weiterleitbar",
         "notReadable": "nicht lesbar",
+        "open": "Öffnen",
         "openPortPreviewIn": "Die Vorschau von Port {port} in einem neuen Tab öffnen",
         "openTerminal": "Terminal öffnen",
         "preview": "Vorschau",
@@ -22,6 +23,7 @@
         "terminal": "Terminal"
     },
     "portsView": {
+        "nothingOnPort": "Auf Port {port} lauscht nichts.",
         "nothingYoursListeningYet": "Noch lauscht nichts von Ihnen.",
         "sandboxInternals": "Sandbox-Interna",
         "scanningListeningPorts": "Es wird nach lauschenden Ports gesucht…",
@@ -63,6 +65,7 @@
     },
     "common": {
         "actionFailed": "Die Aktion ist fehlgeschlagen.",
+        "more": "Mehr",
         "newTab": "Neuer Tab"
     },
     "sharedLinks": {

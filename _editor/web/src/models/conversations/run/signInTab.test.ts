@@ -1,6 +1,7 @@
 // The tab a sign-in's press holds for the provider's page (signInTab.ts): sent there once the sandbox names it, closed
 // when nothing was, and carrying a device code on the clipboard or, where the browser refuses that, drawn in the tab.
 import "@intentic/testing/dom";
+import { provideTabHandOff } from "@intentic/ui";
 import { installI18n } from "@intentic/ui/i18n";
 import { createApp } from "vue";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
@@ -54,7 +55,7 @@ beforeEach(() => {
     Object.defineProperty(navigator, `userActivation`, { configurable: true, value: { isActive: true } });
 });
 afterEach(() => {
-    Reflect.deleteProperty(window, `__INTENTIC_DESKTOP__`);
+    provideTabHandOff(undefined);
 });
 
 it(`holds a tab in the press, says what it waits for, and sends it to the page severed from this one`, async () => {
@@ -121,12 +122,14 @@ it(`draws the code rather than waiting on a clipboard that never answers`, async
     }
 });
 
-// The desktop app sends every window.open to the system browser and has no popup blocker in the way.
-it(`in the desktop app, opens the page when the address arrives, the code copied first`, async () => {
-    Object.defineProperty(window, `__INTENTIC_DESKTOP__`, { configurable: true, value: { version: `1.0.0` } });
+// The desktop app and the phone's hold no tab: in the phone's, the "tab" is the page itself, which the wait's words and the
+// provider's page would replace.
+it(`in a shell that holds no tab, opens the page when the address arrives, the code copied first`, async () => {
+    const handOff = jest.fn();
+    provideTabHandOff(handOff);
     const tab = holdSignInTab(`auth.openai.com`)!;
-    expect(open, `held a blank tab the system browser would have been handed`).not.toHaveBeenCalled();
+    expect(open, `held a blank tab`).not.toHaveBeenCalled();
     await expect(tab.send(`https://auth.openai.com/codex/device`, `K7QX-2MPD`)).resolves.toEqual({ sent: true, copied: true });
     expect(writes).toEqual([`K7QX-2MPD`]);
-    expect(open).toHaveBeenCalledWith(`https://auth.openai.com/codex/device`);
+    expect(handOff).toHaveBeenCalledWith(`https://auth.openai.com/codex/device`);
 });

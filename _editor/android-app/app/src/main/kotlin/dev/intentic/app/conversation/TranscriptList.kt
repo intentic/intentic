@@ -26,6 +26,7 @@ import dev.intentic.app.core.Spans
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.web.WebActivity
+import dev.intentic.app.web.sandboxPort
 import java.util.TimeZone
 
 /**
@@ -149,13 +150,14 @@ class TranscriptList(
     }
 
     /**
-     * Where a row's target goes: another conversation here, a file in the web's Workspace (at its line), and any other
-     * address in a Custom Tab, or the app that takes its scheme.
+     * Where a row's target goes: another conversation here, a file in the web's Workspace (at its line), a `localhost`
+     * address at the sandbox's port, and any other address in a Custom Tab, or the app that takes its scheme.
      */
     private fun go(target: String) {
         val context = view.context
+        val port = sandboxPort(target)
         when {
-            alone && (target.startsWith(AGENT) || target.startsWith(FILE)) -> return
+            alone && (target.startsWith(AGENT) || target.startsWith(FILE) || port != null) -> return
             target.startsWith(AGENT) -> context.startActivity(ConversationActivity.intent(context, target.removePrefix(AGENT)))
             target.startsWith(FILE) -> {
                 val reference = target.removePrefix(FILE)
@@ -164,6 +166,7 @@ class TranscriptList(
                 val address = "/workspace/" + path.trimStart('/').split('/').joinToString("/") { Uri.encode(it) }
                 WebActivity.open(context, WebActivity.onSandbox(address, AppState.snapshot.open) + (line?.let { "#L${it.groupValues[1]}" } ?: ""), path.trimEnd('/').substringAfterLast('/'))
             }
+            port != null -> WebActivity.open(context, WebActivity.onSandbox(port, AppState.snapshot.open), Uri.parse(target).authority.orEmpty())
             else -> try {
                 val address = Uri.parse(target)
                 if (address.scheme == "http" || address.scheme == "https") {

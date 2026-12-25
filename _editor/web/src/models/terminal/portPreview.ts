@@ -1,6 +1,5 @@
-import { openForwardedPort } from "@intentic/ui";
+import { openForwardedPort, tabHandOff } from "@intentic/ui";
 import { reportClient } from "../../app/clientDiagnostics";
-import { desktopApp } from "../../app/environments/desktop";
 import { useNotifications } from "../../workbench/notifications/notifications";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { useEndpoint } from "../../client/endpoint/useEndpoint";
@@ -34,22 +33,13 @@ const listed = async (port: number, runner?: string): Promise<string | undefined
     return ports.find((entry) => entry.port === port && entry.forwarded)?.previewUrl;
 };
 
-// The desktop app sends every `window.open` to the system browser, a blank held tab included (as `about:blank`, which
-// Windows answers with a Store prompt), so there the finished address is handed over instead and a failure is a toast.
+// Where no tab is held (the kit's heldTab.ts) there is none to say a failure in, so it is a toast.
 export const openLoopbackPreview = (link: { port: number; path: string }, runner?: string): void => {
-    const ways = { forward: (port: number) => forward(port, runner), listed: (port: number) => listed(port, runner) };
-    if (desktopApp() === undefined) {
-        openForwardedPort({ port: link.port, path: link.path, ...ways });
-        return;
-    }
-    const { warn } = useNotifications();
-    openForwardedPort({
+    void openForwardedPort({
         port: link.port,
         path: link.path,
-        ...ways,
-        onError: warn,
-        handOff: (url) => {
-            window.open(url);
-        },
+        forward: (port) => forward(port, runner),
+        listed: (port) => listed(port, runner),
+        ...(tabHandOff() === undefined ? {} : { onError: useNotifications().warn }),
     });
 };

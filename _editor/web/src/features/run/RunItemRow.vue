@@ -1,20 +1,16 @@
 <!-- One app on an Apps lane: running, starting, fallen over, or ready to start there. One line in three columns, so a
      lane is read down any of them: its name, what is true of it (its state and how it runs, or what it is), its presses.
-     Where the pane is too narrow for them the second goes under the first. Open, its details: in the sandbox its address, ports and Share, what it
-     runs, and on a computer the log of its run there. -->
+     Where the pane is too narrow for them the second goes under the first. Open, its details (RunItemDetails.vue). A phone
+     draws the same app its own way (RunItemPhone.vue). -->
 <script setup lang="ts">
-import type { PanelStartSource } from "@intentic/sandbox-contract/schemas/panels";
-import { Button, DisclosureRow, Icon, type Signal, toneDot, toneInk, ui } from "@intentic/ui";
-import { formatDateTime, timeAgo } from "@intentic/ui/format";
+import { Button, DisclosureRow, Icon, toneDot, toneInk, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, inject } from "vue";
-import type { AgentFix } from "../../models/fixes/agentFix";
-import { computerRunFix } from "../../models/runs/runFixes";
-import { shareApp } from "../../models/runs/shareApp";
-import FixWithAgent from "../../parts/fleet/FixWithAgent.vue";
+import { inject } from "vue";
 import { RUN_ACTIONS } from "./runActions";
+import RunItemDetails from "./RunItemDetails.vue";
+import RunItemPhone from "./RunItemPhone.vue";
 import type { RunBlock, RunItem } from "./runLanes";
-import { provenanceOf, SANDBOX } from "./runRows";
+import { useRunItem } from "./useRunItem";
 
 const t = useT();
 
@@ -29,176 +25,18 @@ const { place, block, item, showRepo } = defineProps<{
 }>();
 
 const actions = inject(RUN_ACTIONS)!;
-
-const inSandbox = computed(() => place === SANDBOX);
-const row = computed(() => item.row);
-const run = computed(() => item.run);
-const name = computed(() => row.value?.name ?? run.value?.name ?? item.key);
-// A program no run.json names is stopped and read by its run id; the daemon asks for a repository and a target to close a
-// terminal of its own by, which such a program never had, so the workspace root stands in.
-const repo = computed(() => item.repo ?? `root`);
-const target = computed(() => row.value?.name ?? run.value?.name ?? ``);
-
-// Where Start found the command, each said by its own literal key so the catalogs can see every one is used.
-const foundWords = (found: PanelStartSource): string => {
-    switch (found) {
-        case `procfile`:
-            return t(`run.view.foundProcfile`);
-        case `operator`:
-            return t(`run.view.foundOperator`);
-        case `dev`:
-            return t(`run.view.foundDev`);
-        case `start`:
-            return t(`run.view.foundStart`);
-        case `cargo`:
-            return t(`run.view.foundCargo`);
-    }
-};
-const about = computed(() => {
-    if (row.value === undefined) {
-        return t(`run.view.notDeclared`);
-    }
-    if (row.value.undeclared === true) {
-        return row.value.description ?? t(`run.view.notDeclared`);
-    }
-    return row.value.found === undefined ? row.value.description : foundWords(row.value.found);
-});
-
-// How it runs there, in one line: since when, who started it, which of the computer's ports the sandbox reaches for it.
-const facts = computed(() => {
-    const current = run.value;
-    if (inSandbox.value || current === undefined || item.state === `idle` || item.state === `starting`) {
-        return undefined;
-    }
-    const ended = current.state === `ended` && current.endedAt !== undefined;
-    const parts = [
-        ended ? t(`run.view.endedAgo`, { ago: timeAgo(Date.parse(current.endedAt!)) }) : t(`run.view.startedAgo`, { ago: timeAgo(Date.parse(current.startedAt)) }),
-        ...(current.startedBy === undefined ? [] : [t(`run.view.startedBy`, { who: current.startedBy })]),
-        ...(current.ports.length === 0 || ended
-            ? []
-            : [t(`run.view.reaches`, { ports: current.ports.map((port) => `:${port}`).join(` `) }, current.ports.length)]),
-    ];
-    return parts.join(` · `);
-});
-// The line under the name: how it runs while it does, what it is otherwise.
-const line = computed(() => facts.value ?? about.value);
-
-// Its state, leading the line: words and a tone.
-const state = computed((): { words: string; tone: Signal } | undefined => {
-    if (item.state === `running`) {
-        return { words: t(`run.view.running`), tone: `success` };
-    }
-    if (item.state === `starting`) {
-        return { words: t(`run.view.starting`), tone: `info` };
-    }
-    if (item.state === `unknown`) {
-        return { words: t(`run.view.mayBeRunning`), tone: `warning` };
-    }
-    return item.state === `failed` ? { words: run.value?.said ?? ``, tone: `danger` } : undefined;
-});
-
-// What its run on the computer was built from, and the work that landed after it: whether a Restart would bring more.
-const built = computed(() => {
-    const provenance = provenanceOf(run.value);
-    if (provenance === undefined || inSandbox.value || item.state === `idle`) {
-        return undefined;
-    }
-    const { commit, changed, lands } = provenance;
-    const from = t(`run.view.builtFrom`, { commit });
-    const words = lands > 0 ? `${from} · ${t(`run.view.landsSince`, { count: lands }, lands)}` : from;
-    const tip = [
-        t(`run.view.builtFromTip`, { device: place, commit, changed, at: formatDateTime(provenance.at) }),
-        ...(lands > 0 ? [t(`run.view.landsSinceTip`)] : []),
-        ...(provenance.moved ? [t(`run.view.movedDuringBuild`)] : []),
-    ].join(` `);
-    // On the closed line only what asks for a Restart; which commit it is waits with the details.
-    const behind = lands > 0 ? t(`run.view.landsBehind`, { count: lands }, lands) : from;
-    return { words, tip, warns: provenance.stale ? behind : undefined };
-});
-
-/* ---- Presses ------------------------------------------------------------------------------------------------- */
-
-const up = computed(() => item.state === `running` || item.state === `unknown`);
-// Run pressed again while its build still goes is a restart too: the daemon ends that terminal and starts anew.
-const again = computed(() => up.value || item.state === `starting`);
-// A Run or Stop on this app going, pressed here or in its preview's tab.
-const sandboxBusy = computed(() => row.value !== undefined && actions.pressing(row.value));
-const pending = computed(() => item.repo !== undefined && actions.pending(item.repo, target.value, place));
-const stopping = computed(() => actions.stopping(repo.value, target.value, place));
-// Something of it to stop on the computer: its program, or its terminal still building it.
-const stoppable = computed(() => up.value || item.terminal !== undefined);
-// Run again while it runs is Restart: the daemon ends the last run's terminal, and the new run stops its program.
-const canRun = computed(() => row.value?.computers === true && item.repo !== undefined);
-const hasTerminal = computed(() => item.terminal !== undefined || (run.value?.state === `running` && item.repo !== undefined));
-
-const runOnComputer = (): void => {
-    if (item.repo !== undefined) {
-        actions.run(item.repo, target.value, place);
-    }
-};
-const stopOnComputer = (): void => actions.stop(repo.value, target.value, place, run.value?.id);
-const openTerminal = (): void => {
-    if (item.terminal !== undefined) {
-        actions.reopen(item.terminal.session, target.value, place);
-    } else if (run.value !== undefined && item.repo !== undefined) {
-        actions.follow(item.repo, target.value, place, run.value.id);
-    }
-};
-
-// The sandbox's app as it is served now: what Stop can end (its process, or the job an agent left serving it; a port
-// forwarded by hand has neither) and the address its preview and Share use.
-const live = computed(() => (inSandbox.value ? row.value?.sandbox : undefined));
-const sandboxStoppable = computed(() => live.value !== undefined && (live.value.startable || live.value.job !== undefined));
-
-/* ---- Open ---------------------------------------------------------------------------------------------------- */
-
-const open = computed(() => actions.isOpen(place, item));
-// What it runs in this place: the sandbox's command, or the build made here for a computer.
-const command = computed(() => (inSandbox.value ? row.value?.command : row.value?.build));
-const logged = computed(() => !inSandbox.value && run.value !== undefined);
-// The whole description, when the closed line said how it runs instead.
-const fullAbout = computed(() => (facts.value === undefined ? undefined : about.value));
-// Its details while it runs here: the address its preview opens and Share hands out, and the ports it listens on.
-const address = computed(() => (item.state === `idle` ? undefined : live.value?.url));
-const ports = computed(() => (item.state === `idle` ? [] : (live.value?.servers.map((server) => server.port) ?? [])));
-const opens = computed(
-    () =>
-        fullAbout.value !== undefined ||
-        command.value !== undefined ||
-        logged.value ||
-        address.value !== undefined ||
-        ports.value.length > 0 ||
-        (about.value?.length ?? 0) > 80,
-);
-
-// Share goes through the one call site every app's Share does (models/runs/shareApp.ts), whose dialog says what happened.
-const share = (event: MouseEvent): Promise<void> =>
-    shareApp({ title: name.value, url: address.value, port: ports.value[0] }, event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined);
-const lines = computed(() => (open.value && actions.logRun.value === run.value?.id ? actions.log.lines.value : []));
-
-// A run that ended in failure, with the log the row is following for it: what an agent reads first.
-const failedFix = computed((): AgentFix | undefined => {
-    const ended = run.value;
-    if (item.state !== `failed` || ended?.exitCode === undefined || item.repo === undefined || lines.value.length === 0) {
-        return undefined;
-    }
-    return computerRunFix({
-        repo: item.repo,
-        target: target.value,
-        device: place,
-        exitCode: ended.exitCode,
-        command: command.value,
-        log: lines.value.join(`\n`),
-        title: `${target.value}: ${ended.said}`,
-    });
-});
+const { mobile } = useDevice();
+const it = useRunItem({ place: () => place, item: () => item }, actions);
+const { row, inSandbox, name, state, built, line, up, again, sandboxBusy, pending, stopping, stoppable, canRun, hasTerminal } = it;
+const { sandboxStoppable, runOnComputer, stopOnComputer, openTerminal, open, opens } = it;
 
 // The state's point, drawn before its words and out of the line, so the words keep the name's baseline.
 const POINT = `absolute top-1/2 left-0 size-1.5 -translate-y-1/2 rounded-full`;
 </script>
 
 <template>
-    <DisclosureRow :open="open" :disabled="!opens" @update:open="actions.setOpen(place, item, $event)">
+    <RunItemPhone v-if="mobile" :of="it" :block="block" :show-repo="showRepo" />
+    <DisclosureRow v-else v-model:open="open" :disabled="!opens">
         <template #title>
             <!-- It fills the row and asks for 11rem of it, a described row's own floor: measured by its text instead, a long
                  description would push the presses onto a line of their own on a phone. -->
@@ -323,37 +161,7 @@ const POINT = `absolute top-1/2 left-0 size-1.5 -translate-y-1/2 rounded-full`;
         <!-- Open: the whole description, its address and ports in the sandbox, what it runs here, then on a computer the log of
              its run there, followed while open. -->
         <template #below>
-            <div class="flex flex-col gap-2.5 pb-1">
-                <p v-if="fullAbout !== undefined" class="text-xs text-muted">{{ fullAbout }}</p>
-                <p v-if="built !== undefined" class="text-2xs text-subtle"><span v-tooltip="built.tip">{{ built.words }}</span></p>
-                <div v-if="address !== undefined" class="flex flex-col gap-1">
-                    <span class="text-2xs text-subtle">{{ t(`run.view.address`) }}</span>
-                    <div class="flex min-w-0 items-center gap-2">
-                        <code class="min-w-0 flex-1 truncate font-mono text-2xs text-content">{{ address }}</code>
-                        <Button :label="t(`run.view.share`)" tier="quiet" size="small" @click="share">
-                            <template #icon><Icon name="link" class="mr-1.5 text-2xs" /></template>
-                        </Button>
-                    </div>
-                </div>
-                <div v-if="ports.length > 0" class="flex flex-col gap-1">
-                    <span class="text-2xs text-subtle">{{ t(`run.view.ports`, {}, ports.length) }}</span>
-                    <span class="font-mono text-2xs tabular-nums text-content">{{ ports.map((port) => `:${port}`).join(` `) }}</span>
-                </div>
-                <div v-if="command !== undefined" class="flex flex-col gap-1">
-                    <span class="text-2xs text-subtle">{{ inSandbox ? t(`run.view.runsCommand`) : t(`run.view.buildsCommand`) }}</span>
-                    <code class="whitespace-pre-wrap break-all font-mono text-2xs text-content">{{ command }}</code>
-                </div>
-                <div v-if="logged" class="flex flex-col gap-1">
-                    <span class="text-2xs text-subtle">{{ t(`run.view.log`) }}</span>
-                    <pre
-                        class="max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-canvas px-3 py-2 font-mono text-2xs text-content"
-                        aria-live="polite"
-                        >{{ lines.length === 0 ? t(`run.view.logEmpty`) : lines.join(`\n`) }}</pre
-                    >
-                    <p v-if="actions.log.failure.value !== undefined" class="text-2xs text-danger">{{ actions.log.failure.value }}</p>
-                    <div v-if="failedFix" class="flex justify-end"><FixWithAgent :fix="failedFix" /></div>
-                </div>
-            </div>
+            <RunItemDetails :of="it" class="pb-1" />
         </template>
     </DisclosureRow>
 </template>

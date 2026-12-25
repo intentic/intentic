@@ -13,6 +13,7 @@
         "noTerminal": "ninguno: aquí nada puede mostrar su salida ni detenerlo",
         "notForwardable": "no reenviable",
         "notReadable": "no se puede leer",
+        "open": "Abrir",
         "openPortPreviewIn": "Abrir la vista previa del puerto {port} en una pestaña nueva",
         "openTerminal": "Abrir terminal",
         "preview": "Vista previa",
@@ -22,6 +23,7 @@
         "terminal": "Terminal"
     },
     "portsView": {
+        "nothingOnPort": "Nada escucha en el puerto {port}.",
         "nothingYoursListeningYet": "Todavía no hay nada tuyo escuchando.",
         "sandboxInternals": "Interioridades del sandbox",
         "scanningListeningPorts": "Buscando puertos a la escucha…",
@@ -63,6 +65,7 @@
     },
     "common": {
         "actionFailed": "La acción falló.",
+        "more": "Más",
         "newTab": "Nueva pestaña"
     },
     "sharedLinks": {

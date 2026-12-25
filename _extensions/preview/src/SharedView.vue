@@ -2,6 +2,7 @@
 import { allLoaded, dataOf } from "@intentic/extension-api";
 import {
     type ActionItem,
+    ActionSheet,
     AddressField,
     Await,
     ConfirmDialog,
@@ -18,10 +19,12 @@ import {
     Section,
     SkeletonRows,
     StatusBadge,
-    timeAgo,
+    ui,
+    useDevice,
 } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import SharedExplainer from "./SharedExplainer.vue";
+import SharedViewers from "./SharedViewers.vue";
 import { ACCESS_GLYPH, accessWords, badgeOf, expiryWords, isPage, KIND_GLYPH, noteOf, viewWords } from "./sharedLinkRows";
 import { howOf, type SharedRow, sharedRows, updatable, urlOf } from "./sharedRows";
 import { usePorts } from "./usePorts";
@@ -182,6 +185,17 @@ const actionsOf = (row: SharedRow): ActionItem[] => [
     },
 ];
 
+// A phone has no room for a row's link press beside its words: there the row keeps one to copy it, and a tap opens the link
+// itself over the rest, with a press to send it on.
+const { mobile } = useDevice();
+const sheetOpen = ref(false);
+const shownKey = ref<string>();
+const shown = computed(() => rows.value.find((row) => row.key === shownKey.value));
+const openSheet = (row: SharedRow): void => {
+    shownKey.value = row.key;
+    sheetOpen.value = true;
+};
+
 const stopWords = computed(() => {
     const row = stopping.value;
     if (row === undefined) {
@@ -225,13 +239,17 @@ const stopWords = computed(() => {
                         :title="titleOf(row)"
                         :tone="row.kind === `link` && row.link.state === `failed` ? `danger` : undefined"
                         indent
+                        :header-button="mobile"
+                        :interactive="mobile"
+                        :one-line="mobile"
+                        @header-click="openSheet(row)"
                     >
                         <!-- One run of words that wraps where it fills, its glyphs inline: parts as boxes broke one to a line. -->
                         <template #description>
                             <span>
                                 <Icon :name="HOW_GLYPH[howOf(row)]" class="text-2xs" />
                                 {{ howOf(row) === `live` ? t(`shared.live`) : t(`shared.snapshot`) }}
-                                <template v-for="(part, index) in detailOf(row)" :key="index">
+                                <template v-for="(part, index) in mobile ? detailOf(row).slice(0, 1) : detailOf(row)" :key="index">
                                     <span aria-hidden="true">&nbsp;· </span>
                                     <Icon v-if="index === 0 && row.kind === `link`" :name="ACCESS_GLYPH[row.link.access.kind]" class="text-2xs" />
                                     {{ part }}
@@ -242,21 +260,23 @@ const stopWords = computed(() => {
                             <StatusBadge :variant="badge(row)?.variant ?? `neutral`" :label="badge(row)?.label" size="xs" />
                         </template>
                         <template #control>
-                            <CopyButton v-if="urlOf(row)" :text="urlOf(row) ?? ``" :label="t(`sharedLinks.copyLink`)" />
-                            <OverflowActions :actions="actionsOf(row)" :header="titleOf(row)" />
+                            <CopyButton v-if="urlOf(row)" :text="urlOf(row) ?? ``" :label="mobile ? undefined : t(`sharedLinks.copyLink`)" />
+                            <button
+                                v-if="mobile"
+                                type="button"
+                                :class="ui.iconButton({ size: `md` })"
+                                :aria-label="t(`common.more`)"
+                                aria-haspopup="menu"
+                                @click="openSheet(row)"
+                            >
+                                <Icon name="ellipsis" />
+                            </button>
+                            <OverflowActions v-else :actions="actionsOf(row)" :header="titleOf(row)" />
                         </template>
-                        <template v-if="row.kind === `link` && (row.link.state === `failed` || row.link.viewers.length > 0)" #below>
+                        <template v-if="row.kind === `link` && (row.link.state === `failed` || (row.link.viewers.length > 0 && !mobile))" #below>
                             <p v-if="row.link.state === `failed`" class="text-2xs text-danger">{{ row.link.error ?? t(`sharedLinks.state.failed`) }}</p>
                             <!-- Who opened an invite link: the one fact a password or an open link cannot tell. -->
-                            <ul v-else class="flex flex-col gap-0.5 text-2xs text-subtle">
-                                <li v-for="viewer in row.link.viewers" :key="viewer.email" class="flex min-w-0 items-baseline gap-1.5">
-                                    <Icon name="user" class="shrink-0" />
-                                    <span class="truncate text-muted">{{ viewer.email }}</span>
-                                    <span class="shrink-0">{{
-                                        t(`sharedLinks.viewerViews`, { n: viewer.views, when: timeAgo(viewer.lastAt, { days: true }) }, viewer.views)
-                                    }}</span>
-                                </li>
-                            </ul>
+                            <SharedViewers v-else :viewers="row.link.viewers" />
                         </template>
                         <!-- A file the outbox holds but refuses sits there looking shared; this is the only line that says otherwise. -->
                         <template v-else-if="row.kind === `outbox` && row.entry.blocked.length > 0" #below>
@@ -276,6 +296,21 @@ const stopWords = computed(() => {
                     <span v-else class="text-xs text-subtle">{{ t(`shared.noAddress`) }}</span>
                 </div>
             </Section>
+
+            <ActionSheet v-if="shown" v-model="sheetOpen" :actions="actionsOf(shown)" :header="titleOf(shown)">
+                <div class="flex flex-col gap-2 px-3 pb-2">
+                    <AddressField
+                        v-if="urlOf(shown)"
+                        :value="urlOf(shown) ?? ``"
+                        openable
+                        :share-title="titleOf(shown)"
+                        :copy-label="t(`sharedLinks.copyLink`)"
+                        :open-label="t(`common.newTab`)"
+                    />
+                    <p v-if="detailOf(shown).length > 1" class="text-xs text-muted">{{ detailOf(shown).slice(1).join(` · `) }}</p>
+                    <SharedViewers v-if="shown.kind === `link` && shown.link.viewers.length > 0" :viewers="shown.link.viewers" />
+                </div>
+            </ActionSheet>
 
             <ConfirmDialog
                 :open="stopping !== undefined"

@@ -1,10 +1,12 @@
 <!-- THE INDEX beside the lanes: every app, what runs, what needs somebody, then each place apps run, with how many are
      there and a point for the most urgent of them (runIndex.ts). A way around the page, never a step before it. Typing
-     finds an app across every place. Too narrow for a column, it is a picker and the same field over the lanes. -->
+     finds an app across every place. Too narrow for a column, it is one line of tabs over the lanes, the counts on them of
+     what runs and what needs somebody, beside the same field; a phone has room for one of the two, the field while an app
+     is looked for. -->
 <script setup lang="ts">
-import { type NavGroup, NavRail, Picker, type PickerOptions, Row, SearchBar, toneDot, useCompact } from "@intentic/ui";
+import { Button, Icon, type NavGroup, NavRail, Row, SearchBar, SegmentedControl, toneDot, ui, useCompact, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, nextTick, ref } from "vue";
 import type { PointTone, RunScope } from "./runIndex";
 import type { IndexEntry } from "./useRunIndex";
 
@@ -35,7 +37,14 @@ const go = (entry: IndexEntry): void => {
 
 const pointWords = (tone: PointTone): string => (tone === `success` ? t(`run.view.running`) : t(`run.view.needsAttention`));
 
-// The same index as one control. A picker draws no point, so a place that needs somebody says so in words.
+// The same index as tabs. Everything and a place say no count there: the lanes under them are the count.
+const tabs = computed(() =>
+    [...whole, ...places].map((entry) => ({
+        value: entry.key,
+        label: entry.label,
+        ...(entry.scope.kind === `running` || entry.scope.kind === `needs` ? { badge: entry.count } : {}),
+    })),
+);
 const picked = computed({
     get: () => scope,
     set: (key: string) => {
@@ -45,31 +54,32 @@ const picked = computed({
         }
     },
 });
-const optionOf = (entry: IndexEntry) => ({
-    value: entry.key,
-    label: entry.label,
-    icon: entry.icon,
-    description:
-        entry.blocked ??
-        (entry.tone === undefined || entry.scope.kind !== `place` ? String(entry.count) : `${entry.count}, ${pointWords(entry.tone)}`),
-});
-const options = computed<PickerOptions<string>>(() => [
-    { options: whole.map(optionOf) },
-    { label: t(`run.view.runsOn`), options: places.map(optionOf) },
-]);
+
+const { mobile } = useDevice();
+const finding = ref(query.value !== ``);
+const field = ref<HTMLElement>();
+const find = async (): Promise<void> => {
+    finding.value = true;
+    await nextTick();
+    field.value?.querySelector(`input`)?.focus();
+};
+const leave = (): void => {
+    query.value = ``;
+    finding.value = false;
+};
 </script>
 
 <template>
-    <div v-if="compact" class="flex min-w-0 items-center gap-2">
-        <Picker v-model="picked" :options="options" :aria-label="t(`run.view.show`)" :header="t(`run.view.show`)" class="min-w-0 flex-1 text-xs" />
-        <SearchBar
-            v-model="query"
-            variant="field"
-            clearable
-            class="min-w-0 flex-1"
-            :placeholder="t(`run.apps.find`)"
-            :aria-label="t(`run.apps.find`)"
-        />
+    <div v-if="compact" ref="field" class="flex min-w-0 items-center gap-2">
+        <template v-if="mobile && finding">
+            <SearchBar v-model="query" variant="field" clearable class="min-w-0 flex-1" :placeholder="t(`run.apps.find`)" :aria-label="t(`run.apps.find`)" />
+            <Button tier="quiet" size="small" :label="t(`ui.action.cancel`)" @click="leave" />
+        </template>
+        <template v-else>
+            <SegmentedControl v-model="picked" :options="tabs" variant="underline" class="min-w-0 flex-1" :aria-label="t(`run.view.show`)" />
+            <SearchBar v-if="!mobile" v-model="query" variant="field" clearable class="w-44 shrink-0" :placeholder="t(`run.apps.find`)" :aria-label="t(`run.apps.find`)" />
+            <button v-else type="button" :class="ui.iconButton({ size: `lg` })" :aria-label="t(`run.apps.find`)" @click="find"><Icon name="search" /></button>
+        </template>
     </div>
 
     <NavRail v-else :aria-label="t(`run.view.show`)" :groups="groups">
