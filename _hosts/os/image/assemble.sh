@@ -12,7 +12,7 @@
 # DESKTOP, DESKTOP_PATHS   with OS_EDITION=desktop, its programs and the list of everything they need (../nix/desktop.nix)
 # OS_SIGN_KEY, OS_SIGN_CERT  sign the kernel for Secure Boot; left out, it is unsigned
 # OS_RELEASE_CERT          the certificate (DER) a newer release has to be signed for; left out, none is accepted
-# OS_HARNESS=1             put the test harness's root shell in it (../test/vm.py)
+# OS_HARNESS=1             put the test harness's root shell in it (../test/vm.py); DROPBEAR, for one reached over a network
 # OS_EXTRA_CMDLINE         more kernel options, for a development image; the default is a quiet start
 #
 # Leaves in <out dir>: root.img (file system and its hash tree), kernel.efi (which holds the root hash), release.json,
@@ -51,7 +51,11 @@ ln -s os "$root/usr/bin/init"
 "$root/usr/bin/busybox" --list | while read -r tool; do
   [ -e "$root/usr/bin/$tool" ] || [ -L "$root/usr/bin/$tool" ] || ln -s busybox "$root/usr/bin/$tool"
 done
-[ -z "${OS_HARNESS:-}" ] || install -m 0644 "$here/../test/guest.sh" "$root/usr/lib/os/test.sh"
+if [ -n "${OS_HARNESS:-}" ]; then
+  install -m 0644 "$here/../test/guest.sh" "$root/usr/lib/os/test.sh"
+  install -D -m 0644 "$here/../test/on-a-pc.sh" "$root/usr/lib/os/harness/on-a-pc.sh"
+  [ -z "${DROPBEAR:-}" ] || install -m 0755 "$DROPBEAR"/bin/{dropbear,dropbearconvert} "$root/usr/lib/os/harness/"
+fi
 version=$(ls "$KERNEL_OUT/mods/lib/modules")
 cp -a "$KERNEL_OUT/mods/lib/modules/$version" "$root/usr/lib/modules/"
 # The base reads modules.dep and modules.alias; the rest is for programs that are not here.

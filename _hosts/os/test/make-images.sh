@@ -1,5 +1,6 @@
 #!/bin/bash
-# The images system.py wants, out of parts already built: make-images.sh <out dir>. Takes what ../image/assemble.sh takes.
+# The images system.py wants, out of parts already built: make-images.sh <out dir> ["one two bad dead now"]. Takes what
+# ../image/assemble.sh takes. One after the other: they link their kernels in the same folder.
 # Their releases are signed with a key made here, which only these images accept.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -27,16 +28,18 @@ channel() { # name image
   mkdir -p "$out/feed"
   "$here/../image/feed.sh" "$out/$2" "$out/feed" "$1"
 }
-want=${2:-one two bad dead}
-case $want in *one*) make one 2026.12.1.0 "$PARTS" ;; esac
-case $want in *two*) make two 2026.12.2.0 "$PARTS"; channel stable two ;; esac
-case $want in *bad*)
+want=" ${2:-one two bad dead} "
+case $want in *" one "*) make one 2026.12.1.0 "$PARTS" ;; esac
+case $want in *" two "*) make two 2026.12.2.0 "$PARTS"; channel stable two ;; esac
+# What is built right now, newer than any before it: for a PC that is given one after the other (../metal).
+case $want in *" now "*) make now "$(date -u +%Y.%-m.%-d.%-H%M)" "$PARTS" ;; esac
+case $want in *" bad "*)
   # An engine that cannot start: its program is not one.
   rm -rf "$out/parts-bad"; cp -a "$PARTS" "$out/parts-bad"; chmod -R u+w "$out/parts-bad"
   echo nothing > "$out/parts-bad/usr/bin/dockerd"; chmod 755 "$out/parts-bad/usr/bin/dockerd"
   make bad 2026.12.3.0 "$out/parts-bad"; rm -rf "$out/parts-bad" ;;
 esac
-case $want in *dead*)
+case $want in *" dead "*)
   # The root is right and signed for, and the kernel looks for one that is on no disk.
   make dead 2026.12.4.0 "$PARTS"
   make nowhere 2026.12.0.0 "$PARTS"

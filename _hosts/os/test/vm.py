@@ -70,9 +70,10 @@ class Port:
 
 
 class VM:
-    def __init__(self, folder, disks, memory=3072, cpus=4, args=(), vars_from=None, network=True, forward="", chip=True):
+    def __init__(self, folder, disks, memory=3072, cpus=4, args=(), vars_from=None, network=True, forward="", chip=True, order=True):
         """`disks`: (name, file, kind) with kind nvme, virtio, sata or usb; a name starting with `~` keeps no changes.
-        `chip`: with a security chip, whose memory is in the folder like the firmware's settings are."""
+        `chip`: with a security chip, whose memory is in the folder like the firmware's settings are.
+        `order`: the firmware is told to start them in the order given, rather than keep an order of its own."""
         self.folder = pathlib.Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True)
         self.vars = self.folder / "vars.fd"
@@ -97,11 +98,12 @@ class VM:
             keep = "off" if not name.startswith("~") else "on"
             name = name.lstrip("~")
             line += ["-drive", f"file={inside(file)},format=raw,if=none,id={name},snapshot={keep},cache={CACHE},aio=threads,discard=unmap"]
+            first = f",bootindex={i + 1}" if order else ""
             line += ["-device", {
-                "nvme": f"nvme,drive={name},serial={name},id=dev-{name},bootindex={i + 1}",
-                "virtio": f"virtio-blk-pci,drive={name},id=dev-{name},bootindex={i + 1}",
-                "sata": f"ide-hd,drive={name},id=dev-{name},bootindex={i + 1}",
-                "usb": f"usb-storage,bus=xhci.0,drive={name},id=dev-{name},removable=on,bootindex={i + 1}",
+                "nvme": f"nvme,drive={name},serial={name},id=dev-{name}{first}",
+                "virtio": f"virtio-blk-pci,drive={name},id=dev-{name}{first}",
+                "sata": f"ide-hd,drive={name},id=dev-{name}{first}",
+                "usb": f"usb-storage,bus=xhci.0,drive={name},id=dev-{name},removable=on{first}",
             }[kind]]
         self.log = open(self.folder / "qemu.log", "wb")
         self.chip = None

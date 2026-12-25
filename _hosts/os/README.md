@@ -12,7 +12,7 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - The build stops when the kernel did not take an option from [kernel/base.config](kernel/base.config).
 - An image built with `OS_HARNESS=1` has a root shell on a virtual port. Never publish one.
 - Names in `base/` are global: two functions with the same name in different files do not compile.
-- Not proven on a real PC or security chip. There is no release key yet, and releases are signed with RSA alone. A post-quantum signature has to be settled before the first key is made.
+- Not proven on a real PC or security chip. No release key exists yet, and releases are signed with RSA alone. A post-quantum signature has to be settled before the first key is made.
 - No NVIDIA driver, Bluetooth, microphone for sandboxes, brightness control or SSH server.
 
 ## Build and test
@@ -27,6 +27,12 @@ test/system.py work images            # every test, or name some: stick keys upd
 
 `blood test` in `base/` runs the unit tests.
 
+## On a real PC
+
+[metal/metal.py](metal/metal.py) installs an image on a test PC over the network, checks it, and tries updates, as often as you like. The PC keeps a USB stick with a small NixOS rescue that the firmware always starts first. The rescue starts Intentic OS once, so a crash, hang or power cut ends in the rescue again. `--help` has the first-time steps.
+
+Installing erases the PC's disk. `test/rehearse.py` runs all of it against a virtual PC; run it before changing anything in `metal/`.
+
 ## Key files
 
 - [base/init/init.blood](base/init/init.blood): PID 1, in order.
@@ -34,3 +40,4 @@ test/system.py work images            # every test, or name some: stick keys upd
 - [base/install.blood](base/install.blood): installing.
 - [base/control/wire.blood](base/control/wire.blood): every request a machine accepts.
 - [test/system.py](test/system.py): what is known to work.
+- [metal/rescue-start.sh](metal/rescue-start.sh): how a test PC always comes back.

@@ -4,7 +4,7 @@
 /// loaded or linked to start one. A foreign one is a program from the verified root.
 namespace base
 
-@derive(Copy, std.Eq) pub enum Task { Devices, Memory, Network, Clock, Control, Welcome, Verdict, Programs, Updates, Buttons, Keys, Session, Ahead }
+@derive(Copy, std.Eq) pub enum Task { Devices, Memory, Network, Clock, Control, Welcome, Verdict, Programs, Updates, Buttons, Keys, Session, Ahead, Watchdog }
 
 pub enum Run { Own(Task), Foreign { path: str, args: Vec<str> } }
 
@@ -62,6 +62,7 @@ pub fn services(edition: str, has: Extras) -> Vec<Service> {
         Service { name: "memory", run: .Own(.Memory), need: .Nothing, once: true }
         Service { name: "verdict", run: .Own(.Verdict), need: .Data, once: true }
         Service { name: "programs", run: .Own(.Programs), need: .Data }
+        Service { name: "watchdog", run: .Own(.Watchdog), need: .Nothing, once: true }
     ]
     // On a desktop it only installs: once there is data, the screen is the session's.
     list.push(Service { name: "welcome", run: .Own(.Welcome), need: .Nothing, once: true })

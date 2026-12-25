@@ -16,5 +16,6 @@ pub fn run_task(t: Task) needs { Kernel, std.sys.Env } {
         .Keys => keys_service()
         .Session => session_service()
         .Ahead => ahead_service()
+        .Watchdog => watchdog_service()
     }
 }

@@ -155,7 +155,7 @@ let
     llvmPackages_22.clang-unwrapped llvmPackages_22.lld llvmPackages_22.llvm
     flex bison gnumake bc perl python3 kmod cpio zstd xz rsync gawk gnused findutils diffutils patch curl
     erofs-utils util-linux cryptsetup mtools dosfstools gptfdisk sbsigntool openssl.bin
-    qemu_kvm swtpm coreutils bash gnugrep file gnutar gzip which
+    qemu_kvm swtpm openssh coreutils bash gnugrep file gnutar gzip which
   ];
   headers = with pkgs; [ openssl elfutils zlib ];
 in
@@ -201,6 +201,9 @@ rec {
     cp ${pkgs.linux-firmware}/lib/firmware/amd-ucode/microcode_amd*.bin $out/amd-ucode/
   '';
 
+  # What a test PC starts when the system under test does not: ./rescue.nix, driven by ../metal.
+  rescue = import ./rescue.nix { inherit pkgs; };
+
   # Everything the desktop's programs refer to, less what only scripts nobody runs here do: interpreters, a General MIDI
   # sound set, and names of languages and of Chinese fonts in PDF files.
   desktopPaths = pkgs.runCommand "intentic-os-desktop-paths" { } ''
@@ -222,6 +225,8 @@ rec {
     export OS_FIRMWARE=${firmware} OS_MICROCODE_FROM=${microcode} PARTS=${parts}
     # For the tests: an access point is made with the first one's help, a firmware that trusts one key with the second's.
     export WPA_CLI=${static.wpa_supplicant}/bin/wpa_cli VIRT_FW_VARS=${pkgs.python3Packages.virt-firmware}/bin/virt-fw-vars
+    # How an image made for testing is reached over a network (../test/on-a-pc.sh).
+    export DROPBEAR=${static.dropbear}
     export QEMU=${pkgs.qemu_kvm}/bin/qemu-system-x86_64 OVMF=${pkgs.OVMFFull.fd}/FV
     export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
   '';

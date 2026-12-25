@@ -1,0 +1,29 @@
+/// Winds the clock in the machine that restarts it when nobody does. A kernel that hangs winds nothing, so a machine
+/// nobody stands beside comes back by itself, and after an update it comes back in the system before it.
+namespace base
+
+const WATCHDOG: str = "/dev/watchdog0"
+/// Longer than the slowest disk keeps every process waiting, and as long as every one of these clocks can count.
+const PATIENCE_S: u64 = 60
+
+pub fn watchdog_service() needs { Kernel } {
+    // Its driver comes with all the others, or this machine has none.
+    let until = now_ms() + 60_000
+    while !exists(WATCHDOG) && now_ms() < until { sleep_ms(500) }
+    if !exists(WATCHDOG) { say("watchdog", "this machine has no clock that restarts it"); return () }
+    let fd = open(WATCHDOG, O_WRONLY, 0) catch { std.os.Errno { code } => { warn("watchdog", errno_text(code)); return () } }
+    let word: [u8; 4] = [0; 4]
+    // WDIOC_GETBOOTSTATUS: whether it was this clock that started the machine.
+    let _ = ioctl_buf(fd, 0x80045702, mut word) catch { std.os.Errno { .. } => 0i64 }
+    if le32(word, 0) & 0x20 != 0 { warn("watchdog", "the machine hung and was restarted") }
+    put32(mut word, 0, PATIENCE_S)
+    // WDIOC_SETTIMEOUT
+    let _ = ioctl_buf(fd, 0xc0045706, mut word) catch { std.os.Errno { .. } => 0i64 }
+    say("watchdog", "the machine restarts itself after ${PATIENCE_S} s without a sign of life")
+    let sign: [u8; 1] = [0; 1]
+    // Never closed: a stop ends this process like every other, and one that gets stuck on the way is restarted too.
+    while true {
+        let _ = try write(fd, sign)
+        sleep_ms(PATIENCE_S * 1000 / 4)
+    }
+}

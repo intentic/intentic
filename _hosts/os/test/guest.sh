@@ -3,6 +3,8 @@
 b=/usr/bin/busybox
 $b mkdir -p /tmp/bin && $b --install -s /tmp/bin
 export PATH=/usr/bin:/tmp/bin HOME=/tmp TERM=dumb
+# The same on a real PC, by way of a stick.
+[ ! -e /usr/lib/os/harness/on-a-pc.sh ] || bash /usr/lib/os/harness/on-a-pc.sh &
 while :; do
     for p in /sys/class/virtio-ports/*; do
         [ "$(cat "$p/name" 2> /dev/null)" = harness ] || continue

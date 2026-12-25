@@ -5,14 +5,16 @@ import {
     existsSync,
     ftruncateSync,
     mkdirSync,
+    mkdtempSync,
     openSync,
     readdirSync,
     readFileSync,
+    renameSync,
     rmSync,
     writeFileSync,
     writeSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { byName, root as ROOT } from "../../../_tools/checks/lib/repo.mjs";
 import { extensionUiNames } from "../names.mjs";
 
@@ -33,29 +35,23 @@ const dirOf = (name) => {
 };
 const UI = dirOf("@intentic/ui");
 const TSCONFIG = dirOf("@intentic/tsconfig");
-const STAGING = join(PKG, ".types-staging");
-const DIST = join(PKG, "dist");
+// A folder of this run's own. Several builds of one checkout do overlap: a land rebuilds stale packages in the
+// background (dist-rebuild.mjs) while somebody builds the app, and in a shared folder one run deletes what the other is
+// reading. Under node_modules, which git and turbo's outputs both leave out and TypeScript still resolves from.
+mkdirSync(join(PKG, "node_modules/.cache"), { recursive: true });
+const STAGING = mkdtempSync(join(PKG, "node_modules/.cache/extension-ui-"));
+process.on("exit", () => rmSync(STAGING, { recursive: true, force: true }));
+// What this run makes, moved over the published dist/ only once it is complete.
+const DIST = join(STAGING, "dist");
+const PUBLISHED = join(PKG, "dist");
 
 const log = (message) => process.stdout.write(`${message}\n`);
-
-// Empties a directory without removing it: `rmSync(dir, { recursive: true })` fails with EBUSY when dir is a mount
-// point, the normal case for build output in a sandbox.
-const empty = (dir) => {
-    if (existsSync(dir)) {
-        for (const entry of readdirSync(dir)) {
-            rmSync(join(dir, entry), { recursive: true, force: true });
-        }
-        return;
-    }
-    mkdirSync(dir, { recursive: true });
-};
 
 // ── 1. Declarations for the kit AND the design system it re-exports ──
 // Emitted together with the repository as rootDir, since the two packages live in different workspace directories; step
 // 3 narrows the result to what's reachable.
 const tsconfig = join(STAGING, "tsconfig.json");
-empty(STAGING);
-empty(DIST);
+mkdirSync(DIST);
 writeFileSync(
     tsconfig,
     JSON.stringify({
@@ -288,6 +284,26 @@ const subpathCounts = SUBPATHS.map((subpath) => {
     return `dist/${subpath}.js: ${names.length}`;
 });
 
-rmSync(STAGING, { recursive: true, force: true });
+// ── 6. Put it in place ──
+// File by file, each by a rename, so whoever reads dist/ meanwhile finds every file there, old or new. The folder itself
+// stays: in a sandbox it is a mount point, which cannot be renamed over.
+const filesUnder = (dir) =>
+    readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => relative(dir, join(entry.parentPath, entry.name)));
+const made = new Set(filesUnder(DIST));
+const suffix = `.${basename(STAGING)}.tmp`;
+for (const file of made) {
+    const target = join(PUBLISHED, file);
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(join(DIST, file), `${target}${suffix}`);
+    renameSync(`${target}${suffix}`, target);
+}
+for (const file of filesUnder(PUBLISHED)) {
+    // Another run's half-placed file is that run's to rename.
+    if (!made.has(file) && !file.endsWith(`.tmp`)) {
+        rmSync(join(PUBLISHED, file), { force: true });
+    }
+}
 log([`dist/index.js: ${bridgeNames.length} exports`, ...subpathCounts].join(` · `));
 log(`external packages the published types need: ${[...externals.keys()].toSorted().join(`, `)}`);

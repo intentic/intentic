@@ -1,0 +1,536 @@
+#!/usr/bin/env python3
+"""Installs and tries Intentic OS on a real PC, again and again, from anywhere on its network.
+
+    metal.py [--pc NAME] <command>
+
+    stick <folder>            what goes on the PC's rescue stick, to be copied onto a FAT32 one (stick.ps1 does it on Windows)
+    setup                     the first contact: lays the stick out, checks the way back, says what the PC is made of
+    install <image>           erases the disk and installs the image the way its own stick would, then starts and checks it
+        --erase SERIAL        needed when the disk holds anything that is not Intentic OS
+    update <image>            puts a newer image in the spare slot, tries it, and says which of the two runs in the end
+    check                     what a system that works must show; the system on the disk has to be up
+    start                     starts the system on the disk once and waits for it
+    rescue                    goes back to the rescue
+        --new FILE            and puts this rescue.efi in its place, once it has started and answered
+    use | no-use              lets the PC start its disk by itself from now on, or never again. After three starts in a row
+                              that did not work it stays in the rescue
+    status                    which system answers, and what happened last
+    logs                      fetches everything the stick knows into the PC's folder here
+    sh [-t] <command>         runs a command as root in whichever system answers
+    windows                   puts back the Windows the PC came with, from the drive with its backup
+
+The first time:
+    1. nix-build nix -A rescue, then `metal.py stick out --rescue result/rescue.efi`
+    2. put `out` on an empty stick of 8 GB or more. On the PC's own Windows, as administrator: stick.ps1
+    3. in the firmware's settings turn Secure Boot and Fast Boot off, and start the stick once from the firmware's menu
+    4. `metal.py setup --host <the address on the PC's screen>`, and put the disk's serial number into its pc.json
+    5. `metal.py install <image>`. From here on nobody has to touch the PC, and the stick stays in it
+
+What it cannot do: a PC that hangs before its watchdog is wound needs its power button held. It comes up in the rescue.
+
+An <image> is a folder image/assemble.sh made with OS_HARNESS=1. The rescue comes first in the firmware's order and
+everything else is started once, so a crash, a hang or a power cut ends in the rescue (rescue-start.sh, box.sh).
+
+A PC's settings, keys and logs are in $METAL/<name>, never in the repository. Its pc.json: `disk`, the serial number of
+the disk under test, and `host`, its address; without one, or when it moved, the network it was last seen on is searched.
+"""
+import argparse, datetime, hashlib, io, ipaddress, json, os, pathlib, shutil, subprocess, sys, tarfile, time
+
+HERE = pathlib.Path(__file__).resolve().parent
+HOME = pathlib.Path("/work/.intentic/local/metal")
+METAL = pathlib.Path(os.environ.get("METAL") or (HOME if HOME.parent.is_dir() else pathlib.Path.home() / ".config/intentic-metal"))
+
+
+class Wrong(Exception):
+    pass
+
+
+def say(text):
+    print(f"[{datetime.datetime.now():%H:%M:%S}] {text}", flush=True)
+
+
+class Pc:
+    def __init__(self, name):
+        self.folder = METAL / name
+        self.file = self.folder / "pc.json"
+        self.facts = json.loads(self.file.read_text()) if self.file.exists() else {}
+        self.key, self.known = self.folder / "key", self.folder / "known_hosts"
+
+    def save(self, **facts):
+        self.facts |= facts
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.file.write_text(json.dumps(self.facts, indent=4) + "\n")
+
+    # ---- reaching it
+
+    def ssh(self, *options):
+        port = str(self.facts.get("port", 22))
+        return ["ssh", "-q", "-i", str(self.key), "-p", port, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "HostKeyAlias=pc",
+                "-o", f"UserKnownHostsFile={self.known}", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5",
+                "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=4", *options, f"root@{self.facts.get('host', '')}"]
+
+    def run(self, command, send=b"", timeout=120, check=True):
+        try:
+            r = subprocess.run([*self.ssh(), command], input=send, capture_output=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise Wrong(f"no answer within {timeout} s: {command[:200]}") from None
+        if check and r.returncode:
+            raise Wrong((r.stderr + r.stdout).decode(errors="replace").strip() or f"{command[:200]} ended with {r.returncode}")
+        return r.stdout.decode(errors="replace").strip()
+
+    def box(self, *words, **how):
+        """A verb of box.sh, sent along each time: the stick needs nothing of this checkout."""
+        self.run("cat > /run/rescue/box.sh", (HERE / "box.sh").read_bytes())
+        return self.run(" ".join(["bash", "/run/rescue/box.sh", *map(lambda w: "'" + str(w).replace("'", "'\\''") + "'", words)]), **how)
+
+    def who(self):
+        """(`rescue` or `target`, the id of its start), or nothing."""
+        if not self.facts.get("host"):
+            return None
+        try:
+            said = self.run("cat /run/rescue/role /run/metal/role 2> /dev/null; cat /proc/sys/kernel/random/boot_id", timeout=15).split()
+        except Wrong:
+            return None
+        return tuple(said) if len(said) == 2 else None
+
+    def find(self):
+        """Looks for the PC by its host key among its last address's neighbours."""
+        net = self.facts.get("network") or (self.facts.get("host") and str(ipaddress.ip_network(self.facts["host"] + "/24", strict=False)))
+        if not net or self.facts.get("port", 22) != 22:
+            return False
+        hosts = [str(h) for h in ipaddress.ip_network(net).hosts()]
+        key = self.known.read_text().split()[2]
+        r = subprocess.run(["ssh-keyscan", "-T", "3", "-t", "ed25519", *hosts], capture_output=True, text=True)
+        for line in r.stdout.splitlines():
+            if key in line and line.split()[0] != self.facts.get("host"):
+                self.save(host=line.split()[0])
+                say(f"the PC is at {self.facts['host']}")
+                return True
+        return False
+
+    def wait(self, limit, not_start=None, want=None):
+        """Who answers next: another start than `not_start`, and `want` when that is all that will do."""
+        began = looked = time.time()
+        while time.time() - began < limit:
+            who = self.who()
+            if who and who[1] != not_start and (want is None or who[0] == want):
+                return who
+            if time.time() - looked > 45:
+                self.find()
+                looked = time.time()
+            time.sleep(2)
+        return None
+
+    def need(self, role):
+        who = self.who() or (self.find() and self.who())
+        if not who:
+            raise Wrong("the PC does not answer. If it shows the rescue's screen, its network is the problem; if it shows nothing or stands still, "
+                        "hold its power button until it is off and start it again: it comes up in the rescue")
+        if who[0] != role:
+            raise Wrong(f"the PC runs the {who[0]}, and this needs the {role}")
+        return who
+
+    def rescue(self):
+        """Brings the PC back to the rescue from wherever it is."""
+        who = self.who() or (self.find() and self.who())
+        if who and who[0] == "rescue":
+            return who
+        if who:
+            say("leaving the system on the disk")
+            self.run("touch /run/metal/leave", check=False)
+        back = self.wait(300, who and who[1], "rescue")
+        if not back:
+            self.need("rescue")
+        return back
+
+    def disk(self):
+        if not self.facts.get("disk"):
+            raise Wrong(f"{self.file} names no `disk`: the serial number of the one to erase, as `setup` lists them")
+        return self.facts["disk"]
+
+    # ---- what happened there
+
+    def fetch(self):
+        """Brings the stick's records here and clears them there. Answers the folder they are in now."""
+        self.run("cat > /run/rescue/box.sh", (HERE / "box.sh").read_bytes())
+        r = subprocess.run([*self.ssh(), "bash /run/rescue/box.sh evidence"], capture_output=True, timeout=300)
+        if r.returncode:
+            raise Wrong("the records on the stick could not be read: " + r.stderr.decode(errors="replace").strip())
+        to = self.folder / "runs" / f"{datetime.datetime.now():%Y%m%d-%H%M%S}"
+        to.mkdir(parents=True)
+        to.chmod(0o700)
+        with tarfile.open(fileobj=io.BytesIO(r.stdout)) as t:
+            t.extractall(to, filter="data")
+        self.box("forget")
+        return to
+
+    def story(self, folder):
+        """What the records say, in a few lines, and the last run's folder."""
+        runs = sorted((folder / "runs").glob("*"), key=lambda p: int(p.name)) if (folder / "runs").is_dir() else []
+        last = dict(l.split("=", 1) for l in (folder / "last").read_text().splitlines() if "=" in l) if (folder / "last").exists() else {}
+        lines = []
+        for r in runs:
+            said = [l.split(";", 1) for l in text(r / "kernel.log").splitlines() if ";" in l[:60]]
+            said = [(int(head.split(",")[2]) / 1e6, words) for head, words in said if head.count(",") >= 3]
+            v = json.loads((r / "release.json").read_text())["version"] if (r / "release.json").exists() else "?"
+            why = [words for _, words in said if words.startswith("verdict:")]
+            if (r / "ended").exists():
+                ended = text(r / "ended")
+            elif why and "going back" in why[-1]:
+                ended = f"gave itself up after {said[-1][0]:.0f} s: {why[-2].split(': ', 1)[1] if len(why) > 1 else 'see kernel.log'}"
+            else:
+                ended = "was cut off: a crash, a hang or no power" + (f". Its last words, after {said[-1][0]:.0f} s: {said[-1][1]}" if said else "")
+            lines.append(f"{v}: " + (f"worked after {text(r / 'worked')} s, " if (r / "worked").exists() else "") + ended)
+        for c in sorted((folder / "crashes").glob("*")) if (folder / "crashes").is_dir() else []:
+            words = "\n".join(p.read_text(errors="replace") for p in sorted(c.glob("dmesg*")))
+            panic = [l.split("] ", 1)[-1] for l in words.splitlines() if "Kernel panic" in l or "BUG:" in l or "lockup" in l]
+            lines.append(f"the kernel died: {panic[0] if panic else 'see crashes/' + c.name}")
+        if not runs:
+            lines.append(f"what was started ({last.get('for', 'nothing')}) never got as far as its own programs")
+        return lines, runs[-1] if runs else None
+
+
+def text(path):
+    return path.read_text(errors="replace").strip() if path.exists() else ""
+
+
+def sums(path):
+    h, n = hashlib.sha256(), 0
+    with open(path, "rb") as f:
+        while b := f.read(1 << 22):
+            h.update(b)
+            n += len(b)
+    return h.hexdigest(), n
+
+
+def image(folder):
+    folder = pathlib.Path(folder)
+    offer = json.loads((folder / "release.json").read_text())
+    kernel, root = sums(folder / "kernel.efi"), sums(folder / "root.img")
+    if kernel[0] != offer["kernelSha256"] or root[1] != offer["rootBytes"]:
+        raise Wrong(f"{folder} is not one image: its parts do not belong together")
+    h = offer["rootHash"]
+    return folder, offer, kernel[0], root, f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
+
+
+def send(pc, file, command):
+    """A file as a stream of zstd into a command on the PC."""
+    z = subprocess.Popen(["zstd", "-qc", "-3", "-T0", str(file)], stdout=subprocess.PIPE)
+    r = subprocess.run([*pc.ssh(), command], stdin=z.stdout, capture_output=True, timeout=3600)
+    z.stdout.close()
+    if z.wait() or r.returncode:
+        raise Wrong((r.stderr + r.stdout).decode(errors="replace").strip() or f"sending {file} broke off")
+
+
+def report(pc):
+    """Fetches the records and says what they hold. Answers the last run's folder."""
+    folder = pc.fetch()
+    lines, last = pc.story(folder)
+    for l in lines:
+        say(f"  {l}")
+    say(f"  records: {folder}")
+    return last
+
+
+# ---- the commands
+
+
+def cmd_stick(pc, a):
+    to = pathlib.Path(a.folder)
+    if to.exists() and any(to.iterdir()):
+        raise Wrong(f"{to} is not empty")
+    rescue = pathlib.Path(a.rescue or os.environ.get("RESCUE", ""))
+    if not rescue.is_file():
+        raise Wrong("--rescue names rescue.efi: nix-build nix -A rescue")
+    pc.folder.mkdir(parents=True, exist_ok=True)
+    pc.folder.chmod(0o700)
+    host = pc.folder / "host_key"
+    for k, who in ((pc.key, "metal.py"), (host, "a PC under test")):
+        if not k.exists():
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", who, "-f", str(k)], check=True)
+    pc.known.write_text("pc " + " ".join(host.with_suffix(".pub").read_text().split()[:2]) + "\n")
+    (to / "EFI/BOOT").mkdir(parents=True)
+    (to / "metal").mkdir()
+    shutil.copyfile(rescue, to / "EFI/BOOT/BOOTX64.EFI")
+    shutil.copyfile(host, to / "metal/host_key")
+    shutil.copyfile(pc.key.with_suffix(".pub"), to / "metal/authorized_keys")
+    pc.save()
+    say(f"copy what is in {to} onto an empty FAT32 stick, and add metal/wifi: the network's name and its password, a line each")
+
+
+def cmd_setup(pc, a):
+    if a.host:
+        pc.save(host=a.host)
+    pc.need("rescue")
+    before = pc.who()
+    said = pc.box("settle-stick", timeout=900)
+    say(f"the stick: {said}")
+    # The way back is what everything else leans on, so it is walked once before there is anything to come back from.
+    say("starting the rescue again, by the way everything else will come back")
+    pc.box("go", "again", "setup")
+    if not pc.wait(300, before[1], "rescue"):
+        raise Wrong("the PC did not come back to the rescue: look at its screen")
+    facts = pc.box("facts")
+    (pc.folder / "facts.txt").write_text(facts + "\n")
+    order = [l for l in facts.splitlines() if l.startswith(("BootOrder", "BootCurrent"))]
+    current, first = order[0].split()[1], order[1].split()[1].split(",")[0]
+    if current != first:
+        raise Wrong(f"the firmware started {current} and keeps {first} first: it does not take the order it is given")
+    print(facts.split("== devices")[0])
+    if "Secure Boot: on" in facts:
+        say("Secure Boot is on, and images made for testing are signed by nobody: turn it off in the firmware's settings")
+    if "watchdog: none" in facts:
+        say("this PC has no watchdog the rescue knows, so one that hangs needs its power button")
+    if not pc.facts.get("disk"):
+        say(f"now put the serial number of the disk to erase into {pc.file}, as `disk`")
+
+
+def cmd_install(pc, a):
+    folder, offer, kernel, root, part = image(a.image)
+    version = offer["release"]["version"]
+    pc.rescue()
+    d = pc.disk()
+    strangers = pc.box("strangers", d)
+    if strangers and a.erase != d:
+        raise Wrong(f"the disk {d} holds something that is not Intentic OS:\n{strangers}\nTo erase all of it: --erase {d}")
+    if ((records := pc.fetch()) / "runs").exists():
+        say(f"what was on the stick from before is in {records}")
+    say(f"sending {version} ({root[1] >> 20} MB) to the stick")
+    pc.box("no-use")
+    pc.box("put-kernel", kernel, send=(folder / "kernel.efi").read_bytes(), timeout=600)
+    send(pc, folder / "root.img", f"bash /run/rescue/box.sh put-root {root[0]} {part} {root[1]}")
+    pc.box("hide-disk", d)
+    pc.box("job", 900, send=f"""
+set -e
+name=
+for s in /sys/block/*/device/serial /sys/block/*/device/vpd_pg80 /sys/block/*/device/wwid; do
+    if grep -aq '{d}' "$s" 2> /dev/null; then name=${{s#/sys/block/}}; name=${{name%%/*}}; break; fi
+done
+[ -n "$name" ] || {{ echo 'the disk is not there: {d}'; exit 1; }}
+os install /dev/$name --erase | tee "$OUT/install.json"
+grep -q Installed "$OUT/install.json"
+while [ -e /run/os/installing ]; do sleep 1; done
+[ ! -e /run/os/install-failed ] || {{ cat /run/os/install-failed; exit 1; }}
+os status
+""".encode())
+    start = pc.who()
+    say(pc.box("go", "stick", f"installing {version}"))
+    if not pc.wait(1500, start[1], "rescue"):
+        pc.need("rescue")
+    last = report(pc)
+    if not last or text(last / "code") != "0":
+        raise Wrong(f"{version} was not installed" + (": " + text(last / "log.txt")[-600:] if last else ""))
+    key = json.loads(text(last / "install.json").splitlines()[0])["Installed"]["recovery"]
+    pc.save(recovery=key, installed=version)
+    pc.box("hide-root")
+    pc.box("tidy")
+    say(f"{version} is on the disk")
+    cmd_start(pc, a)
+    cmd_check(pc, a)
+
+
+def cmd_start(pc, a, quiet=False):
+    """Starts the disk once. Comes back only with a system that works and stays."""
+    start = pc.rescue()
+    pc.box("no-job", 600)
+    say(pc.box("go", "disk", "a start", pc.disk()))
+    hold(pc, start[1])
+
+
+def hold(pc, start):
+    who = pc.wait(700, start)
+    if who and who[0] == "target":
+        pc.run("touch /run/metal/hold")
+        until = time.time() + 180
+        while time.time() < until:
+            if pc.run("cat /run/metal/worked 2> /dev/null || true", check=False, timeout=20):
+                say(f"it works, {pc.run('cat /run/metal/worked')} s after its kernel started")
+                return who
+            now = pc.who()
+            if now and now[1] != who[1]:
+                who = now
+                break
+            time.sleep(2)
+        else:
+            say("the system answers, but it does not work: " + pc.run("cat /run/os/services.json; cat /run/os/network.json", check=False)[:1500])
+            pc.rescue()
+    if not pc.wait(300, start, "rescue"):
+        pc.need("rescue")
+    report(pc)
+    raise Wrong("the system on the disk did not work, and the PC is back in the rescue")
+
+
+def cmd_update(pc, a):
+    folder, offer, kernel, root, _ = image(a.image)
+    version = offer["release"]["version"]
+    who = pc.need("target")
+    status = json.loads(pc.run("os status"))["Status"]
+    before = status["release"]["version"]
+    say(f"sending {version} beside {before}")
+    to = "/var/tmp/metal-update"
+    pc.run(f"rm -rf {to}; mkdir -p {to}")
+    for f in ("release.json", "release.sig", "kernel.efi", "root.img"):
+        if not (folder / f).exists():
+            raise Wrong(f"{folder} has no {f}: a release is signed (test/make-images.sh)")
+        r = subprocess.run([*pc.ssh(), f"cat > {to}/{f}"], stdin=open(folder / f, "rb"), capture_output=True, timeout=3600)
+        if r.returncode:
+            raise Wrong(f"sending {f} broke off")
+    said = pc.run(f"os stage {to}; rm -rf {to}", timeout=900)
+    if said != '"Done"':
+        raise Wrong(f"it was refused: {said}")
+    pc.run("echo 600 > /run/metal/stick/metal/limit; sync; touch /run/metal/leave")
+    say("trying it")
+    now = pc.wait(900, who[1])
+    if now and now[0] == "target":
+        try:
+            hold_same(pc, now)
+        except Wrong:
+            now = pc.wait(300, now[1])
+    if now and now[0] == "rescue":
+        report(pc)
+        say(f"{version} did not stay up; starting what the firmware has now")
+        cmd_start(pc, a)
+    after = json.loads(pc.run("os status"))["Status"]
+    runs = after["release"]["version"]
+    say(f"{runs} runs" + (f"; {version} is remembered as one that failed" if after["failed"] == offer["rootHash"] else ""))
+    if runs != version:
+        raise Wrong(f"{version} was given up and {runs} is back, as it should be with a bad one")
+    pc.save(installed=runs)
+
+
+def hold_same(pc, who):
+    until = time.time() + 240
+    while time.time() < until:
+        now = pc.who()
+        if now and now[1] != who[1]:
+            raise Wrong("it went away")
+        if now and pc.run("cat /run/metal/worked 2> /dev/null || true", check=False, timeout=20):
+            pc.run("touch /run/metal/hold")
+            say(f"it works, {pc.run('cat /run/metal/worked')} s after its kernel started")
+            return
+        time.sleep(2)
+    raise Wrong("it does not work")
+
+
+CHECKS = r"""
+bad=0
+no() { echo "NO    $1"; bad=1; }
+is() { if eval "$2" > /tmp/check 2>&1; then echo "ok    $1"; else no "$1: $(tail -c 300 /tmp/check | tr '\n' ' ')"; fi; }
+status=$(os status)
+is 'installed, and no update on trial' "echo '$status' | grep '\"installed\":true' && echo '$status' | grep '\"trial\":false'"
+is 'the disk opens by itself with the security chip' "echo '$status' | grep '\"guard\":\"chip\"'"
+is 'no service crashed' "! os services | grep -oE '\"name\":\"[a-z]+\",\"state\":\"[a-z]+\",\"upMs\":[0-9]+,\"crashes\":[1-9][0-9]*'"
+is 'a network with an address' "os network | grep '\"online\":true'"
+is 'names on the internet' 'nslookup cache.nixos.org'
+is 'the clock is right' '[ $(date +%Y) -ge 2026 ]'
+is 'a hang restarts it' "dmesg | grep 'watchdog: the machine restarts itself'"
+is 'no driver lacks its firmware' "! dmesg | grep -iE 'firmware.*(fail|not found|missing)|failed to load.*(ucode|firmware)'"
+is 'no kernel fault' "! dmesg | grep -E 'BUG:|WARNING:|Call Trace|Oops'"
+mkdir -p /tmp/c/bin && cp /usr/bin/busybox /tmp/c/bin/ && ln -sf busybox /tmp/c/bin/sh
+tar -C /tmp/c -c . | docker import - tiny > /dev/null 2>&1
+is 'a container with a network' "docker run --rm tiny /bin/busybox ping -c1 -W5 1.1.1.1"
+is 'an untrusted one in a machine of its own' "docker run --rm --runtime kata tiny /bin/busybox uname -r"
+echo; echo 'Devices without a driver:'
+for d in /sys/bus/pci/devices/*; do [ -e $d/driver ] || echo "      $(cat $d/class) $(cat $d/vendor):$(cat $d/device)"; done
+exit $bad
+"""
+
+
+def cmd_check(pc, a):
+    pc.need("target")
+    r = subprocess.run([*pc.ssh(), "bash -s"], input=CHECKS.encode(), capture_output=True, timeout=400)
+    print(r.stdout.decode(errors="replace").strip())
+    if r.returncode:
+        raise Wrong("not everything works; the system is still up, to be looked at (`metal.py sh`)")
+    say("everything that was checked works")
+
+
+def cmd_rescue(pc, a):
+    who = pc.rescue()
+    report(pc)
+    if a.new:
+        say("sending the new rescue")
+        pc.box("put-rescue", sums(a.new)[0], send=pathlib.Path(a.new).read_bytes(), timeout=900)
+        pc.box("go", "new", "a new rescue")
+        if not pc.wait(400, who[1], "rescue"):
+            raise Wrong("the new rescue does not answer. Switch the PC off and on again: the old one is still what it starts")
+        pc.box("keep-rescue")
+    say("the PC is in the rescue")
+
+
+def cmd_use(pc, a):
+    who = pc.who()
+    if who and who[0] == "target":
+        pc.run("echo 'use 0' > /run/metal/stick/metal/boot; sync")
+    else:
+        pc.rescue()
+        pc.box("use")
+    say("the PC starts its disk by itself, by way of the rescue")
+
+
+def cmd_no_use(pc, a):
+    who = pc.who()
+    pc.run("rm -f /run/metal/stick/metal/boot; sync") if who and who[0] == "target" else (pc.rescue(), pc.box("no-use"))
+    say("the PC waits in the rescue whenever it starts")
+
+
+def cmd_status(pc, a):
+    who = pc.who() or (pc.find() and pc.who())
+    if not who:
+        pc.need("rescue")
+    say(f"the {who[0]} answers at {pc.facts['host']}")
+    if who[0] == "rescue":
+        print(pc.run("cat /run/rescue/said; tail -n 8 /stick/metal/history"))
+    else:
+        print(pc.run("os status; tail -n 8 /run/metal/stick/metal/history"))
+
+
+def cmd_logs(pc, a):
+    pc.rescue()
+    report(pc)
+
+
+def cmd_sh(pc, a):
+    if not (pc.who() or pc.find()):
+        pc.need("rescue")
+    sys.exit(subprocess.run([*pc.ssh(*(["-t"] if a.t else [])), " ".join(a.words)]).returncode)
+
+
+def cmd_windows(pc, a):
+    pc.rescue()
+    pc.box("no-use")
+    sys.exit(subprocess.run([*pc.ssh("-t"), f"bash /run/rescue/box.sh windows {pc.disk()}"]).returncode)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage=argparse.SUPPRESS)
+    p.add_argument("--pc", default=os.environ.get("METAL_PC", "jurek"))
+    s = p.add_subparsers(dest="command", required=True)
+    c = s.add_parser("stick"); c.add_argument("folder"); c.add_argument("--rescue")
+    c = s.add_parser("setup"); c.add_argument("--host")
+    c = s.add_parser("install"); c.add_argument("image"); c.add_argument("--erase", default="")
+    c = s.add_parser("update"); c.add_argument("image")
+    c = s.add_parser("sh"); c.add_argument("-t", action="store_true"); c.add_argument("words", nargs=argparse.REMAINDER)
+    c = s.add_parser("rescue"); c.add_argument("--new")
+    for name in ("check", "start", "use", "no-use", "status", "logs", "windows"):
+        s.add_parser(name)
+    a = p.parse_args()
+    pc = Pc(a.pc)
+    try:
+        # Two runs at once would restart the PC under each other.
+        if a.command not in ("status", "sh", "stick"):
+            pc.folder.mkdir(parents=True, exist_ok=True)
+            import fcntl
+
+            lock = open(pc.folder / "lock", "w")
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                raise Wrong("another metal.py is at work on this PC") from None
+        globals()["cmd_" + a.command.replace("-", "_")](pc, a)
+    except Wrong as e:
+        say(f"STOP: {e}")
+        sys.exit(1)
+
+
+main()
