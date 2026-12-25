@@ -137,12 +137,6 @@
     "_sandbox/sandbox/src/audit/audit-store.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/auth/grants.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/automations/automations-slice.testing.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/automations/automations-store.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/automations/listeners.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/automations/scheduler.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_sandbox/sandbox/src/automations/watch/watch-condition.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/bootstrap/working-now.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/browser/sessions/owner-browser.ts": {
@@ -293,10 +287,6 @@
     "_sandbox/sandbox/src/wallet/wallet-ledger.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/workflows/gate.routes.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/workload/domain/agent-domain-view.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/workload/domain/agent-domain.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_sandbox/sandbox/src/workload/heavy-commands.ts": {
         "count": 3,
         "why": "standing when the check arrived (2026-10-16)"
