@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { S2sContactNotice, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
-import { Avatar, Await, Button, ConfirmDialog, Notice, RowNote, StatusBadge, ui } from "@intentic/ui";
+import { Avatar, Await, Button, ConfirmDialog, Notice, RowNote, StatusBadge, ui, useDevice } from "@intentic/ui";
 import { formatDate, timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -34,6 +34,7 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>();
 
 const t = useT();
+const { mobile } = useDevice();
 const { busy, notice, pending, changeGrants, trustKey, remove, clearHistory } = useContactWrite(() => props.partner.id);
 const { loaded: contactsRead } = useContacts();
 const contact = computed(() => {
@@ -56,9 +57,9 @@ const STATES = {
 } as const;
 const state = computed(() => (contact.value?.state === `pending-out` || contact.value?.state === `key-changed` ? STATES[contact.value.state] : undefined));
 
-const noticeText = (notice: S2sContactNotice): string => {
-    const date = formatDate(notice.at);
-    switch (notice.kind) {
+const noticeText = (told: S2sContactNotice): string => {
+    const date = formatDate(told.at);
+    switch (told.kind) {
         case `rotated`:
             return t(`sandbox.messages.notices.rotated`, { date });
         case `recovered`:
@@ -66,7 +67,7 @@ const noticeText = (notice: S2sContactNotice): string => {
         case `rekeyed-by-domain`:
             return t(`sandbox.messages.notices.rekeyedByDomain`, { date });
         case `moved`:
-            return t(`sandbox.messages.notices.moved`, { date, from: notice.from ?? ``, to: notice.to ?? `` });
+            return t(`sandbox.messages.notices.moved`, { date, from: told.from ?? ``, to: told.to ?? `` });
         case `removed`:
             return t(`sandbox.messages.notices.removed`, { date });
     }
@@ -99,8 +100,12 @@ const clear = async (): Promise<void> => {
 <template>
     <!-- With no bar along its top it keeps the desktop window's buttons clear itself (`--window-band`, controlsReserve.ts). -->
     <aside class="flex min-h-0 flex-col pt-(--window-band)" data-window-band :data-contact="partner.id">
-        <!-- Its close stands on the bar's line, in the corner Info was opened from. -->
-        <header class="flex shrink-0 items-start gap-3 pt-1 pr-2 pb-4 pl-(--ui-page-padding) @3xl:pl-4">
+        <!-- Its close stands on the bar's line, in the corner Info was opened from. On a phone it is a screen over the
+             conversation, and the way back to that stands where the conversation's own does. -->
+        <header class="flex shrink-0 items-start pt-1 pr-2 pb-4 pl-(--ui-page-padding) @3xl:pl-4" :class="mobile ? `gap-2` : `gap-3`">
+            <button v-if="mobile" type="button" :class="ui.iconButton({ size: `xl` }, `-ml-4`)" :aria-label="t(`ui.action.back`)" data-close-info @click="emit(`close`)">
+                <Icon name="arrow-left" />
+            </button>
             <Avatar :size="44" :name="partner.name" v-bind="partnerAvatar(partner)" class="mt-2" aria-hidden="true" />
             <div class="flex min-w-0 flex-1 flex-col gap-0.5 pt-2">
                 <h3 class="truncate text-sm font-semibold text-content" v-tooltip.bottom.overflow="partner.name">{{ partner.name }}</h3>
@@ -115,7 +120,7 @@ const clear = async (): Promise<void> => {
                     size="xs"
                 />
             </div>
-            <button type="button" :class="ui.iconButton({ size: `md` })" :aria-label="t(`ui.action.close`)" v-tooltip.bottom="t(`ui.action.close`)" data-close-info @click="emit(`close`)">
+            <button v-if="!mobile" type="button" :class="ui.iconButton({ size: `md` })" :aria-label="t(`ui.action.close`)" v-tooltip.bottom="t(`ui.action.close`)" data-close-info @click="emit(`close`)">
                 <Icon name="times" />
             </button>
         </header>

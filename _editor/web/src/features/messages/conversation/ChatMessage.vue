@@ -370,7 +370,7 @@ const said = computed(() => saveFailure.value ?? resendNotice.value ?? reactFail
             v-if="(actions.length > 0 || reacts) && !editing"
             :actions="actions"
             :reactions="reacts ? { quick: BAR_REACTIONS, worn } : undefined"
-            :held="saveOpen || pickOpen"
+            :held="!mobile && (saveOpen || pickOpen)"
             @react="press"
             @pick="openPicker"
         />

@@ -3,7 +3,7 @@ import type { S2sContact } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Loaded } from "@intentic/extension-api";
 import { Avatar, Await, NavRail, type NavGroup, Row, RowNote, SkeletonRows } from "@intentic/ui";
 import { countBadgePlate, countBadgeText } from "@intentic/ui/count-badge";
-import { timeAgo } from "@intentic/ui/format";
+import { formatAge } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
@@ -140,7 +140,7 @@ const TONES = { danger: `text-danger`, warning: `text-warning`, link: `text-link
                     <template #title>
                         <span class="flex min-w-0 items-baseline gap-2">
                             <span class="min-w-0 flex-1 truncate" :class="partnerBadge(item.partner) > 0 ? `font-semibold` : ``">{{ item.partner.name }}</span>
-                            <span v-if="item.partner.lastAt > 0" class="shrink-0 text-2xs font-normal text-subtle tabular-nums">{{ timeAgo(item.partner.lastAt, { days: true }) }}</span>
+                            <span v-if="item.partner.lastAt > 0" class="shrink-0 text-2xs font-normal text-subtle tabular-nums">{{ formatAge(item.partner.lastAt) }}</span>
                         </span>
                     </template>
                     <template #description>

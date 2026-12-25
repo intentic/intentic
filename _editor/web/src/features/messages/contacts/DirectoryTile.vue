@@ -47,8 +47,8 @@ const offers = computed(() => (card.value.offers.some((offer) => offer !== `mess
                 </p>
             </div>
             <span v-if="hit.contact?.state === `blocked`" class="shrink-0 text-xs text-muted" data-directory-blocked>{{ t(`sandbox.messages.pair.blocked`) }}</span>
-            <Button v-else-if="hit.contact" :label="t(`sandbox.messages.pair.open`)" size="small" tier="quiet" class="-mr-1.5 shrink-0" data-directory-open @click="emit(`open`, hit.contact.id)" />
-            <Button v-else-if="manages" :label="t(`sandbox.messages.directory.add`)" size="small" tier="quiet" class="-mr-1.5 shrink-0" data-directory-add @click="emit(`pick`)" />
+            <Button v-else-if="hit.contact" :label="t(`sandbox.messages.pair.open`)" size="small" tier="quiet" class="touch-target -mr-1.5 shrink-0" data-directory-open @click="emit(`open`, hit.contact.id)" />
+            <Button v-else-if="manages" :label="t(`sandbox.messages.directory.add`)" size="small" tier="quiet" class="touch-target -mr-1.5 shrink-0" data-directory-add @click="emit(`pick`)" />
         </header>
         <p v-if="!hit.confirmed" class="flex items-start gap-1.5 text-xs" data-directory-problem>
             <Icon name="exclamation-triangle" class="size-3 shrink-0 text-warning" />

@@ -1,6 +1,7 @@
 package dev.intentic.app.shell
 
 import android.annotation.SuppressLint
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
@@ -38,7 +39,8 @@ import dev.intentic.app.web.WebScreen
  * one name and way back on the screen (the page's head leaves both to it), the dock still under it with the tab it was
  * opened over picked; its Back steps back through the page, then returns to the tab it came from, and a tile's press goes
  * to that tab. A path that is a tab's own (More's unread messages) opens in that tab. The screens run to the window's foot under the dock: a
- * native one scrolls under its glass and pads its end by what the dock keeps; a page stops above it. Back on a tab steps
+ * native one scrolls under its glass and pads its end by what the dock keeps; a page stops above it. In a contact's
+ * conversation the dock steps aside, as an agent's has none. Back on a tab steps
  * back through its page, to the tab's own first page, then returns to Agents (or to where the tab was opened from); on
  * Agents it is the system's, which leaves the app. Leaving a tab or a
  * place is shown as the predictive back gesture runs.
@@ -258,6 +260,7 @@ class Shell(
     fun routed(path: String, title: String, canGoBack: Boolean) {
         webRoute = path
         this.canGoBack = canGoBack
+        stepAside()
         // The first route said after one was asked for, in another section, is the page finishing the last one (a tab
         // pressed while the last still loaded), or a redirect: not kept as the new tab's either way.
         val asked = awaiting
@@ -288,6 +291,7 @@ class Shell(
         webRoute = null
         awaiting = null
         canGoBack = false
+        stepAside()
         if (started) resumed()
     }
 
@@ -414,9 +418,23 @@ class Shell(
         // The glass blurs a native screen under it; a page stops above it, and is never replayed into the blur.
         dock.frosted(!web)
         dock.reveal()
+        stepAside()
         padWeb()
         back.isEnabled = place != null || tab != Tab.AGENTS
         watch()
+    }
+
+    // By the route the page says it is on, never the one asked for: a conversation that does not load keeps its dock.
+    private fun stepAside() {
+        val window = resources.configuration
+        val alone = takesTurns(window.screenWidthDp, window.smallestScreenWidthDp) && pastList(webRoute.orEmpty())
+        dock.aside = place == null && tab == Tab.MESSAGES && alone
+    }
+
+    // A foldable opened or shut: the list stands beside the conversation, or not.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        stepAside()
     }
 
     private fun showSpot(spot: Spot) {
@@ -591,6 +609,20 @@ internal fun placeName(pressed: String, deep: Boolean, head: String, route: Stri
 internal fun tabFor(path: String, shown: Set<Tab>): Tab? {
     val route = path.substringBefore('?').substringBefore('#')
     return shown.firstOrNull { tab -> tab.path != null && (route == tab.path || route.startsWith("${tab.path}/")) }
+}
+
+/**
+ * Whether the page draws a list and what is open in it by turns on a window [width] dp wide whose short side is [short],
+ * by the web's own line for a phone (`useDevice.ts`); on a wider one the list stays up beside it.
+ */
+internal fun takesTurns(width: Int, short: Int): Boolean = width < 768 || short < 600
+
+/** Whether Messages' page on [path] is past its list: a contact, or adding one. */
+internal fun pastList(path: String): Boolean {
+    val route = path.substringBefore('#')
+    val page = route.substringBefore('?').trim('/')
+    val adding = route.substringAfter('?', "").split('&').any { it.substringBefore('=') == "add" }
+    return page.startsWith("messages/") || page == "messages" && adding
 }
 
 private fun bare(path: String): String {

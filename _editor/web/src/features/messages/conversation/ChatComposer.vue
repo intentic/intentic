@@ -278,20 +278,20 @@ defineExpose({ addFiles, answer, focus: () => field.value?.focus({ preventScroll
             />
             <div class="flex items-center gap-1 px-2 pb-2">
                 <input ref="picker" type="file" multiple class="hidden" @change="pick" />
-                <button type="button" class="composer-ghost size-8 shrink-0" :aria-label="t(`sandbox.messages.composer.attach`)" v-tooltip.top="t(`sandbox.messages.composer.attach`)" @click="picker?.click()">
-                    <Icon name="paperclip" class="text-sm" />
+                <button type="button" class="composer-ghost size-8 shrink-0 max-md:h-11 max-md:w-10" :aria-label="t(`sandbox.messages.composer.attach`)" v-tooltip.top="t(`sandbox.messages.composer.attach`)" @click="picker?.click()">
+                    <Icon name="paperclip" class="text-sm max-md:text-base" />
                 </button>
                 <button
                     v-if="!topical"
                     type="button"
-                    class="composer-ghost h-8 shrink-0 gap-1.5 px-2.5 text-2xs font-medium"
+                    class="composer-ghost h-8 shrink-0 gap-1.5 px-2.5 text-2xs font-medium max-md:h-11"
                     :aria-label="t(`sandbox.messages.chat.newTopic`)"
                     data-new-topic
                     @click="openTopic"
                 >
                     <span class="flex items-baseline gap-1.5">
                         <Icon name="comments" />
-                        <span class="@max-sm:hidden">{{ t(`sandbox.messages.chat.newTopic`) }}</span>
+                        <span>{{ t(`sandbox.messages.chat.newTopic`) }}</span>
                     </span>
                 </button>
                 <span v-if="hinted" class="ml-auto truncate pl-2 text-2xs text-subtle @max-md:hidden" data-composer-hint>{{ t(`sandbox.messages.composer.keys`) }}</span>

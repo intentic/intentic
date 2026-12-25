@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { S2sContactTask } from "@intentic/sandbox-contract/schemas/s2s";
-import { Button, Notice, StatusBadge, type StatusVariant, toneRim } from "@intentic/ui";
+import { Button, Notice, StatusBadge, type StatusVariant, toneRim, useDevice } from "@intentic/ui";
 import { formatClock, formatDateTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -18,6 +18,9 @@ import { useTaskDecision } from "../../../models/messages/useTaskDecision";
 const props = defineProps<{ task: S2sContactTask; manages: boolean }>();
 
 const t = useT();
+const { mobile } = useDevice();
+// Answered under a thumb on a phone, so at a form's size there.
+const size = computed(() => (mobile.value ? undefined : `small`));
 const { deciding, notice, decide } = useTaskDecision(() => props.task);
 const held = computed(() => props.task.state === `held`);
 // The conversation it opened here; a task declined never had one.
@@ -42,13 +45,12 @@ const STATES = {
         :data-contact-task="task.requestId"
         :data-task-conversation="opens ? `` : undefined"
     >
-        <div class="flex min-h-10 items-center gap-3 px-4 py-2.5">
-            <span class="flex min-w-0 flex-1 items-baseline gap-2">
-                <span class="shrink-0 text-2xs text-subtle">{{ t(`sandbox.messages.kinds.task`) }}</span>
-                <span class="min-w-0 text-content" :class="held ? `font-semibold` : `truncate font-medium`">{{ taskName(task) ?? t(`sandbox.messages.tasks.aTask`) }}</span>
-            </span>
+        <!-- In a narrow conversation its name has a line of its own, under what it is and how it stands. -->
+        <div class="flex min-h-10 items-center gap-x-3 gap-y-1 px-4 py-2.5 @max-md:flex-wrap">
+            <span class="shrink-0 text-2xs text-subtle">{{ t(`sandbox.messages.kinds.task`) }}</span>
+            <span class="-ml-1 min-w-0 flex-1 text-content @max-md:order-last @max-md:ml-0 @max-md:basis-full" :class="held ? `font-semibold` : `truncate font-medium`">{{ taskName(task) ?? t(`sandbox.messages.tasks.aTask`) }}</span>
             <StatusBadge
-                class="shrink-0"
+                class="shrink-0 @max-md:ml-auto"
                 :variant="STATES[task.state].variant"
                 :icon="task.state === `running` ? `spinner` : undefined"
                 :spin="task.state === `running`"
@@ -61,8 +63,8 @@ const STATES = {
         <div v-if="held" class="flex flex-col gap-3 px-4 pb-3">
             <p v-if="task.task" class="leading-relaxed break-words whitespace-pre-wrap text-content">{{ task.task }}</p>
             <div v-if="manages" class="flex flex-wrap items-center justify-end gap-2">
-                <Button :label="t(`sandbox.messages.tasks.decline`)" size="small" tier="quiet" tone="danger" :disabled="deciding" data-decline @click="decide(false)" />
-                <Button tier="accent" size="small" :label="t(`sandbox.messages.tasks.allow`)" :loading="deciding" :disabled="deciding" data-allow @click="decide(true)">
+                <Button :label="t(`sandbox.messages.tasks.decline`)" :size="size" tier="quiet" tone="danger" :disabled="deciding" data-decline @click="decide(false)" />
+                <Button tier="accent" :size="size" :label="t(`sandbox.messages.tasks.allow`)" :loading="deciding" :disabled="deciding" data-allow @click="decide(true)">
                     <template #icon><Icon name="check" /></template>
                 </Button>
             </div>

@@ -21,6 +21,7 @@ import { sandboxBeside } from "../../../models/home/masterRail";
 import FindBar from "../../../components/FindBar.vue";
 import { formatChord, isApplePlatform } from "../../../workbench/commands/keybindings";
 import { onScreen } from "../../../workbench/window/onScreen";
+import { backTo } from "../backTo";
 import ContactInfo from "../contacts/ContactInfo.vue";
 import ChatComposer from "./ChatComposer.vue";
 import ChatMessage from "./ChatMessage.vue";
@@ -38,7 +39,8 @@ import WritingLine from "./WritingLine.vue";
 // down by the composer, where the next words go, as in any messenger. Opening it marks what was unread read. Where the
 // reader stands in it is useTimelineScroll.ts's, and finding words in it useConversationFind.ts's. While somebody there
 // writes, that is said beside the name and where their words will stand. Files dropped anywhere on it join the message being written. Info
-// (`?info`) opens beside all of it, the pane's full height, where the pane has room, in its place where it has not. The
+// (`?info`) opens beside all of it, the pane's full height, where the pane has room, in its place where it has not: on a
+// phone that is a screen of its own, which Back leaves for the conversation. The
 // conversation has the whole pane (MessagesView's `detailBleeds`): it pads its own column, and the scrollbar is the pane's.
 
 const props = defineProps<{
@@ -184,7 +186,19 @@ const barred = computed((): { readonly icon: `exclamation-triangle` | `clock` | 
         ? { icon: `clock`, words: t(`sandbox.messages.chat.notYet`, { name }), fill: `bg-card text-muted` }
         : { icon: `lock`, words: t(`sandbox.messages.thread.cantReply`, { name }), fill: `bg-card text-muted` };
 });
-const toggleInfo = (): void => void router.replace({ query: { ...route.query, info: infoOpen.value ? undefined : `1` } });
+const toggleInfo = (): void => {
+    const next = { query: { ...route.query, info: infoOpen.value ? undefined : `1` } };
+    if (!mobile.value) {
+        void router.replace(next);
+    } else if (infoOpen.value) {
+        backTo(router, next);
+    } else {
+        void router.push(next);
+    }
+};
+// On a phone the composer steps aside while words are searched for or a sent message is reworded: the keyboard is up for
+// another field, and what is left of the screen is for the messages.
+const composerAside = computed(() => mobile.value && (finding.value || editing.value !== undefined));
 const sent = (): void => {
     unreadFrom.value = undefined;
     followNext();
@@ -292,7 +306,7 @@ const sent = (): void => {
                 <!-- Back to the newest, once the reader has scrolled away from it, saying what came in meanwhile. -->
                 <Transition enter-active-class="transition duration-150" leave-active-class="transition duration-100" enter-from-class="translate-y-2 opacity-0" leave-to-class="translate-y-2 opacity-0">
                     <button
-                        v-if="!atBottom && entries.length > 0"
+                        v-if="!atBottom && entries.length > 0 && !composerAside"
                         type="button"
                         class="absolute bottom-3 left-1/2 z-10 flex h-9 min-w-9 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-line bg-card/85 text-xs font-medium shadow-md backdrop-blur-xl transition-colors hover:border-line-strong hover:text-content"
                         :class="missed > 0 ? `px-4 text-link` : `text-muted`"
@@ -308,7 +322,7 @@ const sent = (): void => {
                 </Transition>
             </div>
 
-            <div class="shrink-0 px-(--ui-page-padding) pt-1" :class="pillBelow ? `pb-[calc(var(--ui-page-padding)+2rem)]` : `pb-(--ui-page-padding)`">
+            <div v-show="!composerAside" class="shrink-0 px-(--ui-page-padding) pt-1" data-writing-place :class="pillBelow ? `pb-[calc(var(--ui-page-padding)+2rem)]` : `pb-(--ui-page-padding)`">
                 <div class="mx-auto w-full max-w-[44.5rem]">
                     <ChatComposer v-if="canReply" ref="composer" :to="partner.id" :thread="replyThread(summaries)" :contact-name="partner.name" @sent="sent" @edit-last="editLast" />
                     <!-- Nothing can be written now: why, and the step that changes it, where the writing would be. -->

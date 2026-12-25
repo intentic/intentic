@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { type S2sContact, S2sGrantsSchema, type S2sGrantsUpdate } from "@intentic/sandbox-contract/schemas/s2s";
-import { Avatar, Button, ConfirmDialog, Notice, ui } from "@intentic/ui";
+import { Avatar, Button, ConfirmDialog, Notice, ui, useDevice } from "@intentic/ui";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import { ref, shallowRef } from "vue";
+import { computed, ref, shallowRef } from "vue";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
 import Fingerprint from "../../../parts/messages/Fingerprint.vue";
 import { grantsLine } from "../../../models/messages/grantWords";
@@ -27,6 +27,9 @@ const props = defineProps<{
 const emit = defineEmits<{ closed: [] }>();
 
 const t = useT();
+const { mobile } = useDevice();
+// Answered under a thumb on a phone, so at a form's size there.
+const size = computed(() => (mobile.value ? undefined : `small`));
 const { busy, notice, accept, block } = useContactWrite(() => props.contact.id);
 
 // Messages alone unless more are turned on, which is the common answer, so the switches stay folded until asked for.
@@ -42,12 +45,12 @@ const blocking = ref(false);
 <template>
     <DetailPane :data-request="contact.id">
         <template #head>
-            <div class="flex items-center gap-3">
-                <button v-if="compact" type="button" :class="ui.iconButton({ size: `md` }, `-ml-1 shrink-0`)" :aria-label="t(`sandbox.messages.chat.back`)" @click="emit(`closed`)">
+            <div class="flex items-center" :class="mobile ? `min-h-12 gap-1` : `gap-3`">
+                <button v-if="compact" type="button" :class="ui.iconButton({ size: mobile ? `xl` : `md` }, mobile ? `-ml-2.5` : `-ml-1`)" :aria-label="t(`sandbox.messages.chat.back`)" @click="emit(`closed`)">
                     <Icon name="arrow-left" />
                 </button>
                 <Avatar :size="36" :name="contact.name" :src="sandboxFace(contact.fingerprint)" />
-                <div class="min-w-0 flex-1">
+                <div class="min-w-0 flex-1" :class="mobile ? `pl-2` : ``">
                     <h2 class="truncate text-sm font-semibold text-content">{{ contact.name }}</h2>
                     <p class="truncate text-xs text-muted">{{ contact.address }} · {{ t(`sandbox.messages.requests.asked`, { ago: timeAgo(contact.createdAt, { days: true }) }) }}</p>
                 </div>
@@ -66,7 +69,7 @@ const blocking = ref(false);
                 <div class="flex flex-col gap-1.5">
                     <p class="flex flex-wrap items-baseline gap-x-2 text-xs text-muted">
                         <span>{{ t(`sandbox.messages.requests.acceptWith`) }}: {{ grantsLine(grants) }}</span>
-                        <button v-if="!changing" type="button" :class="ui.textButton({ size: `xs`, flush: true })" data-change-grants @click="changing = true">
+                        <button v-if="!changing" type="button" :class="ui.textButton({ size: `xs`, flush: true }, `touch-target`)" data-change-grants @click="changing = true">
                             {{ t(`sandbox.messages.requests.change`) }}
                         </button>
                     </p>
@@ -74,8 +77,8 @@ const blocking = ref(false);
                 </div>
                 <Notice v-if="notice" :of="notice" />
                 <div class="flex items-center justify-end gap-2">
-                    <Button :label="t(`sandbox.messages.requests.block`)" size="small" tier="quiet" tone="danger" :disabled="busy" @click="blocking = true" />
-                    <Button tier="accent" size="small" :label="t(`sandbox.messages.requests.accept`)" :loading="busy && !blocking" :disabled="busy" data-accept @click="accept(grants)">
+                    <Button :label="t(`sandbox.messages.requests.block`)" :size="size" tier="quiet" tone="danger" :disabled="busy" @click="blocking = true" />
+                    <Button tier="accent" :size="size" :label="t(`sandbox.messages.requests.accept`)" :loading="busy && !blocking" :disabled="busy" data-accept @click="accept(grants)">
                         <template #icon><Icon name="check" /></template>
                     </Button>
                 </div>

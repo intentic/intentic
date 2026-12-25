@@ -54,7 +54,7 @@ import kotlin.math.roundToInt
 enum class Tab(val glyph: Int, val picked: Int, val label: Int, val path: String?) {
     AGENTS(R.drawable.glyph_robot, R.drawable.glyph_robot_picked, R.string.shared_agents, null),
     WORKSPACE(R.drawable.glyph_folder, R.drawable.glyph_folder_picked, R.string.shared_workspace, "/workspace"),
-    MESSAGES(R.drawable.glyph_users, R.drawable.glyph_users_picked, R.string.sandbox_messages_view_title, "/messages"),
+    MESSAGES(R.drawable.glyph_envelope, R.drawable.glyph_envelope_picked, R.string.sandbox_messages_view_title, "/messages"),
     RUN(R.drawable.glyph_play, R.drawable.glyph_play_picked, R.string.run_view_title, "/ext/run"),
     MORE(R.drawable.glyph_ellipsis, R.drawable.glyph_ellipsis_picked, R.string.browsers_browsers_more, null),
     ;
@@ -151,11 +151,19 @@ class Dock(private val ui: Ui, private val pick: (Tab) -> Unit) : FrameLayout(ui
             appear()
         }
 
-    /** The footprint as it stands: the capsule and the room under it, nothing while typing, the system's bars alone while idle. */
-    val footprint: Int get() = if (typing) 0 else if (idle) floor else ui.dp(HEIGHT) + paddingBottom
+    /** A conversation has the whole screen, its own arrow the way back: the dock steps aside until it is left. */
+    var aside = false
+        set(value) {
+            if (field == value) return
+            field = value
+            appear()
+        }
+
+    /** The footprint as it stands: the capsule and the room under it, nothing while typing, the system's bars alone while idle or aside. */
+    val footprint: Int get() = if (typing) 0 else if (idle || aside) floor else ui.dp(HEIGHT) + paddingBottom
 
     private fun appear() {
-        val visibility = if (typing || idle) GONE else VISIBLE
+        val visibility = if (typing || idle || aside) GONE else VISIBLE
         if (this.visibility != visibility) this.visibility = visibility
         place()
     }

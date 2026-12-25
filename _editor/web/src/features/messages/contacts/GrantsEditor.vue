@@ -150,14 +150,17 @@ const writeTurns = (event: Event): void => {
         <div v-for="kind in S2S_GRANT_KINDS" :key="kind" class="flex flex-col gap-2 py-2 first:pt-0 last:pb-0">
             <div class="flex items-center gap-3">
                 <GrantFace :kind="kind" :on="given(kind)" :held="held(kind)" class="flex-1" />
-                <ToggleSwitch
-                    class="ui-switch-sm shrink-0"
-                    :model-value="on(kind)"
-                    :disabled="held(kind)"
-                    :aria-label="grantLabel(kind).label"
-                    :data-grant="kind"
-                    @update:model-value="flip(kind, $event)"
-                />
+                <!-- A thumb's room round the switch alone, never the whole row: a stray tap must not give a contact more. -->
+                <label class="touch-target flex shrink-0">
+                    <ToggleSwitch
+                        class="ui-switch-sm"
+                        :model-value="on(kind)"
+                        :disabled="held(kind)"
+                        :aria-label="grantLabel(kind).label"
+                        :data-grant="kind"
+                        @update:model-value="flip(kind, $event)"
+                    />
+                </label>
             </div>
             <!-- Why operating is held, said where it is held rather than behind a hover. -->
             <p v-if="kind === `operate` && personal" class="pl-9.5 text-xs text-muted" data-grant-held>{{ t(`sandbox.messages.grants.operateSandboxOnly`) }}</p>
@@ -172,7 +175,7 @@ const writeTurns = (event: Event): void => {
                     :placeholder="t(`sandbox.messages.grants.filesNone`)"
                     @update:model-value="pickFolders"
                 />
-                <label class="flex items-center gap-2 text-xs text-content">
+                <label class="touch-target flex items-center gap-2 text-xs text-content">
                     <ToggleSwitch
                         class="ui-switch-sm"
                         :model-value="filesWrite"
@@ -186,7 +189,7 @@ const writeTurns = (event: Event): void => {
             </div>
             <!-- The task grant's own terms, under it while it is on, indented to its words. -->
             <div v-if="kind === `task` && task" class="flex flex-wrap items-center gap-x-4 gap-y-2 pl-9.5">
-                <label class="flex items-center gap-2 text-xs text-content">
+                <label class="touch-target flex items-center gap-2 text-xs text-content">
                     <ToggleSwitch class="ui-switch-sm" :model-value="task.approve" :disabled="disabled" @update:model-value="changeTask({ approve: $event })" />
                     {{ t(`sandbox.messages.grants.approve`) }}
                 </label>

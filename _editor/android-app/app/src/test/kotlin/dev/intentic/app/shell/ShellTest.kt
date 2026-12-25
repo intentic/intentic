@@ -67,6 +67,25 @@ class ShellTest {
     }
 
     @Test
+    fun theDockStepsAsidePastTheContactListAndNotOnIt() {
+        assertTrue(pastList("/messages/c1?sandbox=a"))
+        assertTrue(pastList("/messages/c1?info=1&sandbox=a"))
+        assertTrue(pastList("/messages?add=1&sandbox=a"))
+        assertFalse(pastList("/messages?sandbox=a"))
+        assertFalse(pastList("/messages/"))
+        assertFalse(pastList("/workspace/messages/c1"))
+        assertFalse(pastList(""))
+    }
+
+    @Test
+    fun aListStandsBesideItsConversationOnATabletAlone() {
+        assertTrue(takesTurns(width = 384, short = 384))
+        // A phone on its side, as wide as a small tablet.
+        assertTrue(takesTurns(width = 854, short = 384))
+        assertFalse(takesTurns(width = 800, short = 600))
+    }
+
+    @Test
     fun backStandsOnATabsFirstPageBeforeItLeavesTheTab() {
         assertTrue(pastFirst(Spot("/workspace/src/a.ts?sandbox=a", deep = true), "/workspace?sandbox=a"))
         assertTrue(pastFirst(Spot("/workspace?dir=src&sandbox=a", deep = true), "/workspace?sandbox=a"))

@@ -130,10 +130,10 @@ const { save } = useSaveFile(() => props.message);
                 </span>
                 <span v-if="file.frame?.seconds" class="absolute right-2 bottom-2 rounded-full bg-black/60 px-1.5 py-0.5 text-2xs font-medium text-white tabular-nums">{{ formatDuration(file.frame.seconds) }}</span>
             </button>
-            <!-- In the corner the message's own bar (MessageBar) never stands in. -->
+            <!-- In the corner the message's own bar (MessageBar) never stands in; always in sight where nothing hovers. -->
             <button
                 type="button"
-                class="absolute top-2 left-2 flex size-8 cursor-pointer items-center justify-center rounded-lg bg-card/85 text-muted opacity-0 shadow-sm transition-[opacity,color] group-hover/video:opacity-100 group-hover/video:backdrop-blur-sm hover:text-content focus-visible:opacity-100 focus-visible:backdrop-blur-sm"
+                class="absolute top-2 left-2 flex size-8 cursor-pointer items-center justify-center rounded-lg bg-card/85 text-muted opacity-0 shadow-sm transition-[opacity,color] pointer-coarse:opacity-100 group-hover/video:opacity-100 group-hover/video:backdrop-blur-sm hover:text-content focus-visible:opacity-100 focus-visible:backdrop-blur-sm"
                 :aria-label="t(`sandbox.messages.thread.download`, { name: file.name })"
                 v-tooltip.right="t(`chat.pictureViewer.download`)"
                 data-video-download

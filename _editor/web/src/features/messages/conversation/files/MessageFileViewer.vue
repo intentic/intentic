@@ -134,13 +134,14 @@ const onKey = (event: KeyboardEvent): void => {
 <template>
     <Modal v-model:open="open" :size="size" :chrome="false" :scroll="false" :labelled-by="titleId" @show="root?.focus()">
         <div v-if="file" ref="root" tabindex="-1" class="flex min-h-0 flex-1 flex-col outline-none" :class="height" data-file-viewer @keydown="onKey">
-            <header class="flex shrink-0 items-center gap-1 border-b border-line-subtle py-2 pr-2 pl-4">
+            <header class="flex shrink-0 items-center gap-1 border-b border-line-subtle py-2 pr-2 pl-4 max-md:flex-wrap">
                 <h2 :id="titleId" class="flex min-w-0 flex-1 items-baseline gap-2 text-sm font-medium text-content">
                     <Icon :name="iconForEntry(file.name, `file`)" class="shrink-0" :class="explorerColorClass(file.name, `file`, false)" />
                     <span class="truncate">{{ file.name }}</span>
                     <span class="shrink-0 text-2xs font-normal text-subtle tabular-nums">{{ extent }}</span>
                 </h2>
-                <template v-if="files.length > 1">
+                <!-- On a phone a line of their own under the name, which beside them was two letters long. -->
+                <div v-if="files.length > 1" class="flex shrink-0 items-center gap-1 max-md:order-last max-md:basis-full max-md:justify-between" data-viewer-steps>
                     <button type="button" :class="ui.iconButton({ size: `lg` })" :disabled="index === 0" :aria-label="t(`sandbox.messages.files.previous`)" v-tooltip.bottom="t(`sandbox.messages.files.previous`)" @click="go(-1)">
                         <Icon name="arrow-left" class="text-sm" />
                     </button>
@@ -148,8 +149,8 @@ const onKey = (event: KeyboardEvent): void => {
                     <button type="button" :class="ui.iconButton({ size: `lg` })" :disabled="index === files.length - 1" :aria-label="t(`sandbox.messages.files.next`)" v-tooltip.bottom="t(`sandbox.messages.files.next`)" @click="go(1)">
                         <Icon name="arrow-right" class="text-sm" />
                     </button>
-                    <span class="mx-1 h-4 w-px bg-line" aria-hidden="true" />
-                </template>
+                    <span class="mx-1 h-4 w-px bg-line max-md:hidden" aria-hidden="true" />
+                </div>
                 <button
                     v-if="text"
                     type="button"

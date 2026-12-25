@@ -88,8 +88,8 @@ const onEnter = (): void => {
 <template>
     <DetailPane :scroll-key="query" data-add-pane>
         <template #head>
-            <div class="flex min-h-9 items-center gap-2">
-                <button v-if="compact" type="button" :class="ui.iconButton({ size: `md` }, `-ml-1 shrink-0`)" :aria-label="t(`sandbox.messages.chat.back`)" @click="emit(`cancel`)">
+            <div class="flex items-center gap-2" :class="mobile ? `min-h-12` : `min-h-9`">
+                <button v-if="compact" type="button" :class="ui.iconButton({ size: mobile ? `xl` : `md` }, mobile ? `-ml-2.5` : `-ml-1`)" :aria-label="t(`sandbox.messages.chat.back`)" @click="emit(`cancel`)">
                     <Icon name="arrow-left" />
                 </button>
                 <h2 class="shrink-0 text-sm font-semibold text-content">{{ t(`sandbox.messages.view.add`) }}</h2>
