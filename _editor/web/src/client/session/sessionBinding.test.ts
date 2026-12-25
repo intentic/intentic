@@ -69,6 +69,25 @@ it(`keeps a local folder's sidecar session without asking it for a daemon sessio
     expect(asked).not.toHaveBeenCalled();
 });
 
+it(`keeps the folder being left off the session exchange after the window takes another folder`, async () => {
+    stubGlobal(`window`, {
+        __INTENTIC_LOCAL__: { daemonUrl: `http://127.0.0.1:1`, token: `first`, id: `first`, name: `First`, path: `/first` },
+    });
+    const asked = jest.fn();
+    stubGlobal(`fetch`, asked);
+    const { adoptSession, getSessionToken } = (await load()).useSandboxSession();
+    const first = { sandboxId: `local-first`, base: `http://127.0.0.1:1`, connectToken: undefined };
+    const second = { sandboxId: `local-second`, base: `http://127.0.0.1:1`, connectToken: undefined };
+    adoptSession(first.sandboxId, { token: `first`, expiresAt: Date.now() + 30 * DAY_MS, email: `o@x.com` });
+    adoptSession(second.sandboxId, { token: `second`, expiresAt: Date.now() + 30 * DAY_MS, email: `o@x.com` });
+    expect(await getSessionToken(first)).toEqual({ token: `first`, kind: `session` });
+    window.__INTENTIC_LOCAL__ = { daemonUrl: second.base, token: `second`, id: `second`, name: `Second`, path: `/second` };
+    expect(await getSessionToken(first)).toEqual({ token: `first`, kind: `session` });
+    expect(await getSessionToken(second)).toEqual({ token: `second`, kind: `session` });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(asked).not.toHaveBeenCalled();
+});
+
 it(`asks a daemon from before keys once, and goes on with the plain session it answers`, async () => {
     const asked = jest.fn(async () => answer({ token: `plain-again`, expiresAt: Date.now() + 30 * DAY_MS, email: `o@x.com` }));
     stubGlobal(`fetch`, asked);
