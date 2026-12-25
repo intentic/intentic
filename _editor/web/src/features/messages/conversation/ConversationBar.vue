@@ -1,17 +1,23 @@
 <script setup lang="ts">
 import { Avatar, ui, useDevice } from "@intentic/ui";
+import { formatDayHeading, formatDayHeadingShort } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import type { ChatPartner } from "../../../models/messages/conversations";
 import type { partnerAvatar } from "../../../models/messages/sandboxFace";
 import { tipWithShortcut } from "../../../workbench/commands/useCommands";
 
-// WHO THE CONVERSATION IS WITH, on one line: the conversation's segment of the window's top bar (`.view-header`), blended,
+// WHO THE CONVERSATION IS WITH, AND WHERE THE READER IS IN IT, on one line: the conversation's segment of the window's top bar (`.view-header`), blended,
 // at the height and on the centre line of the agent chat's own (ChatTabs.vue), which often stands right beside it. It keeps
 // to the messages' column, its face over their faces and its name over their words, so the two read as one. Only the name
 // is said, and that somebody there is writing while they are; the address, whom it speaks for and when it was last heard
 // from are Info's (ContactInfo.vue), a press on the name or on the (i) away. Until 2026-12-24 a second line said all three
 // at all times, under a page's padding, and took 80px off the top of every conversation.
+//
+// The middle is the timeline's: the day whose messages are at the top of it, in the place of the heading that has just gone
+// up under the bar and for as long as those messages are there, at the newest one too. Finding words takes the day's place.
+// Neither covers a message; until 2026-12-25 both floated over the first of them, the day only while the reader scrolled.
+// Where the column is narrow the day is written short beside the presses, and the search has the whole bar.
 
 defineProps<{
     partner: ChatPartner;
@@ -23,9 +29,12 @@ defineProps<{
     /** There are words to search. */
     searchable: boolean;
     finding: boolean;
+    /** The day whose messages are at the top of the timeline; none while a day's own heading is there. */
+    day?: number | undefined;
     infoOpen: boolean;
 }>();
 const emit = defineEmits<{ back: []; find: []; info: [] }>();
+defineSlots<{ /** The search, while it is open. */ find?: () => unknown }>();
 
 const t = useT();
 const { mobile } = useDevice();
@@ -43,33 +52,44 @@ const findTip = computed(() => tipWithShortcut(t(`sandbox.messages.chat.find`), 
         :class="mobile ? `h-12` : ``"
         data-conversation-bar
     >
-        <div class="mx-auto flex h-full w-full max-w-[44.5rem] items-center gap-1">
-            <button v-if="compact" type="button" :class="ui.iconButton({ size: press }, mobile ? `-ml-2.5` : `-ml-1.5`)" :aria-label="t(`sandbox.messages.chat.back`)" @click="emit(`back`)">
-                <Icon name="arrow-left" />
-            </button>
-            <h2 class="flex min-w-0">
-                <button
-                    type="button"
-                    class="flex min-w-0 cursor-pointer items-center gap-3 rounded-full pr-3 text-left transition-colors hover:bg-overlay"
-                    :class="mobile ? `h-10` : `h-7`"
-                    :aria-expanded="infoOpen"
-                    data-conversation-who
-                    @click="emit(`info`)"
-                >
-                    <Avatar :size="28" :name="partner.name" v-bind="face" aria-hidden="true" />
-                    <span class="flex min-w-0 items-baseline gap-2">
-                        <span class="truncate text-sm font-medium text-content" v-tooltip.bottom.overflow="partner.name">{{ partner.name }}</span>
-                        <span v-if="writes" class="shrink-0 text-xs font-normal text-link" data-writes>{{ t(`sandbox.messages.chat.writing`) }}</span>
-                    </span>
+        <div class="@container mx-auto flex h-full w-full max-w-[44.5rem] items-center gap-1">
+            <div class="flex min-w-0 items-center gap-1" :class="finding ? `max-w-2/5 @max-md:hidden` : `flex-1`">
+                <button v-if="compact" type="button" :class="ui.iconButton({ size: press }, mobile ? `-ml-2.5` : `-ml-1.5`)" :aria-label="t(`sandbox.messages.chat.back`)" @click="emit(`back`)">
+                    <Icon name="arrow-left" />
                 </button>
-            </h2>
-            <div class="ml-auto flex shrink-0 items-center gap-1">
+                <h2 class="flex min-w-0">
+                    <button
+                        type="button"
+                        class="flex min-w-0 cursor-pointer items-center gap-3 rounded-full text-left transition-colors hover:bg-overlay"
+                        :class="mobile ? `h-10` : `h-7 pr-3`"
+                        :aria-expanded="infoOpen"
+                        data-conversation-who
+                        @click="emit(`info`)"
+                    >
+                        <Avatar :size="28" :name="partner.name" v-bind="face" aria-hidden="true" />
+                        <span class="flex min-w-0 items-baseline gap-2">
+                            <span class="truncate text-sm font-medium text-content" v-tooltip.bottom.overflow="partner.name">{{ partner.name }}</span>
+                            <span v-if="writes" class="shrink-0 text-xs font-normal text-link" data-writes>{{ t(`sandbox.messages.chat.writing`) }}</span>
+                        </span>
+                    </button>
+                </h2>
+            </div>
+            <div v-if="finding" class="min-w-0 flex-1"><slot name="find" /></div>
+            <!-- On the column's centre, as the headings are: both sides of it are given the same room. -->
+            <div v-else class="shrink-0">
+                <Transition enter-active-class="transition-opacity duration-150" leave-active-class="transition-opacity duration-150" enter-from-class="opacity-0" leave-to-class="opacity-0">
+                    <p v-if="day !== undefined" class="px-1 text-2xs font-medium text-muted @md:px-2" data-day-at-top>
+                        <span class="hidden first-letter:uppercase @md:block">{{ formatDayHeading(day) }}</span>
+                        <span class="block first-letter:uppercase @md:hidden">{{ formatDayHeadingShort(day) }}</span>
+                    </p>
+                </Transition>
+            </div>
+            <div class="flex items-center justify-end gap-1" :class="finding ? `@max-md:hidden` : `@md:flex-1`">
                 <button
-                    v-if="searchable"
+                    v-if="searchable && !finding"
                     type="button"
-                    :class="ui.iconButton({ size: press, on: finding })"
+                    :class="ui.iconButton({ size: press })"
                     :aria-label="t(`sandbox.messages.chat.find`)"
-                    :aria-pressed="finding"
                     v-tooltip.bottom="findTip"
                     data-find
                     @click="emit(`find`)"

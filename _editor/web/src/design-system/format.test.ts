@@ -6,6 +6,8 @@ import {
     formatClock,
     formatDate,
     formatDayFull,
+    formatDayHeading,
+    formatDayHeadingShort,
     formatElapsed,
     formatList,
     formatMoney,
@@ -101,6 +103,15 @@ describe(`timeAgo with days: an age for a week, then the day itself`, () => {
     it(`floors every unit, in the language's own words`, () => {
         expect([timeAgo(now - 90 * 60_000, { now, days: true }), timeAgo(now - 6 * 86_400_000, { now, days: true })]).toEqual([`1h ago`, `6d ago`]);
         expect(inLocale(`pl`, () => timeAgo(now - 90 * 60_000, { now, days: true }))).toBe(`1 g. temu`);
+    });
+});
+
+describe(`formatDayHeading: the day over a run of rows, written out or short`, () => {
+    it(`has a word for today and yesterday, and the year once it is not this one's`, () => {
+        const now = new Date(2026, 9, 16, 12).getTime();
+        const days = [new Date(2026, 9, 16, 1), new Date(2026, 9, 15, 23), new Date(2026, 9, 14), new Date(2025, 9, 14)].map((day) => day.getTime());
+        expect(days.map((day) => formatDayHeading(day, now))).toEqual([`Today`, `Yesterday`, `Wednesday, October 14`, `October 14, 2025`]);
+        expect(days.map((day) => formatDayHeadingShort(day, now))).toEqual([`Today`, `Yesterday`, `Oct 14`, `Oct 14, 2025`]);
     });
 });
 

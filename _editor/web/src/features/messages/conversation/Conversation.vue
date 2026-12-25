@@ -9,7 +9,7 @@ import { useAuth } from "../../../client/auth/useAuth";
 import { useTier } from "../../../client/sandbox/useTier";
 import { partnerAvatar } from "../../../models/messages/sandboxFace";
 import { here, page } from "../../../lib/routes/links";
-import { type ByLine, type ChatPartner, firstUnreadOf, momentOf, replyThread, takesMessages, type TimelineEntry, timelineOf } from "../../../models/messages/conversations";
+import { type ByLine, type ChatPartner, firstUnreadOf, momentOf, replyThread, takesMessages, timelineOf } from "../../../models/messages/conversations";
 import { editsServed, mayEdit } from "../../../models/messages/live/messageChanges";
 import { provideMessageBytes } from "../../../models/messages/rich/messageBytes";
 import { showTimeline } from "../../../models/messages/messageReads";
@@ -30,8 +30,8 @@ import { useConversationFind } from "./useConversationFind";
 import { useTimelineScroll } from "./useTimelineScroll";
 import WritingLine from "./WritingLine.vue";
 
-// THE CONVERSATION WITH ONE CONTACT, the way a chat app draws one: who it is on one line at the top (ConversationBar.vue),
-// under which what scrolls up dissolves; every thread with it as one timeline (conversations.ts `timelineOf`), received messages as prose on the page and sent ones in the
+// THE CONVERSATION WITH ONE CONTACT, the way a chat app draws one: who it is, the day being read and the search on one line
+// at the top (ConversationBar.vue), under which what scrolls up dissolves; every thread with it as one timeline (conversations.ts `timelineOf`), received messages as prose on the page and sent ones in the
 // agent chat's own bubble on the far edge, a topic line where a thread with a subject takes over, a line where what the
 // reader had not seen begins, and the tasks it handed this sandbox at the moment they were asked; the composer at the
 // foot. The timeline and the composer keep to one readable column however wide the pane is, and a short conversation sits
@@ -76,24 +76,6 @@ watch(
     { immediate: true },
 );
 const entries = computed(() => timelineOf(threads.value, handed.value, unreadFrom.value));
-// The timeline by day, so a day's heading stays pinned only while its own messages pass under it (the timeline always
-// opens with a day's heading).
-interface Day {
-    readonly key: string;
-    readonly day: number;
-    readonly entries: Exclude<TimelineEntry, { kind: `day` }>[];
-}
-const days = computed((): Day[] => {
-    const grouped: Day[] = [];
-    for (const entry of entries.value) {
-        if (entry.kind === `day`) {
-            grouped.push({ key: entry.key, day: entry.day, entries: [] });
-        } else {
-            grouped.at(-1)?.entries.push(entry);
-        }
-    }
-    return grouped;
-});
 
 // Each thread's subject, by which a message is named to an agent.
 const topics = computed(() => new Map(threads.value.map(({ thread }) => [thread.id, thread.subject])));
@@ -130,7 +112,7 @@ provideMessageBytes();
 
 const scroller = useTemplateRef<HTMLElement>(`scroller`);
 const column = useTemplateRef<HTMLElement>(`column`);
-const { atBottom, missed, visible, passing, onScroll, toNewest, followNext, find, settle } = useTimelineScroll(
+const { atBottom, missed, visible, day: dayAtTop, onScroll, toNewest, followNext, find, settle } = useTimelineScroll(
     scroller,
     column,
     () => entries.value,
@@ -228,11 +210,30 @@ const sent = (): void => {
                 :writes="writes"
                 :searchable="entries.length > 0"
                 :finding="finding"
+                :day="dayAtTop"
                 :info-open="infoOpen"
                 @back="emit(`closed`)"
-                @find="finding ? closeFind() : openFind()"
+                @find="openFind"
                 @info="toggleInfo"
-            />
+            >
+                <template #find>
+                    <FindBar
+                        ref="findField"
+                        v-model="findQuery"
+                        inline
+                        :placeholder="t(`sandbox.messages.chat.find`)"
+                        :label="t(`sandbox.messages.chat.find`)"
+                        :count="findCount"
+                        :previous="t(`sandbox.messages.chat.findOlder`)"
+                        :next="t(`sandbox.messages.chat.findNewer`)"
+                        enter="previous"
+                        :keys="FIND_KEYS"
+                        @previous="older"
+                        @next="newer"
+                        @close="closeFind"
+                    />
+                </template>
+            </ConversationBar>
             <div class="relative flex min-h-0 flex-1 flex-col">
                 <!-- What scrolls up dissolves under the bar, which draws no rule (as the agent chat's, chat.css). -->
                 <span class="pointer-events-none absolute inset-x-0 top-0 z-[5] h-3 bg-canvas [mask-image:linear-gradient(to_bottom,#000,transparent)]" aria-hidden="true" />
@@ -240,44 +241,42 @@ const sent = (): void => {
                     <!-- One readable column, its messages sitting down by the composer while they are few. -->
                     <div ref="column" class="mx-auto flex min-h-full w-full max-w-[44.5rem] flex-col justify-end pt-2 pb-5" role="log" :aria-label="partner.name">
                         <Await :of="loaded">
-                            <section v-for="day in days" :key="day.key" class="flex flex-col" :data-day="day.day">
-                                <h3 class="pt-6 pb-1 text-center text-2xs font-medium text-subtle first-letter:uppercase">{{ formatDayHeading(day.day) }}</h3>
-                                <template v-for="entry in day.entries" :key="entry.key">
-                                    <!-- Another thread takes over: its subject, or, back in one without, a line alone. -->
-                                    <p v-if="entry.kind === `topic`" class="mt-6 flex items-center gap-3 text-xs" role="separator" :aria-label="entry.subject ?? t(`sandbox.messages.chat.noTopic`)" data-topic>
-                                        <span v-if="entry.subject" class="max-w-[80%] truncate font-semibold text-content">{{ entry.subject }}</span>
-                                        <span class="h-px flex-1 bg-line-subtle" />
-                                    </p>
-                                    <p v-else-if="entry.kind === `unread`" class="mt-5 flex items-center gap-3 text-2xs font-semibold text-link" role="separator" data-unread>
-                                        <span class="h-px flex-1 bg-primary-500/40" />
-                                        {{ t(`sandbox.messages.chat.unread`) }}
-                                    </p>
-                                    <TaskCard v-else-if="entry.kind === `task`" :task="entry.task" :manages="canShip" class="mt-5 @md:ml-10" />
-                                    <ChatMessage
-                                        v-else
-                                        :message="entry.message"
-                                        :read="entry.read"
-                                        :by="entry.opens && entry.message.direction === `out` ? byLine(entry.message.by) : undefined"
-                                        :opens="entry.opens"
-                                        :closes="entry.closes"
-                                        :answers="entry.answers"
-                                        :contact-name="partner.name"
-                                        :face="face"
-                                        :can-reply="canReply"
-                                        :topic="topics.get(entry.message.thread)"
-                                        :newest="entry.key === newest"
-                                        :trusted="trusted"
-                                        :editable="editable(entry.message)"
-                                        :editing="editing === entry.key"
-                                        :class="entry.opens ? `mt-5` : entry.message.direction === `in` ? `mt-2` : `mt-1`"
-                                        @resent="sent"
-                                        @reply="composer?.answer($event)"
-                                        @find="find"
-                                        @edit="editing = entry.key"
-                                        @edited="edited"
-                                    />
-                                </template>
-                            </section>
+                            <template v-for="entry in entries" :key="entry.key">
+                                <h3 v-if="entry.kind === `day`" class="pt-6 pb-1 text-center text-2xs font-medium text-subtle first-letter:uppercase" :data-day="entry.day">{{ formatDayHeading(entry.day) }}</h3>
+                                <!-- Another thread takes over: its subject, or, back in one without, a line alone. -->
+                                <p v-else-if="entry.kind === `topic`" class="mt-6 flex items-center gap-3 text-xs" role="separator" :aria-label="entry.subject ?? t(`sandbox.messages.chat.noTopic`)" data-topic>
+                                    <span v-if="entry.subject" class="max-w-[80%] truncate font-semibold text-content">{{ entry.subject }}</span>
+                                    <span class="h-px flex-1 bg-line-subtle" />
+                                </p>
+                                <p v-else-if="entry.kind === `unread`" class="mt-5 flex items-center gap-3 text-2xs font-semibold text-link" role="separator" data-unread>
+                                    <span class="h-px flex-1 bg-primary-500/40" />
+                                    {{ t(`sandbox.messages.chat.unread`) }}
+                                </p>
+                                <TaskCard v-else-if="entry.kind === `task`" :task="entry.task" :manages="canShip" class="mt-5 @md:ml-10" />
+                                <ChatMessage
+                                    v-else
+                                    :message="entry.message"
+                                    :read="entry.read"
+                                    :by="entry.opens && entry.message.direction === `out` ? byLine(entry.message.by) : undefined"
+                                    :opens="entry.opens"
+                                    :closes="entry.closes"
+                                    :answers="entry.answers"
+                                    :contact-name="partner.name"
+                                    :face="face"
+                                    :can-reply="canReply"
+                                    :topic="topics.get(entry.message.thread)"
+                                    :newest="entry.key === newest"
+                                    :trusted="trusted"
+                                    :editable="editable(entry.message)"
+                                    :editing="editing === entry.key"
+                                    :class="entry.opens ? `mt-5` : entry.message.direction === `in` ? `mt-2` : `mt-1`"
+                                    @resent="sent"
+                                    @reply="composer?.answer($event)"
+                                    @find="find"
+                                    @edit="editing = entry.key"
+                                    @edited="edited"
+                                />
+                            </template>
                             <WritingLine v-if="writes" :contact-name="partner.name" :face="face" />
                             <!-- Nothing said yet: who it is with, large, where the conversation will be. -->
                             <div v-if="entries.length === 0" class="flex flex-1 flex-col items-center justify-center gap-3 py-12 text-center" data-conversation-empty>
@@ -293,32 +292,6 @@ const sent = (): void => {
                         </Await>
                     </div>
                 </div>
-                <!-- Under the press that opened it, at the end of the messages' column. -->
-                <div v-if="finding" class="pointer-events-none absolute inset-x-0 top-1 z-20 px-(--ui-page-padding)">
-                    <div class="mx-auto flex w-full max-w-[44.5rem] justify-end">
-                        <FindBar
-                            ref="findField"
-                            v-model="findQuery"
-                            class="pointer-events-auto max-md:flex-1"
-                            :placeholder="t(`sandbox.messages.chat.find`)"
-                            :label="t(`sandbox.messages.chat.find`)"
-                            :count="findCount"
-                            :previous="t(`sandbox.messages.chat.findOlder`)"
-                            :next="t(`sandbox.messages.chat.findNewer`)"
-                            enter="previous"
-                            :keys="FIND_KEYS"
-                            @previous="older"
-                            @next="newer"
-                            @close="closeFind"
-                        />
-                    </div>
-                </div>
-                <!-- The day being scrolled through, gone a moment after the scroll stops. -->
-                <Transition enter-active-class="transition-opacity duration-150" leave-active-class="transition-opacity duration-300" enter-from-class="opacity-0" leave-to-class="opacity-0">
-                    <span v-if="passing !== undefined && !finding" class="pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full border border-line-subtle bg-card/80 px-3 py-1 text-2xs font-medium text-muted shadow-sm backdrop-blur-xl first-letter:uppercase" data-passing-day>{{
-                        formatDayHeading(passing)
-                    }}</span>
-                </Transition>
                 <!-- Back to the newest, once the reader has scrolled away from it, saying what came in meanwhile. -->
                 <Transition enter-active-class="transition duration-150" leave-active-class="transition duration-100" enter-from-class="translate-y-2 opacity-0" leave-to-class="translate-y-2 opacity-0">
                     <button

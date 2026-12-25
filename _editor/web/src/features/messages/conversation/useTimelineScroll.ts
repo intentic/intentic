@@ -5,41 +5,26 @@ import type { TimelineEntry } from "../../../models/messages/conversations";
 // WHERE THE READER STANDS IN A CONVERSATION. It opens at its newest message, or, when more came unread than the pane
 // holds, at the line where that begins, so the reader starts where they left off. While they are at the bottom it follows:
 // new messages, a picture that took its height, the composer growing over it. Scrolled up to read, nothing moves them:
-// what comes in meanwhile is counted, for the press that brings them back. And as they scroll, the day they are passing
-// through is said at the top, for as long as they do.
+// what comes in meanwhile is counted, for the press that brings them back. And the day whose messages are at the top of
+// the pane is known for as long as they are, at the newest message too, for the bar over it to say (ConversationBar.vue).
 
 const NEAR_BOTTOM_PX = 120;
 // Where the unread line lands when the conversation opens on it: a little context stays above it.
 const UNREAD_FROM_TOP_PX = 64;
-// How long the day stays after the last scroll.
-const DAY_LINGERS_MS = 900;
 // How long the place it opened at is still being found: pictures and files take their heights after it is first drawn.
 const SETTLES_MS = 3000;
 
-// A day's own heading counts as in sight until it has left by its height.
-const HEADING_PX = 24;
+// How far below the pane's top edge what scrolls up dissolves (Conversation.vue): what is above that is out of sight.
+const DISSOLVES_PX = 12;
 
 const nearBottom = (element: HTMLElement): boolean => element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM_PX;
 const received = (entries: readonly TimelineEntry[]): number => entries.filter((entry) => entry.kind === `message` && entry.message.direction === `in`).length;
 
-/** The day being scrolled through, for as long as the reader scrolls: `passing`, set by `pass` and gone by itself. */
-const usePassingDay = () => {
-    const passing = ref<number>();
-    let lingering: ReturnType<typeof setTimeout> | undefined;
-    const clear = (): void => {
-        clearTimeout(lingering);
-        passing.value = undefined;
-    };
-    const pass = (scroller: HTMLElement): void => {
-        clearTimeout(lingering);
-        const top = scroller.getBoundingClientRect().top;
-        // The last day begun above the pane's top edge; its own heading, while in sight, says it better than this would.
-        const day = [...scroller.querySelectorAll<HTMLElement>(`[data-day]`)].findLast((section) => section.getBoundingClientRect().top < top - HEADING_PX);
-        passing.value = day === undefined ? undefined : Number(day.dataset[`day`]);
-        lingering = setTimeout(clear, DAY_LINGERS_MS);
-    };
-    onBeforeUnmount(clear);
-    return { passing, pass, clear };
+/** The day whose messages are at the top of the pane; none while a day's own heading is there and says it. */
+const dayAtTop = (pane: HTMLElement): number | undefined => {
+    const edge = pane.getBoundingClientRect().top + DISSOLVES_PX;
+    const heading = [...pane.querySelectorAll<HTMLElement>(`[data-day]`)].findLast((each) => each.getBoundingClientRect().top <= edge);
+    return heading === undefined || heading.getBoundingClientRect().bottom > edge ? undefined : Number(heading.dataset[`day`]);
 };
 
 /** Whether the place the conversation opened at is still being found: from `begin` until it has had its time, or `settle`. */
@@ -98,7 +83,8 @@ export const useTimelineScroll = (
     const missed = ref(0);
     /** The pane has a size: what tells the reads model it is really showing. */
     const visible = ref(false);
-    const { passing, pass, clear } = usePassingDay();
+    /** The day whose messages are at the top of the pane (dayAtTop). */
+    const day = ref<number>();
     let opened = false;
     const { begin, settle, settling } = useSettling();
 
@@ -153,11 +139,7 @@ export const useTimelineScroll = (
             return;
         }
         atBottom.value = nearBottom(pane);
-        if (atBottom.value || !opened || settling()) {
-            clear();
-        } else {
-            pass(pane);
-        }
+        day.value = dayAtTop(pane);
     };
 
     /** Brings one message to the middle of the pane and lights what it says for a moment. */
@@ -178,9 +160,10 @@ export const useTimelineScroll = (
             } else if (opened && atBottom.value) {
                 toNewest();
             }
+            day.value = visible.value ? dayAtTop(pane) : undefined;
         },
         settle,
     );
 
-    return { atBottom, missed, visible, passing, onScroll, toNewest, followNext, find, /** The reader is taken somewhere by other means: the place it opened at is no longer sought. */ settle };
+    return { atBottom, missed, visible, day, onScroll, toNewest, followNext, find, /** The reader is taken somewhere by other means: the place it opened at is no longer sought. */ settle };
 };
