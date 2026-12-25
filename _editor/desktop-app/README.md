@@ -10,6 +10,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - Only a person's press switches the view or raises the window. A run that needs an answer flashes the taskbar or sends a notification.
 - Browser tabs, history and bookmarks are files on this computer and ask no server of Intentic's. A sign-in moves to a sandbox only on a yes given that time.
 - A tab taken out of the strip moves with its page still running.
+- What a page has on the browser's bar (`browser/bar.rs`) it says in words; the browser draws it. A page never draws there.
 - A tab sleeps (`browser/rest.rs`) only if it can come back as it was.
 - A page read as a document (`browser/reading.rs`) runs no code of its site's and sends no cookie.
 - What the browser's page calls must be in `capabilities/browser.json` and `browser/engine/calls.rs` too.

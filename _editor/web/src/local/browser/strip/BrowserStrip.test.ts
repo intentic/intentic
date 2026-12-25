@@ -76,10 +76,34 @@ it(`is the same over This computer, which is what is in front there and no tab i
     expect(place.querySelector(`[role="tab"][aria-selected="true"]`)).toBeNull();
     // What is pressed on it is done in the browser's window.
     place.querySelector<HTMLElement>(`[role="tab"]`)?.click();
-    place.querySelector<HTMLElement>(`[data-place="shop"]`)?.click();
+    place.querySelector<HTMLElement>(`button[aria-label="New tab"]`)?.click();
     await nextTick();
-    expect(acts).toEqual([
-        { do: `select`, id: 3 },
-        { do: `sandbox`, path: `/?sandbox=shop` },
-    ]);
+    expect(acts).toEqual([{ do: `select`, id: 3 }, { do: `open` }]);
+});
+
+describe(`the sandboxes`, () => {
+    const box = (id: string, needsYou?: number) => ({ id, name: id, ...(needsYou === undefined ? {} : { needsYou }) });
+    const many: LocalBrowserRoster = { ...roster, sandboxes: [box(`Shop`, 1), box(`Docs`, 2), box(`Lab`, 4), box(`Quiet`)] };
+    const inTab = (id: number, sandbox: string) => ({ ...news, id, url: `https://app.example/s/${sandbox}`, title: `Agents`, drawn: `editor` as const, sandbox });
+    const open: LocalBrowserState = { ...state, tabs: [news, inTab(4, `Shop`), inTab(5, `Docs`)], active: 4 };
+    const strip = async (screen: boolean) => (await mount(BrowserStrip, { ...own, roster: many, state: { ...open, screen } })).place;
+    const newTab = (place: HTMLElement): string | null | undefined => place.querySelector(`button[aria-label^="New tab"]`)?.getAttribute(`aria-label`);
+
+    it(`stand on the strip as the tabs they are open in, and only those`, async () => {
+        const place = await strip(false);
+        const labels = [...place.querySelectorAll(`[role="tab"] .truncate`)].map((label) => label.textContent);
+        expect(labels).toEqual([`News`, `Shop`, `Docs`]);
+        expect(place.textContent).not.toContain(`Lab`);
+    });
+
+    it(`say what waits in one on its tab, but for the one in front, and in the ones not open on the +`, async () => {
+        const place = await strip(false);
+        const waits = (id: number) => place.querySelector(`[data-tab-id="${id}"] .tab-waits`)?.getAttribute(`aria-label`);
+        expect([waits(4), waits(5)]).toEqual([undefined, `2 need you`]);
+        expect(newTab(place)).toBe(`New tab, 4 need you`);
+    });
+
+    it(`leave the + as it is where the clock of the screen's bar counts them all`, async () => {
+        expect(newTab(await strip(true))).toBe(`New tab`);
+    });
 });

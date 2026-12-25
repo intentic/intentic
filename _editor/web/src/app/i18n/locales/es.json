@@ -7166,6 +7166,13 @@
             "privateNote": "Sin historial, sin sesiones guardadas, sin agentes.",
             "pinTab": "Fijar pestaña",
             "unpinTab": "Desfijar pestaña",
+            "pageBar": "Controles de {name}",
+            "newTab": {
+                "placeholder": "Busca, escribe una URL o nombra un sandbox",
+                "sites": "Sitios más visitados",
+                "signedOut": "Inicia sesión para abrir tus sandboxes",
+                "none": "Todavía no hay sandboxes"
+            },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Esta vez",
             "extensions": "Extensiones",

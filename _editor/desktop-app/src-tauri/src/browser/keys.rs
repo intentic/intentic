@@ -55,7 +55,7 @@ pub enum Chord {
     BookmarksBar,
     Along(isize),
     Nth(u8),
-    /// One of the person's sandboxes, by its place at the strip's left end.
+    /// One of the person's sandboxes, by its place in their list.
     Sandbox(u8),
     Back,
     Forward,
@@ -66,20 +66,20 @@ pub enum Chord {
     Read,
 }
 
-impl Chord {
-    /// Whether it is the browser's in a sandbox too, which has uses of its own for the rest: Ctrl+W is a terminal's and an
-    /// editor's, and there is no tab there to close.
-    pub fn leaves_a_sandbox(self) -> bool {
-        matches!(
-            self,
+/// Whether `key`, pressed for `chord`, is the browser's in a sandbox too, which has uses of its own for the rest: Ctrl+W
+/// closes a file there, Ctrl+L clears a terminal, and F5 reloads a page an agent has open. The address bar over it is F6's.
+pub fn leaves_a_sandbox(key: Key, chord: Chord) -> bool {
+    key == Key::F6
+        || matches!(
+            chord,
             Chord::NewTab
                 | Chord::NewWindow
                 | Chord::PrivateWindow
                 | Chord::ReopenTab
                 | Chord::Along(_)
                 | Chord::Nth(_)
+                | Chord::Sandbox(_)
         )
-    }
 }
 
 /// What a press asks of the browser, or nothing: then it is the page's.
@@ -160,19 +160,22 @@ mod tests {
             (Key::Char('n'), CTRL),
             (Key::Tab, CTRL),
             (Key::Char('1'), CTRL),
+            (Key::Char('1'), ALT),
+            (Key::F6, Held::default()),
         ] {
-            assert!(chord(key, held).unwrap().leaves_a_sandbox(), "{key:?}");
+            let chord = chord(key, held).unwrap();
+            assert!(leaves_a_sandbox(key, chord), "{key:?}");
         }
         for (key, held) in [
             (Key::Char('w'), CTRL),
             (Key::Char('l'), CTRL),
             (Key::Char('r'), CTRL),
             (Key::Char('h'), CTRL),
-            (Key::Char('1'), ALT),
             (Key::Left, ALT),
             (Key::F5, Held::default()),
         ] {
-            assert!(!chord(key, held).unwrap().leaves_a_sandbox(), "{key:?}");
+            let chord = chord(key, held).unwrap();
+            assert!(!leaves_a_sandbox(key, chord), "{key:?}");
         }
     }
 

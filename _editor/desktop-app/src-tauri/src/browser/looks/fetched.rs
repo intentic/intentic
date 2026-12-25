@@ -1,4 +1,4 @@
-//! A stylesheet or picture a page shows and may not read, fetched again for the script that looks at it (looks.rs). What it
+//! A stylesheet, picture or manifest a page names and may not read, fetched again for the script that looks at it (looks.rs). What it
 //! gets a page can read in turn, so it is only ever what anybody could fetch: asked for with no cookie, answered as the kind
 //! it was asked for as, and from the internet alone where the page is of the internet.
 
@@ -18,6 +18,8 @@ use tokio::sync::Semaphore;
 pub enum What {
     Style,
     Picture,
+    /// What a site says of itself as an app: its shortcuts, for the bar (bar.rs).
+    Manifest,
     /// A page to be read as a document (reading.rs), which no page's script asks for.
     #[serde(skip)]
     Page,
@@ -28,6 +30,7 @@ impl What {
         match self {
             What::Style => 4 << 20,
             What::Picture => 8 << 20,
+            What::Manifest => 256 << 10,
             What::Page => 4 << 20,
         }
     }
@@ -35,6 +38,7 @@ impl What {
     fn accepts(self) -> &'static str {
         match self {
             What::Style => "text/css,*/*;q=0.1",
+            What::Manifest => "application/manifest+json,application/json;q=0.9",
             What::Picture => "image/avif,image/webp,image/svg+xml,image/*,*/*;q=0.8",
             // Written for reading first, where its site has it so.
             What::Page => "text/markdown,text/html;q=0.9,application/xhtml+xml;q=0.8",
@@ -45,6 +49,9 @@ impl What {
         match self {
             What::Style => kind.starts_with("text/css"),
             What::Picture => kind.starts_with("image/"),
+            What::Manifest => ["application/manifest+json", "application/json"]
+                .iter()
+                .any(|manifest| kind.starts_with(manifest)),
             What::Page => ["text/markdown", "text/html", "application/xhtml+xml"]
                 .iter()
                 .any(|page| kind.starts_with(page)),
@@ -153,7 +160,7 @@ async fn ask(what: What, url: Url, page: &Url) -> Option<Found> {
         }
     }
     let body = match what {
-        What::Style => String::from_utf8_lossy(&bytes).into_owned(),
+        What::Style | What::Manifest => String::from_utf8_lossy(&bytes).into_owned(),
         // One written another way is for the engine, which knows them all.
         What::Page => String::from_utf8(bytes).ok()?,
         What::Picture => {

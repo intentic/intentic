@@ -19,6 +19,7 @@ import { here, isPage, page } from "../lib/routes/links";
 import { useGuestFence } from "./guestFence";
 import SkipToContent from "./SkipToContent.vue";
 import { markBoot } from "../app/perf/boot";
+import { useBrowserBar } from "./browserBar";
 import { announceBrowserSandbox } from "../app/environments/presence/intenticBrowser";
 import { activeSandboxId } from "../app/storage/activeSandbox";
 import {
@@ -71,8 +72,9 @@ holdFirstScreenUntil(loadChunk(mobile.value ? loadShellMobile : loadShellDesktop
 useExtensionHost();
 // A guest is kept to the screens the daemon answers it on.
 useGuestFence();
-// The strip over this page in Intentic Browser lights the sandbox it is on. From here on: the route has chosen it by now.
+// This page's tab in Intentic Browser is called by the sandbox it is on. From here on: the route has chosen it by now.
 watch(activeSandboxId, announceBrowserSandbox, { immediate: true });
+useBrowserBar();
 // The agents tile's inputs and a placed-elsewhere chat's read marker; shared so both chromes need only one watch.
 watchAgentsScope();
 const addsOnHome = useAddsOnHome();

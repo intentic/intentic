@@ -7166,6 +7166,13 @@
             "privateNote": "No history, no sign-ins kept, no agents.",
             "pinTab": "Pin tab",
             "unpinTab": "Unpin tab",
+            "pageBar": "{name}'s controls",
+            "newTab": {
+                "placeholder": "Search, type a URL or name a sandbox",
+                "sites": "Sites you visit most",
+                "signedOut": "Sign in to open your sandboxes",
+                "none": "No sandboxes yet"
+            },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "This time",
             "extensions": "Extensions",

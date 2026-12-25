@@ -5,7 +5,7 @@
 //!
 //! Where a program may not know where the pointer is (Wayland), it is put back by its buttons and its menu alone.
 
-use super::own_window::{self, Thing};
+use super::own_window;
 use super::{view, Browser};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,7 +30,8 @@ static WATCHES: AtomicBool = AtomicBool::new(false);
 /// What the strip's page hears of a window held over it.
 #[derive(Debug, Clone, Serialize)]
 struct Docking {
-    thing: Thing,
+    /// Its tab.
+    id: u32,
     x: f64,
     viewport: f64,
     now: Now,
@@ -91,7 +92,7 @@ pub fn taken_hold_of(app: &AppHandle, label: &str) {
 }
 
 /// On the main thread.
-fn watch(app: &AppHandle, label: &str, (strip, thing): (String, Thing)) {
+fn watch(app: &AppHandle, label: &str, (strip, id): (String, u32)) {
     let Some((at, stood)) = pointer(app).zip(view::stood(app, label)) else {
         return WATCHES.store(false, Ordering::SeqCst);
     };
@@ -99,7 +100,7 @@ fn watch(app: &AppHandle, label: &str, (strip, thing): (String, Thing)) {
         app: app.clone(),
         label: label.to_string(),
         strip,
-        thing,
+        id,
         grip: (
             at.x - f64::from(stood.corner.0),
             at.y - f64::from(stood.corner.1),
@@ -125,7 +126,8 @@ struct Held {
     /// Its window.
     label: String,
     strip: String,
-    thing: Thing,
+    /// The tab in it.
+    id: u32,
     /// Where in the window the pointer holds it.
     grip: (f64, f64),
 }
@@ -166,7 +168,7 @@ impl Held {
             return;
         };
         let docking = Docking {
-            thing: self.thing.clone(),
+            id: self.id,
             x: at.x - zone.left,
             viewport: zone.width,
             now,

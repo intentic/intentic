@@ -1,8 +1,8 @@
 import { onBeforeUnmount, onMounted, readonly, type Ref, shallowRef } from "vue";
-import type { LocalBrowserCarry, LocalBrowserDocking, LocalBrowserHost, LocalBrowserPointer, LocalBrowserThing } from "../../../app/environments/localHost";
+import type { LocalBrowserCarry, LocalBrowserDocking, LocalBrowserHost, LocalBrowserPointer } from "../../../app/environments/localHost";
 import type { Point, StripCarrier } from "../../../features/browsers/strip/stripCarry";
 
-/* TABS AND SANDBOXES IN WINDOWS OF THEIR OWN, as this strip has its hand in it: what a drag off it tells the app, whose
+/* TABS IN WINDOWS OF THEIR OWN, as this strip has its hand in it: what a drag off it tells the app, whose
    window follows the pointer, and what the app tells of a window dragged back over it. */
 
 const pointer = ({ x, y }: Point): LocalBrowserPointer => ({ x, y, viewport: window.innerWidth });
@@ -12,13 +12,12 @@ const pointer = ({ x, y }: Point): LocalBrowserPointer => ({ x, y, viewport: win
 const FREE_FROM = 132;
 
 /**
- * What carries a thing of the strip off it: `thingOf` its id, and `placeOf` where on the whole strip a place of its run is.
+ * What carries a tab off the strip: `placeOf` is where on the whole strip a place of its run is.
  * The steps go one after another, and of the moves that come while one is away only the newest does: a pointer says more of
  * them in a second than a window can be moved in.
  */
 export const stripCarrier = (
     carry: (step: LocalBrowserCarry) => Promise<void>,
-    thingOf: (id: string) => LocalBrowserThing,
     placeOf: (id: string, to: number) => number,
 ): StripCarrier => {
     let carried = ``;
@@ -46,7 +45,7 @@ export const stripCarrier = (
     return {
         lift: (id, at, grip) => {
             carried = id;
-            say({ do: `lift`, thing: thingOf(id), at: pointer(at), grip: [Math.max(grip.x, FREE_FROM), grip.y] });
+            say({ do: `lift`, id: Number(id), at: pointer(at), grip: [Math.max(grip.x, FREE_FROM), grip.y] });
         },
         move: (at, over) => say({ do: `move`, at: pointer(at), over }),
         drop: (landed) => say(landed?.to === undefined ? { do: `drop` } : { do: `drop`, to: placeOf(carried, landed.to) }),
@@ -56,15 +55,16 @@ export const stripCarrier = (
 
 /** A window on its way back over this strip, `x` its pointer in this page's pixels. */
 export interface Docking {
-    readonly thing: LocalBrowserThing;
+    /** The tab in it. */
+    readonly id: number;
     readonly x: number;
 }
 
 /** The window held over the strip now, if any, and `dropped` with the one let go there. */
 export const useDocking = (host: LocalBrowserHost, dropped: (docking: Docking) => void): Readonly<Ref<Docking | undefined>> => {
     const held = shallowRef<Docking>();
-    const hear = ({ thing, x, viewport, now }: LocalBrowserDocking): void => {
-        const docking = { thing, x: (x * window.innerWidth) / viewport };
+    const hear = ({ id, x, viewport, now }: LocalBrowserDocking): void => {
+        const docking = { id, x: (x * window.innerWidth) / viewport };
         if (now === `dropped`) {
             dropped(docking);
         }

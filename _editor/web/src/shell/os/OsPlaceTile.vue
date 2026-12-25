@@ -1,8 +1,6 @@
-<!-- A SANDBOX ON A BAR, its logo to press: Intentic OS's bar (OsBar.vue) and the left end of Intentic Browser's strip
-     (local/browser/places/BrowserPlaces.vue) draw the same one. What waits for its reader there is a small count in the upper right
-     corner, and whether it is awake a dot in the lower right, neither ever dimmed. The logo's strength is the only thing
-     that says which one is gone into; one that cannot be reached now is fainter still, and grey. One in a window of its own
-     (`out`, the strip's alone) has a ring round it, lit while that window has the keyboard. -->
+<!-- A SANDBOX ON INTENTIC OS'S BAR (OsBar.vue), its logo to press. What waits for its reader there is a small count in the
+     upper right corner, and whether it is awake a dot in the lower right, neither ever dimmed. The logo's strength is the
+     only thing that says which one is gone into; one that cannot be reached now is fainter still, and grey. -->
 <script setup lang="ts">
 import { SandboxLogo } from "@intentic/ui";
 import type { ViewBadge } from "@intentic/extension-api";
@@ -10,13 +8,12 @@ import { fadedPresence, type SandboxPresence } from "../../client/sandbox/wake/s
 import SandboxPresenceDot from "../../components/rail/SandboxPresenceDot.vue";
 import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
 
-const { presence, current, out } = defineProps<{
+const { presence, current } = defineProps<{
     name: string;
     image: string | null;
     presence: SandboxPresence | undefined;
     badge: ViewBadge | undefined;
     current: boolean;
-    out?: `apart` | `front` | undefined;
 }>();
 </script>
 
@@ -25,7 +22,6 @@ const { presence, current, out } = defineProps<{
         type="button"
         class="os-place-tile group relative flex shrink-0 items-center justify-center rounded-md"
         :aria-current="current ? `true` : undefined"
-        :data-out="out"
     >
         <!-- The logo alone is dimmed, so the count and the dot beside it keep their full colour. -->
         <span
@@ -33,7 +29,7 @@ const { presence, current, out } = defineProps<{
             :class="
                 fadedPresence(presence)
                     ? `opacity-30 grayscale`
-                    : current || out !== undefined
+                    : current
                       ? `opacity-100`
                       : `opacity-45 group-hover:opacity-100 group-focus-visible:opacity-100`
             "
@@ -51,15 +47,6 @@ const { presence, current, out } = defineProps<{
 .os-place-tile {
     width: var(--icon-rail-tile-size);
     height: var(--icon-rail-tile-size);
-}
-
-.os-place-tile[data-out] {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-content) 45%, transparent);
-    transition: box-shadow 160ms ease;
-}
-
-.os-place-tile[data-out="front"] {
-    box-shadow: inset 0 0 0 1px var(--color-primary-500);
 }
 
 .os-place-tile:focus-visible {

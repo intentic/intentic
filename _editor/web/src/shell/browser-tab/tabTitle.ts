@@ -1,4 +1,5 @@
 import { t } from "@intentic/ui/i18n";
+import { inIntenticBrowser } from "../../app/environments/presence/intenticBrowser";
 import { showTabIcon } from "./tabIcon";
 import { type TabMark, tabTitle } from "./tabSignal";
 
@@ -13,7 +14,8 @@ let mark: TabMark | undefined;
 let logo: string | undefined;
 
 const write = (): void => {
-    const title = tabTitle(own ?? page, mark, t(`shell.browserTab.offline`));
+    // A tab of Intentic Browser's has the sandbox's logo, its name and what waits in it: the page is asked for its own name alone.
+    const title = inIntenticBrowser() ? (own ?? page ?? ``) : tabTitle(own ?? page, mark, t(`shell.browserTab.offline`));
     // Only a real change: a browser marks a background tab whose title was set, even to what it already said.
     if (document.title !== title) {
         document.title = title;

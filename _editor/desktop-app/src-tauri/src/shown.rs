@@ -20,9 +20,10 @@ const SHOWN_EVENT: &str = "intentic-desktop-shown";
 struct Sight {
     /// It is on screen itself.
     shown: bool,
-    /// The editor's pages only, the workspace's and those in Intentic Browser's windows: a window on screen draws what
-    /// this page reads of the sandboxes ([`draws_presence`]), so it goes on reading them though nobody sees the page itself. Until 2026-12-21 it stopped as This computer took its
-    /// place, and nothing else in the app can ask a sandbox anything.
+    /// One of the editor's pages only, the workspace's or a sandbox's tab in Intentic Browser ([`reads`]): a window on
+    /// screen draws what this page reads of the sandboxes ([`draws_presence`]), so it goes on reading them though nobody
+    /// sees the page itself. Until 2026-12-21 it stopped as This computer took its place, and nothing else in the app can
+    /// ask a sandbox anything.
     mirrored: bool,
 }
 
@@ -92,6 +93,27 @@ fn presence_on_screen(app: &AppHandle, gone: Option<&str>) -> bool {
         })
 }
 
+/// Whether page `label` is the one that goes on reading how all the sandboxes stand while it is not seen itself: every tab
+/// with a sandbox in it can, and one asking them is enough.
+fn reads(app: &AppHandle, label: &str) -> bool {
+    if crate::frame::face(app, WORKSPACE).is_some() {
+        return label == WORKSPACE;
+    }
+    crate::browser::editor::reader(app).as_deref() == Some(label)
+}
+
+/// A tab of the browser's with the editor in it went, which may have been the one that reads. With none left that can,
+/// what the last one said is nobody's word any more.
+pub fn reader_gone(app: &AppHandle) {
+    let is_read = crate::frame::face(app, WORKSPACE).is_some()
+        || crate::browser::editor::reader(app).is_some();
+    if is_read {
+        tell_readers(app, None);
+    } else {
+        crate::presence::heard(app, Vec::new());
+    }
+}
+
 /// The pages that read how the sandboxes stand hear whether anything on screen draws it ([`Sight::mirrored`]).
 fn tell_readers(app: &AppHandle, gone: Option<&str>) {
     let workspace = crate::frame::face(app, WORKSPACE);
@@ -104,9 +126,9 @@ fn tell_readers(app: &AppHandle, gone: Option<&str>) {
     }
 }
 
-/// The page `label` is gone: one built under the same name is told afresh.
-pub fn forget(label: &str) {
-    TOLD.lock().unwrap().remove(label);
+/// The page `label` is gone: one built under the same name is told afresh. Whether there was one.
+pub fn forget(label: &str) -> bool {
+    TOLD.lock().unwrap().remove(label).is_some()
 }
 
 /// Record `sight` for `label` and answer what it was told before; nothing before its first telling.
@@ -157,8 +179,7 @@ fn tell_without(window: &View, always: bool, gone: Option<&str>) {
     let app = window.app_handle();
     let sight = Sight {
         shown: on_screen(window),
-        mirrored: (window.label() == WORKSPACE || crate::browser::editor::is(window.label()))
-            && presence_on_screen(app, gone),
+        mirrored: reads(app, window.label()) && presence_on_screen(app, gone),
     };
     let before = record(&TOLD, window.label(), sight);
     let moved = before.map(|before| before.shown) != Some(sight.shown);

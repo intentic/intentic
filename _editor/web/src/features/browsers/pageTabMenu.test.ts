@@ -80,6 +80,14 @@ describe(`a web page tab's own menu`, () => {
         );
     });
 
+    test(`offers no second one of what has only one tab, and the settings of what has them`, () => {
+        const act = { ...actions(), duplicate: undefined, settings: () => act.calls.push(`settings`) };
+        const menu = tabMenu({ page: page(`a`), pages: [page(`a`)], closed: [], words: { ...words, settings: `Settings` }, act });
+        expect(rows(menu)).toBe(`Reload | Copy address | Settings | — | Close tab`);
+        run(menu, `Settings`);
+        expect(act.calls).toEqual([`settings`]);
+    });
+
     test(`mutes a tab the window can say the sound of, and unmutes a muted one`, () => {
         const act = actions();
         const playing = page(`a`, { audible: true, muted: false });

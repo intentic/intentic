@@ -9,7 +9,7 @@
 //! What comes back is asleep (tabs.rs `Tab::asleep`): it loads when it is looked at, not all at once.
 
 use super::stands::{self, Stands};
-use super::tabs::Tab;
+use super::tabs::{Drawn, Tab};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -38,7 +38,10 @@ pub struct KeptTab {
     pub favicon: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
-    /// Whose page of its own it is (tabs.rs `Tab::sandbox`).
+    /// The editor draws it (tabs.rs `Tab::drawn`), and the sandbox it is of. In a file from before 2026-12-25 a sandbox alone
+    /// says so: until then only its apps were tabs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn: Option<Drawn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<String>,
     /// It was in a window of its own, there.
@@ -65,12 +68,9 @@ pub struct Kept {
     pub tabs: Vec<KeptTab>,
     #[serde(default)]
     pub active: usize,
-    /// The sandbox in front of them (editor.rs).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sandbox: Option<String>,
-    /// The window is one a sandbox was taken out to (own_window.rs), there.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub out: Option<Frame>,
+    /// The sandbox in front of them, in a file from before a sandbox was a tab (2026-12-25): one of them now.
+    #[serde(default, skip_serializing)]
+    sandbox: Option<String>,
 }
 
 impl Kept {
@@ -87,7 +87,6 @@ impl Kept {
         });
         (!pages.is_empty()).then(|| Kept {
             sandbox: None,
-            out: None,
             active: before.saturating_sub(1),
             tabs: pages
                 .into_iter()
@@ -96,13 +95,47 @@ impl Kept {
                     title: tab.title.clone(),
                     favicon: tab.favicon.clone().filter(|icon| icon.len() <= ICON_MAX),
                     pinned: tab.pinned,
+                    drawn: tab.drawn,
                     sandbox: tab.sandbox.clone(),
                     out: tab.frame.filter(|_| tab.window.is_some()),
                     reading: tab.reading.map(|reading| reading.at),
-                    stands: stands.kept(tab.id, &tab.url),
+                    // The editor finds its own way back to where it was, by its address.
+                    stands: match tab.drawn {
+                        Some(_) => stands::Kept::default(),
+                        None => stands.kept(tab.id, &tab.url),
+                    },
                 })
                 .collect(),
         })
+    }
+}
+
+impl Kept {
+    /// As a file from before a sandbox was a tab has it, with the one in front of its tabs among them, `at` its address.
+    fn brought_up(mut self, at: &impl Fn(&str) -> String) -> Self {
+        for tab in &mut self.tabs {
+            if tab.sandbox.is_some() && tab.drawn.is_none() {
+                tab.drawn = Some(Drawn::App);
+            }
+        }
+        if let Some(sandbox) = self.sandbox.take() {
+            self.tabs.insert(
+                0,
+                KeptTab {
+                    url: at(&sandbox),
+                    title: None,
+                    favicon: None,
+                    pinned: false,
+                    drawn: Some(Drawn::Editor),
+                    sandbox: Some(sandbox),
+                    out: None,
+                    reading: None,
+                    stands: stands::Kept::default(),
+                },
+            );
+            self.active = 0;
+        }
+        self
     }
 }
 
@@ -139,7 +172,8 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn load(file: PathBuf) -> Self {
+    /// `at` is the address a sandbox is at.
+    pub fn load(file: PathBuf, at: impl Fn(&str) -> String) -> Self {
         let Written {
             places,
             windows,
@@ -149,11 +183,15 @@ impl Session {
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
+        let brought_up = |kept: Vec<Kept>| -> Vec<Kept> {
+            let kept = kept.into_iter();
+            kept.map(|kept| kept.brought_up(&at)).collect()
+        };
         Session {
             file,
             places,
-            left: windows,
-            closed,
+            left: brought_up(windows),
+            closed: brought_up(closed),
             restarting,
             ..Session::default()
         }
@@ -246,6 +284,7 @@ mod tests {
                     title: None,
                     favicon: None,
                     pinned: false,
+                    drawn: None,
                     sandbox: None,
                     out: None,
                     reading: None,
@@ -254,8 +293,11 @@ mod tests {
                 .collect(),
             active,
             sandbox: None,
-            out: None,
         }
+    }
+
+    fn at(sandbox: &str) -> String {
+        format!("https://app.test/?sandbox={sandbox}")
     }
 
     fn of(tabs: &[Tab], active: Option<u32>) -> Option<Kept> {
@@ -303,6 +345,32 @@ mod tests {
     }
 
     #[test]
+    fn a_window_kept_before_a_sandbox_was_a_tab_has_it_as_one() {
+        let old = r#"{"tabs":[{"url":"https://a.test/"},{"url":"https://app.test/s/b/x","sandbox":"b"}],"active":1,"sandbox":"a","out":{"x":1,"y":2,"width":3,"height":4}}"#;
+        let old: Kept = serde_json::from_str(old).unwrap();
+        let now = old.brought_up(&at);
+        let tabs: Vec<_> = now
+            .tabs
+            .iter()
+            .map(|tab| (tab.url.as_str(), tab.drawn, tab.sandbox.as_deref()))
+            .collect();
+        assert_eq!(
+            tabs,
+            [
+                (
+                    "https://app.test/?sandbox=a",
+                    Some(Drawn::Editor),
+                    Some("a")
+                ),
+                ("https://a.test/", None, None),
+                ("https://app.test/s/b/x", Some(Drawn::App), Some("b")),
+            ]
+        );
+        assert_eq!(now.active, 0, "it was in front of them");
+        assert_eq!(now.clone().brought_up(&at), now);
+    }
+
+    #[test]
     fn an_icon_too_long_to_keep_is_left_out() {
         let mut open = tabs(&["https://a.test/"]);
         open[0].favicon = Some("x".repeat(ICON_MAX + 1));
@@ -314,7 +382,7 @@ mod tests {
     fn a_run_leaves_its_places_and_open_windows_to_the_next() {
         let file =
             std::env::temp_dir().join(format!("intentic-session-{}.json", std::process::id()));
-        let mut run = Session::load(file.clone());
+        let mut run = Session::load(file.clone(), at);
         run.keep("", Some(kept(&["https://home.test/"], 0)));
         run.keep("/code/shop", Some(kept(&["http://localhost:5173/"], 0)));
         run.closed_window(kept(&["https://closed.test/"], 0));
@@ -325,7 +393,7 @@ mod tests {
         assert_eq!(run.unsaved(open()), Some((to.clone(), bytes.clone())));
         std::fs::write(to, bytes).unwrap();
 
-        let mut next = Session::load(file.clone());
+        let mut next = Session::load(file.clone(), at);
         std::fs::remove_file(file).unwrap();
         assert_eq!(
             next.place("/code/shop"),

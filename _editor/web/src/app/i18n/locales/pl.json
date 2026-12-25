@@ -17611,6 +17611,13 @@
             "privateNote": "Bez historii, bez zapamiętanych logowań, bez agentów.",
             "pinTab": "Przypnij kartę",
             "unpinTab": "Odepnij kartę",
+            "pageBar": "Przyciski: {name}",
+            "newTab": {
+                "placeholder": "Szukaj, wpisz adres URL lub nazwę sandboxa",
+                "sites": "Najczęściej odwiedzane strony",
+                "signedOut": "Zaloguj się, aby otworzyć swoje sandboxy",
+                "none": "Nie masz jeszcze sandboxów"
+            },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Tym razem",
             "extensions": "Rozszerzenia",

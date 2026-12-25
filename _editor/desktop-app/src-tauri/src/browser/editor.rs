@@ -1,21 +1,21 @@
-//! THE PERSON'S SANDBOXES IN THE BROWSER'S OWN WINDOW (2026-12-23): they stand at the left end of its strip, as they do on
-//! Intentic OS's bar, and a press shows one under the strip, in the place of a web page.
+//! THE PERSON'S SANDBOXES IN THE BROWSER'S OWN WINDOWS (2026-12-23; tabs since 2026-12-25): one opened there is a tab as a
+//! website is, with a page, an address and a way back of its own. All of them are found on a new tab, and nothing is on the
+//! strip that is not open.
 //!
-//! What is shown is the hosted editor, the page the workspace is (windows/hosted.rs), in a webview of the window's: one to a
-//! window, made at the first press, which goes from sandbox to sandbox itself. The stage lays it as it lays a tab's page, and
-//! it is no tab. It is on the app's own profile, signed in as the workspace is, never on the one web pages have; no
-//! capability names its label, so it reaches the app only by the links every hosted page does.
+//! What is drawn in such a tab is the hosted editor, the page the workspace is (windows/hosted.rs), in a webview of the
+//! window's (tabs.rs `Drawn`). It is on the app's own profile, signed in as the workspace is, never on the one web pages
+//! have; no capability names its label, so it reaches the app only by the links every hosted page does.
 //!
-//! Another of its own pages, opened from it (an app of the sandbox's, a panel), is a tab like a web page's, and is drawn as
-//! this one is.
+//! A SANDBOX HAS ONE TAB IN A WINDOW ([`open`]): asked for again, whatever asks, that one is come back to, and it is not left
+//! for a website typed into its address bar, which opens beside it. Another of the editor's pages opened from it (an app of
+//! the sandbox's, a panel) is a tab too.
 //!
 //! A private window has none of it, and neither has This computer, whose own rail holds the sandboxes.
 
-use super::session::Kept;
-use super::tabs::Tab;
+use super::tabs::{Drawn, Tab, Tabs};
 use super::view::{self, View};
 use super::{
-    act_on, changed, focus_front, own_window, pages, tell, Act, Browser, Host, Word, WINDOW,
+    act_on, bar, changed, focus_front, own_window, pages, tell, Act, Browser, Host, Word, WINDOW,
 };
 use crate::presence::Presence;
 use crate::setup_link::Roster;
@@ -26,34 +26,13 @@ use std::collections::HashMap;
 use std::time::Duration;
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url};
 
-/// The label prefix of a window's editor page.
+/// The label prefix of a tab's page that the editor draws.
 const LABEL: &str = "editor-";
 
 const EVENT: &str = "browser://roster";
 
 /// How long the page before it may be gone before the editor's is shown as it is, drawn or not.
 const DRAWS_WITHIN: Duration = Duration::from_secs(8);
-
-/// The editor's page in one window.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Editor {
-    /// Its page's, from the count the tabs' come from: the stage tells pages apart by it.
-    pub id: u32,
-    /// The sandbox it is on, by its own word or by where it was last sent.
-    pub sandbox: Option<String>,
-    /// In front of the tabs.
-    pub front: bool,
-    /// Where its page is made.
-    path: String,
-}
-
-/// What a host is told of the editor while it is in front.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(super) struct Shown {
-    page: u32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    sandbox: Option<String>,
-}
 
 pub(super) fn label(id: u32) -> String {
     format!("{LABEL}{id}")
@@ -89,123 +68,94 @@ pub(super) fn sandbox_in(path: &str) -> Option<String> {
         .filter(|id| crate::setup_link::is_sandbox_id(id))
 }
 
-impl Editor {
-    fn new(id: u32) -> Self {
-        Editor {
-            id,
-            sandbox: None,
-            front: false,
-            path: "/".to_string(),
-        }
-    }
-
-    /// One of its own for `sandbox`, on the view that was left on.
-    pub fn on(id: u32, sandbox: &str) -> Self {
-        let mut editor = Editor::new(id);
-        editor.sent(&path_of(sandbox), false);
-        editor
-    }
-
-    /// Sent to `path` and in front, its page `up` or not: whether that page is to be told. One already on the sandbox asked
-    /// for is left where the person left it.
-    fn sent(&mut self, path: &str, up: bool) -> bool {
-        self.front = true;
-        let sandbox = sandbox_in(path);
-        let there = up
-            && self.sandbox == sandbox
-            && sandbox.as_deref().is_some_and(|id| path == path_of(id));
-        if there {
-            return false;
-        }
-        self.path = path.to_string();
-        self.sandbox = sandbox.or_else(|| self.sandbox.take());
-        up
-    }
-
-    pub fn shown(&self) -> Shown {
-        Shown {
-            page: self.id,
-            sandbox: self.sandbox.clone(),
-        }
-    }
+/// `path` of the editor as an address. Pure.
+fn url_at(base: &str, path: &str) -> String {
+    format!("{}{path}", base.trim_end_matches('/'))
 }
 
-/// The editor of a window that comes back with one in front, on the sandbox it was on.
-pub(super) fn restored(kept: &Kept, id: impl FnOnce() -> u32) -> Option<Editor> {
-    let sandbox = kept.sandbox.as_ref()?;
-    Some(Editor::on(id(), sandbox))
+/// Where sandbox `id` is, by the editor served at `base`.
+pub(super) fn address_of(base: &str, id: &str) -> String {
+    url_at(base, &path_of(id))
+}
+
+/// Whether window `label`, which `host` is, has the person's sandboxes.
+fn has_them(label: &str, host: &Host) -> bool {
+    label.starts_with(WINDOW) && host.private.is_none()
+}
+
+/// The page of the editor's that address `url` is, asked for in window `label`: none where that has no sandboxes, and it is
+/// a website's address like any other.
+pub(super) fn path_in(app: &AppHandle, label: &str, url: &Url) -> Option<String> {
+    let origin = app_origin(&app.state::<AppState>());
+    let browser = app.state::<Browser>();
+    let has_them = browser
+        .hosts()
+        .get(label)
+        .is_some_and(|host| has_them(label, host));
+    (has_them && url.origin() == origin.origin()).then(|| path_under(url, &origin))
 }
 
 /* WHAT A HOST ASKS. */
 
-/// The editor in front in window `host`, at `path`: a sandbox, one's settings, or the way to a new one.
+/// Has the tab on what `path` names in front, one made for it where there is none; its id, and whether that one is on `path`
+/// already: one on the sandbox asked for is left where the person left it. Pure.
+fn turn_to(tabs: &mut Tabs, base: &str, path: &str, id: impl FnOnce() -> u32) -> (u32, bool) {
+    let sandbox = sandbox_in(path);
+    if let Some(there) = tabs.editor_on(sandbox.as_deref()).map(|tab| tab.id) {
+        tabs.select(there);
+        return (there, sandbox.is_some_and(|id| path == path_of(&id)));
+    }
+    let tab = Tab::drawn(id(), &url_at(base, path), Drawn::Editor, sandbox);
+    (tabs.open_editor(tab), true)
+}
+
+/// The editor in front in window `host`, at `path`: a sandbox, a page of one, or a page of the person's own.
 pub(super) fn open(app: &AppHandle, host: &str, path: &str) {
     let Some(path) = crate::machine_face::safe_face_path(Some(path)) else {
         return;
     };
+    let base = app.state::<AppState>().app_url();
     let browser = app.state::<Browser>();
-    let tell = {
+    let goes = {
         let mut hosts = browser.hosts();
-        let Some(held) = hosts
-            .get_mut(host)
-            .filter(|held| host.starts_with(WINDOW) && held.private.is_none())
-        else {
+        let Some(held) = hosts.get_mut(host).filter(|held| has_them(host, held)) else {
             return;
         };
-        let was = held.front();
-        let editor = held.editor.get_or_insert_with(|| Editor::new(browser.id()));
-        let page = view::of(app, &label(editor.id));
-        let tell = editor.sent(path, page.is_some()).then_some(page).flatten();
-        if held.front() != was {
+        let was = held.tab();
+        let (id, is_there) = turn_to(&mut held.tabs, &base, path, || browser.id());
+        if held.tab() != was {
             held.stage.turned();
         }
-        tell
+        let page = view::of(app, &label(id));
+        if let Some(tab) = held.tabs.get_mut(id).filter(|_| !is_there) {
+            if page.is_none() {
+                // Its page is made there instead.
+                tab.url = url_at(&base, path);
+            }
+        }
+        page.filter(|_| !is_there)
     };
-    if let Some(page) = tell {
+    if let Some(page) = goes {
         go(&page, path);
     }
     changed(app, host);
 }
 
-/// The page `editor` is drawn in, taken to `path` where it stands.
+/// The page the editor draws in a tab, taken to `path` where it stands.
 fn go(page: &View, path: &str) {
     let base = page.app_handle().state::<AppState>().app_url();
     let origin = Url::parse(&base)
         .map(|url| url.origin().ascii_serialization())
         .unwrap_or_default();
-    let target = format!("{}{path}", base.trim_end_matches('/'));
-    let script = crate::windows::scripts::open_in_place(&origin, path, &target);
+    let script = crate::windows::scripts::open_in_place(&origin, path, &url_at(&base, path));
     page.eval(&script);
 }
 
 /* ITS PAGE. */
 
-/// The editor's page in `host`'s window, made out of sight as large as `size`. On the main thread.
+/// The page of tab `id` in `host`'s window, one of the editor's at `url`, made out of sight as large as `size`. It is
+/// called what it says it is. On the main thread.
 pub(super) fn build(
-    app: &AppHandle,
-    host: &View,
-    editor: &Editor,
-    size: LogicalSize<f64>,
-) -> tauri::Result<View> {
-    let base = app.state::<AppState>().app_url();
-    let url: Url = format!("{}{}", base.trim_end_matches('/'), editor.path)
-        .parse()
-        .unwrap_or_else(|_| app_origin(&app.state::<AppState>()));
-    build_at(app, host, editor.id, url, size)
-}
-
-/// The page of tab `id`, one of the editor's own at `url`, which is called what that page says it is.
-pub(super) fn build_tab(
-    app: &AppHandle,
-    host: &View,
-    id: u32,
-    url: Url,
-    size: LogicalSize<f64>,
-) -> tauri::Result<View> {
-    build_at(app, host, id, url, size)
-}
-
-fn build_at(
     app: &AppHandle,
     host: &View,
     id: u32,
@@ -225,7 +175,6 @@ fn build_at(
     let window = host.window();
     let page = page_webview(app, &label(id), url)
         .focused(false)
-        // Of a tab alone: the editor in front of them is called after its sandbox (browser.rs `entitle`).
         .on_document_title_changed({
             let app = app.clone();
             move |_, title| super::hear(&app, id, Word::Title(title))
@@ -233,6 +182,7 @@ fn build_at(
     let page = window.add_child(page, LogicalPosition::new(0.0, 0.0), size)?;
     let _ = page.hide();
     pages::lay_over(app, host, &page, id);
+    pages::hear_steps(app, &page, id);
     crate::frame::borders(&window, &page);
     // As the workspace's page has them (windows.rs `build_workspace`).
     crate::offline::watch(&page, &origin);
@@ -242,6 +192,13 @@ fn build_at(
     Ok(View::Webview(page))
 }
 
+/// Page `label` begins to load, or has: said of every page of the editor's (windows/hosted.rs), and heard of a tab's.
+pub fn loads(app: &AppHandle, label: &str, loading: bool) {
+    if let Some(id) = id_of(label) {
+        super::hear(app, id, Word::Loading(loading));
+    }
+}
+
 /// Answers once `page`, one of Intentic's own, has drawn what it is to be seen with: a page just made has its whole screen to
 /// load first.
 pub(super) async fn has_drawn(page: &View) {
@@ -249,45 +206,68 @@ pub(super) async fn has_drawn(page: &View) {
     pages::has_drawn(page).await;
 }
 
-/// Whether page `label` is on screen in its window: any but an editor's that is behind a tab.
+/// Whether page `label` is on screen in its window: any but an editor's that is behind another tab.
 pub fn drawn(app: &AppHandle, label: &str) -> bool {
     let Some(id) = id_of(label) else {
         return true;
     };
     app.state::<Browser>()
         .with_host_of(id, |window, host| {
-            host.front() == Some(id) && crate::shell::shows(window)
+            host.tab() == Some(id) && crate::shell::shows(window)
         })
         .unwrap_or_default()
 }
 
-/// Its window went, or its page is built anew: nothing said of it holds for another.
-pub(super) fn gone(editor: &Editor) {
-    let label = label(editor.id);
+/// The page that reads how the sandboxes stand while none is looked at (shown.rs): the sandbox open longest.
+pub fn reader(app: &AppHandle) -> Option<String> {
+    let browser = app.try_state::<Browser>()?;
+    let hosts = browser.hosts();
+    let tabs = hosts.values().flat_map(|host| host.tabs.here());
+    let open = tabs.filter(|tab| tab.drawn == Some(Drawn::Editor) && !tab.asleep);
+    let first = open.filter(|tab| tab.sandbox.is_some()).map(|tab| tab.id);
+    first.min().map(label)
+}
+
+/// Tab `id` went: nothing said of a page of the editor's in it holds for another.
+pub(super) fn gone(app: &AppHandle, id: u32) {
+    let label = label(id);
     crate::windows::chrome::forget_chrome(&label);
-    crate::shown::forget(&label);
+    if crate::shown::forget(&label) {
+        crate::shown::reader_gone(app);
+    }
 }
 
 /* WHAT ITS PAGE SAYS. */
 
-/// The page `label` is on `sandbox` now, wherever it went from: its own menus and keys move it too.
-pub fn at(app: &AppHandle, label: &str, sandbox: Option<String>) {
+/// What page `label` says of its tab, and whether that is news to its window.
+fn hear_of(app: &AppHandle, label: &str, said: impl FnOnce(&mut Tab) -> bool) {
     let Some(id) = id_of(label) else {
         return;
     };
     let host = app.state::<Browser>().with_host_of(id, |label, host| {
-        let on = match host.editor.as_mut().filter(|editor| editor.id == id) {
-            Some(editor) => &mut editor.sandbox,
-            // A tab stays its sandbox's while its page says nothing of one.
-            None => &mut host.tabs.get_mut(id).filter(|_| sandbox.is_some())?.sandbox,
-        };
-        let moved = std::mem::replace(on, sandbox.clone()) != sandbox;
-        moved.then(|| label.to_string())
+        let is_news = host.tabs.get_mut(id).is_some_and(said);
+        is_news.then(|| label.to_string())
     });
     if let Some(host) = host.flatten() {
         tell(app, &host);
         super::save_soon(app);
     }
+}
+
+/// The page `label` is on `sandbox` now, wherever it went from: its own menus and keys move it too.
+pub fn at(app: &AppHandle, label: &str, sandbox: Option<String>) {
+    hear_of(app, label, |tab| {
+        // An app stays its sandbox's while its page says nothing of one.
+        if sandbox.is_none() && tab.drawn == Some(Drawn::App) {
+            return false;
+        }
+        std::mem::replace(&mut tab.sandbox, sandbox.clone()) != sandbox
+    });
+}
+
+/// The page `label` has these on the bar from now on (bar.rs).
+pub fn has_on_bar(app: &AppHandle, label: &str, items: Vec<bar::Item>) {
+    hear_of(app, label, |tab| bar::put(tab, items));
 }
 
 /// A link out of page `label` opens as a tab beside it, and so does another of the editor's own pages. Whether it did: a
@@ -348,12 +328,8 @@ fn open_page(app: &AppHandle, opener: u32, url: &Url, out: Option<Option<(f64, f
     let path = path_under(url, &app_origin(&app.state::<AppState>()));
     let browser = app.state::<Browser>();
     let from = browser.with_host_of(opener, |label, host| {
-        let editor = host.editor.as_ref().filter(|editor| editor.id == opener);
-        let sandbox = match editor {
-            Some(editor) => editor.sandbox.clone(),
-            None => host.tabs.get(opener).and_then(|tab| tab.sandbox.clone()),
-        };
-        (label.to_string(), sandbox)
+        let on = host.tabs.get(opener).and_then(|tab| tab.sandbox.clone());
+        (label.to_string(), on)
     });
     let Some((host, on)) = from else {
         return;
@@ -366,20 +342,12 @@ fn open_page(app: &AppHandle, opener: u32, url: &Url, out: Option<Option<(f64, f
     let (Some(strip), Some(sandbox)) = (strip, sandbox_in(&path).or(on)) else {
         return open_window(app, &path);
     };
-    let tab = Tab {
-        sandbox: Some(sandbox),
-        // Never said of one of these: it is there with the first thing it draws.
-        loading: false,
-        ..Tab::new(browser.id(), url.as_str())
-    };
+    let tab = Tab::drawn(browser.id(), url.as_str(), Drawn::App, Some(sandbox));
     if let Some(size) = out {
         return own_window::open_out(app, &strip, tab, size);
     }
     if let Some(host) = browser.hosts().get_mut(&strip) {
         host.tabs.open_from(opener, tab, true);
-        if let Some(editor) = &mut host.editor {
-            editor.front = false;
-        }
         host.stage.turned();
     }
     changed(app, &strip);
@@ -395,17 +363,13 @@ fn path_under(url: &Url, base: &Url) -> String {
     format!("{path}{}", &url[url::Position::AfterPath..])
 }
 
-/// Another window of the browser's with the editor in front at `path`.
+/// Another window of the browser's with the editor in it at `path`.
 pub(super) fn open_window(app: &AppHandle, path: &str) {
-    let mut editor = Editor::new(app.state::<Browser>().id());
-    editor.sent(path, false);
-    super::open_host(
-        app,
-        Host {
-            editor: Some(editor),
-            ..Host::default()
-        },
-    );
+    let base = app.state::<AppState>().app_url();
+    let browser = app.state::<Browser>();
+    let mut host = Host::default();
+    turn_to(&mut host.tabs, &base, path, || browser.id());
+    super::open_host(app, host);
 }
 
 /* WHOSE SANDBOXES THEY ARE. */
@@ -417,15 +381,9 @@ pub fn signed_in(app: &AppHandle, label: &str, path: &str) -> bool {
         return false;
     };
     let host = app.state::<Browser>().with_host_of(id, |label, host| {
-        let own = host.editor.as_ref().is_some_and(|editor| editor.id == id);
-        let was = host.front();
-        if let Some(editor) = &mut host.editor {
-            editor.front = own;
-        }
-        if !own {
-            host.tabs.select(id);
-        }
-        if host.front() != was {
+        let was = host.tab();
+        host.tabs.select(id);
+        if host.tab() != was {
             host.stage.turned();
         }
         label.to_string()
@@ -541,7 +499,7 @@ fn windows(app: &AppHandle) -> Vec<String> {
     app.state::<Browser>()
         .hosts()
         .iter()
-        .filter(|(label, host)| label.starts_with(WINDOW) && host.private.is_none())
+        .filter(|(label, host)| has_them(label, host))
         .map(|(label, _)| label.clone())
         .collect()
 }
@@ -599,10 +557,12 @@ pub fn takes(app: &AppHandle, path: &str) -> bool {
     let host = {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
-        let mut up: Vec<(&String, &Host)> = hosts
-            .iter()
-            .filter(|(_, host)| host.editor.is_some())
-            .collect();
+        let has_one = |host: &Host| {
+            let mut here = host.tabs.here();
+            here.any(|tab| tab.drawn == Some(Drawn::Editor))
+        };
+        let mut up: Vec<(&String, &Host)> =
+            hosts.iter().filter(|(_, host)| has_one(host)).collect();
         // The newest with a strip: labels count up. One taken out goes nowhere its sandbox is not (own_window.rs).
         up.sort_by_key(|(label, host)| {
             let strip = host.out.is_none();
@@ -630,25 +590,40 @@ mod tests {
     use crate::setup_link::{RosterAccount, RosterEntry};
 
     #[test]
-    fn a_page_is_told_only_where_it_is_not_yet() {
-        let mut editor = Editor::new(4);
-        assert!(!editor.sent("/?sandbox=a", false), "made there instead");
-        assert_eq!(editor.path, "/?sandbox=a");
-        assert_eq!(editor.sandbox.as_deref(), Some("a"));
-        editor.front = false;
-        assert!(!editor.sent("/?sandbox=a", true), "back as it was left");
-        assert!(editor.front);
-        assert!(editor.sent("/?sandbox=b", true));
-        assert_eq!(editor.sandbox.as_deref(), Some("b"));
-        assert!(
-            editor.sent("/settings?sandbox=b", true),
-            "a page of the same sandbox is somewhere else"
-        );
-        assert!(editor.sent("/?add=sandbox", true));
+    fn a_sandbox_asked_for_again_is_come_back_to_as_it_was_left() {
+        let mut tabs = Tabs::default();
+        let mut next = 0;
+        let mut to = |tabs: &mut Tabs, path: &str| {
+            turn_to(tabs, "https://app.test/", path, || {
+                next += 1;
+                next
+            })
+        };
+        let of = |tabs: &Tabs, id: u32| tabs.get(id).unwrap().sandbox.clone();
+        assert_eq!(to(&mut tabs, "/?sandbox=a"), (1, true));
+        assert_eq!(tabs.get(1).unwrap().url, "https://app.test/?sandbox=a");
+        assert_eq!(of(&tabs, 1).as_deref(), Some("a"));
+        assert_eq!(to(&mut tabs, "/s/b/board"), (2, true));
+        assert_eq!(to(&mut tabs, "/?sandbox=a"), (1, true), "left as it was");
+        assert_eq!(tabs.active(), Some(1));
         assert_eq!(
-            editor.sandbox.as_deref(),
-            Some("b"),
-            "a way to a new sandbox leaves the one it is on lit until it says otherwise"
+            to(&mut tabs, "/s/a/settings"),
+            (1, false),
+            "another page of the same sandbox is somewhere to go"
+        );
+        // The person's own pages have one between them, whichever sandbox was in front.
+        assert_eq!(to(&mut tabs, "/home?add=sandbox"), (3, true));
+        assert_eq!(of(&tabs, 3), None);
+        assert_eq!(to(&mut tabs, "/login"), (3, false));
+    }
+
+    #[test]
+    fn the_editors_addresses_are_its_own_wherever_it_is_served() {
+        let base = "https://app.intentic.dev";
+        assert_eq!(address_of(base, "a"), "https://app.intentic.dev/?sandbox=a");
+        assert_eq!(
+            url_at("https://a.test/demo/", "/s/a"),
+            "https://a.test/demo/s/a"
         );
     }
 

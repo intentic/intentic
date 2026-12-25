@@ -7166,6 +7166,13 @@
             "privateNote": "Kein Verlauf, keine gespeicherten Anmeldungen, keine Agenten.",
             "pinTab": "Tab anheften",
             "unpinTab": "Tab lösen",
+            "pageBar": "Bedienelemente von {name}",
+            "newTab": {
+                "placeholder": "Suchen, URL eingeben oder Sandbox nennen",
+                "sites": "Meistbesuchte Websites",
+                "signedOut": "Zum Öffnen deiner Sandboxes anmelden",
+                "none": "Noch keine Sandboxes"
+            },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Dieses Mal",
             "extensions": "Erweiterungen",

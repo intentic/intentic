@@ -2,11 +2,12 @@
 //! in front once a tab goes, and what comes back. Pure, so the rules a person's hands know are tested by value.
 
 use super::address;
+use super::bar;
 use super::reading::Reading;
 use super::session::{Frame, Kept};
 use super::stands::Stands;
 use crate::local::shown_name;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// How many closed tabs are kept to bring back.
 const CLOSED_KEPT: usize = 25;
@@ -23,6 +24,17 @@ pub struct Going {
 pub struct Own {
     /// It has the keyboard.
     pub front: bool,
+}
+
+/// What the editor draws in a tab, where no site does (editor.rs): Intentic's own page, signed in as the workspace is, never
+/// one of the web's and never an agent's to work on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Drawn {
+    /// The editor itself: a sandbox, or a page of the person's own (the sign-in, the way to another sandbox).
+    Editor,
+    /// One thing of a sandbox's and nothing else: an app, or a panel.
+    App,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
@@ -69,10 +81,15 @@ pub struct Tab {
     /// Held at the strip's start, drawn as its icon alone, and spared by "Close other tabs".
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
-    /// The sandbox whose own page this is, an app or a panel of it, which the editor draws (editor.rs): never one of the
-    /// web's, and never an agent's to work on.
+    /// The editor draws it, and no site.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drawn: Option<Drawn>,
+    /// The sandbox such a page is of, where it is of one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<String>,
+    /// What such a page has on the bar (bar.rs).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bar: Vec<bar::Item>,
     /// Its page is in a window of its own, and this is where it stands on the strip meanwhile.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<Own>,
@@ -101,6 +118,22 @@ impl Tab {
             ..Tab::default()
         }
     }
+
+    /// The editor's page at `url`, of `sandbox` where it is of one. Not said to load: what its page has to say of itself
+    /// comes with the first thing it draws.
+    pub fn drawn(id: u32, url: &str, drawn: Drawn, sandbox: Option<String>) -> Self {
+        Tab {
+            drawn: Some(drawn),
+            sandbox,
+            loading: false,
+            ..Tab::new(id, url)
+        }
+    }
+
+    /// Whether it is where sandbox `id` itself is, and not something of it.
+    pub fn is_sandbox(&self, id: &str) -> bool {
+        self.drawn == Some(Drawn::Editor) && self.sandbox.as_deref() == Some(id)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -126,6 +159,7 @@ impl Tabs {
                 title: tab.title,
                 favicon: tab.favicon,
                 pinned: tab.pinned,
+                drawn: tab.drawn,
                 sandbox: tab.sandbox,
                 readable: tab.reading.is_some(),
                 reading: tab.reading.map(|at| Reading { at, here: false }),
@@ -202,6 +236,31 @@ impl Tabs {
         self.opened_after = None;
         self.active = Some(tab.id);
         self.list.push(tab);
+    }
+
+    /// The editor's page `tab` in front: in the place of the new tab it was asked for on, under that one's id, or at the
+    /// strip's end.
+    pub fn open_editor(&mut self, tab: Tab) -> u32 {
+        let new = self.active.filter(|id| {
+            let front = self.get(*id);
+            front.is_some_and(|front| front.url.is_empty())
+        });
+        let Some(id) = new else {
+            let id = tab.id;
+            self.open(tab);
+            return id;
+        };
+        self.swap(id, Tab { id, ..tab });
+        self.opened_after = None;
+        id
+    }
+
+    /// The tab sandbox `id` is in, in a window of its own or not; for none, the one with a page of the person's own.
+    pub fn editor_on(&self, sandbox: Option<&str>) -> Option<&Tab> {
+        self.list.iter().find(|tab| match sandbox {
+            Some(id) => tab.is_sandbox(id),
+            None => tab.drawn == Some(Drawn::Editor) && tab.sandbox.is_none(),
+        })
     }
 
     /// A tab an agent opened: at the strip's end, and in front only where nothing was.
@@ -396,8 +455,10 @@ impl Tabs {
             title: was.title,
             favicon: was.favicon,
             pinned: was.pinned,
+            drawn: was.drawn,
             sandbox: was.sandbox,
             frame: was.frame,
+            loading: was.drawn.is_none(),
             ..Tab::new(id, &was.url)
         };
         self.put(at, tab);
@@ -443,16 +504,6 @@ impl Tabs {
         let count = isize::try_from(here.len()).ok()?;
         let next = (isize::try_from(at).ok()? + step).rem_euclid(count);
         here.get(usize::try_from(next).ok()?).copied()
-    }
-
-    /// The first tab, or the last where `step` goes back: where the strip is entered from beside it.
-    pub fn end(&self, step: isize) -> Option<u32> {
-        let tab = if step < 0 {
-            self.here().next_back()
-        } else {
-            self.here().next()
-        };
-        tab.map(|tab| tab.id)
     }
 
     /// Ctrl+1…8 by place, and Ctrl+9 the last one, however many there are.
@@ -700,7 +751,7 @@ mod tests {
         let mut tabs = Tabs::default();
         tabs.open(Tab::new(1, "https://1.test/"));
         let out = tabs.take_out(1).unwrap();
-        assert_eq!((tabs.active(), tabs.end(1)), (None, None));
+        assert_eq!(tabs.active(), None);
         tabs.open(Tab::new(2, ""));
         tabs.put_back(out.clone(), None);
         assert_eq!((ids(&tabs), tabs.active()), (vec![1], Some(1)));
@@ -723,6 +774,32 @@ mod tests {
         tabs.take_out(2);
         tabs.let_go();
         assert_eq!(ids(&tabs), vec![5, 3]);
+    }
+
+    #[test]
+    fn a_sandbox_takes_the_new_tab_it_was_chosen_on_and_has_one_tab() {
+        let editor = |id: u32, sandbox: Option<&str>| {
+            let url = "https://app.test/";
+            Tab::drawn(id, url, Drawn::Editor, sandbox.map(str::to_string))
+        };
+        let mut tabs = three();
+        assert_eq!(tabs.open_editor(editor(4, Some("a"))), 4);
+        assert_eq!((ids(&tabs), tabs.active()), (vec![1, 2, 3, 4], Some(4)));
+        tabs.open(Tab::new(5, ""));
+        assert_eq!(tabs.open_editor(editor(6, Some("b"))), 5);
+        assert_eq!((ids(&tabs), tabs.active()), (vec![1, 2, 3, 4, 5], Some(5)));
+        let on = |tabs: &Tabs, id: Option<&str>| tabs.editor_on(id).map(|tab| tab.id);
+        assert_eq!((on(&tabs, Some("a")), on(&tabs, None)), (Some(4), None));
+        // An app of a sandbox's is not that sandbox.
+        let app = Tab::drawn(7, "https://app.test/", Drawn::App, Some("c".into()));
+        tabs.open_from(5, app, true);
+        tabs.open(editor(8, None));
+        assert_eq!((on(&tabs, Some("c")), on(&tabs, None)), (None, Some(8)));
+        // Closed and brought back, it is one still.
+        tabs.close(4);
+        assert_eq!(tabs.reopen(None, 9), Some(4));
+        assert_eq!(on(&tabs, Some("a")), Some(9));
+        assert!(tabs.get(9).is_some_and(|tab| !tab.loading));
     }
 
     #[test]

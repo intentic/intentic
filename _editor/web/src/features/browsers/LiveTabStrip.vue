@@ -18,6 +18,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useT } from "@intentic/ui/i18n";
 import { wheelSideways } from "../../lib/wheelSideways";
 import { type StripCarrier, stepsAside, useStripCarry } from "./strip/stripCarry";
+import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
 import StripLift from "./strip/StripLift.vue";
 import { runOf, stripItems, type StripGroup, type StripTab } from "./stripTab";
 
@@ -28,6 +29,7 @@ const {
     carrier,
     docking,
     launcher = true,
+    newTabNote,
 } = defineProps<{
     tabs: readonly StripTab[];
     activeId: string | undefined;
@@ -39,6 +41,8 @@ const {
     docking?: { readonly id: string; readonly x: number } | undefined;
     // The launcher's chevron beside the +; none where a web tab is all there is to open (the person's own browser).
     launcher?: boolean;
+    // What a new tab has for the reader that nothing on the strip shows: the + wears its count.
+    newTabNote?: { readonly count: number; readonly note: string } | undefined;
 }>();
 
 // `quickOpen` is a web tab straight away, what a browser's + and a double-click on its strip both do; `open` is the
@@ -334,7 +338,7 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
                                 />
                             </span>
                             <span
-                                v-else-if="item.tab.place !== undefined"
+                                v-else-if="item.tab.place !== undefined && item.tab.spin !== true"
                                 class="flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-sm text-3xs"
                                 :class="item.tab.id === activeId && item.tab.closable ? '@max-[5.5rem]:hidden' : ''"
                             >
@@ -366,6 +370,15 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
                             role="img"
                             :aria-label="t(`browsers.browsers.agentTab`)"
                         />
+                        <span
+                            v-if="item.tab.waiting !== undefined"
+                            class="tab-waits shrink-0"
+                            role="img"
+                            :aria-label="item.tab.waiting.note"
+                            v-tooltip.bottom="item.tab.waiting.note"
+                        >
+                            <ViewBadgeChip :badge="{ count: item.tab.waiting.count }" />
+                        </span>
                         <!-- Playing or muted: the speaker says which, and pressing it turns the sound off or back on. -->
                         <button
                             v-if="item.tab.sound !== undefined"
@@ -420,12 +433,13 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
              itself, since its 44px touch target (`touch-target`) reached past the middle of the + beside it. -->
         <button
             type="button"
-            :class="ui.iconButton({ size: coarse ? `lg` : `md`, round: true }, 'self-center')"
-            :aria-label="t(`browsers.browsers.newTab`)"
-            v-tooltip.bottom="t(`browsers.browsers.newTab`)"
+            :class="ui.iconButton({ size: coarse ? `lg` : `md`, round: true }, 'relative self-center')"
+            :aria-label="newTabNote === undefined ? t(`browsers.browsers.newTab`) : `${t(`browsers.browsers.newTab`)}, ${newTabNote.note}`"
+            v-tooltip.bottom="newTabNote === undefined ? t(`browsers.browsers.newTab`) : { title: t(`browsers.browsers.newTab`), note: newTabNote.note }"
             @click="emit('quickOpen')"
         >
             <Icon name="plus" class="text-xs" />
+            <ViewBadgeChip v-if="newTabNote" :badge="{ count: newTabNote.count }" class="tab-waits pointer-events-none absolute -end-1 -top-0.5" aria-hidden="true" />
         </button>
         <button
             v-if="launcher"
@@ -455,6 +469,12 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
    TransitionGroup puts on a tab as it grows in and folds away. */
 .browser-tab {
     max-width: 15rem;
+}
+
+/* A count on the strip: small enough to leave the + it stands on whole, its ring the strip's own ground. */
+.tab-waits {
+    font-size: 0.5rem;
+    --ui-tile-ground: var(--color-canvas);
 }
 
 /* A tab under the pointer previews the lifted one at half strength. */

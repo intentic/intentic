@@ -105,9 +105,6 @@ pub fn open(app: &AppHandle, onto: Onto, files: Vec<PathBuf>) {
             return;
         };
         host.tabs.dropped(on, tabs);
-        if let Some(editor) = &mut host.editor {
-            editor.front = false;
-        }
         host.stage.turned();
         drop(hosts);
         changed(&app, &label);

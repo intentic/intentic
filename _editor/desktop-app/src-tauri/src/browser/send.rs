@@ -245,7 +245,7 @@ pub async fn browser_send(
         .filter(|host| host.private.is_none())
         .and_then(|host| host.tabs.get(id).cloned())
         // A sandbox's own page is one already.
-        .filter(|tab| tab.sandbox.is_none());
+        .filter(|tab| tab.drawn.is_none());
     let url = held
         .and_then(|tab| address::web(&tab.url))
         .ok_or("That tab has no page to open.")?;

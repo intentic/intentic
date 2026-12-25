@@ -1,3 +1,4 @@
+import type { Bar } from "./bar/shortcuts.js";
 import type { Look } from "./dark/engine.js";
 import type { Reads } from "./reading/readable.js";
 import type { Stands } from "./stands/standing.js";
@@ -14,8 +15,8 @@ export interface Settings {
 
 /** What a page asks the app, which answers by the number it came with. */
 export type Asked =
-    /** A stylesheet or picture it may show and not read. */
-    | { readonly say: `fetch`; readonly what: `style` | `picture`; readonly url: string }
+    /** A stylesheet, a picture or its site's manifest, which it may name and not read. */
+    | { readonly say: `fetch`; readonly what: `style` | `picture` | `manifest`; readonly url: string }
     /** What to hide at `url`, its own address. */
     | { readonly say: `hide`; readonly url: string }
     /** Which of these classes and ids it met are adverts wherever they are. */
@@ -30,6 +31,7 @@ export type Word =
     | { readonly say: `toward`; readonly url: string }
     | Stands
     | Reads
+    | Bar
     | (Asked & { readonly id: number });
 
 /** The site whose page this is, for a frame its page's: what is chosen for a site holds for all that it shows. */

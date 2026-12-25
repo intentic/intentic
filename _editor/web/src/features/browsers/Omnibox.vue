@@ -6,7 +6,7 @@
 <script setup lang="ts">
 import { DEFAULT_SEARCH_ENGINE, OWN_BROWSING_PROFILE, type SearchEngine } from "@intentic/sandbox-contract/schemas/browsing";
 import type { BrowserPage } from "@intentic/sandbox-contract/schemas/terminal";
-import { CopyButton, Icon, type IconName } from "@intentic/ui";
+import { CopyButton, Icon, type IconName, SandboxLogo } from "@intentic/ui";
 import { computed, ref, toRef, useId } from "vue";
 import { addressParts, securityOf } from "./address";
 import { NO_MARKS, type PageMarks } from "./bookmarks/bookmarkTree";
@@ -23,6 +23,7 @@ const {
     secureLabel,
     insecureLabel,
     kind,
+    place,
     page,
     profile = OWN_BROWSING_PROFILE,
     engine = DEFAULT_SEARCH_ENGINE,
@@ -45,6 +46,8 @@ const {
     insecureLabel?: string;
     // What the address is of, where it is not a web page (`desktop://`, `app://`): drawn in the padlock's place.
     kind?: IconName | undefined;
+    // The sandbox whose page the address is of: at rest it stands there by its logo and name, and what page of it.
+    place?: { readonly name: string; readonly image: string | null; readonly page?: string | undefined } | undefined;
     // The web page in front, while one is: on its way somewhere, a line breathes along the bar's foot where a browser
     // draws its progress, and what it waits on ("Waiting for host… · 12s") is said at the bar's end while nobody types.
     page?: BrowserPage | undefined;
@@ -90,7 +93,7 @@ const field = useOmniboxField({
     input,
     submit: (url) => emit(`submit`, url),
     switchTab: (tab) => emit(`switchTab`, tab),
-    openPlace: (place) => emit(`place`, place),
+    openPlace: (found) => emit(`place`, found),
     cancel: () => emit(`cancel`),
 });
 const { focused, open, rows, highlight } = field;
@@ -98,7 +101,9 @@ const listId = `omnibox-${useId()}`;
 
 // Off the real address, never the draft: typing changes nothing until Enter.
 const security = computed(() => securityOf(value));
-const parts = computed(() => addressParts(value));
+const parts = computed(() =>
+    place === undefined ? addressParts(value) : { host: place.name, rest: place.page === undefined || place.page === place.name ? `` : ` / ${place.page}` },
+);
 // The drawn address stands over the input only while it is at rest; typing happens in the input itself.
 const dressed = computed(() => !focused.value && parts.value !== undefined);
 
@@ -117,7 +122,7 @@ const glyph = computed<IconName>(() =>
 );
 
 // The padlock is a button while it stands for a web page at rest, as a browser's opens the site's information.
-const siteButton = computed(() => kind === undefined && !focused.value && value !== `` && glyph.value !== `search`);
+const siteButton = computed(() => kind === undefined && place === undefined && !focused.value && value !== `` && glyph.value !== `search`);
 const pressSite = (event: MouseEvent): void => {
     if (event.currentTarget instanceof HTMLElement) {
         emit(`site`, event.currentTarget);
@@ -163,7 +168,10 @@ defineExpose({ focus });
             v-tooltip.bottom="glyph === 'lock' ? secureLabel : glyph === 'unlock' ? insecureLabel : undefined"
             @click="siteButton && pressSite($event)"
         >
-            <Icon :name="glyph" :class="[variant === 'hero' ? 'text-xs' : 'text-2xs', glyph === 'unlock' ? 'text-warning' : 'text-subtle']" />
+            <span v-if="place && !focused" class="flex size-4 items-center justify-center overflow-hidden rounded-sm text-3xs">
+                <SandboxLogo :image="place.image" :name="place.name" />
+            </span>
+            <Icon v-else :name="glyph" :class="[variant === 'hero' ? 'text-xs' : 'text-2xs', glyph === 'unlock' ? 'text-warning' : 'text-subtle']" />
         </component>
         <div class="relative flex min-w-0 flex-1 items-center">
             <!-- allow(substitutes): a browser's address field (a URL, or words to search the web for on Enter), not a filter over a list -->

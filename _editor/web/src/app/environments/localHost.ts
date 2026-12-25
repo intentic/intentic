@@ -510,6 +510,7 @@ export type {
     LocalBrowserAgents,
     LocalBrowserAsk,
     LocalBrowserAsking,
+    LocalBrowserBarItem,
     LocalBrowserCut,
     LocalBrowserBlocker,
     LocalBrowserCarry,
@@ -532,7 +533,6 @@ export type {
     LocalBrowserState,
     LocalBrowserTab,
     LocalBrowserNative,
-    LocalBrowserThing,
     LocalBrowserTrouble,
     LocalBrowserWanted,
 } from "./localHost/localBrowserHost";

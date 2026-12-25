@@ -252,6 +252,7 @@ macro_rules! hosted_page {
                 let origin = origin.clone();
                 move |page, payload| match payload.event() {
                     PageLoadEvent::Started => {
+                        crate::browser::editor::loads(page.app_handle(), page.label(), true);
                         super::chrome::page_loading(page.label());
                         crate::presence::page_loading(
                             page.app_handle(),
@@ -260,7 +261,10 @@ macro_rules! hosted_page {
                             &origin,
                         );
                     }
-                    PageLoadEvent::Finished => crate::launch::reached(crate::launch::Stage::Shown),
+                    PageLoadEvent::Finished => {
+                        crate::browser::editor::loads(page.app_handle(), page.label(), false);
+                        crate::launch::reached(crate::launch::Stage::Shown);
+                    }
                 }
             })
             // A `window.open`: the page floating one of its own panels gets a window of this app's (its browser

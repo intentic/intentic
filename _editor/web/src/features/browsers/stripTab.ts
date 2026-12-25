@@ -36,6 +36,8 @@ export interface StripTab {
     readonly compact?: boolean | undefined;
     // The logo of the sandbox whose own page it is, drawn in place of the glyph: where the thing in it runs.
     readonly place?: { readonly name: string; readonly image: string | null } | undefined;
+    // How much in it waits for the reader, on a tab that is not in front: a small count after the title.
+    readonly waiting?: { readonly count: number; readonly note: string } | undefined;
     // In a window of its own: its place on the strip is kept, drawn apart from the page, and pressed it brings that window
     // forward. `front` while the window has the keyboard.
     readonly out?: `apart` | `front` | undefined;

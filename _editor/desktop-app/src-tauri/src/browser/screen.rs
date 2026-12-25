@@ -51,13 +51,13 @@ pub(super) fn mirror_of(label: &str) -> Option<&'static str> {
 
 /* ITS LIFE. */
 
-/// The windows the last run left, each as it was, the first with a strip of its own being the screen; one on a new tab
+/// The windows the last run left, each as it was, the first of them being the screen; one on a new tab
 /// where there is none.
 fn begin(app: &AppHandle) {
     let browser = app.state::<Browser>();
     let mut left = browser.session().take_left();
-    let first = left.iter().position(|kept| kept.out.is_none());
-    let host = first.map(|at| Host::restored(&browser, left.remove(at)));
+    let first = (!left.is_empty()).then(|| left.remove(0));
+    let host = first.map(|kept| Host::restored(&browser, kept));
     open(
         app,
         host.unwrap_or_else(|| Host::on_new_tab(&browser, None)),
@@ -173,15 +173,15 @@ pub fn new_tab(app: &AppHandle) {
     ask(app, &label, Ask::Address);
 }
 
-/// A new conversation in the sandbox in front there, or the one that was last; in the person's first where there is none.
+/// A new conversation in the sandbox in front there, or the first one open; in the person's first where there is none.
 pub fn new_chat(app: &AppHandle) {
     let last = up(app).and_then(|label| {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
         let host = hosts.get(&label)?;
-        let tab = host.tab().and_then(|id| host.tabs.get(id));
-        tab.and_then(|tab| tab.sandbox.clone())
-            .or_else(|| host.editor.as_ref()?.sandbox.clone())
+        let front = host.tab().and_then(|id| host.tabs.get(id));
+        let mut there = front.into_iter().chain(host.tabs.list());
+        there.find_map(|tab| tab.sandbox.clone())
     });
     let first = || {
         let sandboxes = app.state::<AppState>().roster().sandboxes;

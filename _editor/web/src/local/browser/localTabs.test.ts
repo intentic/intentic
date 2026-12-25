@@ -19,7 +19,7 @@ const press = (chord: string) => {
 };
 
 const THREE = state(2, tab(1), tab(2), tab(3));
-const WORDS = { newTab: `New tab`, runsHere: `Runs on this computer`, streamed: `Streamed from the sandbox` };
+const WORDS = { newTab: `New tab`, intentic: `Intentic`, runsHere: `Runs on this computer`, streamed: `Streamed from the sandbox` };
 
 describe(`the keys a browser answers to`, () => {
     it.each([
@@ -76,29 +76,17 @@ describe(`the keys a browser answers to`, () => {
     });
 });
 
-describe(`the keys while a sandbox is in front`, () => {
-    const inSandbox: LocalBrowserState = { ...THREE, editor: { page: 9, sandbox: `shop` } };
-
-    it.each([
-        [`Ctrl+t`, { act: { do: `open` } }],
-        [`Ctrl+n`, { show: `window` }],
-        [`Ctrl+Shift+T`, { act: { do: `reopen` } }],
-        [`Ctrl+2`, { act: { do: `select`, id: 2 } }],
-        [`Ctrl+Tab`, { act: { do: `select`, id: 1 } }],
-        [`Ctrl+Shift+Tab`, { act: { do: `select`, id: 3 } }],
-    ])(`%s leaves it for a tab`, (chord, asked) => {
+it(`answers every one of them over a sandbox too: here the keyboard is in the browser's own bar, not in the sandbox`, () => {
+    const inSandbox = state(2, tab(1), tab(2, { drawn: `editor`, sandbox: `shop` }), tab(3));
+    for (const [chord, asked] of [
+        [`Ctrl+w`, { act: { do: `close`, id: 2 } }],
+        [`F5`, { act: { do: `reload`, id: 2 } }],
+        [`Alt+ArrowLeft`, { act: { do: `back`, id: 2 } }],
+        [`F6`, { show: `address` }],
+        [`Ctrl+Tab`, { act: { do: `select`, id: 3 } }],
+    ] as const) {
         expect(pressedOf(press(chord), inSandbox)).toEqual(asked as never);
-    });
-
-    it(`leaves it the chords that are for a web page, so none closes or reloads the tab behind it`, () => {
-        for (const chord of [`Ctrl+w`, `Ctrl+r`, `F5`, `Ctrl+l`, `Ctrl+d`, `Ctrl+h`, `Alt+ArrowLeft`, `Alt+Shift+D`]) {
-            expect(pressedOf(press(chord), inSandbox)).toBeUndefined();
-        }
-    });
-
-    it(`has no tab to go to when none is open`, () => {
-        expect(pressedOf(press(`Ctrl+Tab`), { ...state(null), editor: { page: 9, sandbox: `shop` } })).toBeUndefined();
-    });
+    }
 });
 
 it(`counts the sandboxes by the digit's key, whatever Alt makes of it on this keyboard`, () => {
@@ -124,11 +112,27 @@ it(`names a tab by its title, else its site, and a new one as a new one`, () => 
     expect(stripTabOf(tab(1, { url: `` }), WORDS).note).toBeUndefined();
 });
 
-describe(`a sandbox's app in a tab`, () => {
-    const blender = tab(4, { url: `https://app.example/s/shop/app`, sandbox: `shop`, title: `Blender` });
+describe(`a sandbox in a tab`, () => {
+    const shop = { id: `shop`, name: `Shop`, image: `data:image/png;base64,AA` };
+    const open = tab(4, { url: `https://app.example/s/shop/agents`, drawn: `editor`, sandbox: `shop`, title: `Agents` });
 
-    it(`is known by the sandbox's logo, and says whether it runs here or is streamed`, () => {
-        const shop = { id: `shop`, name: `Shop`, image: `data:image/png;base64,AA` };
+    it(`goes by the sandbox's name and logo, whatever page of it is open, which is its second line`, () => {
+        expect(stripTabOf(open, WORDS, shop)).toMatchObject({ label: `Shop`, note: `Agents`, place: { name: `Shop`, image: `data:image/png;base64,AA` } });
+        expect(stripTabOf({ ...open, loading: true }, WORDS, shop)).toMatchObject({ label: `Shop`, icon: `spinner`, spin: true });
+    });
+
+    it(`is called by its page where it is of no sandbox, and Intentic before that is known`, () => {
+        const signIn = tab(5, { url: `https://app.example/login`, drawn: `editor` });
+        expect(stripTabOf({ ...signIn, title: `Sign in` }, WORDS)).toMatchObject({ label: `Sign in`, note: undefined, place: undefined });
+        expect(stripTabOf(signIn, WORDS)).toMatchObject({ label: `Intentic` });
+    });
+
+    it(`has an address, as an app of its does`, () => {
+        expect(pageOf(open, 4)).toMatchObject({ id: `4`, url: `https://app.example/s/shop/agents`, active: true });
+    });
+
+    it(`has its apps known by its logo, each saying whether it runs here or is streamed`, () => {
+        const blender = tab(6, { url: `https://app.example/s/shop/app`, drawn: `app`, sandbox: `shop`, title: `Blender` });
         expect(stripTabOf(blender, WORDS, shop)).toMatchObject({
             label: `Blender`,
             note: `Shop · Streamed from the sandbox`,
@@ -138,11 +142,6 @@ describe(`a sandbox's app in a tab`, () => {
         // Before its page has said what it is, it is called after the sandbox; one the account no longer lists has no logo.
         expect(stripTabOf({ ...blender, title: undefined } as LocalBrowserTab, WORDS, shop)).toMatchObject({ label: `Shop` });
         expect(stripTabOf(blender, WORDS)).toMatchObject({ label: `Blender`, note: undefined, place: undefined });
-    });
-
-    it(`has no address to copy, bookmark or open elsewhere`, () => {
-        expect(pageOf(blender, 4)).toMatchObject({ id: `4`, url: ``, active: true });
-        expect(pageOf(tab(1), 1).url).toBe(`https://site1.example/`);
     });
 });
 

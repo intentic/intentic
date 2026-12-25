@@ -20,7 +20,7 @@ import { useSwitchCommands } from "./useSwitchCommands";
 // WHAT THE RAIL'S TOP DOES BESIDES DRAWING ITSELF (../SandboxSwitcher.vue): Alt+1…9 to the sandboxes and Alt+0 to this
 // computer, and the account's sandboxes asked for. Kept by whichever part stands for the sandboxes in a window: the
 // rail's logo, or, on Intentic OS's screen, where the rail draws no logo, the system bar that lists them
-// (shell/os/OsBar.vue), or in Intentic Browser's window, whose strip does, the shell itself. One of them is mounted, never
+// (shell/os/OsBar.vue), or in Intentic Browser, where a new tab does, the shell itself. One of them is mounted, never
 // two. What the desktop app is told of them is no part's duty but the window's (shell/rail/thisComputerRail.ts), since a
 // rail unrolled onto every sandbox mounts none.
 
@@ -48,9 +48,8 @@ export function useSwitcherDuties(): SwitcherDuties {
     const switchable = computed(() => arrangedSandboxes(sandbox.sandboxes.value, local ? arranged.value : sandboxOrder.value));
 
     // A pick is a navigation into the sandbox, where it was last left: its address names it, which selects it
-    // (router/shellGates.ts), and Back undoes the switch. A local window opens the workspace on it through the app. Under
-    // Intentic Browser's strip it does what a press on the strip does (shellGates.ts `openNamedSandbox`): the view on
-    // screen, of that sandbox.
+    // (router/shellGates.ts), and Back undoes the switch. A local window opens the workspace on it through the app. In a
+    // tab of Intentic Browser it keeps the view on screen, of that sandbox (shellGates.ts `openNamedSandbox`).
     const pick = (option: SandboxSummary): void => {
         if (local) {
             void openFromFolder(option.id);

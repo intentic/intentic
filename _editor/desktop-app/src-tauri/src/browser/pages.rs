@@ -259,6 +259,12 @@ pub fn lay_over(app: &AppHandle, host: &Webview, page: &Webview, id: u32) {
     native::hear_keys(app, page, id);
 }
 
+/// Where tab `id`'s page is and has been is heard from here on, of one that nothing else of a site's is heard of: the
+/// editor's (editor.rs).
+pub fn hear_steps(app: &AppHandle, page: &Webview, id: u32) {
+    native::hear_steps(app, page, id);
+}
+
 /// `page` in `host`'s window, as it stands where it comes from another: what it shows, plays and has typed in it goes on.
 /// Whether it is there: a page of one engine's in a window of another's is closed, to be built again. On the main thread.
 pub fn rehost(host: &View, page: &View) -> bool {
@@ -945,6 +951,42 @@ mod native {
         );
     }
 
+    /// Where the page is, and where it has been.
+    fn moved(app: &AppHandle, view: &webkit2gtk::WebView, id: u32) {
+        if let Some(address) = view.uri() {
+            hear(app, id, Word::Address(address.to_string()));
+        }
+        let Some(been) = view.back_forward_list() else {
+            return;
+        };
+        // Each way the nearest is first.
+        let before = been.back_list_with_limit(stands::BACK as u32);
+        let after = been.forward_list_with_limit(stands::FORWARD as u32);
+        let here = been.current_item();
+        let list = before.iter().rev().chain(&here);
+        let list = list.chain(&after);
+        let list = list.filter_map(|stop| Some(stop.uri()?.to_string()));
+        let (list, at) = (list.collect(), before.len());
+        hear(app, id, Word::Stops { list, at });
+    }
+
+    pub fn hear_steps(app: &AppHandle, page: &Webview, id: u32) {
+        let app = app.clone();
+        let _ = page.with_webview(move |view| {
+            let view = view.inner();
+            // What a page does without loading (`history.pushState`) moves these too, where Tauri's events are silent.
+            view.connect_uri_notify({
+                let app = app.clone();
+                move |view| moved(&app, view, id)
+            });
+            view.connect_is_loading_notify({
+                let app = app.clone();
+                move |view| moved(&app, view, id)
+            });
+            view.connect_web_process_terminated(move |_, _| hear(&app, id, Word::Crashed));
+        });
+    }
+
     pub fn listen(app: &AppHandle, page: &Webview, id: u32) {
         let icons = {
             use tauri::Manager;
@@ -972,33 +1014,6 @@ mod native {
                 let app = app.clone();
                 move |view, request| ask(&app, view, id, request)
             });
-            // What a page does without loading (`history.pushState`) moves these too, where Tauri's events are silent.
-            let steps = {
-                let app = app.clone();
-                move |view: &webkit2gtk::WebView| {
-                    if let Some(address) = view.uri() {
-                        hear(&app, id, Word::Address(address.to_string()));
-                    }
-                    if let Some(been) = view.back_forward_list() {
-                        // Each way the nearest is first.
-                        let before = been.back_list_with_limit(stands::BACK as u32);
-                        let after = been.forward_list_with_limit(stands::FORWARD as u32);
-                        let here = been.current_item();
-                        let list = before.iter().rev().chain(&here);
-                        hear(
-                            &app,
-                            id,
-                            Word::Stops {
-                                list: list
-                                    .chain(&after)
-                                    .filter_map(|stop| Some(stop.uri()?.to_string()))
-                                    .collect(),
-                                at: before.len(),
-                            },
-                        );
-                    }
-                }
-            };
             view.connect_favicon_notify({
                 let app = app.clone();
                 move |view| {
@@ -1023,11 +1038,15 @@ mod native {
                     }
                 }
             });
-            view.connect_uri_notify(steps.clone());
+            // What a page does without loading (`history.pushState`) moves this too, where Tauri's events are silent.
+            view.connect_uri_notify({
+                let app = app.clone();
+                move |view| moved(&app, view, id)
+            });
             view.connect_is_loading_notify({
                 let app = app.clone();
                 move |view| {
-                    steps(view);
+                    moved(&app, view, id);
                     hear(&app, id, Word::Loading(view.is_loading()));
                 }
             });
@@ -1485,6 +1504,43 @@ mod native {
         );
     }
 
+    /// Hears where the page is and has been. What a page does without loading (`history.pushState`) moves these too, where
+    /// Tauri's events are silent.
+    unsafe fn moves(app: &AppHandle, core: &ICoreWebView2, id: u32) {
+        let mut token = 0i64;
+        let on_source = app.clone();
+        let _ = core.add_SourceChanged(
+            &SourceChangedEventHandler::create(Box::new(move |core, _| {
+                if let Some(core) = core {
+                    let mut source = PWSTR::null();
+                    core.Source(&mut source)?;
+                    hear(&on_source, id, Word::Address(take_pwstr(source)));
+                }
+                Ok(())
+            })),
+            &mut token,
+        );
+        let on_history = app.clone();
+        let _ = core.add_HistoryChanged(
+            &HistoryChangedEventHandler::create(Box::new(move |core, _| {
+                if let Some(core) = core {
+                    stops(&on_history, id, &core);
+                }
+                Ok(())
+            })),
+            &mut token,
+        );
+    }
+
+    pub fn hear_steps(app: &AppHandle, page: &Webview, id: u32) {
+        let app = app.clone();
+        let _ = page.with_webview(move |view| unsafe {
+            if let Ok(core) = view.controller().CoreWebView2() {
+                moves(&app, &core, id);
+            }
+        });
+    }
+
     pub fn listen(app: &AppHandle, page: &Webview, id: u32) {
         let app = app.clone();
         let _ = page.with_webview(move |view| unsafe {
@@ -1493,6 +1549,7 @@ mod native {
                 return;
             };
             ask_first(&app, &core, id);
+            moves(&app, &core, id);
             let mut token = 0i64;
             // Tauri's own events begin with the answer: until it comes, a slow site's link looks as if nothing pressed it.
             let on_start = app.clone();
@@ -1511,19 +1568,6 @@ mod native {
             let _ = core.add_NavigationCompleted(
                 &NavigationCompletedEventHandler::create(Box::new(move |_, _| {
                     hear(&on_end, id, Word::Loading(false));
-                    Ok(())
-                })),
-                &mut token,
-            );
-            // What a page does without loading (`history.pushState`) moves these too, where Tauri's events are silent.
-            let on_source = app.clone();
-            let _ = core.add_SourceChanged(
-                &SourceChangedEventHandler::create(Box::new(move |core, _| {
-                    if let Some(core) = core {
-                        let mut source = PWSTR::null();
-                        core.Source(&mut source)?;
-                        hear(&on_source, id, Word::Address(take_pwstr(source)));
-                    }
                     Ok(())
                 })),
                 &mut token,
@@ -1549,16 +1593,6 @@ mod native {
                                 let _ = page.close();
                             }
                         });
-                    }
-                    Ok(())
-                })),
-                &mut token,
-            );
-            let on_history = app.clone();
-            let _ = core.add_HistoryChanged(
-                &HistoryChangedEventHandler::create(Box::new(move |core, _| {
-                    if let Some(core) = core {
-                        stops(&on_history, id, &core);
                     }
                     Ok(())
                 })),
@@ -1684,6 +1718,7 @@ mod native {
         ));
     }
     pub fn listen(_app: &AppHandle, _page: &Webview, _id: u32) {}
+    pub fn hear_steps(_app: &AppHandle, _page: &Webview, _id: u32) {}
     pub fn hear_keys(_app: &AppHandle, _page: &Webview, _id: u32) {}
     pub fn with_passwords(_app: &AppHandle, _page: &Webview, _id: u32, _script: String) {}
     pub fn joined(

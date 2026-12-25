@@ -1,6 +1,6 @@
 # @intentic/page-looks
 
-The scripts Intentic Browser runs on every web page. One shows light sites in the dark, takes adverts out of sight, opens links beside the page, and tells the app how the page stands, so its tab can sleep and come back. The other keeps a site from knowing this computer again.
+The scripts Intentic Browser runs on every web page. One shows light sites in the dark, takes adverts out of sight, opens links beside the page, reads the site's shortcuts for the browser's bar, and tells the app how the page stands, so its tab can sleep and come back. The other keeps a site from knowing this computer again.
 
 The Desktop app puts the built files into each page before the site's own scripts, the first in a world the page cannot see. Which requests and cookies to block is the app's job.
 
@@ -23,5 +23,6 @@ The Desktop app puts the built files into each page before the site's own script
 - [src/dark/curves.ts](src/dark/curves.ts): what a colour becomes.
 - [src/blocker/scriptlets.ts](src/blocker/scriptlets.ts): what a filter list may run.
 - [src/blocker/leftovers.ts](src/blocker/leftovers.ts): the empty boxes adverts leave, and when they may be closed.
+- [src/bar/shortcuts.ts](src/bar/shortcuts.ts): the shortcuts a site's manifest names.
 - [src/disguise/disguise.ts](src/disguise/disguise.ts): what a site is told of the computer, and how that is taken back.
 - [src/stands/standing.ts](src/stands/standing.ts): how a page stands, and how it is put back.

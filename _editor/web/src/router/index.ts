@@ -94,7 +94,7 @@ const openAddressed = async (to: RouteLocationNormalized): Promise<RouteLocation
 // sandbox picked in a local window's switcher. Inside the shell a sandbox named the old way (`?sandbox=`) is chosen
 // here, the way a link arriving would choose it, since the shell's entry guard does not run again for a shell already
 // entered; an address naming its sandbox chooses it by itself (shellGates.ts). Outside it, the guards do as they would
-// for the address. The + on Intentic Browser's strip puts its dialog over the page on screen, as a rail's + does.
+// for the address. The way to another sandbox on a new tab of Intentic Browser's puts its dialog over the page its tab is on, as a rail's + does.
 export const openInPage = async (path: string): Promise<void> => {
     if (router.currentRoute.value.matched[0]?.path !== topPath(`root`)) {
         await router.push(path);

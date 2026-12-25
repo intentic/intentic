@@ -599,7 +599,9 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
     // What the system's engines are heard to say of each (editor.rs and documents.rs, where they build one).
     let hear = |id: u32, said: Said| {
         let is_heard = match kind(id) {
-            Some(Kind::Editor) => matches!(said, Said::Title(_)),
+            Some(Kind::Editor) => {
+                matches!(said, Said::Title(_) | Said::Address(_) | Said::Loading(_))
+            }
             Some(Kind::File { .. }) => matches!(said, Said::Loading(_) | Said::Crashed),
             _ => true,
         };
@@ -620,7 +622,7 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
             }
             let is_new = was.is_some_and(|was| was != url);
             hear(page, Said::Address(url));
-            if is_new && matches!(kind(page), Some(Kind::Web { .. })) {
+            if is_new && matches!(kind(page), Some(Kind::Web { .. } | Kind::Editor)) {
                 list(app, page, None);
             }
         }
@@ -646,7 +648,7 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
             back,
             forward,
         } => {
-            if let Some(Kind::Web { .. }) = kind(page) {
+            if let Some(Kind::Web { .. } | Kind::Editor) = kind(page) {
                 list(app, page, Some(Said::Steps { back, forward }));
             }
         }
@@ -969,10 +971,10 @@ pub fn menu(app: &AppHandle, ask: u64, id: u32, under: wire::Under, theirs: Vec<
             line: row.line,
         })
         .collect();
-    let is_tab = with_page(app, id, |page| page.kind) != Some(Kind::Editor);
+    let is_site = with_page(app, id, |page| page.kind) != Some(Kind::Editor);
     let (words, private) = super::super::menu_words(app, id);
     let mut does = Vec::new();
-    let rows = menu::rows(&theirs, &under, words.as_ref().filter(|_| is_tab), private)
+    let rows = menu::rows(&theirs, &under, words.as_ref().filter(|_| is_site), private)
         .into_iter()
         .map(|row| match row {
             menu::Row::Theirs(at) => wire::Row::Theirs(at),

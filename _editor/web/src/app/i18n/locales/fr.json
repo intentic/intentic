@@ -7166,6 +7166,13 @@
             "privateNote": "Aucun historique, aucune connexion conservée, aucun agent.",
             "pinTab": "Épingler l’onglet",
             "unpinTab": "Détacher l’onglet",
+            "pageBar": "Commandes de {name}",
+            "newTab": {
+                "placeholder": "Rechercher, saisir une URL ou nommer un sandbox",
+                "sites": "Sites les plus visités",
+                "signedOut": "Connectez-vous pour ouvrir vos sandboxes",
+                "none": "Aucun sandbox pour le moment"
+            },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Cette fois",
             "extensions": "Extensions",

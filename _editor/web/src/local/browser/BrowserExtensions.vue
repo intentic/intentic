@@ -10,11 +10,13 @@ import type { LocalBrowserExtension, LocalBrowserHost } from "../../app/environm
 import { STORE_URL, type StoreExtension } from "./extensionStores";
 import { placeOf } from "./usePageStage";
 
-const { host, list, menu } = defineProps<{
+const { host, list, menu, here } = defineProps<{
     host: LocalBrowserHost;
     list: readonly LocalBrowserExtension[];
     // What the list opens from while there is no button of its own.
     menu: HTMLElement | undefined;
+    // What is in front is a website, which is all they work on: its button is there.
+    here: boolean;
 }>();
 const emit = defineEmits<{ go: [url: string]; review: [extension: StoreExtension] }>();
 
@@ -54,7 +56,7 @@ defineExpose({ open });
 
 <template>
     <button
-        v-if="list.length > 0"
+        v-if="here && list.length > 0"
         ref="button"
         type="button"
         :class="ui.iconButton({ size: `md`, round: true, on: shown })"

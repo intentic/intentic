@@ -65,8 +65,10 @@ impl PageIn {
 /// section with `at=sound`, windows/system_settings.rs): a build from before refuses it whole, so the page offers no way there.
 /// presence says this build carries how each sandbox stands to This computer's rail (`intentic://presence`, presence.rs)
 /// and says when that rail is on screen (shown.rs `mirrored`): a build from before drops the link, so none is sent.
-/// inBrowser is true only for the page in Intentic Browser's window (browser/editor.rs), whose strip lists the sandboxes:
-/// the page draws no list of its own and says which one it is on (`intentic://window?do=at`). The strip is that window's
+/// inBrowser is true only for a page in Intentic Browser's windows (browser/editor.rs), where a new tab lists the sandboxes
+/// and each is a tab: the page draws no list of its own and says which one it is on (`intentic://window?do=at`).
+/// pageBar says the browser's bar is over that page and has what it asks for on it (`intentic://window?do=bar`,
+/// browser/bar.rs); a build from before 2026-12-25 drops the link. The strip is that window's
 /// bar as well, so the page draws no title bar there; and the app hears a page's word on its
 /// processes from the workspace alone, so this one is told it has none.
 pub(super) fn workspace_init_script(install_id: &str, update: Option<&str>, at: PageIn) -> String {
@@ -78,7 +80,7 @@ pub(super) fn workspace_init_script(install_id: &str, update: Option<&str>, at: 
         None => "null".to_string(),
     };
     format!(
-        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osScreen: {}, osShell: {}, osPanels: true, osSettings: true, presence: true, inBrowser: {in_browser}, internal: {} }}); }} }})();",
+        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osScreen: {}, osShell: {}, osPanels: true, osSettings: true, presence: true, inBrowser: {in_browser}, pageBar: {in_browser}, internal: {} }}); }} }})();",
         launch_id_script(),
         crate::commands::VERSION,
         !in_browser,
@@ -143,6 +145,7 @@ mod tests {
         let script = workspace_init_script("install-1", None, PageIn::Browser);
         for told in [
             "inBrowser: true",
+            "pageBar: true",
             "frameless: false",
             "osShell: false",
             "processes: false",

@@ -98,8 +98,8 @@ const reportMissing = (): void =>
 // guard runs is the one pressed from. One carrying more (a folder's `project`, a first task) is for the screen it
 // names, as anywhere else. One asking for the rail unrolled (a press on This computer's unrolled rail) lands in Home's
 // frame, where a press on that sandbox's tile on this rail goes (sandboxScreen.ts `sameViewPath`), so the rail keeps the
-// shape the reader pressed on. A press on the strip of Intentic Browser, which lists the sandboxes over this page as the
-// bar does (its browser/editor.rs), keeps the view the same way, and from nowhere in a sandbox opens it where it was left.
+// shape the reader pressed on. In a tab of Intentic Browser (its browser/editor.rs) one named keeps the view the same way, and
+// from nowhere in a sandbox, as a tab just opened on it is, opens it where it was left.
 export const openNamedSandbox = (to: SandboxArrivalRoute): Promise<true | RouteLocationRaw> => {
     const { sandboxes, list, refresh, select } = useSandbox();
     const os = onOsScreen();

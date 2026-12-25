@@ -31,21 +31,26 @@ export const fileIconOf = ({ url, title }: Pick<LocalBrowserTab, `url` | `title`
 
 export interface TabWords {
     readonly newTab: string;
+    /** A page of the person's own, before it says what it is. */
+    readonly intentic: string;
     /** Where what a sandbox's tab shows is run: here, or there and its picture sent. */
     readonly runsHere: string;
     readonly streamed: string;
 }
 
-// What a tab is of, by its glyph and its second line: a site, or a sandbox (`box`, as the roster has it), by its logo.
+const placeOf = (box: LocalBrowserListed | undefined): StripTab[`place`] =>
+    box === undefined ? undefined : { name: box.name, image: box.image ?? null };
+
+// What a tab is of, by its glyph and its second line: a site, or a sandbox (`box`, as the roster has it), by its logo. The
+// sandbox itself goes by its own name, with the page of it as the second line; an app of one the other way round.
 const madeOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrowserListed | undefined): Pick<StripTab, `label` | `note` | `icon` | `place`> => {
-    if (tab.sandbox !== undefined) {
+    if (tab.drawn !== undefined) {
+        const icon = tab.loading ? `spinner` : `box`;
+        if (tab.drawn === `editor`) {
+            return { label: box?.name ?? tab.title ?? words.intentic, note: box === undefined ? undefined : tab.title, icon, place: placeOf(box) };
+        }
         const where = box?.here === true ? words.runsHere : words.streamed;
-        return {
-            label: tab.title ?? box?.name ?? ``,
-            note: box === undefined ? undefined : `${box.name} · ${where}`,
-            icon: `box`,
-            place: box === undefined ? undefined : { name: box.name, image: box.image ?? null },
-        };
+        return { label: tab.title ?? box?.name ?? ``, note: box === undefined ? undefined : `${box.name} · ${where}`, icon, place: placeOf(box) };
     }
     return tab.url === ``
         ? { label: words.newTab, icon: `browsers` }
@@ -71,17 +76,17 @@ export const nativeTabOf = (native: LocalBrowserNative, words: Pick<TabWords, `r
     label: native.name,
     note: box === undefined ? words.runsHere : `${box.name} · ${words.runsHere}`,
     icon: `window-maximize`,
-    place: box === undefined ? undefined : { name: box.name, image: box.image ?? null },
+    place: placeOf(box),
     out: native.front ? `front` : `apart`,
     native: true,
     closable: true,
     pinned: false,
 });
 
-/** The web page in a tab. A sandbox's has none: what is in it has no address to say, keep or open elsewhere. */
+/** The page in a tab. */
 export const pageOf = (tab: LocalBrowserTab, active: number | null): BrowserPage => ({
     id: String(tab.id),
-    url: tab.sandbox === undefined ? tab.url : ``,
+    url: tab.url,
     active: tab.id === active,
     loading: tab.loading,
     ...(tab.going === undefined ? {} : { navigation: tab.going }),
@@ -106,7 +111,6 @@ export type Pressed =
 type KeyPress = Pick<KeyboardEvent, `key` | `ctrlKey` | `metaKey` | `shiftKey` | `altKey`>;
 
 type Answers = (state: LocalBrowserState) => Pressed | undefined;
-const isShown = (editor: LocalBrowserState[`editor`]): boolean => editor !== undefined && editor !== null;
 const own =
     (act: `back` | `forward` | `reload` | `close`): Answers =>
     ({ active }) =>
@@ -115,12 +119,8 @@ const front = (tab: LocalBrowserTab | undefined): Pressed | undefined => (tab ==
 // One in a window of its own is no stop on the way along the strip: it is not what the strip's own page can show.
 const along =
     (step: number): Answers =>
-    ({ tabs: every, active, editor }) => {
+    ({ tabs: every, active }) => {
         const tabs = every.filter((tab) => tab.window === undefined);
-        if (isShown(editor)) {
-            // The sandboxes stand before the first tab.
-            return front(step < 0 ? tabs.at(-1) : tabs[0]);
-        }
         const at = tabs.findIndex((tab) => tab.id === active);
         return front(at < 0 ? undefined : tabs[(at + step + tabs.length) % tabs.length]);
     };
@@ -160,18 +160,15 @@ const CHORDS: ReadonlyMap<string, Answers> = new Map([
     ...[0, 1, 2, 3, 4, 5, 6, 7].map((at): [string, Answers] => [`mod+${at + 1}`, ({ tabs }) => front(tabs[at])]),
 ]);
 
-// What a sandbox in front leaves to the browser, as its keys.rs `leaves_a_sandbox`: the rest is of a web page.
-const LEAVES_A_SANDBOX = /^mod\+(?:(?:shift\+)?(?:t|n|tab)|pagedown|pageup|[1-9])$/u;
-
-/** The chords the app answers while a page has the keyboard (its browser/keys.rs), here while this page has it. */
+/** The chords the app answers while a page has the keyboard (its browser/keys.rs), here while this page has it: all of them,
+ *  whatever is in front, since a sandbox keeps its own only while the keyboard is in it. */
 export const pressedOf = (event: KeyPress, state: LocalBrowserState): Pressed | undefined => {
     const mod = primaryHeld(event);
     const held = [event.altKey ? `alt+` : ``, mod ? `mod+` : ``, (mod || event.altKey) && event.shiftKey ? `shift+` : ``].join(``);
-    const chord = `${held}${event.key.toLowerCase()}`;
-    return isShown(state.editor) && !LEAVES_A_SANDBOX.test(chord) ? undefined : CHORDS.get(chord)?.(state);
+    return CHORDS.get(`${held}${event.key.toLowerCase()}`)?.(state);
 };
 
-/** Which of the person's sandboxes a press asks for, by its place (Alt+1–9, as inside a sandbox). */
+/** Which of the person's sandboxes a press asks for, by its place in their list (Alt+1–9, whatever is in front). */
 export const sandboxPressed = (event: Pick<KeyboardEvent, `code` | `ctrlKey` | `metaKey` | `shiftKey` | `altKey`>): number | undefined => {
     const digit = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey ? /^Digit([1-9])$/u.exec(event.code)?.[1] : undefined;
     return digit === undefined ? undefined : Number(digit) - 1;

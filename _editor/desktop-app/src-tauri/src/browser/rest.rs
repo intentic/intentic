@@ -108,7 +108,7 @@ fn is_behind(host: &Host, tab: &Tab) -> bool {
 /// Whether `tab` of `host` is one that can be done without, for all the app knows of it. Pure.
 fn may_rest(host: &Host, tab: &Tab) -> bool {
     // Pinned, it is to be there with whatever comes to it, until it is a document.
-    let is_spared = (tab.pinned && tab.reading.is_none()) || tab.agent || tab.sandbox.is_some();
+    let is_spared = (tab.pinned && tab.reading.is_none()) || tab.agent || tab.drawn.is_some();
     let is_there = !tab.loading && !tab.crashed && tab.trouble.is_none();
     is_behind(host, tab) && !is_spared && is_there
 }
@@ -374,7 +374,7 @@ mod tests {
         let spared: [fn(&mut Tab); 8] = [
             |tab| tab.pinned = true,
             |tab| tab.agent = true,
-            |tab| tab.sandbox = Some("a1".into()),
+            |tab| tab.drawn = Some(crate::browser::tabs::Drawn::Editor),
             |tab| tab.asleep = true,
             |tab| tab.loading = true,
             |tab| tab.crashed = true,

@@ -4,8 +4,7 @@ import { swallowClick } from "../../../lib/swallowClick";
 
 /* A TAB UNDER THE POINTER: along its run to another place, and, where the strip has somewhere to put it (`carrier`), off the
    strip altogether, into a window of its own that follows the pointer until it is let go; over the strip again before that,
-   it is a tab among the others once more. Used for the tabs (LiveTabStrip.vue) and for what else a strip lets out of it (the
-   sandboxes on Intentic Browser's, local/browser/places). This holds the hand; what moves is drawn by whoever asks. */
+   it is a tab among the others once more. This holds the hand; what moves is drawn by whoever asks (LiveTabStrip.vue). */
 
 export interface Point {
     readonly x: number;

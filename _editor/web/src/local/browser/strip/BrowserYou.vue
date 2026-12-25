@@ -11,7 +11,7 @@ import { computed, ref } from "vue";
 import type { LocalBrowserRoster } from "../../../app/environments/localHost";
 import { joinOsBar } from "../../../shell/os/osBarPanels";
 import { hasSystemSettings, openSystemSettings, osShell } from "../../../shell/os/osShell";
-import { SIGN_IN_PATH } from "../places/sandboxPaths";
+import { SIGN_IN_PATH } from "../sandboxPaths";
 
 const { roster } = defineProps<{ roster: LocalBrowserRoster }>();
 const emit = defineEmits<{

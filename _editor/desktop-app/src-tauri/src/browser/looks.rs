@@ -253,7 +253,7 @@ pub fn choose(app: &AppHandle, when: When) -> Result<(), String> {
 pub fn turn_site(app: &AppHandle, label: &str, dark: Option<bool>) -> Result<(), String> {
     let browser = app.state::<Browser>();
     let front = browser.hosts().get(label).and_then(|host| {
-        let tab = host.tabs.get(host.tab()?)?;
+        let tab = host.site()?;
         Some((tab.url.clone(), tab.look, host.private.is_some()))
     });
     let (address, look, private) = front.ok_or("There is no page in front.")?;
@@ -321,6 +321,11 @@ enum Word {
         page: String,
         yes: bool,
     },
+    /// What its site has for the bar (bar.rs).
+    Bar {
+        page: String,
+        items: Vec<super::bar::Shortcut>,
+    },
     /// How it stands now (stands.rs), and whether something typed in it was not sent.
     Stands {
         page: String,
@@ -368,6 +373,7 @@ pub(super) fn heard(
                 super::tell(app, &label);
             }
         }
+        Word::Bar { page, items } => super::bar::named(app, id, &page, items),
         Word::Stands {
             page,
             stood,

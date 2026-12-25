@@ -83,7 +83,7 @@ const t = useT();
 // INTENTIC OS'S SCREEN (os/osShell.ts): the sandboxes are the system bar's, across the top of the screen, so the rail under
 // it holds the open sandbox's own apps alone: no logo, no others' cluster, and it never unrolls.
 const os = osShell();
-// IN INTENTIC BROWSER'S WINDOW (intenticBrowser.ts) they stand on the strip above this page, and the rail is the same;
+// IN A TAB OF INTENTIC BROWSER (intenticBrowser.ts) they are found on a new tab above this page, and the rail is the same;
 // the logo's other duties, which the bar keeps on Intentic OS, are this shell's.
 const inBrowser = inIntenticBrowser();
 const listedAbove = os || inBrowser;
@@ -368,7 +368,7 @@ useGettingStarted();
                  place while there are at most three, else the others' cluster, which unrolls them along this rail; a
                  guest, fenced out of Home, sees neither; then the switcher's own
                  header mark and Mod+Alt+H. On Intentic OS all three are the bar's (os/OsBar.vue), which keeps the logo's
-                 duties too, in Intentic Browser's window its strip's, and the rail starts at the sandbox's own apps. -->
+                 duties too, in Intentic Browser a new tab's, and the rail starts at the sandbox's own apps. -->
                 <template v-if="!listedAbove">
                     <SandboxSwitcher />
                     <OtherSandboxes v-if="!isGuest" />

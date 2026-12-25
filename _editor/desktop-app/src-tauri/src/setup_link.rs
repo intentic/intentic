@@ -665,8 +665,11 @@ pub enum WindowVerb {
     /// folder's setup waits for before it calls the folder ready (windows.rs `warm_workspace`).
     Shown(String),
     /// The editor's page in Intentic Browser's window saying which sandbox it is on, as it goes there
-    /// (`window?do=at&sandbox=<id>`), or that it is on none: which one the window's strip has lit (browser/editor.rs).
+    /// (`window?do=at&sandbox=<id>`), or that it is on none: which one its tab is called by (browser/editor.rs).
     At(Option<String>),
+    /// That page saying what it has on the browser's bar (`window?do=bar&items=<JSON>`): what is to be pressed there for it,
+    /// drawn by the browser (browser/bar.rs).
+    Bar(Vec<crate::browser::bar::Item>),
     /// A page saying the preferences that follow the account (`window?do=prefs&values=<JSON>`): the workspace's whole
     /// set, or a choice made on a local page, which the app carries to its other pages (windows/prefs.rs).
     Prefs(crate::windows::prefs::Values),
@@ -1482,6 +1485,7 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             ),
             "shown" => WindowVerb::Shown(get("sandbox").filter(|id| is_sandbox_id(id))?),
             "at" => WindowVerb::At(get("sandbox").filter(|id| is_sandbox_id(id))),
+            "bar" => WindowVerb::Bar(crate::browser::bar::items_of(&get("items")?)?),
             "prefs" => WindowVerb::Prefs(crate::windows::prefs::values_of(&get("values")?)?),
             "stay" => WindowVerb::Stay,
             _ => return None,
@@ -2706,6 +2710,15 @@ L"}"#,
                 WindowVerb::At(Some("cmvjklu9p000201oznem6o5e3".to_string())),
             ),
             ("intentic://window?do=at", WindowVerb::At(None)),
+            (
+                "intentic://window?do=bar&items=%5B%7B%22id%22%3A%22agents%22%2C%22icon%22%3A%22robot%22%2C%22label%22%3A%22Agents%22%7D%5D",
+                WindowVerb::Bar(
+                    crate::browser::bar::items_of(
+                        r#"[{"id":"agents","icon":"robot","label":"Agents"}]"#,
+                    )
+                    .unwrap(),
+                ),
+            ),
             (
                 "intentic://window?do=prefs&values=%7B%22ui-icon-rail-size%22%3A%22comfortable%22%2C%22ui-text-size%22%3Anull%7D",
                 WindowVerb::Prefs(

@@ -535,9 +535,9 @@ fn look(app: &AppHandle) -> Value {
                 let front = host.tab();
                 host.tabs
                     .here()
-                    // Never a page of a sandbox's own (tabs.rs `Tab::sandbox`): what is done there is the person's. And what
+                    // Never a page of a sandbox's own (tabs.rs `Tab::drawn`): what is done there is the person's. And what
                     // is on this computer's disk is no agent's to know of, by its name either.
-                    .filter(|tab| address::page(&tab.url).is_some() && tab.sandbox.is_none())
+                    .filter(|tab| address::page(&tab.url).is_some() && tab.drawn.is_none())
                     .map(move |tab| {
                         let mut tab_said = said(app, tab);
                         tab_said["front"] = json!(front == Some(tab.id));
@@ -555,7 +555,7 @@ pub(super) fn tab_of(app: &AppHandle, tab: u32) -> Result<(String, Tab), String>
         .with_host_of(tab, |label, host| {
             // A private window's are nobody's but the person's, and so is a file, and a sandbox's own page.
             let tab = host.tabs.get(tab).filter(|tab| {
-                host.private.is_none() && tab.sandbox.is_none() && address::file(&tab.url).is_none()
+                host.private.is_none() && tab.drawn.is_none() && address::file(&tab.url).is_none()
             })?;
             Some((label.to_string(), tab.clone()))
         })

@@ -250,7 +250,7 @@ pub fn choose(
 pub fn choose_site(app: &AppHandle, label: &str, on: bool) -> Result<(), String> {
     let browser = app.state::<Browser>();
     let front = browser.hosts().get(label).and_then(|host| {
-        let tab = host.tabs.get(host.tab()?)?;
+        let tab = host.site()?;
         Some((tab.url.clone(), host.private.is_some()))
     });
     let (address, private) = front.ok_or("There is no page in front.")?;

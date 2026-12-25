@@ -93,8 +93,8 @@ export const sameViewIn = (sandboxId: string, route: ScreenRoute): string | unde
 };
 
 /**
- * Where Alt+1…9 takes this page: the sandbox as it was last left, and under Intentic Browser's strip, whose tiles the keys
- * count, where a press on the tile goes: the view on screen, of that sandbox.
+ * Where Alt+1…9 takes this page: the sandbox as it was last left, and in a tab of Intentic Browser the view on screen, of
+ * that sandbox. There the keys are the browser's, which goes to the sandbox's own tab, and this is the palette's row.
  */
 export const pickedPath = (sandboxId: string, route: ScreenRoute): string =>
     (inIntenticBrowser() ? sameViewIn(sandboxId, route) : undefined) ?? sandboxEntryPath(sandboxId);

@@ -248,7 +248,7 @@ impl Sheet {
                 .app
                 .state::<Browser>()
                 .with_host_of(id, |label, host| {
-                    (host.front() == Some(id)).then(|| label.to_string())
+                    (host.tab() == Some(id)).then(|| label.to_string())
                 })
                 .flatten(),
         };

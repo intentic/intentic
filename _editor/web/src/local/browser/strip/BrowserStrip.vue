@@ -1,11 +1,12 @@
-<!-- THE STRIP OF INTENTIC BROWSER, in three parts that never trade places: at the left the places, the person's sandboxes
-     (BrowserPlaces.vue); in the middle what is open, a web page or an app of a sandbox's alike; at the right this computer
-     and its reader (StripEnd.vue). One thing is lifted out of it, which is what the page under it shows. Any of them can be
-     in a window of its own instead (ownWindows.ts), and then its place on the strip stays.
+<!-- THE STRIP OF INTENTIC BROWSER: what is open, and nothing else. A website, a sandbox and an app of one are each a tab; the
+     sandboxes that are not open are found on a new tab (newTab/NewTab.vue), and what waits in them is counted on the +. At
+     the right this computer and its reader (StripEnd.vue). One tab is lifted out of it, which is what the page under it
+     shows. Any of them can be in a window of its own instead (ownWindows.ts), and then its place on the strip stays.
      It is the window's title bar where the browser is all there is in it (controlsReserve.ts), and ON INTENTIC OS THE BAR OF
      THE WHOLE SCREEN: there the browser is what the computer starts with, and This computer, the one place that is no page
-     of it, draws the same strip over itself (ComputerStrip.vue). The app does what is asked here in the browser's window
-     whichever of the two is on the screen (its browser/screen.rs). -->
+     of it (ThisComputer.vue), draws the same strip over itself (ComputerStrip.vue). The app does what is asked here in the
+     browser's window whichever of the two is on the screen (its browser/screen.rs).
+     (2026-12-25, the owner: "stop showing all sandboxes person has on tabs"; until then every one stood at its left end.) -->
 <script setup lang="ts">
 import { writeClipboard } from "@intentic/ui/clipboard";
 import { useT } from "@intentic/ui/i18n";
@@ -27,9 +28,10 @@ import { provideOsBarPanels } from "../../../shell/os/osBarPanels";
 import { osShell } from "../../../shell/os/osShell";
 import SendToSandbox from "../agents/SendToSandbox.vue";
 import { closedOf, nativeTabOf, pageOf, placeOnStrip, stripTabOf } from "../localTabs";
-import BrowserPlaces from "../places/BrowserPlaces.vue";
+import { sandboxSettingsPath } from "../sandboxPaths";
 import { stripCarrier, useDocking } from "./ownWindows";
 import StripEnd from "./StripEnd.vue";
+import ThisComputer from "./ThisComputer.vue";
 
 const { host, state, roster, computer, sandboxes } = defineProps<{
     host: LocalBrowserHost;
@@ -55,18 +57,35 @@ provideOsBarPanels();
 
 const tabs = computed(() => state?.tabs ?? []);
 const front = computed(() => (computer ? undefined : (state?.active ?? undefined)));
-const editor = computed(() => state?.editor ?? undefined);
 const boxOf = (id: string | undefined): LocalBrowserListed | undefined => roster?.sandboxes.find((box) => box.id === id);
 const pages = computed(() => tabs.value.map((tab) => pageOf(tab, front.value ?? null)));
 const pinned = computed(() => new Set(tabs.value.filter((tab) => tab.pinned === true).map((tab) => String(tab.id))));
 
 const tabWords = computed(() => ({
     newTab: t(`browsers.browsers.newTab`),
+    intentic: `Intentic`,
     runsHere: t(`local.browser.runsHere`),
     streamed: t(`local.browser.streamed`),
 }));
 const natives = computed(() => new Map((state?.native ?? []).map((native) => [nativeTabOf(native, tabWords.value, boxOf(native.sandbox)), native.window])));
-const strip = computed(() => [...tabs.value.map((tab) => stripTabOf(tab, tabWords.value, boxOf(tab.sandbox))), ...natives.value.keys()]);
+const needing = (count: number): string => t(`home.otherSandboxes.needing`, { count }, count);
+// What waits in a sandbox is counted on its tab, but for the one in front, whose own page says it.
+const waitingIn = (tab: LocalBrowserTab): StripTab[`waiting`] => {
+    const count = tab.drawn === `editor` && tab.id !== front.value ? (boxOf(tab.sandbox)?.needsYou ?? 0) : 0;
+    return count === 0 ? undefined : { count, note: needing(count) };
+};
+const strip = computed(() => [
+    ...tabs.value.map((tab): StripTab => ({ ...stripTabOf(tab, tabWords.value, boxOf(tab.sandbox)), waiting: waitingIn(tab) })),
+    ...natives.value.keys(),
+]);
+// And in the ones that are not open, on the way to them, but for while a new tab says it of each. The clock of Intentic OS's
+// bar has it of every one (OsInbox.vue).
+const waitingUnopened = computed(() => {
+    const isSaid = isBar.value || tabs.value.some((tab) => tab.id === front.value && tab.url === ``);
+    const open = new Set(tabs.value.map((tab) => (tab.drawn === `editor` ? tab.sandbox : undefined)));
+    const count = isSaid ? 0 : (roster?.sandboxes ?? []).reduce((sum, box) => sum + (open.has(box.id) ? 0 : (box.needsYou ?? 0)), 0);
+    return count === 0 ? undefined : { count, note: needing(count) };
+});
 const idOf = (tab: StripTab): number => Number(tab.id);
 const onTab = (verb: `select` | `close`, tab: StripTab): void => {
     const window = natives.value.get(tab);
@@ -77,32 +96,14 @@ const onTab = (verb: `select` | `close`, tab: StripTab): void => {
     }
 };
 
-/* OFF THE STRIP AND BACK: a tab or a sandbox dragged off it, and a window of one's own dragged back over it. */
+/* OFF THE STRIP AND BACK: a tab dragged off it, and a window of one's own dragged back over it. */
 const tabStrip = useTemplateRef<{ placeAt: (id: string, x: number) => number }>(`tabStrip`);
 const placeOf = (id: string, to: number): number => placeOnStrip(tabs.value, Number(id), to);
-const tabCarrier = stripCarrier(
-    (step) => host.carry(step),
-    (id) => ({ tab: Number(id) }),
-    placeOf,
+const tabCarrier = stripCarrier((step) => host.carry(step), placeOf);
+const docking = useDocking(host, ({ id, x }) =>
+    act({ do: `putBack`, id, to: placeOf(String(id), tabStrip.value?.placeAt(String(id), x) ?? tabs.value.length) }),
 );
-const boxCarrier = stripCarrier(
-    (step) => host.carry(step),
-    (id) => ({ sandbox: id }),
-    (_id, to) => to,
-);
-const docking = useDocking(host, ({ thing, x }) => {
-    if (`tab` in thing) {
-        const id = String(thing.tab);
-        act({ do: `putBack`, thing, to: placeOf(id, tabStrip.value?.placeAt(id, x) ?? tabs.value.length) });
-    } else {
-        act({ do: `putBack`, thing });
-    }
-});
-const dockingTab = computed(() => {
-    const over = docking.value;
-    return over !== undefined && `tab` in over.thing ? { id: String(over.thing.tab), x: over.x } : undefined;
-});
-const dockingBox = computed(() => (docking.value !== undefined && `sandbox` in docking.value.thing ? docking.value.thing.sandbox : undefined));
+const dockingTab = computed(() => (docking.value === undefined ? undefined : { id: String(docking.value.id), x: docking.value.x }));
 
 // A tab on its way to a sandbox, while the reader is asked what goes with it.
 const sending = shallowRef<{ readonly sandbox: LocalBrowserSandbox; readonly tab: { readonly id: number; readonly url: string } }>();
@@ -110,9 +111,11 @@ const menuOf = (tab: StripTab): MenuItem[] => {
     const listed = pages.value.find((candidate) => candidate.id === tab.id);
     const id = idOf(tab);
     const at = tabs.value.findIndex((candidate) => candidate.id === id);
-    if (listed === undefined) {
+    const own = tabs.value[at];
+    if (listed === undefined || own === undefined) {
         return [];
     }
+    const { sandbox: box } = own;
     const closeAll = (gone: readonly LocalBrowserTab[]): void =>
         gone.filter((other) => other.id !== id && other.pinned !== true).forEach((other) => act({ do: `close`, id: other.id }));
     return tabMenu({
@@ -132,6 +135,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             copyAddress: t(`browsers.browsers.copyTabAddress`),
             openInYours: t(`browsers.browsers.openInYourBrowser`),
             close: t(`browsers.browsers.closeTab`),
+            settings: t(`shared.settings`),
             closeOthers: t(`browsers.browsers.closeOtherTabs`),
             closeRight: t(`browsers.browsers.closeTabsRight`),
             reopen: t(`browsers.browsers.reopenClosedTab`),
@@ -139,12 +143,14 @@ const menuOf = (tab: StripTab): MenuItem[] => {
         },
         act: {
             reload: () => act({ do: `reload`, id }),
-            duplicate: () => act({ do: `open`, url: listed.url }),
+            // A sandbox has one tab, and an app in one is the same app in another.
+            duplicate: own.drawn === undefined ? () => act({ do: `open`, url: listed.url }) : undefined,
             pin: (on) => act({ do: `pin`, id, pinned: on }),
-            ownWindow: { out: tab.out !== undefined, move: () => act({ do: tab.out === undefined ? `takeOut` : `putBack`, thing: { tab: id } }) },
+            ownWindow: { out: tab.out !== undefined, move: () => act({ do: tab.out === undefined ? `takeOut` : `putBack`, id }) },
             copyAddress: () => void writeClipboard(listed.url),
-            // A sandbox has none of this computer's files.
-            openInSandbox: (listed.url.startsWith(`file:`) ? [] : sandboxes).map((sandbox) => ({
+            settings: own.drawn === `editor` && box !== undefined ? () => act({ do: `sandbox`, path: sandboxSettingsPath(box) }) : undefined,
+            // A sandbox has none of this computer's files, and is itself no page of another's browser.
+            openInSandbox: (own.drawn !== undefined || listed.url.startsWith(`file:`) ? [] : sandboxes).map((sandbox) => ({
                 label: t(`local.browser.send.openIn`, { name: sandbox.name }),
                 run: () => (sending.value = { sandbox, tab: { id, url: listed.url } }),
             })),
@@ -163,18 +169,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
         class="@container relative flex h-(--bar-height) shrink-0 items-end bg-canvas pt-1"
         :class="docking === undefined ? `` : `pointer-events-none`"
     >
-        <BrowserPlaces
-            v-if="roster"
-            :roster="roster"
-            :current="computer ? undefined : editor?.sandbox"
-            :computer="isBar ? (computer ? `front` : `listed`) : undefined"
-            :away="state?.away ?? []"
-            :docking="dockingBox"
-            :carrier="boxCarrier"
-            @go="(path) => act({ do: `sandbox`, path })"
-            @take-out="(thing) => act({ do: `takeOut`, thing })"
-            @put-back="(thing) => act({ do: `putBack`, thing })"
-        />
+        <ThisComputer v-if="isBar" :front="computer === true" />
         <LiveTabStrip
             ref="tabStrip"
             class="min-h-8 min-w-0 flex-1"
@@ -184,11 +179,12 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             :menu-of="menuOf"
             :carrier="tabCarrier"
             :docking="dockingTab"
+            :new-tab-note="waitingUnopened"
             @pick="(tab) => onTab(`select`, tab)"
             @close="(tab) => onTab(`close`, tab)"
             @quick-open="act({ do: `open` })"
             @move="(tab, to) => act({ do: `move`, id: idOf(tab), to: placeOf(tab.id, to) })"
-            @put-back="(tab) => act({ do: `putBack`, thing: { tab: idOf(tab) } })"
+            @put-back="(tab) => act({ do: `putBack`, id: idOf(tab) })"
         />
         <StripEnd :roster="roster" :bar="isBar" @go="(path) => act({ do: `sandbox`, path })" @passwords="host.openPasswords(`kept`)">
             <slot />

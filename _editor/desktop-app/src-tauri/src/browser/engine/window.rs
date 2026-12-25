@@ -216,7 +216,7 @@ pub fn laid(
 /* THE KEYS. */
 
 /// Every press that is the browser's, of those `is_its` has. Pure but for that.
-fn presses(is_its: impl Fn(keys::Chord) -> bool) -> Vec<Press> {
+fn presses(is_its: impl Fn(keys::Key, keys::Chord) -> bool) -> Vec<Press> {
     let mut presses = Vec::new();
     for held in 0..8 {
         let held = keys::Held {
@@ -225,8 +225,9 @@ fn presses(is_its: impl Fn(keys::Chord) -> bool) -> Vec<Press> {
             alt: held & 4 != 0,
         };
         for code in 0..=0xFF {
-            let chord = keys::Key::of_code(code).and_then(|key| keys::chord(key, held));
-            if chord.is_some_and(&is_its) {
+            let pressed =
+                keys::Key::of_code(code).and_then(|key| Some((key, keys::chord(key, held)?)));
+            if pressed.is_some_and(|(key, chord)| is_its(key, chord)) {
                 presses.push(Press {
                     code: i32::try_from(code).unwrap_or_default(),
                     ctrl: held.ctrl,
@@ -243,11 +244,12 @@ fn presses(is_its: impl Fn(keys::Chord) -> bool) -> Vec<Press> {
 /// beforehand (browser.rs `is_taken`).
 pub fn tell_keys(app: &AppHandle) {
     let sandboxes = app.state::<AppState>().roster().sandboxes.len();
-    let web = presses(|chord| match chord {
+    let is_there = |chord: keys::Chord| match chord {
         keys::Chord::Sandbox(digit) => usize::from(digit) <= sandboxes,
         _ => true,
-    });
-    let workspace = presses(keys::Chord::leaves_a_sandbox);
+    };
+    let web = presses(|_, chord| is_there(chord));
+    let workspace = presses(|key, chord| is_there(chord) && keys::leaves_a_sandbox(key, chord));
     send(app, Order::Keys { web, workspace });
 }
 
@@ -292,19 +294,14 @@ fn announce(app: &AppHandle, label: &str, stands: Stands) {
     }
 }
 
-/// The window's own page and the sandbox in it hear whether they are seen.
+/// The window's own page and the sandboxes in it hear whether they are seen.
 fn tell_shown(app: &AppHandle, label: &str) {
-    let editor = app
-        .state::<Browser>()
-        .hosts()
-        .get(label)
-        .and_then(|host| host.editor.as_ref().map(|editor| editor::label(editor.id)));
-    let own = Some(label.to_string());
-    for page in own
-        .into_iter()
-        .chain(editor)
-        .filter_map(|label| sheet(app, &label))
-    {
+    let mut pages = vec![label.to_string()];
+    if let Some(host) = app.state::<Browser>().hosts().get(label) {
+        let own = host.tabs.here().filter(|tab| tab.drawn.is_some());
+        pages.extend(own.map(|tab| editor::label(tab.id)));
+    }
+    for page in pages.into_iter().filter_map(|label| sheet(app, &label)) {
         crate::shown::tell_view(&View::Engine(page), false);
     }
 }
@@ -360,6 +357,7 @@ pub fn work(app: &AppHandle, page: &Sheet, verb: WindowVerb) {
         }
         WindowVerb::Drawn => return chrome::page_drew(app, label),
         WindowVerb::At(sandbox) => return editor::at(app, label, sandbox),
+        WindowVerb::Bar(items) => return editor::has_on_bar(app, label, items),
         // sway does neither, and Intentic OS's screen stays (browser/screen.rs).
         WindowVerb::Minimize | WindowVerb::Maximize if crate::os::kiosk() => return,
         WindowVerb::Minimize => Order::Minimize { window },
@@ -579,7 +577,7 @@ mod tests {
     /// The engine takes these from a page without asking, so none of a page's own may be among them.
     #[test]
     fn the_engine_is_given_the_browsers_keys_and_no_others() {
-        let web = presses(|_| true);
+        let web = presses(|_, _| true);
         let press = |code, ctrl, shift, alt| Press {
             code,
             ctrl,
@@ -602,8 +600,10 @@ mod tests {
         ] {
             assert!(!web.contains(&pages), "{pages:?}");
         }
-        let workspace = presses(keys::Chord::leaves_a_sandbox);
+        let workspace = presses(keys::leaves_a_sandbox);
         assert!(workspace.len() < web.len());
         assert!(!workspace.contains(&press(0x57, true, false, false)));
+        // The address bar over a sandbox.
+        assert!(workspace.contains(&press(0x75, false, false, false)));
     }
 }

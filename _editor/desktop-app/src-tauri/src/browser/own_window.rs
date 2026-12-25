@@ -1,27 +1,26 @@
-//! TABS AND SANDBOXES IN WINDOWS OF THEIR OWN (2026-12-24). A tab is taken out of the strip by hand, by its menu or by its
+//! TABS IN WINDOWS OF THEIR OWN (2026-12-24). A tab is taken out of the strip by hand, by its menu or by its
 //! button, and its page goes with it as it stands: the webview is moved to the new window, never loaded again. The strip
 //! keeps its place, drawn as out, where a press brings its window to the front and where it goes back to.
 //!
-//! Such a window is a host like any other (browser.rs) with one thing in it: a tab, which its strip mirrors
-//! ([`Tabs::mirror`]), or the editor on one sandbox, whose tile every strip has anyway. What is asked for there that needs
-//! a strip (a new tab, a link out of the page) is done on the strip it belongs to. A strip that closes leaves its windows
+//! Such a window is a host like any other (browser.rs) with one tab in it, which its strip mirrors ([`Tabs::mirror`]). What
+//! is asked for there that needs a strip (a new tab, a link out of the page) is done on the strip it belongs to. A strip that closes leaves its windows
 //! be, and the next one takes them on; the last of them put back where there is none becomes the browser's window itself.
 
 use super::afloat;
-use super::editor::{self, Editor};
+use super::editor;
 pub use super::session::Frame;
 use super::stage::Place;
 use super::tabs::{Own, Tab};
 use super::view::{self, Stood, View};
 use super::{apart, changed, save_soon, screen, tell, Act, Browser, Host, WINDOW};
 use crate::windows::local_pages::DRAWS_WITHIN;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::collections::HashMap;
 use tauri::{AppHandle, Manager, WindowEvent};
 
-/// How high the bar is that such a window draws over its page (the web's local/browser/OwnBar.vue): where the page goes
-/// before the window's own page has laid itself out and said so.
-const BAR: f64 = 40.0;
+/// How high the bar is that such a window draws over its page (the web's local/browser/LocalBrowser.vue, its address's row):
+/// where the page goes before the window's own page has laid itself out and said so.
+const BAR: f64 = 46.0;
 
 /// The least such a window is drawn at, in its own pixels.
 pub const LEAST: (f64, f64) = (420.0, 280.0);
@@ -31,7 +30,7 @@ pub const LEAST: (f64, f64) = (420.0, 280.0);
 pub(super) struct Out {
     /// The host whose strip it stands on; none while there is none.
     pub home: Option<String>,
-    /// The tab in it, by the id it has on that strip too; none where a sandbox is.
+    /// The tab in it, by the id it has on that strip too; none until it is there.
     pub tab: Option<u32>,
     pub frame: Frame,
     /// It has the keyboard.
@@ -44,21 +43,6 @@ pub(super) struct Out {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Back {
     to: Option<usize>,
-}
-
-/// A sandbox in a window of its own, as every strip is told of it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(super) struct Away {
-    pub sandbox: String,
-    pub front: bool,
-}
-
-/// What is taken out, or put back.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Thing {
-    Tab(u32),
-    Sandbox(String),
 }
 
 /// Where the pointer is over a strip's page, in that page's own pixels, of which it is `viewport` wide: outside of it too,
@@ -131,51 +115,19 @@ fn strip_of(hosts: &HashMap<String, Host>, label: &str) -> Option<String> {
         .or_else(|| newest_strip(hosts, host.private.is_some()))
 }
 
-/// The strip window `label` stands on, or would go back to, and what it has in it; none for a window that is no such.
-pub(super) fn strip_with(app: &AppHandle, label: &str) -> Option<(String, Thing)> {
+/// The strip window `label` stands on, or would go back to, and the tab in it; none for a window that is no such.
+pub(super) fn strip_with(app: &AppHandle, label: &str) -> Option<(String, u32)> {
     let browser = app.state::<Browser>();
     let hosts = browser.hosts();
-    let host = hosts.get(label)?;
-    let thing = match host.out.as_ref()?.tab {
-        Some(tab) => Thing::Tab(tab),
-        None => Thing::Sandbox(host.editor.as_ref()?.sandbox.clone()?),
-    };
-    Some((strip_of(&hosts, label)?, thing))
-}
-
-/// The window sandbox `id` is in, where it is in one of its own.
-fn window_with(hosts: &HashMap<String, Host>, id: &str) -> Option<String> {
-    hosts
-        .iter()
-        .filter(|(_, host)| host.out.is_some())
-        .find(|(_, host)| {
-            host.editor
-                .as_ref()
-                .is_some_and(|editor| editor.sandbox.as_deref() == Some(id))
-        })
-        .map(|(label, _)| label.clone())
-}
-
-/// The sandboxes in windows of their own.
-pub(super) fn away(hosts: &HashMap<String, Host>) -> Vec<Away> {
-    let mut away: Vec<Away> = hosts
-        .values()
-        .filter_map(|host| {
-            Some(Away {
-                front: host.out.as_ref()?.front,
-                sandbox: host.editor.as_ref()?.sandbox.clone()?,
-            })
-        })
-        .collect();
-    away.sort_by(|a, b| a.sandbox.cmp(&b.sandbox));
-    away
+    let tab = hosts.get(label)?.out.as_ref()?.tab?;
+    Some((strip_of(&hosts, label)?, tab))
 }
 
 /* WHAT THE STRIPS ARE TOLD. */
 
-/// The strip `label`'s window stands on hears how it stands now; every one of them where that is a sandbox's.
+/// The strip `label`'s window stands on hears how it stands now.
 pub(super) fn retell(app: &AppHandle, label: &str) {
-    let strips: Vec<String> = {
+    let strip = {
         let browser = app.state::<Browser>();
         let mut hosts = browser.hosts();
         let Some(host) = hosts.get(label) else {
@@ -188,48 +140,22 @@ pub(super) fn retell(app: &AppHandle, label: &str) {
             frame: Some(out.frame),
             ..tab.clone()
         });
-        match (tab, out.home) {
-            (Some(tab), Some(home)) => {
-                let own = Own { front: out.front };
-                let moved = hosts
-                    .get_mut(&home)
-                    .is_some_and(|home| home.tabs.mirror(&tab, own));
-                moved.then_some(home).into_iter().collect()
-            }
-            (Some(_), None) => Vec::new(),
-            _ => strips(&hosts),
-        }
+        let own = Own { front: out.front };
+        tab.zip(out.home).filter(|(tab, home)| {
+            let home = hosts.get_mut(home);
+            home.is_some_and(|home| home.tabs.mirror(tab, own))
+        })
     };
-    for strip in strips {
-        tell(app, &strip);
-    }
-}
-
-fn strips(hosts: &HashMap<String, Host>) -> Vec<String> {
-    hosts
-        .iter()
-        .filter(|(label, host)| is_strip(label, host) && host.private.is_none())
-        .map(|(label, _)| label.clone())
-        .collect()
-}
-
-fn tell_strips(app: &AppHandle) {
-    let strips = strips(&app.state::<Browser>().hosts());
-    for strip in strips {
+    if let Some((_, strip)) = strip {
         tell(app, &strip);
     }
 }
 
 /* OUT. */
 
-/// Takes `thing` out of the strip of window `from`, to a window where it last had one, or under the pointer that `held` it
+/// Takes tab `id` out of the strip of window `from`, to a window where it last had one, or under the pointer that `held` it
 /// at that place in the window.
-pub(super) fn take_out(
-    app: &AppHandle,
-    from: &str,
-    thing: Thing,
-    held: Option<(Pointer, (f64, f64))>,
-) {
+pub(super) fn take_out(app: &AppHandle, from: &str, id: u32, held: Option<(Pointer, (f64, f64))>) {
     let Some(strip) = view::stood(app, from) else {
         return;
     };
@@ -239,22 +165,10 @@ pub(super) fn take_out(
         let Some(host) = hosts.get(from).filter(|host| host.out.is_none()) else {
             return;
         };
-        match &thing {
-            Thing::Tab(id) => match host.tabs.here().find(|tab| tab.id == *id) {
-                Some(tab) => tab.frame,
-                None => return,
-            },
-            Thing::Sandbox(id) => {
-                if !is_strip(from, host)
-                    || host.private.is_some()
-                    || !crate::setup_link::is_sandbox_id(id)
-                    || window_with(&hosts, id).is_some()
-                {
-                    return;
-                }
-                None
-            }
-        }
+        let Some(tab) = host.tabs.here().find(|tab| tab.id == id) else {
+            return;
+        };
+        tab.frame
     };
     let mut frame = last.unwrap_or_else(|| beside(&strip));
     if let Some((at, grip)) = held {
@@ -293,7 +207,7 @@ pub(super) fn take_out(
     }
     let from = from.to_string();
     super::build_host(app, label, Some(frame), move |app, label| {
-        if !move_in(app, label, &from, &thing) {
+        if !move_in(app, label, &from, id) {
             app.state::<Browser>().hosts().remove(label);
             return view::destroy(app, label);
         }
@@ -302,12 +216,11 @@ pub(super) fn take_out(
         }
         changed(app, &from);
         changed(app, label);
-        tell_strips(app);
         come_up(app, label);
     });
 }
 
-/// A window `thing` was moved to comes up: under the pointer that took it there without the keyboard, which the strip's
+/// A window a tab was moved to comes up: under the pointer that took it there without the keyboard, which the strip's
 /// page has with the pointer until that lets go, and not at all while it is over the strip.
 fn come_up(app: &AppHandle, label: &str) {
     let carried = {
@@ -395,53 +308,36 @@ pub(super) fn comes_afloat(app: &AppHandle, label: &str) -> bool {
     true
 }
 
-/// Moves `thing` from the strip of `from` to window `label`, whose page draws it from now on. Whether it was there to take.
-fn move_in(app: &AppHandle, label: &str, from: &str, thing: &Thing) -> bool {
+/// Moves tab `id` from the strip of `from` to window `label`, whose page draws it from now on. Whether it was there to take.
+fn move_in(app: &AppHandle, label: &str, from: &str, id: u32) -> bool {
     let browser = app.state::<Browser>();
     let mut hosts = browser.hosts();
     let Some(home) = hosts.get_mut(from) else {
         return false;
     };
-    let mut own = Host::default();
-    let id = match thing {
-        Thing::Tab(id) => {
-            let Some(tab) = home.tabs.take_out(*id) else {
-                return false;
-            };
-            if home.typed.remove(id) {
-                own.typed.insert(*id);
-            }
-            own.tabs.open(tab);
-            *id
-        }
-        Thing::Sandbox(sandbox) => {
-            let here = |editor: &Editor| editor.sandbox.as_deref() == Some(sandbox);
-            let mut editor = home
-                .editor
-                .take_if(|editor| here(editor))
-                .unwrap_or_else(|| Editor::on(browser.id(), sandbox));
-            editor.front = true;
-            let id = editor.id;
-            own.editor = Some(editor);
-            id
-        }
+    let Some(tab) = home.tabs.take_out(id) else {
+        return false;
     };
+    let was_typed = home.typed.remove(&id);
     let drawn = home.stage.shows(id);
     home.stage.left(id);
     // Something stands where it did: the tab beside it, or a new one.
-    if home.front().is_none() {
+    if home.tab().is_none() {
         home.tabs.open(Tab::new(browser.id(), ""));
     }
     home.stage.turned();
     let Some(host) = hosts.get_mut(label) else {
         return false;
     };
-    (host.tabs, host.editor, host.typed) = (own.tabs, own.editor, own.typed);
+    host.tabs.open(tab);
+    if was_typed {
+        host.typed.insert(id);
+    }
     if drawn {
         host.stage.arrived(id);
     }
     if let Some(out) = &mut host.out {
-        out.tab = matches!(thing, Thing::Tab(_)).then_some(id);
+        out.tab = Some(id);
     }
     true
 }
@@ -549,9 +445,6 @@ pub(super) fn gone(app: &AppHandle, label: &str, host: &mut Host) {
             }
             tell(app, &home);
         }
-        if host.editor.is_some() {
-            tell_strips(app);
-        }
         return;
     }
     host.tabs.let_go();
@@ -577,7 +470,7 @@ pub(super) fn gone(app: &AppHandle, label: &str, host: &mut Host) {
 
 /* BACK. */
 
-/// The window `label`'s tab or sandbox back on its strip, at place `to` of the tabs there, and in front of them.
+/// The window `label`'s tab back on its strip, at place `to` of the tabs there, and in front of them.
 pub(super) fn put_back(app: &AppHandle, label: &str, to: Option<usize>) {
     let browser = app.state::<Browser>();
     let strip = {
@@ -610,7 +503,6 @@ pub(super) fn put_back(app: &AppHandle, label: &str, to: Option<usize>) {
         return changed(app, label);
     };
     changed(app, &strip);
-    tell_strips(app);
     // Emptied by the drawing just asked for, on the thread both run on.
     afloat::forget(label);
     let own = label.to_string();
@@ -622,22 +514,10 @@ pub(super) fn put_back(app: &AppHandle, label: &str, to: Option<usize>) {
 }
 
 fn come_home(home: &mut Host, host: Host, to: Option<usize>) {
-    let front = host.front();
-    let drawn = front.filter(|id| host.stage.shows(*id));
+    let drawn = host.tab().filter(|id| host.stage.shows(*id));
     home.typed.extend(host.typed);
-    if let Some(mut editor) = host.editor {
-        editor.front = true;
-        if let Some(before) = home.editor.replace(editor) {
-            editor::gone(&before);
-            home.stage.closed(before.id);
-        }
-    } else {
-        for tab in host.tabs.here() {
-            home.tabs.put_back(tab.clone(), to);
-        }
-        if let Some(editor) = &mut home.editor {
-            editor.front = false;
-        }
+    for tab in host.tabs.here() {
+        home.tabs.put_back(tab.clone(), to);
     }
     match drawn {
         Some(id) => home.stage.arrived(id),
@@ -676,15 +556,19 @@ pub(super) fn done_in(app: &AppHandle, label: &str, act: &Act) -> Option<String>
             return done_in(app, &strip, act);
         }
     }
-    if let Some(out) = &host.out {
+    // Where a sandbox is asked for, the tab on it.
+    let asked_for = |host: &Host| match act {
+        Act::Sandbox { path } => {
+            let sandbox = editor::sandbox_in(path);
+            host.tabs.editor_on(sandbox.as_deref()).map(|tab| tab.id)
+        }
+        _ => None,
+    };
+    if host.out.is_some() {
         let needs_strip = match act {
             Act::Open { .. } | Act::Reopen { .. } => true,
             // Its own sandbox's other pages are its own to go to.
-            Act::Sandbox { path } => {
-                let asked = editor::sandbox_in(path);
-                let own = host.editor.as_ref();
-                out.tab.is_some() || asked.is_some() && own.is_some_and(|own| own.sandbox != asked)
-            }
+            Act::Sandbox { .. } => asked_for(host).is_none(),
             _ => false,
         };
         if !needs_strip {
@@ -714,16 +598,10 @@ pub(super) fn done_in(app: &AppHandle, label: &str, act: &Act) -> Option<String>
             .map(|(own, _)| own.clone())
             .filter(|_| host.tabs.get(id).is_some_and(|tab| tab.window.is_some()))
     };
-    let (own, act) = match act {
-        Act::Select { id } | Act::Close { id } => (holder(*id), act),
-        Act::Sandbox { path } => {
-            let sandbox = editor::sandbox_in(path).filter(|_| host.private.is_none());
-            (
-                sandbox.and_then(|sandbox| window_with(&hosts, &sandbox)),
-                act,
-            )
-        }
-        _ => (None, act),
+    let own = match act {
+        Act::Select { id } | Act::Close { id } => holder(*id),
+        Act::Sandbox { .. } => asked_for(host).and_then(holder),
+        _ => None,
     };
     drop(hosts);
     let Some(own) = own else {
@@ -740,19 +618,13 @@ pub(super) fn done_in(app: &AppHandle, label: &str, act: &Act) -> Option<String>
     None
 }
 
-/// The window `thing` is in, asked for in window `label`: that one, with nothing said.
-pub(super) fn window_of(app: &AppHandle, label: &str, thing: Option<Thing>) -> String {
+/// The window tab `id` is in, asked for in window `label`: that one, with nothing said.
+pub(super) fn window_of(app: &AppHandle, label: &str, id: Option<u32>) -> String {
     let browser = app.state::<Browser>();
     let hosts = browser.hosts();
-    let own = match thing {
-        Some(Thing::Tab(id)) => hosts
-            .iter()
-            .find(|(_, host)| host.out.is_some() && host.has(id))
-            .map(|(label, _)| label.clone()),
-        Some(Thing::Sandbox(id)) => window_with(&hosts, &id),
-        None => None,
-    };
-    own.unwrap_or_else(|| label.to_string())
+    let holds = |host: &Host| host.out.is_some() && id.is_some_and(|id| host.has(id));
+    let own = hosts.iter().find(|(_, host)| holds(host));
+    own.map_or(label, |(own, _)| own).to_string()
 }
 
 /// The strip a page opened by page `opener` is a tab of, where `opener` is in a window of its own: none, and that is a
@@ -892,7 +764,7 @@ fn held_at(corner: (i32, i32), width: u32, at: Pointer, grip: (f64, f64)) -> (i3
 pub enum Carry {
     /// It left the strip: a window of its own from here on, held at `grip` from its corner.
     Lift {
-        thing: Thing,
+        id: u32,
         at: Pointer,
         grip: (f64, f64),
     },
@@ -910,7 +782,7 @@ pub enum Carry {
 pub(super) fn carry(app: &AppHandle, from: &str, step: Carry) {
     let browser = app.state::<Browser>();
     match step {
-        Carry::Lift { thing, at, grip } => take_out(app, from, thing, Some((at, grip))),
+        Carry::Lift { id, at, grip } => take_out(app, from, id, Some((at, grip))),
         Carry::Move { at, over } => {
             let turned = {
                 let mut carried = browser.carried();
@@ -957,7 +829,7 @@ fn is_moved_in(browser: &Browser, label: &str) -> bool {
     browser
         .hosts()
         .get(label)
-        .is_some_and(|host| host.front().is_some())
+        .is_some_and(|host| host.tab().is_some())
 }
 
 /// Put back at once, or, let go of before its window was even up, as soon as it is (`take_out`).
@@ -968,7 +840,7 @@ fn back_once_up(app: &AppHandle, label: &str, to: Option<usize>) {
         let Some(host) = hosts.get_mut(label) else {
             return;
         };
-        let is_up = host.front().is_some();
+        let is_up = host.tab().is_some();
         if let Some(out) = host.out.as_mut().filter(|_| !is_up) {
             out.back = Some(Back { to });
         }

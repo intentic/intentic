@@ -1,3 +1,4 @@
+import { Shortcuts } from "./bar/shortcuts.js";
 import { freed, withoutNumbers } from "./blocker/addresses.js";
 import { Hiding } from "./blocker/hiding.js";
 import { DarkPage } from "./dark/engine.js";
@@ -95,10 +96,14 @@ const fetchPicture = async (url: string): Promise<Blob | undefined> =>
         (base64, kind) => new Blob([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], { type: kind }),
     );
 
+const fetchManifest = async (url: string): Promise<string | undefined> =>
+    (await openly(url))?.text() ?? ask({ say: `fetch`, what: `manifest`, url }, (text) => text);
+
 const isTop = window.top === window;
 // A tab comes back as its own page was, not as the frames in it were.
 const standing = isTop ? new Standing(say) : undefined;
 const readable = isTop ? new Readable(say) : undefined;
+const shortcuts = isTop ? new Shortcuts(say, fetchManifest) : undefined;
 link.intenticLooksReads = () => readable?.again();
 let dark: DarkPage | undefined;
 
@@ -175,6 +180,7 @@ const begin = (settings: Settings): void => {
     standing?.begin(link.intenticCame);
     link.intenticCame = undefined;
     readable?.begin();
+    shortcuts?.begin();
     void hide(location.href);
 };
 const beginAnew = (): void => {

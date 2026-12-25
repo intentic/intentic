@@ -9,7 +9,8 @@ import type { MenuItem } from "primevue/menuitem";
 
 export interface TabMenuActions {
     readonly reload: () => void;
-    readonly duplicate: () => void;
+    // Absent where a second one of it would be the same one.
+    readonly duplicate?: (() => void) | undefined;
     // Present where a tab can be pinned (this computer's own browser).
     readonly pin?: ((pinned: boolean) => void) | undefined;
     // Present where the window can mute a tab (the person's own window); absent, the row is not offered.
@@ -19,6 +20,8 @@ export interface TabMenuActions {
     readonly copyAddress: () => void;
     // Present on a tab of another computer's browser: its address, never its sign-ins, in the reader's own.
     readonly openInYours?: (() => void) | undefined;
+    // Present on a sandbox's own tab.
+    readonly settings?: (() => void) | undefined;
     // Present on a tab of this computer's browser: the sandboxes its page can be opened in, by name.
     readonly openInSandbox?: readonly { readonly label: string; readonly run: () => void }[] | undefined;
     readonly close: () => void;
@@ -31,6 +34,7 @@ export interface TabMenuActions {
 export interface TabMenuWords {
     readonly reload: string;
     readonly duplicate: string;
+    readonly settings?: string | undefined;
     readonly pin?: string | undefined;
     readonly unpin?: string | undefined;
     readonly takeOut?: string | undefined;
@@ -104,12 +108,13 @@ const pageRows = (input: TabMenuInput): MenuItem[] => {
     }
     return [
         reload,
-        { label: words.duplicate, icon: `clone`, command: act.duplicate },
+        ...(act.duplicate === undefined ? [] : [{ label: words.duplicate, icon: `clone`, command: act.duplicate }]),
         ...pinRows(input),
         ...windowRows(input),
         ...muteRows(input),
         { label: words.copyAddress, icon: `copy`, command: act.copyAddress },
         ...elsewhereRows(input),
+        ...(act.settings === undefined ? [] : [{ label: words.settings, icon: `sliders-h`, command: act.settings }]),
     ];
 };
 
