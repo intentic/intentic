@@ -1,13 +1,11 @@
-// The person's sandboxes at the left of the strip: a press shows one, a press on the one in front its settings, and
-// Alt+1–9 count them in the order they are listed.
+// The person's sandboxes at the left of the strip: a press shows one, a press on the one in front its settings, Alt+1–9
+// count them in the order they are listed, and one is dragged off into a window of its own.
 import "@intentic/testing/dom";
-import { unstubbed } from "@intentic/testing";
-import { waitFor } from "@intentic/testing/bun";
 import { installI18n } from "@intentic/ui/i18n";
 import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
 import { type App, createApp, h, nextTick, reactive } from "vue";
-import type { LocalBrowserHost, LocalBrowserRoster } from "../../../app/environments/localHost";
+import type { LocalBrowserRoster } from "../../../app/environments/localHost";
 import BrowserPlaces from "./BrowserPlaces.vue";
 
 let app: App | undefined;
@@ -26,19 +24,20 @@ const THREE: LocalBrowserRoster = {
     ],
 };
 
-const mount = async (roster: LocalBrowserRoster | undefined, current?: string) => {
+const mount = async (roster: LocalBrowserRoster, current?: string) => {
     const went: string[] = [];
-    let tell = (_now: LocalBrowserRoster): void => undefined;
-    const stop = jest.fn();
+    const carried: string[] = [];
     const props = reactive({
-        host: unstubbed<LocalBrowserHost>(`host`, {
-            roster: async () => roster,
-            onRoster: (listener) => {
-                tell = listener;
-                return stop;
-            },
-        }),
+        roster,
         current: current as string | undefined,
+        away: [] as { sandbox: string; front: boolean }[],
+        docking: undefined as string | undefined,
+        carrier: {
+            lift: (id: string) => void carried.push(`lift ${id}`),
+            move: (_at: unknown, over: boolean) => void carried.push(over ? `over` : `off`),
+            drop: () => void carried.push(`drop`),
+            cancel: () => void carried.push(`cancel`),
+        },
         onGo: (path: string) => void went.push(path),
     });
     const place = document.createElement(`div`);
@@ -52,7 +51,7 @@ const mount = async (roster: LocalBrowserRoster | undefined, current?: string) =
     await nextTick();
     const named = (label: string): HTMLElement | undefined =>
         [...place.querySelectorAll<HTMLElement>(`button`)].find((one) => one.getAttribute(`aria-label`)?.includes(label) === true);
-    return { went, props, place, named, stop, tell: (now: LocalBrowserRoster) => tell(now) };
+    return { went, carried, props, place, named };
 };
 
 const alt = (digit: number, more: KeyboardEventInit = {}): KeyboardEvent => {
@@ -63,7 +62,6 @@ const alt = (digit: number, more: KeyboardEventInit = {}): KeyboardEvent => {
 
 it(`shows the sandbox pressed, and the settings of the one in front`, async () => {
     const strip = await mount(THREE, `shop`);
-    await waitFor(() => expect(strip.named(`Research`)).toBeDefined());
     strip.named(`Research`)?.click();
     strip.named(`Shop`)?.click();
     expect(strip.went).toEqual([`/?sandbox=research`, `/s/shop/settings`]);
@@ -76,7 +74,6 @@ it(`shows the sandbox pressed, and the settings of the one in front`, async () =
 
 it(`counts them with Alt+1–9, and leaves a number past the last one, and other chords, alone`, async () => {
     const strip = await mount(THREE, `shop`);
-    await waitFor(() => expect(strip.named(`Kasia`)).toBeDefined());
     expect(alt(3).defaultPrevented).toBe(true);
     // The one in front is asked for again, not for its settings: the key only ever goes to a sandbox.
     expect(alt(1).defaultPrevented).toBe(true);
@@ -87,26 +84,54 @@ it(`counts them with Alt+1–9, and leaves a number past the last one, and other
 
 it(`draws what the app says next, and says how many cards wait there`, async () => {
     const strip = await mount(THREE);
-    await waitFor(() => expect(strip.named(`Kasia`)?.textContent).toContain(`2`));
-    strip.tell({ signedIn: true, sandboxes: [{ id: `new`, name: `Fresh` }] });
+    expect(strip.named(`Kasia`)?.textContent).toContain(`2`);
+    strip.props.roster = { signedIn: true, sandboxes: [{ id: `new`, name: `Fresh` }] };
     await nextTick();
-    expect(strip.named(`Fresh`)).toBeDefined();
+    expect(strip.named(`Fresh`)?.ariaLabel).toContain(`Fresh`);
     expect(strip.named(`Shop`)).toBeUndefined();
 });
 
 it(`offers to add one, and nothing else, to a person not signed in`, async () => {
     const strip = await mount({ signedIn: false, sandboxes: [] });
-    await waitFor(() => expect(strip.place.querySelectorAll(`button`)).toHaveLength(1));
+    expect(strip.place.querySelectorAll(`button`)).toHaveLength(1);
     strip.place.querySelector(`button`)?.click();
     expect(strip.went).toHaveLength(1);
     expect(strip.went[0]).toContain(`add`);
 });
 
-it(`draws nothing in a window that has none, and lets go of the keys and the app when it closes`, async () => {
-    const strip = await mount(undefined);
-    expect(strip.place.querySelectorAll(`button`)).toHaveLength(0);
+it(`rings one in a window of its own, lit while that has the keyboard, and shows it as here while it is held over the strip`, async () => {
+    const strip = await mount(THREE, `shop`);
+    expect(strip.named(`Kasia`)?.dataset[`out`]).toBeUndefined();
+    strip.props.away = [{ sandbox: `kasia`, front: false }];
+    await nextTick();
+    expect(strip.named(`Kasia`)?.dataset[`out`]).toBe(`apart`);
+    strip.props.away = [{ sandbox: `kasia`, front: true }];
+    await nextTick();
+    expect(strip.named(`Kasia`)?.dataset[`out`]).toBe(`front`);
+    strip.props.docking = `kasia`;
+    await nextTick();
+    expect(strip.named(`Kasia`)?.dataset[`out`]).toBeUndefined();
+});
+
+it(`gives one dragged off the strip to its carrier, which is no press on it`, async () => {
+    const strip = await mount(THREE, `shop`);
+    const pointer = (type: string, clientX: number, clientY: number): Event =>
+        Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, clientY }), { pointerType: `mouse`, pointerId: 1 });
+    const kasia = strip.named(`Kasia`);
+    kasia?.dispatchEvent(pointer(`pointerdown`, 10, 10));
+    window.dispatchEvent(pointer(`pointermove`, 12, 60));
+    window.dispatchEvent(pointer(`pointermove`, 40, 200));
+    await nextTick();
+    expect(kasia?.dataset[`out`]).toBe(`apart`);
+    window.dispatchEvent(pointer(`pointerup`, 40, 200));
+    kasia?.click();
+    expect(strip.carried).toEqual([`lift kasia`, `off`, `drop`]);
+    expect(strip.went).toEqual([]);
+});
+
+it(`lets go of the keys when it closes`, async () => {
+    await mount(THREE);
     app?.unmount();
     app = undefined;
-    expect(strip.stop).toHaveBeenCalledTimes(1);
     expect(alt(1).defaultPrevented).toBe(false);
 });

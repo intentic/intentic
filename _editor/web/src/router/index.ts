@@ -216,6 +216,13 @@ const routes: RouteRecordRaw[] = [
         component: () => import(`../features/sandbox/devices/remote/ScreenWindow.vue`),
     },
     {
+        // An app of one sandbox, or its desktop, as a tab of Intentic Browser's own strip (workbench/browsers/appTab.ts).
+        path: `/${SANDBOX_SEGMENT}/:sandbox/floating/app`,
+        name: `app-window`,
+        beforeEnter: [requireAuth, settleGate, selectRouteSandbox],
+        component: () => import(`../features/desktop/AppWindow.vue`),
+    },
+    {
         // As the screen's window is opened: the desktop app builds a window of its own only for `/floating/<word>`, which
         // names no sandbox, so the sandbox rides the query and is put back in the path here.
         // allow(route-literal): the address the desktop app's new-window handler recognises (windows/hosted.rs).

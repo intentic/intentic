@@ -117,6 +117,19 @@ describe(`a web page tab's own menu`, () => {
         expect(act.calls).toEqual([`reload`, `duplicate`, `copy`, `close`, `closeOthers`, `closeRight`]);
     });
 
+    test(`a tab that can be in a window of its own is taken there, or put back from it, a new one too`, () => {
+        const [front, calls] = [page(`a`), [] as string[]];
+        const act = { ...actions(), mute: undefined, ownWindow: { out: false, move: () => calls.push(`moved`) } };
+        const own = { ...words, takeOut: `Move to its own window`, putBack: `Put back` };
+        const menu = tabMenu({ page: front, pages: [front], closed: [], words: own, act });
+        expect(rows(menu)).toBe(`Reload | Duplicate | Move to its own window | Copy address | — | Close tab`);
+        run(menu, `Move to its own window`);
+        expect(calls).toEqual([`moved`]);
+        const blank = page(`b`, { url: `` });
+        const out = { ...act, ownWindow: { ...act.ownWindow, out: true } };
+        expect(rows(tabMenu({ page: blank, pages: [blank], closed: [], words: own, act: out }))).toBe(`Reload | Put back | — | Close tab`);
+    });
+
     test(`a tab that can be pinned says which it is, and closing the others leaves the pinned`, () => {
         const act = actions();
         const pinning = { ...act, pin: (held: boolean) => void act.calls.push(held ? `pin` : `unpin`) };

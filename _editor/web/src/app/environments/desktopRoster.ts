@@ -15,6 +15,8 @@ export interface DesktopRosterEntry {
     readonly place: string;
     /** Somebody else's sandbox, shared with this account. */
     readonly shared: boolean;
+    /** It runs on this very computer, found over loopback (client/endpoint/onThisComputer.ts). */
+    readonly here?: true;
     /** Its logo as a small `data:image/` URL; left out where it has none, or none small enough. */
     readonly image?: string;
 }
@@ -47,7 +49,13 @@ const rosterRow = (entry: DesktopRosterEntry): DesktopRosterEntry | undefined =>
         return undefined;
     }
     const name = shownText(entry.name);
-    const row = { id: entry.id, name: name === `` ? entry.id : name, place: entry.place, shared: entry.shared };
+    const row = {
+        id: entry.id,
+        name: name === `` ? entry.id : name,
+        place: entry.place,
+        shared: entry.shared,
+        ...(entry.here === true ? { here: true as const } : {}),
+    };
     const image = rosterImage(entry.image);
     return image === undefined ? row : { ...row, image };
 };

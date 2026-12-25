@@ -1,5 +1,5 @@
 import type { BrowserClosedTab, BrowserPage } from "@intentic/sandbox-contract/schemas/terminal";
-import type { LocalBrowserAct, LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
+import type { LocalBrowserAct, LocalBrowserListed, LocalBrowserNative, LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
 import type { StripTab } from "../../features/browsers/stripTab";
 import { primaryHeld } from "@intentic/ui/keys";
 
@@ -8,11 +8,33 @@ import { primaryHeld } from "@intentic/ui/keys";
 
 const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).host : url);
 
-export const stripTabOf = (tab: LocalBrowserTab, newTab: string): StripTab => ({
+export interface TabWords {
+    readonly newTab: string;
+    /** Where what a sandbox's tab shows is run: here, or there and its picture sent. */
+    readonly runsHere: string;
+    readonly streamed: string;
+}
+
+// What a tab is of, by its glyph and its second line: a site, or a sandbox (`box`, as the roster has it), by its logo.
+const madeOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrowserListed | undefined): Pick<StripTab, `label` | `note` | `icon` | `place`> => {
+    if (tab.sandbox !== undefined) {
+        const where = box?.here === true ? words.runsHere : words.streamed;
+        return {
+            label: tab.title ?? box?.name ?? ``,
+            note: box === undefined ? undefined : `${box.name} · ${where}`,
+            icon: `box`,
+            place: box === undefined ? undefined : { name: box.name, image: box.image ?? null },
+        };
+    }
+    return tab.url === ``
+        ? { label: words.newTab, icon: `browsers` }
+        : { label: tab.title ?? hostOf(tab.url), note: hostOf(tab.url), icon: tab.loading ? `spinner` : `globe` };
+};
+
+export const stripTabOf = (tab: LocalBrowserTab, words: TabWords, box?: LocalBrowserListed): StripTab => ({
     id: String(tab.id),
-    label: tab.url === `` ? newTab : (tab.title ?? hostOf(tab.url)),
-    note: tab.url === `` ? undefined : hostOf(tab.url),
-    icon: tab.loading ? `spinner` : tab.url === `` ? `browsers` : `globe`,
+    ...madeOf(tab, words, box),
+    out: tab.window === undefined ? undefined : tab.window.front ? `front` : `apart`,
     favicon: tab.favicon,
     spin: tab.loading,
     agent: tab.agent,
@@ -22,9 +44,23 @@ export const stripTabOf = (tab: LocalBrowserTab, newTab: string): StripTab => ({
     compact: tab.pinned === true,
 });
 
+/** An app's own window on this computer, among the tabs: brought forward and closed from the strip. */
+export const nativeTabOf = (native: LocalBrowserNative, words: Pick<TabWords, `runsHere`>, box?: LocalBrowserListed): StripTab => ({
+    id: `native-${native.window}`,
+    label: native.name,
+    note: box === undefined ? words.runsHere : `${box.name} · ${words.runsHere}`,
+    icon: `window-maximize`,
+    place: box === undefined ? undefined : { name: box.name, image: box.image ?? null },
+    out: native.front ? `front` : `apart`,
+    native: true,
+    closable: true,
+    pinned: false,
+});
+
+/** The web page in a tab. A sandbox's has none: what is in it has no address to say, keep or open elsewhere. */
 export const pageOf = (tab: LocalBrowserTab, active: number | null): BrowserPage => ({
     id: String(tab.id),
-    url: tab.url,
+    url: tab.sandbox === undefined ? tab.url : ``,
     active: tab.id === active,
     loading: tab.loading,
     ...(tab.going === undefined ? {} : { navigation: tab.going }),
@@ -55,9 +91,11 @@ const own =
     ({ active }) =>
         active === null ? undefined : { act: { do: act, id: active } };
 const front = (tab: LocalBrowserTab | undefined): Pressed | undefined => (tab === undefined ? undefined : { act: { do: `select`, id: tab.id } });
+// One in a window of its own is no stop on the way along the strip: it is not what the strip's own page can show.
 const along =
     (step: number): Answers =>
-    ({ tabs, active, editor }) => {
+    ({ tabs: every, active, editor }) => {
+        const tabs = every.filter((tab) => tab.window === undefined);
         if (isShown(editor)) {
             // The sandboxes stand before the first tab.
             return front(step < 0 ? tabs.at(-1) : tabs[0]);

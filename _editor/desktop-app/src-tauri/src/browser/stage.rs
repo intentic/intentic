@@ -176,6 +176,18 @@ impl Stage {
         self.leaving.push(id);
     }
 
+    /// Page `id` went to another window, and stands in this one no longer.
+    pub fn left(&mut self, id: u32) {
+        self.shown = self.shown.filter(|shown| *shown != id);
+        self.coming = self.coming.filter(|coming| *coming != id);
+    }
+
+    /// Page `id` comes from another window with what it shows drawn: it is on screen from its first moment here, in the
+    /// place of what was, which a page that is closing leaves with it.
+    pub fn arrived(&mut self, id: u32) {
+        (self.shown, self.coming, self.own) = (Some(id), None, false);
+    }
+
     pub fn next(&mut self, front: Front) -> Plan {
         let plan = match front {
             Front::Page(id) if self.place.is_some() && !self.own => {
@@ -264,6 +276,19 @@ mod tests {
         let mut stage = Stage::default();
         stage.said(Some(PLACE), Vec::new(), Some(1), Some(1));
         stage
+    }
+
+    #[test]
+    fn a_page_from_another_window_is_on_screen_at_once_and_leaves_without_a_trace() {
+        let mut here = stage();
+        up(&mut here, 1);
+        here.left(1);
+        assert_eq!(here.shown(), None);
+        assert_eq!(here.next(Front::Page(2)).keep, None);
+        let mut there = stage();
+        there.arrived(1);
+        let plan = there.next(Front::Page(1));
+        assert_eq!((plan.lay, plan.ask), (Some((1, true)), false));
     }
 
     fn up(stage: &mut Stage, id: u32) {

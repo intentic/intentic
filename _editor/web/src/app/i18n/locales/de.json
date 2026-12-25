@@ -1692,6 +1692,11 @@
             "folders": "Ordner",
             "found": "Gefunden",
             "showBar": "Lesezeichenleiste"
+        },
+        "tabWindow": {
+            "ownWindow": "In eigenem Fenster",
+            "putBack": "Zurücklegen",
+            "takeOut": "In eigenes Fenster verschieben"
         }
     },
     "capabilities": {
@@ -7242,7 +7247,14 @@
                 "all": "Auf allen Websites",
                 "notices": "Cookie-Hinweise ausblenden",
                 "strict": "Strengerer Datenschutz"
-            }
+            },
+            "you": {
+                "signIn": "Anmelden",
+                "onComputer": "Auf diesem Computer angemeldet",
+                "onBrowser": "In Intentic Browser angemeldet"
+            },
+            "runsHere": "Läuft auf diesem Computer",
+            "streamed": "Aus der Sandbox gestreamt"
         }
     },
     "needs": {

@@ -1692,6 +1692,11 @@
             "folders": "Folders",
             "found": "Found",
             "showBar": "Bookmarks bar"
+        },
+        "tabWindow": {
+            "ownWindow": "In its own window",
+            "putBack": "Put back",
+            "takeOut": "Move to its own window"
         }
     },
     "capabilities": {
@@ -7242,7 +7247,14 @@
                 "all": "On every site",
                 "notices": "Hide cookie notices",
                 "strict": "Stricter privacy"
-            }
+            },
+            "you": {
+                "signIn": "Sign in",
+                "onComputer": "Signed in to this computer",
+                "onBrowser": "Signed in to Intentic Browser"
+            },
+            "runsHere": "Runs on this computer",
+            "streamed": "Streamed from the sandbox"
         }
     },
     "needs": {

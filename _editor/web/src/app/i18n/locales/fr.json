@@ -1692,6 +1692,11 @@
             "folders": "Dossiers",
             "found": "Trouvés",
             "showBar": "Barre de favoris"
+        },
+        "tabWindow": {
+            "ownWindow": "Dans sa propre fenêtre",
+            "putBack": "Remettre en place",
+            "takeOut": "Déplacer dans sa propre fenêtre"
         }
     },
     "capabilities": {
@@ -7242,7 +7247,14 @@
                 "all": "Sur tous les sites",
                 "notices": "Masquer les avis de cookies",
                 "strict": "Confidentialité renforcée"
-            }
+            },
+            "you": {
+                "signIn": "Se connecter",
+                "onComputer": "Connecté sur cet ordinateur",
+                "onBrowser": "Connecté à Intentic Browser"
+            },
+            "runsHere": "S’exécute sur cet ordinateur",
+            "streamed": "Diffusé depuis le sandbox"
         }
     },
     "needs": {

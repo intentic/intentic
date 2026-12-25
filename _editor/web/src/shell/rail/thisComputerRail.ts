@@ -5,6 +5,7 @@ import { announceDesktopPresence, desktopTakesPresence } from "../../app/environ
 import { desktopWorkspace } from "../../app/environments/desktopWorkspace";
 import { useAuth } from "../../client/auth/useAuth";
 import { rememberedAccount } from "../../client/directory/deviceDirectory";
+import { seenOnThisComputer } from "../../client/endpoint/onThisComputer";
 import { SANDBOX_LIST_KEY, useSandbox } from "../../client/sandbox/useSandbox";
 import type { SandboxPlacement } from "../../features/sandbox/overview/placement";
 import { rowPlacement, useSandboxPlacement } from "../../features/sandbox/overview/useSandboxPlacement";
@@ -49,7 +50,13 @@ const tellRoster = ({ user, roster }: RailTelling): void => {
     const rows = computed(() =>
         arrangedSandboxes(sandboxes.value).map((box) => {
             const image = rememberedLogo(box.id);
-            const row = { id: box.id, name: box.name, place: placementFor(box).kind, shared: box.tier !== `owner` };
+            const row = {
+                id: box.id,
+                name: box.name,
+                place: placementFor(box).kind,
+                shared: box.tier !== `owner`,
+                ...(seenOnThisComputer(box.id) ? { here: true as const } : {}),
+            };
             return image === undefined ? row : { ...row, image };
         }),
     );

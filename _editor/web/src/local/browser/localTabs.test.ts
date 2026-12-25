@@ -1,5 +1,5 @@
 import type { LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
-import { frequentSites, placeOnStrip, pressedOf, sandboxPressed, stripTabOf } from "./localTabs";
+import { frequentSites, nativeTabOf, pageOf, placeOnStrip, pressedOf, sandboxPressed, stripTabOf } from "./localTabs";
 
 const tab = (id: number, more: Partial<LocalBrowserTab> = {}): LocalBrowserTab => ({
     id,
@@ -19,6 +19,7 @@ const press = (chord: string) => {
 };
 
 const THREE = state(2, tab(1), tab(2), tab(3));
+const WORDS = { newTab: `New tab`, runsHere: `Runs on this computer`, streamed: `Streamed from the sandbox` };
 
 describe(`the keys a browser answers to`, () => {
     it.each([
@@ -110,9 +111,62 @@ it(`counts the sandboxes by the digit's key, whatever Alt makes of it on this ke
 });
 
 it(`names a tab by its title, else its site, and a new one as a new one`, () => {
-    expect(stripTabOf(tab(1, { title: `Docs` }), `New tab`)).toMatchObject({ id: `1`, label: `Docs`, note: `site1.example`, icon: `globe` });
-    expect(stripTabOf(tab(1, { loading: true }), `New tab`)).toMatchObject({ label: `site1.example`, icon: `spinner`, spin: true });
-    expect(stripTabOf(tab(1, { url: `` }), `New tab`)).toMatchObject({ label: `New tab`, note: undefined });
+    expect(stripTabOf(tab(1, { title: `Docs` }), WORDS)).toMatchObject({ id: `1`, label: `Docs`, note: `site1.example`, icon: `globe` });
+    expect(stripTabOf(tab(1, { loading: true }), WORDS)).toMatchObject({ label: `site1.example`, icon: `spinner`, spin: true });
+    expect(stripTabOf(tab(1, { url: `` }), WORDS)).toMatchObject({ label: `New tab`, icon: `browsers` });
+    expect(stripTabOf(tab(1, { url: `` }), WORDS).note).toBeUndefined();
+});
+
+describe(`a sandbox's app in a tab`, () => {
+    const blender = tab(4, { url: `https://app.example/s/shop/app`, sandbox: `shop`, title: `Blender` });
+
+    it(`is known by the sandbox's logo, and says whether it runs here or is streamed`, () => {
+        const shop = { id: `shop`, name: `Shop`, image: `data:image/png;base64,AA` };
+        expect(stripTabOf(blender, WORDS, shop)).toMatchObject({
+            label: `Blender`,
+            note: `Shop · Streamed from the sandbox`,
+            place: { name: `Shop`, image: `data:image/png;base64,AA` },
+        });
+        expect(stripTabOf(blender, WORDS, { ...shop, here: true })).toMatchObject({ note: `Shop · Runs on this computer` });
+        // Before its page has said what it is, it is called after the sandbox; one the account no longer lists has no logo.
+        expect(stripTabOf({ ...blender, title: undefined } as LocalBrowserTab, WORDS, shop)).toMatchObject({ label: `Shop` });
+        expect(stripTabOf(blender, WORDS)).toMatchObject({ label: `Blender`, note: undefined, place: undefined });
+    });
+
+    it(`has no address to copy, bookmark or open elsewhere`, () => {
+        expect(pageOf(blender, 4)).toMatchObject({ id: `4`, url: ``, active: true });
+        expect(pageOf(tab(1), 1).url).toBe(`https://site1.example/`);
+    });
+});
+
+describe(`a tab in a window of its own`, () => {
+    it(`is drawn as out, and lit while that window has the keyboard`, () => {
+        expect(stripTabOf(tab(1), WORDS).out).toBeUndefined();
+        expect(stripTabOf(tab(1, { window: { front: false } }), WORDS).out).toBe(`apart`);
+        expect(stripTabOf(tab(1, { window: { front: true } }), WORDS).out).toBe(`front`);
+    });
+
+    it(`is passed over by the keys that walk the strip, and still counted by its place`, () => {
+        const out = state(1, tab(1), tab(2, { window: { front: false } }), tab(3));
+        expect(pressedOf(press(`Ctrl+Tab`), out)).toEqual({ act: { do: `select`, id: 3 } });
+        expect(pressedOf(press(`Ctrl+Shift+Tab`), out)).toEqual({ act: { do: `select`, id: 3 } });
+        expect(pressedOf(press(`Ctrl+2`), out)).toEqual({ act: { do: `select`, id: 2 } });
+    });
+});
+
+it(`draws an app's own window among the tabs, as out for good`, () => {
+    const doom = { window: 41, sandbox: `shop`, name: `Doom`, front: true };
+    expect(nativeTabOf(doom, WORDS, { id: `shop`, name: `Shop`, image: `data:shop` })).toMatchObject({
+        id: `native-41`,
+        label: `Doom`,
+        note: `Shop · Runs on this computer`,
+        place: { name: `Shop`, image: `data:shop` },
+        out: `front`,
+        native: true,
+        closable: true,
+    });
+    // Not on the person's list: it runs here all the same.
+    expect(nativeTabOf({ window: 42, name: `Doom`, front: false }, WORDS)).toMatchObject({ note: `Runs on this computer`, place: undefined, out: `apart` });
 });
 
 it(`offers each site once on a new tab, by its best page, eight at most`, () => {
@@ -129,13 +183,13 @@ it(`offers each site once on a new tab, by its best page, eight at most`, () => 
 
 describe(`a pinned tab`, () => {
     it(`is its icon alone, held where a stray press does not close it`, () => {
-        expect(stripTabOf(tab(1, { pinned: true, title: `Mail` }), `New tab`)).toMatchObject({
+        expect(stripTabOf(tab(1, { pinned: true, title: `Mail` }), WORDS)).toMatchObject({
             pinned: true,
             compact: true,
             closable: false,
             label: `Mail`,
         });
-        expect(stripTabOf(tab(1), `New tab`)).toMatchObject({ pinned: false, compact: false, closable: true });
+        expect(stripTabOf(tab(1), WORDS)).toMatchObject({ pinned: false, compact: false, closable: true });
     });
 
     it(`leads the strip, so another tab's place among its own kind starts after them`, () => {

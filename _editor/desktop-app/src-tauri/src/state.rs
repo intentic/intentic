@@ -921,6 +921,7 @@ mod tests {
                     name: (*id).into(),
                     place: "own".into(),
                     shared: *shared,
+                    here: false,
                     image: None,
                 })
                 .collect(),
@@ -1223,6 +1224,7 @@ mod tests {
                 name: "Taxes".into(),
                 place: "cloud".into(),
                 shared: false,
+                here: false,
                 image: None,
             }],
             docked: None,
@@ -1310,6 +1312,7 @@ mod tests {
                 name: "Shop".into(),
                 place: "cloud".into(),
                 shared: false,
+                here: false,
                 image: Some("data:image/png;base64,iVBORw0KGgo=".into()),
             }],
             docked: None,

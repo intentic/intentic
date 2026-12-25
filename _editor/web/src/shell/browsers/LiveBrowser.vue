@@ -18,6 +18,7 @@ import {
     showTab,
     unpinTab,
 } from "../../workbench/browsers/browsersSurface";
+import { openOnStrip } from "../../workbench/browsers/appTab";
 import { cycleTab } from "../../workbench/side/sideTabs";
 import { shownSideTabs } from "../../workbench/side/sideViews";
 import { addressLabel, BLANK, pageLabel, publishTabNames } from "./tabNames";
@@ -919,7 +920,10 @@ const launch = (key: string): void => {
         void navigation().push(runViewLink());
         return;
     }
-    showTab(parseTabKey(key));
+    const tab = parseTabKey(key);
+    if (!openOnStrip(tab)) {
+        showTab(tab);
+    }
 };
 
 // ===== The picture =====

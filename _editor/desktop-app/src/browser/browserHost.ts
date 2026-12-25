@@ -25,6 +25,8 @@ export const browserHost = (): LocalBrowserHost => ({
     act: (act) => invoke(`browser_act`, { act }),
     roster: async () => (await invoke<LocalBrowserRoster | null>(`browser_roster`)) ?? undefined,
     onRoster: (listener) => heard(`browser://roster`, listener),
+    carry: (step) => invoke(`browser_carry`, { step }),
+    onDocking: (listener) => heard(`browser://docking`, listener),
     place: (place, cuts, tab) => invoke(`browser_place`, { place: place ?? null, cuts, tab: tab ?? null }),
     picture: async () => {
         const bytes = await invoke<ArrayBuffer>(`browser_picture`);

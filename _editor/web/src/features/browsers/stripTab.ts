@@ -34,6 +34,13 @@ export interface StripTab {
     readonly pinned: boolean;
     // Drawn as its icon alone, as a browser draws the tabs a person pinned.
     readonly compact?: boolean | undefined;
+    // The logo of the sandbox whose own page it is, drawn in place of the glyph: where the thing in it runs.
+    readonly place?: { readonly name: string; readonly image: string | null } | undefined;
+    // In a window of its own: its place on the strip is kept, drawn apart from the page, and pressed it brings that window
+    // forward. `front` while the window has the keyboard.
+    readonly out?: `apart` | `front` | undefined;
+    // That window is a program's own, and the only place it is drawn: there is no putting it back.
+    readonly native?: boolean | undefined;
     // The window a web page lives in, when the strip names whose tabs are whose: its tabs run together behind one label.
     readonly group?: StripGroup | undefined;
     // What the strip knows the tab by across renders, when not its id: a tab that arrives in the place of the one drawn

@@ -533,9 +533,9 @@ fn look(app: &AppHandle) -> Value {
             .flat_map(|(_, host)| {
                 let front = host.tab();
                 host.tabs
-                    .list()
-                    .iter()
-                    .filter(|tab| !tab.url.is_empty())
+                    .here()
+                    // Never a page of a sandbox's own (tabs.rs `Tab::sandbox`): what is done there is the person's.
+                    .filter(|tab| !tab.url.is_empty() && tab.sandbox.is_none())
                     .map(move |tab| {
                         let mut tab_said = said(app, tab);
                         tab_said["front"] = json!(front == Some(tab.id));
@@ -552,7 +552,10 @@ pub(super) fn tab_of(app: &AppHandle, tab: u32) -> Result<(String, Tab), String>
     app.state::<Browser>()
         .with_host_of(tab, |label, host| {
             // A private window's are nobody's but the person's.
-            let tab = host.tabs.get(tab).filter(|_| host.private.is_none())?;
+            let tab = host
+                .tabs
+                .get(tab)
+                .filter(|tab| host.private.is_none() && tab.sandbox.is_none())?;
             Some((label.to_string(), tab.clone()))
         })
         .flatten()

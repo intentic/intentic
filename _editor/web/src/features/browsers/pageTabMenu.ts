@@ -14,6 +14,8 @@ export interface TabMenuActions {
     readonly pin?: ((pinned: boolean) => void) | undefined;
     // Present where the window can mute a tab (the person's own window); absent, the row is not offered.
     readonly mute?: ((muted: boolean) => void) | undefined;
+    // Present where a tab can be in a window of its own: taken there, or, in one, put back on the strip.
+    readonly ownWindow?: { readonly out: boolean; readonly move: () => void } | undefined;
     readonly copyAddress: () => void;
     // Present on a tab of another computer's browser: its address, never its sign-ins, in the reader's own.
     readonly openInYours?: (() => void) | undefined;
@@ -31,6 +33,8 @@ export interface TabMenuWords {
     readonly duplicate: string;
     readonly pin?: string | undefined;
     readonly unpin?: string | undefined;
+    readonly takeOut?: string | undefined;
+    readonly putBack?: string | undefined;
     readonly mute: string;
     readonly unmute: string;
     readonly copyAddress: string;
@@ -80,6 +84,11 @@ const pinRows = ({ page, pinned = NONE_PINNED, words, act }: TabMenuInput): Menu
     return pin === undefined ? [] : [{ label: held ? words.unpin : words.pin, icon: `pin`, command: () => pin(!held) }];
 };
 
+const windowRows = ({ words, act: { ownWindow } }: TabMenuInput): MenuItem[] =>
+    ownWindow === undefined
+        ? []
+        : [{ label: ownWindow.out ? words.putBack : words.takeOut, icon: `picture-in-picture`, command: ownWindow.move }];
+
 // Where else its page can be opened: the reader's own browser, or a sandbox's.
 const elsewhereRows = ({ words, act }: TabMenuInput): MenuItem[] => [
     ...(act.openInYours === undefined ? [] : [{ label: words.openInYours, icon: `external-link`, command: act.openInYours }]),
@@ -91,12 +100,13 @@ const pageRows = (input: TabMenuInput): MenuItem[] => {
     const { page, words, act } = input;
     const reload: MenuItem = { label: words.reload, icon: `refresh`, command: act.reload };
     if (page.url === `` || page.url === BLANK) {
-        return [reload, ...muteRows(input)];
+        return [reload, ...windowRows(input), ...muteRows(input)];
     }
     return [
         reload,
         { label: words.duplicate, icon: `clone`, command: act.duplicate },
         ...pinRows(input),
+        ...windowRows(input),
         ...muteRows(input),
         { label: words.copyAddress, icon: `copy`, command: act.copyAddress },
         ...elsewhereRows(input),

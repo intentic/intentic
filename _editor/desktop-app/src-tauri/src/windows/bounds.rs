@@ -37,6 +37,44 @@ pub(crate) fn opening_bounds(available: Option<(f64, f64)>) -> ((f64, f64), (f64
     (size, (MIN_SIZE.0.min(size.0), MIN_SIZE.1.min(size.1)))
 }
 
+/// The least a window of the app's is drawn at on this screen.
+pub(crate) fn least(app: &AppHandle) -> (f64, f64) {
+    opening_bounds(work_area(app).map(|screen| screen.size)).1
+}
+
+/// How much of a window's top edge has to be on a screen for a hand to take it by, in that screen's pixels.
+const IN_REACH: i64 = 80;
+
+/// `window` at `frame`, as it stood when it was last there; not where a screen has gone meanwhile and left it out of reach.
+pub(super) fn put(app: &AppHandle, window: &Window, frame: crate::browser::own_window::Frame) {
+    let _ = window.set_size(PhysicalSize::new(frame.width, frame.height));
+    let screens = app.available_monitors().unwrap_or_default();
+    let in_reach = screens.iter().any(|screen| {
+        let area = screen.work_area();
+        within_reach(
+            (frame.x, frame.y, frame.width),
+            (area.position.x, area.position.y),
+            (area.size.width, area.size.height),
+        )
+    });
+    if in_reach {
+        let _ = window.set_position(PhysicalPosition::new(frame.x, frame.y));
+    } else {
+        let _ = window.center();
+    }
+}
+
+/// Whether a window whose corner and width are `edge` can be taken by its bar on the screen at `corner`. Pure.
+fn within_reach(edge: (i32, i32, u32), corner: (i32, i32), size: (u32, u32)) -> bool {
+    let (left, top) = (i64::from(edge.0), i64::from(edge.1));
+    let (from, above) = (i64::from(corner.0), i64::from(corner.1));
+    let seen = (left + i64::from(edge.2)).min(from + i64::from(size.0)) - left.max(from);
+    // A hand's breadth above is a window pushed up against the edge.
+    seen >= IN_REACH
+        && top >= above - IN_REACH / 2
+        && top < above + i64::from(size.1) - IN_REACH / 2
+}
+
 /// The screen a window is about to open on: where its usable area STARTS and how big it is, logical, plus the
 /// scale that turns the answer back into pixels. The origin is carried because it is not (0, 0) on a secondary
 /// monitor, nor on a display with the taskbar docked to the left or the top.
@@ -367,6 +405,18 @@ fn centered(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_comes_back_where_it_stood_unless_no_screen_has_it_in_reach() {
+        let one = ((0, 0), (1920, 1040));
+        let held = |edge| within_reach(edge, one.0, one.1);
+        assert!(held((100, 100, 800)));
+        assert!(held((-700, 0, 800)), "a corner of its bar is there");
+        assert!(!held((-760, 0, 800)));
+        assert!(!held((2400, 100, 800)), "on a screen that is gone");
+        assert!(!held((100, 1030, 800)), "its bar is under the taskbar");
+        assert!(within_reach((-1500, 10, 800), (-1920, 0), (1920, 1080)));
+    }
 
     /* WHAT A FACE COMING UP TAKES FROM THE FACE GOING. */
     #[test]

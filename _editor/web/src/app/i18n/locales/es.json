@@ -1692,6 +1692,11 @@
             "folders": "Carpetas",
             "found": "Encontrados",
             "showBar": "Barra de marcadores"
+        },
+        "tabWindow": {
+            "ownWindow": "En su propia ventana",
+            "putBack": "Devolver a su sitio",
+            "takeOut": "Mover a su propia ventana"
         }
     },
     "capabilities": {
@@ -7242,7 +7247,14 @@
                 "all": "En todos los sitios",
                 "notices": "Ocultar los avisos de cookies",
                 "strict": "Privacidad más estricta"
-            }
+            },
+            "you": {
+                "signIn": "Iniciar sesión",
+                "onComputer": "Sesión iniciada en este ordenador",
+                "onBrowser": "Sesión iniciada en Intentic Browser"
+            },
+            "runsHere": "Se ejecuta en este ordenador",
+            "streamed": "Transmitido desde el sandbox"
         }
     },
     "needs": {

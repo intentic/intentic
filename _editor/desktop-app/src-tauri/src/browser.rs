@@ -9,12 +9,14 @@
 
 mod activity;
 mod address;
+mod afloat;
 pub mod agent_access;
 pub mod asking;
 mod blocker;
 mod by_site;
 mod cookies;
 mod default_app;
+pub mod docking;
 pub mod editor;
 mod extensions;
 mod history;
@@ -23,6 +25,8 @@ pub mod identity;
 mod keys;
 pub mod looks;
 mod menu;
+pub mod native;
+pub mod own_window;
 mod pages;
 mod passwords;
 mod permissions;
@@ -37,6 +41,7 @@ use activity::Activity;
 use editor::Editor;
 use history::{Answer, Forget, History};
 use keys::{chord, Chord, Held, Key};
+use own_window::{Away, Carried, Out, Thing};
 use pages::Step;
 use permissions::{Asking, Asks, Permission, Permissions, Reply, Setting};
 use serde::{Deserialize, Serialize};
@@ -81,6 +86,8 @@ struct Host {
     /// A PRIVATE WINDOW, with what sites were allowed in it: its pages share a session apart from every other's, which
     /// ends with the last of them, and nothing of it is kept, remembered or shown to an agent.
     private: Option<Permissions>,
+    /// It is the window of one tab, or of one sandbox, taken out of a strip (own_window.rs).
+    out: Option<Out>,
 }
 
 impl Host {
@@ -99,8 +106,10 @@ impl Host {
         self.editor.as_ref().filter(|editor| editor.front)
     }
 
+    /// Whether page `id` is in this window: one of its tabs' in a window of its own is that window's.
     fn has(&self, id: u32) -> bool {
-        self.tabs.get(id).is_some() || self.editor.as_ref().is_some_and(|editor| editor.id == id)
+        self.tabs.here().any(|tab| tab.id == id)
+            || self.editor.as_ref().is_some_and(|editor| editor.id == id)
     }
 
     /// What is kept of it past its window: its tabs, and the sandbox in front of them.
@@ -112,6 +121,11 @@ impl Host {
             .kept()
             .filter(|_| sandbox.is_none() || !self.tabs.list().is_empty());
         (tabs.is_some() || sandbox.is_some()).then(|| Kept {
+            out: self
+                .out
+                .as_ref()
+                .filter(|_| sandbox.is_some())
+                .map(|out| out.frame),
             sandbox,
             ..tabs.unwrap_or_default()
         })
@@ -119,9 +133,23 @@ impl Host {
 
     /// A window as it was kept, its pages under ids of their own.
     fn restored(browser: &Browser, kept: Kept) -> Self {
+        let editor = editor::restored(&kept, || browser.id());
+        let out = kept.out.filter(|_| editor.is_some()).map(|frame| Out {
+            home: None,
+            tab: None,
+            frame,
+            front: false,
+            back: None,
+        });
+        let mut tabs = Tabs::restored(kept, true, || browser.id());
+        // Every one of them in a window of its own: the strip they are on has something of its own too.
+        if editor.is_none() && tabs.active().is_none() {
+            tabs.open(Tab::new(browser.id(), ""));
+        }
         Host {
-            editor: editor::restored(&kept, || browser.id()),
-            tabs: Tabs::restored(kept, || browser.id()),
+            editor,
+            tabs,
+            out,
             ..Host::default()
         }
     }
@@ -173,6 +201,9 @@ pub struct Browser {
     menu: Mutex<Option<menu::Words>>,
     /// Said each time a page says something of itself, for an agent that waits on one.
     heard: tokio::sync::watch::Sender<()>,
+    /// The window under the pointer that is taking its tab out.
+    carried: Mutex<Option<Carried>>,
+    /// A window of a tab's own that the person moves, which may be on its way back to its strip.
     next: AtomicU32,
     /// A save of the history and the session is on its way.
     saving: AtomicBool,
@@ -207,6 +238,7 @@ impl Browser {
             passwords: passwords::Passwords::default(),
             menu: Mutex::default(),
             heard: tokio::sync::watch::Sender::new(()),
+            carried: Mutex::default(),
             next: AtomicU32::new(1),
             saving: AtomicBool::new(false),
             profile: folder.join("profile"),
@@ -261,6 +293,10 @@ impl Browser {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn carried(&self) -> MutexGuard<'_, Option<Carried>> {
+        self.carried.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn id(&self) -> u32 {
         self.next.fetch_add(1, Ordering::Relaxed)
     }
@@ -293,6 +329,14 @@ pub struct State {
     blocker: blocker::Shown,
     /// What the page in front asks to use, until it is answered.
     asking: Option<Asking>,
+    /// This window has no strip: it is the one tab's, or the one sandbox's, in it.
+    own: bool,
+    /// The sandboxes in windows of their own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    away: Vec<Away>,
+    /// The windows of the apps that run on this computer.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    native: Vec<native::Native>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -339,19 +383,31 @@ fn free_name(folder: &Path, name: &Path, taken: impl Fn(&Path) -> bool) -> PathB
 fn state_of(app: &AppHandle, label: &str) -> State {
     let browser = app.state::<Browser>();
     let dark = browser.looks().when();
-    let state = browser
-        .hosts()
-        .get(label)
-        .map_or_else(State::default, |host| State {
-            tabs: host.tabs.list().to_vec(),
-            active: host.tab(),
-            editor: host.in_front().map(Editor::shown),
-            laid: host.stage.shown(),
-            closed: host.tabs.closed(),
-            private: host.private.is_some(),
-            dark,
-            ..State::default()
-        });
+    let hosts = browser.hosts();
+    let away = own_window::away(&hosts);
+    let state = hosts.get(label).map_or_else(State::default, |host| State {
+        tabs: host.tabs.list().to_vec(),
+        active: host.tab(),
+        editor: host.in_front().map(Editor::shown),
+        laid: host.stage.shown(),
+        closed: host.tabs.closed(),
+        private: host.private.is_some(),
+        dark,
+        own: host.out.is_some(),
+        // A private window says nothing of the person's sandboxes.
+        away: if host.private.is_some() {
+            Vec::new()
+        } else {
+            away
+        },
+        native: if host.private.is_some() || host.out.is_some() {
+            Vec::new()
+        } else {
+            native::open()
+        },
+        ..State::default()
+    });
+    drop(hosts);
     let asking = state.active.and_then(|tab| browser.asks().of(tab).cloned());
     let front = state.tabs.iter().find(|tab| Some(tab.id) == state.active);
     let blocker = browser
@@ -370,6 +426,7 @@ fn tell(app: &AppHandle, label: &str) {
     entitle(app, label);
     let state = state_of(app, label);
     let _ = app.emit_to(EventTarget::webview(label), STATE_EVENT, state);
+    own_window::retell(app, label);
 }
 
 /// The browser's own window is named after its page, as the taskbar and the window switcher show it.
@@ -378,7 +435,7 @@ fn entitle(app: &AppHandle, label: &str) {
         return;
     };
     let browser = app.state::<Browser>();
-    let (title, sandbox, private) = {
+    let (title, sandbox, private, own) = {
         let hosts = browser.hosts();
         let Some(host) = hosts.get(label) else {
             return;
@@ -388,13 +445,29 @@ fn entitle(app: &AppHandle, label: &str) {
             tab.and_then(|tab| tab.title.clone()),
             host.in_front().and_then(|editor| editor.sandbox.clone()),
             host.private.is_some(),
+            host.out.is_some(),
         )
     };
     let title = title
         .or_else(|| editor::name_of(app, &sandbox?))
-        .map_or_else(|| NAME.to_string(), |title| format!("{title} - {NAME}"));
+        .map_or_else(
+            || NAME.to_string(),
+            // A window of one thing is that thing's, as an app's own is.
+            |title| {
+                if own {
+                    title
+                } else {
+                    format!("{title} - {NAME}")
+                }
+            },
+        );
     let title = if private {
         format!("{title} (private)")
+    } else {
+        title
+    };
+    let title = if own && afloat::is_sought(label) {
+        label.to_string()
     } else {
         title
     };
@@ -421,7 +494,7 @@ fn draw(app: &AppHandle, label: &str) {
                     hosts
                         .values()
                         .filter(|host| host.private.is_some())
-                        .flat_map(|host| host.tabs.list().iter().map(|tab| tab.id))
+                        .flat_map(|host| host.tabs.here().map(|tab| tab.id))
                         .collect(),
                 )
             } else {
@@ -440,7 +513,7 @@ fn draw(app: &AppHandle, label: &str) {
             };
             let plan = held.stage.next(front);
             (
-                held.tabs.list().to_vec(),
+                held.tabs.here().cloned().collect::<Vec<_>>(),
                 active,
                 held.editor.clone(),
                 plan,
@@ -448,6 +521,14 @@ fn draw(app: &AppHandle, label: &str) {
                 held.stage.cuts().to_vec(),
                 session,
             )
+        };
+        // One that comes from another window with all it shows is this one's from here on.
+        let ours = |page: Option<Webview>| {
+            page.inspect(|page| {
+                if page.window().label() != host.window().label() {
+                    pages::rehost(&host, page);
+                }
+            })
         };
         let lay = |id: u32, page: Option<Webview>| match (page, place, plan.lay) {
             (Some(page), Some(place), Some((front, seen))) if front == id => {
@@ -459,7 +540,7 @@ fn draw(app: &AppHandle, label: &str) {
             _ => {}
         };
         if let Some(editor) = &editor {
-            let page = handle.get_webview(&editor::label(editor.id)).or_else(|| {
+            let page = ours(handle.get_webview(&editor::label(editor.id))).or_else(|| {
                 editor.front.then_some(())?;
                 editor::build(&handle, &host, editor, pages::size_at(place))
                     .map_err(|error| eprintln!("intentic: a sandbox could not be opened: {error}"))
@@ -468,9 +549,14 @@ fn draw(app: &AppHandle, label: &str) {
             lay(editor.id, page);
         }
         for tab in tabs.iter().filter(|tab| !tab.url.is_empty()) {
-            let page = handle.get_webview(&pages::label(tab.id)).or_else(|| {
+            let page = ours(webview_of(&handle, tab.id)).or_else(|| {
                 let awake = !tab.crashed && (!tab.asleep || active == Some(tab.id));
                 let url = address::page(&tab.url).filter(|_| awake)?;
+                if tab.sandbox.is_some() {
+                    return editor::build_tab(&handle, &host, tab.id, url, pages::size_at(place))
+                        .map_err(|error| eprintln!("intentic: a page could not be opened: {error}"))
+                        .ok();
+                }
                 let page = pages::build(&handle, &host, tab.id, url, &session, place)
                     .map_err(|error| eprintln!("intentic: a page could not be opened: {error}"))
                     .ok()?;
@@ -482,7 +568,7 @@ fn draw(app: &AppHandle, label: &str) {
             lay(tab.id, page);
         }
         for id in &plan.close {
-            if let Some(page) = handle.get_webview(&pages::label(*id)) {
+            if let Some(page) = webview_of(&handle, *id) {
                 let _ = page.close();
             }
         }
@@ -719,7 +805,15 @@ fn save(app: &AppHandle) {
         let hosts = browser.hosts();
         let mut session = browser.session();
         let mut windows: Vec<(&String, Kept)> = Vec::new();
-        for (label, host) in hosts.iter().filter(|(_, host)| host.private.is_none()) {
+        // A tab in a window of its own is kept on the strip it stands on.
+        let is_told = |host: &Host| {
+            let out = host.out.as_ref();
+            out.is_some_and(|out| out.tab.is_some() && out.home.is_some())
+        };
+        for (label, host) in hosts
+            .iter()
+            .filter(|(_, host)| host.private.is_none() && !is_told(host))
+        {
             match &host.key {
                 Some(key) => session.keep(key, host.kept()),
                 None => windows.extend(host.kept().map(|kept| (label, kept))),
@@ -842,19 +936,39 @@ fn opened_from(app: &AppHandle, opener: u32, url: &str, seen: bool) {
         return;
     };
     let browser = app.state::<Browser>();
-    let mut tab = Tab::new(browser.id(), url.as_str());
-    let opened = browser.with_host_of(opener, |label, host| {
-        let front = seen && host.tab() == Some(opener);
-        tab.agent = host.tabs.get(opener).is_some_and(|opener| opener.agent);
-        host.tabs.open_from(opener, tab, front);
+    let tab = Tab::new(browser.id(), url.as_str());
+    // From a page in a window of its own, beside its place on its strip, and that is brought up with it.
+    let strip = match own_window::strip_for(app, opener) {
+        Some(Err(private)) => return open_window(app, Some(url), private),
+        Some(Ok(strip)) => Some(strip),
+        None => None,
+    };
+    let put = |host: &mut Host, front: bool| {
+        let agent = host.tabs.get(opener).is_some_and(|opener| opener.agent);
+        host.tabs.open_from(opener, Tab { agent, ..tab }, front);
         if front {
+            if let Some(editor) = &mut host.editor {
+                editor.front = false;
+            }
             host.stage.turned();
         }
-        (label.to_string(), front)
-    });
+    };
+    let opened = match &strip {
+        Some(strip) => browser.hosts().get_mut(strip).map(|host| {
+            put(host, seen);
+            (strip.clone(), seen)
+        }),
+        None => browser.with_host_of(opener, |label, host| {
+            let front = seen && host.tab() == Some(opener);
+            put(host, front);
+            (label.to_string(), front)
+        }),
+    };
     if let Some((label, front)) = opened {
         changed(app, &label);
-        if front {
+        if front && strip.is_some() {
+            own_window::raise(app, &label);
+        } else if front {
             focus_page(app, &label);
         }
     }
@@ -865,7 +979,7 @@ fn opened_from(app: &AppHandle, opener: u32, url: &str, seen: bool) {
 /// there is no such sandbox.
 fn is_taken(app: &AppHandle, id: u32, chord: Chord) -> bool {
     let page = app.state::<Browser>().with_host_of(id, |label, host| {
-        let is_tab = host.tabs.get(id).is_some();
+        let is_tab = host.tabs.get(id).is_some_and(|tab| tab.sandbox.is_none());
         (label.to_string(), is_tab)
     });
     match (page, chord) {
@@ -946,9 +1060,9 @@ fn carry_out(app: &AppHandle, label: &str, chord: Chord) {
             (_, None) => return,
         };
     let new_tab = matches!(act, Act::Open { url: None });
-    act_on(app, label, act);
-    if new_tab {
-        ask(app, label, Ask::Address);
+    let done_in = act_on(app, label, act);
+    if let Some(label) = done_in.filter(|_| new_tab) {
+        ask(app, &label, Ask::Address);
     }
 }
 
@@ -1008,9 +1122,47 @@ pub enum Act {
     Sandbox {
         path: String,
     },
+    /// A tab or a sandbox to a window of its own (own_window.rs).
+    TakeOut {
+        thing: Thing,
+    },
+    /// One back from its window, at this place of the tabs; the one whose window asks, with none said.
+    PutBack {
+        thing: Option<Thing>,
+        to: Option<usize>,
+    },
+    /// The window of an app that runs on this computer (native.rs).
+    RaiseNative {
+        window: i64,
+    },
+    CloseNative {
+        window: i64,
+    },
 }
 
-fn act_on(app: &AppHandle, label: &str, act: Act) {
+/// Does `act`, asked for in window `label`: the window it was done in, where that is one with a strip or its own.
+fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
+    let label = own_window::done_in(app, label, &act)?;
+    let label = label.as_str();
+    match act {
+        Act::TakeOut { thing } => {
+            own_window::take_out(app, label, thing, None);
+            return None;
+        }
+        Act::PutBack { thing, to } => {
+            own_window::put_back(app, &own_window::window_of(app, label, thing), to);
+            return None;
+        }
+        Act::RaiseNative { window } => {
+            native::raise(window);
+            return None;
+        }
+        Act::CloseNative { window } => {
+            native::close(window);
+            return None;
+        }
+        _ => {}
+    }
     // The keyboard goes to the page these bring to the front, as in every browser; a new tab's is the address bar's.
     let to_front = match &act {
         Act::Open { url } => url.is_some(),
@@ -1025,6 +1177,7 @@ fn act_on(app: &AppHandle, label: &str, act: Act) {
     if to_front {
         focus_front(app, label);
     }
+    Some(label.to_string())
 }
 
 fn do_act(app: &AppHandle, label: &str, act: Act) {
@@ -1036,7 +1189,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
     // and the main thread, where it does, runs what it is handed at once when this is already it.
     let mut then: Vec<Box<dyn FnOnce() + Send>> = Vec::new();
     let mut to = |id: u32, work: Box<dyn FnOnce(&Webview) + Send>| {
-        if let Some(page) = app.get_webview(&pages::label(id)) {
+        if let Some(page) = webview_of(app, id) {
             then.push(Box::new(move || work(&page)));
         }
     };
@@ -1053,7 +1206,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
         // A tab opened or picked is wanted in front, of a sandbox too.
         let mut to_tab = false;
         // A host acts on its own tabs alone.
-        let own = |host: &Host, id: u32| host.tabs.get(id).is_some();
+        let own = |host: &Host, id: u32| host.tabs.here().any(|tab| tab.id == id);
         match act {
             Act::Open { url } => {
                 let url = url.as_deref().and_then(address::page);
@@ -1078,7 +1231,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                     host.typed.remove(&id);
                     closed = Some(id);
                     host.stage.closed(id);
-                    emptied = host.tabs.list().is_empty();
+                    emptied = host.tabs.here().next().is_none();
                 }
             }
             Act::Navigate { id, url } => {
@@ -1115,6 +1268,10 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             | Act::Forward { .. }
             | Act::Reload { .. }
             | Act::Stop { .. }
+            | Act::TakeOut { .. }
+            | Act::PutBack { .. }
+            | Act::RaiseNative { .. }
+            | Act::CloseNative { .. }
             | Act::Sandbox { .. } => return,
         }
         if let Some(editor) = &mut host.editor {
@@ -1199,13 +1356,17 @@ fn follow(app: &AppHandle, host: &Webview) {
     host.window().on_window_event(move |event| {
         #[cfg(windows)]
         follow_window(&handle, &label, event);
+        own_window::heard(&handle, &label, event);
         if !matches!(event, WindowEvent::Destroyed) {
             return;
         }
         let browser = handle.state::<Browser>();
-        let Some(gone) = browser.hosts().remove(&label) else {
+        // By itself: what follows asks for the hosts again.
+        let gone = browser.hosts().remove(&label);
+        let Some(mut gone) = gone else {
             return;
         };
+        own_window::gone(&handle, &label, &mut gone);
         for tab in gone.tabs.list() {
             permissions::moved(&handle, tab.id, None);
             looks::page_gone(&handle, tab.id);
@@ -1221,7 +1382,8 @@ fn follow(app: &AppHandle, host: &Webview) {
         }
         let kept = gone.kept();
         match (gone.key, kept) {
-            _ if gone.private.is_some() => {}
+            // Its tab is among the closed ones of the strip it stood on.
+            _ if gone.private.is_some() || gone.out.is_some() => {}
             (Some(key), kept) => browser.session().keep(&key, kept),
             (None, Some(kept)) => browser.session().closed_window(kept),
             (None, None) => {}
@@ -1302,7 +1464,10 @@ fn host_of(browser: &Browser, key: Option<String>) -> Host {
         .as_deref()
         .and_then(|key| browser.session().place(key).cloned());
     Host {
-        tabs: kept.map_or_else(Tabs::default, |kept| Tabs::restored(kept, || browser.id())),
+        // This computer's own page comes up without anybody asking for windows: its tabs are all on its strip again.
+        tabs: kept.map_or_else(Tabs::default, |kept| {
+            Tabs::restored(kept, false, || browser.id())
+        }),
         key,
         ..Host::default()
     }
@@ -1803,7 +1968,9 @@ fn open_link(app: &AppHandle, url: tauri::Url) {
         // Never a private one: another program's link would show who opened it what is in there.
         let mut windows: Vec<&String> = hosts
             .iter()
-            .filter(|(label, host)| label.starts_with(WINDOW) && host.private.is_none())
+            .filter(|(label, host)| {
+                label.starts_with(WINDOW) && host.private.is_none() && host.out.is_none()
+            })
             .map(|(label, _)| label)
             .collect();
         // The newest: labels count up.
@@ -1893,12 +2060,23 @@ pub fn rebuild(app: &AppHandle) {
         .flat_map(|host| host.tabs.list().iter().map(|tab| tab.id))
         .collect();
     for id in left {
-        if let Some(page) = app.get_webview(&pages::label(id)) {
+        if let Some(page) = webview_of(app, id) {
             let _ = page.close();
         }
     }
     for (label, gone) in own {
-        for tab in gone.tabs.list() {
+        // Built again from the strip it stands on, which keeps where it was.
+        if gone
+            .out
+            .as_ref()
+            .is_some_and(|out| out.tab.is_some() && out.home.is_some())
+        {
+            if let Some(old) = app.get_window(&label) {
+                let _ = old.destroy();
+            }
+            continue;
+        }
+        for tab in gone.tabs.here() {
             permissions::moved(app, tab.id, None);
             browser.passwords.forget(tab.id);
         }
@@ -1928,19 +2106,53 @@ fn open_host_and(
 ) {
     let browser = app.state::<Browser>();
     let label = format!("{WINDOW}{}", browser.id());
+    let frame = host.out.as_ref().map(|out| out.frame);
+    let own = frame.is_some();
     browser.hosts().insert(label.clone(), host);
+    own_window::take_on(app, &label);
+    build_host(app, label, frame, move |app, window| {
+        if !(own && own_window::comes_afloat(app, window)) {
+            crate::windows::local_pages::reveal_browser_window(window);
+        }
+        then(window);
+        own_window::restore(app, window.label());
+    });
+}
+
+/// The window of host `label`, one with a strip or, at `frame`, one of a single thing's; `then` once it is there, not on
+/// screen yet, off the main thread. A host whose window cannot be made is none.
+fn build_host(
+    app: &AppHandle,
+    label: String,
+    frame: Option<session::Frame>,
+    then: impl FnOnce(&AppHandle, &tauri::WebviewWindow) + Send + 'static,
+) {
     // Off the caller's thread: a window built inside a webview's own event waits on itself on Windows.
-    let handle = app.clone();
+    let app = app.clone();
     std::thread::spawn(move || {
-        match crate::windows::local_pages::build_browser_window(&handle, &label) {
+        match crate::windows::local_pages::build_browser_window(&app, &label, frame) {
             Ok(window) => {
-                follow(&handle, window.as_ref());
-                crate::windows::local_pages::reveal_browser_window(&window);
-                then(&window);
+                // Until its page says where the bar over it ends. Asked of the window before the hosts are held: the main
+                // thread answers, and may be waiting for them.
+                let place = frame.map(|frame| {
+                    let scale = window.scale_factor().unwrap_or(1.0);
+                    own_window::first_place(
+                        f64::from(frame.width) / scale,
+                        f64::from(frame.height) / scale,
+                    )
+                });
+                if let (Some(place), Some(host)) =
+                    (place, app.state::<Browser>().hosts().get_mut(&label))
+                {
+                    let front = host.front();
+                    host.stage.said(Some(place), Vec::new(), front, front);
+                }
+                follow(&app, window.as_ref());
+                then(&app, &window);
             }
             Err(error) => {
                 eprintln!("intentic: {error}");
-                handle.state::<Browser>().hosts().remove(&label);
+                app.state::<Browser>().hosts().remove(&label);
             }
         }
     });

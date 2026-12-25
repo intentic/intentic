@@ -9,6 +9,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - The hosted workspace and web pages in Intentic Browser are strangers: no command of the app. The workspace reaches it only through `intentic://` links. Name a webview in a capability, never a window: the window also holds remote content.
 - Only a person's press switches the view or raises the window. A run that needs an answer flashes the taskbar or sends a notification.
 - Browser tabs, history and bookmarks are files on this computer and ask no server of Intentic's. A sign-in moves to a sandbox only on a yes given that time.
+- A tab taken out of the strip moves with its page still running, so a call or a half-written form survives. It keeps its place on the strip until it is closed.
 - Linux builds need glibc 2.39: Ubuntu 24.04, Debian 13, Fedora 40, RHEL 10, Leap 16.0 or newer. Moving that floor means changing `tauri.conf.json` (deb and rpm), the download page and the quickstart.
 - Every cargo command needs the staged scripts and binaries, so use the package scripts, not bare `cargo`.
 - A machine that installs the app over and over (CI, a VM) sets `INTENTIC_TELEMETRY_INTERNAL=1`, so it is not counted as a user.
@@ -19,7 +20,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - [src-tauri/src/setup_link.rs](src-tauri/src/setup_link.rs): every `intentic://` link and who it is believed from.
 - [src-tauri/src/windows.rs](src-tauri/src/windows.rs): the two views, floating panels and navigation.
 - [src-tauri/capabilities/local.json](src-tauri/capabilities/local.json): what a local window may call.
-- [src-tauri/src/browser.rs](src-tauri/src/browser.rs): Intentic Browser's tabs.
+- [src-tauri/src/browser.rs](src-tauri/src/browser.rs): Intentic Browser's tabs, and in `browser/own_window.rs` the windows taken out of its strip.
 - [local/main.ts](local/main.ts): the local editor's entry.
 
 ## Commands

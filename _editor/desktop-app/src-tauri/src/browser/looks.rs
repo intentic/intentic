@@ -185,7 +185,7 @@ fn retell(app: &AppHandle) {
         .values()
         .flat_map(|host| {
             let private = host.private.is_some();
-            host.tabs.list().iter().map(move |tab| (tab.id, private))
+            host.tabs.here().map(move |tab| (tab.id, private))
         })
         .collect();
     for (id, private) in private {

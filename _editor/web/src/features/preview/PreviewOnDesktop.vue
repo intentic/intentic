@@ -4,6 +4,7 @@
 import { Button, EmptyState } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useTier } from "../../client/sandbox/useTier";
+import { openOnStrip } from "../../workbench/browsers/appTab";
 import { showTab } from "../../workbench/browsers/browsersSurface";
 
 const { label, windows } = defineProps<{
@@ -14,6 +15,12 @@ const { label, windows } = defineProps<{
 const t = useT();
 // The desktop is a maintainer's to drive (the daemon refuses the rest), so only they are offered a window on it.
 const { canShip } = useTier();
+const show = (id: string): void => {
+    const tab = { kind: `app`, id } as const;
+    if (!openOnStrip(tab)) {
+        showTab(tab);
+    }
+};
 </script>
 
 <template>
@@ -37,7 +44,7 @@ const { canShip } = useTier();
                     :label="t(`preview.previewPanel.showWindow`)"
                     size="small"
                     tier="boring"
-                    @click="showTab({ kind: `app`, id: window.id })"
+                    @click="show(window.id)"
                 />
             </li>
         </ul>

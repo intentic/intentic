@@ -218,6 +218,18 @@ pub fn lay_over(app: &AppHandle, host: &Webview, page: &Webview, id: u32) {
     native::hear_keys(app, page, id);
 }
 
+/// `page` from the window it is in to `host`'s, as it stands: what it shows, plays and has typed in it goes on. On the main
+/// thread.
+pub fn rehost(host: &Webview, page: &Webview) {
+    let window = host.window();
+    if let Err(error) = page.reparent(&window) {
+        eprintln!("intentic: a page could not be moved to another window: {error}");
+        return;
+    }
+    native::settle(host, page);
+    crate::frame::borders(&window, page);
+}
+
 /// Lays `page` at `place` of `host` with `cuts` out of it; not `seen`, it is there and draws, and is not to be seen yet.
 pub fn draw(host: &Webview, page: &Webview, place: Place, cuts: &[Cut], seen: bool) {
     native::place(host, page, place, cuts, seen);

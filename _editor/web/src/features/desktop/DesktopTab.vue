@@ -24,6 +24,7 @@ const {
     runner,
     active,
     toolsTo,
+    atHand = false,
 } = defineProps<{
     // One window on the desktop, by its id; absent for the whole display. Fixed for the tab's life, as its key is.
     window?: string | undefined;
@@ -32,6 +33,8 @@ const {
     // In front and on screen: the picture streams, and this tab's verbs are in the toolbar.
     active: boolean;
     toolsTo: HTMLElement | undefined;
+    // Opened to be used (AppWindow.vue): the first press into the picture takes it over.
+    atHand?: boolean;
 }>();
 
 // The window this tab was of has closed, and the reader wants the tab gone with it.
@@ -146,6 +149,9 @@ const pointer = (action: DesktopPointerAction, event: PointerEvent): void => {
     if (action === `down`) {
         // A press is a gesture: a copy made on the desktop is written, and its sound may start.
         view.media?.gesture();
+        if (atHand && !view.driving.value && !gone.value) {
+            view.takeOver();
+        }
     }
     if (!view.driving.value || pictureEl.value === null) {
         return;

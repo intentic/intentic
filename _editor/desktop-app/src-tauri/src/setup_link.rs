@@ -31,6 +31,11 @@ impl<'a> Source<'a> {
         matches!(self, Source::Files { window } if window == crate::windows::HOME)
     }
 
+    /// A window of Intentic Browser's, by the app's own page in it, which draws the strip.
+    fn is_browser(self) -> bool {
+        matches!(self, Source::Files { window } if window.starts_with(crate::browser::WINDOW))
+    }
+
     /// The window a title-bar press came from, for the two kinds of window that draw their own bar.
     pub fn window(self) -> Option<&'a str> {
         match self {
@@ -145,6 +150,9 @@ pub struct RosterEntry {
     pub place: String,
     /// Somebody else's sandbox, shared with this account.
     pub shared: bool,
+    /// It runs on this very computer, as the page that lists it has found over loopback; not said by a page from before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub here: bool,
     /// Its logo as a small thumbnail the workspace drew for the row, a `data:image/…` URL ([`is_roster_image`]): the
     /// platform holds the logo itself, and this copy is what the local windows and the machine face (machine_face.rs)
     /// show while the platform cannot be asked (2026-11-09). Absent where the sandbox has none, and in a `roster.json`
@@ -1233,11 +1241,13 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
     // draws that bar on Intentic OS, its presses, which only move the screen (`shell_target`). (2026-12-03: refused
     // there, every press on the bar in This computer did nothing, its sound and network signs and its sandboxes.) And but
     // for what its own agents need: a notification from any of them, and the mark on the taskbar button This computer
-    // wears. (2026-12-22: refused there, an agent on this computer waited on an answer nobody was told of.)
+    // wears. (2026-12-22: refused there, an agent on this computer waited on an answer nobody was told of.) The browser's
+    // strip is the system's bar on that screen too, by the same presses.
     if matches!(source, Source::Files { .. })
         && !matches!(host, "window" | "local" | "notice")
         && !(host == "shell" && is_status_hello(&parsed))
         && !(matches!(host, "shell" | "badge") && source.is_home())
+        && !(host == "shell" && source.is_browser())
     {
         return None;
     }
@@ -1972,6 +1982,31 @@ mod tests {
         );
     }
 
+    /// The browser's strip is the system bar where its window is the screen, and nothing else of a local window's is its.
+    #[test]
+    fn the_browsers_strip_presses_what_the_system_bar_does_and_no_more() {
+        let strip = Source::Files {
+            window: "browser-4",
+        };
+        for link in [
+            "intentic://shell?panel=sound&x=1712.5&y=36&w=1920",
+            "intentic://shell?open=device",
+            "intentic://shell?open=settings",
+        ] {
+            assert!(
+                matches!(parse_link(link, strip), Some(Link::Shell(_))),
+                "{link}"
+            );
+        }
+        assert_eq!(
+            parse_link("intentic://shell?status=hello", strip),
+            Some(Link::ShellStatus)
+        );
+        for link in ["intentic://badge?count=2", "intentic://roster?list=[]"] {
+            assert_eq!(parse_link(link, strip), None, "{link}");
+        }
+    }
+
     /// A peek at a web page the docked sandbox's browser could not open: from the app's own pages alone, never from
     /// outside nor from a window on a folder (This computer's included, which may press the bar's other shell links),
     /// an http or https address whole, and nothing beside it.
@@ -2489,6 +2524,7 @@ mod tests {
                         name: "Shop: API".into(),
                         place: "cloud".into(),
                         shared: false,
+                        here: false,
                         image: None,
                     },
                     // A logo that is not an inline image is no logo.
@@ -2497,6 +2533,7 @@ mod tests {
                         name: "Kasia's".into(),
                         place: "shared".into(),
                         shared: true,
+                        here: false,
                         image: None,
                     },
                 ],

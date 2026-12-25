@@ -1692,6 +1692,11 @@
             "folders": "Foldery",
             "found": "Znalezione",
             "showBar": "Pasek zakładek"
+        },
+        "tabWindow": {
+            "ownWindow": "W osobnym oknie",
+            "putBack": "Wstaw z powrotem",
+            "takeOut": "Przenieś do osobnego okna"
         }
     },
     "capabilities": {
@@ -17568,7 +17573,14 @@
                 "all": "Na wszystkich stronach",
                 "notices": "Ukrywaj pytania o pliki cookie",
                 "strict": "Silniejsza ochrona prywatności"
-            }
+            },
+            "you": {
+                "signIn": "Zaloguj się",
+                "onComputer": "Zalogowano na tym komputerze",
+                "onBrowser": "Zalogowano w Intentic Browser"
+            },
+            "runsHere": "Działa na tym komputerze",
+            "streamed": "Strumieniowane z sandboxa"
         }
     },
     "gettingStarted": {

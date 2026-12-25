@@ -59,12 +59,11 @@
 <script setup lang="ts">
 import { localPath } from "@intentic/sandbox-contract/app-routes";
 import type { TooltipValue } from "@intentic/ui";
-import { ContextMenu, SandboxLogo, ui } from "@intentic/ui";
+import { ContextMenu, SandboxLogo } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
-import { type IntenticOsPanel, IntenticOsPanelSchema } from "@intentic/sandbox-contract/schemas/intentic-os";
 import type { MenuItem } from "primevue/menuitem";
-import { computed, onBeforeMount, onScopeDispose, onUnmounted, ref, shallowRef, watch } from "vue";
+import { computed, onBeforeMount, onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { localFace } from "../../app/environments/local";
 import { here, page } from "../../lib/routes/links";
@@ -89,26 +88,18 @@ import OsDock from "./OsDock.vue";
 import OsInbox, { type InboxPlace } from "./OsInbox.vue";
 import OsMorePlaces, { type MorePlace } from "./OsMorePlaces.vue";
 import OsPlaceTile from "./OsPlaceTile.vue";
+import OsSigns from "./OsSigns.vue";
 import { placesFit, usePlacesRoom } from "./osPlaces";
 import ListeningTile from "../rail/tools/ListeningTile.vue";
 import {
-    OS_SIGN_CARD,
     openDesktopSpace,
     opensDesktop,
-    openOsPanel,
-    opensPanels,
     openSandboxSpace,
     openThisComputerSpace,
-    type OsSign,
-    type OsSignWords,
-    type PanelAnchor,
     focusedOwnerOf,
     whereOf,
-    osSignsOf,
     useFocusedSandbox,
     useMinuteClock,
-    useOsStatus,
-    useShownPanel,
 } from "./osShell";
 
 const t = useT();
@@ -294,78 +285,9 @@ const ownerTip = computed<TooltipValue | undefined>(() =>
 // Where the screen is, in words beside the clock (osShell.ts `whereOf`).
 const where = computed(() => whereOf(owner.value, boxes.value, current.value));
 
-const status = useOsStatus();
-const words = computed<OsSignWords>(() => ({
-    update: t(`shell.os.update`),
-    offline: t(`shell.os.offline`),
-    wired: t(`shell.os.wired`),
-    wifi: (name) => (name === null || name === `` ? t(`shell.os.wifiUnnamed`) : t(`shell.os.wifi`, { name })),
-    muted: t(`shell.os.muted`),
-    volume: (percent) => t(`shell.os.volume`, { percent }),
-    battery: (percent) => t(`shell.os.battery`, { percent }),
-    charging: (percent) => t(`shell.os.charging`, { percent }),
-}));
-const signs = computed(() => osSignsOf(status.value, words.value));
-
-// A sign's own panel under it (osShell.ts `openOsPanel`), lit while it is up; in an app from before, This computer at the
-// sign's card.
-const panels = opensPanels();
-const shownPanel = useShownPanel();
 const bar = ref<HTMLElement | null>(null);
-
-// What the page last asked the app for, until the app next says which panel is up or a beat passes: the panel on its way
-// counts as up (its sign lights at the press), and the one being put away is not asked away twice, which would open it
-// again (the app takes a sign's link as a toggle).
-const ASK_SETTLES_MS = 1500;
-const asked = shallowRef<{ readonly panel: IntenticOsPanel | null } | undefined>(undefined);
-let settles: ReturnType<typeof setTimeout> | undefined;
-const settled = (): void => {
-    clearTimeout(settles);
-    asked.value = undefined;
-};
-watch(shownPanel, settled);
-onScopeDispose(settled);
-const signUp = computed(() => (asked.value === undefined ? shownPanel.value : asked.value.panel));
-
-// Where a sign stands, for the app to hang its panel: its middle, on the bar's foot.
-const anchorOf = (sign: HTMLElement): PanelAnchor => {
-    const pressed = sign.getBoundingClientRect();
-    const foot = bar.value?.getBoundingClientRect().bottom ?? pressed.bottom;
-    return { x: pressed.left + pressed.width / 2, y: foot, width: document.documentElement.clientWidth };
-};
-const askFor = (panel: IntenticOsPanel, sign: HTMLElement | null | undefined): void => {
-    asked.value = { panel: signUp.value === panel ? null : panel };
-    clearTimeout(settles);
-    settles = setTimeout(settled, ASK_SETTLES_MS);
-    openOsPanel(panel, sign === null || sign === undefined ? { x: 0, y: 0, width: 0 } : anchorOf(sign));
-};
-const pressSign = (sign: OsSign, event: MouseEvent): void => {
-    if (!panels) {
-        openThisComputerSpace(OS_SIGN_CARD[sign.id]);
-        return;
-    }
-    // SAFETY: bound on the sign's own <button>.
-    askFor(sign.id, event.currentTarget as HTMLElement);
-};
-
-// The bar's panels as one (osBarPanels.ts): each sign's, the app's to draw, beside the account's menu, which joins from
-// its own component. Always pressed: nothing raises one but a press or the pointer moving a pressed one.
-const barPanels = provideOsBarPanels();
-if (panels) {
-    for (const id of IntenticOsPanelSchema.options) {
-        barPanels.add(id, {
-            up: () => signUp.value === id,
-            pressed: () => signUp.value === id,
-            appDrawn: true,
-            show: (trigger) => askFor(id, trigger),
-            hide: () => {
-                if (signUp.value === id) {
-                    askFor(id, bar.value?.querySelector<HTMLElement>(`[data-os-sign="${id}"]`));
-                }
-            },
-        });
-    }
-}
+// The bar's panels as one (osBarPanels.ts): each sign's (OsSigns.vue), beside the clock's inbox and the account's menu.
+provideOsBarPanels();
 </script>
 
 <template>
@@ -463,33 +385,7 @@ if (panels) {
         <div class="flex min-w-0 items-center gap-1 self-stretch justify-self-end">
             <!-- The pinned sandbox, and where a carried sandbox is let go; a step apart from this computer's signs. -->
             <OsDock v-if="docks" class="me-2" />
-            <!-- This computer's state, a press for each sign, which opens its small panel under it, where it is changed, and
-                 is lit while that is up. Nothing until the app has said anything: This computer's own way is on the left. -->
-            <div v-if="signs.length > 0" class="flex items-center" role="group" :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)">
-                <button
-                    v-for="sign in signs"
-                    :key="sign.id"
-                    type="button"
-                    :class="
-                        ui.textButton(
-                            { tone: `quiet`, flush: true },
-                            `h-(--icon-rail-tile-size) shrink-0 rounded-md px-1.5 hover:bg-overlay`,
-                            signUp === sign.id && `bg-overlay`,
-                            sign.warn === true && `text-warning`,
-                        )
-                    "
-                    :aria-label="sign.label"
-                    :aria-haspopup="panels ? `dialog` : undefined"
-                    :aria-expanded="panels ? signUp === sign.id : undefined"
-                    v-tooltip.bottom="sign.label"
-                    :data-os-sign="sign.id"
-                    @pointerenter="barPanels.arrive(sign.id, $event)"
-                    @click="pressSign(sign, $event)"
-                >
-                    <Icon :name="sign.icon" class="text-sm" aria-hidden="true" />
-                    <span v-if="sign.text !== undefined" class="tabular-nums" aria-hidden="true">{{ sign.text }}</span>
-                </button>
-            </div>
+            <OsSigns :foot="() => bar?.getBoundingClientRect().bottom" />
             <!-- Signed out, the shell puts its own sign-in here, at the avatar's size: This computer's window its account
                  tile (local/LocalShell.vue), a sandbox's shell the account's empty place, lit, with a beacon (OsSignIn.vue),
                  the one way on from an empty desktop. -->

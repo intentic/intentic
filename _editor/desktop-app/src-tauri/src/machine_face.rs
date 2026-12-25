@@ -547,6 +547,7 @@ mod tests {
             name: "Shop (roster)".to_string(),
             place: "device".to_string(),
             shared: false,
+            here: false,
             image: Some("data:image/webp;base64,ROSTER".to_string()),
         }];
         let named = |row: Value, known: Option<&str>| {

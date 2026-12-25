@@ -6,6 +6,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager, Window};
 
 use super::ipc;
+use crate::browser::native::Native;
 use crate::setup_link::{Roster, RosterEntry, SandboxAt, ShellTarget};
 use crate::state::AppState;
 
@@ -463,6 +464,31 @@ fn focused_sandbox(tree: &Value, local: &Value) -> Option<crate::shell::status::
     })
 }
 
+/// The windows of the sandboxes' apps on every Space, as sway attests whose each is, for the browser's strip. Pure.
+fn native_windows(tree: &Value, local: &Value) -> Vec<Native> {
+    const LONGEST: usize = 200;
+    intentic_sway_ipc::windows(tree)
+        .into_iter()
+        .filter(|window| intentic_sway_ipc::sandbox_tier(window).is_some())
+        .filter_map(|window| {
+            let slug = window["sandbox_app_id"].as_str()?;
+            let called = [
+                &window["name"],
+                &window["app_id"],
+                &window["sandbox_app_id"],
+            ]
+            .into_iter()
+            .find_map(|name| name.as_str().map(str::trim).filter(|name| !name.is_empty()))?;
+            Some(Native {
+                window: window["id"].as_i64()?,
+                sandbox: platform_of(slug, local).map(str::to_string),
+                name: called.chars().take(LONGEST).collect(),
+                front: window["focused"] == true,
+            })
+        })
+        .collect()
+}
+
 /// Whether a sway event can hand the keyboard to another window: focus itself, a window opening, closing or moving
 /// away, a Space chosen. Pure.
 fn moves_focus(kind: u32, event: &Value) -> bool {
@@ -476,11 +502,23 @@ fn moves_focus(kind: u32, event: &Value) -> bool {
     }
 }
 
-/// Tell the bar whose window has the keyboard now.
-fn follow_focus(app: &AppHandle, local: &Value) {
+/// Whether an app's window is called something else now, which its tab says. Pure.
+fn renames(kind: u32, event: &Value) -> bool {
+    kind == ipc::EVENT_WINDOW
+        && matches!(event["change"].as_str(), Some("title" | "app_id"))
+        && intentic_sway_ipc::sandbox_tier(&event["container"]).is_some()
+}
+
+/// Tell the bar whose window has the keyboard now, and which the sandboxes' apps have open.
+fn follow_windows(app: &AppHandle, local: &Value) {
     if let Ok(tree) = ipc::request(ipc::GET_TREE, "") {
-        crate::shell::status::tell_focus(app, focused_sandbox(&tree, local));
+        tell_windows(app, &tree, local);
     }
+}
+
+fn tell_windows(app: &AppHandle, tree: &Value, local: &Value) {
+    crate::shell::status::tell_focus(app, focused_sandbox(tree, local));
+    crate::browser::native::heard(app, native_windows(tree, local));
 }
 
 fn tree_commands(tree: &Value, roster: &Roster, local: &Value) -> Vec<String> {
@@ -548,9 +586,17 @@ pub(super) fn start(app: &AppHandle) {
             let mut local_at = Instant::now()
                 .checked_sub(Duration::from_secs(10))
                 .unwrap_or_else(Instant::now);
+            // Those open since before this app was.
+            if let Ok(tree) = ipc::request(ipc::GET_TREE, "") {
+                if !native_windows(&tree, &local).is_empty() {
+                    local = local_sandboxes();
+                    local_at = Instant::now();
+                }
+                tell_windows(&handle, &tree, &local);
+            }
             while let Ok((kind, event)) = ipc::read_frame(&mut events) {
                 // Whose window has the keyboard, for the bar: after this event's own work, below.
-                let refocus = moves_focus(kind, &event);
+                let refocus = moves_focus(kind, &event) || renames(kind, &event);
                 match kind {
                     ipc::EVENT_BINDING => {
                         if attention_binding(&event) {
@@ -609,11 +655,11 @@ pub(super) fn start(app: &AppHandle) {
                     _ => {}
                 }
                 if refocus {
-                    follow_focus(&handle, &local);
+                    follow_windows(&handle, &local);
                 }
             }
             // The session is gone, and with it whatever window had the keyboard.
-            crate::shell::status::tell_focus(&handle, None);
+            tell_windows(&handle, &Value::Null, &Value::Null);
         }
         std::thread::sleep(Duration::from_secs(3));
     });
@@ -645,6 +691,7 @@ mod tests {
                 name: "My work; exec bad".into(),
                 place: "own".into(),
                 shared: false,
+                here: false,
                 image: None,
             }],
             docked: None,
@@ -717,6 +764,7 @@ mod tests {
             name: "Lab".into(),
             place: "own".into(),
             shared: false,
+            here: false,
             image: None,
         });
         docked.docked = Some("box-a".into());
@@ -804,6 +852,42 @@ mod tests {
         ));
         assert!(!moves_focus(ipc::EVENT_WINDOW, &json!({"change":"title"})));
         assert!(!moves_focus(ipc::EVENT_BINDING, &json!({"change":"run"})));
+    }
+
+    #[test]
+    fn the_strip_hears_every_window_of_a_sandboxs_app_and_no_other() {
+        let local = json!([{"slug":"home","platformId":"box-a"},{"slug":"lab","platformId":null}]);
+        let tree = json!({"type":"root","nodes":[{"type":"workspace","nodes":[
+            {"type":"con","id":7,"pid":3,"name":"Blender","focused":true,"sandbox_engine":"dev.intentic.trusted-sandbox","sandbox_app_id":"home"},
+            {"type":"con","id":8,"pid":4,"name":" ","app_id":"doom","sandbox_engine":"dev.intentic.sandbox","sandbox_app_id":"lab"},
+            {"type":"floating_con","id":9,"pid":5,"name":"home","app_id":"dev.intentic.sandbox"},
+        ]}]});
+        assert_eq!(
+            native_windows(&tree, &local),
+            vec![
+                Native {
+                    window: 7,
+                    sandbox: Some("box-a".into()),
+                    name: "Blender".into(),
+                    front: true
+                },
+                Native {
+                    window: 8,
+                    sandbox: None,
+                    name: "doom".into(),
+                    front: false
+                },
+            ]
+        );
+        let titled = |container: Value| json!({"change":"title","container":container});
+        assert!(renames(
+            ipc::EVENT_WINDOW,
+            &titled(tree["nodes"][0]["nodes"][0].clone())
+        ));
+        assert!(!renames(
+            ipc::EVENT_WINDOW,
+            &titled(tree["nodes"][0]["nodes"][2].clone())
+        ));
     }
 
     /// The image binds the attention key so no window can hold it, and the app answers its nop.

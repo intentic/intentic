@@ -19,6 +19,15 @@ const CLOSED: usize = 10;
 /// A site's icon longer than this is fetched again rather than kept.
 const ICON_MAX: usize = 8 * 1024;
 
+/// Where a window of its own stands, in the screens' own pixels: its corner, and the size of what is in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Frame {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KeptTab {
     pub url: String,
@@ -28,6 +37,12 @@ pub struct KeptTab {
     pub favicon: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
+    /// Whose page of its own it is (tabs.rs `Tab::sandbox`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<String>,
+    /// It was in a window of its own, there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out: Option<Frame>,
 }
 
 /// The tabs of one place, left to right, and which was in front.
@@ -39,6 +54,9 @@ pub struct Kept {
     /// The sandbox in front of them (editor.rs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<String>,
+    /// The window is one a sandbox was taken out to (own_window.rs), there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out: Option<Frame>,
 }
 
 impl Kept {
@@ -55,6 +73,7 @@ impl Kept {
         });
         (!pages.is_empty()).then(|| Kept {
             sandbox: None,
+            out: None,
             active: before.saturating_sub(1),
             tabs: pages
                 .into_iter()
@@ -63,6 +82,8 @@ impl Kept {
                     title: tab.title.clone(),
                     favicon: tab.favicon.clone().filter(|icon| icon.len() <= ICON_MAX),
                     pinned: tab.pinned,
+                    sandbox: tab.sandbox.clone(),
+                    out: tab.frame.filter(|_| tab.window.is_some()),
                 })
                 .collect(),
         })
@@ -195,10 +216,13 @@ mod tests {
                     title: None,
                     favicon: None,
                     pinned: false,
+                    sandbox: None,
+                    out: None,
                 })
                 .collect(),
             active,
             sandbox: None,
+            out: None,
         }
     }
 
@@ -219,6 +243,27 @@ mod tests {
             "a new tab in front leaves the page left of it there"
         );
         assert_eq!(Kept::of(&tabs(&["", ""]), Some(1)), None);
+    }
+
+    #[test]
+    fn a_tab_in_a_window_of_its_own_is_kept_with_where_that_stood() {
+        let mut open = tabs(&["https://a.test/", "https://b.test/"]);
+        let frame = Frame {
+            x: -40,
+            y: 12,
+            width: 900,
+            height: 700,
+        };
+        open[0].frame = Some(frame);
+        open[1].frame = Some(frame);
+        open[1].window = Some(crate::browser::tabs::Own::default());
+        let kept = Kept::of(&open, Some(1)).unwrap();
+        assert_eq!(kept.tabs[0].out, None, "back on the strip since");
+        assert_eq!(kept.tabs[1].out, Some(frame));
+        // A file from before any was is read as it always was.
+        let old: Kept =
+            serde_json::from_str(r#"{"tabs":[{"url":"https://a.test/"}],"active":0}"#).unwrap();
+        assert_eq!(old, self::kept(&["https://a.test/"], 0));
     }
 
     #[test]

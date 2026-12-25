@@ -188,6 +188,7 @@ pub fn run() {
             commands::desktop_info,
             browser::browser_state,
             browser::browser_act,
+            browser::own_window::browser_carry,
             browser::browser_place,
             browser::browser_picture,
             browser::browser_focus_page,

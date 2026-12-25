@@ -3,7 +3,7 @@
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
 import type { MenuItem } from "primevue/menuitem";
-import { type App, createApp, h, nextTick } from "vue";
+import { type App, createApp, h, nextTick, shallowReactive } from "vue";
 import LiveTabStrip from "./LiveTabStrip.vue";
 import type { StripGroup, StripTab } from "./stripTab";
 
@@ -43,6 +43,7 @@ const settle = async (): Promise<void> => {
 };
 
 const stage = async (tabs: readonly StripTab[], menuOf?: (tab: StripTab) => MenuItem[]) => {
+    const over = shallowReactive<{ docking?: { readonly id: string; readonly x: number } | undefined }>({});
     const heard: Heard = { mute: [], move: [], pick: [] };
     const host = document.createElement(`div`);
     document.body.append(host);
@@ -52,6 +53,7 @@ const stage = async (tabs: readonly StripTab[], menuOf?: (tab: StripTab) => Menu
                 tabs,
                 activeId: tabs[0]?.id,
                 menuOf,
+                docking: over.docking,
                 onMute: (muted: StripTab) => heard.mute.push(muted.id),
                 onMove: (moved: StripTab, to: number) => heard.move.push([moved.id, to]),
                 onPick: (picked: StripTab) => heard.pick.push(picked.id),
@@ -62,7 +64,7 @@ const stage = async (tabs: readonly StripTab[], menuOf?: (tab: StripTab) => Menu
     app.mount(host);
     mounted.push(app);
     await settle();
-    return { host, heard };
+    return { host, heard, over };
 };
 
 const tabOf = (host: HTMLElement, id: string): HTMLElement => host.querySelector<HTMLElement>(`[data-tab-id="${id}"]`)!;
@@ -131,15 +133,36 @@ describe(`dragging a tab along its window's run`, () => {
         window.dispatchEvent(pointer(`pointermove`, 255));
         await settle();
         // While carried it follows the pointer, and the tabs it passed step aside toward the place it left.
-        expect(carried.style.transform).toBe(`translateX(205px)`);
-        expect(tabOf(host, `p2`).style.transform).toBe(`translateX(-100px)`);
-        expect(tabOf(host, `p3`).style.transform).toBe(`translateX(-100px)`);
+        expect(carried.style.translate).toBe(`205px`);
+        expect(tabOf(host, `p2`).style.translate).toBe(`-100px`);
+        expect(tabOf(host, `p3`).style.translate).toBe(`-100px`);
         window.dispatchEvent(pointer(`pointerup`, 255));
         carried.querySelector<HTMLButtonElement>(`button[role="tab"]`)?.click();
         await settle();
         expect(heard.move).toEqual([[`p1`, 2]]);
         expect(heard.pick).toEqual([]);
-        expect(carried.style.transform).toBe(``);
+        expect(carried.style.translate).toBe(``);
+    });
+
+    test(`a window of its own can be put back from its tab, and a program's own only closed`, async () => {
+        const { host } = await stage([tab(`a`), tab(`b`, { out: `apart` }), tab(`c`, { out: `front`, native: true, movable: undefined })]);
+        const buttons = (id: string) => [...host.querySelectorAll(`[data-tab-id="${id}"] button:not([role])`)].map((button) => button.ariaLabel);
+        expect(buttons(`a`)).toHaveLength(1);
+        expect(buttons(`b`)).toHaveLength(2);
+        expect(buttons(`c`)).toEqual(buttons(`a`));
+    });
+
+    test(`a window held over the strip is a tab under the pointer again, and those it passes make room`, async () => {
+        const { host, over } = await stage([tab(`p1`, { out: `front` }), tab(`p2`), tab(`p3`)]);
+        layOut(host, [`p1`, `p2`, `p3`], 100);
+        over.docking = { id: `p1`, x: 210 };
+        await settle();
+        const back = tabOf(host, `p1`);
+        expect([back.dataset[`out`], back.style.translate]).toEqual([undefined, `160px`]);
+        expect([tabOf(host, `p2`), tabOf(host, `p3`)].map((other) => other.style.translate)).toEqual([`-100px`, ``]);
+        over.docking = undefined;
+        await settle();
+        expect([back.dataset[`out`], back.style.translate, tabOf(host, `p2`).style.translate]).toEqual([`front`, ``, ``]);
     });
 
     test(`a press that never travels is a pick, and Escape puts a carried tab back`, async () => {
@@ -158,7 +181,7 @@ describe(`dragging a tab along its window's run`, () => {
         window.dispatchEvent(pointer(`pointerup`, 20));
         await settle();
         expect(heard.move).toEqual([]);
-        expect(tabOf(host, `p2`).style.transform).toBe(``);
+        expect(tabOf(host, `p2`).style.translate).toBe(``);
     });
 
     test(`a pin, or a tab of a window the person cannot drive, stays where it is`, async () => {
@@ -169,7 +192,7 @@ describe(`dragging a tab along its window's run`, () => {
         window.dispatchEvent(pointer(`pointerup`, 180));
         await settle();
         expect(heard.move).toEqual([]);
-        expect(tabOf(host, `p1`).style.transform).toBe(``);
+        expect(tabOf(host, `p1`).style.translate).toBe(``);
     });
 });
 

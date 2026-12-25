@@ -52,6 +52,41 @@ export interface LocalBrowserTab {
     readonly agent?: boolean;
     /** Held at the strip's start, as its icon alone. */
     readonly pinned?: boolean;
+    /** The sandbox whose own page this is, an app or a panel of it, by the id it has in the roster; none of a web page. */
+    readonly sandbox?: string;
+    /** It is in a window of its own (its browser/own_window.rs), and stands on the strip as out; `front`: that window has the
+     *  keyboard. */
+    readonly window?: { readonly front: boolean };
+}
+
+/** What can be in a window of its own: a tab, or a sandbox by its id. */
+export type LocalBrowserThing = { readonly tab: number } | { readonly sandbox: string };
+
+/** Where the pointer is, in this page's pixels, of which it is `viewport` wide. */
+export interface LocalBrowserPointer {
+    readonly x: number;
+    readonly y: number;
+    readonly viewport: number;
+}
+
+/** What a drag of `thing` off the strip says to the app, whose window for it follows the pointer until it is let go. */
+export type LocalBrowserCarry =
+    /** `grip`: where in that window the pointer holds it, from its corner. */
+    | { readonly do: `lift`; readonly thing: LocalBrowserThing; readonly at: LocalBrowserPointer; readonly grip: readonly [number, number] }
+    /** `over`: over the strip again, where it is a tab among the others and no window is seen. */
+    | { readonly do: `move`; readonly at: LocalBrowserPointer; readonly over: boolean }
+    /** Let go: a window where it is, or, over the strip, back at place `to` of the tabs. */
+    | { readonly do: `drop`; readonly to?: number }
+    | { readonly do: `cancel` };
+
+/** A window of a tab's or a sandbox's own, dragged back by its bar over this strip. */
+export interface LocalBrowserDocking {
+    readonly thing: LocalBrowserThing;
+    /** How far along this page the pointer is, of `viewport`. */
+    readonly x: number;
+    readonly viewport: number;
+    /** `over` the strip, `left` it again, or `dropped` there: put it back where it stands now. */
+    readonly now: `over` | `left` | `dropped`;
 }
 
 /** What the page in front asks to use of this computer, until the reader answers. */
@@ -194,6 +229,22 @@ export interface LocalBrowserState {
     readonly dark?: LocalBrowserDark;
     readonly blocker?: LocalBrowserBlocker;
     readonly asking?: LocalBrowserAsking | null;
+    /** This window has no strip: it is that of one tab, or of one sandbox, taken out of another's. */
+    readonly own?: boolean;
+    /** The sandboxes in windows of their own, and which of those has the keyboard. */
+    readonly away?: readonly { readonly sandbox: string; readonly front: boolean }[];
+    /** The windows of the apps that run on this computer. */
+    readonly native?: readonly LocalBrowserNative[];
+}
+
+/** A window an app of a sandbox on this computer drew itself (its browser/native.rs): no page is in it. */
+export interface LocalBrowserNative {
+    readonly window: number;
+    /** Its sandbox, where the person's list has it. */
+    readonly sandbox?: string;
+    readonly name: string;
+    /** It has the keyboard. */
+    readonly front: boolean;
 }
 
 export type LocalBrowserAct =
@@ -204,7 +255,11 @@ export type LocalBrowserAct =
     | { readonly do: `pin`; readonly id: number; readonly pinned: boolean }
     | { readonly do: `reopen`; readonly id?: number }
     /** The sandboxes in front of the tabs, at `path` of the editor's. */
-    | { readonly do: `sandbox`; readonly path: string };
+    | { readonly do: `sandbox`; readonly path: string }
+    | { readonly do: `takeOut`; readonly thing: LocalBrowserThing }
+    /** With no thing said, the one whose window this is; with no place, where it stood. */
+    | { readonly do: `putBack`; readonly thing?: LocalBrowserThing; readonly to?: number }
+    | { readonly do: `raiseNative` | `closeNative`; readonly window: number };
 
 /** One of the person's sandboxes, as the strip draws it. */
 export interface LocalBrowserListed {
@@ -216,11 +271,21 @@ export interface LocalBrowserListed {
     /** How many cards wait for the reader there. */
     readonly needsYou?: number;
     readonly working?: number;
+    /** It runs on this computer, so what is opened of it is drawn here and not sent over the network. */
+    readonly here?: boolean;
+}
+
+/** Who is signed in to Intentic on this computer. */
+export interface LocalBrowserAccount {
+    readonly email: string;
+    readonly name?: string;
+    readonly image?: string;
 }
 
 /** The person's sandboxes, in their own order, which Alt+1–9 counts. */
 export interface LocalBrowserRoster {
     readonly signedIn: boolean;
+    readonly account?: LocalBrowserAccount;
     readonly sandboxes: readonly LocalBrowserListed[];
 }
 
@@ -265,6 +330,9 @@ export interface LocalBrowserHost {
     onState(listener: (state: LocalBrowserState) => void): () => void;
     onWanted(listener: (what: LocalBrowserWanted) => void): () => void;
     act(act: LocalBrowserAct): Promise<void>;
+    /** A tab or a sandbox dragged off the strip, each step of it as it comes. */
+    carry(step: LocalBrowserCarry): Promise<void>;
+    onDocking(listener: (docking: LocalBrowserDocking) => void): () => void;
     /** The person's sandboxes for the strip's left end; none in a window that has none (a private one). */
     roster(): Promise<LocalBrowserRoster | undefined>;
     onRoster(listener: (roster: LocalBrowserRoster) => void): () => void;

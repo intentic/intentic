@@ -122,10 +122,12 @@ fn focus_script(focus: Option<&FocusedSandbox>) -> String {
     event_script(FOCUS_EVENT, &focus_detail(focus))
 }
 
-/// Whether the page labelled `label` draws the system bar: the workspace face and every local window, never a floating
-/// panel (the workspace's page again, which draws no system bar). Pure.
+/// Whether the page labelled `label` draws the system bar: the workspace face, every local window, and the browser's, whose
+/// strip is one, never a floating panel (the workspace's page again, which draws no system bar). Pure.
 fn draws_bar(label: &str) -> bool {
-    label == crate::windows::WORKSPACE || crate::windows::unsaved::is_local_window(label)
+    label == crate::windows::WORKSPACE
+        || crate::windows::unsaved::is_local_window(label)
+        || label.starts_with(crate::browser::WINDOW)
 }
 
 /// Whether the page labelled `label` is told the reading: the pages that draw the bar, the bar's own panel, and the system
@@ -383,6 +385,7 @@ mod tests {
         assert!(hears(crate::windows::WORKSPACE));
         assert!(hears(crate::windows::HOME));
         assert!(hears(&format!("{}1", crate::local::FILES)));
+        assert!(hears(&format!("{}1", crate::browser::WINDOW)));
         assert!(!hears("floating-agents"));
         assert!(!hears("frame"));
     }

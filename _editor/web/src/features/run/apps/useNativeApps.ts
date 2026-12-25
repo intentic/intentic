@@ -29,6 +29,7 @@ import { startAgent, startFix } from "../../../models/fleet/agentActions";
 import { openById } from "../../../models/fleet/useAgents-actions";
 import { screenRoute } from "../../../models/sandbox/devices/deviceLinks";
 import { openScreenBeside } from "../../../models/sandbox/devices/remote/screenPlaces";
+import { openAppOnStrip } from "../../../workbench/browsers/appTab";
 import { openBrowsersBeside } from "../../../workbench/browsers/browsersSurface";
 import { useOperations } from "../../../workbench/operations/operations";
 import { opensFor } from "./nativeApps";
@@ -207,15 +208,22 @@ export function useAppPresses(router: Router) {
         // Where pressing an app opens it for this reader (nativeApps.ts `opensFor`).
         opens: (app: InstalledApp): AppOpens => opensFor(app, atItsComputer()),
         // Starts an installed app where it opens for this reader, or in the one other place they picked; one on the
-        // sandbox's desktop opens as a Browsers tab, on its window once it has one.
-        open: (app: InstalledApp, where?: `desktop` | `screen`): void =>
+        // sandbox's desktop opens as a Browsers tab, on its window once it has one, or under Intentic Browser's strip as a
+        // tab of that, which opens the app itself.
+        open: (app: InstalledApp, where?: `desktop` | `screen`): void => {
+            const at = opensFor(app, atItsComputer());
+            const place = where ?? (app.opens === at ? undefined : `desktop`);
+            const streamed = where === undefined ? at === `browsers` : where === `desktop`;
+            if (streamed && openAppOnStrip({ app: app.key, name: app.name, where: place })) {
+                return;
+            }
             press(pressKey.open(app), t(`run.apps.opening`, { name: app.name }), t(`run.apps.couldntOpen`, { name: app.name }), async () => {
-                const place = where ?? (app.opens === opensFor(app, atItsComputer()) ? undefined : `desktop`);
                 const opened = await sandboxRpc.nativeApps.open({ key: app.key, ...(place === undefined ? {} : { where: place }) });
                 if (opened.opens === `browsers`) {
                     openBrowsersBeside(router, opened.window === undefined ? { kind: `desktop` } : { kind: `app`, id: opened.window });
                 }
-            }),
+            });
+        },
         ...quitPresses(router, quits, reread),
         install: (fit: AppFit, name: string): void =>
             press(pressKey.install(fit), t(`run.apps.installing`, { name }), t(`run.apps.couldntInstall`, { name }), async () => {

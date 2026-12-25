@@ -200,11 +200,16 @@ pub fn show_files_window(
 }
 
 /// A window that is the browser and nothing else (browser.rs): its own small page of the app's bundle, which needs no
-/// folder, no sidecar and no account, in a window like every other. Built hidden: [`reveal_browser_window`] puts it on
-/// screen.
-pub fn build_browser_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
+/// folder, no sidecar and no account, in a window like every other, or at `frame`, that of a tab taken out of another
+/// (browser/own_window.rs). Built hidden: [`reveal_browser_window`] puts it on screen.
+pub fn build_browser_window(
+    app: &AppHandle,
+    label: &str,
+    frame: Option<crate::browser::own_window::Frame>,
+) -> Result<WebviewWindow, String> {
     let screen = work_area(app);
     let (size, min) = opening_bounds(screen.map(|screen| screen.size));
+    let min = frame.map_or(min, |_| crate::browser::own_window::LEAST);
     let window = local_page!(
         WebviewWindowBuilder::new(app, label, WebviewUrl::App("files/browser".into())),
         app,
@@ -235,8 +240,10 @@ pub fn build_browser_window(app: &AppHandle, label: &str) -> Result<WebviewWindo
         WindowEvent::Destroyed => forget_chrome(&own),
         _ => {}
     });
-    if let Some(screen) = screen {
-        place_in_work_area(&window.as_ref().window(), screen, size);
+    match (frame, screen) {
+        (Some(frame), _) => super::bounds::put(app, &window.as_ref().window(), frame),
+        (None, Some(screen)) => place_in_work_area(&window.as_ref().window(), screen, size),
+        (None, None) => {}
     }
     arm_frame_fallback(app, label);
     Ok(window)

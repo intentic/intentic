@@ -267,8 +267,13 @@ macro_rules! hosted_page {
                             let app = app.clone();
                             let size = features.size();
                             let position = features.position();
+                            let label = label.clone();
                             tauri::async_runtime::spawn(async move {
-                                show_floating(&app, &panel, url, size, position);
+                                // In the browser's window, where a sandbox's own pages are tabs, this is one too.
+                                let own = size.map(|size| (size.width, size.height));
+                                if !crate::browser::editor::floats(&app, &label, &url, own) {
+                                    show_floating(&app, &panel, url, size, position);
+                                }
                             });
                         }
                         None => take_out(&app, &label, &url),

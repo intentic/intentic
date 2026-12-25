@@ -6,10 +6,16 @@
 //! it is no tab. It is on the app's own profile, signed in as the workspace is, never on the one web pages have; no
 //! capability names its label, so it reaches the app only by the links every hosted page does.
 //!
+//! Another of its own pages, opened from it (an app of the sandbox's, a panel), is a tab like a web page's, and is drawn as
+//! this one is.
+//!
 //! A private window has none of it, and neither has This computer, whose own rail holds the sandboxes.
 
 use super::session::Kept;
-use super::{act_on, changed, focus_front, pages, tell, Act, Browser, Host, WINDOW};
+use super::tabs::Tab;
+use super::{
+    act_on, changed, focus_front, own_window, pages, tell, Act, Browser, Host, Word, WINDOW,
+};
 use crate::presence::Presence;
 use crate::setup_link::Roster;
 use crate::state::AppState;
@@ -67,7 +73,7 @@ pub(super) fn path_of(sandbox: &str) -> String {
 }
 
 /// The sandbox `path` names. Pure.
-fn sandbox_in(path: &str) -> Option<String> {
+pub(super) fn sandbox_in(path: &str) -> Option<String> {
     let url = Url::parse("http://editor.invalid").ok()?.join(path).ok()?;
     url.query_pairs()
         .find(|(key, _)| key == "sandbox")
@@ -83,6 +89,13 @@ impl Editor {
             front: false,
             path: "/".to_string(),
         }
+    }
+
+    /// One of its own for `sandbox`, on the view that was left on.
+    pub fn on(id: u32, sandbox: &str) -> Self {
+        let mut editor = Editor::new(id);
+        editor.sent(&path_of(sandbox), false);
+        editor
     }
 
     /// Sent to `path` and in front, its page `up` or not: whether that page is to be told. One already on the sandbox asked
@@ -112,9 +125,7 @@ impl Editor {
 /// The editor of a window that comes back with one in front, on the sandbox it was on.
 pub(super) fn restored(kept: &Kept, id: impl FnOnce() -> u32) -> Option<Editor> {
     let sandbox = kept.sandbox.as_ref()?;
-    let mut editor = Editor::new(id());
-    editor.sent(&path_of(sandbox), false);
-    Some(editor)
+    Some(Editor::on(id(), sandbox))
 }
 
 /* WHAT A HOST ASKS. */
@@ -170,19 +181,43 @@ pub(super) fn build(
     editor: &Editor,
     size: LogicalSize<f64>,
 ) -> tauri::Result<Webview> {
-    let origin = app_origin(&app.state::<AppState>());
     let base = app.state::<AppState>().app_url();
     let url = format!("{}{}", base.trim_end_matches('/'), editor.path)
         .parse()
-        .unwrap_or_else(|_| origin.clone());
+        .unwrap_or_else(|_| app_origin(&app.state::<AppState>()));
+    build_at(app, host, editor.id, url, size)
+}
+
+/// The page of tab `id`, one of the editor's own at `url`, which is called what that page says it is.
+pub(super) fn build_tab(
+    app: &AppHandle,
+    host: &Webview,
+    id: u32,
+    url: Url,
+    size: LogicalSize<f64>,
+) -> tauri::Result<Webview> {
+    build_at(app, host, id, url, size)
+}
+
+fn build_at(
+    app: &AppHandle,
+    host: &Webview,
+    id: u32,
+    url: Url,
+    size: LogicalSize<f64>,
+) -> tauri::Result<Webview> {
+    let origin = app_origin(&app.state::<AppState>());
     let window = host.window();
-    let page = window.add_child(
-        page_webview(app, &label(editor.id), url).focused(false),
-        LogicalPosition::new(0.0, 0.0),
-        size,
-    )?;
+    let page = page_webview(app, &label(id), url)
+        .focused(false)
+        // Of a tab alone: the editor in front of them is called after its sandbox (browser.rs `entitle`).
+        .on_document_title_changed({
+            let app = app.clone();
+            move |_, title| super::hear(&app, id, Word::Title(title))
+        });
+    let page = window.add_child(page, LogicalPosition::new(0.0, 0.0), size)?;
     let _ = page.hide();
-    pages::lay_over(app, host, &page, editor.id);
+    pages::lay_over(app, host, &page, id);
     crate::frame::borders(&window, &page);
     // As the workspace's page has them (windows.rs `build_workspace`).
     crate::offline::watch(&page, &origin);
@@ -223,8 +258,12 @@ pub fn at(app: &AppHandle, label: &str, sandbox: Option<String>) {
         return;
     };
     let host = app.state::<Browser>().with_host_of(id, |label, host| {
-        let editor = host.editor.as_mut()?;
-        let moved = std::mem::replace(&mut editor.sandbox, sandbox.clone()) != sandbox;
+        let on = match host.editor.as_mut().filter(|editor| editor.id == id) {
+            Some(editor) => &mut editor.sandbox,
+            // A tab stays its sandbox's while its page says nothing of one.
+            None => &mut host.tabs.get_mut(id).filter(|_| sandbox.is_some())?.sandbox,
+        };
+        let moved = std::mem::replace(on, sandbox.clone()) != sandbox;
         moved.then(|| label.to_string())
     });
     if let Some(host) = host.flatten() {
@@ -233,8 +272,8 @@ pub fn at(app: &AppHandle, label: &str, sandbox: Option<String>) {
     }
 }
 
-/// A link out of page `label` opens as a tab beside it, and another of the editor's own pages in a window of its own.
-/// Whether it did: a page that is no editor's, and mail or a call, go where they always have.
+/// A link out of page `label` opens as a tab beside it, and so does another of the editor's own pages. Whether it did: a
+/// page that is no editor's, and mail or a call, go where they always have.
 pub fn leaves(app: &AppHandle, label: &str, url: &Url) -> bool {
     let Some(id) = id_of(label) else {
         return false;
@@ -250,13 +289,83 @@ pub fn leaves(app: &AppHandle, label: &str, url: &Url) -> bool {
     tauri::async_runtime::spawn(async move {
         let origin = app_origin(&app.state::<AppState>());
         if url.origin() == origin.origin() {
-            open_window(&app, &path_under(&url, &origin));
+            open_page(&app, id, &url, None);
         } else {
             let url = Some(url.to_string());
             act_on(&app, &host, Act::Open { url });
         }
     });
     true
+}
+
+/// The tab page `label` is goes, as its × would have it. Whether it is one.
+pub fn closes(app: &AppHandle, label: &str) -> bool {
+    let tab = id_of(label).and_then(|id| {
+        app.state::<Browser>()
+            .with_host_of(id, |host, held| {
+                held.tabs.get(id).map(|_| (host.to_string(), id))
+            })
+            .flatten()
+    });
+    let Some((host, id)) = tab else {
+        return false;
+    };
+    act_on(app, &host, Act::Close { id });
+    true
+}
+
+/// A panel page `label` has of its own at `url`, in a window of that size where it can be moved and closed as any
+/// (windows/hosted.rs): one that is a tab here too, in a window of its own from the start. Whether `label` is an editor's.
+pub fn floats(app: &AppHandle, label: &str, url: &Url, size: Option<(f64, f64)>) -> bool {
+    let Some(id) = id_of(label) else {
+        return false;
+    };
+    open_page(app, id, url, Some(size));
+    true
+}
+
+/// The editor's own page at `url`, opened from page `opener`: a tab beside it, or, of size `out`, one in a window of its
+/// own. A page that is no sandbox's has a window of the browser's, as it has nothing to be called by on a strip.
+fn open_page(app: &AppHandle, opener: u32, url: &Url, out: Option<Option<(f64, f64)>>) {
+    let path = path_under(url, &app_origin(&app.state::<AppState>()));
+    let browser = app.state::<Browser>();
+    let from = browser.with_host_of(opener, |label, host| {
+        let editor = host.editor.as_ref().filter(|editor| editor.id == opener);
+        let sandbox = match editor {
+            Some(editor) => editor.sandbox.clone(),
+            None => host.tabs.get(opener).and_then(|tab| tab.sandbox.clone()),
+        };
+        (label.to_string(), sandbox)
+    });
+    let Some((host, on)) = from else {
+        return;
+    };
+    let strip = match own_window::strip_for(app, opener) {
+        Some(Ok(strip)) => Some(strip),
+        Some(Err(_)) => None,
+        None => Some(host),
+    };
+    let (Some(strip), Some(sandbox)) = (strip, sandbox_in(&path).or(on)) else {
+        return open_window(app, &path);
+    };
+    let tab = Tab {
+        sandbox: Some(sandbox),
+        // Never said of one of these: it is there with the first thing it draws.
+        loading: false,
+        ..Tab::new(browser.id(), url.as_str())
+    };
+    if let Some(size) = out {
+        return own_window::open_out(app, &strip, tab, size);
+    }
+    if let Some(host) = browser.hosts().get_mut(&strip) {
+        host.tabs.open_from(opener, tab, true);
+        if let Some(editor) = &mut host.editor {
+            editor.front = false;
+        }
+        host.stage.turned();
+    }
+    changed(app, &strip);
+    focus_front(app, &strip);
 }
 
 /// `url` as a path of the editor served at `base`. Pure.
@@ -269,7 +378,7 @@ fn path_under(url: &Url, base: &Url) -> String {
 }
 
 /// Another window of the browser's with the editor in front at `path`.
-fn open_window(app: &AppHandle, path: &str) {
+pub(super) fn open_window(app: &AppHandle, path: &str) {
     let mut editor = Editor::new(app.state::<Browser>().id());
     editor.sent(path, false);
     super::open_host(
@@ -290,13 +399,20 @@ pub fn signed_in(app: &AppHandle, label: &str, path: &str) -> bool {
         return false;
     };
     let host = app.state::<Browser>().with_host_of(id, |label, host| {
-        let editor = host.editor.as_mut()?;
-        if !std::mem::replace(&mut editor.front, true) {
+        let own = host.editor.as_ref().is_some_and(|editor| editor.id == id);
+        let was = host.front();
+        if let Some(editor) = &mut host.editor {
+            editor.front = own;
+        }
+        if !own {
+            host.tabs.select(id);
+        }
+        if host.front() != was {
             host.stage.turned();
         }
-        Some(label.to_string())
+        label.to_string()
     });
-    let Some(host) = host.flatten() else {
+    let Some(host) = host else {
         return false;
     };
     go(&page, path);
@@ -336,17 +452,32 @@ struct Listed {
     needs_you: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     working: Option<u32>,
+    /// It runs on this computer.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    here: bool,
+}
+
+/// Who is signed in, whose face the strip has at its right end.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct Account {
+    email: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sandboxes {
     signed_in: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account: Option<Account>,
     /// In the person's own order, which Alt+1–9 counts.
     sandboxes: Vec<Listed>,
 }
 
-/// The list the workspace told last, each row as its sandbox stands. Nothing else of the account's is said. Pure.
+/// The list the workspace told last, each row as its sandbox stands, and who is signed in. Pure.
 fn listed(roster: Roster, stand: Vec<Presence>) -> Sandboxes {
     let mut stand: HashMap<String, Presence> = stand
         .into_iter()
@@ -354,6 +485,11 @@ fn listed(roster: Roster, stand: Vec<Presence>) -> Sandboxes {
         .collect();
     Sandboxes {
         signed_in: roster.account.is_some(),
+        account: roster.account.map(|account| Account {
+            email: account.email,
+            name: account.name,
+            image: account.image,
+        }),
         sandboxes: roster
             .sandboxes
             .into_iter()
@@ -363,6 +499,7 @@ fn listed(roster: Roster, stand: Vec<Presence>) -> Sandboxes {
                     presence: stands.as_ref().map(|stands| stands.presence.clone()),
                     needs_you: stands.as_ref().and_then(|stands| stands.needs_you),
                     working: stands.and_then(|stands| stands.working),
+                    here: entry.here,
                     id: entry.id,
                     name: entry.name,
                     image: entry.image,
@@ -379,7 +516,7 @@ fn now(app: &AppHandle) -> Sandboxes {
     )
 }
 
-/// The browser's windows that have the sandboxes on their strips.
+/// The browser's windows that say something of the sandboxes: the ones with a strip, and each with one taken out.
 fn windows(app: &AppHandle) -> Vec<String> {
     app.state::<Browser>()
         .hosts()
@@ -439,14 +576,16 @@ pub fn takes(app: &AppHandle, path: &str) -> bool {
     let host = {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
-        let mut up: Vec<&String> = hosts
+        let mut up: Vec<(&String, &Host)> = hosts
             .iter()
             .filter(|(_, host)| host.editor.is_some())
-            .map(|(label, _)| label)
             .collect();
-        // The newest: labels count up.
-        up.sort_by_key(|label| (label.len(), label.as_str().to_string()));
-        up.last().map(|label| (*label).clone())
+        // The newest with a strip: labels count up. One taken out goes nowhere its sandbox is not (own_window.rs).
+        up.sort_by_key(|(label, host)| {
+            let strip = host.out.is_none();
+            (strip, label.len(), label.as_str().to_string())
+        });
+        up.last().map(|(label, _)| (*label).clone())
     };
     let Some(host) = host else {
         return false;
@@ -536,21 +675,28 @@ mod tests {
     }
 
     #[test]
-    fn the_strip_hears_the_sandboxes_as_they_stand_and_nothing_of_the_account() {
+    fn the_strip_hears_the_sandboxes_as_they_stand_and_who_is_signed_in() {
         let entry = |id: &str, name: &str| RosterEntry {
             id: id.into(),
             name: name.into(),
             place: "cloud".into(),
             shared: false,
+            here: false,
             image: None,
         };
         let roster = Roster {
             account: Some(RosterAccount {
                 email: "me@a.test".into(),
-                name: None,
+                name: Some("Mia".into()),
                 image: None,
             }),
-            sandboxes: vec![entry("b", "Bright Harbor"), entry("a", "Quiet Meadow")],
+            sandboxes: vec![
+                RosterEntry {
+                    here: true,
+                    ..entry("b", "Bright Harbor")
+                },
+                entry("a", "Quiet Meadow"),
+            ],
             docked: None,
         };
         let stand = vec![Presence {
@@ -563,8 +709,9 @@ mod tests {
             serde_json::to_value(listed(roster, stand)).unwrap(),
             serde_json::json!({
                 "signedIn": true,
+                "account": { "email": "me@a.test", "name": "Mia" },
                 "sandboxes": [
-                    { "id": "b", "name": "Bright Harbor" },
+                    { "id": "b", "name": "Bright Harbor", "here": true },
                     { "id": "a", "name": "Quiet Meadow", "presence": "working", "needsYou": 2, "working": 1 },
                 ],
             })
@@ -573,6 +720,7 @@ mod tests {
             listed(Roster::default(), Vec::new()),
             Sandboxes {
                 signed_in: false,
+                account: None,
                 sandboxes: Vec::new()
             }
         );

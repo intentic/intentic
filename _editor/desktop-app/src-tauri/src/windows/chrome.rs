@@ -302,6 +302,8 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
         // CloseRequested, where unsaved changes hold it until its page has asked (`close_turn`), which `confirmed`
         // says it has.
         WindowVerb::Close { .. } if face => request_close(app),
+        // A tab's page closes itself, never the window every other tab is in.
+        WindowVerb::Close { .. } if crate::browser::editor::closes(app, label) => {}
         WindowVerb::Close { confirmed } => {
             if confirmed && is_local_window(label) {
                 UNSAVED.lock().unwrap().confirmed.insert(label.to_string());
@@ -317,6 +319,7 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
         // region makes, reached by a link instead of by a command.
         WindowVerb::Drag => {
             let _ = window.start_dragging();
+            crate::browser::docking::taken_hold_of(app, label);
         }
         // A face comes back the way the tray brings it back, in the other face's place.
         WindowVerb::Raise if label == WORKSPACE => show_workspace(app, Press::by(Asked::Page)),

@@ -971,6 +971,7 @@ pub(crate) fn with_row(mut roster: Roster, id: &str, name: &str) -> Roster {
             name: name.to_string(),
             place: "own".to_string(),
             shared: false,
+            here: false,
             image: None,
         });
     }
@@ -2246,6 +2247,7 @@ mod tests {
                     name: (*id).to_string(),
                     place: "own".into(),
                     shared: false,
+                    here: false,
                     image: None,
                 })
                 .collect(),
@@ -2490,6 +2492,7 @@ mod tests {
                 name: "test-remove-me".into(),
                 place: "own".into(),
                 shared: false,
+                here: false,
                 image: None,
             }
         );
