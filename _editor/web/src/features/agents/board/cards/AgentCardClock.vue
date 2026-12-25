@@ -4,18 +4,22 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { SELF_START_GLYPHS } from "../../../../models/agent-status/agentStatus-clock";
 import type { CardClock } from "./cardClock";
+import CutFact from "./face/CutFact.vue";
+import type { FactCuts } from "./face/factCuts";
 
 // An agent card's closing-row "when": a watch, when it goes again by itself (a limit's resend, a message held for memory
 // or booked for later) or a cache countdown. The running elapsed and the settled age are the header corner's
 // (AgentCardWhen); which of them speaks is decided once, in cardClock.ts. Live clock ticks redraw only this seat.
 
-const { clock, busy, line } = defineProps<{
+const { clock, busy, line, cuts } = defineProps<{
     clock: CardClock;
     // An action of the card's own is in flight, so the watch's stop press is pressed out.
     busy: boolean;
     // On a line of its own (AgentCard's `watchAside`): the label starts at the card's left edge, as its other lines do,
     // rather than closing up to the clock at the right.
     line?: boolean;
+    // What the row it closes has given up for the login on it (factCuts.ts): `clock` leaves it its glyph and its time.
+    cuts?: FactCuts | undefined;
 }>();
 const emit = defineEmits<{
     unwatch: [];
@@ -36,33 +40,38 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
 <template>
     <!-- Takes the date's slot: "⟳ in 62m", "sends in 12m", "back in 27m" tell the reader something to plan around, unlike "last active". -->
     <!-- Capped so a long label ("sends after <a title> lands") truncates instead of pushing past the card's edge; the hover says it whole. -->
-    <span v-if="shown !== undefined" class="inline-flex min-w-0 max-w-60 items-baseline gap-1" v-tooltip.top="goesTip">
+    <span v-if="shown !== undefined" class="relative inline-flex min-w-0 max-w-60 items-baseline gap-1" v-tooltip.top="goesTip">
         <Icon :name="glyph" class="shrink-0 text-2xs" />
-        <span class="min-w-0 truncate tabular-nums">{{ shown.text }}</span>
+        <CutFact step="clock" :cuts="cuts" class="min-w-0 truncate tabular-nums">
+            {{ shown.text }}
+            <template #short><span class="block max-w-24 truncate">{{ shown.text }}</span></template>
+        </CutFact>
     </span>
     <!-- A hold on the cache, running or stopped early: the corner says until when, or since when it went cold. -->
     <button
         v-else-if="warm !== undefined"
         type="button"
-        class="inline-flex shrink-0 items-baseline gap-1 hover:underline"
+        class="relative inline-flex shrink-0 items-baseline gap-1 hover:underline"
         :class="warm.cold ? 'text-warning' : 'text-link'"
+        :aria-label="warm.text"
         v-tooltip.top="warmTip"
         @click.stop="emit(`warm`, $event)"
     >
         <Icon :name="warm.icon" class="shrink-0 text-2xs" />
-        <span class="tabular-nums">{{ warm.text }}</span>
+        <CutFact step="clock" :cuts="cuts" class="tabular-nums">{{ warm.text }}<template #short>{{ warm.time }}</template></CutFact>
     </button>
     <!-- Borrows the date's slot for the last fifth of the cache's life: for that minute or twelve, "answering now is cheap" is worth more than "4m ago", and it hands the slot straight back. -->
     <button
         v-else-if="cooling !== undefined"
         type="button"
-        class="inline-flex shrink-0 items-baseline gap-1 hover:underline"
+        class="relative inline-flex shrink-0 items-baseline gap-1 hover:underline"
         :class="cooling.near ? 'font-medium text-link' : 'text-muted'"
+        :aria-label="`${cooling.text} ${cooling.countdown}`"
         v-tooltip.top="coolingTip"
         @click.stop="emit(`warm`, $event)"
     >
         <Icon name="bolt" class="shrink-0 text-2xs" />
-        {{ cooling.text }}<span class="tabular-nums">{{ cooling.countdown }}</span>
+        <CutFact step="clock" :cuts="cuts">{{ cooling.text }}</CutFact><span class="tabular-nums">{{ cooling.countdown }}</span>
     </button>
 
     <!-- A watch whose command sits at a prompt: what is waiting and for how long, in the watch's slot, with the press that
@@ -70,7 +79,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
     under the press on a narrow card. -->
     <!-- Fills what the line leaves it, words in a size container like the running readout's below, so they never wrap the corner. -->
     <span v-if="prompt !== undefined" class="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-warning" v-tooltip.top="prompt.hint">
-        <span class="@container min-w-4 flex-1 truncate" :class="line ? '' : 'text-right'"
+        <span class="@container min-w-4 flex-1 truncate" :class="line ? '' : 'text-right'" data-line-rest
             ><Icon name="terminal" class="mr-1.5 text-2xs" /><span class="hidden @[4.5rem]:inline">{{
                 t(`agents.agentStatus.waitingForInput`)
             }}</span></span
@@ -91,7 +100,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
     <!-- Same slot and grammar as the running tool and the settled date: a card is only ever one of those three things at a time. -->
     <!-- Fills what the line leaves it, words in a size container like the running readout's below: a watch's label names a whole CI run, and sized to that it pushed the corner onto a row of its own. -->
     <span v-else-if="watch !== undefined" class="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-link">
-        <span class="@container min-w-4 flex-1 truncate" :class="line ? '' : 'text-right'" v-tooltip.top="watch.hint"
+        <span class="@container min-w-4 flex-1 truncate" :class="line ? '' : 'text-right'" data-line-rest v-tooltip.top="watch.hint"
             ><Icon name="eye" class="mr-1.5 text-2xs" /><span class="hidden @[4.5rem]:inline">{{ watch.text }}</span></span
         >
         <!-- Countdown and press share one cell at the card's right edge: the press shows only on hover, and reserving its

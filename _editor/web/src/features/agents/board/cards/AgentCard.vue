@@ -44,6 +44,7 @@ import CardNotices from "./face/CardNotices.vue";
 import CardPushed from "./face/CardPushed.vue";
 import CardResend from "./face/CardResend.vue";
 import CardFacts from "./face/CardFacts.vue";
+import { createFactCuts } from "./face/factCuts";
 import CardStackFigures from "./face/CardStackFigures.vue";
 import { useStackSetupRows } from "./face/stackSetupRows";
 import { hiddenTitleMatch, type IdMatch } from "../idMatch";
@@ -390,6 +391,8 @@ const hasMiddle = computed(
 // Without land presses or a middle block, the facts line shares the footer row with the corner and shrinks by rank
 // (CardFacts), so the corner never wraps onto a second row when the card has room.
 const factsInFooter = computed(() => !landPresses.value && !hasMiddle.value);
+// What the facts line gives up for the login's name (factCuts.ts), its closing clock's words among it.
+const factCuts = createFactCuts();
 // THE PRESS CARRIES THE TONE (2026-12-21): where the ask names its park ("Answer", "What it needs", verbNamesReason), the
 // corner says nothing it would only repeat.
 const pressSays = computed(() => ask.value !== undefined && verbNamesReason(props.agent));
@@ -726,7 +729,7 @@ const grab = (event: PointerEvent): void => {
                 <ParentMark v-if="parent !== undefined" :parent="parent" :sandbox-id="agent.sandboxId" />
 
                 <!-- What it runs on and where (CardFacts): on its own line above whenever a middle block or land presses occupy the footer. -->
-                <CardFacts v-if="!factsInFooter" :agent="agent" :receipt="receipt" :stacked="stacked" />
+                <CardFacts v-if="!factsInFooter" :agent="agent" :receipt="receipt" :stacked="stacked" :cuts="factCuts" />
 
                 <!-- Never replaces the live readout below: this says what the loop is working toward, that says what it's doing right now. -->
                 <p v-if="agent.loop !== undefined" class="flex min-w-0 items-baseline gap-1.5 text-2xs" :class="loopLine?.class">
@@ -777,7 +780,7 @@ const grab = (event: PointerEvent): void => {
                 </Button>
 
                 <!-- FOOTER: one non-wrapping row pairing the left slot (facts or land presses) with the closing corner (reactions,
-                     ask/resend, clock). The left side shrinks by rank (CardFacts) or truncates (CardLandPresses) so the corner
+                     ask/resend, clock). The left side gives way by rank (CardFacts) or truncates (CardLandPresses) so the corner
                      never drops to a second row while room remains. A watch/prompt beside the facts alone shares width instead of
                      locking shrink-0; beside anything else it has its own line above (`watchAside`). -->
                 <div
@@ -791,7 +794,8 @@ const grab = (event: PointerEvent): void => {
                         :agent="agent"
                         :receipt="receipt"
                         :stacked="stacked"
-                        :class="watchShares ? 'min-w-0 shrink' : '@container min-w-0 flex-1'"
+                        :cuts="factCuts"
+                        :class="watchShares ? 'min-w-0 shrink' : 'min-w-0 flex-1'"
                     />
                     <CardLandPresses
                         v-else-if="landPresses"
@@ -836,6 +840,7 @@ const grab = (event: PointerEvent): void => {
                                 v-if="clockInFooter"
                                 :clock="clock"
                                 :busy="busy"
+                                :cuts="factCuts"
                                 @unwatch="emit(`unwatch`)"
                                 @stop-job="(jobId) => emit(`stopJob`, jobId)"
                                 @warm="openWarm"

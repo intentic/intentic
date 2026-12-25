@@ -7,8 +7,8 @@
 // (shared prefix dropped, overflow loses the middle) with the full name on hover.
 import type { RepoBranch } from "@intentic/sandbox-contract/schemas/shared";
 import { computed } from "vue";
-import { startedFrom } from "../../../../models/fleet/branches/branchLanding";
 import { shortBranch } from "./sessionChip";
+import StartedFrom from "./StartedFrom.vue";
 import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
@@ -30,7 +30,6 @@ const {
 const emit = defineEmits<{ reveal: [event: MouseEvent] }>();
 
 const shown = computed(() => shortBranch(branch));
-const fromLabel = computed(() => (compact ? undefined : startedFrom(from)));
 
 const CHROME = `inline-flex min-w-0 items-center gap-1 rounded font-mono text-2xs text-subtle`;
 </script>
@@ -53,11 +52,5 @@ const CHROME = `inline-flex min-w-0 items-center gap-1 rounded font-mono text-2x
         <Icon name="git-branch" class="shrink-0 text-2xs" />
         <span class="truncate">{{ shown }}</span>
     </span>
-    <span
-        v-if="fromLabel !== undefined"
-        v-tooltip.top="{ title: t(`agents.branchStart.fromTitle`), note: t(`agents.branchStart.fromNote`) }"
-        :class="[CHROME, `max-w-full shrink`]"
-        data-from-branch
-        >{{ fromLabel }}</span
-    >
+    <StartedFrom v-if="!compact" :from="from" />
 </template>

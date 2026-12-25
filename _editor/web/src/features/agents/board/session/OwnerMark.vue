@@ -13,7 +13,8 @@ defineProps<{ mark: SessionMark; ownAccount?: string | undefined }>();
 
 const t = useT();
 
-const TOKEN = `inline-flex min-w-0 shrink items-center gap-1`;
+// Gives way before the login does and after everything else (factCuts.ts).
+const TOKEN = `inline-flex min-w-6 shrink-[100] items-center gap-1`;
 </script>
 
 <template>
@@ -30,7 +31,7 @@ const TOKEN = `inline-flex min-w-0 shrink items-center gap-1`;
             ],
         }"
     >
-        <span class="truncate">{{ mark.look.short }}</span>
+        <span class="truncate" data-line-name>{{ mark.look.short }}</span>
     </span>
     <span
         v-else
@@ -39,6 +40,6 @@ const TOKEN = `inline-flex min-w-0 shrink items-center gap-1`;
         v-tooltip.top="{ title: t(`agents.ownerMark.unclaimed`), rows: [{ label: t(`agents.ownerMark.controlToken`), value: mark.label }] }"
     >
         <Icon name="key" class="shrink-0 text-2xs" />
-        <span class="truncate">{{ mark.label }}</span>
+        <span class="truncate" data-line-name>{{ mark.label }}</span>
     </span>
 </template>

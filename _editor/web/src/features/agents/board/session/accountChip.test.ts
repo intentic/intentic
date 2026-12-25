@@ -12,7 +12,7 @@ const chip = (ran: string | undefined): string | undefined => sessionLogin(accou
 
 // The front identifies a login; the domain a pool of them shares names none, and stays only where it tells two apart.
 it(`names the login that served the session by what tells it from the others, and draws nothing for one it cannot name`, () => {
-    expect([`work`, `plain`, `bob`, `long`].map(chip)).toEqual([`Work`, `Dawid`, `bob@acme.com`, `abcdefghijklmnopq…`]);
+    expect([`work`, `plain`, `bob`, `long`].map(chip)).toEqual([`Work`, `Dawid`, `bob@acme.com`, `abcdefghijklmnopqrstuvwxyz`]);
     // A disconnected login's id is a bare UUID, and the first connection would be a confidently wrong name.
     expect([undefined, `gone`].map(chip)).toEqual([undefined, undefined]);
 });

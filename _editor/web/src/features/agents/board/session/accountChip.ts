@@ -1,17 +1,17 @@
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Tip } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
+import { isTrialProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import { sameAddress, type SessionMark } from "../../../../models/agent-status/ownership";
+import { endpointProviders } from "../../../../models/providers/providerCatalog";
 
 // Which connected account a session's turns run on, as the card spells it (sessionChip.ts's companion); its own module
 // so the string rule stays testable.
 // Shown since the login choice (of several for one provider) is made once in the composer and otherwise invisible; the
 // board reads forty sessions at once.
-// Keeps the front, unlike a branch's clipped middle: the front identifies the login, the tail (a shared domain) is
-// dropped unless it's the only thing telling two logins apart; the full identity is always on hover.
-
-// Space on the line shared with the model and an elided branch; 18 fits most names before the hover takes over.
-const BUDGET = 18;
+// The front identifies the login; the tail (a shared domain) is dropped unless it's the only thing telling two logins
+// apart. Never clipped here: the line gives the name what room it has, before anything else on it (factCuts.ts). The full
+// identity is always on hover.
 
 /** The half of an account name that identifies it: everything before the `@` of an address, else the name. */
 const localPart = (label: string): string => {
@@ -23,12 +23,10 @@ const localPart = (label: string): string => {
 const shortAccount = (label: string, among: readonly string[]): string => {
     const local = localPart(label);
     const ambiguous = among.filter((other) => localPart(other) === local).length > 1;
-    return clip(ambiguous ? label : local);
+    return ambiguous ? label : local;
 };
 
-const clip = (shown: string): string => (shown.length <= BUDGET ? shown : `${shown.slice(0, BUDGET - 1)}…`);
-
-/** What the card draws for the account: the clipped name, and the whole of it for the hover, one fact a row. */
+/** What the card draws for the account: its name, and the whole of its identity for the hover, one fact a row. */
 export interface AccountBadge {
     readonly icon: `user` | `key`;
     readonly label: string;
@@ -68,10 +66,13 @@ const accountBadge = (accounts: readonly OauthAccount[], ran: string | undefined
 
 /**
  * The chip for a session run on an API key rather than a login: the key's own name stands where an account's would, since
- * it is what pays for the turn. `name` is the key's display name (apiKeyName), whole on hover; none, no chip.
+ * it is what pays for the turn. `name` is the key's display name (apiKeyName); none, no chip.
  */
 export const keyBadge = (name: string | undefined): AccountBadge | undefined =>
-    name === undefined ? undefined : { icon: `key`, label: clip(name), hint: { title: t(`agents.accountChip.apiKey`), rows: [{ label: t(`shared.name`), value: name }] } };
+    name === undefined ? undefined : { icon: `key`, label: name, hint: { title: t(`agents.accountChip.apiKey`), rows: [{ label: t(`shared.name`), value: name }] } };
+
+/** Whether this sandbox holds a single API key, whose name then tells a reader nothing that its glyph does not. */
+export const soleApiKey = (): boolean => endpointProviders.value.filter((endpoint) => endpoint.kind === `endpoint` && !isTrialProvider(endpoint.id)).length === 1;
 
 /**
  * What the owner's hover says about the login, when the login that served a session is its owner's own (matched by

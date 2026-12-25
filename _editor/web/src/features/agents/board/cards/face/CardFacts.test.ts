@@ -1,0 +1,48 @@
+import "@intentic/testing/dom";
+import { shallowRef } from "vue";
+import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
+import { providerAccounts } from "../../../../../models/providers/providerAccounts";
+import { endpointProviders } from "../../../../../models/providers/providerCatalog";
+import { fleetAgent } from "../../../../../testing/fleetAgent";
+import { mounting } from "../../../../../testing/mounting";
+import CardFacts from "./CardFacts.vue";
+import { CUT_ORDER, type FactCut } from "./factCuts";
+
+const onPage = mounting();
+const KEYS = [
+    { id: `endpoint/work`, label: `Work key`, kind: `endpoint` as const },
+    { id: `endpoint/client`, label: `Client key`, kind: `endpoint` as const },
+];
+beforeEach(() => {
+    providerAccounts.value = { ...providerAccounts.value, claude: [{ id: `acc`, label: `ada@acme.dev`, connectedAt: 1 }] };
+});
+afterEach(() => {
+    endpointProviders.value = [];
+});
+
+const mount = (over: Partial<FleetAgent>, taken: readonly FactCut[]): HTMLElement =>
+    onPage(CardFacts, { agent: fleetAgent(`a1`, { model: `claude-opus-5-6`, account: `acc`, ...over }), receipt: false, cuts: { taken: shallowRef(new Set(taken)) } });
+// What still stands on the line: everything but the forms put out of it.
+const standing = (el: HTMLElement): string => {
+    const line = el.cloneNode(true) as HTMLElement;
+    for (const out of line.querySelectorAll(`[data-cut-out]`)) {
+        out.remove();
+    }
+    return line.textContent?.replaceAll(/\s+/g, ` `).trim() ?? ``;
+};
+
+it(`keeps the login's name with every step taken, the model down to a mark that still names it`, () => {
+    const agent = { branch: `agent/otter-k7mq`, runner: `omen`, diff: { files: 1, insertions: 3, deletions: 1 } };
+    expect(standing(mount(agent, []))).toContain(`Opus 5.6`);
+    const cut = mount(agent, CUT_ORDER);
+    expect(standing(cut)).toBe(`ada`);
+    expect(cut.querySelector(`[role="img"][aria-label="Claude Opus 5.6"]`)?.hasAttribute(`data-model-tier`)).toBe(true);
+});
+
+it(`gives up an API key's name only where it is the sandbox's one key`, () => {
+    const named = [1, 2].map((keys) => {
+        endpointProviders.value = KEYS.slice(0, keys);
+        return standing(mount({ provider: `endpoint/work`, account: undefined }, [`key`]));
+    });
+    expect(named.map((line) => line.includes(`Work key`))).toEqual([false, true]);
+});

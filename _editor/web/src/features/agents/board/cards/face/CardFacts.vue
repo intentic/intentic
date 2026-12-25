@@ -3,21 +3,26 @@
      A slim card (boardGrid.ts `CardFit`) draws none of it: the card's chat says it whole. -->
 <script setup lang="ts">
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
-import { SandboxLogo, useDevice } from "@intentic/ui";
+import { SandboxLogo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, useTemplateRef } from "vue";
 import { useAuth } from "../../../../../client/auth/useAuth";
 import { sessionMark } from "../../../../../models/agent-status/ownership";
 import { boxImageOf, boxNameOf } from "../../../../../models/fleet/fleetScope";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { providerAccounts } from "../../../../../models/providers/providerAccounts";
-import { apiKeyName, modelLabelFor, shortModelLabel } from "../../../../../models/providers/providerCatalog";
+import { apiKeyName, modelLabelFor } from "../../../../../models/providers/providerCatalog";
+import { shortModelLabel } from "../../../../../models/providers/shortModelLabel";
+import ModelMark from "../../../../../parts/providers/ModelMark.vue";
 import { presenceOthers } from "../../../../../workbench/presence/usePresence";
 import SessionMetrics from "../../../metrics/SessionMetrics.vue";
-import { keyBadge, sessionLogin } from "../../session/accountChip";
+import { keyBadge, sessionLogin, soleApiKey } from "../../session/accountChip";
 import OwnerMark from "../../session/OwnerMark.vue";
 import SessionChip from "../../session/SessionChip.vue";
+import StartedFrom from "../../session/StartedFrom.vue";
 import CardDiff from "./CardDiff.vue";
+import CutFact from "./CutFact.vue";
+import { type FactCuts, useFactFit } from "./factCuts";
 
 const props = defineProps<{
     agent: FleetAgent;
@@ -28,10 +33,11 @@ const props = defineProps<{
     // both are rows of the disc's hover (AgentCard's `tileHint`). What is news stays: whose it is, another sandbox or
     // machine, its diff. The run's own page names the branch.
     stacked?: boolean;
+    // What the line has given up, kept to its room from here and read by the clock closing its row too (AgentCardClock).
+    cuts: FactCuts;
 }>();
 
 const t = useT();
-const { mobile } = useDevice();
 const { user } = useAuth();
 const localOnly = computed(() => props.agent.sandboxId === undefined);
 // Whose it is, decided here rather than inside the mark, since the line the mark rides must know whether it has
@@ -63,66 +69,64 @@ const model = computed(() => {
 // window's account list; folded into the owner's hover when it is the owner's own (sessionLogin).
 const login = computed(() => sessionLogin(providerAccounts.value[props.agent.provider] ?? [], props.agent.account, provenance.value));
 const account = computed(() => (props.stacked === true ? undefined : (login.value.badge ?? keyBadge(apiKeyName(props.agent.provider)))));
+// A lone key's name is among the first things to go; a login's, or one key's of several, is the last.
+const spareKey = computed(() => account.value?.icon === `key` && soleApiKey());
+
+useFactFit(useTemplateRef<HTMLElement>(`line`), props.cuts);
 </script>
 
 <template>
-    <!-- ONE LINE, NEVER WRAPPED: a second line of metadata cost the card a row for its least-read facts. What does not
-         fit collapses by rank instead, each fact keeping its hover: the login first, down to its person glyph, then the
-         branch down to its branch glyph, then the machine down to its desktop glyph, and only then are the words
-         (sandbox, owner, model) cut short with an ellipsis. The shrink weights are that rank: a factor a hundred times
-         another's takes nearly all of the squeeze before the other gives any. The numbers (diff, geek metrics) never
-         shrink, since a cut number reads as a different one: beside a press and a countdown, where the login and the
-         branch would be bare glyphs, both go so the diff stays whole (the `@container` is AgentCard's). On a card too
-         narrow even then the line's end is clipped rather than wrapped. -->
-    <div class="flex min-w-0 items-center gap-x-3 overflow-hidden whitespace-nowrap text-2xs text-subtle empty:hidden">
+    <!-- ONE LINE, NEVER WRAPPED: a second line of metadata cost the card a row for its least-read facts. What does not fit
+         gives way one fact at a time, whole or down to its glyph, in the order factCuts.ts sets: a CutFact is one step of it.
+         THE LOGIN IS THE LAST THING CUT, on a phone as anywhere: it is on no step, so it is only shortened once the rest of
+         the line is glyphs, and whose it is just before it. No number is ever cut, since a cut one reads as another. -->
+    <div ref="line" class="relative flex min-w-0 items-center gap-x-3 overflow-hidden whitespace-nowrap text-2xs text-subtle empty:hidden">
         <!-- NO DOT BEFORE A FACT THAT LEADS WITH ITS OWN GLYPH (the runner's desktop, the branch's code mark, the
-             account's person): the glyph already parts it from the one before. The dot stays only between the two
-             facts that are bare words, whose it is and the model. -->
+             account's person, the model's mark): the glyph already parts it from the one before. The dot stays only between
+             the two facts that are bare words, whose it is and the model's name. -->
         <!-- Which sandbox this agent is in, shown only when it isn't the reader's own; leads the line since it changes what every other number means. -->
         <span
             v-if="box !== undefined"
-            class="flex min-w-8 shrink items-center gap-1 overflow-hidden rounded bg-content/10 px-2.5 py-1 text-muted"
+            class="flex shrink-0 items-center gap-1 rounded bg-content/10 px-2.5 py-1 text-muted"
             v-tooltip.top="{ title: t(`agents.words.otherSandbox`), rows: [{ label: t(`agents.words.sandbox`), value: box.name }] }"
         >
             <SandboxLogo :size="12" :image="box.image ?? null" :name="box.name" class="shrink-0" />
-            <span class="truncate">{{ box.name }}</span>
+            <CutFact step="sandbox" :cuts="cuts" class="max-w-36 truncate">{{ box.name }}</CutFact>
         </span>
         <!-- Whose it is leads what it runs on: for a card that isn't the reader's own, that outranks the model. -->
         <OwnerMark v-if="provenance !== undefined" :mark="provenance" :own-account="login.own" />
-        <!-- Floored at a few letters ("Opu…"), never squeezed to nothing; the hover always names it, since the line may cut it. -->
-        <!-- Pulled back into the line's wider gap when a dot leads it, so the dot sits as close to whose it is as to the
-             model; the pull is the wrapper's, since its own clip would cut a dot pulled out past its edge. -->
-        <span
-            v-if="model !== undefined"
-            class="inline-flex min-w-10 shrink items-center gap-1.5 overflow-hidden"
-            :class="provenance === undefined ? `` : `-ml-1.5`"
-        >
-            <span v-if="provenance !== undefined" class="shrink-0">·</span>
-            <span class="truncate text-muted" v-tooltip.top="model">{{ shortModelLabel(model) }}</span>
-        </span>
+        <!-- Pulled back into the line's wider gap when a dot leads it, so the dot sits as close to whose it is as to the model. -->
+        <CutFact v-if="model !== undefined" step="model" :cuts="cuts" class="flex shrink-0 items-center">
+            <span class="inline-flex items-center gap-1.5" :class="provenance === undefined ? `` : `-ml-1.5`">
+                <span v-if="provenance !== undefined">·</span>
+                <span class="max-w-40 truncate text-muted" v-tooltip.top="model">{{ shortModelLabel(model) }}</span>
+            </span>
+            <template #short><ModelMark :provider="agent.provider" :model="agent.model" :label="model" /></template>
+        </CutFact>
         <!-- Where it's running, shown only when that's somewhere other than here: the fleet spreads work across machines without a per-agent choice. -->
         <span
             v-if="agent.runner !== undefined"
-            class="flex min-w-3 shrink-[100] items-baseline gap-1 overflow-hidden"
+            class="flex shrink-0 items-center gap-1"
             v-tooltip.top="{ title: t(`agents.agentCard.runner`), rows: [{ label: t(`agents.agentCard.machine`), value: agent.runner }] }"
         >
             <Icon name="desktop" class="shrink-0 text-2xs" />
-            <span class="truncate">{{ agent.runner }}</span>
+            <CutFact step="machine" :cuts="cuts" class="max-w-32 truncate">{{ agent.runner }}</CutFact>
         </span>
-        <!-- Not on a phone: which login served the turn is the line's least-read fact, and on a phone's width it was the one that broke the line in two. -->
-        <span v-if="account !== undefined && !mobile" v-tooltip.top="account.hint" class="inline-flex min-w-3 shrink-[10000] items-baseline gap-1 overflow-hidden @max-[11rem]:hidden">
+        <!-- Nothing renders if the sandbox can't name the account. Floored past its glyph and gap, so a letter of it always
+             stands and a read of the squeezed line (factCuts.ts) counts them. -->
+        <span v-if="account !== undefined" v-tooltip.top="account.hint" class="flex items-center gap-1" :class="spareKey ? 'shrink-0' : 'min-w-6 shrink'" data-card-login>
             <Icon :name="account.icon" class="shrink-0 text-2xs" />
-            <span class="truncate">{{ account.label }}</span>
+            <CutFact v-if="spareKey" step="key" :cuts="cuts" class="max-w-40 truncate">{{ account.label }}</CutFact>
+            <span v-else class="truncate" data-line-name>{{ account.label }}</span>
         </span>
         <!-- Abbreviated on the card, full string on hover; a label, not a control (copy is on the right-click menu). -->
-        <!-- Clipped on the card, full identity on hover; nothing renders if the sandbox can't name the account. -->
-        <!-- Wrapped, since the chip draws more than one root (the branch, and where it started from) and so takes no class. -->
-        <span v-if="agent.branch !== undefined && stacked !== true" class="flex min-w-3 shrink-[1000] items-center gap-1 overflow-hidden @max-[11rem]:hidden">
-            <SessionChip :branch="agent.branch" :from="agent.branches" />
-        </span>
+        <template v-if="agent.branch !== undefined && stacked !== true">
+            <CutFact step="branch" :cuts="cuts" class="flex shrink-0 items-center"><SessionChip :branch="agent.branch" /></CutFact>
+            <CutFact step="from" :cuts="cuts" class="flex max-w-56 shrink-0 items-center"><StartedFrom :from="agent.branches" /></CutFact>
+        </template>
         <!-- What the branch changed, alongside the other metadata; a stack's is on its title row instead (CardStackFigures). -->
-        <CardDiff v-if="stacked !== true" :agent="agent" :receipt="receipt" />
+        <CutFact v-if="stacked !== true" step="diff" :cuts="cuts" class="flex shrink-0 items-center"><CardDiff :agent="agent" :receipt="receipt" /></CutFact>
         <!-- Opt-in geek metrics: what its processes and those of everything grouped under it hold now, beside the other metadata rather than on a row of its own. Draws only when the board provides a reading naming this conversation, so never for another box's card. A stack's card draws them on its title row instead (CardStackFigures), since here they were the line's only fact and cost the card a second row. -->
-        <SessionMetrics v-if="localOnly && stacked !== true" :card="agent.id" />
+        <CutFact v-if="localOnly && stacked !== true" step="metrics" :cuts="cuts" class="flex shrink-0 items-center"><SessionMetrics :card="agent.id" /></CutFact>
     </div>
 </template>

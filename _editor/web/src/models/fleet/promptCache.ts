@@ -132,6 +132,8 @@ export const warmBandAt = (choices: readonly WarmChoice[], now: number, at: numb
 export interface WarmMark {
     readonly icon: `sun` | `moon`;
     readonly text: string;
+    // The instant alone, for a line with no room for the words; the icon says which end it is.
+    readonly time: string;
     readonly hint: Tip;
     // A hold that ended for a reason worth reading; an elapsed one is not drawn at all.
     readonly cold: boolean;
@@ -144,14 +146,16 @@ export const warmMark = (agent: CacheStanding): WarmMark | undefined => {
         return undefined;
     }
     if (hold.ended === undefined) {
+        const time = formatClock(hold.until);
         return {
             icon: `sun`,
-            text: t(`agents.promptCache.warmUntil`, { time: formatClock(hold.until) }),
+            text: t(`agents.promptCache.warmUntil`, { time }),
+            time,
             hint: {
                 title: t(`agents.promptCache.keptWarm`),
                 tone: `success`,
                 rows: [
-                    { label: t(`agents.promptCache.until`), value: formatClock(hold.until) },
+                    { label: t(`agents.promptCache.until`), value: time },
                     { label: t(`agents.promptCache.refreshes`), value: hold.refreshes },
                     {
                         label: t(`agents.promptCache.lastReadLabel`),
@@ -165,9 +169,11 @@ export const warmMark = (agent: CacheStanding): WarmMark | undefined => {
     if (hold.ended.reason === `elapsed`) {
         return undefined;
     }
+    const time = formatClock(hold.ended.at);
     return {
         icon: `moon`,
-        text: t(`agents.promptCache.coldSince`, { time: formatClock(hold.ended.at) }),
+        text: t(`agents.promptCache.coldSince`, { time }),
+        time,
         hint: {
             title: t(`agents.promptCache.cacheCold`),
             tone: `warning`,
