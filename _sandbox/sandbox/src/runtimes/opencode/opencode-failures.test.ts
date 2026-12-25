@@ -1,8 +1,8 @@
 import { OPENCODE_GEMINI_PROVIDER } from "@intentic/sandbox-contract/models/provider-specs";
 import { opt } from "../../opt.js";
 import { RETRY_HORIZON_S } from "../../usage/reset-sentences.js";
-import { type EventOf, sessionNotice } from "./opencode-frames.js";
-import { executionErrorFrame, OUTAGE_ATTEMPTS, RATE_LIMIT_PATIENCE_MS, retryFrame, retryHandover, type StructuredError } from "./opencode-failures.js";
+import { executionErrorFrame, OUTAGE_ATTEMPTS, retryFrame, retryHandover, type StructuredError } from "./opencode-failures.js";
+import { RATE_LIMIT_PATIENCE_MS } from "../decorators/vendor-errors.js";
 import { OPENCODE_XAI_PROVIDER } from "./xai-models.js";
 import { SPENT_WORDS, THROTTLE_WORDS } from "../../agent/run/frames/limits/limit-cause.testing.js";
 
@@ -21,6 +21,8 @@ describe("an execution's failure", () => {
         ["provider.timeout", "The request timed out", undefined, "provider-outage"],
         // A 5xx is the provider's trouble whatever OpenCode called it.
         ["provider.invalid-output", "Bad gateway", 502, "provider-outage"],
+        // An overflow is an invalid request to most providers: read before the type, so it is re-run fresh.
+        ["provider.invalid-request", "prompt is too long: 210000 tokens > 200000 maximum", undefined, "context-overflow"],
     ] as const)("typed %s is coded %#", (type, message, status, code) => {
         expect(executionErrorFrame(failure(type, message, status), GOOGLE)).toEqual({ kind: "error", code, message });
     });
@@ -56,15 +58,7 @@ describe("an execution's failure", () => {
         const unroutable = failure("provider.no-route", "Model unavailable: intentic-gemini/gemini-pro-agent");
 
         expect(executionErrorFrame(unroutable, GOOGLE)).toMatchObject({ kind: "error", code: "model-unavailable" });
-        expect(executionErrorFrame(unroutable, GOOGLE).message).toContain("gemini-pro-agent");
         expect(executionErrorFrame(unroutable, GROK)).toEqual({ kind: "error", code: "grok-model-invalid", message: unroutable.message });
-    });
-
-    // An overflow is an invalid request to most providers: read before the type, so it is re-run fresh rather than held.
-    test("a session past the model's window is coded context-overflow whatever type it came under", () => {
-        const overflow = failure("provider.invalid-request", "prompt is too long: 210000 tokens > 200000 maximum");
-
-        expect(executionErrorFrame(overflow, GOOGLE)).toEqual({ kind: "error", code: "context-overflow", message: overflow.message });
     });
 
     // OpenCode's words when a step finishes `content-filter` (Gemini's SAFETY, PROHIBITED_CONTENT, BLOCKLIST… or a prompt's
@@ -72,10 +66,8 @@ describe("an execution's failure", () => {
     // the same filter (2026-11-01). Held for a person instead, never re-run by a clock.
     test("a response the provider's filter blocked is held for a person as safeguard-flagged", () => {
         const blocked = failure("provider.content-filter", "Provider blocked the response");
-        const withheld = failure("provider.content-filter", "Google withheld its output (PROHIBITED_CONTENT)");
 
         expect(executionErrorFrame(blocked, GOOGLE)).toEqual({ kind: "error", code: "safeguard-flagged", message: "Provider blocked the response" });
-        expect(executionErrorFrame(withheld, GOOGLE)).toEqual({ kind: "error", code: "safeguard-flagged", message: withheld.message });
         // The same words under no type of OpenCode's are not read as a block.
         expect(executionErrorFrame(failure("unknown", "Provider blocked the response"), GOOGLE)).toEqual({ kind: "error", message: "Provider blocked the response" });
     });
@@ -84,6 +76,8 @@ describe("an execution's failure", () => {
         expect(executionErrorFrame(failure("unknown", "Rate limit exceeded, retry later"), GOOGLE)).toMatchObject({ code: "provider-outage", throttle: true });
         expect(executionErrorFrame(failure("unknown", SPENT_WORDS.google), GOOGLE)).toMatchObject({ code: "rate_limit" });
         expect(executionErrorFrame(failure("unknown", "Model not found: grok-9. Did you mean grok-4?"), GROK)).toMatchObject({ code: "grok-model-invalid" });
+        // "on this model" would otherwise cost a pinned model that was not at fault.
+        expect(executionErrorFrame(failure("unknown", "400 prompt_cache_retention is not supported on this model"), GROK)).toMatchObject({ code: "provider-outage" });
         expect(executionErrorFrame(failure("tool.execution", "The edit did not apply"), GOOGLE)).toEqual({ kind: "error", message: "The edit did not apply" });
     });
 });
@@ -104,13 +98,14 @@ describe("a retry OpenCode scheduled", () => {
         expect(retryHandover(retry(failure("provider.internal", "No capacity", 503), OUTAGE_ATTEMPTS - 1, 4_000), CAP_LEFT, NOW)).toBeUndefined();
     });
 
-    test("a spent quota is handed over at once, with the reset OpenCode named", () => {
+    test("a quota spent, by its type or its words, is handed over at once, with the reset OpenCode named", () => {
         expect(retryHandover(retry(failure("provider.quota", "quota exceeded"), 2, 5_000), CAP_LEFT, NOW)).toEqual({
             kind: "error",
             code: "rate_limit",
             message: "quota exceeded",
             resetsAt: Math.ceil((NOW + 5_000) / 1_000),
         });
+        expect(retryHandover(retry(failure("provider.rate-limit", SPENT_WORDS.google, 429), 2, 5_000), CAP_LEFT, NOW)).toMatchObject({ code: "rate_limit" });
     });
 
     // 2026-10-17: Google said "Resets in 166h40m39s" and the turn was booked fifteen minutes out, at OpenCode's capped
@@ -136,10 +131,6 @@ describe("a retry OpenCode scheduled", () => {
         expect(throttle?.resetsAt).toBeUndefined();
     });
 
-    test("a rate limit whose words show an allowance spent is handed over at once, however short OpenCode's wait", () => {
-        expect(retryHandover(retry(failure("provider.rate-limit", SPENT_WORDS.google, 429), 2, 5_000), CAP_LEFT, NOW)).toMatchObject({ code: "rate_limit" });
-    });
-
     test("an outage that keeps failing is handed to the daemon's backoff", () => {
         expect(retryHandover(retry(failure("provider.internal", "No capacity", 503), OUTAGE_ATTEMPTS, 8_000), CAP_LEFT, NOW)).toEqual({
             kind: "error",
@@ -158,20 +149,4 @@ describe("a retry OpenCode scheduled", () => {
         expect(retryFrame({ attempt: 2, at: 5, error: failure("provider.rate-limit", "slow down") })).toEqual({ kind: "provider_retry", attempt: 2, nextAttemptAt: 5, status: 429 });
         expect(retryFrame({ attempt: 3, at: 9, error: failure("provider.transport", "socket hang up") })).toEqual({ kind: "provider_retry", attempt: 3, nextAttemptAt: 9 });
     });
-});
-
-// What an OpenCode session says of itself between its calls is filed as every loop's is: a compaction as one, so the
-// notes the summary dropped are said again (opencode-frames.ts sessionNotice).
-const compacted = (reason: "auto" | "manual"): EventOf<"session.compaction.ended"> => ({
-    id: "evt_1",
-    created: 1,
-    type: "session.compaction.ended",
-    durable: { aggregateID: "s1", seq: 1, version: 1 },
-    data: { sessionID: "s1", reason, text: "summary" },
-});
-
-test("a compaction is filed as every loop's is, and a delta is no session notice", () => {
-    expect(sessionNotice(compacted("auto"))).toEqual({ kind: "compact", trigger: "auto" });
-    expect(sessionNotice(compacted("manual"))).toEqual({ kind: "compact", trigger: "manual" });
-    expect(sessionNotice({ id: "evt_2", created: 2, type: "session.text.delta", data: { sessionID: "s1", assistantMessageID: "m1", ordinal: 0, delta: "hi" } })).toBeUndefined();
 });

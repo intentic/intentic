@@ -65,7 +65,7 @@ test.each([true, false])("each runtime is asked about a resume by its own sessio
     const stores = services({
         sessions: { exists: async (at: string, id: string) => answer(`claude:${at}:${id}`) },
         codexThreadExists: async (id: string) => answer(`codex:${id}`),
-        openCode: { sessionExists: async (id: string, at: string) => answer(`opencode:${id}:${at}`) },
+        openCode: { sessionExists: async (id: string) => answer(`opencode:${id}`) },
     });
     cursorList.mockImplementationOnce(async (input) => ({ items: answer(`cursor:${input.runtime}:${input.cwd}`) ? [{ agentId: "s-1" }] : [] }));
     piAccess.mockImplementationOnce(async (path) => {
@@ -84,7 +84,7 @@ test.each([true, false])("each runtime is asked about a resume by its own sessio
     }
     // Twice is correct, not a duplicate: Grok and Gemini share one warm `opencode serve` and its session store, though
     // they're split for health and credentials.
-    expect(asked.toSorted()).toEqual([`claude:${cwd}:s-1`, "codex:s-1", `cursor:local:${cwd}`, `opencode:s-1:${cwd}`, `opencode:s-1:${cwd}`, "pi:s-1"]);
+    expect(asked.toSorted()).toEqual([`claude:${cwd}:s-1`, "codex:s-1", `cursor:local:${cwd}`, "opencode:s-1", "opencode:s-1", "pi:s-1"]);
 });
 
 test.each(["forged", "released", "stale"] as const)(

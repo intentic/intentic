@@ -10,7 +10,7 @@ import type { CommandGuard } from "../../guard/command-guard.js";
 import { opt } from "../../opt.js";
 import { createHookSocket, type HookAnswer, type HookEndpoint } from "../daemon-tools/hook-socket.js";
 import { consultPolicy, createPolicyGate, guardFailed, type PolicyGate, type PolicyTurn } from "../daemon-tools/policy-gate.js";
-import { AskFieldsSchema, builtInAsk, type CursorOwner, mcpAsk } from "./turn/cursor-approvals.js";
+import { AskFieldsSchema, builtInAsk, type CursorOwner, mcpAsk, shellAsk } from "./turn/cursor-approvals.js";
 import { GATE_SCRIPT_NAME, gateScript, LIVE_TURNS_NAME, shieldedCommand, unshieldedCommand, wrappedCommand } from "./cursor-hook-script.js";
 import { enterpriseHooksPath, hooksCover, installHooks, reclaimHooks, SOCKET_NAME } from "./cursor-hooks-file.js";
 import { type CursorSecrets, secretReadRefusal, secretWriteRefusal } from "./turn/cursor-secrets.js";
@@ -186,19 +186,6 @@ const deniedSkillRefusal = (path: string, withheld: readonly string[] | undefine
     return name === undefined ? undefined : `The ${name} skill is not available to this conversation: its role or an approval gate withholds it.`;
 };
 
-// The handlers behind the socket's endpoints, each reading the payload shape its own hook sends.
-interface CursorHandlers {
-    readonly verdictFor: (payload: GateRequest) => Promise<HookAnswer>;
-    readonly mcpVerdictFor: (payload: McpRequest) => Promise<HookAnswer>;
-    readonly environmentFor: (payload: TurnScopedRequest) => HookAnswer;
-    readonly instructionsFor: (payload: TurnScopedRequest) => HookAnswer;
-    readonly readVerdictFor: (payload: ReadRequest) => Promise<HookAnswer>;
-    readonly toolVerdictFor: (payload: ToolRequest) => Promise<HookAnswer>;
-    readonly shellCommandFor: (payload: ShellCommandRequest) => Promise<HookAnswer>;
-    readonly shellOutputFor: (payload: ShellOutputRequest) => Promise<HookAnswer>;
-    readonly editedFor: (payload: EditedRequest) => HookAnswer;
-}
-
 // SAFETY: every Cursor hook sends a JSON object; each field the handlers read is checked where it is read (asString,
 // isRecord), so a payload of another shape reads as naming nothing.
 const fields = <T>(payload: JsonValue): T => payload as T;
@@ -207,62 +194,6 @@ const fields = <T>(payload: JsonValue): T => payload as T;
 const inputAnswer = (input: CursorHookToolInput): JsonValue =>
     // SAFETY: the input came in as parsed JSON (the hook's payload), and a rewrite only puts strings into it.
     input as JsonValue;
-
-// Every endpoint the script posts to, each with the harmless answer its script writes when it cannot reach this socket at
-// all. The gate and the shield's own fail closed when they fail, since a command, a read or an output that could not be
-// checked is exactly what must not reach the model.
-const cursorEndpoints = (handlers: CursorHandlers, logger: Logger) =>
-    ({
-        "/session-env": { answer: (payload) => handlers.environmentFor(fields(payload)), unreadable: {} },
-        "/prompt": { answer: (payload) => handlers.instructionsFor(fields(payload)), unreadable: { continue: true } },
-        "/read": {
-            answer: (payload) => handlers.readVerdictFor(fields(payload)),
-            unreadable: { permission: "allow" },
-            failed: (error) => {
-                logger.error({ err: error }, "cursor: a file read could not be checked, refusing it");
-                return {
-                    permission: "deny",
-                    user_message: `This file could not be checked (${errorMessage(error)}), so it was not read.`,
-                };
-            },
-        },
-        "/pre-tool": {
-            answer: (payload) => handlers.toolVerdictFor(fields(payload)),
-            unreadable: {},
-            failed: (error) => {
-                logger.error({ err: error }, "cursor: a tool call could not be checked, refusing it");
-                return denied(`This tool call could not be checked (${errorMessage(error)}), so it did not run.`);
-            },
-        },
-        "/shell-command": { answer: (payload) => handlers.shellCommandFor(fields(payload)), unreadable: {} },
-        "/shell-output": {
-            answer: (payload) => handlers.shellOutputFor(fields(payload)),
-            unreadable: {},
-            failed: (error) => {
-                logger.error({ err: error }, "cursor: a command's output could not be masked, withholding it");
-                return { output: SHELL_OUTPUT_FAILED };
-            },
-        },
-        "/edited": { answer: (payload) => handlers.editedFor(fields(payload)), unreadable: {} },
-        "/mcp": {
-            answer: (payload) => handlers.mcpVerdictFor(fields(payload)),
-            unreadable: { permission: "allow" },
-            failed: (error) => {
-                logger.error({ err: error }, "cursor: an MCP call could not be checked, refusing it");
-                return denied(`This MCP call could not be checked (${errorMessage(error)}), so it did not run.`);
-            },
-        },
-        // The policy gate already turns a failed consult into a refusal (runtimes/daemon-tools/policy-gate.ts); this is only a throw past it.
-        "/gate": {
-            answer: (payload) => handlers.verdictFor(fields(payload)),
-            unreadable: { permission: "allow" },
-            failed: (error) => {
-                logger.error({ err: error }, "cursor: command gate failed, refusing the command");
-                const reason = guardFailed(error);
-                return { permission: "deny", agent_message: reason, user_message: reason };
-            },
-        },
-    }) satisfies Record<string, HookEndpoint>;
 
 // Where a hook's call lands: its turn, outside every turn (the owner's own Cursor, no turn live), or refused.
 type Placement = { readonly turn: CursorGateTurn; readonly policy: PolicyTurn } | { readonly outside: true } | { readonly refused: string };
@@ -383,106 +314,92 @@ const shellRefusal = (turn: CursorGateTurn, said: string): string | undefined =>
 
 // beforeShellExecution: the tool list's narrowing, the owner's rules, the person in `default` mode, and then the
 // command's secrets, in that order.
-const gateHandler =
-    (registry: TurnRegistry) =>
-    async (payload: GateRequest): Promise<HookAnswer> => {
-        const { command, said, held } = gatedCommand(registry, asString(payload.command));
-        const placed = command === undefined ? ({ outside: true } as const) : placeIn(registry, asString(payload.conversation_id));
-        if (command === undefined || said === undefined || "outside" in placed) {
-            return { permission: "allow" };
-        }
-        if ("refused" in placed) {
-            return denied(placed.refused);
-        }
-        const { turn } = placed;
-        // Again here, as well as in preToolUse: a call whose preToolUse never ran is still held to the list and the role.
-        const listed = shellRefusal(turn, said);
-        if (listed !== undefined) {
-            return denied(listed);
-        }
-        const { verdict, carded } = await rulesOn(registry, placed.policy, command, held?.holding.cwd ?? asString(payload.cwd));
-        if (verdict.decision === "deny") {
-            return denied(verdict.reason);
-        }
-        const answer = turn.owner === undefined || carded ? undefined : await turn.owner.approve(shellAsk(said));
-        const refusal = answer?.allow === false ? answer.reason : await resolveHeld(registry, turn, held);
-        if (refusal !== undefined) {
-            return denied(refusal);
-        }
-        // What the gate had to say about an allowed command (where an install writes) goes to the agent alone.
-        return verdict.context === undefined ? { permission: "allow" } : { permission: "allow", agent_message: verdict.context };
-    };
-
-// The shell's card, as the person reads it: the command as the model wrote it.
-const shellAsk = (said: string): Parameters<CursorOwner["approve"]>[0] => ({
-    toolName: "Shell",
-    displayName: "Run command",
-    title: "Run this command?",
-    program: { text: said, language: "bash" },
-});
+const gateHandler = async (registry: TurnRegistry, payload: GateRequest): Promise<HookAnswer> => {
+    const { command, said, held } = gatedCommand(registry, asString(payload.command));
+    const placed = command === undefined ? ({ outside: true } as const) : placeIn(registry, asString(payload.conversation_id));
+    if (command === undefined || said === undefined || "outside" in placed) {
+        return { permission: "allow" };
+    }
+    if ("refused" in placed) {
+        return denied(placed.refused);
+    }
+    const { turn } = placed;
+    // Again here, as well as in preToolUse: a call whose preToolUse never ran is still held to the list and the role.
+    const listed = shellRefusal(turn, said);
+    if (listed !== undefined) {
+        return denied(listed);
+    }
+    const { verdict, carded } = await rulesOn(registry, placed.policy, command, held?.holding.cwd ?? asString(payload.cwd));
+    if (verdict.decision === "deny") {
+        return denied(verdict.reason);
+    }
+    const answer = turn.owner === undefined || carded ? undefined : await turn.owner.approve(shellAsk(said));
+    const refusal = answer?.allow === false ? answer.reason : await resolveHeld(registry, turn, held);
+    if (refusal !== undefined) {
+        return denied(refusal);
+    }
+    // What the gate had to say about an allowed command (where an install writes) goes to the agent alone.
+    return verdict.context === undefined ? { permission: "allow" } : { permission: "allow", agent_message: verdict.context };
+};
 
 // beforeMCPExecution: an MCP server's tool, the one hook that names the server, so the one place an `mcp__server__tool`
 // entry is read.
-const mcpHandler =
-    (registry: TurnRegistry) =>
-    async (payload: McpRequest): Promise<HookAnswer> => {
-        const placed = placeIn(registry, asString(payload.conversation_id));
-        if ("outside" in placed) {
-            return { permission: "allow" };
-        }
-        if ("refused" in placed) {
-            return denied(placed.refused);
-        }
-        const { turn } = placed;
-        const server = asString(payload.mcp_server_name);
-        const tool = asString(payload.tool_name);
-        if (server === undefined || tool === undefined) {
-            return turn.allowedTools === undefined ? { permission: "allow" } : denied(UNNAMED_CALL);
-        }
-        const listed = turn.allowedTools === undefined ? undefined : mcpToolRefusal(turn.allowedTools, server, tool);
-        if (listed !== undefined) {
-            return denied(listed);
-        }
-        // The daemon's own custom tools ask in their handlers, which every call to one reaches.
-        const answer = turn.owner === undefined || server === CUSTOM_TOOLS_SERVER ? undefined : await turn.owner.approve(mcpAsk(server, tool));
-        return answer?.allow === false ? denied(answer.reason) : { permission: "allow" };
-    };
+const mcpHandler = async (registry: TurnRegistry, payload: McpRequest): Promise<HookAnswer> => {
+    const placed = placeIn(registry, asString(payload.conversation_id));
+    if ("outside" in placed) {
+        return { permission: "allow" };
+    }
+    if ("refused" in placed) {
+        return denied(placed.refused);
+    }
+    const { turn } = placed;
+    const server = asString(payload.mcp_server_name);
+    const tool = asString(payload.tool_name);
+    if (server === undefined || tool === undefined) {
+        return turn.allowedTools === undefined ? { permission: "allow" } : denied(UNNAMED_CALL);
+    }
+    const listed = turn.allowedTools === undefined ? undefined : mcpToolRefusal(turn.allowedTools, server, tool);
+    if (listed !== undefined) {
+        return denied(listed);
+    }
+    // The daemon's own custom tools ask in their handlers, which every call to one reaches.
+    const answer = turn.owner === undefined || server === CUSTOM_TOOLS_SERVER ? undefined : await turn.owner.approve(mcpAsk(server, tool));
+    return answer?.allow === false ? denied(answer.reason) : { permission: "allow" };
+};
 
 // beforeReadFile: a withheld skill's files and a file holding a stored value are refused for whichever turn the read is
 // placed in (every live one when nothing places it, since a check that names the wrong turn errs toward checking), then
 // the privacy shield reads it.
-const readHandler =
-    (registry: TurnRegistry) =>
-    async (payload: ReadRequest): Promise<{ permission: "allow" | "deny"; user_message?: string }> => {
-        const path = asString(payload.file_path);
-        if (path === undefined) {
-            return { permission: "allow" };
+const readHandler = async (registry: TurnRegistry, payload: ReadRequest): Promise<{ permission: "allow" | "deny"; user_message?: string }> => {
+    const path = asString(payload.file_path);
+    if (path === undefined) {
+        return { permission: "allow" };
+    }
+    const content = typeof payload.content === "string" ? payload.content : undefined;
+    const placed = turnIn(registry, asString(payload.conversation_id));
+    for (const turn of placed === undefined ? registry.turns.values() : [placed]) {
+        const refusal =
+            deniedSkillRefusal(path, turn.deniedSkills) ??
+            hookRoleRefusal(turn, "Read", { file_path: path }) ??
+            ((await turn.secrets?.holds(path, content)) === true ? secretReadRefusal(path) : undefined);
+        if (refusal !== undefined) {
+            return { permission: "deny", user_message: refusal };
         }
-        const content = typeof payload.content === "string" ? payload.content : undefined;
-        const placed = turnIn(registry, asString(payload.conversation_id));
-        for (const turn of placed === undefined ? registry.turns.values() : [placed]) {
-            const refusal =
-                deniedSkillRefusal(path, turn.deniedSkills) ??
-                hookRoleRefusal(turn, "Read", { file_path: path }) ??
-                ((await turn.secrets?.holds(path, content)) === true ? secretReadRefusal(path) : undefined);
-            if (refusal !== undefined) {
-                return { permission: "deny", user_message: refusal };
-            }
-        }
-        const shield = shieldIn(registry, asString(payload.conversation_id));
-        if (shield === undefined) {
-            return { permission: "allow" };
-        }
-        const bytes = (field: unknown): Buffer | undefined => (typeof field === "string" ? Buffer.from(field, "base64") : undefined);
-        const refusal = await shield.read({
-            path,
-            content,
-            image: bytes(payload.image_base64),
-            document: bytes(payload.document_base64),
-            opaque: payload.opaque === true,
-        });
-        return refusal === undefined ? { permission: "allow" } : { permission: "deny", user_message: refusal };
-    };
+    }
+    const shield = shieldIn(registry, asString(payload.conversation_id));
+    if (shield === undefined) {
+        return { permission: "allow" };
+    }
+    const bytes = (field: unknown): Buffer | undefined => (typeof field === "string" ? Buffer.from(field, "base64") : undefined);
+    const refusal = await shield.read({
+        path,
+        content,
+        image: bytes(payload.image_base64),
+        document: bytes(payload.document_base64),
+        opaque: payload.opaque === true,
+    });
+    return refusal === undefined ? { permission: "allow" } : { permission: "deny", user_message: refusal };
+};
 
 // What stops a built-in call before the shield reads it: the turn's list, and a whole-file write over a file holding a
 // stored value, whose result would echo it. An MCP call is checked in beforeMCPExecution, which names its server.
@@ -500,7 +417,7 @@ const preToolRefusal = async (turn: CursorGateTurn, tool: string, said: string |
 // The person's word on a built-in call in `default` mode; a shell command is put to them in beforeShellExecution, after
 // the rules, whose own card stands in for theirs, and an MCP call in beforeMCPExecution.
 const ownerRefusal = async (turn: CursorGateTurn, tool: string, input: CursorHookToolInput): Promise<string | undefined> => {
-    const ask = tool === "Shell" || tool.startsWith("MCP:") ? undefined : builtInAsk(tool, AskFieldsSchema.safeParse(input).data ?? {});
+    const ask = builtInAsk(tool, AskFieldsSchema.safeParse(input).data ?? {});
     const answer = ask === undefined ? undefined : await turn.owner?.approve(ask);
     return answer?.allow === false ? answer.reason : undefined;
 };
@@ -521,125 +438,149 @@ const wrapShell = (registry: TurnRegistry, turn: CursorGateTurn, original: Curso
 
 // preToolUse: a call on its way, held to the turn's list, read by the shield, put to a person in `default` mode, and,
 // for a shell command, wrapped so the script runs it: its secrets resolved, its output masked, its run in the panel.
-const toolHandler =
-    (registry: TurnRegistry) =>
-    async (payload: ToolRequest): Promise<HookAnswer> => {
-        const tool = asString(payload.tool_name);
-        const original = isRecord(payload.tool_input) ? payload.tool_input : undefined;
-        const placed = tool === undefined || original === undefined ? ({ outside: true } as const) : placeIn(registry, asString(payload.conversation_id));
-        if (tool === undefined || original === undefined || "outside" in placed) {
-            return {};
-        }
-        if ("refused" in placed) {
-            return denied(placed.refused);
-        }
-        const { turn } = placed;
-        const said = typeof original["command"] === "string" ? unshieldedCommand(original["command"]) : undefined;
-        const refused = await preToolRefusal(turn, tool, said, payload);
-        if (refused !== undefined) {
-            return denied(refused);
-        }
-        const existing = typeof payload.existing_content === "string" ? payload.existing_content : undefined;
-        const verdict = turn.shield === undefined ? { input: undefined } : await turn.shield.toolCall({ tool, input: original, existing });
-        if ("refuse" in verdict) {
-            return denied(verdict.refuse);
-        }
-        const input = verdict.input ?? original;
-        const declined = await ownerRefusal(turn, tool, input);
-        if (declined !== undefined) {
-            return denied(declined);
-        }
-        const command = input["command"];
-        if (tool === "Shell" && typeof command === "string" && command !== "") {
-            return wrapShell(registry, turn, original, input, command, said ?? "");
-        }
-        return verdict.input === undefined ? {} : { updated_input: inputAnswer(verdict.input) };
-    };
+const toolHandler = async (registry: TurnRegistry, payload: ToolRequest): Promise<HookAnswer> => {
+    const tool = asString(payload.tool_name);
+    const original = isRecord(payload.tool_input) ? payload.tool_input : undefined;
+    const placed = tool === undefined || original === undefined ? ({ outside: true } as const) : placeIn(registry, asString(payload.conversation_id));
+    if (tool === undefined || original === undefined || "outside" in placed) {
+        return {};
+    }
+    if ("refused" in placed) {
+        return denied(placed.refused);
+    }
+    const { turn } = placed;
+    const said = typeof original["command"] === "string" ? unshieldedCommand(original["command"]) : undefined;
+    const refused = await preToolRefusal(turn, tool, said, payload);
+    if (refused !== undefined) {
+        return denied(refused);
+    }
+    const existing = typeof payload.existing_content === "string" ? payload.existing_content : undefined;
+    const verdict = turn.shield === undefined ? { input: undefined } : await turn.shield.toolCall({ tool, input: original, existing });
+    if ("refuse" in verdict) {
+        return denied(verdict.refuse);
+    }
+    const input = verdict.input ?? original;
+    const declined = await ownerRefusal(turn, tool, input);
+    if (declined !== undefined) {
+        return denied(declined);
+    }
+    const command = input["command"];
+    if (tool === "Shell" && typeof command === "string" && command !== "") {
+        return wrapShell(registry, turn, original, input, command, said ?? "");
+    }
+    return verdict.input === undefined ? {} : { updated_input: inputAnswer(verdict.input) };
+};
 
 // Exact turn and id only, and once: the script that runs a wrapped command takes it from here, as the tmux line that runs
 // it in the panel where the turn has one, with its secrets resolved where the gate let it run.
-const shellCommandHandler =
-    (registry: TurnRegistry) =>
-    async (payload: ShellCommandRequest): Promise<{ command: string; cwd?: string; aimed?: true } | { refused: string }> => {
-        const id = asString(payload.id);
-        const command = id === undefined ? undefined : registry.held.get(id);
-        const turn = command === undefined ? undefined : registry.turns.get(command.turn);
-        if (id === undefined || command === undefined || turn === undefined || command.turn !== asString(payload.conversation_id)) {
-            return { refused: SHELL_COMMAND_GONE };
-        }
-        registry.held.delete(id);
-        const resolved = command.resolved ?? command.command;
-        const terminal = turn.terminal;
-        if (terminal !== undefined && !registry.surfaced.has(turn)) {
-            registry.surfaced.add(turn);
-            turn.push({ kind: "terminal", session: terminal.session });
-        }
-        return {
-            command: terminal === undefined ? resolved : await paneCommand(terminal, resolved, command.said),
-            ...opt("cwd", command.cwd),
-            ...opt("aimed", turn.secrets?.aimed(command.said) === true ? (true as const) : undefined),
-        };
+const shellCommandHandler = async (registry: TurnRegistry, payload: ShellCommandRequest): Promise<{ command: string; cwd?: string; aimed?: true } | { refused: string }> => {
+    const id = asString(payload.id);
+    const command = id === undefined ? undefined : registry.held.get(id);
+    const turn = command === undefined ? undefined : registry.turns.get(command.turn);
+    if (id === undefined || command === undefined || turn === undefined || command.turn !== asString(payload.conversation_id)) {
+        return { refused: SHELL_COMMAND_GONE };
+    }
+    registry.held.delete(id);
+    const resolved = command.resolved ?? command.command;
+    const terminal = turn.terminal;
+    if (terminal !== undefined && !registry.surfaced.has(turn)) {
+        registry.surfaced.add(turn);
+        turn.push({ kind: "terminal", session: terminal.session });
+    }
+    return {
+        command: terminal === undefined ? resolved : await paneCommand(terminal, resolved, command.said),
+        ...opt("cwd", command.cwd),
+        ...opt("aimed", turn.secrets?.aimed(command.said) === true ? (true as const) : undefined),
     };
+};
 
 // Exact id only: the wrapper names the turn it was made for, and output that outlived its turn is withheld, since nothing
 // that could mask it is left. Stored values first, so one becomes its reference before the shield reads the rest.
-const shellOutputHandler =
-    (registry: TurnRegistry) =>
-    async (payload: ShellOutputRequest): Promise<{ output: string }> => {
-        const conversationId = asString(payload.conversation_id);
-        const turn = conversationId === undefined ? undefined : registry.turns.get(conversationId);
-        if (turn === undefined) {
-            return { output: SHELL_OUTPUT_ORPHANED };
-        }
-        const output = typeof payload.output === "string" ? payload.output : "";
-        const unvalued = turn.secrets === undefined ? output : await turn.secrets.mask(output, payload.aimed === true);
-        return { output: turn.shield === undefined ? unvalued : await turn.shield.shellOutput(unvalued) };
-    };
+const shellOutputHandler = async (registry: TurnRegistry, payload: ShellOutputRequest): Promise<{ output: string }> => {
+    const conversationId = asString(payload.conversation_id);
+    const turn = conversationId === undefined ? undefined : registry.turns.get(conversationId);
+    if (turn === undefined) {
+        return { output: SHELL_OUTPUT_ORPHANED };
+    }
+    const output = typeof payload.output === "string" ? payload.output : "";
+    const unvalued = turn.secrets === undefined ? output : await turn.secrets.mask(output, payload.aimed === true);
+    return { output: turn.shield === undefined ? unvalued : await turn.shield.shellOutput(unvalued) };
+};
 
-const editedHandler =
-    (registry: TurnRegistry) =>
-    (payload: EditedRequest) => {
-        const shield = shieldIn(registry, asString(payload.conversation_id));
-        if (shield === undefined || typeof payload.content !== "string") {
-            return {};
-        }
-        const restored = shield.edited(payload.content, editsOf(payload.edits));
-        return restored === undefined ? {} : { content: restored };
-    };
+const editedHandler = (registry: TurnRegistry, payload: EditedRequest) => {
+    const shield = shieldIn(registry, asString(payload.conversation_id));
+    if (shield === undefined || typeof payload.content !== "string") {
+        return {};
+    }
+    const restored = shield.edited(payload.content, editsOf(payload.edits));
+    return restored === undefined ? {} : { content: restored };
+};
 
 // Never uses the gate's single-live-turn fallback: a sessionStart hook can come from an owner's own hand-run Cursor
 // process, and handing it a turn's environment would cross the capability boundary. No exact id, no environment.
-const environmentHandler =
-    (registry: TurnRegistry) =>
-    (payload: TurnScopedRequest) => {
-        const conversationId = asString(payload.conversation_id);
-        return { env: (conversationId === undefined ? undefined : registry.turns.get(conversationId)?.cliEnv) ?? {} };
-    };
+const environmentHandler = (registry: TurnRegistry, payload: TurnScopedRequest) => {
+    const conversationId = asString(payload.conversation_id);
+    return { env: (conversationId === undefined ? undefined : registry.turns.get(conversationId)?.cliEnv) ?? {} };
+};
 
 // Exact id only, for the same reason as the environment above: the append carries the workspace's own standing
 // instructions and the role this turn acts as, neither of which belongs in a Cursor process this daemon didn't start.
 // An empty append is omitted rather than sent blank, so Cursor's own prompt is left exactly as it was. `continue` is
 // stated rather than left unset: false is how this hook family blocks a prompt outright, and no answer of ours ever means
 // that.
-const instructionsHandler =
-    (registry: TurnRegistry) =>
-    (payload: TurnScopedRequest) => {
-        const conversationId = asString(payload.conversation_id);
-        const append = conversationId === undefined ? undefined : registry.turns.get(conversationId)?.systemAppend;
-        return append === undefined || append === "" ? { continue: true } : { continue: true, additional_context: append };
+const instructionsHandler = (registry: TurnRegistry, payload: TurnScopedRequest) => {
+    const conversationId = asString(payload.conversation_id);
+    const append = conversationId === undefined ? undefined : registry.turns.get(conversationId)?.systemAppend;
+    return append === undefined || append === "" ? { continue: true } : { continue: true, additional_context: append };
+};
+
+// An endpoint's answer to its own failure, logged with `said`.
+const failing =
+    (logger: Logger, said: string, answer: NonNullable<HookEndpoint["failed"]>): NonNullable<HookEndpoint["failed"]> =>
+    (error) => {
+        logger.error({ err: error }, `cursor: ${said}`);
+        return answer(error);
     };
 
-const handlersOf = (registry: TurnRegistry): CursorHandlers => ({
-    verdictFor: gateHandler(registry),
-    mcpVerdictFor: mcpHandler(registry),
-    environmentFor: environmentHandler(registry),
-    instructionsFor: instructionsHandler(registry),
-    readVerdictFor: readHandler(registry),
-    toolVerdictFor: toolHandler(registry),
-    shellCommandFor: shellCommandHandler(registry),
-    shellOutputFor: shellOutputHandler(registry),
-    editedFor: editedHandler(registry),
-});
+// Every endpoint the script posts to, each with the harmless answer its script writes when it cannot reach this socket at
+// all. The gate and the shield's own fail closed when they fail, since a command, a read or an output that could not be
+// checked is exactly what must not reach the model.
+const cursorEndpoints = (registry: TurnRegistry, logger: Logger) =>
+    ({
+        "/session-env": { answer: (payload) => environmentHandler(registry, fields(payload)), unreadable: {} },
+        "/prompt": { answer: (payload) => instructionsHandler(registry, fields(payload)), unreadable: { continue: true } },
+        "/read": {
+            answer: (payload) => readHandler(registry, fields(payload)),
+            unreadable: { permission: "allow" },
+            failed: failing(logger, "a file read could not be checked, refusing it", (error) => ({
+                permission: "deny",
+                user_message: `This file could not be checked (${errorMessage(error)}), so it was not read.`,
+            })),
+        },
+        "/pre-tool": {
+            answer: (payload) => toolHandler(registry, fields(payload)),
+            unreadable: {},
+            failed: failing(logger, "a tool call could not be checked, refusing it", (error) => denied(`This tool call could not be checked (${errorMessage(error)}), so it did not run.`)),
+        },
+        "/shell-command": { answer: (payload) => shellCommandHandler(registry, fields(payload)), unreadable: {} },
+        "/shell-output": {
+            answer: (payload) => shellOutputHandler(registry, fields(payload)),
+            unreadable: {},
+            failed: failing(logger, "a command's output could not be masked, withholding it", () => ({ output: SHELL_OUTPUT_FAILED })),
+        },
+        "/edited": { answer: (payload) => editedHandler(registry, fields(payload)), unreadable: {} },
+        "/mcp": {
+            answer: (payload) => mcpHandler(registry, fields(payload)),
+            unreadable: { permission: "allow" },
+            failed: failing(logger, "an MCP call could not be checked, refusing it", (error) => denied(`This MCP call could not be checked (${errorMessage(error)}), so it did not run.`)),
+        },
+        // The policy gate already turns a failed consult into a refusal (runtimes/daemon-tools/policy-gate.ts); this is only a throw past it.
+        "/gate": {
+            answer: (payload) => gateHandler(registry, fields(payload)),
+            unreadable: { permission: "allow" },
+            failed: failing(logger, "command gate failed, refusing the command", (error) => denied(guardFailed(error))),
+        },
+    }) satisfies Record<string, HookEndpoint>;
 
 export const createCursorHookService = (socketDir: string, logger: Logger): CursorHookService => {
     const socketPath = join(socketDir, SOCKET_NAME);
@@ -670,7 +611,7 @@ export const createCursorHookService = (socketDir: string, logger: Logger): Curs
         });
     };
 
-    const socket = createHookSocket(socketPath, cursorEndpoints(handlersOf(registry), logger));
+    const socket = createHookSocket(socketPath, cursorEndpoints(registry, logger));
 
     return {
         start: async () => {

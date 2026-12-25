@@ -35,24 +35,23 @@ export const cursorOwner = (
 
 // The fields of a built-in call's input a card shows; anything else is read as naming nothing.
 export const AskFieldsSchema = z.object({
-    command: z.string().min(1).optional().catch(undefined),
     file_path: z.string().min(1).optional().catch(undefined),
     url: z.string().min(1).optional().catch(undefined),
 });
 
-const shellAsk = (command: string | undefined): CallAsk => ({
+/** A shell command's card, as the person reads it: the command as the model wrote it. */
+export const shellAsk = (command: string): CallAsk => ({
     toolName: "Shell",
     displayName: "Run command",
     title: "Run this command?",
-    ...opt("program", command === undefined ? undefined : { text: command, language: "bash" as const }),
+    program: { text: command, language: "bash" },
 });
 
 // The card for a built-in call by the name Cursor's hooks give its executor; undefined for a call that only reads,
-// which the Claude Code loop's manual posture does not ask about either.
+// which the Claude Code loop's manual posture does not ask about either, and for the shell and MCP calls, whose own hooks
+// ask (cursor-hooks.ts).
 export const builtInAsk = (tool: string, fields: z.infer<typeof AskFieldsSchema>): CallAsk | undefined => {
     switch (tool) {
-        case "Shell":
-            return shellAsk(fields.command);
         case "Write":
             return { toolName: "Write", displayName: "Edit file", title: "Edit this file?", ...opt("path", fields.file_path) };
         case "Delete":

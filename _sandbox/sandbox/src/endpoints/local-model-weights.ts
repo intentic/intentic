@@ -92,16 +92,24 @@ export const verifyWeights = (source: LocalModelSource, destination: string): Pr
         await recordVerified(destination, expected);
     });
 
-// Both keyed by destination path, not by whoever asked: two cards naming the same model, and the prefetch that ran
-// before either existed, are one transfer.
-const downloads = new Map<string, { received: number; total: number }>();
-const fetches = new Map<string, { readonly promise: Promise<void>; readonly abort: AbortController }>();
+interface Progress {
+    readonly received: number;
+    readonly total: number;
+}
+
+interface Transfer {
+    readonly promise: Promise<void>;
+    readonly abort: AbortController;
+    // Unset between the call and the first chunk.
+    progress?: Progress;
+}
+
+// Keyed by destination path, not by whoever asked: two cards naming the same model, and the prefetch that ran before
+// either existed, are one transfer.
+const fetches = new Map<string, Transfer>();
 
 /** Bytes moved so far for this destination, or nothing when no transfer is open on it. */
-export const weightsProgress = (destination: string): { received: number; total: number } | undefined => downloads.get(destination);
-
-/** Whether a transfer is open on this destination, progress or not: between the call and the first chunk there is one. */
-export const weightsFetching = (destination: string): boolean => fetches.has(destination);
+export const weightsProgress = (destination: string): Progress | undefined => fetches.get(destination)?.progress;
 
 /** Stops the transfer on this destination, leaving the part file so the next attempt resumes from it. */
 export const abortWeights = (destination: string): void => {
@@ -131,7 +139,10 @@ const downloadWeights = async (source: LocalModelSource, destination: string, si
             expect: { sha256: source.sha256 },
             signal,
             onProgress: (received, total) => {
-                downloads.set(destination, { received, total });
+                const transfer = fetches.get(destination);
+                if (transfer !== undefined) {
+                    transfer.progress = { received, total };
+                }
                 // Folded to one frame a second by the feed: what moves the lane's bar, which used to ask every 1.5 s.
                 publishRuntimeChange("local-models");
             },
@@ -142,9 +153,6 @@ const downloadWeights = async (source: LocalModelSource, destination: string, si
         }
     } catch (error) {
         throw error instanceof DownloadMismatch ? mismatch(source) : error instanceof DownloadRefused ? refused(source, error) : error;
-    } finally {
-        downloads.delete(destination);
-        publishRuntimeChange("local-models");
     }
 };
 
@@ -157,6 +165,7 @@ export const ensureWeights = (source: LocalModelSource, destination: string): Pr
     const abort = new AbortController();
     const promise = downloadWeights(source, destination, abort.signal).finally(() => {
         fetches.delete(destination);
+        publishRuntimeChange("local-models");
     });
     fetches.set(destination, { promise, abort });
     return promise;
@@ -188,7 +197,7 @@ export const localModelPrefetchStatus = async (root: string): Promise<LocalModel
         return { model: LOCAL_MODEL_INSTANT.id, state: "held", receivedBytes: size, totalBytes: size };
     }
     // Between the call and the first chunk there is a transfer with no progress yet; idle would read as "never started".
-    if (weightsFetching(destination)) {
+    if (fetches.has(destination)) {
         return { model: LOCAL_MODEL_INSTANT.id, state: "downloading", receivedBytes: 0, totalBytes: 0 };
     }
     if (prefetchFailure !== undefined) {

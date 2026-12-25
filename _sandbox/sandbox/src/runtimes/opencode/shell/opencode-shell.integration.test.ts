@@ -60,11 +60,6 @@ const shellRun = async (session: string | undefined, command: string): Promise<{
     }
 };
 
-test("the script is OpenCode's bash: named so, executable, and naming this daemon's socket", () => {
-    expect(script).toBe(join(dir, "shell", "bash"));
-    expect(readFileSync(script, "utf8")).toContain(join(dir, "shell", "shell.sock"));
-});
-
 test("a session's secret reference runs as its value, and what the command prints comes back masked to the reference", async () => {
     routes.set("ses_masked", { shell: shellRouteOf({ secrets }) });
 

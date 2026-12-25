@@ -266,7 +266,7 @@ const lastSaid = (steps: readonly unknown[] | undefined): string | undefined =>
         return said.success && said.data.assistantMessage.text.trim() !== "" ? [said.data.assistantMessage.text.trim()] : [];
     }).at(-1);
 
-export interface CursorSubagents {
+interface CursorSubagents {
     readonly started: (callId: string, call: ToolCall) => AgentEvent[];
     readonly nested: (callId: string, update: NestedTaskUpdate) => AgentEvent[];
     readonly completed: (callId: string, call: ToolCall) => AgentEvent[];
@@ -275,7 +275,7 @@ export interface CursorSubagents {
     readonly settled: () => AgentEvent[];
 }
 
-export const cursorSubagents = (cards: CardLedger): CursorSubagents => {
+const cursorSubagents = (cards: CardLedger): CursorSubagents => {
     // Each subagent this run's task calls started and has not seen end, with its calls so far and whether it went on in
     // the background.
     const open = new Map<string, { calls: number; background: boolean }>();
@@ -403,16 +403,16 @@ const cursorProse = (capture: TurnCapture, holdText: boolean) => {
     // Whether the model call under way has said prose no boundary has closed yet.
     let saying = false;
     return {
-        said: (text: string): AgentEvent[] => {
-            if (text === "") {
+        said: (prose: string): AgentEvent[] => {
+            if (prose === "") {
                 return [];
             }
             if (holdText) {
-                capture.planText = (capture.planText ?? "") + text;
+                capture.planText = (capture.planText ?? "") + prose;
                 return [];
             }
             saying = true;
-            return [{ kind: "delta", text }];
+            return [{ kind: "delta", text: prose }];
         },
         over: (): AgentEvent[] => {
             const said = saying;

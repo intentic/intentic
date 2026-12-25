@@ -1,3 +1,4 @@
+import { keyedLock } from "@intentic/base/async";
 import type { OpenCodeClient } from "@opencode/client";
 import { lookOnEvents, type OpenCodeEvents } from "../opencode-events.js";
 import type { McpRemoteConfig, OpenCodeMcpServer } from "../opencode-mcp.js";
@@ -12,38 +13,24 @@ const MCP_SETTLE_MS = 300;
 
 // The server a mount talks to: its client, and its event stream, which says when a server's status or a directory's
 // tools changed.
-export interface McpServerHost {
+interface McpServerHost {
     readonly client: OpenCodeClient;
     readonly events: Pick<OpenCodeEvents, "listen">;
 }
 
 // Resolves at the directory's next rebuild heard from now on, or once `ms` pass, or once the stream is gone.
-const rebuilt = (events: McpServerHost["events"], directory: string, ms: number): Promise<void> =>
-    new Promise((resolve) => {
-        let unlisten = (): void => {};
-        let done = false;
-        const end = (): void => {
-            done = true;
-            clearTimeout(timer);
-            unlisten();
-            resolve();
-        };
-        const timer = setTimeout(end, ms);
-        const listening = events.listen({
-            event: (event) => {
-                if (event.type === "agent.updated" && event.location?.directory === directory) {
-                    end();
-                }
-            },
-            lost: end,
-        });
-        // A stream already gone says so as it is listened to, before there is anything to stop listening to.
-        if (done) {
-            listening();
-        } else {
-            unlisten = listening;
-        }
-    });
+const rebuilt = async (events: McpServerHost["events"], directory: string, ms: number): Promise<void> => {
+    let heard = false;
+    await lookOnEvents(
+        events,
+        (event) => {
+            heard ||= event.type === "agent.updated" && event.location?.directory === directory;
+            return heard;
+        },
+        () => heard,
+        ms,
+    );
+};
 
 // The MCP servers turns hold in each directory. OpenCode keeps one client per server name there, and two turns of one
 // conversation can hold the same name at once, so each name's client carries its newest holder's config (that turn's
@@ -53,7 +40,7 @@ export const mcpHolds = (host: () => Promise<McpServerHost>) => {
     const holders = new Map<string, { readonly id: symbol; readonly config: McpRemoteConfig }[]>();
     // Which holder each name's client was last set to; absent once removed.
     const applied = new Map<string, symbol>();
-    const settling = new Map<string, Promise<boolean>>();
+    let inTurn = keyedLock();
     const keyOf = (directory: string, name: string): string => `${directory}\u0000${name}`;
 
     const connectedOrGone = async ({ client: opencode, events }: McpServerHost, directory: string, name: string): Promise<void> => {
@@ -64,7 +51,7 @@ export const mcpHolds = (host: () => Promise<McpServerHost>) => {
                 const listed = await opencode.mcp.list({ location: { directory } });
                 const status = listed.data.find((server) => server.name === name)?.status.status;
                 // add() schedules reconciliation: the name can be absent before its pending entry appears.
-                return status === undefined || status === "pending" ? undefined : true;
+                return status !== undefined && status !== "pending";
             },
             MCP_CONNECT_MS,
         );
@@ -75,31 +62,23 @@ export const mcpHolds = (host: () => Promise<McpServerHost>) => {
     const settle = (server: McpServerHost, directory: string, name: string): Promise<boolean> => {
         const opencode = server.client;
         const key = keyOf(directory, name);
-        const next = (settling.get(key) ?? Promise.resolve(false))
-            .then(async () => {
-                const newest = holders.get(key)?.at(-1);
-                if (applied.get(key) === newest?.id) {
-                    return false;
-                }
-                if (newest === undefined) {
-                    applied.delete(key);
-                    await opencode.mcp.remove({ server: name, location: { directory } });
-                    return true;
-                }
-                applied.set(key, newest.id);
-                await opencode.mcp.add({ server: name, location: { directory }, config: newest.config });
-                await connectedOrGone(server, directory, name);
+        return inTurn(key, async () => {
+            const newest = holders.get(key)?.at(-1);
+            if (applied.get(key) === newest?.id) {
+                return false;
+            }
+            if (newest === undefined) {
+                applied.delete(key);
+                await opencode.mcp.remove({ server: name, location: { directory } });
                 return true;
-            })
+            }
+            applied.set(key, newest.id);
+            await opencode.mcp.add({ server: name, location: { directory }, config: newest.config });
+            await connectedOrGone(server, directory, name);
+            return true;
+        })
             // allow(silent-catch): a server OpenCode could not mount is a tool the turn goes without, not a failed turn
             .catch(() => false);
-        settling.set(key, next);
-        void next.then(() => {
-            if (settling.get(key) === next) {
-                settling.delete(key);
-            }
-        });
-        return next;
     };
 
     return {
@@ -139,7 +118,7 @@ export const mcpHolds = (host: () => Promise<McpServerHost>) => {
         forget: (): void => {
             holders.clear();
             applied.clear();
-            settling.clear();
+            inTurn = keyedLock();
         },
     };
 };

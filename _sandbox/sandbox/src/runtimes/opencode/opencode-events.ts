@@ -25,21 +25,18 @@ export interface OpenCodeEvents {
     readonly lose: (reason: Error) => void;
 }
 
-// What a wait on the server's own state ended on: the answer, the time up first, or the stream gone first.
-export type LookOutcome<T> = { readonly kind: "found"; readonly value: T } | { readonly kind: "expired" } | { readonly kind: "lost" };
-
 /**
  * Asks `look` now, then again each time an event `concerns` it, and whenever the stream reopened (what went by while it
- * was down was never heard), until it answers with a value, `timeoutMs` passes, or the stream is lost. Listening starts
- * before the first ask, so a change that lands while it is in flight is asked about again rather than missed. Nothing
+ * was down was never heard), until it says yes, `timeoutMs` passes, or the stream is lost. Listening starts before the
+ * first ask, so a change that lands while it is in flight is asked about again rather than missed. Nothing
  * runs between events: what OpenCode says changed is what is asked about. A `look` that throws ends the wait with it.
  */
-export const lookOnEvents = async <T>(
+export const lookOnEvents = async (
     events: Pick<OpenCodeEvents, "listen">,
     concerns: (event: OpenCodeEvent) => boolean,
-    look: () => Promise<T | undefined>,
+    look: () => boolean | Promise<boolean>,
     timeoutMs: number,
-): Promise<LookOutcome<T>> => {
+): Promise<"found" | "expired" | "lost"> => {
     let due = true;
     let lost = false;
     let wake = (): void => {};
@@ -66,17 +63,16 @@ export const lookOnEvents = async <T>(
             if (due) {
                 due = false;
                 // each ask follows the event that made it due
-                const value = await look();
-                if (value !== undefined) {
-                    return { kind: "found", value };
+                if (await look()) {
+                    return "found";
                 }
                 continue;
             }
             if (lost) {
-                return { kind: "lost" };
+                return "lost";
             }
             if (expiry.signal.aborted) {
-                return { kind: "expired" };
+                return "expired";
             }
             await unlessAborted(new Promise<void>((resolve) => (wake = resolve)), expiry.signal, undefined);
             wake = () => {};
@@ -118,30 +114,34 @@ export const openEventStream = async (
     let closed = false;
     // Set by the server's own confirmation; until then a failure belongs to the open, not to `ended`.
     let confirmed = false;
-    let failedBeforeConfirmed: Error | undefined;
-    const ready = Promise.withResolvers<void>();
+    const ready = Promise.withResolvers<boolean>();
+    // Lets the stream go for good, telling every listener why unless it is the caller's own quiet close.
+    const shut = (reason?: Error): void => {
+        closed = true;
+        stop.abort();
+        if (reason !== undefined) {
+            for (const listener of listeners) {
+                listener.lost(reason);
+            }
+        }
+        listeners.clear();
+    };
     const end = (reason: Error): void => {
         if (closed) {
             return;
         }
-        closed = true;
-        stop.abort();
-        if (!confirmed) {
-            failedBeforeConfirmed = reason;
-            ready.resolve();
-            return;
+        shut(reason);
+        if (confirmed) {
+            options.ended(reason);
+        } else {
+            ready.reject(reason);
         }
-        for (const listener of listeners) {
-            listener.lost(reason);
-        }
-        listeners.clear();
-        options.ended(reason);
     };
     // Whether the next `server.connected` is a reopened stream's rather than the first.
     let reopening = false;
     const connected = (): void => {
         confirmed = true;
-        ready.resolve();
+        ready.resolve(true);
         if (!reopening) {
             return;
         }
@@ -193,14 +193,7 @@ export const openEventStream = async (
             }
         }
     })();
-    const answered = await within(
-        ready.promise.then(() => true),
-        CONNECT_TIMEOUT_MS,
-        false,
-    );
-    if (failedBeforeConfirmed !== undefined) {
-        throw failedBeforeConfirmed;
-    }
+    const answered = await within(ready.promise, CONNECT_TIMEOUT_MS, false);
     if (!answered || closed) {
         const reason = new Error("OpenCode's event stream did not connect.");
         end(reason);
@@ -217,23 +210,7 @@ export const openEventStream = async (
                 listeners.delete(listener);
             };
         },
-        close: () => {
-            if (!closed) {
-                closed = true;
-                listeners.clear();
-                stop.abort();
-            }
-        },
-        lose: (reason) => {
-            if (closed) {
-                return;
-            }
-            closed = true;
-            stop.abort();
-            for (const listener of listeners) {
-                listener.lost(reason);
-            }
-            listeners.clear();
-        },
+        close: () => shut(),
+        lose: shut,
     };
 };

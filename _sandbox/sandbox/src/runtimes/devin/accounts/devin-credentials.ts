@@ -2,6 +2,7 @@ import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/
 import type { Logger } from "pino";
 import { z } from "zod";
 import { accountFiles } from "../../../agent/providers/accounts/account-files.js";
+import { opt } from "../../../opt.js";
 
 // Devin accounts, one JSON file per account under the auth root. Holds the key Devin's own CLI sign-in hands back (what
 // `devin auth login` writes to its credentials.toml), not the CLI's file itself: that file holds one account, and this
@@ -23,19 +24,17 @@ const StoredAccountSchema = z.object({
 export type StoredDevinAccount = z.infer<typeof StoredAccountSchema>;
 
 // Row name: what the user typed, else who Devin says this is, else "Devin". Derived on every read, never stored.
-export const displayLabel = (stored: Pick<StoredDevinAccount, "label" | "email">): string => stored.label?.trim() || stored.email || "Devin";
+const displayLabel = (stored: Pick<StoredDevinAccount, "label" | "email">): string => stored.label?.trim() || stored.email || "Devin";
 
 // Account-list view with the key removed, in the shape every provider's row takes.
 export const toAccount = (stored: StoredDevinAccount): OauthAccount => ({
     id: stored.id,
     label: displayLabel(stored),
     connectedAt: stored.connectedAt,
-    ...(stored.email !== undefined ? { email: stored.email } : {}),
+    ...opt("email", stored.email),
     ...(stored.refusedAt !== undefined
         ? { needsReauth: true, detail: "Devin no longer accepts this sign-in. Connect it again to keep running turns on it." }
-        : stored.plan !== undefined
-          ? { detail: `Devin ${stored.plan} plan` }
-          : {}),
+        : opt("detail", stored.plan === undefined ? undefined : `Devin ${stored.plan} plan`)),
 });
 
 export interface DevinStore {

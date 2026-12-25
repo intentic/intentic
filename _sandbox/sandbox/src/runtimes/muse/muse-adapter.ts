@@ -107,7 +107,7 @@ const credentialOf = async (services: MuseAdapterDeps, input: RoutedAgentTurn): 
     return { ok: false, message: `${input.agent} does not run on Muse Code.` };
 };
 
-export const planMuseTurn = doorServed<MuseAdapterDeps, MuseCredential>(async (services, input, context) => {
+const planMuseTurn = doorServed<MuseAdapterDeps, MuseCredential>(async (services, input, context) => {
     const credential = await credentialOf(services, input);
     if (!credential.ok) {
         return credential;

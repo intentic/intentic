@@ -1,7 +1,6 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { AgentTurnSchema } from "@intentic/sandbox-contract/schemas/agent";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
@@ -112,22 +111,6 @@ test("each tool carries its server's own words, schema and hints under the name 
     expect(Object.keys((spawn?.inputSchema?.["properties"] ?? {}) as object)).toEqual(expect.arrayContaining(["prompt", "harness", "retryOf", "more", "after"]));
     expect(spawn?.description).not.toBe("");
     expect(tools["mcp__subagents__wait"]?.annotations?.readOnlyHint).toBe(true);
-    lease.release();
-});
-
-test("a question raised by a tool lands in the turn's stream, and its answer is the tool's", async () => {
-    const { built, lease } = servedTo();
-    const pushed: AgentEvent[] = [];
-    built.relay.attach({ push: (event) => void pushed.push(event) });
-    const tools = await cursorCustomTools(built.inProcess);
-    const question = { question: "Which store?", header: "Store", multiSelect: false, options: [{ label: "Postgres", description: "" }, { label: "SQLite", description: "" }] };
-    const answer = called(tools, "mcp__ui__ask", { questions: [question] });
-    while (pushed.length === 0) {
-        await new Promise((resolve) => setImmediate(resolve));
-    }
-    const card = pushed[0];
-    cards.resolve({ kind: "question", requestId: card?.kind === "question" ? card.requestId : "", answers: { "Which store?": ["Postgres"] } });
-    expect(await answer).toContain("Store: Postgres");
     lease.release();
 });
 

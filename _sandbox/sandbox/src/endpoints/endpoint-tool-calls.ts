@@ -119,8 +119,6 @@ export interface EndpointToolCallsOptions {
     readonly fetchImpl: typeof fetch;
     readonly log?: (fields: { readonly endpoint: string; readonly model: string; readonly outcome: SmokeOutcome["kind"] }, message: string) => void;
     readonly now?: () => number;
-    // Overrides each request's own timeout; a test's knob.
-    readonly timeoutMs?: number;
 }
 
 // Each endpoint's queue, run one test at a time, and what each outcome does to the store.
@@ -168,7 +166,7 @@ const testLanes = (store: VerdictStore, options: EndpointToolCallsOptions) => {
                 lane.running = job.model.id;
                 // "Testing now" and each verdict reach the connection's card on the push, not on its next ask.
                 publishRuntimeChange("endpoints");
-                const outcome = await smokeTestToolCalls(job.config, job.model, { fetchImpl: options.fetchImpl, ...opt("timeoutMs", options.timeoutMs) });
+                const outcome = await smokeTestToolCalls(job.config, job.model, options.fetchImpl);
                 lane.running = undefined;
                 await record(id, lane, job, outcome);
                 publishRuntimeChange("endpoints");
@@ -234,8 +232,8 @@ export const createEndpointToolCalls = (persistDir: string, options: EndpointToo
 
     return {
         watch: (catalog) => ({
-            models: async (id, config) => {
-                const listed = await catalog.models(id, config);
+            models: async (id, config, asked) => {
+                const listed = await catalog.models(id, config, asked);
                 const state = await store.reconcile(id, config, listed.models);
                 const lane = laneOf(id);
                 const basis = basisOf(config);

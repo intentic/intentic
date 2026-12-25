@@ -3,10 +3,6 @@ import { checks } from "./invariant.js";
 
 /* Three links, each a path another daemon can rewrite after this one said `ready`. */
 
-const fail = (message: string): never => {
-    throw new Error(message);
-};
-
 const PATHS = {
     socket: "/work/.intentic/secrets/auth/cursor/command-guard.sock",
     script: "/work/.intentic/secrets/auth/cursor/intentic-command-guard.mjs",
@@ -14,44 +10,39 @@ const PATHS = {
 };
 const PID = 4242;
 
-const hooksNaming = (script: string): string =>
-    JSON.stringify({ hooks: { beforeShellExecution: [{ command: `node ${JSON.stringify(script)} gate` }] } });
-const scriptNaming = (socket: string): string => `const call = request({ socketPath: ${JSON.stringify(socket)}, path: "/gate" });`;
-
-const run = async (input: { ready?: boolean; files: Readonly<Record<string, string>>; listener: number | undefined }): Promise<void> => {
-    const cursorHooks = { ready: () => input.ready ?? true, paths: () => PATHS } as unknown as CursorHookService;
-    const [check] = checks({ cursorHooks, readText: async (path) => input.files[path], listenerPid: async () => input.listener, pid: PID });
-    await check?.run({ moment: "sweep", fail });
+// What the check says of a machine whose files and listener are the intact chain's but for `over`.
+const said = async (over: { ready?: boolean; hooks?: string | undefined; script?: string; listener?: number | undefined } = {}): Promise<string | undefined> => {
+    const files: Record<string, string | undefined> = { [PATHS.hooks]: `node "${PATHS.script}" gate`, [PATHS.script]: `const SOCKET = "${PATHS.socket}";` };
+    if ("hooks" in over) {
+        files[PATHS.hooks] = over.hooks;
+    }
+    if (over.script !== undefined) {
+        files[PATHS.script] = over.script;
+    }
+    const cursorHooks = { ready: () => over.ready ?? true, paths: () => PATHS } as unknown as CursorHookService;
+    const [check] = checks({ cursorHooks, readText: async (path) => files[path], listenerPid: async () => ("listener" in over ? over.listener : PID), pid: PID });
+    let failure: string | undefined;
+    await check?.run({
+        moment: "sweep",
+        fail: (message) => {
+            failure = message;
+            return undefined as never;
+        },
+    });
+    return failure;
 };
 
-const intact = { [PATHS.hooks]: hooksNaming(PATHS.script), [PATHS.script]: scriptNaming(PATHS.socket) };
-
-test("a chain that leads back to this daemon reports nothing", async () => {
-    await expect(run({ files: intact, listener: PID })).resolves.toBeUndefined();
+test("a chain that leads back to this daemon, and one it never installed, report nothing", async () => {
+    expect(await said()).toBeUndefined();
+    expect(await said({ ready: false, listener: undefined })).toBeUndefined();
+    expect(await said({ hooks: undefined })).toBeUndefined();
 });
 
-test("a gate that never started has nothing to check", async () => {
-    await expect(run({ ready: false, files: {}, listener: undefined })).resolves.toBeUndefined();
-});
-
-test("a hooks file that was never installed is start()'s report, not this one's", async () => {
-    await expect(run({ files: { [PATHS.script]: scriptNaming(PATHS.socket) }, listener: PID })).resolves.toBeUndefined();
-});
-
-test("a hooks file naming another daemon's script is the hook taken", async () => {
-    const files = { ...intact, [PATHS.hooks]: hooksNaming("/elsewhere/intentic-command-guard.mjs") };
-    await expect(run({ files, listener: PID })).rejects.toThrow(/another daemon has taken the hook/);
-});
-
-test("a script naming another daemon's socket is the second link broken", async () => {
-    const files = { ...intact, [PATHS.script]: scriptNaming("/elsewhere/command-guard.sock") };
-    await expect(run({ files, listener: PID })).rejects.toThrow(/no longer names this daemon's socket/);
-});
-
-test("a socket answered by another process is the link the filesystem cannot show", async () => {
-    await expect(run({ files: intact, listener: 99 })).rejects.toThrow(/answered by pid 99, not this daemon \(pid 4242\)/);
-});
-
-test("a socket nobody answers on says so", async () => {
-    await expect(run({ files: intact, listener: undefined })).rejects.toThrow(/answered by nobody/);
+test.each([
+    ["the hooks file names another daemon's script", { hooks: `node "/elsewhere/intentic-command-guard.mjs" gate` }, "another daemon has taken the hook"],
+    ["the script names another daemon's socket", { script: `const SOCKET = "/elsewhere/command-guard.sock";` }, "no longer names this daemon's socket"],
+    ["another process answers the socket", { listener: 99 }, "answered by pid 99, not this daemon (pid 4242)"],
+    ["nobody answers the socket", { listener: undefined }, "answered by nobody"],
+])("a broken link is reported: %s", async (_what, over, words) => {
+    expect(await said(over)).toContain(words);
 });

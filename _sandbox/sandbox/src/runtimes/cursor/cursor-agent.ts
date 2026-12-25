@@ -72,21 +72,14 @@ class SystemPromptRefused extends Error {
 // Whether a failed send is that refusal: the only failure that names the flag.
 const refusesSystemPrompt = (message: string | undefined): boolean => message !== undefined && /system[-_ ]?prompt/i.test(message);
 
-// What a turn tells Cursor beyond its prompt, and whether the replacing half was taken: set by the first delta of a
-// send that carried it, which is the account's entitlement answered.
-interface TurnInstructions {
-    readonly replacing: boolean;
-    accepted: boolean;
-}
-
 // Throws SystemPromptRefused when a send that carried the replacement failed before Cursor said anything, naming it.
 const refusedReplacement = (
-    instructions: TurnInstructions,
+    replacing: boolean,
     sawDelta: boolean,
     sendError: unknown,
     result: { readonly status?: string; readonly error?: { readonly message?: string } } | undefined,
 ): void => {
-    if (!instructions.replacing || sawDelta) {
+    if (!replacing || sawDelta) {
         return;
     }
     const failure = sendError instanceof Error ? sendError.message : result?.status === "error" ? result.error?.message : undefined;
@@ -100,28 +93,35 @@ const nonBlank = (text: string | undefined): string | undefined => (text === und
 // The account an entitlement is remembered for: its key, hashed, since the key itself is a credential.
 const accountOf = (apiKey: string): string => createHash("sha256").update(apiKey).digest("hex").slice(0, 16);
 
-// What a turn says to Cursor: the project's own commands (cursor-commands.ts), read off the tree Cursor opens (an anchored
-// turn's as its namespace sees it), with a message that opens with one sent as its text; and the instructions. The
+// The turn's folder as this process reads it, which is the tree Cursor opens: an anchored turn's as its namespace sees it.
+const treeOf = ({ spec }: AgentRequest): string => {
+    const anchor = spec.isolation?.anchor;
+    return anchor === undefined ? spec.cwd : join("/proc", String(anchor.pid), "root", spec.cwd);
+};
+
+// The instructions of a turn: what replaces Cursor's base prompt, and what is appended to it.
+interface Told {
+    readonly replace: string | undefined;
+    readonly append: string | undefined;
+}
+
+// What a turn says to Cursor: the project's own commands (cursor-commands.ts), read off the tree Cursor opens, with a
+// message that opens with one sent as its text; and the instructions. The
 // owner's replacement rides `systemPrompt` where the account may replace Cursor's base and folds onto the append with the
 // rest where it may not, the append being the seam every account reaches. A sealed request has neither: its system
 // prompt rides in front of its words (sealedOptions).
 const turnWords = async (
     request: AgentRequest<CursorCredential>,
-    instructions: TurnInstructions,
-): Promise<{
-    readonly commands: readonly CursorCommand[];
-    readonly words: string;
-    readonly told: { readonly replace: string | undefined; readonly append: string | undefined };
-}> => {
+    replacing: boolean,
+): Promise<{ readonly commands: readonly CursorCommand[]; readonly words: string; readonly told: Told }> => {
     if (request.policy.sealed === true) {
         const system = nonBlank(request.spec.systemPrompt);
         return { commands: [], words: system === undefined ? request.spec.prompt : `${system}\n\n${request.spec.prompt}`, told: { replace: undefined, append: undefined } };
     }
-    const anchor = request.spec.isolation?.anchor;
-    const commands = await cursorCommands(anchor === undefined ? request.spec.cwd : join("/proc", String(anchor.pid), "root", request.spec.cwd));
+    const commands = await cursorCommands(treeOf(request));
     const replace = nonBlank(request.spec.systemPrompt);
     const append = nonBlank(request.spec.systemAppend);
-    const told = instructions.replacing ? { replace, append } : { replace: undefined, append: nonBlank([replace, append].filter((part) => part !== undefined).join("\n\n")) };
+    const told = replacing ? { replace, append } : { replace: undefined, append: nonBlank([replace, append].filter((part) => part !== undefined).join("\n\n")) };
     return { commands, words: expandCursorCommand(request.spec.prompt, commands), told };
 };
 
@@ -254,21 +254,17 @@ const CURSOR_HOOKS_MISSING =
 const shieldedStart = async (
     shield: TurnShield,
     request: AgentRequest<CursorCredential>,
-    anchor: { readonly pid: number } | undefined,
-    told: { readonly replace: string | undefined; readonly append: string | undefined },
+    told: Told,
 ): Promise<
     | { readonly refused: Extract<AgentEvent, { kind: "error" }> }
-    | {
-          readonly replace: string | undefined;
-          readonly append: string | undefined;
+    | (Told & {
           readonly masking: boolean;
           // The project's MCP servers through the masking proxy, or `withhold`: the project's settings not loaded at all.
           readonly project: Awaited<ReturnType<typeof projectMcp>>;
-      }
+      })
 > => {
     try {
-        // An anchored turn's folder as its namespace sees it, which is the tree Cursor's own rule loader reads.
-        const root = anchor === undefined ? request.spec.cwd : join("/proc", String(anchor.pid), "root", request.spec.cwd);
+        const root = treeOf(request);
         const instructions = await instructionRefusal(shield, root, "Cursor");
         if (instructions !== undefined) {
             return { refused: { kind: "error", code: "privacy-instructions", message: instructions, own: true } };
@@ -292,11 +288,6 @@ const proxiedMcpServers = async (servers: Record<string, CursorMcpServer>, shiel
             Object.entries(servers).map(async ([name, server]) => [name, "url" in server ? { ...server, url: await shield.mcpUrl(server.url) } : server] as const),
         ),
     );
-
-// Whether the hooks that hold Cursor to a tool list are in place (cursor-hooks.ts LIST_HOOKS).
-const listHeld = async (hooks: CursorHookService): Promise<boolean> =>
-    // allow(silent-catch): hooks that cannot be read are hooks that do not cover the turn, which the caller refuses.
-    hooks.ready() && (await hooks.covers(LIST_HOOKS).catch(() => false));
 
 // A shielded turn's opening, once the shield let it through.
 type ShieldedOpening = Exclude<Awaited<ReturnType<typeof shieldedStart>>, { readonly refused: unknown }>;
@@ -383,7 +374,7 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
         channel: SteeringChannel | undefined,
         force: boolean,
         shield: TurnShield | undefined,
-        instructions: TurnInstructions,
+        replacing: boolean,
     ): AsyncGenerator<AgentEvent, PhaseOutcome> {
         const mapper = createCursorEventMapper(request.spec.cwd, planning);
         // Tokens the model writes, read back before the transcript shows them; absent while the shield reads nothing.
@@ -398,7 +389,6 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
             // and what the mapper captures is read the moment the phase ends.
             onDelta: ({ update }) => {
                 sawDelta = true;
-                instructions.accepted ||= instructions.replacing;
                 for (const frame of mapper.map(update)) {
                     for (const shown of restorer === undefined ? [frame] : restorer.map(frame)) {
                         queue.push(shown);
@@ -485,7 +475,7 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
             // Only the run's own settle resolves `finished`; a stall or a cancel grace ends the drain without one, and
             // awaiting it there is the hang this phase is bounded against.
             const result = settled ? await finished : undefined;
-            refusedReplacement(instructions, sawDelta, sendError, result);
+            refusedReplacement(replacing, sawDelta, sendError, result);
             if (stalled) {
                 errored = true;
                 yield { kind: "error", message: CURSOR_STALLED, code: "provider-outage", own: true };
@@ -507,12 +497,12 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
         return { errored: errored || captured.errored === true, planText, handedBack };
     }
 
-    // One run of the turn, on `instructions`' path: Cursor's base replaced by the owner's prompt, or everything folded
+    // One run of the turn: with `replacing`, Cursor's base is replaced by the owner's prompt, else everything is folded
     // onto it. `resume` is the agent to open; `relay` the turn's one consumer of its steering queue, shared by a retry.
     async function* attempt(
         request: AgentRequest<CursorCredential>,
         sdk: NonNullable<Awaited<ReturnType<typeof cursorSdk>>>,
-        instructions: TurnInstructions,
+        replacing: boolean,
         resume: string | undefined,
         relay: ReturnType<typeof steeringRelay> | undefined,
         extras: CursorTurnExtras,
@@ -529,12 +519,12 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
         // does not load.
         const { images, others } = splitAttachments(request.spec.attachments ?? []);
         const anchor = request.spec.isolation?.anchor;
-        const { commands, words, told } = await turnWords(request, instructions);
+        const { commands, words, told } = await turnWords(request, replacing);
 
         // The turn's tool list (cursor-tool-list.ts), held only where the hooks that check it are in place; a sealed
         // request already offers no tool at all.
         const list = request.policy.sealed === true ? undefined : request.policy.allowedTools;
-        if (list !== undefined && !(await listHeld(deps.hooks))) {
+        if (list !== undefined && !(await deps.hooks.covers(LIST_HOOKS))) {
             yield { kind: "error", message: CURSOR_LIST_HOOKS_MISSING, own: true };
             yield { kind: "done" };
             return;
@@ -543,13 +533,11 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
         // The privacy shield, reading this turn channel by channel (cursor-shield.ts). A sealed request was read whole
         // by the shield before it got here (privacy-shield.ts `seal`), so only a turn carries one.
         const shield = request.policy.sealed === true ? undefined : request.hooks.privacy;
-        let shielded: Exclude<Awaited<ReturnType<typeof shieldedStart>>, { readonly refused: unknown }> | undefined;
+        let shielded: ShieldedOpening | undefined;
         if (shield !== undefined) {
             // The hooks are how the shield reads this runtime at all: without them it would read nothing past the prompt.
-            // allow(silent-catch): hooks that cannot be read are hooks that do not cover the turn, which is refused just below with why.
-            const covered = deps.hooks.ready() && (await deps.hooks.covers().catch(() => false));
-            const refusal = covered
-                ? await shieldedStart(shield, request, anchor, told)
+            const refusal = (await deps.hooks.covers())
+                ? await shieldedStart(shield, request, told)
                 : { refused: { kind: "error" as const, code: "privacy-unshielded" as const, message: CURSOR_HOOKS_MISSING, own: true } };
             if ("refused" in refusal) {
                 yield refusal.refused;
@@ -650,7 +638,7 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
                 const force = orphanPossible;
                 orphanPossible = false;
                 try {
-                    const outcome = yield* runPhase(live, request, queue, prompt, selection, planning, channel, force, shield, instructions);
+                    const outcome = yield* runPhase(live, request, queue, prompt, selection, planning, channel, force, shield, replacing);
                     // The run has settled, so this phase takes no more steering. Planning leaves what is still queued
                     // for the executing phase; the last phase closes the turn's queue, so a message sent after this is
                     // refused at the route rather than left in a relay nothing will read again.
@@ -671,7 +659,7 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
                     }
                     // Sent on the same agent and in the same mode, so a plan still ends in a plan; it has no steering of
                     // its own, since admission already closed. The session masks it like any other message.
-                    const followUp = yield* runPhase(live, request, queue, handedBack.join("\n\n"), selection, planning, undefined, false, shield, instructions);
+                    const followUp = yield* runPhase(live, request, queue, handedBack.join("\n\n"), selection, planning, undefined, false, shield, replacing);
                     return { errored: followUp.errored, ...opt("planText", followUp.planText ?? outcome.planText) };
                 } finally {
                     channel?.close();
@@ -712,9 +700,9 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
         yield { kind: "done" };
     }
 
-    // Whether each account may replace Cursor's base prompt, learned from its first turn that tried: the entitlement is
-    // the account's, server-side, and nothing answers it ahead of a send. Kept for the daemon's life, by hashed key.
-    const entitled = new Map<string, boolean>();
+    // The accounts that may not replace Cursor's base prompt, each learned from its first turn that tried: the entitlement
+    // is the account's, server-side, and nothing answers it ahead of a send. Kept for the daemon's life, by hashed key.
+    const appendOnly = new Set<string>();
 
     return async function* cursorAgent(request: AgentRequest<CursorCredential>, extras: CursorTurnExtras = {}): AsyncGenerator<AgentEvent> {
         const sdk = await cursorSdk();
@@ -733,22 +721,17 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
         // This turn's one consumer of the steering queue; absent for a bench or benchmark run with no queue.
         const relay = request.spec.steering === undefined ? undefined : steeringRelay(request.spec.steering);
         const account = accountOf(apiKey);
-        const replacing = request.policy.sealed !== true && nonBlank(request.spec.systemPrompt) !== undefined && entitled.get(account) !== false;
-        const instructions: TurnInstructions = { replacing, accepted: false };
+        const replacing = request.policy.sealed !== true && nonBlank(request.spec.systemPrompt) !== undefined && !appendOnly.has(account);
         try {
-            yield* attempt(request, sdk, instructions, request.spec.sessionId, relay, extras);
+            yield* attempt(request, sdk, replacing, request.spec.sessionId, relay, extras);
         } catch (error) {
             if (!(error instanceof SystemPromptRefused)) {
                 throw error;
             }
             // Refused before Cursor said a word: the turn runs again on the append path, on the agent the refusal opened.
-            entitled.set(account, false);
+            appendOnly.add(account);
             deps.logger.info({ reason: error.message }, "cursor: this account may not replace Cursor's base prompt; its turns append to it instead");
-            yield* attempt(request, sdk, { replacing: false, accepted: false }, error.agentId ?? request.spec.sessionId, relay, extras);
-            return;
-        }
-        if (instructions.accepted) {
-            entitled.set(account, true);
+            yield* attempt(request, sdk, false, error.agentId ?? request.spec.sessionId, relay, extras);
         }
     };
 };

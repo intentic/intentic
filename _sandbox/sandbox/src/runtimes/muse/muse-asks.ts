@@ -11,6 +11,7 @@ import {
     AcceptedSchema,
     type MuseApprovalChoice,
     type MuseApprovalRequest,
+    type MuseApprovalStage,
     type MuseQuestion,
     type MuseUserInputRequest,
     toolArgsOf,
@@ -26,7 +27,7 @@ import {
 // Answers only ever pick a once-scoped choice, never a standing rule Muse would remember: a rule saved in Muse's own store
 // would stop it asking, and the owner's rulebook would never see that command again.
 
-export type MusePosture = "ask" | "auto" | "plan";
+type MusePosture = "ask" | "auto" | "plan";
 
 export const musePosture = (mode: PermissionMode | undefined, planning: boolean): MusePosture => {
     if (planning) {
@@ -62,11 +63,7 @@ const choiceFor = (choices: readonly MuseApprovalChoice[], verdict: Verdict): Mu
         ? choices.find((choice) => choice.decision === "approved" && choice.scope === "once")
         : (choices.find((choice) => choice.decision === "denied") ?? choices.find((choice) => choice.decision === "abort"));
 
-const decide = async (
-    asks: MuseAsks,
-    approval: { readonly approvalId: string; readonly availableChoices: readonly MuseApprovalChoice[]; readonly currentRequirementId: { readonly approvalId: string; readonly sourceIndex: number } },
-    verdict: Verdict,
-): Promise<void> => {
+const decide = async (asks: MuseAsks, approval: MuseApprovalStage, verdict: Verdict): Promise<void> => {
     const choice = choiceFor(approval.availableChoices, verdict);
     if (choice === undefined) {
         // Nothing offered says what the verdict means: leave it unanswered rather than pick a rule Muse would keep.
@@ -125,10 +122,7 @@ export const answerApproval = async (asks: MuseAsks, request: MuseApprovalReques
 };
 
 /** A later stage of an approval already judged (a compound command's next program), answered as the first one was. */
-export const answerApprovalStage = async (
-    asks: MuseAsks,
-    update: { readonly approvalId: string; readonly availableChoices: readonly MuseApprovalChoice[]; readonly currentRequirementId: { readonly approvalId: string; readonly sourceIndex: number } },
-): Promise<void> => {
+export const answerApprovalStage = async (asks: MuseAsks, update: MuseApprovalStage): Promise<void> => {
     const verdict = asks.verdicts.get(update.approvalId);
     if (verdict === undefined) {
         return;

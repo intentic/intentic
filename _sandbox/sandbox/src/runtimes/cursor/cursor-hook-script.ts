@@ -388,20 +388,22 @@ export const gateScript = (socketPath: string, livePath: string): string =>
 // afterShellExecution is skipped, its return value is discarded upstream: output is masked before Cursor reads it the
 // other way round, by preToolUse wrapping the shell command so this script runs it and the daemon masks what it prints
 // (cursor-hooks.ts).
-export const hooksJson = (scriptPath: string): string =>
-    `${JSON.stringify(
+export const hooksJson = (scriptPath: string): string => {
+    const hook = (mode: string, failClosed: boolean) => [{ command: `node ${JSON.stringify(scriptPath)} ${mode}`, failClosed }];
+    return `${JSON.stringify(
         {
             version: 1,
             hooks: {
-                sessionStart: [{ command: `node ${JSON.stringify(scriptPath)} session-env`, failClosed: false }],
-                beforeSubmitPrompt: [{ command: `node ${JSON.stringify(scriptPath)} prompt`, failClosed: false }],
-                beforeShellExecution: [{ command: `node ${JSON.stringify(scriptPath)} gate`, failClosed: true }],
-                preToolUse: [{ command: `node ${JSON.stringify(scriptPath)} pre-tool`, failClosed: true }],
-                beforeMCPExecution: [{ command: `node ${JSON.stringify(scriptPath)} mcp`, failClosed: true }],
-                beforeReadFile: [{ command: `node ${JSON.stringify(scriptPath)} read`, failClosed: true }],
-                afterFileEdit: [{ command: `node ${JSON.stringify(scriptPath)} edited`, failClosed: false }],
+                sessionStart: hook("session-env", false),
+                beforeSubmitPrompt: hook("prompt", false),
+                beforeShellExecution: hook("gate", true),
+                preToolUse: hook("pre-tool", true),
+                beforeMCPExecution: hook("mcp", true),
+                beforeReadFile: hook("read", true),
+                afterFileEdit: hook("edited", false),
             },
         },
         undefined,
         4,
     )}\n`;
+};

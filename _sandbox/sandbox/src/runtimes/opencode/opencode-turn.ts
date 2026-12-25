@@ -47,7 +47,7 @@ interface StandingForm {
 }
 // What the daemon puts on a turn's queue for itself, rather than OpenCode's events or the cards its judge raised.
 export type DaemonItem = Steer | Resumed | Wake | StandingForm;
-export type QueueItem = OpenCodeEvent | RaisedFrame | DaemonItem;
+type QueueItem = OpenCodeEvent | RaisedFrame | DaemonItem;
 
 const DAEMON_ITEMS: ReadonlySet<string> = new Set(["intentic.steer", "intentic.resumed", "intentic.wake", "intentic.form"]);
 export const isDaemonItem = (item: QueueItem): item is DaemonItem => DAEMON_ITEMS.has(item.type);
@@ -401,7 +401,7 @@ const noteCompaction = (progress: TurnProgress, event: OpenCodeEvent, own: strin
 };
 
 /** The failure a thrashing session's turn ends with, handed to the daemon as a scheduled retry's is. */
-export const thrashHandover = (): HandedOver => ({
+const thrashHandover = (): HandedOver => ({
     type: "intentic.failed",
     frame: {
         ...contextOverflowFrame(
@@ -412,7 +412,7 @@ export const thrashHandover = (): HandedOver => ({
 });
 
 /** The failure a scheduled retry is handed to the daemon as, or undefined to let OpenCode wait it out. */
-export const handover = (event: EventOf<"session.retry.scheduled">, clock: TurnWatchdog): HandedOver | undefined => {
+const handover = (event: EventOf<"session.retry.scheduled">, clock: TurnWatchdog): HandedOver | undefined => {
     const frame = retryHandover(event.data, clock.capRemaining());
     return frame === undefined ? undefined : { type: "intentic.failed", frame };
 };
@@ -553,5 +553,3 @@ const readBackEnding = (
             return { ...base, type: IDLE_ENDINGS.interrupted, data: { sessionID: session, reason: "user" } };
     }
 };
-
-export type { EventOf };

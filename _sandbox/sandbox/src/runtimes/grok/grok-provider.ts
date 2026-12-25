@@ -8,6 +8,7 @@ import {
     healthUnknown,
     privacyTurnRefusal,
 } from "../../agent/providers/adapter.js";
+import { idCatalog } from "../../agent/models/model-discovery.js";
 import type { AgentRequest, OpenCodeCredential } from "../../agent/providers/agent-request.js";
 import {
     authStateRelPath,
@@ -18,11 +19,12 @@ import {
     translatorReady,
 } from "../../agent/providers/provider-module.js";
 import type { Services } from "../../composition.js";
+import { createTranslatorCatalog, type TranslatorCatalog } from "../../agent/models/translator-catalog.js";
 import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
 import type { HeadroomSource } from "../../usage/headroom.js";
 import { type GrokAccountDeps, grokAccountDoor, openCodeGrokHeadroom } from "./grok-accounts.js";
-import { createRoutedGrokCatalog, type GrokCatalog, type GrokCatalogDeps, grokModels } from "./grok-catalog.js";
-import { OPENCODE_XAI_PROVIDER } from "../opencode/xai-models.js";
+import { type GrokCatalogDeps, grokModels } from "./grok-catalog.js";
+import { isChatModel, OPENCODE_XAI_PROVIDER, SEED_XAI_MODELS } from "../opencode/xai-models.js";
 import { withOpenCodeToolNames } from "../opencode/opencode-mcp.js";
 import { type OpenCodeHostedDeps, openCodeRouteHealth, planOpenCodeRouteTurn } from "../opencode/hosted/opencode-hosted.js";
 import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
@@ -44,15 +46,15 @@ export interface GrokSlice {
     // Grok Build's accounts and the models the first one offers, for the `vendor` loop (runtimes/grok-build).
     readonly grokBuild: CliParts;
     // The models the translator's xAI subscription serves, for the loops that spend it.
-    readonly grokRouted: GrokCatalog;
+    readonly grokRouted: TranslatorCatalog;
 }
 
 export const createGrokSlice = (
-    input: Pick<GrokSlice, "grokAgent"> & Parameters<typeof createCliParts>[1] & { readonly cliProxy: Parameters<typeof createRoutedGrokCatalog>[0] },
+    input: Pick<GrokSlice, "grokAgent"> & Parameters<typeof createCliParts>[1] & { readonly cliProxy: Parameters<typeof createTranslatorCatalog>[0] },
 ): GrokSlice => ({
     grokAgent: input.grokAgent,
     grokBuild: createCliParts(GROK_BUILD, input),
-    grokRouted: createRoutedGrokCatalog(input.cliProxy),
+    grokRouted: createTranslatorCatalog(input.cliProxy, "grok", idCatalog(SEED_XAI_MODELS).models, isChatModel),
 });
 
 // Grok's half of the headroom service: its own two sign-ins, Grok Build's and OpenCode's. The translator's is read with
@@ -124,11 +126,11 @@ const OPENCODE_ADAPTER: AgentAdapter<"opencode", GrokAdapterDeps & OpenCodeHoste
     },
     holdsSession: async (services, sessionId, execution) => {
         requireRootAgentExecution(execution, "Grok's shared OpenCode session probe");
-        return services.openCode.sessionExists(sessionId, execution.cwd);
+        return services.openCode.sessionExists(sessionId);
     },
 };
 
-export type GrokBuildAdapterDeps = CliTurnDeps & Pick<Services, "grokBuild">;
+type GrokBuildAdapterDeps = CliTurnDeps & Pick<Services, "grokBuild">;
 
 const GROK_BUILD_ADAPTER = cliAdapter<"grok-build", GrokBuildAdapterDeps>({ ...GROK_BUILD, runtime: "grok-build" }, (services) => services.grokBuild);
 

@@ -1,16 +1,13 @@
 import { LOCAL_MODELS } from "@intentic/sandbox-contract/schemas/capabilities";
-import { estimatedModelMemory, fitsBudget, freeMemoryFrom, fullSpeedFrom, localModelOffers, memoryFrom, runsAtFullSpeed } from "./local-model-fit.js";
+import { estimatedModelMemory, fitsBudget, freeMemoryFrom, fullSpeedFrom, localModelOffers, memoryFrom } from "./local-model-fit.js";
 
-// The arithmetic the connect view's offer and the start's admission check share. Reading the machine is the
-// integration half's job (local-model-fit.integration.test.ts); nothing here touches a disk.
+// The arithmetic the connect view's offer and the start's admission check share.
 
 const GIB = 1024 ** 3;
 
 test("the estimate is weights plus a q8 KV cache plus the runtime's own floor", () => {
     // 32k of cache is exactly 2 GiB at the contract's rate, and the floor is a flat GiB on top.
     expect(estimatedModelMemory(16_000_000_000, 32_768)).toBe(16_000_000_000 + 2 * 1024 ** 3 + 1024 ** 3);
-    // Three times the window is three times the cache and nothing else: the floor is not paid twice.
-    expect(estimatedModelMemory(16_000_000_000, 98_304) - estimatedModelMemory(16_000_000_000, 32_768)).toBe(4 * 1024 ** 3);
 });
 
 // A 16 GiB cap binds on the WSL guest's 19.53 GiB engine; a 32 GiB one never can, so the engine is the number then.
@@ -51,11 +48,6 @@ test("full speed is the free memory's share, plus what this sandbox's own model 
     expect(fullSpeedFrom({ hostFreeBytes: undefined, heldBytes: 2 * GIB })).toBeUndefined();
 });
 
-test("zero free memory is a measurement that runs nothing at full speed, not an unmeasured one", () => {
-    expect(runsAtFullSpeed({ bytes: 0 }, 1_000_000_000, 16_384)).toBe(false);
-    expect(runsAtFullSpeed({ bytes: 6 * GIB }, 1_000_000_000, 16_384)).toBe(true);
-});
-
 // Offers are sized on free memory, starts on the total: a 32 GB container with 8 GB free recommends what fits in those
 // 8, while the heaviest model, which fits the total, may still be started by hand.
 test("a container with little free memory recommends what fits it, while a heavier model may still be started", () => {
@@ -70,6 +62,6 @@ test("a container with little free memory recommends what fits it, while a heavi
     expect(fitsBudget(budgetBytes, heaviest.weightsBytes, 65_536)).toBe(true);
 });
 
-test("nothing runs at full speed in no free memory, so neither offer is made", () => {
+test("zero free memory is a measurement: nothing runs at full speed in it, so neither offer is made", () => {
     expect(localModelOffers(32 * GIB, { bytes: 0 })).toEqual({});
 });

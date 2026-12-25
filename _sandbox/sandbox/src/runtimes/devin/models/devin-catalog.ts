@@ -20,7 +20,7 @@ export const DEVIN_OWN_PICK = "default";
 // One row as the session offered it; `current` marks the account's own default, and `efforts` the reasoning depths the
 // session's `thought_level` option offered on the shared ladder. Only the current model's are known: the option is
 // stated for the model the session runs on, and the probe switches to no other.
-export interface OfferedModel extends ModelChoice {
+interface OfferedModel extends ModelChoice {
     readonly current?: boolean;
     readonly efforts?: readonly string[];
 }
@@ -40,12 +40,12 @@ const SEED: readonly OfferedModel[] = [{ value: DEVIN_OWN_PICK, name: "Devin's d
 const toModel = (offered: OfferedModel): Model => ({
     id: offered.value,
     label: offered.name,
-    ...(offered.description !== undefined ? { description: offered.description } : {}),
+    ...opt("description", offered.description),
     ...opt("efforts", offered.efforts !== undefined && offered.efforts.length > 0 ? [...offered.efforts] : undefined),
 });
 
 // Rendered the same from a live answer and from the file: what Devin offered, its own default first among equals.
-export const devinCatalogOf = (offered: readonly OfferedModel[]): { models: Model[]; default: string } => ({
+const devinCatalogOf = (offered: readonly OfferedModel[]): { models: Model[]; default: string } => ({
     models: offered.map(toModel),
     default: offered.find((entry) => entry.current === true)?.value ?? offered[0]?.value ?? DEVIN_OWN_PICK,
 });
@@ -72,7 +72,7 @@ const parseStored = (raw: unknown): OfferedModel[] | undefined =>
           })
         : undefined;
 
-export interface DevinCatalogDeps {
+interface DevinCatalogDeps {
     readonly store: DevinStore;
     // Late-bound: the pool is built after the provider slices.
     readonly connections: () => AcpConnections;

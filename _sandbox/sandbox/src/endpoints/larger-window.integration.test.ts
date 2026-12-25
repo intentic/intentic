@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { createEndpointCatalog } from "./endpoint-catalog.js";
+import { createEndpointToolCalls } from "./endpoint-tool-calls.js";
 import { makeLargerWindow } from "./larger-window.js";
 
 // The one press that writes to the owner's own Ollama: a copy of a model with a larger window written into it. What is
@@ -61,7 +62,11 @@ const CONFIG = { baseUrl: "http://host.docker.internal:11434/v1", protocol: "ope
 
 const sandboxWith = async (server: ReturnType<typeof ollama>) => {
     const changed: string[] = [];
-    const catalog = createEndpointCatalog(await mkdtemp(join(tmpdir(), "larger-window-")), server.fetchImpl, { onChanged: (id) => void changed.push(id) });
+    const dir = await mkdtemp(join(tmpdir(), "larger-window-"));
+    // The catalog as the daemon serves it, under the tool-call verdicts: a read that must ask again has to pass both.
+    const catalog = createEndpointToolCalls(join(dir, "tool-calls"), { fetchImpl: server.fetchImpl }).watch(
+        createEndpointCatalog(dir, server.fetchImpl, { onChanged: (id) => void changed.push(id) }),
+    );
     // The page that offers the press has read the list already; the translator was told of it then.
     await catalog.models("ollama", CONFIG);
     changed.length = 0;
@@ -106,8 +111,8 @@ test("a window is capped at what the weights were trained for, and the copy is n
     expect("refused" in made ? made.refused : made.model).toBe("qwen3:32b-intentic-40k");
 
     // A copy of the copy is named after the original, not twice over.
-    await press("qwen3:32b", 32_768);
-    expect(server.created.map((ask) => ask.model)).toEqual(["qwen3:32b-intentic-40k", "qwen3:32b-intentic-32k"]);
+    const lesser = await press("qwen3:32b-intentic-40k", 32_768);
+    expect(lesser).toEqual({ refused: "not-offered" });
 });
 
 test("nothing is made for a model the connection does not list, on a server that is not Ollama, or when Ollama refuses", async () => {

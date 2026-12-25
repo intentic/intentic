@@ -17,6 +17,7 @@ import {
 } from "../engines/failure-sentences.js";
 import { opt } from "../opt.js";
 import { claudeAnthropicTraits, endpointHeaders, unversionedBase, versionedBase } from "./endpoint-config.js";
+import { serverWords } from "./server-refusal.js";
 
 // Whether one endpoint model can call a tool, asked the only way that answers it: one chat request carrying one trivial
 // tool and a question only that tool can answer. A local model can fail at three layers no listing reveals (a chat
@@ -46,8 +47,8 @@ const SMOKE_MAX_TOKENS = 1024;
 // The Messages API's smallest thinking budget, for a profile that turns thinking on without naming one.
 const ANTHROPIC_MIN_BUDGET = 1024;
 // A local server may load the weights first, minutes on a CPU; a hosted API that has not answered in a minute is down.
-export const LOCAL_SMOKE_TIMEOUT_MS = 5 * 60_000;
-export const REMOTE_SMOKE_TIMEOUT_MS = 60_000;
+const LOCAL_SMOKE_TIMEOUT_MS = 5 * 60_000;
+const REMOTE_SMOKE_TIMEOUT_MS = 60_000;
 // Long enough to show what the model wrote instead, short enough to sit on one row.
 const SNIPPET_CHARS = 120;
 
@@ -239,39 +240,21 @@ const anthropicRequest = (model: Model) => {
     return { ...base, max_tokens: SMOKE_MAX_TOKENS, ...opt("thinking", disabled) };
 };
 
-// The message a server put in its error body, in the shapes OpenAI, Anthropic, Ollama, vLLM and llama.cpp use.
-const ErrorMessageSchema = z.union([
-    z.object({ error: z.object({ message: z.string() }) }).transform((body) => body.error.message),
-    z.object({ error: z.string() }).transform((body) => body.error),
-    z.object({ message: z.string() }).transform((body) => body.message),
-    z.object({ detail: z.string() }).transform((body) => body.detail),
-]);
-
 const durationWords = (ms: number): string => (ms >= 120_000 ? `${Math.round(ms / 60_000)} minutes` : `${Math.round(ms / 1000)} seconds`);
 
-export const smokeTimeoutMs = (config: EndpointConfig): number => (isLocalModelServer(config.baseUrl) ? LOCAL_SMOKE_TIMEOUT_MS : REMOTE_SMOKE_TIMEOUT_MS);
-
-export interface SmokeOptions {
-    readonly fetchImpl: typeof fetch;
-    // Overrides the protocol's own timeout (smokeTimeoutMs); a test's knob.
-    readonly timeoutMs?: number;
-    readonly signal?: AbortSignal;
-}
-
 // One request, never retried here: the caller keeps the verdict and decides when to ask again.
-export const smokeTestToolCalls = async (config: EndpointConfig, model: Model, options: SmokeOptions): Promise<SmokeOutcome> => {
+export const smokeTestToolCalls = async (config: EndpointConfig, model: Model, fetchImpl: typeof fetch): Promise<SmokeOutcome> => {
     const anthropic = config.protocol === "anthropic";
     const url = anthropic ? `${unversionedBase(config.baseUrl)}/v1/messages` : `${versionedBase(config.baseUrl)}/chat/completions`;
-    const timeoutMs = options.timeoutMs ?? smokeTimeoutMs(config);
-    const signals = [AbortSignal.timeout(timeoutMs), ...(options.signal === undefined ? [] : [options.signal])];
+    const timeoutMs = isLocalModelServer(config.baseUrl) ? LOCAL_SMOKE_TIMEOUT_MS : REMOTE_SMOKE_TIMEOUT_MS;
     let response: Response;
     let text: string;
     try {
-        response = await options.fetchImpl(url, {
+        response = await fetchImpl(url, {
             method: "POST",
             headers: { ...endpointHeaders(config), "content-type": "application/json" },
             body: JSON.stringify(anthropic ? anthropicRequest(model) : openAiRequest(model)),
-            signal: AbortSignal.any(signals),
+            signal: AbortSignal.timeout(timeoutMs),
         });
         text = await response.text();
     } catch (error) {
@@ -282,7 +265,7 @@ export const smokeTestToolCalls = async (config: EndpointConfig, model: Model, o
         };
     }
     if (!response.ok) {
-        const message = parseJsonWith(text, ErrorMessageSchema) ?? text;
+        const message = serverWords(text) ?? text;
         const reason = `HTTP ${response.status}: ${snippet(message) || response.statusText}`;
         return isUnreachableError(response.status, message) ? { kind: "unreachable", reason } : { kind: "failed", reason };
     }

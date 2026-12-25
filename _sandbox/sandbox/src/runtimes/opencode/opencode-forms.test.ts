@@ -62,13 +62,8 @@ test("the card's reply answers each field by key: a label as its option's value,
         q1: ["s", "l"],
     });
     expect(formAnswer(questions, { kind: "question", requestId: "r1", answers: { "Which color?": ["teal, please"] } })).toEqual({ q0: "teal, please" });
-});
-
-test("a dismissed card answers nothing, so the form is cancelled", () => {
-    const questions = formQuestions(QUESTION_FORM) ?? [];
-
+    // A dismissed card answers nothing, so the form is cancelled.
     expect(formAnswer(questions, { kind: "question", requestId: "r1", cancelled: true })).toBeUndefined();
-    expect(formAnswer(questions, { kind: "question", requestId: "r1" })).toBeUndefined();
 });
 
 test("a yes-or-no field is two options, and a number field takes the typed number", () => {

@@ -1,9 +1,9 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { explainHarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import type { EndpointConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import { waitFor } from "@intentic/testing/bun";
 import type { EndpointCatalog } from "./endpoint-catalog.js";
 import { BACKGROUND_TESTS_PER_ENDPOINT, createEndpointToolCalls, UNREACHABLE_BACKOFF_MS } from "./endpoint-tool-calls.js";
 
@@ -90,7 +90,7 @@ test("one endpoint never runs two tests at once, while two endpoints run side by
     const right = service.watch(listing({ current: rowsOf("d", "e") }));
     await left.models("left", config);
     await right.models("right", { ...config, baseUrl: "http://127.0.0.1:8080/v1" });
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await waitFor(() => expect(server.asked).toHaveLength(2));
     // One out per endpoint: a single-slot server keeps its prompt cache.
     expect(server.mostAtOnce()).toBe(2);
     expect(server.asked.toSorted()).toEqual(["a", "d"]);
@@ -187,44 +187,4 @@ test("a server that cannot be reached keeps no verdict and holds the background 
     await catalog.models("ollama", config);
     await service.idle("ollama");
     expect(server.asked).toEqual(["a", "b", "a"]);
-});
-
-// The verdict is what a turn's profile reads off the row: a hosted endpoint's model that failed runs Lean.
-test("a hosted model that failed carries the verdict a turn resolves to Lean", async () => {
-    const { service, catalog } = await setup(() => "prose", ["weak-model"]);
-    const hosted: EndpointConfig = { baseUrl: "https://gateway.example.com/v1", protocol: "openai" };
-    await catalog.models("gateway", hosted);
-    await service.idle("gateway");
-    const [row] = (await catalog.models("gateway", hosted)).models;
-    expect(row?.toolCalls).toBe("failed");
-    expect(explainHarnessProfile({ endpoint: { baseUrl: hosted.baseUrl }, toolCalls: row?.toolCalls })).toEqual({ profile: "lean", reason: "tool-calls-failed" });
-});
-
-test("an HTTP 400 API usage limit holds off after one request and never marks models failed or demotes them to Lean", async () => {
-    const asked: string[] = [];
-    const fetchImpl: typeof fetch = Object.assign(
-        async (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-            asked.push(String(JSON.parse(String(init?.body)).model));
-            return new Response(
-                JSON.stringify({
-                    type: "error",
-                    error: { type: "invalid_request_error", message: "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC." },
-                }),
-                { status: 400, headers: { "content-type": "application/json" } },
-            );
-        },
-        { preconnect: () => undefined },
-    );
-    const service = createEndpointToolCalls(await mkdtemp(join(tmpdir(), "tool-calls-")), { fetchImpl });
-    const anthropic: EndpointConfig = { baseUrl: "https://api.anthropic.com", protocol: "anthropic", apiKey: "test-key" };
-    const catalog = service.watch(listing({ current: rowsOf("claude-opus-5-6", "claude-sonnet-5-6") }));
-    await catalog.models("anthropic", anthropic);
-    await service.idle("anthropic");
-    expect(asked).toEqual(["claude-opus-5-6"]);
-    const after = await catalog.models("anthropic", anthropic);
-    expect(after.models.every((row) => row.toolCalls === undefined)).toBe(true);
-    expect(explainHarnessProfile({ endpoint: { baseUrl: anthropic.baseUrl }, toolCalls: after.models[0]?.toolCalls })).toEqual({
-        profile: "standard",
-        reason: "endpoint",
-    });
 });

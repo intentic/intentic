@@ -10,7 +10,7 @@ import { CORE_BUILTINS, profileSettings } from "../../../agent/run/decide/harnes
 const NO_TOOLS: readonly PermissionRule[] = [{ action: "*", resource: "*", effect: "deny" }];
 
 // What of a turn its session's rules read.
-export interface SessionRulesTurn {
+interface SessionRulesTurn {
     readonly sealed?: true;
     // A turn in `default` mode, whose edits and fetches a person approves.
     readonly approves?: boolean;

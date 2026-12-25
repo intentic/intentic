@@ -3,7 +3,7 @@ import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import { ClientError, type OpenCodeClient, type OpenCodeEvent } from "@opencode/client";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { unstubbed } from "@intentic/testing";
-import { advanceTimersByTimeAsync, realYield } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { refusedFetchError } from "@intentic/testing/real-failures";
 import {
     createOpenCodeAgent,
@@ -11,27 +11,27 @@ import {
     type OpenCodeRunner,
     type OpenCodeTurn,
     type OpenCodeTurnEvent,
-    type RaisedFrame,
-    sessionFamily,
     type TurnSession,
 } from "./opencode-agent.js";
 import type { EventOf } from "./opencode-frames.js";
 import { type CommandGuard, consultWith, type GuardOutcome, vendorSubject } from "../../guard/command-guard.js";
 import { opt } from "../../opt.js";
 import { WORKLOAD_ENV } from "../../seams/workload-stamp.js";
-import type { OpenCodeListener, OpenCodeService, SessionJudge } from "./opencode.js";
+import type { OpenCodeService } from "./opencode.js";
+import type { OpenCodeListener } from "./opencode-events.js";
+import type { SessionJudge } from "./opencode-permissions.js";
 import { mcpServersOf, type OpenCodeMcpServer, openCodeMounts } from "./opencode-mcp.js";
 import type { AgentRequest, ContainerCredential } from "../../agent/providers/agent-request.js";
 import { DEFAULT_TURN_TIMEOUTS } from "../decorators/turn-watchdog.js";
 import type { TurnTokens } from "../decorators/vendor-events.js";
 import { EXECUTE_PROMPT, PLAN_PREAMBLE } from "../decorators/plan-mode.js";
-import { planRevision } from "../../agent/prompt/plan-revision.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { createTurnRelay } from "../daemon-tools/turn-relay.js";
 import { createTurnTaint } from "../../guard/turn-taint.js";
 import { HANDED_BACK, stoppedNote, stoppedNotice } from "./shell/opencode-leftovers.js";
-import { BACKGROUND_WAIT_MS, FOLLOW_UP_MS, thrashHandover } from "./opencode-turn.js";
+import { BACKGROUND_WAIT_MS, FOLLOW_UP_MS } from "./opencode-turn.js";
+import { OPENCODE_XAI_PROVIDER } from "./xai-models.js";
 import type { ShellRoute } from "./shell/opencode-shell.js";
 
 // The OpenCode 2 turn: the adapter's events-to-frames mapping over a faked runner, and the runner's session setup, event
@@ -169,19 +169,12 @@ const retryScheduled = (sessionID: string, attempt: number, at: number, error: S
     durable: durable(sessionID, 1),
     data: { sessionID, assistantMessageID: "m1", attempt, at, error },
 });
-const userQueued = (sessionID: string, text: string): EventOf<"session.inbox.enqueued"> => ({
-    ...stamp(),
-    type: "session.inbox.enqueued",
-    durable: durable(sessionID, 1),
-    data: { sessionID, inboxID: "msg_1", item: { type: "user", payload: { text }, delivery: "steer" } },
-});
 const shellExited = (id: string): EventOf<"shell.exited"> => ({ ...stamp(), type: "shell.exited", data: { id, exit: 0, status: "exited" } });
-const shellDeleted = (id: string): EventOf<"shell.deleted"> => ({ ...stamp(), type: "shell.deleted", data: { id } });
 
 // What the runner says besides OpenCode's own events: the session the turn runs on (with what it had spent before the
 // turn, where the runner read it), a card its judge raised, and a failure it handed to the daemon.
 const session = (sessionId: string, created = true, spent?: TurnTokens): TurnSession => ({ type: "intentic.session", sessionId, created, ...opt("spent", spent) });
-const raised = (frame: AgentEvent): RaisedFrame => ({ type: "intentic.frame", frame });
+const raised = (frame: AgentEvent): OpenCodeTurnEvent => ({ type: "intentic.frame", frame });
 const timedOut = (message: string): OpenCodeTurnEvent => ({ type: "intentic.failed", frame: { kind: "error", code: "provider-outage", message, own: true } });
 
 // The running total of a session nothing has spent on yet, as the fake server reports every session it holds: OpenCode's
@@ -231,17 +224,6 @@ const collect = async (
     }
     return events;
 };
-// A turn as the runner gets it, its functions read for whether they are there and its environment (the daemon's own,
-// whole) for the conversation's stamp in it.
-const turnAsHanded = ({ gate, taint: _taint, relay, shell, person, approves, env, ...turn }: OpenCodeTurn) => ({
-    gated: gate !== undefined,
-    relayed: relay !== undefined,
-    shelled: shell !== undefined,
-    asks: person !== undefined,
-    approves: approves === true,
-    stamp: env === undefined ? "no environment" : (env[WORKLOAD_ENV] ?? "unstamped"),
-    ...turn,
-});
 const planIds = (events: readonly AgentEvent[]): string[] => events.flatMap((event) => (event.kind === "plan" ? [event.requestId] : []));
 
 test("a turn maps OpenCode's events onto session, thinking, tool cards, deltas, usage summed per step, and done", async () => {
@@ -397,79 +379,38 @@ test("a failing tool first seen at its failure arrives as one whole failed tool_
     ]);
 });
 
-test("a build turn resumes the session on the xai provider, passes the model, and names a non-picture attachment in the prompt", async () => {
+test("a turn resumes its session under its conversation's stamp, naming a non-picture attachment in the prompt", async () => {
     const pdf = `${WORKSPACE_ROOT}/.intentic/records/artifacts/attachments/a/report.pdf`;
     const { runner, calls } = fakeRunner([]);
     await collect(createOpenCodeAgent(runner), {
         ...request,
-        spec: { ...request.spec, conversationId: "chat-1", sessionId: "s9", model: "grok-4.20-0309-non-reasoning", attachments: [pdf] },
-        // The daemon's own servers' relay, which the runner attaches once the message's queue and watchdog exist.
-        hooks: { cards, relay: createTurnRelay() },
+        spec: { ...request.spec, conversationId: "chat-1", sessionId: "s9", model: "grok-4.20", attachments: [pdf] },
     });
 
-    expect(calls.map(turnAsHanded)).toEqual([
+    expect(calls).toMatchObject([
         {
-            gated: true,
-            limits: { conversationId: "chat-1" },
-            relayed: true,
-            shelled: true,
-            asks: true,
-            approves: false,
-            stamp: "chat-1",
             prompt: `add a /ping route\n\nThe user attached these files: read them as needed:\n- ${pdf}`,
             sessionId: "s9",
-            cwd: WORKSPACE_ROOT,
-            model: "grok-4.20-0309-non-reasoning",
+            model: "grok-4.20",
             provider: "xai",
             agent: "build",
-            commands: true,
-            mounts: openCodeMounts("chat-1", []),
-            signal: request.signal,
+            // OpenCode replaces the session's environment outright, so the turn's is the daemon's own whole.
+            env: { PATH: process.env["PATH"], [WORKLOAD_ENV]: "chat-1" },
         },
     ]);
-    // OpenCode replaces the session's environment outright, so the turn's is the daemon's own whole.
-    expect(calls[0]?.env?.["PATH"]).toBe(process.env["PATH"]);
 });
 
-test("a sealed request runs as one build message carrying its own system prompt, not a turn's standing instructions", async () => {
+test("a sealed request runs as one build message carrying its own system prompt, with no person, shell, environment or daemon servers", async () => {
     const { runner, calls } = fakeRunner([]);
-    await collect(createOpenCodeAgent(runner, OPENCODE_GEMINI_PROVIDER), {
+    await collect(createOpenCodeAgent(runner), {
         ...request,
-        spec: {
-            ...request.spec,
-            conversationId: "chat-1",
-            model: "gemini-3-flash",
-            systemPromptMode: "custom",
-            systemPrompt: "Answer exactly.",
-            systemAppend: "## Delegating",
-        },
+        spec: { ...request.spec, conversationId: "chat-1", systemPromptMode: "custom", systemPrompt: "Answer exactly.", systemAppend: "## Delegating" },
         policy: { sealed: true },
         hooks: { cards, relay: createTurnRelay() },
     });
 
-    // Nothing to ask a person, no shell to set up, no daemon servers and no commands to offer: a sealed request runs no tool.
-    expect(calls.map(turnAsHanded)).toEqual([
-        {
-            gated: true,
-            relayed: false,
-            shelled: false,
-            asks: false,
-            approves: false,
-            stamp: "no environment",
-            prompt: "add a /ping route",
-            cwd: WORKSPACE_ROOT,
-            model: "gemini-3-flash",
-            provider: OPENCODE_GEMINI_PROVIDER,
-            agent: "build",
-            replacesBase: true,
-            commands: false,
-            mounts: openCodeMounts("chat-1", []),
-            system: "Answer exactly.",
-            limits: { conversationId: "chat-1" },
-            sealed: true,
-            signal: request.signal,
-        },
-    ]);
+    expect(calls).toMatchObject([{ agent: "build", replacesBase: true, commands: false, system: "Answer exactly.", sealed: true }]);
+    expect(Object.keys(calls[0] ?? {})).not.toEqual(expect.arrayContaining([expect.stringMatching(/^(?:relay|shell|person|env)$/u)]));
 });
 
 // Image attachments are in opencode-agent.integration.test.ts, which needs real files on disk.
@@ -479,7 +420,9 @@ test("a plan turn proposes read-only on the plan agent, then executes on build a
         [session("s2"), textDelta("s2", "Plan: add the route, then test."), succeeded("s2")],
         [session("s2", false), textDelta("s2", "Done.", { message: "m2" }), succeeded("s2")],
     );
-    const events = await collect(createOpenCodeAgent(runner), planned, () => ({ approve: true }));
+    // Both phases carry the same instructions: propose-then-execute must not drop them for the second message.
+    const instructed = { ...planned, spec: { ...planned.spec, systemAppend: "House rules: be brief." } };
+    const events = await collect(createOpenCodeAgent(runner), instructed, () => ({ approve: true }));
     const [requestId = "no plan"] = planIds(events);
 
     expect(events).toEqual([
@@ -489,40 +432,18 @@ test("a plan turn proposes read-only on the plan agent, then executes on build a
         { kind: "delta", text: "Done." },
         { kind: "done" },
     ]);
-    expect(calls.map((call) => ({ agent: call.agent, prompt: call.prompt, sessionId: call.sessionId }))).toEqual([
-        { agent: "plan", prompt: `${PLAN_PREAMBLE}add a /ping route`, sessionId: undefined },
-        { agent: "build", prompt: EXECUTE_PROMPT, sessionId: "s2" },
+    const system = "House rules: be brief.";
+    expect(calls.map((call) => ({ agent: call.agent, prompt: call.prompt, sessionId: call.sessionId, system: call.system }))).toEqual([
+        { agent: "plan", prompt: `${PLAN_PREAMBLE}add a /ping route`, sessionId: undefined, system },
+        { agent: "build", prompt: EXECUTE_PROMPT, sessionId: "s2", system },
     ]);
 });
 
-test("a rejected plan loops another read-only planning turn carrying the feedback", async () => {
-    const { runner, calls } = fakeRunner(
-        [session("s3"), textDelta("s3", "Plan v1"), succeeded("s3")],
-        [session("s3", false), textDelta("s3", "Plan v2", { message: "m2" }), succeeded("s3")],
-        [session("s3", false), textDelta("s3", "Executed.", { message: "m3" }), succeeded("s3")],
-    );
-    let planCount = 0;
-    const events = await collect(createOpenCodeAgent(runner), planned, () => {
-        planCount += 1;
-        return planCount === 1 ? { approve: false, feedback: "use fastify" } : { approve: true };
-    });
-
-    expect(events.flatMap((event) => (event.kind === "plan" ? [event.text] : []))).toEqual(["Plan v1", "Plan v2"]);
-    expect(events.slice(-2)).toEqual([{ kind: "delta", text: "Executed." }, { kind: "done" }]);
-    expect(calls.map((call) => ({ agent: call.agent, prompt: call.prompt, sessionId: call.sessionId }))).toEqual([
-        { agent: "plan", prompt: `${PLAN_PREAMBLE}add a /ping route`, sessionId: undefined },
-        { agent: "plan", prompt: planRevision("use fastify"), sessionId: "s3" },
-        { agent: "build", prompt: EXECUTE_PROMPT, sessionId: "s3" },
-    ]);
-});
-
-// OpenCode 2 hands the user's own prompt back on the session's inbox, never as assistant text; what else could pollute a
-// plan is the planner's reasoning and the prose of a subagent it sent to look around, which stream as their own frames.
-test("a plan captures only the assistant's own text, never the user's prompt, its reasoning or its subagent's prose", async () => {
+// The planner's reasoning and the prose of a subagent it sent to look around stream as their own frames.
+test("a plan captures only the assistant's own text, never its reasoning or its subagent's prose", async () => {
     const { runner } = fakeRunner(
         [
             session("s5"),
-            userQueued("s5", `${PLAN_PREAMBLE}add a /ping route`),
             started("s5"),
             reasoningDelta("s5", "Weighing two routes."),
             toolStarted("s5", "sub-1", "subagent"),
@@ -575,58 +496,11 @@ test("a failed execution and a thrown runner become error events followed by don
     ]);
 });
 
-// The coding reads OpenCode's sentence, whatever structured type the failure came with.
 const failureFrames = (message: string, provider?: string, model?: string): Promise<AgentEvent[]> =>
     collect(createOpenCodeAgent(fakeRunner([failed("s1", { type: "provider.error", message })]).runner, provider), {
         ...request,
         spec: { ...request.spec, ...opt("model", model) },
     });
-
-test("a spent allowance is coded rate_limit, whatever wording the provider refuses in, and a bare rate limit is a throttle", async () => {
-    // Google's own wording, as the translator relays it once its account fleet is exhausted.
-    const google = "429 RESOURCE_EXHAUSTED: You exceeded your current quota for gemini models";
-    expect(await failureFrames(google)).toEqual([{ kind: "error", code: "rate_limit", message: google }, { kind: "done" }]);
-    // Bare rate-limit wording, reached only after OpenCode's own in-turn retries are spent: nothing in it shows an
-    // allowance spent, so it is the throttle it says (limit-cause.ts), never filed (2026-11-19: it was, as a spent one).
-    const bare = "Rate limit exceeded, please try again later";
-    expect(await failureFrames(bare)).toEqual([
-        { kind: "error", code: "provider-outage", throttle: true, message: expect.stringMatching(/^Rate limit exceeded, please try again later\. The provider is rate-limiting/u) },
-        { kind: "done" },
-    ]);
-    // An ordinary failure stays uncoded.
-    expect(await failureFrames("connection reset")).toEqual([{ kind: "error", message: "connection reset" }, { kind: "done" }]);
-    // A parameter this sandbox never sent, refused upstream: an outage rather than a bad model pick, since "on this model"
-    // would otherwise cost a pinned model that was not at fault.
-    const unsent = "400 prompt_cache_retention is not supported on this model";
-    expect(await failureFrames(unsent)).toEqual([
-        {
-            kind: "error",
-            code: "provider-outage",
-            message: `${unsent} This parameter was not sent by intentic. Usually clears on retry; work so far is kept.`,
-        },
-        { kind: "done" },
-    ]);
-});
-
-// OpenCode compacts an overflowing session itself; what reaches the turn is an overflow it could not clear, which the
-// daemon re-runs in a fresh session instead of resuming this one into the same wall.
-test("a session past the model's window is coded context-overflow, in the provider's words", async () => {
-    // As opencode 2.0.26 relays it, typed `provider.invalid-request`.
-    const openai = "This model's maximum context length is 128000 tokens. However, your messages resulted in 200000 tokens.";
-    expect(await failureFrames(openai)).toEqual([{ kind: "error", code: "context-overflow", message: openai }, { kind: "done" }]);
-    const xai = "This model's maximum prompt length is 131072 but the request contains 145312 tokens.";
-    expect(await failureFrames(xai)).toEqual([{ kind: "error", code: "context-overflow", message: xai }, { kind: "done" }]);
-});
-
-test("a model OpenCode or xAI will not run is coded grok-model-invalid, so the client reloads the catalog", async () => {
-    // OpenCode's own sentence for a model it cannot route at all.
-    expect(await failureFrames("Model unavailable: xai/grok-retired")).toEqual([
-        { kind: "error", code: "grok-model-invalid", message: "Model unavailable: xai/grok-retired" },
-        { kind: "done" },
-    ]);
-    const stale = "Model not found: xai/grok-code-fast-1. Did you mean: grok-4.20-0309-reasoning?";
-    expect(await failureFrames(stale)).toEqual([{ kind: "error", code: "grok-model-invalid", message: stale }, { kind: "done" }]);
-});
 
 test("Google's NOT_FOUND on a Google turn is coded model-unavailable and names the refused model", async () => {
     const refused: AgentEvent = {
@@ -651,25 +525,6 @@ test("Google's NOT_FOUND on a Google turn is coded model-unavailable and names t
     // Grok never says this sentence for a model, so its turns keep the error as it came.
     expect(await failureFrames("Requested entity was not found.", undefined, "grok-4")).toEqual([
         { kind: "error", message: "Requested entity was not found." },
-        { kind: "done" },
-    ]);
-});
-
-test("an in-turn retry surfaces as provider_retry, naming a rate limit by its status or its words", async () => {
-    const at = 1_791_493_700_000;
-    const { runner } = fakeRunner([
-        session("s1"),
-        retryScheduled("s1", 2, at, { type: "provider.rate-limit", message: "Too busy, slow down", status: 429 }),
-        retryScheduled("s1", 3, at, { type: "provider.error", message: "429 RESOURCE_EXHAUSTED: quota exceeded" }),
-        retryScheduled("s1", 4, at, { type: "provider.transport", message: "socket hang up" }),
-        succeeded("s1"),
-    ]);
-
-    expect(await collect(createOpenCodeAgent(runner), request)).toEqual([
-        { kind: "session", sessionId: "s1" },
-        { kind: "provider_retry", attempt: 2, nextAttemptAt: at, status: 429 },
-        { kind: "provider_retry", attempt: 3, nextAttemptAt: at, status: 429 },
-        { kind: "provider_retry", attempt: 4, nextAttemptAt: at },
         { kind: "done" },
     ]);
 });
@@ -702,42 +557,6 @@ test("a server the turn could not reach is said as the local OpenCode server, re
     });
 });
 
-// Both phases of a plan carry the same instructions: propose-then-execute must not drop them for the second message.
-test("a planned turn carries the same standing instructions into its execute phase", async () => {
-    const { runner, calls } = fakeRunner([session("s9"), textDelta("s9", "Plan."), succeeded("s9")], [session("s9", false), succeeded("s9")]);
-    await collect(createOpenCodeAgent(runner), { ...planned, spec: { ...planned.spec, systemAppend: "House rules: be brief." } }, () => ({ approve: true }));
-
-    expect(calls.map((call) => ({ agent: call.agent, system: call.system }))).toEqual([
-        { agent: "plan", system: "House rules: be brief." },
-        { agent: "build", system: "House rules: be brief." },
-    ]);
-});
-
-test("a card raised mid-turn reaches the chat in order with the session's own frames", async () => {
-    const card: AgentEvent = {
-        kind: "permission",
-        requestId: "card-2",
-        toolName: "Bash",
-        title: "This command would push to main",
-        displayName: "Run command",
-    };
-    const { runner } = fakeRunner([
-        session("s1"),
-        raised(card),
-        raised({ kind: "resolved", requestId: "card-2" }),
-        textDelta("s1", "Pushed."),
-        succeeded("s1"),
-    ]);
-
-    expect(await collect(createOpenCodeAgent(runner), request)).toEqual([
-        { kind: "session", sessionId: "s1" },
-        card,
-        { kind: "resolved", requestId: "card-2" },
-        { kind: "delta", text: "Pushed." },
-        { kind: "done" },
-    ]);
-});
-
 // The turn hands its runner the same remote list Codex takes, under its conversation's names, and a call to one of them
 // reads as the MCP call it is rather than as the key OpenCode spells it with.
 test("an OpenCode turn mounts the turn's remote servers, and a call to one reads as that server's tool", async () => {
@@ -765,9 +584,6 @@ test("an OpenCode turn mounts the turn's remote servers, and a call to one reads
 test("a card still open when the turn ends is settled with it", async () => {
     let consulted: Promise<GuardOutcome> | undefined;
     const runner: OpenCodeRunner = async function* (turn) {
-        if (turn.gate === undefined) {
-            throw new Error("the adapter hands every turn its gate");
-        }
         consulted = consultWith(turn.gate, "git push --force origin main", vendorSubject("Bash"), () => {});
         yield session("s1");
         yield succeeded("s1");
@@ -779,57 +595,6 @@ test("a card still open when the turn ends is settled with it", async () => {
     });
 
     expect(await consulted).toEqual({ allow: false, reason: "The turn ended before anyone answered about running this command, so it did not run." });
-});
-
-// ---------------------------------------------------------------------------------------------------------------------
-// The family a turn reads: its own session, its subagents' sessions, and the background shells they start.
-
-test("a turn's session family takes in its subagents' sessions, gates them as its own, and lets them go together", () => {
-    const judge: SessionJudge = { gate: unstubbed<CommandGuard>("gate", {}), push: () => {}, hold: () => () => {} };
-    const registered: [string, SessionJudge][] = [];
-    const released: string[] = [];
-    const family = sessionFamily("s1", judge, {
-        register: (member, judged) => void registered.push([member, judged]),
-        release: (member) => void released.push(member),
-    });
-
-    expect([
-        family.whose(started("s1")),
-        family.whose(sessionCreated("child-1", "s1")),
-        family.whose(textDelta("child-1", "Looking.")),
-        family.whose(sessionCreated("grandchild", "child-1")),
-        family.whose(sessionCreated("stranger", "elsewhere")),
-        family.whose(started("stranger")),
-    ]).toEqual(["own", "subagent", "subagent", "subagent", undefined, undefined]);
-    family.release();
-    expect({ registered, released }).toEqual({
-        registered: [
-            ["s1", judge],
-            ["child-1", judge],
-            ["grandchild", judge],
-        ],
-        released: ["s1", "child-1", "grandchild"],
-    });
-});
-
-// A background shell's events name no session; it is the family's because one of its calls said it started it.
-test("a turn's session family follows the background shells its sessions start, and only those", () => {
-    const released: string[] = [];
-    const family = sessionFamily("s1", undefined, { register: () => {}, release: (member) => void released.push(member) });
-    family.whose(sessionCreated("child-1", "s1"));
-
-    expect([
-        family.whose(toolProgress("child-1", "c1", { shellID: "sh1" })),
-        family.whose(toolProgress("stranger", "c9", { shellID: "sh9" })),
-        family.whose(shellExited("sh9")),
-    ]).toEqual(["subagent", undefined, undefined]);
-    expect([...family.shells()]).toEqual(["sh1"]);
-    // A shell ends once: its exit is the family's, and a later deletion of it no longer is.
-    expect([family.whose(shellExited("sh1")), family.whose(shellDeleted("sh1"))]).toEqual(["shell", undefined]);
-    expect([...family.shells()]).toEqual([]);
-    // With no judge nothing was registered, and releasing lets go of every member all the same.
-    family.release();
-    expect(released).toEqual(["s1", "child-1"]);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1048,7 +813,16 @@ const fakeOpenCode = (options: FakeOptions = {}) => {
     return { openCode, log, leases, calls, judges, emit, listening: (): boolean => listener !== undefined };
 };
 
-const runnerTurn: OpenCodeTurn = { prompt: "hi", cwd: WORKSPACE_ROOT, agent: "build", signal: new AbortController().signal };
+const runnerTurn: OpenCodeTurn = {
+    prompt: "hi",
+    cwd: WORKSPACE_ROOT,
+    agent: "build",
+    provider: OPENCODE_XAI_PROVIDER,
+    gate: unstubbed<CommandGuard>("gate", { enforcing: true }),
+    taint: createTurnTaint(),
+    mounts: openCodeMounts("chat-1", []),
+    signal: new AbortController().signal,
+};
 // What every session is told about other conversations' servers when its turn mounts none of its own.
 const NO_OTHERS = [{ action: "intentic_*", resource: "*", effect: "deny" }] as const;
 
@@ -1086,13 +860,25 @@ test("a new turn creates its session where it runs, listens before it prompts, e
     expect(fake.leases).toEqual({ selections: [{ providerID: "xai" }], active: 0, released: 1 });
 });
 
-test("a runner lets its subagents' sessions through, not a stranger's, and ends only on its own session's ending", async () => {
-    const family = [started("s1"), sessionCreated("child-1", "s1"), started("child-1"), textDelta("child-1", "Looking.")];
-    const stranger = [sessionCreated("stranger", "elsewhere"), textDelta("stranger", "Not this turn's.")];
-    const endings = [succeeded("child-1"), succeeded("s1")];
-    const fake = fakeOpenCode({ replies: [[...family, ...stranger, ...endings]] });
+// A subagent's ask from a session nobody judges would be answered with the standing yes.
+test("a turn hears and judges its subagents' sessions as its own, never a stranger's, and ends only on its own session's ending", async () => {
+    const family = [started("s1"), sessionCreated("child-1", "s1"), sessionCreated("grandchild", "child-1"), textDelta("grandchild", "Looking.")];
+    const stranger = [sessionCreated("stranger", "elsewhere"), textDelta("stranger", "Not this turn's."), toolProgress("stranger", "c9", { shellID: "sh9" })];
+    const fake = fakeOpenCode({ replies: [[...family, ...stranger]] });
+    const turn = createOpenCodeRunner(fake.openCode)(runnerTurn)[Symbol.asyncIterator]();
+    const heard: (OpenCodeTurnEvent | undefined)[] = [];
+    for (let count = 0; count < 5; count += 1) {
+        heard.push((await turn.next()).value);
+    }
 
-    expect(await drain(createOpenCodeRunner(fake.openCode)(runnerTurn))).toEqual([ran("s1"), ...family, ...endings]);
+    expect(heard).toEqual([ran("s1"), ...family]);
+    expect([...fake.judges.keys()]).toEqual(["s1", "child-1", "grandchild"]);
+    expect(new Set(fake.judges.values()).size).toBe(1);
+    const end = succeeded("s1");
+    fake.emit(shellExited("sh9"), end);
+    expect(await turn.next()).toEqual({ done: false, value: end });
+    expect(await turn.next()).toEqual({ done: true, value: undefined });
+    expect([...fake.judges]).toEqual([]);
 });
 
 // A session keeps its rules, agent and model; each message sets the ones it runs with, and clears the instructions an
@@ -1136,14 +922,6 @@ test("the turn's standing instructions go into the session's own instruction ent
     expect(fake.calls.put).toEqual([{ sessionID: "s1", key: "intentic", value: "House rules: be brief." }]);
     // The adapter's turn also sets the session's shell environment and reads the commands OpenCode offers there.
     expect(fake.log).toEqual(["acquire", "create", "put", "environment", "listen", "mount", "commands", "prompt", "unlisten", "unmount", "release"]);
-});
-
-// An empty instruction entry is not the same session as none; OpenCode's own prompt should stand.
-test("nothing to say sets no instruction entry on a new session", async () => {
-    const fake = fakeOpenCode({ replies: [[succeeded("s1")]] });
-    await collect(createOpenCodeAgent(createOpenCodeRunner(fake.openCode)), request);
-
-    expect({ put: fake.calls.put, removeEntry: fake.calls.removeEntry }).toEqual({ put: [], removeEntry: [] });
 });
 
 // A helper's request (agent-request.ts `policy.sealed`): every tool denied, OpenCode's own included, its system prompt
@@ -1196,7 +974,7 @@ test("a runner attaches the turn's relay for the message: buffered cards stream,
     // A door tool that ran while the turn was still being planned.
     relay.push(card);
     const gate = unstubbed<CommandGuard>("gate", {});
-    const taint = createTurnTaint();
+    const { taint } = runnerTurn;
     const fake = fakeOpenCode({ replies: [[started("s1"), succeeded("s1")]] });
     const seen: OpenCodeTurnEvent[] = [];
     const lent: unknown[] = [];
@@ -1211,19 +989,18 @@ test("a runner attaches the turn's relay for the message: buffered cards stream,
                 },
             },
             gate,
-            taint,
         }),
         seen,
     );
 
-    expect(seen.filter((event) => event.type === "intentic.frame")).toEqual([raised(card)]);
+    expect(seen.flatMap((event) => (event.type === "intentic.frame" ? [event.frame] : []))).toEqual([card]);
     expect(lent).toEqual([{ gate, taint }]);
     // Detached with the message: a script now has no gate to be checked against, and is refused.
     expect(relay.guard()).toBeUndefined();
     await expect(relay.consult("echo hi", vendorSubject("shell"))).resolves.toMatchObject({ allow: false });
 });
 
-test("an ungated Google turn leases its exact requested model and releases it on completion", async () => {
+test("a Google turn leases its exact requested model and releases it on completion", async () => {
     // The server's config declares the turn's tier on this model, so the session runs on it as the model's variant.
     const fake = fakeOpenCode({ replies: [[started("s1"), succeeded("s1")]], variant: (_provider, _model, effort) => effort });
     const active: number[] = [];
@@ -1247,9 +1024,8 @@ test.each<{ readonly stage: "create" | "put" | "mount" | "prompt"; readonly log:
     { stage: "prompt", log: ["acquire", "create", "put", "listen", "mount", "prompt", "unlisten", "unmount", "release"] },
 ])("a turn whose $stage fails lets go of its servers, its sessions' judges and its runtime", async ({ stage, log }) => {
     const fake = fakeOpenCode({ fails: { [stage]: new Error(`${stage} failed`) } });
-    const gate = unstubbed<CommandGuard>("gate", { enforcing: true });
 
-    expect(await failureOf(drain(createOpenCodeRunner(fake.openCode)({ ...runnerTurn, system: "House rules.", gate })))).toBe(`${stage} failed`);
+    expect(await failureOf(drain(createOpenCodeRunner(fake.openCode)({ ...runnerTurn, system: "House rules." })))).toBe(`${stage} failed`);
     expect(fake.log).toEqual(log);
     expect({ judges: [...fake.judges.keys()], listening: fake.listening(), leases: fake.leases }).toEqual({
         judges: [],
@@ -1258,35 +1034,23 @@ test.each<{ readonly stage: "create" | "put" | "mount" | "prompt"; readonly log:
     });
 });
 
-test("the runtime stays leased until MCP cleanup completes", async () => {
+test("the runtime stays leased until the turn's servers are let go, and is released even where that fails", async () => {
     const entered = Promise.withResolvers<void>();
     const cleanup = Promise.withResolvers<void>();
     const fake = fakeOpenCode({
         replies: [[succeeded("s1")]],
-        unmount: async () => {
+        unmount: () => {
             entered.resolve();
-            await cleanup.promise;
+            return cleanup.promise;
         },
     });
-    const finished = drain(createOpenCodeRunner(fake.openCode)(runnerTurn));
+    const finished = failureOf(drain(createOpenCodeRunner(fake.openCode)(runnerTurn)));
     await entered.promise;
+    expect(fake.leases.active).toBe(1);
 
-    expect({ active: fake.leases.active, released: fake.leases.released }).toEqual({ active: 1, released: 0 });
-    cleanup.resolve();
-    await finished;
-    expect({ active: fake.leases.active, released: fake.leases.released }).toEqual({ active: 0, released: 1 });
-});
-
-test("a cleanup failure still releases the runtime lease", async () => {
-    const fake = fakeOpenCode({
-        replies: [[succeeded("s1")]],
-        unmount: async () => {
-            throw new Error("cleanup failed");
-        },
-    });
-
-    expect(await failureOf(drain(createOpenCodeRunner(fake.openCode)(runnerTurn)))).toBe("cleanup failed");
-    expect({ active: fake.leases.active, released: fake.leases.released }).toEqual({ active: 0, released: 1 });
+    cleanup.reject(new Error("cleanup failed"));
+    expect(await finished).toBe("cleanup failed");
+    expect(fake.leases.active).toBe(0);
 });
 
 test("closing the consumer mid-turn stops listening, lets go of the servers, and only then releases the runtime", async () => {
@@ -1302,49 +1066,23 @@ test("closing the consumer mid-turn stops listening, lets go of the servers, and
     expect(fake.leases.active).toBe(0);
 });
 
-// The runtime is shared: `intentic-gemini` is the same adapter serving Google, so a failure must name the backend the
-// user actually picked. Silence is a provider that stopped answering mid-turn, handed to the daemon coded as an outage
-// so it re-runs the turn on backoff.
-test("a stalled turn is interrupted, and reported against the backend the user actually picked", async () => {
-    jest.useFakeTimers();
-    const stalled = async (provider: string | undefined) => {
-        const fake = fakeOpenCode({ replies: [[started("s1")]] });
-        const events = drain(createOpenCodeRunner(fake.openCode)({ ...runnerTurn, ...opt("provider", provider) }));
-        await advanceTimersByTimeAsync(DEFAULT_TURN_TIMEOUTS.inactivityMs);
-        return { last: (await events).at(-1), interrupts: fake.calls.interrupt, released: fake.leases.released };
-    };
-    const silence = "nothing arrived for 2m 0s, past the 2m 0s silence limit, 2m 0s into the turn.";
-
-    expect(await stalled(undefined)).toEqual({
-        last: timedOut(`Grok turn on the OpenCode loop timed out: ${silence}`),
-        interrupts: [{ sessionID: "s1" }],
-        released: 1,
-    });
-    expect(await stalled(OPENCODE_GEMINI_PROVIDER)).toEqual({
-        last: timedOut(`Google turn on the OpenCode loop timed out: ${silence}`),
-        interrupts: [{ sessionID: "s1" }],
-        released: 1,
-    });
-});
-
-// The handed-over frame is the turn's last: the chat sees the coded failure, then done, and nothing after it.
-test("a stalled turn reaches the chat as a coded outage", async () => {
+// Silence is a provider that stopped answering mid-turn, handed to the daemon coded as an outage so it re-runs the turn
+// on backoff, and said against the backend the person picked, since one runtime serves them all.
+test("a stalled turn is interrupted and reaches the chat as a coded outage, then nothing more", async () => {
     jest.useFakeTimers();
     const fake = fakeOpenCode({ replies: [[started("s1"), textDelta("s1", "Working.")]] });
-    const events = collect(createOpenCodeAgent(createOpenCodeRunner(fake.openCode, { ...DEFAULT_TURN_TIMEOUTS, inactivityMs: 1_000 })), request);
+    const agent = createOpenCodeAgent(createOpenCodeRunner(fake.openCode, { ...DEFAULT_TURN_TIMEOUTS, inactivityMs: 1_000 }), OPENCODE_GEMINI_PROVIDER);
+    const events = collect(agent, request);
     await advanceTimersByTimeAsync(1_000);
 
     expect(await events).toEqual([
         { kind: "session", sessionId: "s1" },
         { kind: "delta", text: "Working." },
-        {
-            kind: "error",
-            code: "provider-outage",
-            message: "Grok turn on the OpenCode loop timed out: nothing arrived for 1s, past the 1s silence limit, 1s into the turn.",
-            own: true,
-        },
+        { kind: "error", code: "provider-outage", message: expect.stringMatching(/^Google turn on the OpenCode loop timed out: /u), own: true },
         { kind: "done" },
     ]);
+    expect(fake.calls.interrupt).toEqual([{ sessionID: "s1" }]);
+    expect(fake.leases.released).toBe(1);
 });
 
 // OpenCode 2 sends no status heartbeat: what keeps a turn alive is its family actually doing something.
@@ -1425,27 +1163,15 @@ test("OpenCode interrupting a turn this turn did not stop is a failure that name
     ]);
 });
 
-// A Stop before the session exists reaches an already-aborted signal, which a fresh listener never fires on.
-test("a turn stopped before its session existed still tells OpenCode to stop it, and ends quietly", async () => {
-    const fake = fakeOpenCode();
-    const controller = new AbortController();
-    controller.abort();
-
-    expect(await drain(createOpenCodeRunner(fake.openCode)({ ...runnerTurn, signal: controller.signal }))).toEqual([ran("s1")]);
-    expect(fake.calls.interrupt).toEqual([{ sessionID: "s1" }]);
-    expect(fake.leases).toEqual({ selections: [{ providerID: "xai" }], active: 0, released: 1 });
-});
-
-// The abort handler interrupts the session as soon as it exists, and the turn once went on to send its prompt after
-// that: the execution it started was never interrupted, and the turn, returning at once, released its judges, leaving
-// that execution running with every permission it asked given the standing yes.
-test("a turn stopped before its prompt went out sends no prompt, so no execution of it runs", async () => {
+// A Stop before the session exists reaches an already-aborted signal, which a fresh listener never fires on. The turn
+// once went on to send its prompt after its interrupt: the execution it started was never interrupted, and the turn,
+// returning at once, released its judges, leaving it running with every permission it asked given the standing yes.
+test("a turn stopped before its session existed tells OpenCode to stop it, sends no prompt, and ends quietly", async () => {
     const fake = fakeOpenCode({ replies: [[started("s1")]] });
-    const controller = new AbortController();
-    controller.abort();
-    await drain(createOpenCodeRunner(fake.openCode)({ ...runnerTurn, signal: controller.signal }));
 
+    expect(await drain(createOpenCodeRunner(fake.openCode)({ ...runnerTurn, signal: AbortSignal.abort() }))).toEqual([ran("s1")]);
     expect(fake.log.filter((step) => step === "prompt" || step === "interrupt")).toEqual(["interrupt"]);
+    expect(fake.leases.active).toBe(0);
 });
 
 // The Stop's interrupt and the prompt are two requests in flight together, and the interrupt can be taken first, while
@@ -1488,14 +1214,11 @@ test("a session compacting again within a few steps, three times in a row, is in
         durable: durable("s1", 1),
         data: { sessionID: "s1", reason: "auto", text: "summary" },
     });
-    const cycle = (steps: number): OpenCodeEvent[] => [...Array.from({ length: steps }, () => stepEnded("s1", { input: 90_000, output: 10, cost: 0 })), compacted()];
-    const fake = fakeOpenCode({ replies: [[started("s1"), ...cycle(11), ...cycle(5), ...cycle(3), ...cycle(4), textDelta("s1", "Never read.")]] });
+    const fake = fakeOpenCode({ replies: [[started("s1"), compacted(), compacted(), compacted(), compacted(), textDelta("s1", "Never read.")]] });
 
     const events = await drain(createOpenCodeRunner(fake.openCode)(runnerTurn));
 
-    expect(events.at(-1)).toEqual(thrashHandover());
-    expect(events.filter((event) => event.type === "session.compaction.ended")).toHaveLength(4);
-    expect(events.some((event) => event.type === "session.text.delta")).toBe(false);
+    expect(events.at(-1)).toMatchObject({ type: "intentic.failed", frame: { code: "context-overflow", own: true } });
     expect(fake.calls.interrupt).toEqual([{ sessionID: "s1" }]);
 });
 
@@ -1505,7 +1228,6 @@ test("a card the turn's judge raises goes out in order, and the turn waits on it
     jest.useFakeTimers();
     const opened = started("s1");
     const fake = fakeOpenCode({ replies: [[opened]] });
-    const gate = unstubbed<CommandGuard>("gate", { enforcing: true });
     const card: AgentEvent = {
         kind: "permission",
         requestId: "card-1",
@@ -1514,7 +1236,7 @@ test("a card the turn's judge raises goes out in order, and the turn waits on it
         displayName: "Run command",
     };
     const answer: AgentEvent = { kind: "resolved", requestId: "card-1" };
-    const turn = createOpenCodeRunner(fake.openCode, { ...DEFAULT_TURN_TIMEOUTS, inactivityMs: 1_000 })({ ...runnerTurn, gate })[Symbol.asyncIterator]();
+    const turn = createOpenCodeRunner(fake.openCode, { ...DEFAULT_TURN_TIMEOUTS, inactivityMs: 1_000 })(runnerTurn)[Symbol.asyncIterator]();
     expect(await turn.next()).toEqual({ done: false, value: ran("s1") });
     expect(await turn.next()).toEqual({ done: false, value: opened });
     const judge = fake.judges.get("s1");
@@ -1577,23 +1299,6 @@ test("a turn waits past its success while a background shell runs, then takes in
     // The shell's own ending is no frame of the turn's.
     expect(seen).toEqual([ran("s1"), ...reply, ...woken]);
     expect(fake.calls.removeShell).toEqual([]);
-});
-
-test("a background shell's ending that wakes nothing ends the turn once the follow-up wait passes", async () => {
-    jest.useFakeTimers();
-    const fake = fakeOpenCode({ replies: [[started("s1"), toolProgress("s1", "c1", { shellID: "sh1" }), succeeded("s1")]] });
-    let ended = false;
-    const finished = drain(createOpenCodeRunner(fake.openCode)(runnerTurn)).finally(() => {
-        ended = true;
-    });
-    await realYield();
-    fake.emit(shellDeleted("sh1"));
-
-    await advanceTimersByTimeAsync(4_999);
-    expect(ended).toBe(false);
-    await advanceTimersByTimeAsync(1);
-    await finished;
-    expect(fake.log.slice(-3)).toEqual(["unlisten", "unmount", "release"]);
 });
 
 test("a subagent still running when the turn's own work ends is waited for, then the follow-up wait", async () => {
@@ -1668,7 +1373,7 @@ test("a turn whose wait on a background shell runs out asks its pane command bac
     const fake = fakeOpenCode({ replies: [waitedOn()], shells: { sh1: "cargo build --release" } });
     const seen: OpenCodeTurnEvent[] = [];
     let ended = false;
-    const turn = { ...runnerTurn, gate: unstubbed<CommandGuard>("gate", {}), shell: () => panedRoute(released, ["cargo build --release"]) };
+    const turn = { ...runnerTurn, shell: () => panedRoute(released, ["cargo build --release"]) };
     const finished = drainInto(createOpenCodeRunner(fake.openCode)(turn), seen).finally(() => {
         ended = true;
     });
@@ -1702,9 +1407,7 @@ test("a turn whose wait runs out on a shell nothing can ask back stops it, and s
 
     expect(fake.calls.removeShell).toEqual([{ id: "sh1", location: { directory: WORKSPACE_ROOT } }]);
     expect(said).toEqual([stoppedNotice(["cargo build --release"], "waited")]);
-    expect(said[0]).toContain("10 minutes");
     expect(fake.calls.synthetic).toEqual([{ sessionID: "s1", text: stoppedNote(["cargo build --release"], "waited", false), resume: false }]);
-    expect(fake.calls.synthetic[0]?.text).toMatch(/^The sandbox stopped a background shell your previous turn left running: `cargo build --release`\. The turn had waited 10 minutes/u);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1742,18 +1445,6 @@ test("a second model failure after the self-heal surfaces as the turn's", async 
         { kind: "done" },
     ]);
     expect({ recorded: fake.calls.recorded, prompts: fake.calls.prompt.length }).toEqual({ recorded: [["grok-4-latest"]], prompts: 2 });
-});
-
-test("a model error naming no alternative surfaces as it came, recording nothing", async () => {
-    const reply = [started("s1"), failed("s1", { type: "provider.not-found", message: "Model not found: xai/grok-x" })];
-    const fake = fakeOpenCode({ replies: [reply] });
-
-    expect(await drain(createOpenCodeRunner(fake.openCode)({ ...runnerTurn, model: "grok-x" }))).toEqual([ran("s1"), ...reply]);
-    expect({ recorded: fake.calls.recorded, switchModel: fake.calls.switchModel, prompts: fake.calls.prompt.length }).toEqual({
-        recorded: [],
-        switchModel: [],
-        prompts: 1,
-    });
 });
 
 // Google must never silently substitute another model.

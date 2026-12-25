@@ -12,7 +12,7 @@ import { isToolEvent, stepTokens, type ToolCards, type ToolEvent } from "./openc
 // stream does: the subagent itself as `subagent` frames, its own calls, thinking and prose tagged with the call's id.
 
 // OpenCode's name for the tool that starts a subagent.
-export const SUBAGENT_TOOL = "subagent";
+const SUBAGENT_TOOL = "subagent";
 
 // A subagent call's input and progress metadata, read tolerantly: another shape reads as absent, never as a throw.
 const SubagentInputSchema = z.object({ agent: z.string().optional().catch(undefined), description: z.string().optional().catch(undefined) }).catch({});
@@ -27,7 +27,7 @@ const reportOf = (output: string): string => (SUBAGENT_RESULT.exec(output)?.[1] 
 // Events a subagent's session sends before its call names that session are held, up to this many each.
 const HELD_PER_SESSION = 500;
 
-export interface OpenCodeSubagents {
+interface OpenCodeSubagents {
     // What a parent's tool event says beyond its own card, for a subagent call: the subagent's birth, the session it runs
     // in, its ending. Nothing for any other tool.
     readonly call: (event: ToolEvent) => AgentEvent[];

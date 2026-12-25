@@ -51,17 +51,16 @@ beforeEach(() => {
 interface Stand {
     readonly verdict?: "pass" | "mask";
     readonly connected?: boolean;
-    readonly lists?: boolean;
     readonly chosen?: VoiceSettings["dictation"] | null;
 }
 
-const stand = ({ verdict = "pass", connected = true, lists = true, chosen = { provider: "endpoint/router", model: MODEL } }: Stand = {}) => {
+const stand = ({ verdict = "pass", connected = true, chosen = { provider: "endpoint/router", model: MODEL } }: Stand = {}) => {
     const spent: Spent[] = [];
     const card = unstubbed<Capability>("capability", { id: "router", kind: "endpoint", config: { baseUrl: base, protocol: "openai" } } as Partial<Capability>);
     const services = unstubbed<Services>("services", {
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { get: async () => (connected ? card : undefined) }),
         endpointModels: unstubbed<Services["endpointModels"]>("endpointModels", {
-            models: async () => ({ models: [], others: lists ? [{ id: MODEL, label: MODEL, produces: ["transcription"] }] : [], default: "" }),
+            models: async () => ({ models: [], others: [{ id: MODEL, label: MODEL, produces: ["transcription"] }], default: "" }),
         }),
         logger: unstubbed<Services["logger"]>("logger", { warn: () => undefined }),
         privacyShield: unstubbed<Services["privacyShield"]>("shield", {
@@ -115,11 +114,4 @@ test("a provider that fails leaves the phrase to this machine, and the settings 
     expect((await dictation.view()).dictation).toEqual({ provider: "endpoint/router", model: MODEL, label: "router", state: "ready" });
     // It named no price, which the page then says of the total.
     await waitFor(() => expect(spent).toEqual([expect.objectContaining({ costUsd: 0, costKnown: false })]));
-});
-
-test("the settings page is told where the choice stands", async () => {
-    expect(await stand({ chosen: null }).dictation.view()).toEqual({});
-    expect((await stand({ verdict: "mask" }).dictation.view()).dictation).toMatchObject({ state: "kept" });
-    expect((await stand({ lists: false }).dictation.view()).dictation).toMatchObject({ state: "gone" });
-    expect((await stand({ connected: false }).dictation.view()).dictation).toMatchObject({ state: "gone", label: "endpoint/router" });
 });

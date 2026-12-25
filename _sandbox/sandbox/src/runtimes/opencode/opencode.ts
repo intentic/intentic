@@ -11,18 +11,14 @@ import { type OpenCodeEvents, type OpenCodeListener, openEventStream } from "./o
 import type { OpenCodeMcpServer } from "./opencode-mcp.js";
 import { mcpHolds } from "./mcp/opencode-mcp-holds.js";
 import { permissionAnswers, permissionAskOf, type SessionJudge, type SessionJudges } from "./opencode-permissions.js";
-import { type IdleStop, idleStop, processAlive, type ServedProcess, type SpawnServer, spawnOpencodeServe, waitForExit } from "./opencode-serve.js";
+import { type IdleStop, idleStop, type ServedServer, type SpawnServer, spawnOpencodeServe, waitForExit } from "./opencode-serve.js";
 import { shellHost } from "./shell/opencode-shell.js";
 import { skillTracker } from "./skills/opencode-skills.js";
 import { type OpenCodeRouteEntry, ROUTE_ID_PREFIX, routeLabelOf, routeProviderConfig, routeSignature } from "./hosted/opencode-routes.js";
 import { opt } from "../../opt.js";
 import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
 import type { HeadroomReading } from "../../usage/headroom.js";
-import { OPENCODE_XAI_PROVIDER, SEED_XAI_MODELS } from "./xai-models.js";
-
-export { geminiProviderConfig, type OpenCodeGeminiConfig } from "./opencode-config.js";
-export type { OpenCodeListener } from "./opencode-events.js";
-export type { SessionJudge, SessionJudges } from "./opencode-permissions.js";
+import { OPENCODE_XAI_PROVIDER, SEED_XAI_MODELS, XAI_BASE } from "./xai-models.js";
 
 // Shared OpenCode runtime: one warm `opencode serve` per container plus its client, used by turn adapters and the Grok
 // auth routes. Its providers are credentialed two ways: xai is OpenCode's own OAuth sign-in; gemini's credential is the
@@ -56,7 +52,7 @@ export interface OpenCodeService {
     readonly connected: (providerID: string) => Promise<boolean>;
     // Whether OpenCode still holds this session (resume pre-flight, as every other provider has); false on a lost
     // session, a rejection when the server could not be asked, since the probe's caller resumes rather than guessing.
-    readonly sessionExists: (sessionId: string, directory: string) => Promise<boolean>;
+    readonly sessionExists: (sessionId: string) => Promise<boolean>;
     // xAI's model catalog plus a default id, always non-empty: live discovery with the OAuth token, else the last
     // persisted catalog, else the compile-time seed. Cached briefly, but never the seed, so a freshened token is
     // retried on the next read.
@@ -79,12 +75,9 @@ export interface OpenCodeService {
     readonly variant: (providerID: string, modelID: string, effort: string | undefined) => string | undefined;
 }
 
-// Where OpenCode's xAI provider sends its requests unless told otherwise.
-const XAI_UPSTREAM = "https://api.x.ai/v1";
-
 // How long `opencode serve` may sit with no turn, no session judge and no call before it is stopped; the next turn boots
 // it again in a second. Before this it ran from the first Grok or Gemini turn to the daemon's end.
-export const OPENCODE_IDLE_STOP_MS = 30 * 60_000;
+const OPENCODE_IDLE_STOP_MS = 30 * 60_000;
 
 // A stop that could not finish is retried by the next acquisition (finishStopping), so nothing waits on this one.
 const ignored = (): void => undefined;
@@ -93,31 +86,14 @@ type GeminiModels = Awaited<ReturnType<OpenCodeGeminiConfig["models"]>>;
 
 // A refresh must not park every acquisition behind an unresponsive translator, before a turn has a watchdog.
 const CATALOG_TIMEOUT_MS = 5_000;
-const readGeminiModels = async (gemini: OpenCodeGeminiConfig | undefined): Promise<GeminiModels | undefined> => {
-    if (gemini === undefined) {
-        return undefined;
-    }
+const readCatalog = async <T>(read: (() => Promise<T>) | undefined): Promise<T | undefined> => {
     try {
-        return await within(gemini.models(), CATALOG_TIMEOUT_MS, undefined);
+        return read === undefined ? undefined : await within(read(), CATALOG_TIMEOUT_MS, undefined);
     } catch {
-        // allow(silent-catch): failed discovery retains the working registration or lets Grok boot without Google
+        // allow(silent-catch): a catalog that can't be read now leaves the server on the one it booted with, or none
         return undefined;
     }
 };
-
-// Whether a served server's process still runs; a stand-in with no process is taken at its word.
-const serving =
-    (server: { readonly process: ServedProcess | undefined }, alive: (pid: number) => boolean) =>
-    (): boolean =>
-        server.process === undefined || alive(server.process.pid);
-
-interface BootedProviders {
-    providers: NonNullable<OpenCodeConfig["providers"]>;
-}
-const variantFrom =
-    (booted: BootedProviders): OpenCodeService["variant"] =>
-    (providerID, modelID, effort) =>
-        variantOf(booted.providers, providerID, modelID, effort);
 
 // Every provider the server is configured with. Behind the privacy shield each sends to its gateway, which forwards where
 // it would have gone; `shielded` says whether any does.
@@ -129,7 +105,7 @@ const providersFor = async (input: {
     readonly hosted: readonly OpenCodeRouteEntry[];
 }): Promise<{ readonly providers: NonNullable<OpenCodeConfig["providers"]>; readonly shielded: boolean }> => {
     const { route, gemini } = input;
-    const xaiGateway = await route?.("grok", XAI_UPSTREAM);
+    const xaiGateway = await route?.("grok", XAI_BASE);
     // Google's requests go to the translator gateway's address where one is minted, and that is what the shield stands before.
     const geminiBase = gemini?.gateway === undefined ? gemini?.baseUrl : await gemini.gateway();
     const geminiGateway = geminiBase === undefined ? undefined : await route?.("gemini", geminiBase);
@@ -164,12 +140,12 @@ const leaseOn = (booted: Booted, idle: IdleStop): OpenCodeLease => {
 // else runs on it. Busy, a turn whose provider or model the running server lacks is refused rather than sent where
 // OpenCode would answer that it knows no such model; one the server already holds runs as it is.
 const restartsForRoutes = (
-    latest: readonly OpenCodeRouteEntry[] | undefined,
+    latest: readonly OpenCodeRouteEntry[],
     booted: readonly OpenCodeRouteEntry[],
     model: { readonly providerID: string; readonly modelID?: string },
     idle: boolean,
 ): boolean => {
-    if (latest === undefined || routeSignature(latest) === routeSignature(booted)) {
+    if (routeSignature(latest) === routeSignature(booted)) {
         return false;
     }
     if (idle) {
@@ -188,19 +164,6 @@ interface KnownCatalogs {
     readonly routes?: readonly OpenCodeRouteEntry[];
 }
 
-// Same bound and same answer to a failure as Google's: the server boots with the routes it had, or none.
-const readRoutes = async (routes: (() => Promise<readonly OpenCodeRouteEntry[]>) | undefined): Promise<readonly OpenCodeRouteEntry[] | undefined> => {
-    if (routes === undefined) {
-        return undefined;
-    }
-    try {
-        return await within(routes(), CATALOG_TIMEOUT_MS, undefined);
-    } catch {
-        // allow(silent-catch): routes that can't be read now leave the server on the ones it booted with, or none
-        return undefined;
-    }
-};
-
 // Provider registration depends on membership, capabilities, reasoning tiers and token limits, not the discovery order or
 // the catalog's default.
 const geminiModelSignature = (models: GeminiModels): string =>
@@ -215,15 +178,22 @@ const geminiModelSignature = (models: GeminiModels): string =>
 export const openCodeBackendLabel = (providerID: string): string =>
     providerID === OPENCODE_GEMINI_PROVIDER ? "Google" : (routeLabelOf(providerID) ?? "Grok");
 
-// One booted server: its client, its event stream, and the process behind them.
+// One booted server: its client, its event stream, the process behind them, and what it was configured with at spawn.
 interface Booted {
     readonly client: OpenCodeClient;
     readonly events: OpenCodeEvents;
+    readonly server: ServedServer;
+    // Whether it was booted behind the privacy shield's gateway.
+    readonly shielded: boolean;
+    readonly geminiModels: GeminiModels;
+    readonly routes: readonly OpenCodeRouteEntry[];
+    // Which decide what variant a turn's effort can name.
+    readonly providers: NonNullable<OpenCodeConfig["providers"]>;
 }
 
 // Options bag rather than more positionals, so a production option never has to land after the test's fetch-injection
 // seam.
-export interface OpenCodeServiceOptions {
+interface OpenCodeServiceOptions {
     readonly gemini?: OpenCodeGeminiConfig;
     readonly fetchImpl?: typeof fetch;
     readonly workspaceRoot?: string;
@@ -231,16 +201,10 @@ export interface OpenCodeServiceOptions {
     readonly skills?: readonly string[];
     // How long a turn waits for OpenCode to list a changed skill set (SKILL_SYNC_TIMEOUT_MS unless a test shortens it).
     readonly skillSyncMs?: number;
-    // Which port the server listens on; absent lets the kernel pick a free one, which the server then names.
-    readonly port?: number;
     // What starts `opencode serve`; the real spawn unless a test stands in for it.
     readonly spawnServer?: SpawnServer;
     // What talks to a started server; OpenCode's own client unless a test stands in for it.
     readonly makeClient?: (server: { readonly url: string; readonly headers: Readonly<Record<string, string>> }) => OpenCodeClient;
-    // Whether the served process still runs; the real process table unless a test stands in for it.
-    readonly alive?: (pid: number) => boolean;
-    // How long an idle server is kept before it is stopped; 0 keeps it for the service's life.
-    readonly idleStopMs?: number;
     // The privacy shield's gateway base URL for a provider's requests, or undefined while the shield is off.
     readonly route?: (provider: string, upstream: string) => Promise<string | undefined>;
     // Every route OpenCode could host now (opencode-routes.ts), each written into the server's config at spawn;
@@ -264,34 +228,24 @@ export const createOpenCodeService = (
         // OpenCode expires idle HTTP connections. A fresh loopback connection keeps the next RPC from racing the
         // closure of a pooled socket. The event stream keeps its connection until the stream ends.
         makeClient = ({ url, headers }) => OpenCode.make({ baseUrl: url, headers: { ...headers, connection: "close" } }),
-        alive = processAlive,
-        idleStopMs = OPENCODE_IDLE_STOP_MS,
     } = options;
     const skillRoots = options.skills ?? (options.workspaceRoot === undefined ? undefined : [loadedSkillsRoot(options.workspaceRoot), BUILTIN_SKILLS_ROOT]);
     const skills = skillTracker(skillRoots, options.skillSyncMs);
     // When anything last used the server, and the timer that stops it once that is long enough ago.
     const idle = idleStop(
-        idleStopMs,
+        OPENCODE_IDLE_STOP_MS,
         () => ({ booted: booting !== undefined, judges: sessionJudges.size }),
         () => void closeServer().then(ignored, ignored),
     );
     const opencodeDir = join(xdgDataHome, "opencode");
     const credentials = openCodeCredentials(opencodeDir);
     const xai = createXaiCatalog(opencodeDir, () => credentials.stored(OPENCODE_XAI_PROVIDER), fetchImpl);
-    // Whether the server now running was booted behind the gateway; undefined before any boot.
-    let bootedShielded: boolean | undefined;
-    let bootedGeminiModels: GeminiModels = [];
-    let bootedRoutes: readonly OpenCodeRouteEntry[] = [];
-    // The providers the running server was configured with, which decide what variant a turn's effort can name.
-    const configured: BootedProviders = { providers: {} };
     // Acquisitions run in order; leases protect setup, helpers and ungated turns as well as judged sessions.
     let acquisitions = Promise.resolve();
     let booting: Promise<Booted> | undefined;
     // Which boot is current: an exit or a lost stream from an older one must not forget its replacement.
     let generation = 0;
-    let served: ServedProcess | undefined;
-    let serverHandle: { close(): void } | undefined;
-    let currentEvents: OpenCodeEvents | undefined;
+    let running: Booted | undefined;
     const sessionJudges = new Map<string, SessionJudge>();
     const asks = permissionAnswers(sessionJudges);
     // The shell every session's commands run through, placed by session on the judges registered here.
@@ -303,14 +257,13 @@ export const createOpenCodeService = (
         // fixed at spawn, so a self-healed model lacks the flag until the next restart.
         const storeOptOut = [...new Set([...SEED_XAI_MODELS, ...(await xai.persisted())])];
         // An acquisition hands over the exact catalog it compared, so a second discovery cannot race the refresh.
-        const geminiModels = known.gemini ?? (await readGeminiModels(gemini)) ?? [];
-        const hosted = known.routes ?? (await readRoutes(routes)) ?? [];
+        const geminiModels = known.gemini ?? (await readCatalog(gemini?.models)) ?? [];
+        const hosted = known.routes ?? (await readCatalog(routes)) ?? [];
         const { providers, shielded } = await providersFor({ route, gemini, geminiModels, storeOptOut, hosted });
         const config = serverConfig(providers, await shell.path(), skillRoots);
         const stored = await engineBinary("opencode");
         const server = await spawnServer({
             binary: stored ?? "opencode",
-            port: options.port ?? 0,
             env: {
                 ...OPENCODE_LOCKDOWN_ENV,
                 // Inline config is loaded last, so it outranks every config file a person or a repo could write.
@@ -325,6 +278,10 @@ export const createOpenCodeService = (
                 [WORKLOAD_ENV]: DAEMON_OWNER,
             },
         });
+        const discard = async (): Promise<void> => {
+            server.kill("SIGTERM");
+            await waitForExit(server).catch(ignored);
+        };
         const client = makeClient(server);
         // Opened before the boot is handed to anyone, so no turn can prompt before its events have a reader.
         let events: OpenCodeEvents;
@@ -338,7 +295,7 @@ export const createOpenCodeService = (
                 },
                 // A dropped stream is reopened only while this boot's server runs (a stopped one's stream is closed
                 // first, so it never asks).
-                alive: serving(server, alive),
+                alive: server.running,
                 // An ask raised while the stream was down was never heard: the judged sessions' standing asks are
                 // read back and answered.
                 onResume: asks.standing(client),
@@ -350,41 +307,28 @@ export const createOpenCodeService = (
                 },
             });
         } catch (error) {
-            server.close();
-            if (server.process !== undefined) {
-                await waitForExit(server.process).catch(ignored);
-            }
+            await discard();
             throw error;
         }
         // Stopped while it started (the daemon's shutdown, a privacy change): this server is nobody's, so it goes.
         if (generation !== own) {
             events.close();
-            server.close();
-            if (server.process !== undefined) {
-                await waitForExit(server.process).catch(ignored);
-            }
+            await discard();
             throw new Error("OpenCode was stopped while it was starting.");
         }
-        server.onExit((summary) => {
+        void server.exited.then((summary) => {
             // A turn mid-prompt hears it now, rather than from its watchdog once the silence runs out.
             events.lose(new Error(summary));
             if (generation === own) {
-                served = undefined;
                 forget();
             }
         });
-        served = server.process;
-        serverHandle = server;
-        currentEvents = events;
-        bootedShielded = shielded;
-        bootedGeminiModels = geminiModels;
-        bootedRoutes = hosted;
-        configured.providers = providers;
+        running = { client, events, server, shielded, geminiModels, routes: hosted, providers };
         idle.rearm();
-        return { client, events };
+        return running;
     };
 
-    let stoppingServer: ServedProcess | undefined;
+    let stoppingServer: ServedServer | undefined;
     let stopping: Promise<void> | undefined;
     // A timed-out stop keeps its process: a later acquisition retries the exit wait rather than running two servers.
     const finishStopping = (): Promise<void> => {
@@ -414,22 +358,16 @@ export const createOpenCodeService = (
     function forget(): void {
         idle.cancel();
         booting = undefined;
-        bootedShielded = undefined;
-        bootedGeminiModels = [];
-        bootedRoutes = [];
-        configured.providers = {};
         skills.forget();
-        currentEvents?.close();
-        currentEvents = undefined;
+        running?.events.close();
+        running = undefined;
         mounts.forget();
     }
     const closeServer = (): Promise<void> => {
         // Bumped first, so this server's own exit and lost stream are read as the old boot's.
         generation += 1;
-        serverHandle?.close();
-        serverHandle = undefined;
-        stoppingServer ??= served;
-        served = undefined;
+        running?.server.kill("SIGTERM");
+        stoppingServer ??= running?.server;
         forget();
         return finishStopping();
     };
@@ -446,7 +384,7 @@ export const createOpenCodeService = (
     };
     // Restarts onto `next`, keeping what the running server already holds of whichever catalog this did not reread.
     const restart = (next: KnownCatalogs): Promise<Booted> => {
-        const known: KnownCatalogs = { gemini: next.gemini ?? bootedGeminiModels, routes: next.routes ?? bootedRoutes };
+        const known: KnownCatalogs = { gemini: next.gemini ?? running?.geminiModels ?? [], routes: next.routes ?? running?.routes ?? [] };
         // Publish the replacement boot before yielding, so raw client probes also wait for this exact catalog.
         booting = retryableBoot(closeServer().then(() => boot(known)));
         return booting;
@@ -458,18 +396,21 @@ export const createOpenCodeService = (
     // that finds the runtime idle.
     const serverFor = async (model: Parameters<OpenCodeService["acquire"]>[0]): Promise<Booted> => {
         if (model.providerID.startsWith(ROUTE_ID_PREFIX)) {
-            const hosted = await readRoutes(routes);
-            const running = await ensure({ routes: hosted ?? [] });
-            return hosted !== undefined && restartsForRoutes(hosted, bootedRoutes, model, idleBut()) ? await restart({ routes: hosted }) : running;
+            const hosted = await readCatalog(routes);
+            const booted = await ensure({ routes: hosted ?? [] });
+            return hosted !== undefined && restartsForRoutes(hosted, booted.routes, model, idleBut()) ? await restart({ routes: hosted }) : booted;
         }
-        const latest = model.providerID === OPENCODE_GEMINI_PROVIDER ? await readGeminiModels(gemini) : undefined;
+        if (model.providerID !== OPENCODE_GEMINI_PROVIDER) {
+            return await ensure();
+        }
+        const latest = (await readCatalog(gemini?.models)) ?? [];
         // A failed first read already has its answer: do not wait on discovery a second time during boot.
-        const booted = await ensure(model.providerID === OPENCODE_GEMINI_PROVIDER ? { gemini: latest ?? [] } : undefined);
-        if (latest !== undefined && latest.length > 0 && geminiModelSignature(latest) !== geminiModelSignature(bootedGeminiModels)) {
+        const booted = await ensure({ gemini: latest });
+        if (latest.length > 0 && geminiModelSignature(latest) !== geminiModelSignature(booted.geminiModels)) {
             if (idleBut()) {
                 return await restart({ gemini: latest });
             }
-            if (model.modelID !== undefined && !bootedGeminiModels.some((row) => row.id === model.modelID)) {
+            if (model.modelID !== undefined && !booted.geminiModels.some((row) => row.id === model.modelID)) {
                 throw new Error(
                     `Google's model catalog has refreshed, but its shared runtime is still running other turns. Send again once they finish to use ${model.modelID}.`,
                 );
@@ -537,7 +478,7 @@ export const createOpenCodeService = (
             return false;
         },
         xaiModels: xai.models,
-        variant: variantFrom(configured),
+        variant: (providerID, modelID, effort) => variantOf(running?.providers ?? {}, providerID, modelID, effort),
         recordModels: xai.record,
         xaiUsage: (watch) => readXaiUsage(() => credentials.stored(OPENCODE_XAI_PROVIDER), fetchImpl, watch),
         disconnect: async (providerID) => {
@@ -547,8 +488,8 @@ export const createOpenCodeService = (
             await Promise.all([xai.forget(), credentials.forgetLegacy()]);
         },
         shielded: async () => {
-            const wanted = (await route?.("grok", XAI_UPSTREAM)) !== undefined;
-            if (booting === undefined || bootedShielded === undefined || bootedShielded === wanted) {
+            const wanted = (await route?.("grok", XAI_BASE)) !== undefined;
+            if (running === undefined || running.shielded === wanted) {
                 return true;
             }
             // Idle: the next turn boots routed the way the shield now wants. Judges cover legacy callers too.

@@ -1,5 +1,6 @@
 import type { EngineChannel, EngineId, EngineRow, EnginesView } from "@intentic/sandbox-contract/schemas/engines";
 import { ENGINE_IDS } from "@intentic/sandbox-contract/schemas/engines";
+import { errorMessage } from "@intentic/base/errors";
 import { isNewer } from "@intentic/sandbox-contract/state/versions";
 import type { Logger } from "pino";
 import { opt } from "../opt.js";
@@ -189,42 +190,39 @@ export interface EnginesUpdated {
     readonly failed: { readonly id: EngineId; readonly error: string }[];
 }
 
+const updateOffered = async (host: EngineHost, install: EngineInstaller): Promise<EnginesUpdated> => {
+    const view = await enginesView(host);
+    const targets = view.engines.filter((row) => row.offered !== undefined && !updating.has(row.id)).map((row) => row.id);
+    for (const id of targets) {
+        queued.add(id);
+    }
+    publishRuntimeChange("engines");
+    const outcome: EnginesUpdated = { updated: [], failed: [] };
+    for (const id of targets) {
+        try {
+            if ((await updateEngine(host, id, undefined, install)) !== undefined) {
+                outcome.updated.push(id);
+            }
+        } catch (error) {
+            outcome.failed.push({ id, error: errorMessage(error) });
+        } finally {
+            queued.delete(id);
+        }
+    }
+    return outcome;
+};
+
 // The batch going now: a second "Update all" (another window, a page reloaded mid-batch) is answered with its end.
 let batch: Promise<EnginesUpdated> | undefined;
 
 // "Update all": every engine with an update on offer, in turn, as the daemon's own work. One engine's failure does not
 // stop the rest. The page that asked may close at any point; the batch still runs to its end.
 export const updateAllEngines = (host: EngineHost, install: EngineInstaller = installEngine): Promise<EnginesUpdated> => {
-    batch ??= (async (): Promise<EnginesUpdated> => {
-        const view = await enginesView(host);
-        const targets = view.engines.filter((row) => row.offered !== undefined && !updating.has(row.id)).map((row) => row.id);
-        for (const id of targets) {
-            queued.add(id);
-        }
+    // Cleared however it ends: a batch that could not even read what is on offer must not answer every later press.
+    batch ??= updateOffered(host, install).finally(() => {
+        batch = undefined;
         publishRuntimeChange("engines");
-        const updated: EngineId[] = [];
-        const failed: { id: EngineId; error: string }[] = [];
-        try {
-            for (const id of targets) {
-                try {
-                    if ((await updateEngine(host, id, undefined, install)) !== undefined) {
-                        updated.push(id);
-                    }
-                } catch (error) {
-                    failed.push({ id, error: error instanceof Error ? error.message : "the engine could not be installed" });
-                } finally {
-                    queued.delete(id);
-                }
-            }
-        } finally {
-            for (const id of targets) {
-                queued.delete(id);
-            }
-            batch = undefined;
-            publishRuntimeChange("engines");
-        }
-        return { updated, failed };
-    })();
+    });
     return batch;
 };
 

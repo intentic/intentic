@@ -54,7 +54,7 @@ export const OPENCODE_AGENTS = { build: "intentic-build", plan: "intentic-plan" 
 // rather than empty, since OpenCode reads an empty `system` as unset and falls back to its own base prompt.
 const NO_BASE = " ";
 
-export const AGENT_CONFIG: NonNullable<OpenCodeConfig["agents"]> = {
+const AGENT_CONFIG: NonNullable<OpenCodeConfig["agents"]> = {
     [OPENCODE_AGENTS.build]: { mode: "primary", system: NO_BASE, description: "Intentic's build agent." },
     [OPENCODE_AGENTS.plan]: {
         mode: "primary",
@@ -80,7 +80,7 @@ export interface OpenCodeGeminiConfig {
 }
 
 // One Google model as the server is told about it.
-export interface GeminiModelRow {
+interface GeminiModelRow {
     readonly id: string;
     readonly inputModalities: readonly InputModality[];
     // The shared tiers (EFFORT_TIERS) the translator takes as this model's `reasoning_effort`; absent or empty, none.
@@ -97,8 +97,8 @@ type ModelVariants = NonNullable<NonNullable<ProviderConfigs[string]["models"]>[
 // gives up on it and retries. Both under the turn's two-minute silence limit (turn-watchdog.ts), so a request the
 // translator left hanging is OpenCode's to retry in-turn, not the watchdog's to end the turn over; both well over a
 // thinking model's own pause before its first token.
-export const GEMINI_HEADER_TIMEOUT_MS = 100_000;
-export const GEMINI_CHUNK_TIMEOUT_MS = 100_000;
+const GEMINI_HEADER_TIMEOUT_MS = 100_000;
+const GEMINI_CHUNK_TIMEOUT_MS = 100_000;
 
 // One variant per reasoning tier, each sending that tier as the request's `reasoning_effort`, which the translator maps
 // onto the Google model's own thinking level. A turn names the tier as the session's variant (opencode-agent.ts).

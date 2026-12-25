@@ -27,21 +27,20 @@ const StoredAccountSchema = z.object({
 export type StoredCursorAccount = z.infer<typeof StoredAccountSchema>;
 
 // Row name: what the user typed, else who Cursor says this is, else "Cursor". Derived on every read, never stored.
-export const displayLabel = (stored: Pick<StoredCursorAccount, "label" | "email">): string => stored.label?.trim() || stored.email || "Cursor";
+const displayLabel = (stored: Pick<StoredCursorAccount, "label" | "email">): string => stored.label?.trim() || stored.email || "Cursor";
 
 // Warning window before expiry, not a refresh window (a Cursor key can't be renewed in place); three days.
 const EXPIRY_WARNING_MS = 3 * 24 * 60 * 60_000;
 
-// Expired or close enough that a long turn might outlive it; one predicate since both cases mark the same row, only the
-// sentence differs.
+/** Whether a stored key can still run a turn: one with no stated expiry can, since nothing says otherwise. */
+export const keyLive = ({ apiKeyExpiresAtMs }: StoredCursorAccount): boolean => apiKeyExpiresAtMs === undefined || apiKeyExpiresAtMs > Date.now();
+
+// What the row says of a key that is dead, or close enough that a long turn might outlive it.
 const expiryNote = (stored: StoredCursorAccount): string | undefined => {
-    if (stored.apiKeyExpiresAtMs === undefined) {
-        return undefined;
-    }
-    const left = stored.apiKeyExpiresAtMs - Date.now();
-    if (left <= 0) {
+    if (!keyLive(stored)) {
         return "This sign-in has expired. Connect it again to keep running turns on it.";
     }
+    const left = (stored.apiKeyExpiresAtMs ?? Number.POSITIVE_INFINITY) - Date.now();
     return left <= EXPIRY_WARNING_MS ? `This sign-in expires in under ${Math.max(1, Math.ceil(left / (24 * 60 * 60_000)))} days.` : undefined;
 };
 
@@ -49,14 +48,13 @@ const expiryNote = (stored: StoredCursorAccount): string | undefined => {
 // Cursor-specific. usage is never set: Cursor publishes no account-wide allowance, so absent already reads as unknown.
 export const toAccount = (stored: StoredCursorAccount): OauthAccount => {
     const note = expiryNote(stored);
-    const expired = stored.apiKeyExpiresAtMs !== undefined && stored.apiKeyExpiresAtMs <= Date.now();
     return {
         id: stored.id,
         label: displayLabel(stored),
         connectedAt: stored.connectedAt,
         ...(stored.email !== undefined ? { email: stored.email } : {}),
         // needsReauth only once the key is actually dead; a warning key still runs every turn asked of it.
-        ...(expired ? { needsReauth: true } : {}),
+        ...(!keyLive(stored) ? { needsReauth: true } : {}),
         ...(note !== undefined ? { detail: note } : {}),
     };
 };
@@ -93,8 +91,8 @@ export const fileCursorStore = (dir: string, logger: Logger): CursorStore => {
 // handshake reaches the wire. The daemon holds the verifier, polls Cursor itself, and writes the account when the
 // browser completes; the caller gets a URL and a cancel handle, and reads how it ended from cursorLoginStatus.
 
-// Handshake id to cancel handle; in memory, so a daemon restart correctly drops any sign-in in flight.
-const pending = new Map<string, { readonly abort: AbortController; readonly expiresAt: number }>();
+// Handshake id to its cancel; in memory, so a daemon restart correctly drops any sign-in in flight.
+const pending = new Map<string, AbortController>();
 
 // How each attempt ended, kept a while after it left `pending` for the card asking about it (cursorLoginStatus): a sign-in
 // Cursor turned away was only a line in the log, and its card waited out the whole window.
@@ -127,7 +125,7 @@ export interface CursorLoginDeps {
     readonly connected: () => Promise<unknown>;
 }
 
-export interface StartedLogin {
+interface StartedLogin {
     readonly url: string;
     readonly handshake: string;
     readonly expiresAt: number;
@@ -140,7 +138,7 @@ export const startCursorLogin = async (deps: CursorLoginDeps): Promise<StartedLo
     const handshake = randomUUID();
     const abort = new AbortController();
     const expiresAt = Date.now() + LOGIN_WINDOW_MS;
-    pending.set(handshake, { abort, expiresAt });
+    pending.set(handshake, abort);
     const timer = setTimeout(() => abort.abort(), LOGIN_WINDOW_MS);
     timer.unref();
 
@@ -159,7 +157,7 @@ export const startCursorLogin = async (deps: CursorLoginDeps): Promise<StartedLo
             .then(async (result) => {
                 // The one connect rule (account-identity.ts): the same person signing in again lands on their account's
                 // id and keeps its name and place, so every conversation pinned to it carries on; anyone else is new.
-                const match = sameAccount(await deps.store.list(), (result.email !== undefined ? { email: result.email } : {}));
+                const match = sameAccount(await deps.store.list(), result.email !== undefined ? { email: result.email } : {});
                 const kept = match === undefined ? undefined : await deps.store.read(match.id);
                 const id = kept?.id ?? handshake;
                 const account: StoredCursorAccount = {
@@ -204,7 +202,7 @@ export const startCursorLogin = async (deps: CursorLoginDeps): Promise<StartedLo
 
 // Unknown ids are a no-op: the attempt already expired or already landed, both states the caller wanted.
 export const cancelCursorLogin = (handshake: string): void => {
-    pending.get(handshake)?.abort.abort();
+    pending.get(handshake)?.abort();
     pending.delete(handshake);
 };
 
@@ -212,4 +210,4 @@ export const cancelCursorLogin = (handshake: string): void => {
 // decides). The one place expiry gates rather than warns: a dead key would otherwise fail the turn with a 401 the store
 // already knew. Which of them serves is cursor-usage.ts's question, since that needs the refusals this file never reads.
 export const liveCursorAccounts = async (store: CursorStore): Promise<StoredCursorAccount[]> =>
-    (await store.credentials()).filter((account) => account.apiKeyExpiresAtMs === undefined || account.apiKeyExpiresAtMs > Date.now());
+    (await store.credentials()).filter(keyLive);

@@ -16,7 +16,7 @@ import { writeFileAtomic } from "@intentic/base/fs";
 // endpoint gets a directory of its own, written once and keyed by its content; under the engine store, the one daemon
 // directory every turn's namespace sees (read-only), as it already must to run the binary.
 
-export interface MuseEndpoint {
+interface MuseEndpoint {
     // The Responses root Muse appends `/responses` to, version segment included (the translator's `/v1`).
     readonly baseUrl: string;
     // The id Muse sends as the request's model.
@@ -29,7 +29,7 @@ export interface MuseEndpoint {
 // dropped with "profile does not match session".
 const MUSE_PROFILE = "tbh";
 
-export const museEndpointSettings = (endpoint: MuseEndpoint) => ({
+const museEndpointSettings = (endpoint: MuseEndpoint) => ({
     schema_version: 1,
     endpoint_transport: { base_url: endpoint.baseUrl, auth: "bearer" },
     model: endpoint.model,
@@ -46,9 +46,9 @@ export const museEndpointSettings = (endpoint: MuseEndpoint) => ({
 });
 
 /** The XDG_CONFIG_HOME whose `muse/settings.json` aims Muse at this endpoint, written if it is not there yet. */
-export const museEndpointConfigHome = async (endpoint: MuseEndpoint, root: string = join(engineDir("muse"), "endpoints")): Promise<string> => {
+export const museEndpointConfigHome = async (endpoint: MuseEndpoint): Promise<string> => {
     const text = `${JSON.stringify(museEndpointSettings(endpoint), undefined, 2)}\n`;
-    const home = join(root, createHash("sha256").update(text).digest("hex").slice(0, 16));
+    const home = join(engineDir("muse"), "endpoints", createHash("sha256").update(text).digest("hex").slice(0, 16));
     const dir = join(home, "muse");
     await mkdir(dir, { recursive: true });
     // Renamed into place, so a host starting beside the writer never reads half a file.

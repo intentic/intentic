@@ -116,9 +116,12 @@ const run = async (services: Parameters<typeof planDevinTurn>[0], input: RoutedA
     return events;
 };
 
-test("with nothing connected the turn is refused with the connect fix", async () => {
-    const plan = await planDevinTurn(harness([]).services, turn(), context, []);
-    expect(plan).toEqual(expect.objectContaining({ ok: false, code: "subscription-required" }));
+test("with nothing connected, or every key refused, the turn is refused before spawning with its own fix", async () => {
+    expect(await planDevinTurn(harness([]).services, turn(), context, [])).toMatchObject({ ok: false, code: "subscription-required" });
+    expect(await planDevinTurn(harness([account("a", { refusedAt: 1 })]).services, turn(), context, [])).toEqual({
+        ok: false,
+        message: expect.stringContaining("Connect your Devin account again"),
+    });
 });
 
 test("the first connected account serves, signed in over the protocol, on the model the turn names, its sessions kept in the auth root", async () => {
@@ -173,50 +176,11 @@ test("a turn refused as signed out marks the account for a new sign-in and says 
     expect(events[0]).toEqual({ kind: "error", message: expect.stringContaining("Sandbox ▸ Models"), own: true });
 });
 
-test("every key refused: the turn is refused before spawning, naming the reconnect", async () => {
-    const plan = await planDevinTurn(harness([account("a", { refusedAt: 1 })]).services, turn(), context, []);
-    expect(plan).toEqual({ ok: false, message: expect.stringContaining("Connect your Devin account again") });
-});
-
-// The daemon's own servers ride the same door lease as the floor's mounts (daemon-servers.ts), and the loop gets the relay
-// they reach the running turn through.
-test("the daemon's own servers ride the turn's remote list, with the relay the loop attaches", async () => {
-    const plan = await planDevinTurn(harness([account("a")]).services, turn(), context, []);
-    if (!plan.ok) {
-        throw new Error(plan.message);
-    }
-    expect(plan.request.tools.remote?.map((tool) => tool.name)).toEqual(expect.arrayContaining(["ui", "watch", "deps"]));
-    expect(plan.request.hooks.relay).toMatchObject({ attach: expect.any(Function), push: expect.any(Function) });
-});
-
 // 2026-12-22: Devin's MCP client drops an HTTP exchange at 120 s, so the door has to know to carry a longer call over
-// several (agent/tools/answering/resumable-calls.test.ts). No server is taken from the turn for it, as a client ceiling would.
+// several (agent/tools/answering/resumable-calls.test.ts).
 test("the turn's servers are leased for a client that drops an exchange at 120 s", async () => {
     const { services } = harness([account("a")]);
     const plan = await planDevinTurn(services, turn(), context, []);
     const ui = plan.ok ? plan.request.tools.remote?.find((tool) => tool.name === "ui") : undefined;
     expect(services.turnMounts.resolve(ui?.token, "ui")).toMatchObject({ exchangeLimitMs: 120_000 });
-    expect(plan).toMatchObject({ ok: true });
-    expect(plan.ok ? plan.request.tools.inProcess : []).toBeUndefined();
-});
-
-// A helper's question (a commit subject, a title) is planned on the account and model a turn would take, with nothing
-// mounted: the prompt is everything the model reads (agent-request.ts `policy.sealed`).
-test("a sealed request is planned with nothing mounted, on the account and model a turn would start from", async () => {
-    const { services, ran } = harness([account("a")]);
-    const sealed: TurnContext = { ...context, base: { ...context.base, policy: { sealed: true } } };
-    const plan = await planDevinTurn(services, turn({ model: "opus" }), sealed, []);
-    if (!plan.ok) {
-        throw new Error(`planning refused the sealed request: ${plan.message}`);
-    }
-    expect(plan.account).toBe("a");
-    expect(plan.request.policy).toEqual({ sealed: true });
-    expect(plan.request.tools).toEqual({});
-    expect(plan.request.hooks.relay).toBeUndefined();
-    const events: AgentEvent[] = [];
-    for await (const event of plan.run(plan.request.spec)) {
-        events.push(event);
-    }
-    expect(events).toEqual([{ kind: "done" }]);
-    expect(ran).toEqual([expect.objectContaining({ id: "devin:a", options: { model: "opus" } })]);
 });

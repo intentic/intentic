@@ -36,9 +36,7 @@ test("the planning phase asks nobody", async () => {
     expect(pushed).toEqual([]);
 });
 
-test("a read is no card's business; a write, a deletion and a command are", () => {
+test("a read is no card's business, a deletion is", () => {
     expect(builtInAsk("Read", { file_path: "/x" })).toBeUndefined();
-    expect(builtInAsk("Grep", {})).toBeUndefined();
     expect(builtInAsk("Delete", { file_path: "/x" })).toMatchObject({ toolName: "Delete", path: "/x" });
-    expect(builtInAsk("Shell", { command: "ls" })).toMatchObject({ program: { text: "ls", language: "bash" } });
 });

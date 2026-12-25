@@ -91,7 +91,7 @@ async function* refusedSignIn(store: DevinStore, accountId: string, events: Asyn
 }
 
 // What a Devin turn is planned from: the account store and catalog, and the ACP runtime that serves it.
-export type DevinPlanDeps = DoorToolsDeps & ServiceabilityDeps & Pick<Services, "acpAgent" | "devinModels" | "devinSessionsDir" | "devinStore">;
+type DevinPlanDeps = DoorToolsDeps & ServiceabilityDeps & Pick<Services, "acpAgent" | "devinModels" | "devinSessionsDir" | "devinStore">;
 
 // A pinned account while it can still serve, else the one the sandbox's rule picks for the turn's model
 // (placement.ts unnamedPlacement): on 2026-10-28 three SWE-1.6 subagents in a row went to the first connected account,
@@ -135,9 +135,7 @@ export const planDevinTurn = doorServed<DevinPlanDeps, ContainerCredential>(asyn
     };
 });
 
-export type DevinAdapterDeps = DevinPlanDeps;
-
-const DEVIN_ADAPTER: AgentAdapter<"devin", DevinAdapterDeps> = {
+const DEVIN_ADAPTER: AgentAdapter<"devin", DevinPlanDeps> = {
     runtime: "devin",
     // Serves helpers too (a commit subject, a title): the ACP loop reads `policy.sealed`.
     sealed: true,
@@ -158,7 +156,7 @@ const DEVIN_ADAPTER: AgentAdapter<"devin", DevinAdapterDeps> = {
 };
 
 // What the Devin module reads beyond its adapter: the account door's seams, and the auth root its pack wish is read from.
-export type DevinProviderDeps = DevinAdapterDeps & DevinAccountDeps & Pick<Services, "authRoot">;
+export type DevinProviderDeps = DevinPlanDeps & DevinAccountDeps & Pick<Services, "authRoot">;
 
 export const devinProvider: ProviderModule<DevinProviderDeps> = {
     id: "devin",

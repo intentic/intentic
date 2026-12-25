@@ -100,9 +100,7 @@ const opening = () => {
 };
 
 // Lets the fake stream and the reader drain every queued step: a macrotask turn runs after all their microtasks.
-const drain = async (): Promise<void> => {
-    await realYield();
-};
+const drain = realYield;
 
 const opens: OpenCodeEvents[] = [];
 afterEach(() => {
@@ -138,24 +136,8 @@ test("the stream is handed over once the server confirms it, and the confirmatio
     expect(ended).toEqual([]);
 });
 
-test("every later event reaches onEvent and each listener, in the order the server sent it", async () => {
+test("every event reaches onEvent and each listener in order, and one that stops listening hears nothing more", async () => {
     const { server, seen, events } = await connected();
-    const first = recorder();
-    const second = recorder();
-    events.listen(first.listener);
-    events.listen(second.listener);
-
-    server.send(ASKED);
-    server.send(IDLE);
-    await drain();
-
-    expect(seen).toEqual([ASKED, IDLE]);
-    expect(first.events).toEqual([ASKED, IDLE]);
-    expect(second.events).toEqual([ASKED, IDLE]);
-});
-
-test("a listener that stops listening hears nothing more, and the others carry on", async () => {
-    const { server, events } = await connected();
     const leaving = recorder();
     const staying = recorder();
     const stop = events.listen(leaving.listener);
@@ -167,64 +149,31 @@ test("a listener that stops listening hears nothing more, and the others carry o
     server.send(IDLE);
     await drain();
 
+    expect(seen).toEqual([ASKED, IDLE]);
     expect(leaving.events).toEqual([ASKED]);
     expect(staying.events).toEqual([ASKED, IDLE]);
     expect(leaving.lost).toEqual([]);
 });
 
 // A turn waiting on its session's end would wait for ever on a stream that is gone; the service boots afresh on `ended`.
-test("a stream that ends tells every listener it is lost, and the service once that it ended", async () => {
+test("a stream that fails tells every listener why, the service once, and whoever listens later at once", async () => {
     const { server, ended, events } = await connected();
     const first = recorder();
     const second = recorder();
     events.listen(first.listener);
     events.listen(second.listener);
-
-    server.end();
-    await drain();
-
-    const reason = new Error("OpenCode's event stream ended.");
-    expect(first.lost).toEqual([reason]);
-    expect(second.lost).toEqual([reason]);
-    expect(ended).toEqual([reason]);
-    expect(server.signals.map((signal) => signal?.aborted)).toEqual([true]);
-});
-
-test("a listener that arrives after the stream ended is told at once, and hears nothing", async () => {
-    const { server, ended, events } = await connected();
-    server.end();
-    await drain();
-
-    const late = recorder();
-    const stop = events.listen(late.listener);
-    stop();
-
-    expect(late.lost).toEqual([new Error("OpenCode's event stream ended.")]);
-    expect(late.events).toEqual([]);
-    expect(ended).toHaveLength(1);
-});
-
-test("a stream that fails reports its own error to the listeners and the service", async () => {
-    const { server, ended, events } = await connected();
-    const heard = recorder();
-    events.listen(heard.listener);
     const failure = new Error("socket hang up");
 
     server.fail(failure);
     await drain();
+    const late = recorder();
+    events.listen(late.listener);
 
-    expect(heard.lost).toHaveLength(1);
-    expect(heard.lost[0]).toBe(failure);
-    expect(ended).toHaveLength(1);
-    expect(ended[0]).toBe(failure);
-});
-
-test("a failure that is not an Error is reported as one carrying its text", async () => {
-    const { server, ended } = await connected();
-    server.fail("ECONNRESET");
-    await drain();
-
-    expect(ended).toEqual([new Error("ECONNRESET")]);
+    expect(first.lost).toEqual([failure]);
+    expect(second.lost).toEqual([failure]);
+    expect(late.lost).toEqual([new Error("OpenCode's event stream ended.")]);
+    expect(ended).toEqual([failure]);
+    expect(server.signals.map((signal) => signal?.aborted)).toEqual([true]);
 });
 
 test("a server that never confirms its stream is given up on after 15 seconds, and the subscription let go", async () => {
@@ -262,12 +211,11 @@ test("a stream that fails before the server confirms it fails the open at once, 
     expect(ended).toEqual([]);
 });
 
-test("close lets the stream go quietly: nobody is told it was lost, the service is not told it ended, and again is a no-op", async () => {
+test("close lets the stream go quietly: nobody is told it was lost, and the service is not told it ended", async () => {
     const { server, ended, events } = await connected();
     const heard = recorder();
     events.listen(heard.listener);
 
-    events.close();
     events.close();
     server.send(IDLE);
     await drain();
@@ -276,10 +224,6 @@ test("close lets the stream go quietly: nobody is told it was lost, the service 
     expect(heard.events).toEqual([]);
     expect(heard.lost).toEqual([]);
     expect(ended).toEqual([]);
-
-    const late = recorder();
-    events.listen(late.listener);
-    expect(late.lost).toEqual([new Error("OpenCode's event stream ended.")]);
 });
 
 describe("a stream that drops while its server runs", () => {

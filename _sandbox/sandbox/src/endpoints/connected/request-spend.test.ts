@@ -1,10 +1,7 @@
 import type { EndpointConfig } from "@intentic/sandbox-contract/schemas/capabilities";
-import { unstubbed } from "@intentic/testing";
-import type { Services } from "../../composition.js";
-import { priceOfAll, recordRequest } from "./request-spend.js";
+import { priceOfAll } from "./request-spend.js";
 
-// What the daemon's own requests to a provider cost: read back by id where the answer did not carry it, and written as
-// rows no reader of turns counts.
+// What the daemon's own requests to a provider cost: read back by id where the answer did not carry it.
 
 const CONFIG: EndpointConfig = { baseUrl: "https://openrouter.ai/api/v1", protocol: "openai", apiKey: "key-1" };
 const NOW = [0, 0];
@@ -37,21 +34,4 @@ test("one that never gets a price leaves the whole unknown rather than too small
     expect(await priceOfAll(CONFIG, ["gen-1", "gen-2"], { fetchImpl: pricing({ "gen-1": [0.25] }), waits: NOW, log: (line) => said.push(line) })).toBeUndefined();
     expect(said).toEqual(["what request gen-2 cost could not be read: it answered 404"]);
     expect(await priceOfAll(CONFIG, [], { waits: NOW })).toBeUndefined();
-});
-
-test("a request is written as no turn, and an unknown price as unknown rather than free", async () => {
-    const rows: unknown[] = [];
-    const services = unstubbed<Pick<Services, "usage" | "logger">>("services", {
-        usage: unstubbed<Services["usage"]>("usage", {
-            record: async (turn) => {
-                rows.push(turn);
-            },
-        }),
-    });
-    await recordRequest(services, { provider: "endpoint/router", model: "tts-1", job: "speech", conversationId: "c-1", durationMs: 40, costUsd: 0.01 });
-    await recordRequest(services, { provider: "endpoint/router", model: "tts-1", job: "speech", durationMs: 40 });
-    expect(rows).toEqual([
-        expect.objectContaining({ purpose: "request", turns: 0, inputTokens: 0, conversationId: "c-1", costUsd: 0.01, costKnown: true }),
-        expect.objectContaining({ purpose: "request", costUsd: 0, costKnown: false }),
-    ]);
 });

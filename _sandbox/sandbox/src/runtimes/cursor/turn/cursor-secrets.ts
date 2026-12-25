@@ -1,4 +1,5 @@
 import type { SDKCustomTool, SDKCustomToolResult } from "@cursor/sdk";
+import { cachedAsync } from "@intentic/base/held";
 import { maskCredentialMaterial } from "@intentic/sandbox-contract/policy/credential-material";
 import { SECRET_REFERENCE } from "@intentic/sandbox-contract/schemas/needs";
 import { maskDeep, type MaskTarget, maskTargets, namesCredentialMaterial, withheld } from "../../../agent/tools/agent-redaction.js";
@@ -52,21 +53,8 @@ const maskText = (text: string, targets: readonly MaskTarget[]): string =>
     maskDeep(text, targets) as string;
 
 export const cursorSecrets = (access: SecretAccess): CursorSecrets => {
-    let cached: { readonly at: number; readonly targets: Promise<readonly MaskTarget[]> } | undefined;
-    const targets = async (): Promise<readonly MaskTarget[]> => {
-        const now = Date.now();
-        if (cached === undefined || now - cached.at > TARGETS_FOR_MS) {
-            const reading = access.list().then(maskTargets);
-            cached = { at: now, targets: reading };
-            // A failed reading is not kept: the next stretch reads again rather than failing for two seconds.
-            void reading.catch(() => {
-                if (cached?.targets === reading) {
-                    cached = undefined;
-                }
-            });
-        }
-        return cached.targets;
-    };
+    const reading = cachedAsync<"targets", readonly MaskTarget[]>({ ttlMs: TARGETS_FOR_MS });
+    const targets = () => reading.get("targets", async () => maskTargets(await access.list()));
     return {
         resolve: (command) => resolveCommandSecrets(command, access, "shell", "Shell"),
         mask: async (output, aimed) => {

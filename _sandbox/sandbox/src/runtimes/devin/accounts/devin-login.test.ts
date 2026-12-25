@@ -5,8 +5,8 @@ import { PassThrough } from "node:stream";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import * as workloadOriginal from "../../../workload/workload-class.js";
 
-/* What the daemon reads off Devin's CLI while it signs an account in: its page, the key it writes, who it says this is;
-   and the wait for the page, which looks again whenever the CLI prints, its opener writes, or it ends. */
+/* The wait for the page Devin's CLI signs an account in on, which looks again whenever the CLI prints, its opener writes,
+   or it ends. */
 
 // The CLI under `script` as the login sees it: pipes the test writes into, an exit and close the test says when, and the
 // attempt's directory, where the opener writes the page it was handed.
@@ -50,47 +50,11 @@ jest.doMock("../../../workload/workload-class.js", () => ({
 }));
 
 // Loaded after the mock: a static import would have already evaluated the graph.
-const { cancelDevinLogin, keyOf, landingOf, signInUrlOf, startDevinLogin, statusFacts } = await import("./devin-login.js");
+const { cancelDevinLogin, startDevinLogin } = await import("./devin-login.js");
 
 // As the CLI prints it under `script`: the link wrapped in an OSC 8 hyperlink, lines ended by the terminal's CR LF.
 const PROMPT =
     "Visit \u001b]8;;https://app.devin.ai/auth/cli/continue?state=s1&code_challenge=c1\u001b\\https://app.devin.ai/auth/cli/continue?state=s1&code_challenge=c1\u001b]8;;\u001b\\ to sign in, then copy the code and paste it below.\r\n\r\n";
-
-test("the sign-in page is read once, without the terminal's hyperlink wrapping", () => {
-    expect(signInUrlOf(PROMPT)).toBe("https://app.devin.ai/auth/cli/continue?state=s1&code_challenge=c1");
-    expect(signInUrlOf("Starting…\r\n")).toBeUndefined();
-});
-
-test("the key comes from the credentials file the CLI wrote, and an empty file has none", () => {
-    expect(keyOf(`windsurf_api_key = "devin-abc"\n`)).toBe("devin-abc");
-    expect(keyOf(`other = "x"\n`)).toBeUndefined();
-});
-
-test("who is signed in is read off the status, and a status that names nobody gives nothing", () => {
-    // As `devin auth status` 3000.11 prints it.
-    const status = [
-        "Logged in (via Devin).",
-        "",
-        "User:",
-        "  Name:              Dev",
-        "  Email:             dev@example.com",
-        "",
-        "Account:",
-        "  Tier:              Devin Free",
-        "  Plan:              Free",
-        "",
-    ].join("\n");
-    expect(statusFacts(status)).toEqual({ email: "dev@example.com", plan: "Free" });
-    expect(statusFacts("Logged in.\n")).toEqual({});
-});
-
-test("the browser page's landing is its loopback redirect and state; the manual page has none", () => {
-    const browser = "https://app.devin.ai/auth/cli/continue?redirect_uri=http%3A%2F%2F127.0.0.1%3A45267%2Fcallback&state=s1&code_challenge=c1";
-    expect(landingOf(browser)).toEqual({ host: "127.0.0.1", port: 45267, path: "/callback", state: "s1" });
-    expect(landingOf("https://app.devin.ai/auth/cli/continue?state=s1&code_challenge=c1")).toBeUndefined();
-    // A redirect off this machine is no landing the CLI could be listening for.
-    expect(landingOf("https://app.devin.ai/x?redirect_uri=https%3A%2F%2Fevil.example%2Fcallback&state=s1")).toBeUndefined();
-});
 
 describe("the sign-in page", () => {
     const BROWSER_PAGE = "https://app.devin.ai/auth/cli/continue?redirect_uri=http%3A%2F%2F127.0.0.1%3A45267%2Fcallback&state=s1&code_challenge=c1";
@@ -125,6 +89,16 @@ describe("the sign-in page", () => {
         expect(page.url).toBe(BROWSER_PAGE);
         expect(page.landing).toEqual({ host: "127.0.0.1", port: 45267, path: "/callback", state: "s1" });
         cancelDevinLogin(page.handshake);
+    });
+
+    // The landing is replayed to the CLI's own listener with the sign-in's code on it, so only this machine's loopback is one.
+    test("that sends the browser anywhere but this machine's loopback is refused", async () => {
+        const running = nextCli();
+        const started = startDevinLogin("devin", "browser");
+        const cli = await running;
+        cli.stdout.write("https://app.devin.ai/x?redirect_uri=https%3A%2F%2Fevil.example%2Fcallback&state=s1\r\n");
+        await expect(started).rejects.toThrow("does not come back to it");
+        expect(await gone(cli.dir)).toBe(true);
     });
 
     test("opened by a CLI that then exits still counts, though the exit is heard before the output", async () => {

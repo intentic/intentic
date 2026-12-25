@@ -42,7 +42,7 @@ import { SHELL_SCRIPT_NAME, shellScript } from "./opencode-shell-script.js";
 
 // What one shell call runs: refused with a sentence, or an argv, whether its output is masked on the way back, and the
 // pane call it went to, settled once the script says it is done.
-export type ShellPlan =
+type ShellPlan =
     | { readonly refused: string }
     | { readonly argv: readonly string[]; readonly masked: boolean; readonly pane?: ForegroundCall | undefined };
 
@@ -63,14 +63,14 @@ export interface ShellRoute {
 // The pane a turn's commands run in: its tmux session, the agent session stamped on its processes, the environment names
 // forwarded into it (a pane inherits the tmux server's environment, not the caller's), and the conversation it is
 // stamped for.
-export interface ShellPane {
+interface ShellPane {
     readonly session: string;
     readonly agentSession: string;
     readonly forward: readonly string[];
     readonly owner?: string;
 }
 
-export interface ShellRouteOptions {
+interface ShellRouteOptions {
     // The turn's secret seam: resolves references in a command and lists the values its output is masked by. Absent,
     // a command runs as written and its output is passed through.
     readonly secrets?: SecretAccess;
@@ -87,7 +87,7 @@ export interface ShellRouteOptions {
 
 // The bash every command runs in, by its own path: the daemon's script is named `bash` (so OpenCode's description and
 // its command scanner read the shell as bash), and is not on any PATH, so nothing resolves back to it.
-export const REAL_BASH = "/bin/bash";
+const REAL_BASH = "/bin/bash";
 
 // Every pane command is demoted like the Claude loop's (workload-class.ts).
 const POLITE = shellPrefix({ class: "command" });
@@ -204,7 +204,7 @@ const OutputSchema = z.object({ session: z.string(), run: z.string().optional(),
 const DoneSchema = z.object({ run: z.string() });
 
 // What the script prints instead of running, when the daemon could not say how.
-export const NOT_PREPARED = "Not run: the sandbox daemon could not prepare this command.";
+const NOT_PREPARED = "Not run: the sandbox daemon could not prepare this command.";
 
 // The words a masked run's output is withheld with once the daemon no longer holds the route it was prepared with.
 export const RUN_GONE = "the turn this command was started for has ended, so nothing could mask what it printed";

@@ -21,7 +21,7 @@ export const HANDED_BACK = `Your turn waited ${minutes} on this background comma
 export const handBack = (route: ShellRoute | undefined): readonly string[] => route?.release(HANDED_BACK) ?? [];
 
 // Why the turn let go of its shells: its wait on them ran out, or it ended first (stopped, failed, timed out).
-export type LeftBecause = "waited" | "cut";
+type LeftBecause = "waited" | "cut";
 
 const quoted = (commands: readonly string[]): string => commands.map((command) => `\`${jobCommandLine(command)}\``).join(", ");
 

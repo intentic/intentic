@@ -177,18 +177,6 @@ test("live shell output accumulates, because content REPLACES rather than append
     ]);
 });
 
-// Shell-output payloads are an untyped SDK passthrough; an unrecognised shape is dropped, not thrown, since the card
-// catches up when the call completes.
-test("an unrecognised shell-output shape is dropped, not thrown on", () => {
-    const mapper = createCursorEventMapper(CWD);
-    mapper.map(update({ type: "tool-call-started", callId: "c6", modelCallId: "m6", toolCall: { type: "shell", args: { command: "ls" } } }));
-    expect(mapper.map(update({ type: "shell-output-delta", event: { somethingElse: 3 } }))).toEqual([]);
-});
-
-test("output with no shell call in flight belongs to nothing and is dropped", () => {
-    expect(createCursorEventMapper(CWD).map(update({ type: "shell-output-delta", event: { output: "orphan" } }))).toEqual([]);
-});
-
 // cancelled maps to completed: the alternative leaves a checklist that can never finish.
 test("todos become a todos frame, and Cursor's fourth state is mapped rather than dropped", () => {
     expect(
@@ -228,12 +216,6 @@ test("usage is summed across a turn's phases and reported once", () => {
     mapper.map(update({ type: "turn-ended", usage }));
     mapper.map(update({ type: "turn-ended", usage }));
     expect(mapper.usage()).toEqual({ kind: "usage", inputTokens: 20, outputTokens: 8, cacheReadTokens: 4, cacheCreationTokens: 2 });
-});
-
-test("a turn that ended without reporting usage sends no usage frame", () => {
-    const mapper = createCursorEventMapper(CWD);
-    mapper.map(update({ type: "turn-ended" }));
-    expect(mapper.usage()).toBeUndefined();
 });
 
 // Cursor's task tool runs a subagent and streams its steps nested on the task call; drawn as the Claude loop's are.
@@ -297,9 +279,16 @@ test("a subagent sent into the background ends with the run that waited for it, 
     expect(createCursorEventMapper(CWD).ending(false)).toEqual([]);
 });
 
-test("updates with no UI meaning are dropped", () => {
+// Shell-output payloads are an untyped SDK passthrough, and the card catches up when the call completes; a turn that said
+// nothing of its usage claims none.
+test("updates with no UI meaning, or in a shape nobody knows, are dropped rather than thrown on", () => {
     const mapper = createCursorEventMapper(CWD);
-    for (const type of ["partial-tool-call", "tool-call-delta", "token-delta", "step-started", "step-completed", "summary", "thinking-completed"]) {
+    const orphaned = update({ type: "shell-output-delta", event: { output: "no shell call is running" } });
+    expect(mapper.map(orphaned)).toEqual([]);
+    mapper.map(update({ type: "tool-call-started", callId: "c6", modelCallId: "m6", toolCall: { type: "shell", args: { command: "ls" } } }));
+    expect(mapper.map(update({ type: "shell-output-delta", event: { somethingElse: 3 } }))).toEqual([]);
+    for (const type of ["partial-tool-call", "tool-call-delta", "token-delta", "step-started", "summary", "turn-ended"]) {
         expect(mapper.map(update({ type, callId: "x", tokens: 1 }))).toEqual([]);
     }
+    expect(mapper.usage()).toBeUndefined();
 });

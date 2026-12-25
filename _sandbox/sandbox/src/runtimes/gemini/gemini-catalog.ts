@@ -6,8 +6,8 @@ import { cacheFile } from "../../store/open-document.js";
 import type { CliProxyClient } from "../../agent/providers/translator.js";
 import { discoverGeminiModels, foldLevels, type GeminiEffortSource, type GeminiModel, SEED_GEMINI_MODELS } from "./gemini-models.js";
 
-// Google-channel model catalog on the shared ladder; account-only, no API-key fallback, so the SEED_GEMINI_MODELS floor
-// Persist model metadata and treat missing modalities as undiscovered.
+// Google-channel model catalog on the shared ladder; account-only, with no API-key fallback, so the floor under it is
+// SEED_GEMINI_MODELS.
 export interface GeminiCatalog {
     // Google-channel models plus the default id, never empty.
     readonly models: () => Promise<{ models: GeminiModel[]; default: string }>;
@@ -65,7 +65,7 @@ export const createGeminiCatalog = (
                 return [];
             }
             const [listed, retired] = await Promise.all([
-                discoverGeminiModels(config.translator.url, config.translator.token, fetchImpl, translatorEfforts(cliProxy)).catch((): GeminiModel[] => []),
+                discoverGeminiModels(config.translator.url, config.translator.token, fetchImpl, translatorEfforts(cliProxy)),
                 cliProxy?.retiredModels("gemini").catch((): string[] => []),
             ]);
             return (listed ?? []).filter((model) => retired?.includes(model.id) !== true);

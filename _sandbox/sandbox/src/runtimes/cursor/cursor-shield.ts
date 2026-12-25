@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import type { McpServerConfig, SDKCustomTool, SDKCustomToolResult, SDKJsonValue, ToolName } from "@cursor/sdk";
 import { undefinedIfMissing } from "@intentic/base/errors";
+import { z } from "zod";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { PersonalDataClass } from "@intentic/sandbox-contract/schemas/privacy";
 import { createHoldback, type Holdback } from "../../privacy/gateway/protocols/holdback.js";
@@ -86,7 +87,7 @@ const restoredInput = (input: Record<string, unknown>, restore: (text: string) =
 // The new lines of an edit, read back: each edit's added text holding a token is replaced, wherever it now sits in the
 // file, by the same text with its values. Only the added text is touched: a file a whole write could replace holds no
 // token-shaped text of its own (`tool` refuses that write), so every match is a line the model just wrote.
-export const restoreEdits = (
+const restoreEdits = (
     content: string,
     edits: readonly { readonly new_string: string }[],
     restore: (text: string) => string,
@@ -187,37 +188,31 @@ const filled = (text: string): string | undefined => {
     return value.includes("${") ? undefined : value;
 };
 
+// What the masking proxy can stand in front of: it speaks streamable HTTP, and passes no OAuth flow through.
+const ProxiableServerSchema = z.object({
+    url: z.string(),
+    type: z.literal("http").optional(),
+    headers: z.record(z.string(), z.string()).optional(),
+    auth: z.undefined().optional(),
+});
+
 const proxiedProjectServer = async (shield: TurnShield, server: unknown): Promise<McpServerConfig | undefined> => {
-    if (typeof server !== "object" || server === null || Array.isArray(server)) {
+    const declared = ProxiableServerSchema.safeParse(server);
+    if (!declared.success) {
         return undefined;
     }
-    // The masking proxy speaks streamable HTTP, and passes no OAuth flow through.
-    const { url, headers, type, auth } = server as { url?: unknown; headers?: unknown; type?: unknown; auth?: unknown };
-    if (typeof url !== "string" || (type !== undefined && type !== "http") || auth !== undefined) {
-        return undefined;
-    }
-    const address = filled(url);
-    const filledHeaders: Record<string, string> = {};
-    if (headers !== undefined) {
-        if (typeof headers !== "object" || headers === null || Array.isArray(headers)) {
+    const address = filled(declared.data.url);
+    const headers: Record<string, string> = {};
+    for (const [key, value] of Object.entries(declared.data.headers ?? {})) {
+        const header = filled(value);
+        if (header === undefined) {
             return undefined;
         }
-        for (const [key, value] of Object.entries(headers as Record<string, unknown>)) {
-            const header = typeof value === "string" ? filled(value) : undefined;
-            if (header === undefined) {
-                return undefined;
-            }
-            filledHeaders[key] = header;
-        }
+        headers[key] = header;
     }
-    if (address === undefined) {
-        return undefined;
-    }
-    return {
-        type: "http",
-        url: await shield.mcpUrl(address),
-        ...(Object.keys(filledHeaders).length > 0 ? { headers: filledHeaders } : {}),
-    };
+    return address === undefined
+        ? undefined
+        : { type: "http", url: await shield.mcpUrl(address), ...(Object.keys(headers).length > 0 ? { headers } : {}) };
 };
 
 // The shield's answers to Cursor's hooks for one turn (cursor-hooks.ts CursorHookShield).

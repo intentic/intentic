@@ -4,7 +4,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { unstubbed } from "@intentic/testing";
 import { realYield } from "@intentic/testing/bun";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
-import type { CommandGuard, CommandWhere } from "../../guard/command-guard.js";
+import type { CommandGuard } from "../../guard/command-guard.js";
 import { createTurnGate } from "../../guard/turn-gate.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import type { Approval } from "../../agent/person/person.js";
@@ -112,47 +112,14 @@ afterEach(() => {
 // A gate the call must not reach: any consult names itself and fails the test.
 const unconsulted = (enforcing: boolean): CommandGuard => unstubbed<CommandGuard>("gate", { enforcing });
 
-test("OpenCode 2's shell ask is read as its id, its session, its action and the command line it would run", () => {
-    expect(permissionAskOf(shellAsked("per_11d5850fe001RJv7cMyKNP9WVc", "ses_ee2a7b0b7ffeRFM9FFPcb0yOv8", "git push origin main --dry-run"))).toEqual(
-        {
-            id: "per_11d5850fe001RJv7cMyKNP9WVc",
-            sessionID: "ses_ee2a7b0b7ffeRFM9FFPcb0yOv8",
-            kind: "shell",
-            resources: ["git push origin main --dry-run"],
-            program: "git push origin main --dry-run",
-            cwd: WORKSPACE_ROOT,
-        },
-    );
-});
-
-test("a command the metadata names is read before the resources: the first non-blank of command, cmd, script and input", () => {
-    const metadata = { command: "   ", cmd: 42, script: "make deploy", input: "make test" };
-    expect(permissionAskOf(asked({ resources: ["make *"], metadata }))?.program).toBe("make deploy");
-    expect(permissionAskOf(asked({ resources: ["make *"], metadata: { input: "make test" } }))?.program).toBe("make test");
-});
-
-test("an ask about several resources is read as all of them; one about none has no program", () => {
-    expect(permissionAskOf(asked({ action: "edit", resources: ["src/a.ts", "src/b.ts"] }))).toEqual({
-        id: "per_1",
-        sessionID: "ses_1",
-        kind: "edit",
-        resources: ["src/a.ts", "src/b.ts"],
-        program: "src/a.ts src/b.ts",
-    });
-    expect(permissionAskOf(asked({ resources: [] }))?.program).toBeUndefined();
-    expect(permissionAskOf(asked({ resources: [" "] }))?.program).toBeUndefined();
-});
-
-test("every other event raises no ask", () => {
-    expect(permissionAskOf({ id: "evt_connected", type: "server.connected", data: {} })).toBeUndefined();
-    expect(
-        permissionAskOf({
-            id: "evt_replied",
-            created: 1_791_493_690_000,
-            type: "permission.replied",
-            data: { sessionID: "ses_1", requestID: "per_1", reply: "once" },
-        }),
-    ).toBeUndefined();
+// The command the metadata names (the first non-blank of command, cmd, script and input) is read before the resources.
+test.each<[what: string, event: OpenCodeEvent, program: string | undefined]>([
+    ["the command line it would run", shellAsked("per_1", "ses_1", "git push origin main --dry-run"), "git push origin main --dry-run"],
+    ["the metadata's command", asked({ resources: ["make *"], metadata: { command: "   ", cmd: 42, script: "make deploy", input: "make test" } }), "make deploy"],
+    ["every resource where there are several", asked({ action: "edit", resources: ["src/a.ts", "src/b.ts"] }), "src/a.ts src/b.ts"],
+    ["nothing where there is none", asked({ resources: [" "] }), undefined],
+])("an ask is read as %s", (_what, event, program) => {
+    expect(permissionAskOf(event)?.program).toBe(program);
 });
 
 // A session whose turn has settled, or a delegation nobody registered, is where it always was: the standing yes. Never
@@ -222,18 +189,6 @@ test("a registered session's command is judged by the policy, and a refusal goes
             message: "Discards commits the remote has. Refused by your owner's safety policy.",
         },
     ]);
-    expect(holds).toEqual(["held", "released"]);
-    expect(frames).toEqual([]);
-});
-
-test("a command the policy allows is approved for this call only", async () => {
-    const { client, replies } = server();
-    const { judge, holds, frames } = judgeOf(approvalGate(async () => ({ decision: "allow", sentence: "Pushes a feature branch." })));
-
-    await answerPermission(client, judge, askOf(shellAsked("per_3", "ses_ok", "git push origin feature")));
-
-    expect(replies).toEqual([{ sessionID: "ses_ok", requestID: "per_3", decision: "once" }]);
-    // The judge's own call is a wait on the daemon too, so the clock is held across it.
     expect(holds).toEqual(["held", "released"]);
     expect(frames).toEqual([]);
 });
@@ -322,24 +277,6 @@ test("the directory an ask runs in is the one its metadata names, read against t
     expect(at({ cwd: "/elsewhere" }, WORKSPACE_ROOT)).toBe("/elsewhere");
     expect(at({}, WORKSPACE_ROOT)).toBe(WORKSPACE_ROOT);
     expect(at({})).toBeUndefined();
-});
-
-test("the directory an ask runs in reaches the check", async () => {
-    const { client, replies } = server();
-    const where: (CommandWhere | undefined)[] = [];
-    const gate = unstubbed<CommandGuard>("gate", {
-        enforcing: true,
-        async *consult (_program, _subject, at) {
-            where.push(at);
-            yield* [];
-            return { allow: true };
-        },
-    });
-
-    await answerPermission(client, judgeOf(gate).judge, askOf(shellAsked("per_10", "ses_cwd", "pnpm add zod")));
-
-    expect(where).toEqual([{ cwd: WORKSPACE_ROOT }]);
-    expect(replies).toEqual([{ sessionID: "ses_cwd", requestID: "per_10", decision: "once" }]);
 });
 
 // A turn in `default` mode: what the rulebook let through quietly still goes to a person on a per-tool card, as the

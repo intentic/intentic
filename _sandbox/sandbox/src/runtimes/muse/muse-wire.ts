@@ -2,7 +2,8 @@ import { z } from "zod";
 import { parseJsonWith } from "@intentic/base/json";
 
 // The slice of the Muse Session Protocol this daemon reads, parsed at the boundary: the notifications a turn renders and
-// the answers its commands get. Everything else the host sends is dropped here, unread; a malformed field on a method
+// the answers its commands get, each to the fields that are read and no further, so a field Muse renames that nobody
+// here reads costs nothing. Everything else the host sends is dropped here, unread; a malformed field on a method
 // this file knows fails that one notification, never the turn. Names follow the wire (@muse-code/sdk's msp.d.ts).
 
 export type MuseJson = string | number | boolean | null | readonly MuseJson[] | { readonly [key: string]: MuseJson };
@@ -13,12 +14,7 @@ export const AcceptedSchema = z.object({}).loose();
 
 export const InitializeAnswerSchema = z.object({
     schema: z.object({ fingerprint: z.string() }),
-    serverInfo: z.object({ version: z.string() }),
 });
-
-const OutputRefSchema = z.object({ id: z.string() });
-
-const PatchSummarySchema = z.object({ added: z.number(), removed: z.number(), files: z.number() });
 
 const TokenUsageSchema = z.object({
     inputTokens: z.number(),
@@ -27,7 +23,6 @@ const TokenUsageSchema = z.object({
     cacheReadTokens: z.number().optional(),
     cacheWriteTokens: z.number().optional(),
 });
-export type MuseTokenUsage = z.infer<typeof TokenUsageSchema>;
 
 // One transcript item at one revision. Open on the wire (kinds, statuses); the fields read here are each optional
 // because each belongs to one kind.
@@ -37,13 +32,12 @@ const ItemSchema = z.object({
     status: z.string(),
     turnId: z.string().nullish(),
     text: z.string().optional(),
-    summary: z.array(z.string()).optional(),
     tool: z.string().optional(),
     args: z.string().optional(),
     visibleOutput: z.string().optional(),
     failureReason: z.string().optional(),
-    patchRef: OutputRefSchema.optional(),
-    patchSummary: PatchSummarySchema.optional(),
+    // Read for its presence alone: the call changed files.
+    patchSummary: z.object({}).optional(),
     objective: z.string().optional(),
     result: z.object({ summary: z.string().optional(), text: z.string().optional() }).optional(),
     usage: TokenUsageSchema.optional(),
@@ -54,53 +48,41 @@ const ItemSchema = z.object({
 });
 export type MuseItem = z.infer<typeof ItemSchema>;
 
-const SessionSchema = z.object({ sessionId: z.string(), modelId: z.string().nullish(), providerId: z.string().nullish() });
+const SessionSchema = z.object({ sessionId: z.string(), modelId: z.string().nullish() });
 
 // What session/start and session/resume both answer, as far as the loop reads it.
 export const SessionOpenedSchema = z.object({ session: SessionSchema });
 
-export const TurnStartedAnswerSchema = z.object({ turnId: z.string(), disposition: z.string().optional() });
+export const TurnStartedAnswerSchema = z.object({ turnId: z.string() });
 
 export const ModelListSchema = z.object({
-    providerId: z.string(),
-    source: z.string(),
     models: z.array(
         z.object({
             modelId: z.string(),
-            displayLabel: z.string(),
-            providerId: z.string(),
-            contextLimit: z.number().nullable(),
             isDefault: z.boolean(),
-            description: z.string().nullable(),
-            defaultReasoningEffort: z.string().optional(),
             // A complete ordered effort ladder, or an explicit "unknown" object the reader treats as none.
             variants: z.union([z.array(z.string()), z.object({}).loose()]).optional(),
         }),
     ),
 });
-export type MuseModelList = z.infer<typeof ModelListSchema>;
 
 const RequirementSchema = z.object({ approvalId: z.string(), sourceIndex: z.number() });
 const ChoiceSchema = z.object({
     choiceId: z.string(),
     decision: z.string(),
-    label: z.string(),
     scope: z.string(),
     acceptsFeedback: z.boolean().optional(),
 });
 export type MuseApprovalChoice = z.infer<typeof ChoiceSchema>;
 
-export const ApprovalRequestedSchema = z.object({
+const ApprovalRequestedSchema = z.object({
     approvalId: z.string(),
     sessionId: z.string(),
-    turnId: z.string(),
-    itemId: z.string(),
     toolName: z.string(),
     rawArgs: z.string(),
     availableChoices: z.array(ChoiceSchema),
     currentRequirementId: RequirementSchema,
     subject: z.object({
-        kind: z.string(),
         command: z.string().optional(),
         path: z.string().optional(),
         host: z.string().optional(),
@@ -111,28 +93,27 @@ export const ApprovalRequestedSchema = z.object({
 export type MuseApprovalRequest = z.infer<typeof ApprovalRequestedSchema>;
 
 // A multi-stage approval (a compound shell line) advances its requirement through this frame alone.
-export const ApprovalUpdatedSchema = z.object({
+const ApprovalUpdatedSchema = z.object({
     approvalId: z.string(),
     sessionId: z.string(),
     availableChoices: z.array(ChoiceSchema),
     currentRequirementId: RequirementSchema,
 });
 
-export const ApprovalResolvedSchema = z.object({ approvalId: z.string() });
+export type MuseApprovalStage = z.infer<typeof ApprovalUpdatedSchema>;
 
 const QuestionSchema = z.object({
     id: z.string(),
     header: z.string(),
     question: z.string(),
     options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
-    selection: z.object({ mode: z.enum(["single", "multiple"]), minSelections: z.number().optional(), maxSelections: z.number().optional() }),
+    selection: z.object({ mode: z.enum(["single", "multiple"]) }),
 });
 export type MuseQuestion = z.infer<typeof QuestionSchema>;
 
-export const UserInputRequestedSchema = z.object({
+const UserInputRequestedSchema = z.object({
     userInputId: z.string(),
     sessionId: z.string(),
-    turnId: z.string(),
     questions: z.array(QuestionSchema),
 });
 export type MuseUserInputRequest = z.infer<typeof UserInputRequestedSchema>;
@@ -141,7 +122,7 @@ const TurnErrorSchema = z.object({
     kind: z.string(),
     message: z.string(),
     retryable: z.boolean(),
-    quota: z.object({ limitKind: z.string(), resetsAtMs: z.number() }).optional(),
+    quota: z.object({ resetsAtMs: z.number() }).optional(),
 });
 export type MuseTurnError = z.infer<typeof TurnErrorSchema>;
 
@@ -171,7 +152,6 @@ const MuseEventSchema = z.discriminatedUnion("method", [
     event("item/completed", ItemEventSchema),
     // An absent field path means the item's text (tdd SS4.3.1).
     event("item/delta", z.object({ itemId: z.string(), field: z.string().default("text"), delta: z.string() })),
-    event("turn/started", z.object({ turnId: z.string() })),
     event(
         "turn/completed",
         z.object({
@@ -190,7 +170,6 @@ const MuseEventSchema = z.discriminatedUnion("method", [
             maxAttempts: z.number(),
             retryDelayMs: z.number(),
             httpStatus: z.number().optional(),
-            reason: z.string(),
         }),
     ),
     event("session/tokenUsage", z.object({ turnId: z.string(), promptTokens: z.number(), usage: TokenUsageSchema })),
@@ -200,9 +179,7 @@ const MuseEventSchema = z.discriminatedUnion("method", [
     event("usage/changed", PlanUsageSchema),
     event("approval/requested", ApprovalRequestedSchema),
     event("approval/updated", ApprovalUpdatedSchema),
-    event("approval/resolved", ApprovalResolvedSchema),
     event("userInput/requested", UserInputRequestedSchema),
-    event("userInput/settled", z.object({ userInputId: z.string() })),
 ]);
 export type MuseEvent = z.infer<typeof MuseEventSchema>;
 
@@ -211,7 +188,7 @@ export const readMuseEvent = (notification: MuseNotification): MuseEvent | undef
 
 // A tool call's argument JSON, verbatim from the model, read for the few fields a card names. Malformed or another
 // shape reads as naming nothing: the model wrote it, and a bad argument is the tool's to refuse.
-export const ToolArgsSchema = z
+const ToolArgsSchema = z
     .object({
         command: z.string().optional(),
         path: z.string().optional(),
@@ -222,7 +199,6 @@ export const ToolArgsSchema = z
         url: z.string().optional(),
         query: z.string().optional(),
         workdir: z.string().optional(),
-        session_id: z.string().optional(),
         chars: z.string().optional(),
         plan: z.array(z.object({ step: z.string(), status: z.enum(["pending", "in_progress", "completed"]) })).optional(),
     })

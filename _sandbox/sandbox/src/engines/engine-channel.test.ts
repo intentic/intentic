@@ -1,18 +1,28 @@
+import type { EngineChannel, EngineId } from "@intentic/sandbox-contract/schemas/engines";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { blessedList, blessedListReadAt, forgetUpstream, lowestSatisfying, recordedSha256, targetVersion } from "./engine-channel.js";
 import { grokArch, releaseArch } from "./engine-descriptors.js";
 import type { EngineState } from "./engine-store.js";
 
-// Pins channel-selection policy against stubbed network responses, not real npm; an unreachable list or registry must
-// leave a sandbox running its current version.
+// Channel selection against stubbed answers, not real npm; an unreachable list or registry must leave a sandbox running
+// its current version.
 
 const CLEAN: EngineState = { quarantined: [] };
+const HERE = "a".repeat(64);
 
-const jsonResponse = (body: unknown, init?: { status?: number; etag?: string }): Response =>
-    new Response(JSON.stringify(body), {
-        status: init?.status ?? 200,
-        headers: init?.etag === undefined ? {} : { etag: init.etag },
+// Each ask is answered in turn, the last answer again for every ask after; an Error is a server that cannot be reached.
+const upstream = (...answers: readonly (object | Response | Error)[]) => {
+    const fetchMock = jest.fn(async (_url: string, _init?: RequestInit): Promise<Response> => {
+        const answer = answers[Math.min(fetchMock.mock.calls.length, answers.length) - 1];
+        if (answer instanceof Error || answer === undefined) {
+            throw answer ?? new Error("nothing is served here");
+        }
+        return answer instanceof Response ? answer.clone() : Response.json(answer);
     });
+    stubGlobal("fetch", fetchMock);
+    return fetchMock;
+};
+const npm = (...versions: readonly string[]) => ({ "dist-tags": { latest: versions.at(-1) }, versions: Object.fromEntries(versions.map((version) => [version, {}])) });
 
 beforeEach(() => {
     forgetUpstream();
@@ -25,184 +35,101 @@ afterEach(() => {
     forgetUpstream();
 });
 
-test("the image channel asks for nothing at all", async () => {
-    stubGlobal("fetch", jest.fn());
-    expect(await targetVersion("claude", { kind: "image" }, CLEAN)).toBeUndefined();
-    expect(fetch).not.toHaveBeenCalled();
-});
+const LIST = {
+    engines: {
+        claude: { blessed: "0.3.257" },
+        // Released daemons drive OpenCode 1 and read the first key; this build reads the second, so neither ever sees the
+        // other's version.
+        opencode: { blessed: "1.18.35" },
+        "opencode-v2": { blessed: "2.0.26" },
+    },
+};
 
-test("a pin is the answer, without asking anybody", async () => {
-    stubGlobal("fetch", jest.fn());
-    expect(await targetVersion("claude", { kind: "pinned", version: "0.3.240" }, CLEAN)).toBe("0.3.240");
-    expect(fetch).not.toHaveBeenCalled();
-});
-
-test("the blessed channel takes what the list names", async () => {
-    stubGlobal("fetch", jest.fn().mockResolvedValue(jsonResponse({ engines: { claude: { blessed: "0.3.257" } } })));
-    expect(await targetVersion("claude", { kind: "blessed" }, CLEAN)).toBe("0.3.257");
-});
-
-test("the latest channel takes upstream's own newest", async () => {
-    stubGlobal("fetch", jest.fn().mockResolvedValue(jsonResponse({ "dist-tags": { latest: "0.3.260" }, versions: { "0.3.260": {} } })));
-    expect(await targetVersion("claude", { kind: "latest" }, CLEAN)).toBe("0.3.260");
-});
-
-// The card, every tab and each Update-all step read the same answer.
-test("one registry answer serves repeated reads of the latest channel", async () => {
-    const fetchMock = jest.fn().mockResolvedValue(jsonResponse({ "dist-tags": { latest: "0.3.260" }, versions: { "0.3.260": {} } }));
-    stubGlobal("fetch", fetchMock);
-    const reads = await Promise.all([1, 2, 3].map(() => targetVersion("claude", { kind: "latest" }, CLEAN)));
-    expect(reads).toEqual(["0.3.260", "0.3.260", "0.3.260"]);
-    expect(await targetVersion("claude", { kind: "latest" }, CLEAN)).toBe("0.3.260");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-});
-
-test("an unreachable registry is asked again on the next read, not remembered as nothing on offer", async () => {
-    const fetchMock = jest
-        .fn()
-        .mockRejectedValueOnce(new Error("offline"))
-        .mockResolvedValueOnce(jsonResponse({ "dist-tags": { latest: "0.3.260" }, versions: { "0.3.260": {} } }));
-    stubGlobal("fetch", fetchMock);
-    expect(await targetVersion("claude", { kind: "latest" }, CLEAN)).toBeUndefined();
-    expect(await targetVersion("claude", { kind: "latest" }, CLEAN)).toBe("0.3.260");
-});
-
-// A turn just died on a floor upstream raised minutes ago; a held answer could predate the version that clears it.
-test("a floor always asks the registry afresh", async () => {
-    const fetchMock = jest
-        .fn()
-        .mockResolvedValueOnce(jsonResponse({ "dist-tags": { latest: "2.0.0" }, versions: { "2.0.0": {} } }))
-        .mockResolvedValueOnce(jsonResponse({ "dist-tags": { latest: "2.2.0" }, versions: { "2.0.0": {}, "2.2.0": {} } }));
-    stubGlobal("fetch", fetchMock);
-    expect(await targetVersion("opencode", { kind: "latest" }, CLEAN)).toBe("2.0.0");
-    expect(await lowestSatisfying("opencode", "2.2.0")).toBe("2.2.0");
+test.each<[string, EngineId, EngineChannel, object, string | undefined]>([
+    ["the image channel asks for nothing", "claude", { kind: "image" }, LIST, undefined],
+    ["a pin is the answer", "claude", { kind: "pinned", version: "0.3.240" }, LIST, "0.3.240"],
+    ["a pin to a major this daemon cannot drive offers nothing", "opencode", { kind: "pinned", version: "1.18.35" }, LIST, undefined],
+    ["the blessed channel takes what the list names", "claude", { kind: "blessed" }, LIST, "0.3.257"],
+    ["an engine whose major moved reads its own key", "opencode", { kind: "blessed" }, LIST, "2.0.26"],
+    ["npm's newest", "claude", { kind: "latest" }, npm("0.3.251", "0.3.260"), "0.3.260"],
+    [
+        "GitHub's newest that is neither a draft nor a prerelease",
+        "translator",
+        { kind: "latest" },
+        [{ tag_name: "v8.2.0", prerelease: true }, { tag_name: "v8.1.9", draft: true }, { tag_name: "v8.1.3" }, { tag_name: "v8.1.2" }],
+        "8.1.3",
+    ],
+    ["a vendor channel's one line", "grok-build", { kind: "latest" }, new Response("1.0.116\n"), "1.0.116"],
+    ["a vendor channel answering a page is no version", "grok-build", { kind: "latest" }, new Response("<html>"), undefined],
+    ["Meta's channel", "muse", { kind: "latest" }, { version: "0.9.1" }, "0.9.1"],
+    ["a registry answering an unknown shape is no version", "claude", { kind: "latest" }, { versions: "none" }, undefined],
+])("%s", async (_name, id, channel, answer, expected) => {
+    upstream(answer);
+    expect(await targetVersion(id, channel, CLEAN)).toBe(expected);
 });
 
 test("a version already refused here is not offered again", async () => {
-    stubGlobal("fetch", jest.fn().mockResolvedValue(jsonResponse({ engines: { claude: { blessed: "0.3.257" } } })));
+    upstream(LIST);
     const refused: EngineState = { quarantined: [{ version: "0.3.257", reason: "would not launch", at: "2026-09-01T00:00:00.000Z" }] };
     expect(await targetVersion("claude", { kind: "blessed" }, refused)).toBeUndefined();
 });
 
-// Claude Code ships sdk 0.3.N as CLI version 2.1.N, so a floor of 2.1.251 maps to npm version 0.3.251, not a numeric
-// comparison against 2.1.251.
-test("a CLI-versioned floor selects the lowest npm version that ships it", async () => {
-    stubGlobal(
-        "fetch",
-        jest
-            .fn()
-            .mockResolvedValue(
-                jsonResponse({ "dist-tags": { latest: "0.3.260" }, versions: { "0.3.233": {}, "0.3.251": {}, "0.3.257": {}, "0.3.260": {} } }),
-            ),
-    );
-    expect(await lowestSatisfying("claude", "2.1.251")).toBe("0.3.251");
+// An unreachable answer is not remembered as nothing on offer; one that landed serves the card, every tab and each step.
+test("an unreachable registry is asked again on the next read, and one answer then serves the rest", async () => {
+    const asked = upstream(new Error("offline"), npm("0.3.260"));
+    const read = () => targetVersion("claude", { kind: "latest" }, CLEAN);
+    expect(await read()).toBeUndefined();
+    expect(await Promise.all([read(), read()])).toEqual(["0.3.260", "0.3.260"]);
+    expect(await read()).toBe("0.3.260");
+    expect(asked).toHaveBeenCalledTimes(2);
 });
 
-test("a floor stated in the package's own numbers still compares normally", async () => {
-    stubGlobal("fetch", jest.fn().mockResolvedValue(jsonResponse({ versions: { "0.3.233": {}, "0.3.251": {}, "0.3.257": {} } })));
-    expect(await lowestSatisfying("claude", "0.3.251")).toBe("0.3.251");
-});
-
-test("the smallest step is taken, not the newest release", async () => {
-    stubGlobal("fetch", jest.fn().mockResolvedValue(jsonResponse({ versions: { "2.0.0": {}, "2.2.0": {}, "2.5.0": {} } })));
+// A turn just died on a floor upstream raised minutes ago; a held answer could predate the version that clears it.
+test("a floor asks the registry afresh", async () => {
+    upstream(npm("2.0.0"), npm("2.0.0", "2.2.0"));
+    expect(await targetVersion("opencode", { kind: "latest" }, CLEAN)).toBe("2.0.0");
     expect(await lowestSatisfying("opencode", "2.2.0")).toBe("2.2.0");
 });
 
-// Released daemons drive OpenCode 1 and read the list's `opencode` key; this build reads `opencode-v2`, so neither ever
-// sees the other's version.
-test("an engine whose major moved reads its blessed version under its own key", async () => {
-    stubGlobal("fetch", jest.fn().mockResolvedValue(jsonResponse({ engines: { opencode: { blessed: "1.18.35" }, "opencode-v2": { blessed: "2.0.26" } } })));
-    expect(await targetVersion("opencode", { kind: "blessed" }, CLEAN)).toBe("2.0.26");
+test.each<[string, EngineId, string, readonly string[], string | undefined]>([
+    // Claude Code ships sdk 0.3.N as CLI version 2.1.N, and the API states its floors in the second.
+    ["a CLI-numbered floor is read by the component the two share", "claude", "2.1.251", ["0.3.233", "0.3.260", "0.3.251", "0.3.257"], "0.3.251"],
+    ["a floor in the package's own numbers compares as versions", "claude", "0.3.251", ["0.3.233", "0.3.251", "0.3.257"], "0.3.251"],
+    ["the smallest step is taken, by number and not by text", "opencode", "2.9.0", ["2.0.0", "2.10.0", "2.9.1"], "2.9.1"],
+    ["a major this daemon cannot drive never meets a floor", "opencode", "1.18.0", ["1.18.35", "2.0.26"], "2.0.26"],
+    ["nothing published meets it", "opencode", "3.0.0", ["2.0.26"], undefined],
+])("%s", async (_name, id, floor, published, expected) => {
+    upstream(npm(...published));
+    expect(await lowestSatisfying(id, floor)).toBe(expected);
 });
 
-test("a pin to a major this daemon cannot drive offers nothing to install", async () => {
-    stubGlobal("fetch", jest.fn());
-    expect(await targetVersion("opencode", { kind: "pinned", version: "1.18.35" }, CLEAN)).toBeUndefined();
-});
-
-test("a floor is never met by a major this daemon cannot drive", async () => {
-    stubGlobal("fetch", jest.fn().mockResolvedValue(jsonResponse({ versions: { "1.18.35": {}, "2.0.26": {} } })));
-    expect(await lowestSatisfying("opencode", "1.18.0")).toBe("2.0.26");
-});
-
-test("a failed refresh keeps the last list that was read", async () => {
-    const fetchMock = jest
-        .fn()
-        .mockResolvedValueOnce(jsonResponse({ engines: { claude: { blessed: "0.3.257" } } }, { etag: `"abc"` }))
-        .mockRejectedValueOnce(new Error("offline"));
-    stubGlobal("fetch", fetchMock);
-
-    expect((await blessedList())?.entries.claude?.blessed).toBe("0.3.257");
+test("a re-read is conditional on the etag it holds, and a 304 or a failed refresh keeps the last list", async () => {
+    const asked = upstream(Response.json(LIST, { headers: { etag: `"abc"` } }), new Response(undefined, { status: 304 }), new Error("offline"));
+    await blessedList();
+    expect((await blessedList(true))?.entries.claude?.blessed).toBe("0.3.257");
+    expect(asked.mock.calls[1]?.[1]).toMatchObject({ headers: { "if-none-match": `"abc"` } });
     expect((await blessedList(true))?.entries.claude?.blessed).toBe("0.3.257");
 });
 
-test("an unreachable list is not a version, and says so by having no read time", async () => {
-    stubGlobal("fetch", jest.fn().mockRejectedValue(new Error("offline")));
-    expect(await blessedList()).toBeUndefined();
-    expect(blessedListReadAt()).toBeUndefined();
+test("a list that cannot be reached or parsed is not a version, and has no read time", async () => {
+    upstream(new Error("offline"), { engines: { claude: { blessed: 257 } } });
     expect(await targetVersion("claude", { kind: "blessed" }, CLEAN)).toBeUndefined();
+    expect(await targetVersion("claude", { kind: "blessed" }, CLEAN)).toBeUndefined();
+    expect(blessedListReadAt()).toBeUndefined();
 });
 
-test("a re-read is conditional on the etag it already holds", async () => {
-    const fetchMock = jest
-        .fn()
-        .mockResolvedValueOnce(jsonResponse({ engines: { claude: { blessed: "0.3.257" } } }, { etag: `"abc"` }))
-        .mockResolvedValueOnce(new Response(undefined, { status: 304 }));
-    stubGlobal("fetch", fetchMock);
-
-    await blessedList();
-    await blessedList(true);
-
-    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ headers: { "if-none-match": `"abc"` } });
-    expect((await blessedList())?.entries.claude?.blessed).toBe("0.3.257");
-});
-
-// A list that fails to parse reads as absent, not as a version to run.
-test("a list that does not parse is ignored", async () => {
-    stubGlobal("fetch", jest.fn().mockResolvedValue(jsonResponse({ engines: { claude: { blessed: 257 } } })));
-    expect(await blessedList()).toBeUndefined();
-});
-
-// A release engine's download is held to the hash recorded beside its blessed version, for the build this machine runs.
-const HERE = "a".repeat(64);
-const THERE = "b".repeat(64);
-const translatorList = (entry: Record<string, unknown>): Response => jsonResponse({ engines: { claude: { blessed: "0.3.257" }, translator: entry } });
-
-test("the hash recorded for a blessed release is this machine's build's", async () => {
-    stubGlobal("fetch", jest.fn().mockResolvedValue(translatorList({ blessed: "8.1.3", sha256: { [releaseArch()]: HERE, elsewhere: THERE } })));
-    expect(await recordedSha256("translator", "8.1.3")).toBe(HERE);
-});
-
-test("Grok Build, which xAI publishes no checksum for, has one recorded the same way", async () => {
-    stubGlobal("fetch", jest.fn().mockResolvedValue(jsonResponse({ engines: { "grok-build": { blessed: "1.0.116", sha256: { [grokArch()]: HERE, elsewhere: THERE } } } })));
-    expect(await recordedSha256("grok-build", "1.0.116")).toBe(HERE);
-});
-
-// A `latest` or `pinned` channel may name another version; the hash beside 8.1.3 is no statement about its bytes.
-test("a hash applies only to the version it was recorded beside", async () => {
-    stubGlobal("fetch", jest.fn().mockResolvedValue(translatorList({ blessed: "8.1.3", sha256: { [releaseArch()]: HERE } })));
-    expect(await recordedSha256("translator", "8.1.2")).toBeUndefined();
-    expect(await recordedSha256("translator", "8.1.4")).toBeUndefined();
-});
-
-test("a blessed release with no hash recorded for this machine has none to check against", async () => {
-    stubGlobal("fetch", jest.fn().mockResolvedValue(translatorList({ blessed: "8.1.3" })));
-    expect(await recordedSha256("translator", "8.1.3")).toBeUndefined();
-    stubGlobal("fetch", jest.fn().mockResolvedValue(translatorList({ blessed: "8.1.3", sha256: { elsewhere: THERE } })));
-    forgetUpstream();
-    expect(await recordedSha256("translator", "8.1.3")).toBeUndefined();
-});
-
-test("an engine npm serves asks the list for no hash", async () => {
-    stubGlobal("fetch", jest.fn());
-    expect(await recordedSha256("claude", "0.3.257")).toBeUndefined();
-    expect(fetch).not.toHaveBeenCalled();
-});
-
-// Every engine is read from the one list, so a hash field that does not parse costs that hash, never the list.
-test("a malformed hash record leaves the list, and the version it blesses, readable", async () => {
-    stubGlobal("fetch", jest.fn().mockResolvedValue(translatorList({ blessed: "8.1.3", sha256: "not a record" })));
-    expect(await targetVersion("translator", { kind: "blessed" }, CLEAN)).toBe("8.1.3");
-    expect(await targetVersion("claude", { kind: "blessed" }, CLEAN)).toBe("0.3.257");
-    expect(await recordedSha256("translator", "8.1.3")).toBeUndefined();
+// A release engine's download is held to the hash recorded beside its blessed version, for the build this machine runs;
+// a `latest` or `pinned` channel may name another version, and the hash is no statement about its bytes.
+test.each<[string, EngineId, string, unknown, string | undefined]>([
+    ["this machine's build's", "translator", "8.1.3", { [releaseArch()]: HERE, elsewhere: "b".repeat(64) }, HERE],
+    ["Grok Build's, which xAI publishes no checksum for", "grok-build", "8.1.3", { [grokArch()]: HERE }, HERE],
+    ["none for another version", "translator", "8.1.4", { [releaseArch()]: HERE }, undefined],
+    ["none recorded for this machine", "translator", "8.1.3", { elsewhere: HERE }, undefined],
+    ["none for an engine npm serves", "claude", "8.1.3", { [releaseArch()]: HERE }, undefined],
+    // Every engine is read from the one list, so a hash field that does not parse costs that hash, never the list.
+    ["none from a malformed record", "translator", "8.1.3", "not a record", undefined],
+])("the recorded hash: %s", async (_name, id, version, sha256, expected) => {
+    upstream({ engines: { [id]: { blessed: "8.1.3", sha256 } } });
+    expect(await recordedSha256(id, version)).toBe(expected);
+    expect(await targetVersion(id, { kind: "blessed" }, CLEAN)).toBe("8.1.3");
 });

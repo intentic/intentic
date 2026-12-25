@@ -122,15 +122,11 @@ export const executionErrorFrame = (error: StructuredError, target: FailureTarge
     return standingFrame(error.message, target.model) ?? typedFrame(error, kindOf(error), target) ?? codedFailure(plain, SENTENCE_RULES);
 };
 
-// How long a rate limit OpenCode means to wait out in-turn is left to it is the one figure every loop shares
-// (vendor-errors.ts); OpenCode honours a provider's retry-after of up to 15 minutes, so it is what cuts the wait short.
-export { RATE_LIMIT_PATIENCE_MS };
-
 // How many attempts OpenCode makes at a provider having a bad time before the turn hands it to the daemon's backoff;
 // its own first attempt is 1, its first retry 2. OpenCode alone would try ten times, the last ones minutes apart.
 export const OUTAGE_ATTEMPTS = 4;
 
-export interface ScheduledRetry {
+interface ScheduledRetry {
     readonly attempt: number;
     // When OpenCode means to try again, epoch ms.
     readonly at: number;
@@ -142,7 +138,8 @@ export interface ScheduledRetry {
  * auto-resume read: undefined lets it run. A retry falling past what is left of the turn's cap is handed over whatever
  * it is, since the turn would end before it came; a spent allowance at once, since waiting in-turn cannot refill it
  * (its type, its words, or a retry the provider put past a retry's horizon, limit-cause.ts); a throttle whose wait
- * outlasts RATE_LIMIT_PATIENCE_MS, as the throttle it is; an outage once OUTAGE_ATTEMPTS have failed.
+ * outlasts RATE_LIMIT_PATIENCE_MS (every loop's figure; OpenCode honours a retry-after of up to 15 minutes), as the
+ * throttle it is; an outage once OUTAGE_ATTEMPTS have failed.
  */
 export const retryHandover = (retry: ScheduledRetry, capRemainingMs: number, now = Date.now()): ErrorFrame | undefined => {
     const kind = kindOf(retry.error) ?? (isRateLimited(retry.error.message) ? "rate-limit" : "outage");

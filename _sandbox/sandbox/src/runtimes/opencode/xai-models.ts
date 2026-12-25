@@ -8,7 +8,8 @@ import { authHeader, listModels, suggestedModels } from "../../agent/models/mode
 // and the backend an OpenCode turn that names none runs on. Gemini's is OPENCODE_GEMINI_PROVIDER.
 export const OPENCODE_XAI_PROVIDER = "xai";
 
-const XAI_BASE = "https://api.x.ai/v1";
+// Where xAI answers, and where OpenCode's xAI provider sends its requests unless told otherwise.
+export const XAI_BASE = "https://api.x.ai/v1";
 const XAI_MODELS_URL = `${XAI_BASE}/models`;
 const XAI_LANGUAGE_MODELS_URL = `${XAI_BASE}/language-models`;
 const XAI_CHAT_URL = `${XAI_BASE}/chat/completions`;

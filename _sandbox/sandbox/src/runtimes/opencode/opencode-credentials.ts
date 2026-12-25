@@ -33,12 +33,9 @@ export interface StoredCredential {
 const asCredential = (value: unknown): StoredCredential | undefined =>
     typeof value === "object" && value !== null ? (value as StoredCredential) : undefined;
 
-// What OpenCode's credential table returned off-thread: every integration's rows in one open, no credential table yet
-// (legacy auth.json applies), unreadable/damaged DB (not cached), or SQLITE_BUSY/LOCKED (rethrown with errcode).
-type TableRead =
-    | { readonly kind: "rows"; readonly byIntegration: ReadonlyMap<string, readonly StoredCredential[]> }
-    | { readonly kind: "no-table" }
-    | { readonly kind: "unreadable" };
+// What OpenCode's credential table held, read off-thread: each integration's current credential, no credential table yet
+// (legacy auth.json applies), or an unreadable/damaged DB (not cached). SQLITE_BUSY/LOCKED rejects with its errcode.
+type TableRead = ReadonlyMap<string, StoredCredential> | "no-table" | "unreadable";
 
 type WorkerReply =
     | { readonly kind: "rows"; readonly rows: readonly { readonly integration_id: string; readonly value: string }[] }
@@ -81,42 +78,28 @@ parentPort.postMessage(reply);
 const readCredentialsOffThread = (database: string): Promise<TableRead> =>
     new Promise((resolve, reject) => {
         const worker = new Worker(WORKER_SCRIPT, { eval: true, workerData: { database } });
-        let settled = false;
-        const finish = (fn: () => void): void => {
-            if (!settled) {
-                settled = true;
-                fn();
-                void worker.terminate();
+        worker.once("message", (reply: WorkerReply) => {
+            void worker.terminate();
+            if (reply.kind === "busy") {
+                reject(Object.assign(new Error(reply.message), { errcode: reply.errcode }));
+                return;
             }
-        };
-        worker.once("message", (reply: WorkerReply) =>
-            finish(() => {
-                if (reply.kind === "busy") {
-                    reject(Object.assign(new Error(reply.message), { errcode: reply.errcode }));
-                    return;
+            if (reply.kind !== "rows") {
+                resolve(reply.kind);
+                return;
+            }
+            // The rows come active and newest first, so the first readable one is the integration's own.
+            const table = new Map<string, StoredCredential>();
+            for (const row of reply.rows) {
+                const parsed = asCredential(parseJsonOr(row.value, undefined));
+                if (parsed !== undefined && !table.has(row.integration_id)) {
+                    table.set(row.integration_id, parsed);
                 }
-                if (reply.kind !== "rows") {
-                    resolve(reply);
-                    return;
-                }
-                const byIntegration = new Map<string, StoredCredential[]>();
-                for (const row of reply.rows) {
-                    const parsed = asCredential(parseJsonOr(row.value, undefined));
-                    if (parsed === undefined) {
-                        continue;
-                    }
-                    const list = byIntegration.get(row.integration_id);
-                    if (list === undefined) {
-                        byIntegration.set(row.integration_id, [parsed]);
-                    } else {
-                        list.push(parsed);
-                    }
-                }
-                resolve({ kind: "rows", byIntegration });
-            }),
-        );
-        worker.once("error", () => finish(() => resolve({ kind: "unreadable" })));
-        worker.once("exit", () => finish(() => resolve({ kind: "unreadable" })));
+            }
+            resolve(table);
+        });
+        worker.once("error", () => resolve("unreadable"));
+        worker.once("exit", () => resolve("unreadable"));
     });
 
 /* THE LAST ANSWER, KEPT WHILE THE DATABASE IS UNCHANGED (2026-11-06). Every ask opened OpenCode's database, and that
@@ -136,65 +119,41 @@ const stampOf = async (path: string): Promise<string | undefined> => {
     return info === undefined ? undefined : `${String(info.ino)}:${String(info.size)}:${String(info.mtimeNs)}:${String(info.ctimeNs)}`;
 };
 
-interface KeptTable {
-    readonly stamp: string;
-    readonly at: number;
-    readonly table: Exclude<TableRead, { readonly kind: "unreadable" }>;
-}
-
 export const openCodeCredentials = (opencodeDir: string) => {
     const authPath = join(opencodeDir, "auth.json");
     const databasePath = join(opencodeDir, "opencode.db");
-    // The whole credential table as last read from the database, and any read currently in flight for the same stamp.
-    let kept: KeptTable | undefined;
-    let inFlight: { readonly stamp: string; readonly read: Promise<TableRead> } | undefined;
-    const readTable = async (): Promise<TableRead | undefined> => {
+    // The credential table as last read from the database, or as it is being read, and the stamp it was read at.
+    let kept: { readonly stamp: string; readonly at: number; readonly read: Promise<TableRead> } | undefined;
+    const readTable = async (): Promise<TableRead> => {
         const database = await stampOf(databasePath);
         if (database === undefined) {
-            return undefined;
+            return "no-table";
         }
         const stamp = `${database}|${(await stampOf(`${databasePath}-wal`)) ?? "no log"}`;
-        if (kept !== undefined && kept.stamp === stamp && Date.now() - kept.at < KEPT_MS) {
-            return kept.table;
+        if (kept?.stamp === stamp && Date.now() - kept.at < KEPT_MS) {
+            return await kept.read;
         }
-        if (inFlight?.stamp === stamp) {
-            return await inFlight.read;
-        }
-        const at = Date.now();
-        const read = readCredentialsOffThread(databasePath);
-        const active = { stamp, read };
-        inFlight = active;
+        const own = { stamp, at: Date.now(), read: readCredentialsOffThread(databasePath) };
+        kept = own;
+        let good = false;
         try {
-            const table = await read;
-            if (table.kind !== "unreadable") {
-                kept = { stamp, at, table };
-            }
+            const table = await own.read;
+            good = table !== "unreadable";
             return table;
         } finally {
-            if (inFlight === active) {
-                inFlight = undefined;
+            if (!good && kept === own) {
+                kept = undefined;
             }
         }
     };
-    // The rows for one integration as the database holds them now; undefined when it holds no table or is not there.
-    const databaseRows = async (integrationID: string): Promise<readonly StoredCredential[] | undefined> => {
-        const table = await readTable();
-        if (table === undefined || table.kind === "no-table") {
-            return undefined;
-        }
-        return table.kind === "unreadable" ? [] : (table.byIntegration.get(integrationID) ?? []);
-    };
+    // An absent or unreadable auth store holds no connected provider.
     const legacy = async (providerID: string): Promise<StoredCredential | undefined> => {
-        try {
-            return asCredential((JSON.parse(await readFile(authPath, "utf8")) as Record<string, unknown>)[providerID]);
-        } catch {
-            // allow(silent-catch): an absent or unreadable auth store holds no connected provider
-            return undefined;
-        }
+        const text = await readFile(authPath, "utf8").catch(() => "");
+        return asCredential((parseJsonOr(text, undefined) as Readonly<Record<string, unknown>> | null | undefined)?.[providerID]);
     };
     const stored = async (providerID: string): Promise<StoredCredential | undefined> => {
-        const rows = await databaseRows(providerID);
-        return rows === undefined ? legacy(providerID) : rows[0];
+        const table = await readTable();
+        return table === "no-table" ? legacy(providerID) : table === "unreadable" ? undefined : table.get(providerID);
     };
     return {
         stored,
@@ -253,7 +212,6 @@ export const createXaiCatalog = (
     fetchImpl: typeof fetch,
 ) => {
     const modelsPath = join(opencodeDir, "xai-models.json");
-    const usableXaiToken = async (): Promise<string | undefined> => usableToken(await credential());
     const modelStore = cacheFile<string[]>(modelsPath, {
         parse: (raw) => (Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : undefined),
         fallback: () => [],
@@ -261,7 +219,7 @@ export const createXaiCatalog = (
     const models = discoveredCatalog({
         ttlMs: 60_000,
         discover: async () => {
-            const token = await usableXaiToken();
+            const token = usableToken(await credential());
             return token === undefined ? [] : await discoverXaiModels(token, fetchImpl);
         },
         idOf: (id) => id,

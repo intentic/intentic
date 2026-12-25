@@ -1,22 +1,31 @@
+import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Logger } from "pino";
 import { type ProviderModule, translatorAccountEntries, translatorReady } from "../../agent/providers/provider-module.js";
 import type { CliProxyClient } from "../../agent/providers/translator.js";
 import type { Services } from "../../composition.js";
+import { createTranslatorCatalog, type TranslatorCatalog } from "../../agent/models/translator-catalog.js";
 import type { AcpConnections } from "../acp/acp-connection.js";
 import { KIMI_CLI } from "../kimi-cli/kimi-cli.js";
 import { type CliDoorDeps, cliAccountDoor } from "../vendor-cli/vendor-cli-door.js";
 import { type CliParts, cliPacks, cliReady, cliSecretEntries, createCliParts } from "../vendor-cli/vendor-cli-slice.js";
 import { cliAdapter, type CliTurnDeps } from "../vendor-cli/vendor-cli-turn.js";
-import { createKimiCatalog, type KimiCatalog } from "./kimi-catalog.js";
 
 // Kimi Code on two loops. Under Claude Code (the default) its credential is the translator's subscription OAuth and its
 // catalog the translator's. On its own loop (`vendor`) it is Moonshot's Kimi Code CLI (runtimes/kimi-cli), signed in
 // with the CLI's own device login, one CLI home per account: a separate connection from the translator's, which the
 // account door holds and the connect card files under the CLI's loop.
 
+const SEED_KIMI_MODELS: readonly Model[] = [
+    { id: "kimi-k3", label: "Kimi K3", efforts: ["low", "high", "max"] },
+    { id: "kimi-k3.1-pro", label: "Kimi K3.1 Pro", efforts: ["low", "high", "max"] },
+    { id: "kimi-k3-256k", label: "Kimi K3 256K", efforts: ["low", "high", "max"] },
+    { id: "kimi-k2.7-code", label: "Kimi K2.7 Code", efforts: ["low", "high"] },
+    { id: "kimi-k2.7-code-highspeed", label: "Kimi K2.7 Code HighSpeed", efforts: ["low", "high"] },
+];
+
 export interface KimiSlice {
     // Kimi's model catalog: the translator's provider-scoped definitions, read through the management API.
-    readonly kimiModels: KimiCatalog;
+    readonly kimiModels: TranslatorCatalog;
     // The Kimi CLI's accounts and the models the first one offers, for its own loop.
     readonly kimiCli: CliParts;
 }
@@ -27,11 +36,11 @@ export const createKimiSlice = (input: {
     readonly logger: Logger;
     readonly acpConnections: () => AcpConnections;
 }): KimiSlice => ({
-    kimiModels: createKimiCatalog(input.cliProxy),
+    kimiModels: createTranslatorCatalog(input.cliProxy, "kimi", SEED_KIMI_MODELS),
     kimiCli: createCliParts(KIMI_CLI, input),
 });
 
-export type KimiCliAdapterDeps = CliTurnDeps & Pick<Services, "kimiCli">;
+type KimiCliAdapterDeps = CliTurnDeps & Pick<Services, "kimiCli">;
 
 const KIMI_CLI_ADAPTER = cliAdapter<"kimi-cli", KimiCliAdapterDeps>({ ...KIMI_CLI, runtime: "kimi-cli" }, (services) => services.kimiCli);
 

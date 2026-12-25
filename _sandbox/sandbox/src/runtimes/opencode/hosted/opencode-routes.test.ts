@@ -47,15 +47,13 @@ test("each wire is spoken through its own bundled package, tiers set the way tha
     expect(providers["intentic-route-endpoint-relay"]?.models?.["m"]?.variants).toBeUndefined();
 });
 
-test("a route with no models is left out, since OpenCode can route nothing to it", () => {
-    expect(routeProviderConfig([entry({ models: [] })])).toEqual({});
-});
-
-test("the signature moves with a reconnected key and a new model, not with the order discovery returned", () => {
+test("the signature moves with a reconnected key, a new model and a changed reasoning profile, not with the order discovery returned", () => {
     const two = [entry(), entry({ id: "intentic-route-kimi", provider: "kimi" })];
     expect(routeSignature(two)).toBe(routeSignature(two.toReversed()));
     expect(routeSignature([entry({ token: "rotated" })])).not.toBe(routeSignature([entry()]));
     expect(routeSignature([entry({ models: [{ id: "gpt-5.5" }, { id: "gpt-5.6" }] })])).not.toBe(routeSignature([entry()]));
+    const reasoned = entry({ models: [{ id: "gpt-5.5", efforts: ["low", "high"], contextWindow: 400_000, reasoning: { mode: "omit" } }] });
+    expect(routeSignature([reasoned])).not.toBe(routeSignature([entry()]));
 });
 
 // Straight at an endpoint, OpenCode is the loop that carries what its Reasoning field declares: the effort tiers it lists
@@ -99,11 +97,6 @@ test("an Anthropic-protocol endpoint takes the thinking switch and its budget, a
     expect(bodyOf({ mode: "inherit", budgetTokens: 8_000, templateArgs: { a: 1 } })).toEqual({ thinking: { type: "enabled", budget_tokens: 8_000 } });
     expect(bodyOf({ mode: "inherit", thinking: false, budgetTokens: 8_000 })).toEqual({ thinking: { type: "disabled" } });
     expect(bodyOf({ mode: "inherit", templateArgs: { a: 1 } })).toBeUndefined();
-});
-
-test("the signature moves with an endpoint's reasoning profile", () => {
-    const plain = [entry({ ...LAB, models: [{ id: "m" }] })];
-    expect(routeSignature([entry({ ...LAB, models: [{ id: "m", reasoning: { mode: "omit" } }] })])).not.toBe(routeSignature(plain));
 });
 
 test("an endpoint on the owner's own hardware waits fifteen minutes for its headers and each chunk; a translator route on loopback does not", () => {

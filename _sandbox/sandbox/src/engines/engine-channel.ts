@@ -2,6 +2,7 @@ import { cachedAsync } from "@intentic/base/held";
 import type { EngineChannel, EngineId } from "@intentic/sandbox-contract/schemas/engines";
 import { isNewer } from "@intentic/sandbox-contract/state/versions";
 import { z } from "zod";
+import { opt } from "../opt.js";
 import { ENGINE_DESCRIPTORS, engineDescriptor } from "./engine-descriptors.js";
 import { type EngineState, isQuarantined } from "./engine-store.js";
 
@@ -29,7 +30,7 @@ const BlessedEntrySchema = z.object({
     sha256: z.record(z.string(), z.string()).optional().catch(undefined),
 });
 const BlessedListSchema = z.object({ engines: z.record(z.string(), BlessedEntrySchema) });
-export type BlessedEntry = z.infer<typeof BlessedEntrySchema>;
+type BlessedEntry = z.infer<typeof BlessedEntrySchema>;
 
 interface ListCache {
     readonly entries: Partial<Record<EngineId, BlessedEntry>>;
@@ -42,36 +43,34 @@ interface ListCache {
 let list: ListCache | undefined;
 const freshList = cachedAsync<undefined, ListCache | undefined>({ ttlMs: LIST_TTL_MS, keep: (read) => read !== undefined });
 
-const fetchList = async (): Promise<ListCache | undefined> => {
+// One upstream read; an unreachable or refusing server, or a body `read` throws on, is "could not ask", never a throw.
+const askUpstream = async <T>(url: string, headers: Record<string, string>, read: (response: Response) => Promise<T | undefined>): Promise<T | undefined> => {
     try {
-        const response = await fetch(LIST_URL(), {
-            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-            headers: list?.etag === undefined ? {} : { "if-none-match": list.etag },
-        });
+        return await read(await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), headers }));
+    } catch {
+        return undefined;
+    }
+};
+
+const fetchList = (): Promise<ListCache | undefined> =>
+    askUpstream(LIST_URL(), list?.etag === undefined ? {} : { "if-none-match": list.etag }, async (response) => {
         // 304 means the list is unchanged since last read; only the freshness stamp moves forward.
         if (response.status === 304 && list !== undefined) {
             return { ...list, readAt: new Date().toISOString() };
         }
-        if (!response.ok) {
-            return undefined;
-        }
-        const parsed = BlessedListSchema.safeParse(await response.json());
-        if (parsed.data === undefined) {
+        const parsed = response.ok ? BlessedListSchema.safeParse(await response.json()).data : undefined;
+        if (parsed === undefined) {
             return undefined;
         }
         // Read by each engine's own key: one whose major the released daemons cannot drive is blessed under another.
         const entries = Object.fromEntries(
             ENGINE_DESCRIPTORS.flatMap((descriptor) => {
-                const entry = parsed.data.engines[descriptor.listKey ?? descriptor.id];
+                const entry = parsed.engines[descriptor.listKey ?? descriptor.id];
                 return entry === undefined ? [] : [[descriptor.id, entry]];
             }),
         );
-        const etag = response.headers.get("etag");
-        return { entries, readAt: new Date().toISOString(), ...(etag === null ? {} : { etag }) };
-    } catch {
-        return undefined;
-    }
-};
+        return { entries, readAt: new Date().toISOString(), ...opt("etag", response.headers.get("etag") ?? undefined) };
+    });
 
 // Keeps serving the last list read when a refresh fails.
 export const blessedList = async (force = false): Promise<ListCache | undefined> => {
@@ -115,102 +114,53 @@ export const forgetUpstream = (): void => {
     publishedCache.clear();
 };
 
-const npmMetadata = async (packageName: string): Promise<{ latest?: string; versions: string[] } | undefined> => {
-    try {
-        const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(packageName)}`, {
-            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-            // Abbreviated document: dist-tags and version keys only, without each version's full manifest.
-            headers: { accept: "application/vnd.npm.install-v1+json" },
-        });
-        if (!response.ok) {
-            return undefined;
-        }
-        const body = (await response.json()) as { "dist-tags"?: Record<string, unknown>; versions?: Record<string, unknown> };
-        const latest = body["dist-tags"]?.["latest"];
-        return { ...(typeof latest === "string" ? { latest } : {}), versions: Object.keys(body.versions ?? {}) };
-    } catch {
-        return undefined;
-    }
-};
+interface Published {
+    readonly latest?: string;
+    readonly versions: readonly string[];
+}
 
-const githubReleases = async (repo: string): Promise<{ latest?: string; versions: string[] } | undefined> => {
-    try {
-        const response = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=100`, {
-            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-            headers: { accept: "application/vnd.github+json" },
-        });
-        if (!response.ok) {
-            return undefined;
-        }
-        const body = (await response.json()) as ReadonlyArray<{ tag_name?: unknown; prerelease?: unknown; draft?: unknown }>;
-        const versions = body
-            .filter((release) => release.prerelease !== true && release.draft !== true)
-            .map((release) => (typeof release.tag_name === "string" ? release.tag_name.replace(/^v/, "") : undefined))
-            .filter((version): version is string => version !== undefined);
-        // GitHub releases return newest-first; the first entry is `latest`, no extra request needed.
-        return { ...(versions[0] === undefined ? {} : { latest: versions[0] }), versions };
-    } catch {
-        return undefined;
-    }
-};
+const askRegistry = (url: string, accept: string, read: (response: Response) => Promise<Published | undefined>): Promise<Published | undefined> =>
+    askUpstream(url, { accept }, async (response) => (response.ok ? read(response) : undefined));
 
-// A vendor CDN's channel answers one line, its newest version; it lists no others, so that one is all it offers.
-const channelVersion = async (url: string): Promise<{ latest?: string; versions: string[] } | undefined> => {
-    try {
-        const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-        if (!response.ok) {
-            return undefined;
-        }
-        const latest = (await response.text()).trim().split(/\s/)[0] ?? "";
-        return /^\d+\.\d+\.\d+(?:-[A-Za-z0-9._]+)?$/.test(latest) ? { latest, versions: [latest] } : undefined;
-    } catch {
-        // allow(silent-catch): an unreachable CDN is "could not ask", which every caller already reads as no offer
-        return undefined;
-    }
-};
+// A channel that names one version, its newest: older builds stay downloadable but are not listed anywhere.
+const onlyVersion = (latest: string): Published => ({ latest, versions: [latest] });
 
-// Meta's release channel names one version, its newest; older builds stay downloadable but are not listed anywhere.
+const NpmDocumentSchema = z.object({ "dist-tags": z.object({ latest: z.string().optional() }).optional(), versions: z.record(z.string(), z.unknown()).default({}) });
+const GithubReleasesSchema = z.array(z.object({ tag_name: z.string(), prerelease: z.boolean().optional(), draft: z.boolean().optional() }));
 const MetaChannelSchema = z.object({ version: z.string().min(1) });
 
-const metaChannel = async (channelUrl: string): Promise<{ latest?: string; versions: string[] } | undefined> => {
-    try {
-        const response = await fetch(channelUrl, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), headers: { accept: "application/json" } });
-        if (!response.ok) {
-            return undefined;
-        }
-        const channel = MetaChannelSchema.safeParse(await response.json());
-        return channel.success ? { latest: channel.data.version, versions: [channel.data.version] } : undefined;
-    } catch {
-        // allow(silent-catch): an unreachable channel reads as "could not ask", the same undefined npm and GitHub answer.
-        return undefined;
+const askPublished = (id: EngineId): Promise<Published | undefined> => {
+    const { source } = engineDescriptor(id);
+    switch (source.kind) {
+        case "npm":
+            // The abbreviated document: dist-tags and version keys only, without each version's full manifest.
+            return askRegistry(`https://registry.npmjs.org/${encodeURIComponent(source.package)}`, "application/vnd.npm.install-v1+json", async (response) => {
+                const body = NpmDocumentSchema.parse(await response.json());
+                return { ...opt("latest", body["dist-tags"]?.latest), versions: Object.keys(body.versions) };
+            });
+        case "github-release":
+            return askRegistry(`https://api.github.com/repos/${source.repo}/releases?per_page=100`, "application/vnd.github+json", async (response) => {
+                const releases = GithubReleasesSchema.parse(await response.json());
+                const versions = releases.filter((release) => release.prerelease !== true && release.draft !== true).map((release) => release.tag_name.replace(/^v/, ""));
+                // Newest first, so the first entry is `latest`, no extra request needed.
+                return { ...opt("latest", versions[0]), versions };
+            });
+        case "download":
+            return askRegistry(source.channel, "text/plain", async (response) => {
+                const latest = (await response.text()).trim().split(/\s/)[0] ?? "";
+                return /^\d+\.\d+\.\d+(?:-[A-Za-z0-9._]+)?$/.test(latest) ? onlyVersion(latest) : undefined;
+            });
+        case "meta-release":
+            return askRegistry(source.channelUrl, "application/json", async (response) => onlyVersion(MetaChannelSchema.parse(await response.json()).version));
     }
 };
 
-type Published = { latest?: string; versions: string[] } | undefined;
-
 // Concurrent readers share one request; an unreachable answer is not held, so the next read asks again.
-const publishedCache = cachedAsync<EngineId, Published>({ ttlMs: PUBLISHED_TTL_MS, keep: (answer) => answer !== undefined });
+const publishedCache = cachedAsync<EngineId, Published | undefined>({ ttlMs: PUBLISHED_TTL_MS, keep: (answer) => answer !== undefined });
 
 // What upstream publishes for this engine, or undefined when upstream could not be reached; "no newer version" and "we
 // could not ask" must not read the same.
-const publishedVersions = (id: EngineId, fresh = false): Promise<Published> =>
-    publishedCache.get(
-        id,
-        async () => {
-            const { source } = engineDescriptor(id);
-            switch (source.kind) {
-                case "npm":
-                    return npmMetadata(source.package);
-                case "github-release":
-                    return githubReleases(source.repo);
-                case "download":
-                    return channelVersion(source.channel);
-                case "meta-release":
-                    return metaChannel(source.channelUrl);
-            }
-        },
-        { fresh },
-    );
+const publishedVersions = (id: EngineId, fresh = false): Promise<Published | undefined> => publishedCache.get(id, () => askPublished(id), { fresh });
 
 // Lowest published version at or above the floor, the smallest step that clears it. Used by the card's Update-anyway
 // action, which wants the least-unblessed version available.
@@ -222,7 +172,7 @@ export const lowestSatisfying = async (id: EngineId, floor: string): Promise<str
     const upstream = await publishedVersions(id, true);
     return upstream?.versions
         .filter((version) => satisfies(version, floor) && descriptor.incompatible?.(version) === undefined)
-        .sort((left, right) => (isNewer(left, right) ? 1 : -1))
+        .toSorted((left, right) => (isNewer(left, right) ? 1 : -1))
         .at(0);
 };
 

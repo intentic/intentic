@@ -1,5 +1,5 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import type { ToolCallContent, ToolCallLocation, ToolKind } from "@intentic/sandbox-contract/events/requests";
+import type { ToolCallContent, ToolKind } from "@intentic/sandbox-contract/events/requests";
 import { toolCategoryOf } from "@intentic/agent-context/tool-calls";
 import { isContextOverflowText, isRateLimited } from "../../engines/failure-sentences.js";
 import { workspacePath } from "../../sessions/vocabulary/tool-calls.js";
@@ -51,7 +51,7 @@ export const museStreamState = (options: { readonly holdMessages?: boolean } = {
     retried: false,
 });
 
-export interface MuseStreamContext {
+interface MuseStreamContext {
     // The workspace root as the turn sees it, which every card's paths are made relative to.
     readonly cwd: string;
     // The clock, a parameter so a suite can step it.
@@ -66,19 +66,23 @@ interface ToolOpening {
     readonly name: string;
     readonly category: ToolKind;
     readonly target?: string;
+    // The file it touches, workspace-relative.
     readonly path?: string;
     readonly content?: ToolCallContent[];
 }
 
-const editDiff = (path: string | undefined, args: MuseToolArgs, tool: string): ToolCallContent[] | undefined => {
-    if (path === undefined) {
-        return undefined;
-    }
-    if (tool === "write_file" && args.content !== undefined) {
+// The card of a call on one file: the file, and its change where the call says one.
+const fileOpening = (name: string, category: ToolKind, args: MuseToolArgs, cwd: string): ToolOpening => {
+    const path = args.path === undefined ? undefined : workspacePath(args.path, cwd);
+    return { name, category, ...opt("target", path ?? args.path), ...opt("path", path), ...opt("content", path === undefined ? undefined : editDiff(path, args, name)) };
+};
+
+const editDiff = (path: string, args: MuseToolArgs, name: string): ToolCallContent[] | undefined => {
+    if (name === "Write" && args.content !== undefined) {
         const next = clipped(args.content);
         return [{ type: "diff", path, newText: next.text, ...opt("truncated", next.truncated ? true : undefined) }];
     }
-    if (tool === "edit_file" && args.find !== undefined && args.replace !== undefined) {
+    if (name === "Edit" && args.find !== undefined && args.replace !== undefined) {
         const before = clipped(args.find);
         const after = clipped(args.replace);
         const truncated = before.truncated || after.truncated;
@@ -91,18 +95,17 @@ const editDiff = (path: string | undefined, args: MuseToolArgs, tool: string): T
 // and categorized by its verb.
 const openingOf = (item: MuseItem, args: MuseToolArgs, cwd: string): ToolOpening => {
     const tool = item.tool ?? "tool";
-    const path = args.path === undefined ? undefined : workspacePath(args.path, cwd);
     switch (tool) {
         case "bash":
             return { name: "Bash", category: "execute", ...opt("target", args.command) };
         case "bash_input":
             return { name: "Bash", category: "execute", ...opt("target", args.chars) };
         case "read_file":
-            return { name: "Read", category: "read", ...opt("target", path ?? args.path), ...opt("path", path) };
+            return fileOpening("Read", "read", args, cwd);
         case "write_file":
-            return { name: "Write", category: "edit", ...opt("target", path ?? args.path), ...opt("path", path), ...opt("content", editDiff(path, args, tool)) };
+            return fileOpening("Write", "edit", args, cwd);
         case "edit_file":
-            return { name: "Edit", category: "edit", ...opt("target", path ?? args.path), ...opt("path", path), ...opt("content", editDiff(path, args, tool)) };
+            return fileOpening("Edit", "edit", args, cwd);
         case "search":
             return { name: "Grep", category: "search", ...opt("target", args.pattern) };
         case "web_fetch":
@@ -115,8 +118,6 @@ const openingOf = (item: MuseItem, args: MuseToolArgs, cwd: string): ToolOpening
     }
 };
 
-const locationsOf = (opening: ToolOpening): ToolCallLocation[] | undefined => (opening.path === undefined ? undefined : [{ path: opening.path }]);
-
 // The card opening, for a call seen starting or seen only once it was done.
 const toolCallFrame = (item: MuseItem, opening: ToolOpening, status: "in_progress" | "completed" | "failed"): AgentEvent => ({
     kind: "tool_call",
@@ -125,7 +126,7 @@ const toolCallFrame = (item: MuseItem, opening: ToolOpening, status: "in_progres
     category: opening.category,
     status,
     ...opt("target", opening.target),
-    ...opt("locations", locationsOf(opening)),
+    ...opt("locations", opening.path === undefined ? undefined : [{ path: opening.path }]),
     ...opt("content", opening.content),
     ...opt("input", opening.target === undefined ? item.args?.slice(0, 2_000) : undefined),
 });

@@ -69,47 +69,27 @@ const collect = async (agent: ReturnType<typeof createOpenCodeAgent>, turnReques
 const PNG_HEADER = Buffer.from("89504e470d0a1a0a", "hex");
 const PNG_URI = `data:image/png;base64,${PNG_HEADER.toString("base64")}`;
 
-test("attached images ride as data URLs while other files and an unreadable image are named in the prompt", async () => {
+test("attached images ride the first planning message as data URLs, while other files and an unreadable image are named in the prompt", async () => {
     const dir = await mkdtemp(join(tmpdir(), "grok-images-"));
-    const shot = join(dir, "shot.png");
+    const [shot, report, missing] = [join(dir, "shot.png"), join(dir, "report.pdf"), join(dir, "deleted.png")];
     await writeFile(shot, PNG_HEADER);
-    const report = join(dir, "report.pdf");
     await writeFile(report, "report");
-    const missing = join(dir, "deleted.png");
-
-    const { runner, calls } = fakeRunner([]);
-    await collect(createOpenCodeAgent(runner), { ...request, spec: { ...request.spec, attachments: [shot, missing, report] } });
-
-    expect(calls.map((call) => ({ prompt: call.prompt, images: call.images }))).toEqual([
-        {
-            // An unreadable image degrades to a path note instead of failing the turn; the picture itself is not named.
-            prompt: `what is wrong with this screen?\n\nThe user attached these files: read them as needed:\n- ${report}\n- ${missing}`,
-            images: [{ uri: PNG_URI, name: "shot.png" }],
-        },
-    ]);
-
-    await rm(dir, { recursive: true, force: true });
-});
-
-test("a plan turn sends attached images on the first planning message only: the resumed session already holds them", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "grok-plan-images-"));
-    const shot = join(dir, "shot.png");
-    await writeFile(shot, PNG_HEADER);
-
     const { runner, calls } = fakeRunner(
         [session("s1", true), textDelta("s1", "The plan."), succeeded("s1")],
         [session("s1", false), succeeded("s1")],
     );
+
     await collect(createOpenCodeAgent(runner), {
         ...request,
-        spec: { ...request.spec, attachments: [shot] },
+        spec: { ...request.spec, attachments: [shot, missing, report] },
         policy: { ...request.policy, permissionMode: "plan" },
     });
 
-    expect(calls.map((call) => ({ agent: call.agent, prompt: call.prompt, sessionId: call.sessionId, images: call.images }))).toEqual([
-        { agent: "plan", prompt: `${PLAN_PREAMBLE}what is wrong with this screen?`, sessionId: undefined, images: [{ uri: PNG_URI, name: "shot.png" }] },
-        { agent: "build", prompt: EXECUTE_PROMPT, sessionId: "s1", images: undefined },
+    const prompt = `${PLAN_PREAMBLE}what is wrong with this screen?\n\nThe user attached these files: read them as needed:\n- ${report}\n- ${missing}`;
+    // The resumed session already holds them.
+    expect(calls.map((call) => ({ prompt: call.prompt, images: call.images }))).toEqual([
+        { prompt, images: [{ uri: PNG_URI, name: "shot.png" }] },
+        { prompt: EXECUTE_PROMPT, images: undefined },
     ]);
-
     await rm(dir, { recursive: true, force: true });
 });

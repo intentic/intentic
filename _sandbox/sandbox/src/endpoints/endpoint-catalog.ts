@@ -133,7 +133,7 @@ const fileOf = (id: string): string => id.split("/").at(-1) ?? "";
 const INSTANT_FILES: ReadonlySet<string> = new Set(LOCAL_MODELS.filter((choice) => choice.tier === "instant").map((choice) => fileOf(choice.id)));
 
 // Only a positive answer makes a row helper-only; a server that says nothing about tools stays usable as it was.
-export const helperOnlyOf = (id: string, toolCalls: boolean | undefined): HelperOnly | undefined => {
+const helperOnlyOf = (id: string, toolCalls: boolean | undefined): HelperOnly | undefined => {
     if (toolCalls === false) {
         return "no-tool-calls";
     }

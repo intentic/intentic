@@ -8,11 +8,10 @@ import type { PdfReading } from "../../privacy/pdf-pages.js";
 import { noReaders, privacySliceFake } from "../../privacy/privacy-slice.testing.js";
 import type { TurnShield } from "../../privacy/privacy-shield.js";
 import { tokenOf } from "../../privacy/tokens.js";
-import { createEventRestorer, cursorHookShield, instructionRefusal, restoreEdits, shieldedCustomTools } from "./cursor-shield.js";
+import { createEventRestorer, cursorHookShield, instructionRefusal, shieldedCustomTools } from "./cursor-shield.js";
 
 // The privacy shield on Cursor's runtime, over the real shield (detectors, vault, masker): what each of Cursor's
-// channels is answered. The reported case (2026-10-08): the composer warned that Cursor would be turned away before a
-// word was written, when what the shield should stop is personal data reaching the model, channel by channel.
+// channels is answered.
 
 const NUMBER = pesel(1985, 3, 14, 4562);
 const TOKEN = tokenOf("NATIONAL_ID", 1);
@@ -120,11 +119,13 @@ describe("a tool call on its way", () => {
     });
 });
 
-test("an edit's new lines are read back where they landed, and nothing else in the file is touched", () => {
-    const restore = (text: string): string => text.replaceAll(TOKEN, NUMBER);
+test("an edit's new lines are read back where they landed, and nothing else in the file is touched", async () => {
+    const turn = await shieldFor();
+    await turn.mask(`PESEL ${NUMBER}`, "shell");
+    const { edited } = cursorHookShield(turn);
     const file = `# Clients\nPESEL: ${TOKEN}\nunrelated\n`;
-    expect(restoreEdits(file, [{ new_string: `PESEL: ${TOKEN}` }], restore)).toBe(`# Clients\nPESEL: ${NUMBER}\nunrelated\n`);
-    expect(restoreEdits("plain\n", [{ new_string: "plain" }], restore)).toBeUndefined();
+    expect(edited(file, [{ old_string: "", new_string: `PESEL: ${TOKEN}` }])).toBe(`# Clients\nPESEL: ${NUMBER}\nunrelated\n`);
+    expect(edited("plain\n", [{ old_string: "", new_string: "plain" }])).toBeUndefined();
 });
 
 describe("the rules Cursor loads itself", () => {

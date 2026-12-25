@@ -29,6 +29,8 @@ export interface FakeMuseOptions {
     readonly models?: readonly { readonly modelId: string; readonly isDefault?: boolean; readonly variants?: readonly string[] }[];
     // What the host heard of the plan's allowance (usage/read); absent is a host that heard nothing.
     readonly usage?: MuseParams;
+    // Refuses every steer, once this settles.
+    readonly steerRefused?: Promise<void>;
     // Fails the host's start, as a missing binary or a handshake the host never answered does.
     readonly refuse?: string;
 }
@@ -101,21 +103,13 @@ export const fakeMuse = (options: FakeMuseOptions): FakeMuse => {
             }
         };
         const host: MuseHost = {
-            version: "1.4.6",
             request: async (method, _params, schema) =>
                 schema.parse(
                     method === "model/list"
                         ? {
-                              providerId: "meta",
-                              source: "providerCatalog",
-                              profileId: "tbh",
                               models: (options.models ?? []).map((model) => ({
                                   modelId: model.modelId,
-                                  displayLabel: model.modelId,
-                                  providerId: "meta",
-                                  contextLimit: 200_000,
                                   isDefault: model.isDefault === true,
-                                  description: null,
                                   ...opt("variants", model.variants),
                               })),
                           }
@@ -127,12 +121,13 @@ export const fakeMuse = (options: FakeMuseOptions): FakeMuse => {
                 commands.push({ method, params });
                 const waiting = waiters.get(method)?.shift();
                 waiting?.(params);
+                if (method === "turn/steer" && options.steerRefused !== undefined) {
+                    await options.steerRefused;
+                    throw new MspError({ code: -32030, message: "no turn is running", data: { kind: "commandRejected" } });
+                }
                 return schema.parse(answer(method, params));
             },
-            listen: (listener) => {
-                listeners.add(listener);
-                return () => listeners.delete(listener);
-            },
+            listen: (listener) => void listeners.add(listener),
             exited,
             close: async () => {
                 closes += 1;

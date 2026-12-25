@@ -133,7 +133,7 @@ beforeAll(async () => {
         entry("intentic-route-responses", "openai-responses", "/v1", "responses-key", "gpt-test"),
         entry("intentic-route-messages", "anthropic-messages", "/v1", "messages-key", "claude-test"),
     ];
-    service = createOpenCodeService(join(dir, "xdg"), { idleStopMs: 0, shellDir: join(dir, "shell"), routes: async () => routes });
+    service = createOpenCodeService(join(dir, "xdg"), { shellDir: join(dir, "shell"), routes: async () => routes });
 });
 
 afterAll(async () => {
@@ -164,30 +164,18 @@ const run = async (request: AgentRequest<OpenCodeCredential>): Promise<AgentEven
     return frames;
 };
 
-// One turn on a route's entry: the first request it sent, and the frames the turn ended on.
-const turnOn = async (providerID: string, model: string): Promise<{ readonly request: Seen | undefined; readonly frames: AgentEvent[] }> => {
-    const before = served.seen.length;
-    const frames = await run(turn(providerID, model));
-    return { request: served.seen[before], frames };
-};
+test.skipIf(!cli.runs)(cli.title("a turn on each wire reaches its entry's versioned root with that entry's key, and runs to its end"), async () => {
+    for (const [providerID, model, reached] of [
+        ["intentic-route-chat", "glm-test", { path: "/api/coding/paas/v4/chat/completions", authorization: "Bearer chat-key" }],
+        ["intentic-route-responses", "gpt-test", { path: "/v1/responses", authorization: "Bearer responses-key" }],
+        ["intentic-route-messages", "claude-test", { path: "/v1/messages", apiKey: "messages-key" }],
+    ] as const) {
+        const before = served.seen.length;
 
-const ranToItsEnd = (frames: readonly AgentEvent[]): boolean =>
-    frames.every((frame) => frame.kind !== "error") && frames.some((frame) => frame.kind === "delta") && frames.at(-1)?.kind === "done";
+        const frames = await run(turn(providerID, model));
 
-test.skipIf(!cli.runs)(cli.title("Chat Completions: the entry's versioned root, its bearer, and a turn that runs to its end"), async () => {
-    const { request, frames } = await turnOn("intentic-route-chat", "glm-test");
-    expect(request).toEqual({ path: "/api/coding/paas/v4/chat/completions", authorization: "Bearer chat-key", apiKey: undefined, model: "glm-test" });
-    expect(ranToItsEnd(frames)).toBe(true);
-}, 120_000);
-
-test.skipIf(!cli.runs)(cli.title("Responses: the entry's versioned root, its bearer, and a turn that runs to its end"), async () => {
-    const { request, frames } = await turnOn("intentic-route-responses", "gpt-test");
-    expect(request).toEqual({ path: "/v1/responses", authorization: "Bearer responses-key", apiKey: undefined, model: "gpt-test" });
-    expect(ranToItsEnd(frames)).toBe(true);
-}, 120_000);
-
-test.skipIf(!cli.runs)(cli.title("Anthropic Messages: the entry's root, its key as Anthropic sends one, and a turn that runs to its end"), async () => {
-    const { request, frames } = await turnOn("intentic-route-messages", "claude-test");
-    expect(request).toMatchObject({ path: "/v1/messages", apiKey: "messages-key", model: "claude-test" });
-    expect(ranToItsEnd(frames)).toBe(true);
+        expect(served.seen[before]).toMatchObject({ ...reached, model });
+        expect(frames.filter((frame) => frame.kind === "error")).toEqual([]);
+        expect(frames.some((frame) => frame.kind === "delta")).toBe(true);
+    }
 }, 120_000);

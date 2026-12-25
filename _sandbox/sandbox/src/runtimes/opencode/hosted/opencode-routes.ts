@@ -36,7 +36,7 @@ export interface OpenCodeRouteEntry {
     readonly models: readonly OpenCodeRouteModel[];
 }
 
-export interface OpenCodeRouteModel {
+interface OpenCodeRouteModel {
     readonly id: string;
     readonly efforts?: readonly string[];
     readonly contextWindow?: number;
@@ -186,10 +186,6 @@ export const routeSignature = (entries: readonly OpenCodeRouteEntry[]): string =
             ]),
     );
 
-// Whether a provider id names a hosted route rather than OpenCode's own xAI or Google entries.
-export const isOpenCodeRoute = (providerID: string, entries: readonly Pick<OpenCodeRouteEntry, "id">[]): boolean =>
-    entries.some((entry) => entry.id === providerID);
-
 // What the route resolver answers for one hosted pair, as the entry the server is told about, with its catalog's rows.
 const entryOf = (route: ModelRoute, models: readonly Model[]): OpenCodeRouteEntry => ({
     id: openCodeRouteId(route.provider, route.account),
@@ -210,10 +206,7 @@ const entryOf = (route: ModelRoute, models: readonly Model[]): OpenCodeRouteEntr
     })),
 });
 
-// What enumerating the hosted routes reads: the resolver's stores, and the catalog each route's models come from.
-export type OpenCodeRouteDeps = RouteDeps;
-
-const catalogOf = async (services: OpenCodeRouteDeps, route: ModelRoute): Promise<readonly Model[]> => {
+const catalogOf = async (services: RouteDeps, route: ModelRoute): Promise<readonly Model[]> => {
     const endpointId = endpointIdOf(route.provider);
     if (endpointId !== undefined) {
         const capability = await services.capabilities.get(endpointId);
@@ -231,7 +224,7 @@ const catalogOf = async (services: OpenCodeRouteDeps, route: ModelRoute): Promis
 
 // Every (provider, account) OpenCode could host now: the translator's ChatGPT and Kimi pools, each connected Z.ai key,
 // and each configured endpoint.
-const candidates = async (services: OpenCodeRouteDeps): Promise<{ readonly provider: AgentProvider; readonly account?: string }[]> => {
+const candidates = async (services: RouteDeps): Promise<{ readonly provider: AgentProvider; readonly account?: string }[]> => {
     const translator: { provider: AgentProvider }[] = [{ provider: "codex" }, { provider: "kimi" }];
     const zai = (await services.minted.zai.store.credentials()).map((account) => ({ provider: "zai" as const, account: account.id }));
     const cards = await services.capabilities.list();
@@ -242,7 +235,7 @@ const candidates = async (services: OpenCodeRouteDeps): Promise<{ readonly provi
 // The hosted entries for every route that resolves now. A route that refuses (nobody signed in, a translator missing, an
 // endpoint not serving) or whose catalog can't be read is left out: its turn is refused in the resolver's own words,
 // and the server boots with the rest.
-export const openCodeRouteEntries = async (services: OpenCodeRouteDeps): Promise<OpenCodeRouteEntry[]> => {
+export const openCodeRouteEntries = async (services: RouteDeps): Promise<OpenCodeRouteEntry[]> => {
     const found = await Promise.all(
         (await candidates(services)).map(async ({ provider, account }) => {
             try {

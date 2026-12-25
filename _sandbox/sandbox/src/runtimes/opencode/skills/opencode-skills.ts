@@ -27,7 +27,7 @@ interface SkillEntry {
     readonly stamp: string;
 }
 
-export interface SkillListing {
+interface SkillListing {
     // Equal for two listings only when no skill was added, removed or rewritten between them.
     readonly fingerprint: string;
     readonly entries: readonly SkillEntry[];
@@ -50,13 +50,10 @@ const rootEntries = async (root: string): Promise<SkillEntry[]> => {
 };
 
 /** Every skill under the roots, with the fingerprint that says whether anything changed since the last listing. */
-export const readSkillListing = async (roots: readonly string[]): Promise<SkillListing> => {
+const readSkillListing = async (roots: readonly string[]): Promise<SkillListing> => {
     const entries = (await Promise.all(roots.map(rootEntries))).flat().toSorted((a, b) => a.path.localeCompare(b.path));
     return { fingerprint: entries.map((entry) => `${entry.path}\t${entry.stamp}`).join("\n"), entries };
 };
-
-/** Whether the skills on disk differ from those a directory last ran with. */
-export const skillsChanged = (held: SkillListing, now: SkillListing): boolean => held.fingerprint !== now.fingerprint;
 
 // OpenCode lists a SKILL.md only when it opens with a frontmatter block (2.4.2 skips one without, and needs nothing in
 // the block); one it skips is not waited for. Only the first line is read; one removed since it was listed is not there.
@@ -75,7 +72,7 @@ const hasFrontmatter = async (path: string): Promise<boolean> => {
 };
 
 // What OpenCode must list once the watcher has read a change.
-export interface SkillExpectation {
+interface SkillExpectation {
     // Each skill added or rewritten since, by id. One left as it was is not waited for: had OpenCode refused it, waiting
     // would not change that.
     readonly ids: ReadonlySet<string>;
@@ -83,7 +80,7 @@ export interface SkillExpectation {
     readonly gone: ReadonlySet<string>;
 }
 
-export const skillExpectation = async (held: SkillListing, now: SkillListing): Promise<SkillExpectation> => {
+const skillExpectation = async (held: SkillListing, now: SkillListing): Promise<SkillExpectation> => {
     const before = new Set(held.entries.map((entry) => `${entry.path}\t${entry.stamp}`));
     const changed = now.entries.filter((entry) => !before.has(`${entry.path}\t${entry.stamp}`));
     const offered = await Promise.all(changed.map(async (entry) => ((await hasFrontmatter(entry.path)) ? [entry.id] : [])));
@@ -92,46 +89,43 @@ export const skillExpectation = async (held: SkillListing, now: SkillListing): P
 };
 
 /** Whether what OpenCode lists meets the expectation. */
-export const skillsHeld = (listed: readonly { readonly id: string; readonly path: string }[], want: SkillExpectation): boolean => {
+const skillsHeld = (listed: readonly { readonly id: string; readonly path: string }[], want: SkillExpectation): boolean => {
     const ids = new Set(listed.map((skill) => skill.id));
     return [...want.ids].every((id) => ids.has(id)) && !listed.some((skill) => want.gone.has(skill.path));
 };
 
-// `held` once OpenCode lists the expectation, `behind` if it still does not by the deadline, `unknown` if it could not be
-// asked (an OpenCode whose skill listing fails, or whose stream is gone, is not waited on).
-export type SkillSync = "held" | "behind" | "unknown";
-
 // A server as a skill wait needs it: its client to list with, and its event stream to hear each rescan on.
-export interface SkillServer {
+interface SkillServer {
     readonly client: OpenCodeClient;
     readonly events: Pick<OpenCodeEvents, "listen">;
 }
 
 /**
  * Lists OpenCode's skills for one directory, and again on each rescan any location reports (a rescan is rare, and one
- * location's path need not be spelled as the turn's), until they meet the expectation or the time runs out.
+ * location's path need not be spelled as the turn's), until they meet the expectation or the time runs out. Answers whether
+ * it ran out: an OpenCode that could not be asked (its skill listing fails, or its stream is gone) is not waited on.
  */
-const awaitSkills = async (
+const stillBehind = async (
     { client, events }: SkillServer,
     directory: string,
     want: SkillExpectation,
-    timeoutMs: number = SKILL_SYNC_TIMEOUT_MS,
-): Promise<SkillSync> => {
+    timeoutMs: number,
+): Promise<boolean> => {
     try {
         const outcome = await lookOnEvents(
             events,
             (event) => event.type === "skill.updated",
-            async () => (skillsHeld((await client.skill.list({ location: { directory } })).data, want) ? true : undefined),
+            async () => skillsHeld((await client.skill.list({ location: { directory } })).data, want),
             timeoutMs,
         );
-        return outcome.kind === "found" ? "held" : outcome.kind === "expired" ? "behind" : "unknown";
+        return outcome === "expired";
     } catch {
         // allow(silent-catch): the skills are a turn's extra, never a reason to refuse it; it goes ahead as OpenCode has them
-        return "unknown";
+        return false;
     }
 };
 
-export interface SkillTracker {
+interface SkillTracker {
     // The server a turn in `directory` should run on, once that directory lists the skills on disk. `restartIfIdle`
     // restarts the server when nothing else holds it and answers undefined when something does.
     readonly sync: <S extends SkillServer>(server: S, directory: string, restartIfIdle: () => Promise<S> | undefined) => Promise<S>;
@@ -155,12 +149,9 @@ export const skillTracker = (roots: readonly string[] | undefined, timeoutMs: nu
             }
             const now = await readSkillListing(roots);
             const before = held.get(directory);
-            let running = server;
-            if (before !== undefined && skillsChanged(before, now)) {
-                const sync = await awaitSkills(running, directory, await skillExpectation(before, now), timeoutMs);
-                const restarted = sync === "behind" ? restartIfIdle() : undefined;
-                running = restarted === undefined ? running : await restarted;
-            }
+            const changed = before !== undefined && before.fingerprint !== now.fingerprint;
+            const behind = changed && (await stillBehind(server, directory, await skillExpectation(before, now), timeoutMs));
+            const running = (behind ? await restartIfIdle() : undefined) ?? server;
             // Listed or not, the same listing is not waited on again here: a skill OpenCode will not take costs one wait.
             held.set(directory, now);
             return running;

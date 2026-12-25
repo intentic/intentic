@@ -53,10 +53,11 @@ export const createGeminiSlice = (input: {
 // Gemini on the same OpenCode loop Grok runs on, pointed at the translator instead of xAI; OpenCode holds no
 // credential, CLIProxyAPI does, the same as a routed turn. Exists because the Claude Code loop's baked-in identity line
 // gets every Google account refused as a false quota error.
-// What a Gemini turn is planned from: the translator's accounts, and the Google catalog it serves.
-export type GeminiPlanDeps = DoorToolsDeps & Pick<Services, "cliProxy" | "config" | "geminiAgent" | "geminiModels" | "openCode" | "privacyShield">;
+// What a Gemini turn is planned from (the translator's accounts, the Google catalog it serves), and the OpenCode sessions
+// a resume asks.
+export type GeminiAdapterDeps = DoorToolsDeps & Pick<Services, "cliProxy" | "config" | "geminiAgent" | "geminiModels" | "openCode" | "privacyShield">;
 
-export const planGeminiTurn = doorServed<GeminiPlanDeps, ContainerCredential, AgentTurn>(async (services, input, context) => {
+export const planGeminiTurn = doorServed<GeminiAdapterDeps, ContainerCredential, AgentTurn>(async (services, input, context) => {
     if (services.config.translator.url === "") {
         return {
             ok: false,
@@ -111,9 +112,6 @@ export const planGeminiTurn = doorServed<GeminiPlanDeps, ContainerCredential, Ag
 // Own adapter row, not a second provider on Grok's, since health is keyed by runtime: sharing one entry would grey
 // Gemini out over a missing xAI sign-in, or Grok out over a missing Google account. OpenCode holds no Gemini credential
 // (CLIProxyAPI does); the binary is Grok's, so if `opencode` is missing, neither runs.
-// What the Gemini adapter reads: its arm's deps, and the OpenCode sessions a resume asks.
-export type GeminiAdapterDeps = GeminiPlanDeps & Pick<Services, "openCode">;
-
 const OPENCODE_GEMINI_ADAPTER: AgentAdapter<"opencode-gemini", GeminiAdapterDeps> = {
     runtime: "opencode-gemini",
     // Serves helpers too: the OpenCode loop reads `policy.sealed`.
@@ -134,7 +132,7 @@ const OPENCODE_GEMINI_ADAPTER: AgentAdapter<"opencode-gemini", GeminiAdapterDeps
     },
     holdsSession: async (services, sessionId, execution) => {
         requireRootAgentExecution(execution, "Gemini's shared OpenCode session probe");
-        return services.openCode.sessionExists(sessionId, execution.cwd);
+        return services.openCode.sessionExists(sessionId);
     },
 };
 

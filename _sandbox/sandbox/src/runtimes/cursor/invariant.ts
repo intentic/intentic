@@ -1,5 +1,7 @@
 import { readFile } from "node:fs/promises";
-import { request } from "node:http";
+import { type IncomingMessage, request } from "node:http";
+import { json } from "node:stream/consumers";
+import { z } from "zod";
 import type { InvariantCheck } from "../../invariants/invariants.js";
 import type { CursorHookService } from "./cursor-hooks.js";
 
@@ -17,27 +19,19 @@ export interface CommandGuardDeps {
 
 const readOrAbsent = (path: string): Promise<string | undefined> => readFile(path, "utf8").catch(() => undefined);
 
+const IdentitySchema = z.object({ pid: z.number() });
+
 // Who answers on the socket; any failure (nobody listening, or not the gate) resolves undefined.
-const askListener = (socketPath: string): Promise<number | undefined> =>
-    new Promise((resolve) => {
-        const call = request({ socketPath, path: "/identity", method: "POST" }, (response) => {
-            const chunks: Buffer[] = [];
-            response.on("data", (chunk: Buffer) => chunks.push(chunk));
-            response.on("error", () => resolve(undefined));
-            response.on("end", () => {
-                try {
-                    const answer: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-                    resolve(
-                        typeof answer === "object" && answer !== null && "pid" in answer && typeof answer.pid === "number" ? answer.pid : undefined,
-                    );
-                } catch {
-                    resolve(undefined);
-                }
-            });
+const askListener = async (socketPath: string): Promise<number | undefined> => {
+    try {
+        const response = await new Promise<IncomingMessage>((resolve, reject) => {
+            request({ socketPath, path: "/identity", method: "POST" }, resolve).on("error", reject).end();
         });
-        call.on("error", () => resolve(undefined));
-        call.end();
-    });
+        return IdentitySchema.parse(await json(response)).pid;
+    } catch {
+        return undefined;
+    }
+};
 
 export const owner = "cursor";
 

@@ -3,6 +3,7 @@ import type { Services } from "../../../composition.js";
 import { forgetAccountState, sameAccount, signInIdentity } from "../../../agent/providers/accounts/account-identity.js";
 import { type ArmedCatch, armLoopbackCatch, liveCatchersOf, loopbackWatchers } from "../../../agent/providers/accounts/loopback-bridge.js";
 import type { AccountDoor } from "../../../agent/providers/provider-module.js";
+import { opt } from "../../../opt.js";
 import { devinAgentId, ensureDevinCli } from "../devin-cli.js";
 import { toAccount } from "./devin-credentials.js";
 import { cancelDevinLogin, devinLoginOpen, finishDevinLogin, startDevinLogin } from "./devin-login.js";
@@ -55,14 +56,14 @@ export const devinAccountDoor = (services: DevinAccountDeps): AccountDoor => {
         disarm(handshake);
         // The one connect rule (account-identity.ts): the same person signing in again lands on their account's id and
         // keeps its name and place, so every conversation pinned to it carries on; anyone else is new.
-        const match = sameAccount(await services.devinStore.list(), redeemed.email !== undefined ? { email: redeemed.email } : {});
+        const match = sameAccount(await services.devinStore.list(), opt("email", redeemed.email));
         const kept = match === undefined ? undefined : await services.devinStore.read(match.id);
         const typed = label.trim();
         const stored = {
             id: kept?.id ?? handshake,
-            ...(typed !== "" ? { label: typed } : kept?.label !== undefined ? { label: kept.label } : {}),
-            ...(redeemed.email !== undefined ? { email: redeemed.email } : {}),
-            ...(redeemed.plan !== undefined ? { plan: redeemed.plan } : {}),
+            ...opt("label", typed === "" ? kept?.label : typed),
+            ...opt("email", redeemed.email),
+            ...opt("plan", redeemed.plan),
             apiKey: redeemed.apiKey,
             connectedAt: kept?.connectedAt ?? Date.now(),
         };
@@ -128,7 +129,7 @@ export const devinAccountDoor = (services: DevinAccountDeps): AccountDoor => {
             }
             const typed = label.trim();
             // A blank label clears the override, not an empty string, so the row falls back to displayLabel's identity.
-            const renamed = typed === "" ? { ...stored, label: undefined } : { ...stored, label: typed };
+            const renamed = { ...stored, label: typed === "" ? undefined : typed };
             await services.devinStore.write(renamed);
             return toAccount(renamed);
         },

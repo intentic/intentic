@@ -1,5 +1,5 @@
-import { access } from "node:fs/promises";
-import { constants } from "node:fs";
+import { pathExists } from "@intentic/base/fs";
+import { cachedAsync } from "@intentic/base/held";
 import type { EngineId } from "@intentic/sandbox-contract/schemas/engines";
 import { resolveOnPath } from "../image/on-path.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
@@ -22,14 +22,7 @@ export interface ResolvedEngine {
     readonly paths: EnginePaths;
 }
 
-const TTL_MS = 5_000;
-
-interface Cached {
-    readonly at: number;
-    readonly resolved: Promise<ResolvedEngine>;
-}
-
-const cache = new Map<EngineId, Cached>();
+const cache = cachedAsync<EngineId, ResolvedEngine>({ ttlMs: 5_000 });
 
 const imageAnswer = (id: EngineId): ResolvedEngine => ({ id, source: "image", paths: {} });
 
@@ -42,28 +35,15 @@ const resolveNow = async (id: EngineId): Promise<ResolvedEngine> => {
     }
     const prefix = engineVersionDir(id, version);
     // Directory can vanish without the pointer knowing (GC elsewhere, restored snapshot); checked, not trusted.
-    if (
-        !(await access(prefix, constants.F_OK).then(
-            () => true,
-            () => false,
-        ))
-    ) {
+    if (!(await pathExists(prefix))) {
         return imageAnswer(id);
     }
     const paths = await engineDescriptor(id).paths(prefix);
     return { id, version, source: "store", prefix, paths };
 };
 
-export const resolveEngine = (id: EngineId, now: number = Date.now()): Promise<ResolvedEngine> => {
-    const cached = cache.get(id);
-    if (cached !== undefined && now - cached.at < TTL_MS) {
-        return cached.resolved;
-    }
-    // Never rejects; a rejected cached promise would poison every later read until the TTL passed.
-    const resolved = resolveNow(id).catch(() => imageAnswer(id));
-    cache.set(id, { at: now, resolved });
-    return resolved;
-};
+// Never rejects: an unreadable store is the image's answer, like every other doubt.
+export const resolveEngine = (id: EngineId): Promise<ResolvedEngine> => cache.get(id, () => resolveNow(id).catch(() => imageAnswer(id)));
 
 // The store's binary, the image's copy on PATH, or nothing; a core image with no provider packs is a known, explainable
 // absence rather than a bare name that ENOENTs on spawn.
@@ -121,5 +101,5 @@ export const forgetEngineResolution = (id?: EngineId): void => {
         cache.clear();
         return;
     }
-    cache.delete(id);
+    cache.drop(id);
 };

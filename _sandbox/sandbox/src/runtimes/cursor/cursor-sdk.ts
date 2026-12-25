@@ -1,5 +1,3 @@
-import { readFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as CursorSdk from "@cursor/sdk";
 import { engineMissing } from "../../agent/providers/provider-module.js";
@@ -16,34 +14,18 @@ export const CURSOR_SDK_MISSING = engineMissing("the Cursor agent", "Cursor");
 // Where the Dockerfile installs it; overridable so a test can point at a fixture tree with no pack.
 const packRoot = (): string => process.env["INTENTIC_CURSOR_SDK_DIR"] ?? "/opt/cursor-sdk";
 
-// Reads the ESM entry off the manifest, not require.resolve: that honors require and hands back a CJS bundle whose
-// webpack exports Node can't see, failing as a TypeError deep in a turn, not "no pack". No declared entry means no
-// copy.
-const entryUnder = async (root: string): Promise<string | undefined> => {
-    const manifestPath = join(root, "node_modules", "@cursor", "sdk", "package.json");
-    const manifest = await readFile(manifestPath, "utf8")
-        .then((raw) => JSON.parse(raw) as { module?: unknown; exports?: { "."?: { import?: unknown } } })
-        .catch(() => undefined);
-    const declared = manifest?.exports?.["."]?.import ?? manifest?.module;
-    if (typeof declared !== "string" || declared === "") {
-        return undefined;
-    }
-    return isAbsolute(declared) ? declared : resolve(dirname(manifestPath), declared);
-};
-
 // Cached by resolved entry, not for the process's life: the engine store can move under a running daemon.
 let loaded: { readonly entry: string | undefined; readonly module: Promise<typeof CursorSdk | undefined> } | undefined;
 
-const entryNow = async (): Promise<string | undefined> => (await resolveEngine("cursor")).paths.jsEntry ?? entryUnder(packRoot());
-
 // The entry cursorSdk() loads, for the runtime process an isolated turn starts (cursor-host.ts) to load the same copy;
 // undefined means this package's own dependency.
-export const cursorSdkEntry = entryNow;
+export const cursorSdkEntry = async (): Promise<string | undefined> =>
+    (await resolveEngine("cursor")).paths.jsEntry ?? (await engineDescriptor("cursor").paths(packRoot())).jsEntry;
 
 // undefined on neither a store copy nor a pack; every caller reads it as CURSOR_SDK_MISSING, an ordinary state, not an
 // error.
 export const cursorSdk = async (): Promise<typeof CursorSdk | undefined> => {
-    const entry = await entryNow();
+    const entry = await cursorSdkEntry();
     const cached = loaded;
     if (cached !== undefined && cached.entry === entry) {
         return cached.module;

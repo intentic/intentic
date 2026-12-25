@@ -13,13 +13,12 @@ import type { EngineId } from "@intentic/sandbox-contract/schemas/engines";
 import { recordedSha256 } from "./engine-channel.js";
 import { engineDescriptor, type EngineDescriptor, type EngineSource } from "./engine-descriptors.js";
 import { activateVersion, collectGarbage, engineDir, engineVersionDir, installedVersions, quarantineVersion } from "./engine-store.js";
-import { forgetEngineResolution } from "./engine-resolve.js";
+import { engineBinary, forgetEngineResolution } from "./engine-resolve.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { z } from "zod";
 
 // Gets a version onto the volume and refuses to serve it until verified; downloading is npm's job (or a release's, or a
-// vendor CDN's), this file only asks
-// whether the version still works with this daemon. Installs to a temp prefix and renames into `versions/<version>`
+// vendor CDN's), this file only asks whether the version still works with this daemon. Installs to a temp prefix and renames into `versions/<version>`
 // only when complete and verified: nothing is upgraded in place.
 
 const execFileAsync = promisify(execFile);
@@ -27,6 +26,7 @@ const execFileAsync = promisify(execFile);
 // Long enough for a large download plus npm's own retries; too short looks broken on the first try.
 const INSTALL_TIMEOUT_MS = 15 * 60_000;
 const MAX_BUFFER = 8 * 1024 * 1024;
+const MANIFEST_TIMEOUT_MS = 30_000;
 
 export type EngineInstallOutcome =
     | { readonly ok: true; readonly version: string; readonly reused: boolean }
@@ -118,7 +118,7 @@ const MetaManifestSchema = z.object({
 // sha256 and size.
 const metaBuild = async (descriptor: EngineDescriptor, { manifestUrl, platform, binary }: SourceOf<"meta-release">, version: string): Promise<EngineBuild> => {
     const manifestAt = manifestUrl(version);
-    const answer = await fetch(manifestAt, { redirect: "follow", headers: { accept: "application/json" } });
+    const answer = await fetch(manifestAt, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(MANIFEST_TIMEOUT_MS) });
     if (!answer.ok) {
         throw new Error(`${manifestAt} answered ${answer.status}`);
     }
@@ -208,7 +208,6 @@ const installOnce = async (id: EngineId, version: string): Promise<EngineInstall
         if (!staged.ok) {
             return staged;
         }
-        await mkdir(engineDir(id), { recursive: true });
         await mkdir(join(engineDir(id), "versions"), { recursive: true });
         await rename(staged.prefix, target).catch(async (error: unknown) => {
             await rm(staged.prefix, { recursive: true, force: true });
@@ -231,7 +230,7 @@ const installOnce = async (id: EngineId, version: string): Promise<EngineInstall
 };
 
 /** The version into `prefix`, by way of `part` for an engine published as one file. */
-export const fetchInto = async (descriptor: EngineDescriptor, version: string, prefix: string, part: string): Promise<void> => {
+const fetchInto = async (descriptor: EngineDescriptor, version: string, prefix: string, part: string): Promise<void> => {
     const { source } = descriptor;
     switch (source.kind) {
         case "npm":
@@ -273,4 +272,26 @@ const stage = async (
         // outlive; retry freely next time.
         return { ok: false, version, reason: errorMessage(error), quarantined: false };
     }
+};
+
+// A runtime's program, its blessed version installed first where neither the store nor the image has one. `name` is what
+// a refusal calls it. A second caller joins the install under way, and a failed one is tried again by the next.
+export const ensureEngineBinary = async (id: EngineId, name: string): Promise<string> => {
+    const present = await engineBinary(id);
+    if (present !== undefined) {
+        return present;
+    }
+    const version = await engineDescriptor(id).baked();
+    if (version === undefined) {
+        throw new Error(`The feature pack of ${name} does not name exactly one version.`);
+    }
+    const outcome = await installEngine(id, version);
+    if (!outcome.ok) {
+        throw new Error(`${name} could not be installed: ${outcome.reason}`);
+    }
+    const installed = await engineBinary(id);
+    if (installed === undefined) {
+        throw new Error(`${name} installed, but its binary could not be found.`);
+    }
+    return installed;
 };

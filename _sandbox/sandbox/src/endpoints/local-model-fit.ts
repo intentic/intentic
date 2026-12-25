@@ -54,7 +54,7 @@ export const freeMemoryFrom = (readings: {
     return readable.length === 0 ? undefined : Math.min(...readable);
 };
 
-export const hostMemory = async (): Promise<{ bytes: number; capped: boolean; freeBytes: number | undefined }> => {
+const hostMemory = async (): Promise<{ bytes: number; capped: boolean; freeBytes: number | undefined }> => {
     const [cgroupMax, cgroupCurrent, cgroupStat, meminfo] = await Promise.all([
         readFile("/sys/fs/cgroup/memory.max", "utf8").catch(() => "max"),
         // allow(silent-catch): Absent or unreadable kernel counters contribute no cgroup reading; meminfo is the fallback.
@@ -129,7 +129,7 @@ export const fullSpeedFrom = (reading: { readonly hostFreeBytes: number | undefi
     reading.hostFreeBytes === undefined ? undefined : { bytes: Math.round((reading.hostFreeBytes + reading.heldBytes) * MODEL_CAPACITY_SHARE) };
 
 // Measured, never assumed: zero free is a real answer that runs nothing at full speed.
-export const runsAtFullSpeed = (fullSpeed: FullSpeedBudget, weightsBytes: number, window: number): boolean =>
+const runsAtFullSpeed = (fullSpeed: FullSpeedBudget, weightsBytes: number, window: number): boolean =>
     estimatedModelMemory(weightsBytes, window) <= fullSpeed.bytes;
 
 const held = async (root: string, choice: LocalWeights): Promise<boolean> =>

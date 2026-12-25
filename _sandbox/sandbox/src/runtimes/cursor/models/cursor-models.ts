@@ -10,7 +10,7 @@ import type { Model } from "@intentic/sandbox-contract/schemas/providers/provide
 export const SEED_CURSOR_MODELS: readonly string[] = ["auto"];
 
 // Cursor's own default when nothing is named; the SDK requires one, and this is the id, same as the seed above.
-export const CURSOR_DEFAULT_MODEL = "auto";
+const CURSOR_DEFAULT_MODEL = "auto";
 
 // Matches the thinking dial by name (reasoning/effort/think), loosely: Cursor's vocabulary varies per model.
 const EFFORT_PARAM = /reason|effort|think/iu;
@@ -24,7 +24,7 @@ const SWITCH_VALUE = /^(?:true|false)$/iu;
 const TIER_BY_VALUE: Record<string, string> = { "extra-high": "xhigh", none: "minimal" };
 const tierOf = (value: string): string => TIER_BY_VALUE[value.toLowerCase()] ?? value.toLowerCase();
 
-export const effortParameterOf = (item: ModelListItem): { id: string; values: string[] } | undefined => {
+const effortParameterOf = (item: ModelListItem): { id: string; values: string[] } | undefined => {
     const parameter = (item.parameters ?? []).find(
         (entry) => EFFORT_PARAM.test(entry.id) && entry.values.length > 0 && !entry.values.some((value) => SWITCH_VALUE.test(value.value)),
     );
@@ -37,22 +37,15 @@ export const effortParameterOf = (item: ModelListItem): { id: string; values: st
 // Matches the tier against what this model published, through the shared vocabulary; an unmatched one falls back to
 // Cursor's own default variant. "max" is absent from most of these scales, so it reads as this model's highest instead
 // of dropped.
-export const paramsForEffort = (item: ModelListItem, effort: string | undefined): ModelParameterValue[] => {
+const paramsForEffort = (item: ModelListItem, effort: string | undefined): ModelParameterValue[] => {
     const dial = effortParameterOf(item);
     const fallback = (item.variants ?? []).find((variant) => variant.isDefault)?.params ?? [];
     if (dial === undefined || effort === undefined || effort === "") {
         return fallback;
     }
-    const exact = dial.values.find((value) => tierOf(value) === tierOf(effort));
-    if (exact !== undefined) {
-        return [{ id: dial.id, value: exact }];
-    }
-    if (tierOf(effort) === "max") {
-        // Published order is lowest to highest in every scale of this shape, so the last entry is this model's highest.
-        const highest = dial.values.at(-1);
-        return highest === undefined ? fallback : [{ id: dial.id, value: highest }];
-    }
-    return fallback;
+    // Published order is lowest to highest in every scale of this shape, so the last entry is this model's highest.
+    const value = dial.values.find((each) => tierOf(each) === tierOf(effort)) ?? (tierOf(effort) === "max" ? dial.values.at(-1) : undefined);
+    return value === undefined ? fallback : [{ id: dial.id, value }];
 };
 
 // The concrete selection a turn sends: the resolved id plus whatever the effort tier maps to on this model.

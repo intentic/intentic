@@ -1,5 +1,5 @@
 import { MUSE } from "@intentic/sandbox-contract/models/agent-runtimes";
-import { whenAborted, withDeadline } from "@intentic/base/async";
+import { whenAborted, within, withDeadline } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { type SteeringChannel, steeringRelay } from "../../agent/checkpoints/agent-steering.js";
@@ -82,6 +82,9 @@ const ORDINARY = ":ask-me";
 // After a stop, how long the host gets to settle the turn it was told to interrupt before it is closed regardless.
 const ABORT_GRACE_MS = 5_000;
 
+// How long a turn that ended waits to hear whether the steer sent just before its end was taken.
+const STEER_WAIT_MS = 2_000;
+
 // The efforts Muse names, in its own spelling; a level outside it is dropped and the model's own default answers.
 const EFFORTS = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]);
 
@@ -158,14 +161,9 @@ interface MuseSession {
     readonly fresh: boolean;
 }
 
-interface ServedModel {
-    readonly model: string | undefined;
-    readonly efforts?: readonly string[] | undefined;
-}
-
 // Muse's own list for the key it runs on (model/list): a pick it does not serve falls to its default, which the init
 // frame then names. An endpoint's list is the one row its settings wrote, so it is not asked.
-const servedModel = async (host: MuseHost, request: MuseRequest): Promise<ServedModel> => {
+const servedModel = async (host: MuseHost, request: MuseRequest): Promise<Pick<MuseSession, "model" | "efforts">> => {
     const requested = request.credential.endpoint?.model ?? (request.spec.model === "" ? undefined : request.spec.model);
     if (request.credential.endpoint !== undefined) {
         return { model: requested };
@@ -180,15 +178,14 @@ const servedModel = async (host: MuseHost, request: MuseRequest): Promise<Served
 // or one recorded by another loop) opens fresh rather than failing the turn.
 const openSession = async (host: MuseHost, request: MuseRequest, readOnly: boolean): Promise<MuseSession> => {
     const config = { mcpServers: mcpServersOf(request) };
-    const served = await servedModel(host, request);
-    const model = served.model;
+    const { model, efforts } = await servedModel(host, request);
     if (request.spec.sessionId !== undefined && request.spec.sessionId !== "") {
         try {
             const resumed = await host.command("session/resume", { sessionId: request.spec.sessionId, excludeItems: true, config }, SessionOpenedSchema);
             if (model !== undefined && resumed.session.modelId !== model) {
                 await host.command("session/setModel", { sessionId: resumed.session.sessionId, modelId: model }, AcceptedSchema);
             }
-            return { sessionId: resumed.session.sessionId, model: model ?? resumed.session.modelId ?? undefined, efforts: served.efforts, fresh: false };
+            return { sessionId: resumed.session.sessionId, model: model ?? resumed.session.modelId ?? undefined, efforts, fresh: false };
         } catch (error) {
             const kind = mspErrorKind(error);
             if (kind !== "sessionNotFound" && kind !== "invalidParams") {
@@ -207,7 +204,7 @@ const openSession = async (host: MuseHost, request: MuseRequest, readOnly: boole
         },
         SessionOpenedSchema,
     );
-    return { sessionId: started.session.sessionId, model: started.session.modelId ?? model, efforts: served.efforts, fresh: true };
+    return { sessionId: started.session.sessionId, model: started.session.modelId ?? model, efforts, fresh: true };
 };
 
 interface Phase {
@@ -234,8 +231,10 @@ const inputOf = (text: string, images: Phase["images"]): MuseJson[] => [
 ];
 
 // Delivers the phase's steering queue into the running turn. A steer Muse refuses (the turn already ended) waits for the
-// next turn of the same phase, so the message is delivered rather than dropped.
-const pumpSteering = (run: Run, steering: AsyncIterable<string>, turn: () => string | undefined, later: string[]): void => {
+// next turn of the same phase, so the message is delivered rather than dropped. Answers the wait for the steer on its way:
+// a turn's end can overtake the refusal of a steer sent just before it.
+const pumpSteering = (run: Run, steering: AsyncIterable<string>, turn: () => string | undefined, later: string[]): (() => Promise<void>) => {
+    let sending = Promise.resolve();
     void (async () => {
         for await (const text of steering) {
             const running = turn();
@@ -243,22 +242,17 @@ const pumpSteering = (run: Run, steering: AsyncIterable<string>, turn: () => str
                 later.push(text);
                 continue;
             }
-            await run.host
-                .command("turn/steer", { sessionId: run.session.sessionId, expectedTurnId: running, input: [{ type: "text", text }] }, AcceptedSchema)
-                .catch(() => later.push(text));
+            sending = run.host.command("turn/steer", { sessionId: run.session.sessionId, expectedTurnId: running, input: [{ type: "text", text }] }, AcceptedSchema).then(
+                () => undefined,
+                () => void later.push(text),
+            );
+            await sending;
         }
     })();
+    return () => sending;
 };
 
-const toolStarted = (event: MuseEvent): string | undefined =>
-    event.method === "item/started" && event.params.item.kind === "toolCall" && event.params.item.status === "inProgress" ? event.params.item.itemId : undefined;
-
-const toolFinished = (event: MuseEvent): string | undefined =>
-    event.method === "item/completed" && event.params.item.kind === "toolCall" ? event.params.item.itemId : undefined;
-
-// One notification's side effects beyond its frames: an approval or a question answered beside the stream (so the loop
-// keeps reading while a card waits), and the watchdog held while a tool call runs, since a long build is Muse working,
-// not Muse gone quiet.
+// An approval or a question, answered beside the stream so the loop keeps reading while a card waits.
 const handleAsks = (run: Run, event: MuseEvent, posture: ReturnType<typeof musePosture>): void => {
     const asks: MuseAsks = { ...run.asks, posture };
     if (event.method === "approval/requested" && event.params.sessionId === run.session.sessionId) {
@@ -269,10 +263,6 @@ const handleAsks = (run: Run, event: MuseEvent, posture: ReturnType<typeof museP
         void answerQuestions(asks, event.params);
     }
 };
-
-interface TurnEnd {
-    readonly errored: boolean;
-}
 
 type Pulled = Queued | typeof SETTLED | typeof EXPIRED;
 
@@ -291,32 +281,28 @@ const stopFrames = (run: Run, next: Pulled): AgentEvent[] => {
 
 // The watchdog held while a tool call runs: a long build is Muse working, not Muse gone quiet.
 const trackTools = (running: Map<string, () => void>, clock: TurnWatchdog, event: MuseEvent): void => {
-    const opened = toolStarted(event);
-    if (opened !== undefined && !running.has(opened)) {
-        running.set(opened, clock.hold());
+    if ((event.method !== "item/started" && event.method !== "item/completed") || event.params.item.kind !== "toolCall") {
+        return;
     }
-    const closed = toolFinished(event);
-    if (closed !== undefined) {
-        running.get(closed)?.();
-        running.delete(closed);
+    const { itemId, status } = event.params.item;
+    if (event.method === "item/completed") {
+        running.get(itemId)?.();
+        running.delete(itemId);
+    } else if (status === "inProgress" && !running.has(itemId)) {
+        running.set(itemId, clock.hold());
     }
 };
-
-interface Terminal {
-    readonly frames: AgentEvent[];
-    readonly end: TurnEnd;
-}
 
 // The turn's own terminal: what it spent, then its failure where it failed.
-const terminalFrames = (state: MuseStreamState, event: Extract<MuseEvent, { method: "turn/completed" }>): Terminal => {
-    const usage = museUsageFrame(state, event.params.durationMs);
-    const frames = usage === undefined ? [] : [usage];
-    if (event.params.terminal !== "failed") {
-        return { frames, end: { errored: event.params.terminal !== "completed" } };
+function* terminalFrames(state: MuseStreamState, end: Extract<MuseEvent, { method: "turn/completed" }>["params"]): Generator<AgentEvent> {
+    const usage = museUsageFrame(state, end.durationMs);
+    if (usage !== undefined) {
+        yield usage;
     }
-    const error = event.params.error ?? { kind: "unknown", message: event.params.reason ?? "Muse Code's turn failed.", retryable: false };
-    return { frames: [...frames, museFailureFrame(error, state.retried)], end: { errored: true } };
-};
+    if (end.terminal === "failed") {
+        yield museFailureFrame(end.error ?? { kind: "unknown", message: end.reason ?? "Muse Code's turn failed.", retryable: false }, state.retried);
+    }
+}
 
 // Muse answers this off what it already heard, so a host that takes longer is not going to.
 const ALLOWANCE_WAIT_MS = 2_000;
@@ -347,8 +333,8 @@ const startTurn = async (run: Run, text: string, images: Phase["images"]): Promi
     return started.turnId;
 };
 
-// One turn/start and everything up to its terminal, its frames streamed as they arrive.
-async function* runTurn(run: Run, text: string, images: Phase["images"], state: MuseStreamState, posture: ReturnType<typeof musePosture>): AsyncGenerator<AgentEvent, TurnEnd> {
+// One turn/start and everything up to its terminal, its frames streamed as they arrive; whether it ended completed.
+async function* runTurn(run: Run, text: string, images: Phase["images"], state: MuseStreamState, posture: ReturnType<typeof musePosture>): AsyncGenerator<AgentEvent, boolean> {
     const turnId = await startTurn(run, text, images);
     state.turnId = turnId;
     const running = new Map<string, () => void>();
@@ -370,7 +356,7 @@ async function* runTurn(run: Run, text: string, images: Phase["images"], state: 
             if (next === EXPIRED || next === SETTLED || next.kind === "exit") {
                 interrupt();
                 yield* stopFrames(run, next);
-                return { errored: true };
+                return false;
             }
             if (next.kind === "frame") {
                 yield next.frame;
@@ -386,9 +372,8 @@ async function* runTurn(run: Run, text: string, images: Phase["images"], state: 
             yield* museFrames(event, { cwd: run.request.spec.cwd }, state);
             if (event.method === "turn/completed" && event.params.turnId === turnId) {
                 yield* allowanceFrames(run.host);
-                const terminal = terminalFrames(state, event);
-                yield* terminal.frames;
-                return terminal.end;
+                yield* terminalFrames(state, event.params);
+                return event.params.terminal === "completed";
             }
         }
     } finally {
@@ -424,19 +409,22 @@ async function* runPhase(run: Run, phase: Phase): AsyncGenerator<AgentEvent, Pla
     const state = museStreamState({ holdMessages: phase.planning });
     const steering = run.channel?.();
     const later: string[] = [];
-    if (steering !== undefined) {
-        pumpSteering(run, steering.steering, () => state.turnId, later);
-    }
-    let errored = false;
+    const steersSettled = steering === undefined ? undefined : pumpSteering(run, steering.steering, () => state.turnId, later);
+    let completed = false;
     try {
         let text = phase.prompt;
         let images = phase.images;
         for (;;) {
-            const end = yield* runTurn(run, text, images, state, posture);
-            errored ||= end.errored;
+            completed = yield* runTurn(run, text, images, state, posture);
             state.turnId = undefined;
+            if (!completed || run.request.signal.aborted) {
+                break;
+            }
+            if (steersSettled !== undefined) {
+                await within(steersSettled, STEER_WAIT_MS, undefined);
+            }
             const next = later.splice(0);
-            if (end.errored || run.request.signal.aborted || next.length === 0) {
+            if (next.length === 0) {
                 break;
             }
             text = next.join("\n\n");
@@ -445,7 +433,7 @@ async function* runPhase(run: Run, phase: Phase): AsyncGenerator<AgentEvent, Pla
     } finally {
         steering?.close();
     }
-    return { sessionId: run.session.sessionId, planText: state.planText, errored };
+    return { sessionId: run.session.sessionId, planText: state.planText, errored: !completed };
 }
 
 // Muse honours every permission mode itself except the approval card between a plan and its execution, which the shared
@@ -474,7 +462,7 @@ async function* turnPhases(run: Run): AsyncGenerator<AgentEvent> {
     );
 }
 
-export interface MuseAgentOptions {
+interface MuseAgentOptions {
     readonly open?: MuseHostOpener;
     readonly binary?: () => Promise<string | undefined>;
     readonly timeouts?: TurnTimeouts;

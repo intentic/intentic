@@ -64,12 +64,10 @@ import {
     type TurnReading,
 } from "./opencode-turn.js";
 
-export type { RaisedFrame } from "./opencode-turn.js";
-
 // The OpenCode loop Grok and Gemini both run on: AgentRequest in, AgentEvent frames out, over one shared `opencode serve`.
 
 // A picture as OpenCode's prompt takes it: a data URL, since the server is reached over HTTP and reads no path of ours.
-export interface PromptFile {
+interface PromptFile {
     readonly uri: string;
     readonly name?: string;
 }
@@ -80,9 +78,8 @@ export interface OpenCodeTurn {
     readonly sessionId?: string;
     readonly cwd: string;
     readonly model?: string;
-    // OpenCode's provider id to drive this turn on; absent means xAI. Per-turn: one shared opencode serve carries both
-    // providers.
-    readonly provider?: string;
+    // OpenCode's provider id to drive this turn on. Per-turn: one shared opencode serve carries every provider.
+    readonly provider: string;
     // Which agent runs it: "plan" is read-only (proposes), "build" executes.
     readonly agent: "plan" | "build";
     // Whether `system` is the whole system text rather than an addition to OpenCode's own base prompt: the turn then runs
@@ -93,9 +90,8 @@ export interface OpenCodeTurn {
     // The whole environment the session's shell runs with (OpenCode's `session.environment` replaces it outright): the
     // daemon's own, the turn's cli-kind credentials, its heavy-command lane and the conversation's workload stamp.
     readonly env?: Readonly<Record<string, string>>;
-    // Command-rulebook gate for this turn, registered against the session id once it exists; absent means every
-    // permission gets the standing yes.
-    readonly gate?: CommandGuard;
+    // Command-rulebook gate for this turn, registered against the session id once it exists.
+    readonly gate: CommandGuard;
     // Who answers the turn's cards: a form a session raises (OpenCode's `question` tool), and with `approves` (a turn in
     // `default` mode) each edit, fetch or command the rulebook let through. Absent cancels every form.
     readonly person?: Person;
@@ -114,16 +110,16 @@ export interface OpenCodeTurn {
     // card a door tool raises lands in the turn's stream, a call it runs holds the watchdog, and a script it runs is
     // checked against the turn's gate and marks its taint bit.
     readonly relay?: TurnRelay;
-    readonly taint?: TurnTaint;
+    readonly taint: TurnTaint;
     // Messages steered into the running turn, sent as OpenCode steers; `closeSteering` ends admission once the turn is
     // done, so a message arriving later becomes the next turn instead.
     readonly steering?: AsyncIterable<string>;
     readonly closeSteering?: () => void;
     // Whether the turn publishes the slash commands OpenCode offers here and runs a `/name` prompt as one.
     readonly commands?: boolean;
-    // The turn's MCP servers, mounted for the turn under its conversation's own names (opencode-mcp.ts); absent mounts
-    // none, and the turn still sees no other conversation's.
-    readonly mounts?: OpenCodeMounts;
+    // The turn's MCP servers, mounted for the turn under its conversation's own names (opencode-mcp.ts); it sees no other
+    // conversation's.
+    readonly mounts: OpenCodeMounts;
     // Standing instructions, set as the session's own instruction entry and set again by every message: added to
     // OpenCode's base prompt, or, with `replacesBase`, the whole of it.
     readonly system?: string;
@@ -156,14 +152,12 @@ export type OpenCodeRunner = (turn: OpenCodeTurn) => AsyncIterable<OpenCodeTurnE
 // work reaches the turn instead of being dropped as another session's, keeps the turn's watchdog fed, and answers to the
 // rules its parent does, since its asks carry its own session id. Also the background shells the family started, whose
 // endings are the turn's business though their events name no session.
-export const sessionFamily = (root: string, judge: SessionJudge | undefined, judges: SessionJudges) => {
+const sessionFamily = (root: string, judge: SessionJudge, judges: SessionJudges) => {
     const members = new Set<string>();
     const shells = new Set<string>();
     const join = (session: string): void => {
         members.add(session);
-        if (judge !== undefined) {
-            judges.register(session, judge);
-        }
+        judges.register(session, judge);
     };
     join(root);
     return {
@@ -253,9 +247,6 @@ interface Consumed {
     readonly outsideName: (raw: string) => string;
 }
 
-// A turn with no taint bit to mark: what it reads in is nobody's to record.
-const noMark = (): void => {};
-
 // Whether the turn is done waiting once its own work ended. Its steering closes last, and a message that made it in
 // before that is sent, so the turn goes on with it rather than dropping it.
 const finished = async (consumed: Consumed, progress: TurnProgress): Promise<boolean> => {
@@ -277,7 +268,7 @@ const settled = async (consumed: Consumed, progress: TurnProgress): Promise<bool
 };
 
 // What an expired watchdog means for the turn, coded as every loop's is (turn-watchdog.ts expiredFrame).
-const expired = (consumed: Consumed, label: string): HandedOver | Error => ({
+const expired = (consumed: Consumed, label: string): HandedOver => ({
     type: "intentic.failed",
     frame: expiredFrame(consumed.reading.clock, (why) => `${label} turn on the OpenCode loop timed out: ${why}.`),
 });
@@ -328,7 +319,7 @@ const daemonItem = async (consumed: Consumed, progress: TurnProgress, item: Daem
 async function* consumeTurn(consumed: Consumed): AsyncGenerator<OpenCodeTurnEvent> {
     const { turn, reading } = consumed;
     const { sessionId, queue, clock } = reading;
-    const label = openCodeBackendLabel(turn.provider ?? OPENCODE_XAI_PROVIDER);
+    const label = openCodeBackendLabel(turn.provider);
     const { progress } = consumed;
     for (;;) {
         const item = await queue.next(clock, progress.followUpUntil);
@@ -336,11 +327,7 @@ async function* consumeTurn(consumed: Consumed): AsyncGenerator<OpenCodeTurnEven
             await interrupt(reading.client, sessionId);
             // Named by the loop that actually ran it: Gemini and Grok turns run on OpenCode whatever loop the
             // conversation's card names.
-            const outcome = expired(consumed, label);
-            if (outcome instanceof Error) {
-                throw outcome;
-            }
-            yield outcome;
+            yield expired(consumed, label);
             return;
         }
         if (item === SETTLED) {
@@ -390,7 +377,7 @@ async function* ownEvent(
     noteExecution(progress, item, sessionId);
     noteInbox(progress, item, sessionId);
     noteCall(progress, item, clock);
-    noteOutside(progress, item, consumed.outsideName, consumed.turn.taint?.mark ?? noMark);
+    noteOutside(progress, item, consumed.outsideName, consumed.turn.taint.mark);
     // A background shell or subagent that ended after the turn's own work did is what the session is woken with.
     const backgroundEnded = item.type === "shell.exited" || item.type === "shell.deleted" || (session !== sessionId && isExecutionEnd(item));
     if (backgroundEnded && progress.ownEnded) {
@@ -431,7 +418,7 @@ const sessionFor = async (
     const model =
         turn.model === undefined || turn.model === ""
             ? undefined
-            : { providerID: turn.provider ?? OPENCODE_XAI_PROVIDER, id: turn.model, ...opt("variant", variant) };
+            : { providerID: turn.provider, id: turn.model, ...opt("variant", variant) };
     const agent = turn.replacesBase === true ? OPENCODE_AGENTS[turn.agent] : turn.agent;
     if (turn.sessionId === undefined) {
         const created = await c.session.create({
@@ -467,7 +454,7 @@ const instruct = async (c: OpenCodeClient, sessionID: string, turn: OpenCodeTurn
 
 // Sends the turn's message: as the command it names, its notes first as context its execution takes in, or as a prompt.
 const sendPrompt = async (c: OpenCodeClient, sessionID: string, turn: OpenCodeTurn, commands: readonly AgentCommand[]): Promise<void> => {
-    const files = turn.images === undefined || turn.images.length === 0 ? undefined : [...turn.images];
+    const files = turn.images === undefined ? undefined : [...turn.images];
     const command = commandIn(turn.prompt, commands);
     if (command === undefined) {
         await c.session.prompt({ sessionID, text: turn.prompt, ...opt("files", files) });
@@ -480,11 +467,8 @@ const sendPrompt = async (c: OpenCodeClient, sessionID: string, turn: OpenCodeTu
 };
 
 // The judge a turn's sessions answer to: its rulebook, its cards, its hold on the watchdog, and in `default` mode the
-// per-tool card. None for an ungated turn, whose every ask gets the standing yes.
-const judgeOf = (turn: OpenCodeTurn, sessionId: string, queue: TurnQueue, clock: TurnWatchdog): SessionJudge | undefined => {
-    if (turn.gate === undefined) {
-        return undefined;
-    }
+// per-tool card.
+const judgeOf = (turn: OpenCodeTurn, sessionId: string, queue: TurnQueue, clock: TurnWatchdog): SessionJudge => {
     const push = (frame: AgentEvent): void => queue.push({ type: "intentic.frame", frame });
     const via = { push, hold: clock.hold };
     const { person } = turn;
@@ -519,8 +503,7 @@ async function* runOpenCodeTurn(
     // nobody judges is answered with the standing yes.
     let stopping: Promise<void> | undefined;
     try {
-        const mounts = turn.mounts ?? openCodeMounts(undefined, []);
-        const provider = turn.provider ?? OPENCODE_XAI_PROVIDER;
+        const { mounts, provider } = turn;
         const variant = turn.model === undefined ? undefined : openCode.variant(provider, turn.model, turn.effort);
         const session = await sessionFor(c, turn, sessionRulesOf(turn, mounts), variant);
         const sessionId = session.id;
@@ -539,7 +522,7 @@ async function* runOpenCodeTurn(
         const clock = turnWatchdog(turnTimeoutsFor(timeouts, turn.limits ?? {}));
         detachRelay = attachRelay(turn, queue, clock);
         const judge = judgeOf(turn, sessionId, queue, clock);
-        route = judge?.shell;
+        route = judge.shell;
         const own = sessionFamily(sessionId, judge, openCode.judges);
         family = own;
         // Listening starts before the prompt, so none of the session's events is missed; the stream itself is the
@@ -597,7 +580,7 @@ const attachRelay = (turn: OpenCodeTurn, queue: TurnQueue, clock: TurnWatchdog):
     turn.relay?.attach({
         push: (frame) => queue.push({ type: "intentic.frame", frame }),
         hold: clock.hold,
-        ...opt("guard", turn.gate === undefined || turn.taint === undefined ? undefined : { gate: turn.gate, taint: turn.taint }),
+        guard: { gate: turn.gate, taint: turn.taint },
     }) ?? (() => {});
 
 // The turn's own reading of the server's one stream: its family's events, the stream's loss, and its reopening.
@@ -632,7 +615,7 @@ const healOf = (
 
 export const createOpenCodeRunner = (openCode: OpenCodeService, timeouts: TurnTimeouts = DEFAULT_TURN_TIMEOUTS): OpenCodeRunner =>
     async function* (turn) {
-        const lease = await openCode.acquire({ providerID: turn.provider ?? OPENCODE_XAI_PROVIDER, ...opt("modelID", turn.model) }, turn.cwd);
+        const lease = await openCode.acquire({ providerID: turn.provider, ...opt("modelID", turn.model) }, turn.cwd);
         try {
             yield* runOpenCodeTurn(openCode, lease, turn, timeouts);
         } finally {
@@ -683,17 +666,7 @@ const turnSpend = () => {
         },
         frame: (): AgentEvent | undefined => {
             if (before !== undefined && after !== undefined) {
-                const reported = steps.reduce(
-                    (sum, step) => ({
-                        inputTokens: sum.inputTokens + step.inputTokens,
-                        outputTokens: sum.outputTokens + step.outputTokens,
-                        cacheReadTokens: sum.cacheReadTokens + step.cacheReadTokens,
-                        cacheCreationTokens: sum.cacheCreationTokens + step.cacheCreationTokens,
-                        costUsd: (sum.costUsd ?? 0) + (step.costUsd ?? 0),
-                    }),
-                    { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0 },
-                );
-                usage.add(unreportedTokens(before, after, reported), "unreported");
+                usage.add(unreportedTokens(before, after, steps), "unreported");
             }
             return usage.frame();
         },
@@ -805,14 +778,8 @@ const replacesBase = (request: AgentRequest): boolean => request.spec.systemProm
 // adds: the daemon's own, the turn's cli-kind credentials, the conversation's workload stamp, then the heavy-command
 // lane the shell's programs are queued by (vendor-shell-env.ts), as a Codex turn's shell gets them.
 const turnEnv = async (request: AgentRequest): Promise<Record<string, string>> => {
-    const inherited: Record<string, string> = {};
-    for (const [key, value] of Object.entries(process.env)) {
-        if (value !== undefined) {
-            inherited[key] = value;
-        }
-    }
     const base = {
-        ...inherited,
+        ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
         ...request.tools.cliEnv,
         ...(request.spec.conversationId === undefined ? {} : workloadStamp(request.spec.conversationId)),
     };
@@ -862,10 +829,10 @@ const openCodeTurnOf =
         const sealed = request.policy.sealed === true;
         return {
             prompt: message.prompt,
-            ...(message.images.length > 0 ? { images: message.images } : {}),
-            ...(message.sessionId !== undefined ? { sessionId: message.sessionId } : {}),
+            ...opt("images", message.images.length > 0 ? message.images : undefined),
+            ...opt("sessionId", message.sessionId),
             cwd: request.spec.cwd,
-            ...(request.spec.model !== undefined ? { model: request.spec.model } : {}),
+            ...opt("model", request.spec.model),
             provider: base.provider,
             agent: message.agent,
             ...opt("replacesBase", replacesBase(request) ? (true as const) : undefined),
@@ -889,7 +856,7 @@ const openCodeTurnOf =
             commands: !sealed,
             mounts: base.mounts,
             ...opt("system", systemOf(request)),
-            ...(sealed ? { sealed: true as const } : {}),
+            ...opt("sealed", sealed ? (true as const) : undefined),
             ...opt("limits", turnLimitsOf(request.spec)),
             signal: request.signal,
         };

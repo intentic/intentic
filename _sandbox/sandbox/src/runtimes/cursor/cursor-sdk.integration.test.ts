@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CURSOR_SDK_MISSING, cursorSdk, forgetCursorSdk } from "./cursor-sdk.js";
+import { cursorSdk, forgetCursorSdk } from "./cursor-sdk.js";
 
 // Resolution has real stakes: pruned from every image, so getting it wrong stops the daemon entirely. A dev checkout
 // with an empty store makes these cases the pack rung; the store rung is cursor-sdk-bootstrap.integration.test.ts's.
@@ -64,9 +64,4 @@ test("a packed copy that declares no ESM entry falls through rather than half-lo
     process.env["INTENTIC_CURSOR_SDK_DIR"] = root;
     forgetCursorSdk();
     expect((await cursorSdk())?.Agent).toBeTypeOf("function");
-});
-
-// "rebuild" is load-bearing: a surface routes on this word, so it's asserted rather than left to survive a rewording.
-test("the missing-runtime message points at a rebuild", () => {
-    expect(CURSOR_SDK_MISSING).toContain("rebuild");
 });

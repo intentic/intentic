@@ -71,14 +71,15 @@ export const stepTokens = (event: EventOf<"session.step.ended">): TurnTokens => 
 // What a session spent between two of its running totals (`session.usage.updated`, the session's own record), less
 // what its steps already reported: the model calls OpenCode makes for the session that no step reports (its title, a
 // compaction). Never below nothing, so a total read late or a step reported twice cannot take spend away.
-export const unreportedTokens = (before: TurnTokens, after: TurnTokens, reported: TurnTokens): TurnTokens => {
-    const left = (key: "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheCreationTokens"): number => Math.max(0, after[key] - before[key] - reported[key]);
+export const unreportedTokens = (before: TurnTokens, after: TurnTokens, steps: readonly TurnTokens[]): TurnTokens => {
+    const left = (key: keyof TurnTokens): number =>
+        Math.max(0, (after[key] ?? 0) - (before[key] ?? 0) - steps.reduce((sum, step) => sum + (step[key] ?? 0), 0));
     return {
         inputTokens: left("inputTokens"),
         outputTokens: left("outputTokens"),
         cacheReadTokens: left("cacheReadTokens"),
         cacheCreationTokens: left("cacheCreationTokens"),
-        ...opt("costUsd", after.costUsd === undefined ? undefined : Math.max(0, after.costUsd - (before.costUsd ?? 0) - (reported.costUsd ?? 0))),
+        ...opt("costUsd", after.costUsd === undefined ? undefined : left("costUsd")),
     };
 };
 

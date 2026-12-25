@@ -14,7 +14,7 @@ import { opt } from "../../opt.js";
 // A model the user can chat with, not one of the image/audio/embedding endpoints Google ships alongside it, nor the
 // classifier behind Antigravity's own background safety monitor (`gemini-4-hydrogen-sonar`), which Google publishes no
 // name for and keeps out of its own picker.
-export const isChatModel = (id: string): boolean => writesTextByName(id) && !/sonar/i.test(id);
+const isChatModel = (id: string): boolean => writesTextByName(id) && !/sonar/i.test(id);
 
 // Modalities are part of a model's identity, not a detail: OpenCode defaults an undeclared capability to false, which
 // silently drops an image from the request rather than erroring. Discovered from the translator's own
@@ -36,7 +36,6 @@ export interface GeminiModel {
     // The row this id is one thinking level of, which takes that level as an effort (foldLevels); pickers list that one.
     readonly foldedInto?: string;
 }
-
 
 // Vocabulary OpenCode's model config understands; an unlisted modality is dropped rather than passed through, since an
 // unknown name there is a boot-time schema failure for the whole runtime (Grok's server included, one `opencode serve`
@@ -102,9 +101,9 @@ const publishedModels = async (translatorUrl: string, token: string, fetchImpl: 
         const modalities = (model.supportedInputModalities ?? []).filter(isKnownModality);
         published.set(id, {
             // A display name that only repeats the id names nothing; the id humanizes instead.
-            ...(model.displayName !== undefined && model.displayName !== "" && model.displayName !== id ? { label: model.displayName } : {}),
+            ...opt("label", model.displayName === "" || model.displayName === id ? undefined : model.displayName),
             // An empty list means nothing usable was published, not that the model takes no input; left absent instead.
-            ...(modalities.length > 0 ? { inputModalities: modalities } : {}),
+            ...opt("inputModalities", modalities.length > 0 ? modalities : undefined),
             ...opt("contextWindow", model.inputTokenLimit),
             ...opt("outputLimit", model.outputTokenLimit),
         });
@@ -112,12 +111,9 @@ const publishedModels = async (translatorUrl: string, token: string, fetchImpl: 
     return published;
 };
 
-// Undefined is an unreadable or stalled advertisement, not an authoritative empty list.
-const DISCOVERY_DEADLINE_MS = 8_000;
-
 // The tiers a published thinking scale names that the shared vocabulary knows, weakest first; the translator's own
 // spellings outside it (a budget, `auto`) are dropped rather than guessed at.
-export const effortsOf = (levels: readonly string[] | undefined): string[] | undefined => {
+const effortsOf = (levels: readonly string[] | undefined): string[] | undefined => {
     const known = EFFORT_TIERS.filter((tier) => levels?.includes(tier) === true);
     return known.length === 0 ? undefined : known;
 };
@@ -153,38 +149,20 @@ const qualifiersOf = (id: string): string[] => {
 // scale. Prefer the bare family id for the OpenCode row; where there is none, use the strongest ordinary variant. This
 // works for future family names without maintaining a list of Gemini models, and does not infer a scale from one suffix.
 const inferEffortScales = (models: readonly GeminiModel[]): GeminiModel[] => {
-    const families = new Map<string, GeminiModel[]>();
-    for (const model of models) {
-        const family = familyOf(model.id);
-        const siblings = families.get(family) ?? [];
-        siblings.push(model);
-        families.set(family, siblings);
-    }
     const inferred = new Map<string, string[]>();
-    for (const [family, siblings] of families) {
-        if (siblings.some((model) => model.efforts !== undefined)) {
-            continue;
-        }
-        const levels = new Set(siblings.flatMap((model) => {
-            const named = levelOf(model.id);
-            return named === undefined ? [] : [named.level];
-        }));
-        if (levels.size < 2) {
-            continue;
-        }
+    for (const [family, siblings] of Map.groupBy(models, (model) => familyOf(model.id))) {
+        const levels = new Set(siblings.map((model) => levelOf(model.id)?.level));
         const efforts = EFFORT_TIERS.filter((tier) => levels.has(tier));
-        const strongest = efforts.at(-1);
-        const head = siblings.find((model) => model.id === family) ??
-            siblings.find((model) => levelOf(model.id)?.level === strongest && !TIERED.test(model.id)) ??
-            siblings.find((model) => levelOf(model.id)?.level === strongest);
+        if (efforts.length < 2 || siblings.some((model) => model.efforts !== undefined)) {
+            continue;
+        }
+        const strongest = siblings.filter((model) => levelOf(model.id)?.level === efforts.at(-1));
+        const head = siblings.find((model) => model.id === family) ?? strongest.find((model) => !TIERED.test(levelOf(model.id)?.stem ?? "")) ?? strongest[0];
         if (head !== undefined) {
             inferred.set(head.id, efforts);
         }
     }
-    return models.map((model) => {
-        const efforts = inferred.get(model.id);
-        return efforts === undefined ? model : { ...model, efforts };
-    });
+    return models.map((model) => ({ ...model, ...opt("efforts", inferred.get(model.id) ?? model.efforts) }));
 };
 
 // The translator may list each thinking level of one Google model as an id of its own (`gemini-4-neon-low` … `-xhigh`),
@@ -226,16 +204,8 @@ export const foldLevels = (models: readonly GeminiModel[]): GeminiModel[] => {
         if (qualifiers.length === 0) {
             return model;
         }
-        let label = model.label;
-        for (let pass = 0; pass < qualifiers.length; pass++) {
-            for (const qualifier of qualifiers) {
-                label = label.replace(new RegExp(`\\s*(?:\\(${qualifier}\\)|\\b${qualifier})$`, "i"), "");
-            }
-        }
-        if (label === model.label || label === "") {
-            return model;
-        }
-        return { ...model, label };
+        const label = model.label.replace(new RegExp(`(?:\\s*(?:\\((?:${qualifiers.join("|")})\\)|\\b(?:${qualifiers.join("|")})))+$`, "i"), "");
+        return label === "" ? model : { ...model, label };
     });
 };
 
@@ -243,50 +213,32 @@ export const foldLevels = (models: readonly GeminiModel[]): GeminiModel[] => {
 // a failed read is an empty map, which costs the picker its effort choice and nothing else.
 export type GeminiEffortSource = () => Promise<ReadonlyMap<string, readonly string[]>>;
 
+// Undefined is an unreadable or stalled advertisement, not an authoritative empty list.
 export const discoverGeminiModels = async (
     translatorUrl: string,
     translatorToken: string,
-    fetchImpl: typeof fetch = fetch,
-    efforts: GeminiEffortSource = async () => new Map(),
+    fetchImpl: typeof fetch,
+    efforts: GeminiEffortSource,
 ): Promise<GeminiModel[] | undefined> => {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), DISCOVERY_DEADLINE_MS);
-    const boundedFetch = Object.assign(
-        (url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => fetchImpl(url, { ...init, signal: controller.signal }),
-        fetchImpl,
+    const [catalog, published, scales] = await Promise.all([
+        getJson<unknown>(`${base(translatorUrl)}/v1/models`, translatorToken, fetchImpl),
+        publishedModels(translatorUrl, translatorToken, fetchImpl),
+        // allow(silent-catch): an unread thinking scale offers no effort; the catalog itself still stands
+        efforts().catch((): ReadonlyMap<string, readonly string[]> => new Map()),
+    ]);
+    return (
+        AdvertisedCatalog.safeParse(catalog)
+            // The translator registers credential-pinned routes as `P/<model>` (e.g. `ic-{hash}/...`); exclude them.
+            .data?.data.filter((model) => model.owned_by === CHANNEL && !model.id.includes("/") && isChatModel(model.id))
+            // A model whose published window cannot hold an agent turn (the channel's 16k tab-completion models) is
+            // no chat model: picked, every turn on it would overflow before the first step.
+            .filter((model) => (published.get(model.id)?.contextWindow ?? SMALLEST_TURN_WINDOW) >= SMALLEST_TURN_WINDOW)
+            .map((model) => ({
+                label: humanizeModelId(model.id),
+                inputModalities: ASSUMED_MODALITIES,
+                ...published.get(model.id),
+                id: model.id,
+                ...opt("efforts", effortsOf(scales.get(model.id))),
+            }))
     );
-    try {
-        const [catalog, published, scales] = await Promise.all([
-            getJson<unknown>(`${base(translatorUrl)}/v1/models`, translatorToken, boundedFetch),
-            publishedModels(translatorUrl, translatorToken, boundedFetch),
-            // allow(silent-catch): an unread thinking scale offers no effort; the catalog itself still stands
-            efforts().catch((): ReadonlyMap<string, readonly string[]> => new Map()),
-        ]);
-        const parsed = AdvertisedCatalog.safeParse(catalog);
-        if (!parsed.success) {
-            return undefined;
-        }
-        return (
-            parsed.data.data
-                // The translator registers credential-pinned routes as `P/<model>` (e.g. `ic-{hash}/...`); exclude them.
-                .filter((model) => model.owned_by === CHANNEL && !model.id.includes("/") && isChatModel(model.id))
-                // A model whose published window cannot hold an agent turn (the channel's 16k tab-completion models) is
-                // no chat model: picked, every turn on it would overflow before the first step.
-                .filter((model) => (published.get(model.id)?.contextWindow ?? SMALLEST_TURN_WINDOW) >= SMALLEST_TURN_WINDOW)
-                .map((model) => {
-                    const tiers = effortsOf(scales.get(model.id));
-                    const facts = published.get(model.id);
-                    return {
-                        id: model.id,
-                        label: facts?.label ?? humanizeModelId(model.id),
-                        inputModalities: facts?.inputModalities ?? ASSUMED_MODALITIES,
-                        ...opt("efforts", tiers),
-                        ...opt("contextWindow", facts?.contextWindow),
-                        ...opt("outputLimit", facts?.outputLimit),
-                    };
-                })
-        );
-    } finally {
-        clearTimeout(timeout);
-    }
 };

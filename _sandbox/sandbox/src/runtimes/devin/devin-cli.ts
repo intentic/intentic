@@ -1,7 +1,6 @@
 import { engineMissing } from "../../agent/providers/provider-module.js";
-import { engineDescriptor } from "../../engines/engine-descriptors.js";
-import { type EngineInstallOutcome, installEngine } from "../../engines/engine-install.js";
-import { engineBinary, forgetEngineResolution } from "../../engines/engine-resolve.js";
+import { ensureEngineBinary } from "../../engines/engine-install.js";
+import { engineBinary } from "../../engines/engine-resolve.js";
 import type { AcpLaunch } from "../acp/acp-spawn.js";
 
 // Devin's CLI is closed source with no redistribution grant, so no published image carries it: Connect installs the
@@ -14,37 +13,7 @@ export const DEVIN_CLI_MISSING = engineMissing("Devin's CLI", "Devin");
 // every caller reads as DEVIN_CLI_MISSING.
 export const devinCli = (): Promise<string | undefined> => engineBinary("devin");
 
-// Defaults to the engine store's install; parameterized so a suite can exercise miss/install/retry without npm.
-export type DevinCliInstall = (id: "devin", version: string) => Promise<EngineInstallOutcome>;
-
-// Process-wide, so two tabs' Connect calls share one download (the binary is ~190 MB); cleared on failure so Retry retries.
-let installing: Promise<string> | undefined;
-
-export const ensureDevinCli = async (install: DevinCliInstall = installEngine): Promise<string> => {
-    const present = await devinCli();
-    if (present !== undefined) {
-        return present;
-    }
-    installing ??= (async () => {
-        const version = await engineDescriptor("devin").baked();
-        if (version === undefined) {
-            throw new Error("The Devin feature pack does not name exactly one CLI version.");
-        }
-        const outcome = await install("devin", version);
-        if (!outcome.ok) {
-            throw new Error(`Devin's CLI could not be installed: ${outcome.reason}`);
-        }
-        forgetEngineResolution("devin");
-        const installed = await devinCli();
-        if (installed === undefined) {
-            throw new Error("Devin's CLI installed, but its binary could not be found.");
-        }
-        return installed;
-    })().finally(() => {
-        installing = undefined;
-    });
-    return installing;
-};
+export const ensureDevinCli = (): Promise<string> => ensureEngineBinary("devin", "Devin's CLI");
 
 // The ACP pool's id for one account's process. One process per account: its sign-in is the process's identity, and the
 // pool respawns a process whose launch changed, so a reconnected key reaches the next turn.

@@ -1,13 +1,15 @@
 import { execFile } from "node:child_process";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { arch, platform } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import { pathExists } from "@intentic/base/fs";
+import { parseJsonWith } from "@intentic/base/json";
 import type { EngineId } from "@intentic/sandbox-contract/schemas/engines";
 import { isNewer } from "@intentic/sandbox-contract/state/versions";
+import { z } from "zod";
 import { readPack } from "../image/packs.js";
 
 // Per-engine table: what package upstream publishes it as, what a working install looks like, and what proves a copy
@@ -112,6 +114,12 @@ const answersVersion = async (bin: string, args: readonly string[] = ["--version
     }
 };
 
+// An engine that is one executable at a fixed place in its prefix: where it is, and that it is there and runs.
+const binaryAt = (at: (prefix: string) => string, missing: string): Pick<EngineDescriptor, "paths" | "verify"> => ({
+    paths: async (prefix) => ({ binPath: at(prefix) }),
+    verify: async (prefix) => ((await pathExists(at(prefix))) ? answersVersion(at(prefix)) : missing),
+});
+
 // Names the daemon calls on the Claude SDK; checked here so a missing export fails the install, not a turn.
 export const CLAUDE_SDK_EXPORTS = [
     "query",
@@ -172,10 +180,9 @@ export const claudeBinaryNames = (): string[] => {
 };
 
 // Computed rather than resolved through the loaded module, so the daemon can name the binary of a store copy directly.
-const claudeBinCandidates = (prefix: string): string[] => claudeBinaryNames().map((name) => join(prefix, "node_modules", name));
-
 const claudeBin = async (prefix: string): Promise<string | undefined> => {
-    for (const candidate of claudeBinCandidates(prefix)) {
+    for (const name of claudeBinaryNames()) {
+        const candidate = join(prefix, "node_modules", name);
         if (await pathExists(candidate)) {
             return candidate;
         }
@@ -183,25 +190,18 @@ const claudeBin = async (prefix: string): Promise<string | undefined> => {
     return undefined;
 };
 
-// Reads a package's own manifest to find its declared ESM entry, rather than assuming a path; require.resolve returns
-// the CJS bundle and refuses a manifest subpath outside the package's `exports` map.
 const readManifest = async (packageDir: string): Promise<Record<string, unknown> | undefined> =>
     readFile(join(packageDir, "package.json"), "utf8")
         .then((raw) => JSON.parse(raw) as Record<string, unknown>)
         .catch(() => undefined);
 
-// The entry an installed package declares for ESM consumers, in the order Node itself consults.
-const declaredEntry = (manifest: Record<string, unknown> | undefined): string | undefined => {
-    const exported = (manifest?.["exports"] as { "."?: { import?: unknown } } | undefined)?.["."]?.import;
-    return [exported, manifest?.["module"], manifest?.["main"]].find((value): value is string => typeof value === "string" && value !== "");
-};
-
+// The entry an installed package declares for ESM consumers, read off its manifest: require.resolve honors `require` and
+// hands back a CJS bundle whose webpack exports Node can't see, failing as a TypeError deep in a turn.
 const declaredEsmEntry = async (packageDir: string): Promise<string | undefined> => {
-    const declared = declaredEntry(await readManifest(packageDir));
-    if (declared === undefined) {
-        return undefined;
-    }
-    return isAbsolute(declared) ? declared : resolve(packageDir, declared);
+    const manifest = await readManifest(packageDir);
+    const exported = (manifest?.["exports"] as { "."?: { import?: unknown } } | undefined)?.["."]?.import;
+    const declared = [exported, manifest?.["module"]].find((value): value is string => typeof value === "string" && value !== "");
+    return declared === undefined ? undefined : resolve(packageDir, declared);
 };
 
 const installedVersionOf = async (packageDir: string): Promise<string | undefined> => {
@@ -238,10 +238,8 @@ const claudeDescriptor: EngineDescriptor = {
     // The CLI's own version, read from the manifest the SDK ships beside its binaries rather than derived; it is the
     // number the API's floors are stated in.
     reportedVersion: async (prefix) => {
-        const manifest = await readFile(join(prefix, "node_modules", CLAUDE_PACKAGE, "manifest.json"), "utf8")
-            .then((raw) => JSON.parse(raw) as { version?: unknown })
-            .catch(() => undefined);
-        return typeof manifest?.version === "string" ? manifest.version : undefined;
+        const manifest = await readFile(join(prefix, "node_modules", CLAUDE_PACKAGE, "manifest.json"), "utf8").catch(() => "");
+        return parseJsonWith(manifest, z.object({ version: z.string() }))?.version;
     },
     // sdk 0.3.257 ships as Claude Code 2.1.257, sharing the last component; a CLI-numbered floor compares on that when
     // majors differ, else it compares normally. Only an assumption: the installed manifest version is re-checked
@@ -295,50 +293,39 @@ const DEVIN_PACKAGE = "devin";
 // The native binary inside a `devin` install. The package's own bin is a Node launcher that finds this file and runs it as
 // a child; spawning the binary itself saves a process per agent and lets a kill reach the program that holds the session.
 // npm installs only the platform package (`devin-linux-x64`, an alias of `devin@<version>-linux-x64`) this machine runs.
-export const devinBinaryUnder = (prefix: string): string => join(prefix, "node_modules", `devin-${platform()}-${arch()}`, "bin", "devin");
+const devinBinaryUnder = (prefix: string): string => join(prefix, "node_modules", `devin-${platform()}-${arch()}`, "bin", "devin");
 
 const devinDescriptor: EngineDescriptor = {
     id: "devin",
     label: "Devin",
     source: { kind: "npm", package: DEVIN_PACKAGE },
     command: "devin",
-    paths: async (prefix) => ({ binPath: devinBinaryUnder(prefix) }),
+    ...binaryAt(devinBinaryUnder, "the downloaded package has no Devin binary for this machine"),
     // The pack's pin, which only an owner's own overlay bakes; never a published image (image-packs/devin.Dockerfile).
     baked: () => packPin("devin", / devin@(\S+) /g),
-    verify: async (prefix) => {
-        const { binPath } = await devinDescriptor.paths(prefix);
-        return binPath === undefined || !(await pathExists(binPath))
-            ? "the downloaded package has no Devin binary for this machine"
-            : answersVersion(binPath);
-    },
 };
 
 // Meta's download host and release channel for Muse Code, as its own installer (dev.meta.ai/install.sh and the launcher
 // it fetches) reads them: the channel names the newest version, a manifest per version names each platform's binary.
 const MUSE_DOWNLOAD = "https://lookaside.facebook.com/lookaside/muse/download/";
-export const MUSE_CHANNEL_URL = "https://api.meta.ai/muse-code/channels/muse-stable";
-export const museManifestUrl = (version: string): string =>
+const museManifestUrl = (version: string): string =>
     `${MUSE_DOWNLOAD}?channel=muse&version=${encodeURIComponent(version)}&file=manifest.json`;
 
 // The manifest's own key for a platform (`x86_linux`, `aarch64_macos`, …), in Meta's vocabulary rather than Node's.
-export const musePlatform = (os: string = platform(), cpu: string = arch()): string => {
-    const machine = cpu === "x64" ? "x86" : cpu === "arm64" ? "aarch64" : cpu;
-    const system = os === "darwin" ? "macos" : os === "win32" ? "windows" : os;
+const musePlatform = (): string => {
+    const machine = arch() === "x64" ? "x86" : arch() === "arm64" ? "aarch64" : arch();
+    const system = platform() === "darwin" ? "macos" : platform() === "win32" ? "windows" : platform();
     return `${machine}_${system}`;
 };
 
 const museDescriptor: EngineDescriptor = {
     id: "muse",
     label: "Muse Code",
-    source: { kind: "meta-release", channelUrl: MUSE_CHANNEL_URL, manifestUrl: museManifestUrl, platform: musePlatform(), binary: "muse" },
+    source: { kind: "meta-release", channelUrl: "https://api.meta.ai/muse-code/channels/muse-stable", manifestUrl: museManifestUrl, platform: musePlatform(), binary: "muse" },
     command: "muse",
-    paths: async (prefix) => ({ binPath: join(prefix, "muse") }),
+    ...binaryAt((prefix) => join(prefix, "muse"), "the download has no Muse Code binary for this machine"),
     // The pack's pin, which only an owner's own overlay bakes; never a published image (image-packs/muse.Dockerfile).
     baked: () => packPin("muse", /\bversion=([0-9][^;\s]*);/g),
-    verify: async (prefix) => {
-        const { binPath } = await museDescriptor.paths(prefix);
-        return binPath === undefined || !(await pathExists(binPath)) ? "the download has no Muse Code binary for this machine" : answersVersion(binPath);
-    },
 };
 
 const OPENCODE_PACKAGE = "@opencode/cli";
@@ -369,18 +356,14 @@ const opencodeDescriptor: EngineDescriptor = {
     listKey: "opencode-v2",
     incompatible: (version) =>
         Number(majorOf(version)) >= OPENCODE_MAJOR ? undefined : `OpenCode ${version} predates OpenCode ${OPENCODE_MAJOR}, the version this sandbox drives`,
-    paths: async (prefix) => ({ binPath: join(prefix, "node_modules", ".bin", "opencode") }),
+    ...binaryAt((prefix) => join(prefix, "node_modules", ".bin", "opencode"), "the downloaded package has no opencode binary"),
     baked: () => packPin("opencode", /@opencode\/cli@(\S+)/g),
     afterInstall: (prefix) => pruneOpencodeBuilds(join(prefix, "node_modules", "@opencode")),
-    verify: async (prefix) => {
-        const { binPath } = await opencodeDescriptor.paths(prefix);
-        return binPath === undefined || !(await pathExists(binPath)) ? "the downloaded package has no opencode binary" : answersVersion(binPath);
-    },
 };
 
 // CLIProxyAPI's own vocabulary, not Node's or Debian's: arm is `aarch64`, x86 is `amd64`; the wrong pair 404s. Mirrors
 // the mapping in image-packs/translator.Dockerfile's `case`.
-export const releaseArch = (nodeArch: string = arch()): string => (nodeArch === "arm64" ? "aarch64" : nodeArch === "x64" ? "amd64" : nodeArch);
+export const releaseArch = (): string => (arch() === "arm64" ? "aarch64" : arch() === "x64" ? "amd64" : arch());
 
 const translatorDescriptor: EngineDescriptor = {
     id: "translator",
@@ -388,17 +371,13 @@ const translatorDescriptor: EngineDescriptor = {
     source: {
         kind: "github-release",
         repo: "router-for-me/CLIProxyAPI",
-        arch: () => releaseArch(),
+        arch: releaseArch,
         asset: (version, build) => `CLIProxyAPI_${version}_linux_${build}.tar.gz`,
         binary: "cli-proxy-api",
     },
     command: "cli-proxy-api",
-    paths: async (prefix) => ({ binPath: join(prefix, "cli-proxy-api") }),
+    ...binaryAt((prefix) => join(prefix, "cli-proxy-api"), "the downloaded archive has no cli-proxy-api binary"),
     baked: () => packPin("translator", /version=(\S+)/g),
-    verify: async (prefix) => {
-        const { binPath } = await translatorDescriptor.paths(prefix);
-        return binPath === undefined || !(await pathExists(binPath)) ? "the downloaded archive has no cli-proxy-api binary" : answersVersion(binPath);
-    },
 };
 
 const KIMI_PACKAGE = "@moonshot-ai/kimi-code";
@@ -409,17 +388,13 @@ const kimiDescriptor: EngineDescriptor = {
     source: { kind: "npm", package: KIMI_PACKAGE },
     command: "kimi",
     // npm's link to the package's own bin, a Node script this machine's Node runs (it asks for 22.19 or newer).
-    paths: async (prefix) => ({ binPath: join(prefix, "node_modules", ".bin", "kimi") }),
+    ...binaryAt((prefix) => join(prefix, "node_modules", ".bin", "kimi"), "the downloaded package has no kimi command"),
     // The pack's pin, which only an owner's own overlay bakes (image-packs/kimi.Dockerfile).
     baked: () => packPin("kimi", /@moonshot-ai\/kimi-code@(\S+)/g),
-    verify: async (prefix) => {
-        const { binPath } = await kimiDescriptor.paths(prefix);
-        return binPath === undefined || !(await pathExists(binPath)) ? "the downloaded package has no kimi command" : answersVersion(binPath);
-    },
 };
 
 // xAI's own words for the two architectures it builds, which are the kernel's (`uname -m`), not Node's.
-export const grokArch = (nodeArch: string = arch()): string => (nodeArch === "arm64" ? "aarch64" : nodeArch === "x64" ? "x86_64" : nodeArch);
+export const grokArch = (): string => (arch() === "arm64" ? "aarch64" : arch() === "x64" ? "x86_64" : arch());
 
 // Where xAI's installer (https://x.ai/cli/install.sh) reads the stable channel's version and each build; the same two
 // addresses, so this daemon fetches exactly what the installer would.
@@ -431,17 +406,13 @@ const grokBuildDescriptor: EngineDescriptor = {
     source: {
         kind: "download",
         channel: `${GROK_CDN}/stable`,
-        arch: () => grokArch(),
+        arch: grokArch,
         artifact: (version, build) => `${GROK_CDN}/grok-${version}-linux-${build}.gz`,
         binary: "grok",
     },
     command: "grok",
-    paths: async (prefix) => ({ binPath: join(prefix, "grok") }),
+    ...binaryAt((prefix) => join(prefix, "grok"), "the download has no grok binary"),
     baked: () => packPin("grok-build", /version=(\S+)/g),
-    verify: async (prefix) => {
-        const { binPath } = await grokBuildDescriptor.paths(prefix);
-        return binPath === undefined || !(await pathExists(binPath)) ? "the download has no grok binary" : answersVersion(binPath);
-    },
 };
 
 export const ENGINE_DESCRIPTORS: readonly EngineDescriptor[] = [

@@ -20,8 +20,8 @@ const grokAccount: OauthAccount = { id: OPENCODE_XAI_PROVIDER, label: "Grok", co
 const DEVICE_METHOD = "device";
 // The longest a sign-in is waited on, whatever OpenCode says its attempt allows.
 const DEVICE_WINDOW_MS = 15 * 60_000;
-type PollPause = (signal: AbortSignal) => Promise<void>;
-const pollPause: PollPause = (signal) => sleep(5_000, { signal });
+// How long a sign-in still waiting is left before it is read again.
+const POLL_PAUSE_MS = 5_000;
 
 // OpenCode fills its integration catalog just after it starts listening: until then it answers that xAI is unknown, and
 // then, for a moment, lists xAI with its API-key methods alone, before its own xAI plugin adds the sign-in. A connect sent
@@ -75,12 +75,12 @@ const credentialLanding = (lease: Pick<OpenCodeLease, "listen">) => {
         resumed: land,
         lost: () => {},
     });
-    const pause = async (wait: PollPause, signal: AbortSignal): Promise<void> => {
+    const pause = async (signal: AbortSignal): Promise<void> => {
         if (!landed) {
             const woken = new AbortController();
             wake = () => woken.abort();
-            // allow(silent-catch): cut short by the caller, which the poll reads next, or by the credential landing, which reads the attempt now
-            await wait(AbortSignal.any([signal, woken.signal])).catch(() => {});
+            // Cut short by the caller, which the poll reads next, or by the credential landing, which reads the attempt now.
+            await sleep(POLL_PAUSE_MS, { signal: AbortSignal.any([signal, woken.signal]) });
             wake = () => {};
         }
         landed = false;
@@ -92,13 +92,13 @@ const credentialLanding = (lease: Pick<OpenCodeLease, "listen">) => {
 // lease until this ends; an attempt given up on is cancelled, which stops OpenCode polling xAI for it. An approved
 // sign-in stores xAI's credential, which OpenCode says on its stream at once (`credential.updated`), and the attempt is
 // read then; a failed or expired one says nothing (2.4.5), so a pause also ends on its own and the attempt is read anyway.
-const pollDeviceApproval = async (lease: Pick<OpenCodeLease, "client" | "listen">, attempt: string, signal: AbortSignal, pause: PollPause): Promise<void> => {
+const pollDeviceApproval = async (lease: Pick<OpenCodeLease, "client" | "listen">, attempt: string, signal: AbortSignal): Promise<void> => {
     const { client } = lease;
     const landing = credentialLanding(lease);
     try {
         // allow(product-polling): OpenCode publishes nothing when a device attempt fails or expires, so the attempt is read again after each pause, and at once when xAI's credential lands
         while (!signal.aborted) {
-            await landing.pause(pause, signal);
+            await landing.pause(signal);
             if (signal.aborted) {
                 break;
             }
@@ -135,7 +135,7 @@ export const openCodeGrokHeadroom = (openCode: Pick<Services["openCode"], "conne
             : [],
 });
 
-export const grokAccountDoor = (services: GrokAccountDeps, options: { readonly pause?: PollPause } = {}): AccountDoor => {
+export const grokAccountDoor = (services: GrokAccountDeps): AccountDoor => {
     let poll: { readonly handshake: string; readonly controller: AbortController } | undefined;
     const measure = (withinMs?: number): Promise<void> =>
         services.headroom.refresh({ scope: { providers: ["grok"], account: OPENCODE_XAI_PROVIDER }, maxAgeMs: 0, watched: true, ...opt("withinMs", withinMs) });
@@ -151,7 +151,7 @@ export const grokAccountDoor = (services: GrokAccountDeps, options: { readonly p
                 const { expiresAt } = authorization;
                 const expiry = setTimeout(() => controller.abort(), Math.max(0, expiresAt - Date.now())).unref();
                 poll = { handshake, controller };
-                void pollDeviceApproval(lease, authorization.attempt, controller.signal, options.pause ?? pollPause).finally(() => {
+                void pollDeviceApproval(lease, authorization.attempt, controller.signal).finally(() => {
                     clearTimeout(expiry);
                     if (poll?.handshake === handshake) {
                         poll = undefined;

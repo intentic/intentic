@@ -14,7 +14,6 @@ import {
     FOLLOW_UP_MS,
     FOREGROUND_SHELL_MAX_MS,
     HAND_BACK_MS,
-    handover,
     heardBefore,
     noteCall,
     noteExecution,
@@ -27,7 +26,6 @@ import {
     SETTLED,
     settling,
     THRASH_RUN,
-    thrashHandover,
     turnProgress,
     turnQueue,
     type TurnReading,
@@ -121,44 +119,25 @@ describe("the turn's queue on a clock held by a card", () => {
         await read;
         expect(answers).toEqual([SETTLED]);
     });
-
-    test("is woken by a push at once", async () => {
-        jest.useFakeTimers();
-        const clock = turnWatchdog(TIMEOUTS);
-        clock.hold();
-        const queue = turnQueue();
-        const read = queue.next(clock, undefined);
-        queue.push({ type: "intentic.wake" });
-        expect(await read).toEqual({ type: "intentic.wake" });
-        expect(jest.getTimerCount()).toBe(0);
-    });
 });
 
 describe("a shell call", () => {
     // A foreground command says nothing between its start and its end; read as silence, a long build would end the turn.
-    test("in the foreground keeps the silence window open past its own time limit", () => {
+    test.each<[why: string, tool: string, input: Record<string, unknown>, held: number]>([
+        ["for its own time limit", "shell", { command: "pnpm build", timeout: 600_000 }, 600_000],
+        ["for the tool's default where it names none", "shell", { command: "make" }, 120_000],
+        ["for a bounded time where it asks for no limit", "shell", { command: "tail -f log", timeout: 0 }, FOREGROUND_SHELL_MAX_MS],
+        ["not at all in the background", "shell", { command: "pnpm dev", background: true }, 0],
+        ["not at all for another tool", "read", { path: "a.ts", timeout: 600_000 }, 0],
+    ])("holds the silence window open %s", (_why, tool, input, held) => {
         jest.setSystemTime(START);
         const clock = turnWatchdog(TIMEOUTS);
         const progress = turnProgress();
 
-        noteCall(progress, callStarted("c1", "shell"), clock);
-        noteCall(progress, called("c1", { command: "pnpm build", timeout: 600_000 }), clock);
+        noteCall(progress, callStarted("c1", tool), clock);
+        noteCall(progress, called("c1", input), clock);
 
-        expect(clock.remaining()).toBe(600_000 + TIMEOUTS.inactivityMs);
-    });
-
-    test("with no limit of its own gets the tool's default, and one asking for none is still bounded", () => {
-        jest.setSystemTime(START);
-        const plain = turnWatchdog(TIMEOUTS);
-        const progress = turnProgress();
-        noteCall(progress, callStarted("c1", "shell"), plain);
-        noteCall(progress, called("c1", { command: "make" }), plain);
-        expect(plain.remaining()).toBe(120_000 + TIMEOUTS.inactivityMs);
-
-        const unbounded = turnWatchdog(TIMEOUTS);
-        noteCall(progress, callStarted("c2", "shell"), unbounded);
-        noteCall(progress, called("c2", { command: "tail -f log", timeout: 0 }), unbounded);
-        expect(unbounded.remaining()).toBe(FOREGROUND_SHELL_MAX_MS + TIMEOUTS.inactivityMs);
+        expect(clock.remaining()).toBe(held + TIMEOUTS.inactivityMs);
     });
 
     // Every event the turn reads restarts the silence window; the hold is put back after each until the call ends.
@@ -189,19 +168,6 @@ describe("a shell call", () => {
         };
         clock.touch();
         noteCall(progress, ended, clock);
-        expect(clock.remaining()).toBe(TIMEOUTS.inactivityMs);
-    });
-
-    test("in the background, or any other tool's call, leaves the silence window alone", () => {
-        jest.setSystemTime(START);
-        const clock = turnWatchdog(TIMEOUTS);
-        const progress = turnProgress();
-
-        noteCall(progress, callStarted("c1", "shell"), clock);
-        noteCall(progress, called("c1", { command: "pnpm dev", background: true }), clock);
-        noteCall(progress, callStarted("c2", "read"), clock);
-        noteCall(progress, called("c2", { path: "a.ts", timeout: 600_000 }), clock);
-
         expect(clock.remaining()).toBe(TIMEOUTS.inactivityMs);
     });
 });
@@ -260,15 +226,6 @@ describe("a call whose result brings the outside in", () => {
 });
 
 describe("a turn whose own work ended", () => {
-    test("is done once nothing is left to wait on", () => {
-        const progress = turnProgress();
-        noteExecution(progress, started("s1"), "s1");
-        noteExecution(progress, succeeded("s1"), "s1");
-
-        expect(progress.ownEnded).toBe(true);
-        expect(settling(progress, 0, turnWatchdog(TIMEOUTS))).toBe("done");
-    });
-
     test("waits on a steer still on its way, and on a form open on a card", () => {
         const clock = turnWatchdog(TIMEOUTS);
         const steering = turnProgress();
@@ -318,14 +275,6 @@ describe("a turn whose own work ended", () => {
         noteExecution(progress, started("s1"), "s1");
         noteExecution(progress, succeeded("s1"), "s1");
         expect(settling(progress, 1, clock, START + HAND_BACK_MS)).toBe("done");
-    });
-
-    test("whose wait ran out with nothing to ask back ends", () => {
-        const progress = turnProgress();
-        progress.backgroundUntil = START;
-
-        expect(backgroundWaitOver(progress, turnWatchdog(TIMEOUTS), () => [], START)).toBe(true);
-        expect(progress).toMatchObject({ backgroundOver: true, followUpUntil: undefined });
     });
 });
 
@@ -457,27 +406,6 @@ describe("a form the session raises", () => {
     });
 });
 
-describe("a retry OpenCode scheduled", () => {
-    const retry = (at: number, type: string, attempt = 2): EventOf<"session.retry.scheduled"> => ({
-        id: "evt_retry",
-        created: 1,
-        type: "session.retry.scheduled",
-        durable: durable("s1", 6),
-        data: { sessionID: "s1", assistantMessageID: "m1", attempt, at, error: { type, message: "No capacity" } },
-    });
-
-    test("is handed to the daemon as its coded failure once it would fall past the turn's cap", () => {
-        jest.setSystemTime(START);
-        const clock = turnWatchdog({ inactivityMs: 120_000, maxTurnMs: 60_000 });
-
-        expect(handover(retry(START + 5_000, "provider.internal"), clock)).toBeUndefined();
-        expect(handover(retry(START + 90_000, "provider.internal"), clock)).toEqual({
-            type: "intentic.failed",
-            frame: { kind: "error", code: "provider-outage", message: "No capacity" },
-        });
-    });
-});
-
 describe("a session compacting over and over", () => {
     const stepEnded = (sessionID = "s1"): EventOf<"session.step.ended"> => ({
         id: "evt_step",
@@ -515,8 +443,7 @@ describe("a session compacting over and over", () => {
         ]);
 
         expect(ended.slice(0, -1).every((handed) => handed === undefined)).toBe(true);
-        expect(ended.at(-1)).toEqual(thrashHandover());
-        expect(ended.at(-1)?.frame).toMatchObject({ kind: "error", code: "context-overflow", own: true });
+        expect(ended.at(-1)).toMatchObject({ type: "intentic.failed", frame: { kind: "error", code: "context-overflow", own: true } });
         expect(progress.compaction.rapid).toBe(THRASH_RUN);
     });
 

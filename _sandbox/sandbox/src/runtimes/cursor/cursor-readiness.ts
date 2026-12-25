@@ -1,5 +1,5 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import type { CursorStore } from "./accounts/cursor-credentials.js";
+import { type CursorStore, keyLive } from "./accounts/cursor-credentials.js";
 import { CURSOR_SDK_MISSING, cursorSdk } from "./cursor-sdk.js";
 
 // Single answer to whether Cursor can serve a turn, read by both planCursorTurn's refusal and the health probe's
@@ -20,7 +20,7 @@ export const cursorReadiness = async (store: CursorStore): Promise<CursorReadine
     if (accounts.length === 0) {
         return { ok: false, code: "subscription-required", detail: "Connect your Cursor subscription in Sandbox ▸ Agent to run Cursor." };
     }
-    if (!accounts.some((account) => account.apiKeyExpiresAtMs === undefined || account.apiKeyExpiresAtMs > Date.now())) {
+    if (!accounts.some(keyLive)) {
         // Not subscription-required: the account is connected, the fix is a fresh sign-in on an existing row.
         return { ok: false, detail: "Your Cursor sign-in has expired. Connect it again in Sandbox ▸ Agent to keep running turns." };
     }

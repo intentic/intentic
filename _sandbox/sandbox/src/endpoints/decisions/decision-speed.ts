@@ -26,10 +26,10 @@ const measured = new Map<string, number>();
 export const decisionMsOf = (weights: string): number | undefined => measured.get(weights);
 
 /** Times a decision model that has just started serving; throws where it does not answer at all. */
-export const measureDecisions = async (weights: string, config: EndpointConfig, model: string, fetchImpl?: typeof fetch): Promise<number> => {
+export const measureDecisions = async (weights: string, config: EndpointConfig, model: string): Promise<void> => {
     const once = async (): Promise<number> => {
         const from = performance.now();
-        await askSystemOne(config, model, SAMPLE, { signal: AbortSignal.timeout(SAMPLE_TIMEOUT_MS), ...(fetchImpl === undefined ? {} : { fetchImpl }) });
+        await askSystemOne(config, model, SAMPLE, { signal: AbortSignal.timeout(SAMPLE_TIMEOUT_MS) });
         return performance.now() - from;
     };
     await once();
@@ -38,8 +38,6 @@ export const measureDecisions = async (weights: string, config: EndpointConfig, 
         // one at a time: the server has one slot, and two at once would each time the other's wait
         times.push(await once());
     }
-    const ms = Math.round(times.toSorted((left, right) => left - right)[Math.floor(TIMED / 2)] ?? 0);
-    measured.set(weights, ms);
+    measured.set(weights, Math.round(times.toSorted((left, right) => left - right)[Math.floor(TIMED / 2)] ?? 0));
     publishRuntimeChange("local-models");
-    return ms;
 };

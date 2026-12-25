@@ -1,22 +1,23 @@
+import { parseJsonWith } from "@intentic/base/json";
 import { z } from "zod";
 
-// Why a server refused a request, in its own words where it gave any: OpenAI's `{error: {message}}`, which most of them
-// answer with, a bare `{error}`, or whatever else it said.
+// Why a server refused a request, in its own words where it gave any.
 
-const ErrorSchema = z.object({ error: z.union([z.string(), z.object({ message: z.string() })]) });
+// The message in an error body, in the shapes OpenAI, Anthropic, Ollama, vLLM and llama.cpp use.
+const ErrorMessageSchema = z.union([
+    z.object({ error: z.object({ message: z.string() }) }).transform((body) => body.error.message),
+    z.object({ error: z.string() }).transform((body) => body.error),
+    z.object({ message: z.string() }).transform((body) => body.message),
+    z.object({ detail: z.string() }).transform((body) => body.detail),
+]);
+
+export const serverWords = (body: string): string | undefined => parseJsonWith(body, ErrorMessageSchema);
 
 // Room for a server's own words in a refusal, never a page of HTML.
 const REASON_CHARS = 300;
 
 export const refusalOf = (status: number, body: string): string => {
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(body);
-    } catch {
-        // allow(silent-catch): a refusal that is not JSON is quoted as it came.
-        parsed = undefined;
-    }
-    const said = ErrorSchema.safeParse(parsed);
-    const words = said.success ? (typeof said.data.error === "string" ? said.data.error : said.data.error.message) : body.trim();
+    // A refusal in no known shape is quoted as it came.
+    const words = serverWords(body) ?? body.trim();
     return words === "" ? `the server answered ${status}` : words.slice(0, REASON_CHARS);
 };

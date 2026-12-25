@@ -163,9 +163,10 @@ test("in default mode a shell command Muse raises is put to the person, and thei
         asked += 1;
         return { kind: "permission", requestId: event.requestId, decision: asked === 1 ? "once" : "deny" };
     });
-    const cardsShown = events.filter((event) => event.kind === "permission");
-    expect(cardsShown).toHaveLength(2);
-    expect(cardsShown[0]).toMatchObject({ toolName: "Bash", title: "Run this command?", program: { text: "pnpm test", language: "bash" } });
+    expect(events.filter((event) => event.kind === "permission")).toMatchObject([
+        { toolName: "Bash", program: { text: "pnpm test", language: "bash" } },
+        { toolName: "Bash", program: { text: "rm -rf build", language: "bash" } },
+    ]);
     expect(muse.commands.filter((command) => command.method === "approval/decide")).toHaveLength(2);
 });
 
@@ -263,15 +264,35 @@ test("a steer lands in the running turn as turn/steer", async () => {
         ],
     });
     await collect(agent, request({ spec: { prompt: "start the server", cwd: WORKSPACE_ROOT, steering } }));
-    expect(muse.commands.some((command) => command.method === "turn/steer")).toBe(true);
+    expect(muse.commands.map((command) => command.method)).toEqual(["session/start", "turn/start", "turn/steer"]);
 });
 
-test("a failed turn is coded for auto-resume, and a host that dies mid-turn says so", async () => {
-    const quota = agentOn({
-        turns: [(turn) => turn.complete("failed", { error: { kind: "modelError", message: "quota spent", retryable: false, quota: { limitKind: "tierLimit", resetsAtMs: 1_798_050_000_000 } } })],
+// The turn's end can overtake Muse's refusal of a steer sent just before it; what the person typed still has to be read.
+test("a steer refused as its turn ended is said in a turn of its own", async () => {
+    const steering = new SteeringQueue();
+    let refuse = (): void => {};
+    const { muse, agent } = agentOn({
+        steerRefused: new Promise((resolve) => {
+            refuse = resolve;
+        }),
+        turns: [
+            async (turn) => {
+                steering.push("use port 8080");
+                await turn.next("turn/steer");
+                turn.complete();
+                setTimeout(refuse, 0);
+            },
+            (turn) => turn.complete(),
+        ],
     });
-    expect(await collect(quota.agent, request())).toContainEqual({ kind: "error", message: "quota spent", code: "rate_limit", resetsAt: 1_798_050_000 });
+    await collect(agent, request({ spec: { prompt: "start the server", cwd: WORKSPACE_ROOT, steering } }));
+    expect(muse.commands.filter((command) => command.method === "turn/start").map((command) => command.params["input"])).toEqual([
+        [{ type: "text", text: "start the server" }],
+        [{ type: "text", text: "use port 8080" }],
+    ]);
+});
 
+test("a host that dies mid-turn says so", async () => {
     const died = agentOn({ turns: [(turn) => turn.exit("Muse Code exited (SIGKILL)")] });
     expect(await collect(died.agent, request())).toContainEqual({ kind: "error", message: "Muse Code exited (SIGKILL)" });
 });

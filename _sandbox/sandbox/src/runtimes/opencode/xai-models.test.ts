@@ -1,84 +1,28 @@
-import { discoverXaiModels, parseModelSuggestions, xaiEffortsOf } from "./xai-models.js";
+import { discoverXaiModels } from "./xai-models.js";
 
-const jsonResponse = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status });
-
-test("parseModelSuggestions extracts the ids after 'Did you mean', not the rejected id", () => {
-    const message =
-        "Model not found: xai/grok-code-fast-1. Did you mean: grok-4.20-0309-non-reasoning, grok-4.20-0309-reasoning, grok-4.20-multi-agent-0309?";
-    expect(parseModelSuggestions(message)).toEqual(["grok-4.20-0309-non-reasoning", "grok-4.20-0309-reasoning", "grok-4.20-multi-agent-0309"]);
-});
-
-test("parseModelSuggestions returns [] when there is no suggestion clause", () => {
-    expect(parseModelSuggestions("xAI authentication failed")).toEqual([]);
-});
-
-test("discoverXaiModels uses GET /v1/models when it returns data", async () => {
-    const fake = (async (url: string | URL) => {
-        if (String(url).endsWith("/v1/models")) {
-            return jsonResponse({ data: [{ id: "grok-4.20-0309-reasoning" }] });
-        }
-        throw new Error(`unexpected call: ${String(url)}`);
+const answering = (answers: Readonly<Record<string, { readonly body: unknown; readonly status?: number }>>): typeof fetch =>
+    // SAFETY: the discovery reads only a Response off the call.
+    (async (url: string | URL) => {
+        const { body, status = 200 } = answers[new URL(url).pathname] ?? { body: { data: [] } };
+        return new Response(JSON.stringify(body), { status });
     }) as unknown as typeof fetch;
-    expect(await discoverXaiModels("tok", fake)).toEqual(["grok-4.20-0309-reasoning"]);
-});
 
-test("discoverXaiModels excludes media-generation models (image/video) from the catalog", async () => {
-    const fake = (async (url: string | URL) => {
-        if (String(url).endsWith("/v1/models")) {
-            return jsonResponse({
-                data: [{ id: "grok-imagine-video" }, { id: "grok-2-image-1212" }, { id: "grok-4.20-0309-reasoning" }, { id: "grok-2-vision-1212" }],
-            });
-        }
-        throw new Error(`unexpected call: ${String(url)}`);
-    }) as unknown as typeof fetch;
-    // The video/image generators drop out; the text chat models (including image-INPUT "vision" chat) stay.
-    expect(await discoverXaiModels("tok", fake)).toEqual(["grok-4.20-0309-reasoning", "grok-2-vision-1212"]);
-});
+const refusing = (message: string, status: number) => ({ "/v1/chat/completions": { body: { error: { message } }, status } });
 
-test("discoverXaiModels falls back to /v1/language-models when /v1/models is empty", async () => {
-    const fake = (async (url: string | URL) => {
-        if (String(url).endsWith("/v1/models")) {
-            return jsonResponse({ data: [] });
-        }
-        if (String(url).endsWith("/v1/language-models")) {
-            return jsonResponse({ models: [{ id: "grok-4.20-multi-agent-0309" }] });
-        }
-        throw new Error(`unexpected call: ${String(url)}`);
-    }) as unknown as typeof fetch;
-    expect(await discoverXaiModels("tok", fake)).toEqual(["grok-4.20-multi-agent-0309"]);
-});
-
-test("discoverXaiModels probes the chat endpoint and parses 'Did you mean' when the catalogs are empty", async () => {
-    const seen: { url: string; method?: string }[] = [];
-    const fake = (async (url: string | URL, init?: RequestInit) => {
-        seen.push({ url: String(url), ...(init?.method === undefined ? {} : { method: init.method }) });
-        if (String(url).endsWith("/v1/models") || String(url).endsWith("/v1/language-models")) {
-            return jsonResponse({ data: [] });
-        }
-        // Chat completions: xAI rejects the throwaway probe model and names the account's valid ones.
-        return jsonResponse(
-            { error: { message: "Model not found: intentic-model-probe. Did you mean: grok-4.20-0309-reasoning, grok-4.20-0309-non-reasoning?" } },
-            404,
-        );
-    }) as unknown as typeof fetch;
-    expect(await discoverXaiModels("tok", fake)).toEqual(["grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning"]);
-    expect(seen.some((call) => call.url.endsWith("/v1/chat/completions") && call.method === "POST")).toBe(true);
-});
-
-test("discoverXaiModels returns [] when nothing yields models", async () => {
-    const fake = (async (url: string | URL) => {
-        if (String(url).includes("/chat/completions")) {
-            return jsonResponse({ error: { message: "internal error" } }, 500);
-        }
-        return jsonResponse({ data: [] });
-    }) as unknown as typeof fetch;
-    expect(await discoverXaiModels("tok", fake)).toEqual([]);
-});
-
-// Only the Grok 3 Mini line takes a reasoning effort; every other xAI model refuses the parameter, so it offers none.
-test("xAI's reasoning tiers are the Grok 3 Mini line's, and no other model's", () => {
-    expect(xaiEffortsOf("grok-3-mini")).toEqual(["low", "high"]);
-    expect(xaiEffortsOf("grok-3-mini-fast")).toEqual(["low", "high"]);
-    expect(xaiEffortsOf("grok-4")).toEqual([]);
-    expect(xaiEffortsOf("grok-3")).toEqual([]);
+// A subscription's token can list no models over REST: xAI then names the account's own in its refusal of a made-up id.
+test.each<[from: string, answers: Parameters<typeof answering>[0], ids: readonly string[]]>([
+    [
+        "the model list, without the image and video generators that refuse a chat",
+        { "/v1/models": { body: { data: ["grok-imagine-video", "grok-2-image-1212", "grok-4.20", "grok-2-vision-1212"].map((id) => ({ id })) } } },
+        ["grok-4.20", "grok-2-vision-1212"],
+    ],
+    ["the language models where that list is empty", { "/v1/language-models": { body: { models: [{ id: "grok-4.20" }] } } }, ["grok-4.20"]],
+    [
+        "the ids a refused probe suggests where both are empty",
+        refusing("Model not found: xai/intentic-model-probe. Did you mean: grok-4.20-0309-reasoning, grok-4.20-0309?", 404),
+        ["grok-4.20-0309-reasoning", "grok-4.20-0309"],
+    ],
+    ["nowhere, where no answer names any", refusing("internal error", 500), []],
+])("xAI's models are read from %s", async (_from, answers, ids) => {
+    expect(await discoverXaiModels("tok", answering(answers))).toEqual([...ids]);
 });

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,13 +6,14 @@ import { runInNewContext } from "node:vm";
 import { pollUntil } from "@intentic/base/async";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { z } from "zod";
-import { processAlive } from "../../runtimes/opencode/opencode-serve.js";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
 import { opt } from "../../opt.js";
 import type { AgentBrowser } from "../sessions/sharing/running-browsers.js";
 import type { BackendSupport, Prepared } from "./backend/browser-backend.js";
 import { type BrowserRouter, createBrowserRouter, createSchemaCache, type RoutedScreenshot } from "./browser-router.js";
 import { callWebmcp, WEBMCP_CALL_TOOL, webmcpTargetOf } from "./webmcp-call.js";
+
+const processAlive = (pid: number): boolean => existsSync(`/proc/${String(pid)}`);
 
 // Routing against canary child processes, which record that they were spawned and echo what reached them.
 

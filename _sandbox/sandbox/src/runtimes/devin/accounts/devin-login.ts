@@ -9,6 +9,7 @@ import { within } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { plainText } from "@intentic/base/plain-text";
 import { parse as parseToml } from "smol-toml";
+import { opt } from "../../../opt.js";
 import { detachedStamp } from "../../../seams/workload-stamp.js";
 import { runCheck } from "../../../workload/run-check.js";
 import { spawnAs } from "../../../workload/workload-class.js";
@@ -36,10 +37,10 @@ const REDEEM_WAIT_MS = 60_000;
 // anything it started that kept a pipe open would hold them open for as long as that runs.
 const LAST_WORDS_MS = 500;
 
-export type DevinLoginMode = "browser" | "manual";
+type DevinLoginMode = "browser" | "manual";
 
 // Where a browser-mode attempt's landing goes: the CLI's own listener, and the state that marks this attempt's landing.
-export interface DevinLanding {
+interface DevinLanding {
     readonly host: "localhost" | "127.0.0.1";
     readonly port: number;
     readonly path: string;
@@ -70,11 +71,11 @@ const pending = new Map<string, Attempt>();
 const plainOf = (output: string): string => plainText(output.replaceAll("\r\n", "\n"));
 
 // The page the CLI asks to be opened, read off its output; undefined until it has printed one.
-export const signInUrlOf = (output: string): string | undefined => plainOf(output).match(/https:\/\/\S+/u)?.[0];
+const signInUrlOf = (output: string): string | undefined => plainOf(output).match(/https:\/\/\S+/u)?.[0];
 
 // Where the page sends the browser back to, read off the URL the CLI opened: its loopback `redirect_uri` and its state.
 // Undefined for a page that does not come back to loopback (the manual flow's).
-export const landingOf = (url: string): DevinLanding | undefined => {
+const landingOf = (url: string): DevinLanding | undefined => {
     const page = URL.parse(url);
     const redirect = page === null ? null : URL.parse(page.searchParams.get("redirect_uri") ?? "");
     if (page === null || redirect === null) {
@@ -90,18 +91,18 @@ export const landingOf = (url: string): DevinLanding | undefined => {
 };
 
 // The key `devin auth login` wrote, from its credentials.toml; undefined when the file holds none.
-export const keyOf = (toml: string): string | undefined => {
+const keyOf = (toml: string): string | undefined => {
     const parsed = parseToml(toml) as Record<string, unknown>;
     const key = parsed["windsurf_api_key"];
     return typeof key === "string" && key !== "" ? key : undefined;
 };
 
 // Who the CLI says is signed in, from `devin auth status`'s own words; each fact absent when it said nothing.
-export const statusFacts = (output: string): { readonly email?: string; readonly plan?: string } => {
+const statusFacts = (output: string): { readonly email?: string; readonly plan?: string } => {
     const plain = plainOf(output);
     const email = plain.match(/^\s*Email:\s*(\S+@\S+)\s*$/mu)?.[1];
     const plan = plain.match(/^\s*Plan:\s*(.+?)\s*$/mu)?.[1];
-    return { ...(email !== undefined ? { email } : {}), ...(plan !== undefined ? { plan } : {}) };
+    return { ...opt("email", email), ...opt("plan", plan) };
 };
 
 // The last thing the CLI said, for a refusal: its final non-empty line ("Error: Invalid code", say).
@@ -176,7 +177,7 @@ const forget = async (handshake: string): Promise<void> => {
     }
 };
 
-export interface StartedDevinLogin {
+interface StartedDevinLogin {
     readonly url: string;
     readonly handshake: string;
     readonly expiresAt: number;
@@ -342,24 +343,21 @@ export const startDevinLogin = async (binary: string, mode: DevinLoginMode): Pro
     return { url, handshake, expiresAt, landing };
 };
 
-export interface RedeemedDevinLogin {
+interface RedeemedDevinLogin {
     readonly apiKey: string;
     readonly email?: string;
     readonly plan?: string;
 }
 
+const PASTE_ADDRESS = "Paste the whole address the sign-in page sent your browser to.";
+
 // Where a caught or pasted landing is replayed: the CLI's own listener, at the attempt's own port and path, never a host
 // the address names, so a paste cannot point this daemon anywhere else. Throws, touching nothing, for an address that
 // is not this attempt's landing: the CLI is still waiting, and the person can paste again.
 const replayTarget = (landing: DevinLanding, address: string): string => {
-    let url: URL;
-    try {
-        url = new URL(address);
-    } catch {
-        throw new Error("Paste the whole address the sign-in page sent your browser to.");
-    }
-    if (url.searchParams.get("code") === null) {
-        throw new Error("Paste the whole address the sign-in page sent your browser to.");
+    const url = URL.parse(address);
+    if (url === null || !url.searchParams.has("code")) {
+        throw new Error(PASTE_ADDRESS);
     }
     // Checked against the attempt's own state, never a value the caller sent: a mismatch is another sign-in's landing.
     if (url.searchParams.get("state") !== landing.state) {
@@ -397,7 +395,7 @@ export const finishDevinLogin = async (handshake: string, grant: string): Promis
     if (brought === "") {
         throw new Error(
             // Named as Devin's page names it ("an authentication token for Devin CLI"), as the editor's field does.
-            attempt.mode === "manual" ? "Paste the token the sign-in page showed." : "Paste the whole address the sign-in page sent your browser to.",
+            attempt.mode === "manual" ? "Paste the token the sign-in page showed." : PASTE_ADDRESS,
         );
     }
     const replay = attempt.landing === undefined ? undefined : replayTarget(attempt.landing, brought);
@@ -411,8 +409,7 @@ export const finishDevinLogin = async (handshake: string, grant: string): Promis
         }
         const exit = await within(attempt.exited, REDEEM_WAIT_MS, "slow" as const);
         unfinished(attempt, exit);
-        const toml = (await readFile(join(attempt.dir, "data", "devin", "credentials.toml"), "utf8").catch(undefinedIfMissing)) ?? "";
-        const apiKey = toml === "" ? undefined : keyOf(toml);
+        const apiKey = keyOf((await readFile(join(attempt.dir, "data", "devin", "credentials.toml"), "utf8").catch(undefinedIfMissing)) ?? "");
         if (exit !== 0 || apiKey === undefined) {
             const said = lastWords(attempt.output);
             throw new Error(said === "" ? "Devin did not accept that sign-in. Start it again." : `Devin did not accept that sign-in: ${said}`);

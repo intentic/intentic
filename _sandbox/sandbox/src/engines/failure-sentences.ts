@@ -10,7 +10,7 @@ import { sdk } from "./claude-sdk.js";
 // instant to wait for.
 // Read through the loaded SDK, not imported statically: a static import would pin these to the image's copy while the
 // sentence being matched came from whatever CLI version actually ran.
-export const isUsageLimitText = (text: string): boolean => sdk().USAGE_LIMIT_ERROR_PREFIXES.some((prefix) => text.startsWith(prefix));
+const isUsageLimitText = (text: string): boolean => sdk().USAGE_LIMIT_ERROR_PREFIXES.some((prefix) => text.startsWith(prefix));
 
 // A credential the CLI has given up on: it holds one token for the whole turn and has no refresh branch to reach, so a
 // refusal the gateway could not cure (privacy/gateway/current-credential.ts) prints this terminal prefix. Matched on the CLI's own prefix, not "401" or "revoked", since that's exactly when it has

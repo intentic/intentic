@@ -12,7 +12,7 @@ import { withCursorHookGate } from "../../agent/run/harness/settings-hook-gate.j
 import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import { cursorSkillsOf } from "./turn/cursor-skills.js";
 import { type CursorCatalog, createCursorCatalog } from "./models/cursor-catalog.js";
-import { type CursorStore, fileCursorStore, readCursorCredentials } from "./accounts/cursor-credentials.js";
+import { type CursorStore, fileCursorStore, liveCursorAccounts, readCursorCredentials } from "./accounts/cursor-credentials.js";
 import { createCursorHookService, type CursorHookService } from "./cursor-hooks.js";
 import { cursorReadiness } from "./cursor-readiness.js";
 import { cursorSdk } from "./cursor-sdk.js";
@@ -166,9 +166,7 @@ export const cursorProvider: ProviderModule<CursorProviderDeps> = {
     // door and the credential is a key this sandbox owns. An expired key reads as not-ready: a turn on it would be
     // refused.
     ready: async (services) =>
-        (await services.cursorStore.credentials()).some(
-            (account) => account.apiKeyExpiresAtMs === undefined || account.apiKeyExpiresAtMs > Date.now(),
-        ),
+        (await liveCursorAccounts(services.cursorStore)).length > 0,
     // Started unconditionally, not gated on the Cursor pack: there's no process to ENOENT on, just a socket and two
     // files, a few KB on an image with none. So the gate is armed the moment a pack installs, not only after the next
     // restart.

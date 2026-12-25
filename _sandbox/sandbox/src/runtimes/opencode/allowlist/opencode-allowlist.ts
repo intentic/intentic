@@ -70,7 +70,7 @@ const ROLE_ACTIONS: ReadonlyMap<string, string> = new Map([
     ["Workflow", "subagent"],
 ]);
 
-export interface AllowlistTurn {
+interface AllowlistTurn {
     // The turn runs on a plan agent, whose read-only rule a listed edit must not override.
     readonly plan: boolean;
     // The asks the turn's mode adds (DEFAULT_MODE_ASKS), kept for the actions the list allows.

@@ -2,7 +2,7 @@ import type { ModelListItem } from "@cursor/sdk";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { discoveredCatalog } from "../../../agent/models/model-catalog.js";
 import { cacheFile } from "../../../store/open-document.js";
-import type { CursorStore } from "../accounts/cursor-credentials.js";
+import { type CursorStore, liveCursorAccounts } from "../accounts/cursor-credentials.js";
 import { SEED_CURSOR_MODELS, seedCatalog, toCatalog } from "./cursor-models.js";
 import { cursorSdk } from "../cursor-sdk.js";
 
@@ -26,8 +26,7 @@ export const createCursorCatalog = (store: CursorStore, persistPath: string): Cu
     // The account first: loading the SDK compiles a large module on the main thread (0.25-0.4 s in boot profiles,
     // 2026-11-06), which a sandbox with no Cursor account has no use for.
     const discover = async (): Promise<ModelListItem[]> => {
-        const accounts = await store.credentials();
-        const account = accounts.find((entry) => entry.apiKeyExpiresAtMs === undefined || entry.apiKeyExpiresAtMs > Date.now());
+        const [account] = await liveCursorAccounts(store);
         if (account === undefined) {
             return [];
         }
