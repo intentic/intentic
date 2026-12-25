@@ -227,7 +227,8 @@ fn build_at(
     Ok(page)
 }
 
-/// Answers once `page` has drawn what it is to be seen with: a page just made has its whole screen to load first.
+/// Answers once `page`, one of Intentic's own, has drawn what it is to be seen with: a page just made has its whole screen to
+/// load first.
 pub(super) async fn has_drawn(page: &Webview) {
     crate::windows::chrome::screen_drawn_within(page.label(), DRAWS_WITHIN).await;
     pages::has_drawn(page).await;

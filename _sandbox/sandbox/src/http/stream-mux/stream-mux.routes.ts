@@ -1,5 +1,6 @@
 import { upgradeWebSocket, type WebSocketLike } from "@hono/node-server";
 import type { NetdHeader } from "@intentic/sandbox-contract/netd-wire";
+import { MUX_LIMITS, type MuxSession, type MuxWire } from "@intentic/sandbox-contract/protocol/stream-mux-session";
 import type { Context } from "hono";
 import type { WSContext, WSMessageReceive } from "hono/ws";
 import { WebSocket } from "ws";
@@ -10,7 +11,7 @@ import type { Services } from "../../composition.js";
 import { allowance } from "@intentic/base/allowance";
 import { defineRawRoutes } from "../raw-route-server.js";
 import { callerOf } from "../remote-ip.js";
-import { createMuxSession, MUX_LIMITS, type MuxSession, type MuxWire } from "./stream-mux.js";
+import { createDaemonMuxSession } from "./stream-mux.js";
 
 // GET /system/mux: a window's one socket of channels (stream-mux.ts). A door, since a browser sends no bearer on an
 // upgrade, and nothing on it opens without one: every channel is a call the app authenticates by its own headers.
@@ -73,7 +74,7 @@ export const streamMuxRawRoutes = defineRawRoutes((services: StreamMuxDeps) => {
                     ws.close(1011, "this daemon carries no calls on a socket");
                     return;
                 }
-                session = createMuxSession(dispatch, wireOf(raw), { url: c.req.url, headers: c.req.raw.headers }, MUX_LIMITS, () =>
+                session = createDaemonMuxSession(dispatch, wireOf(raw), { url: c.req.url, headers: c.req.raw.headers }, MUX_LIMITS, () =>
                     refused.spend(caller, Date.now()),
                 );
             },

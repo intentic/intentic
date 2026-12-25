@@ -15,6 +15,15 @@ test("a window the app marked is a local window, and any other is not", async ()
     expect((await load()).localFace()).toBeUndefined();
 });
 
+test("a tab of Intentic Browser's says so, and one no app marked so is a window", async () => {
+    const tab = await load({ ...FACE, tab: true });
+    expect(tab.inBrowserTab()).toBe(true);
+    expect(tab.faceOf({ ...FACE, tab: true, unpacked: true })).toEqual({ ...FACE, tab: true, unpacked: true });
+    expect(tab.faceOf({ ...FACE, tab: `yes` })).toBeUndefined();
+    expect((await load(FACE)).inBrowserTab()).toBe(false);
+    expect((await load()).inBrowserTab()).toBe(false);
+});
+
 /* What a local window runs of the compiled-in extensions: the viewers, and nothing that acts on a sandbox. */
 test("a local window runs only the extensions that show files", async () => {
     const { LOCAL_EXTENSIONS } = await load(FACE);

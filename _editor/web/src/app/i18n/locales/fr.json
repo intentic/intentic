@@ -7099,6 +7099,13 @@
             "newWindow": "Nouvelle fenêtre",
             "makeDefault": "Définir comme navigateur par défaut",
             "crashed": "Cette page a planté",
+            "trouble": {
+                "gone": "{name} a été déplacé ou supprimé",
+                "denied": "Vous n'êtes pas autorisé à ouvrir {name}",
+                "locked": "{name} est protégé par un mot de passe",
+                "tooLarge": "{name} est trop volumineux pour être ouvert",
+                "failed": "Impossible d'ouvrir {name}"
+            },
             "agents": "Agents",
             "agentsOn": "Actifs",
             "agentsPaused": "En pause",

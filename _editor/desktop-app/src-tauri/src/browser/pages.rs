@@ -6,6 +6,7 @@
 //! this file, so another engine is another version of it.
 
 use super::address::{goes, Goes};
+use super::drops::{self, Onto};
 use super::keys::{Held, Key};
 use super::stage::{Cut, Place};
 use super::{hear, opened_by_page, pressed, Word};
@@ -113,7 +114,10 @@ fn builder(
                     let _ = app.opener().open_url(url.as_str(), None::<&str>);
                     false
                 }
-                Goes::Refused => false,
+                Goes::Refused => {
+                    drops::left_to_engine(&app, id, url);
+                    false
+                }
             }
         })
         .on_new_window({
@@ -128,12 +132,23 @@ fn builder(
                     return NewWindowResponse::Allow;
                 }
                 opened_by_page(&app, id, url.as_str());
+                drops::left_to_engine(&app, id, &url);
                 NewWindowResponse::Deny
             }
         });
-    // WebView2 draws its own downloads, which an app that handles them switches off. WebKitGTK draws none and asks where.
-    #[cfg(target_os = "linux")]
-    let page = page.on_download({
+    saves(app, page)
+}
+
+/// `page` with somewhere to keep what is downloaded from it. WebView2 draws its own downloads, which an app that handles
+/// them switches off. WebKitGTK draws none and asks where.
+#[cfg(not(target_os = "linux"))]
+pub fn saves(_app: &AppHandle, page: WebviewBuilder<Wry>) -> WebviewBuilder<Wry> {
+    page
+}
+
+#[cfg(target_os = "linux")]
+pub fn saves(app: &AppHandle, page: WebviewBuilder<Wry>) -> WebviewBuilder<Wry> {
+    page.on_download({
         let app = app.clone();
         move |_, event| {
             use tauri::Manager;
@@ -151,8 +166,7 @@ fn builder(
             }
             true
         }
-    });
-    page
+    })
 }
 
 /// Tab `id`'s page, built in `host`'s window and out of sight until it is placed, as large as it will be there: a page laid
@@ -179,7 +193,7 @@ pub fn build(
         url,
     );
     let page = window.add_child(
-        builder(app, id, url, session, profile),
+        drops::taught(builder(app, id, url, session, profile)),
         LogicalPosition::new(0.0, 0.0),
         size_at(place),
     )?;
@@ -187,6 +201,7 @@ pub fn build(
     lay_over(app, host, &page, id);
     native::listen(app, &page, id);
     super::menu::watch(app, &page, Some(id));
+    drops::watch(app, &page, Onto::Tab(id));
     crate::frame::borders(&window, &page);
     let private = matches!(session, Session::Private(_));
     super::looks::page_up(app, &page, id, private);

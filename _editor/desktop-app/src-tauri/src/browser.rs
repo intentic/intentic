@@ -17,6 +17,8 @@ mod by_site;
 mod cookies;
 mod default_app;
 pub mod docking;
+pub mod documents;
+mod drops;
 pub mod editor;
 mod extensions;
 mod history;
@@ -197,6 +199,10 @@ pub struct Browser {
     #[cfg(windows)]
     panel: Mutex<extensions::popup::Panel>,
     passwords: passwords::Passwords,
+    /// Tabs whose file is on its way to them (documents.rs).
+    fetching: Mutex<HashSet<u32>>,
+    #[cfg(target_os = "linux")]
+    drag: Mutex<drops::Drag>,
     /// What a page's right-click menu says (menu.rs), once a page of the editor's has said it.
     menu: Mutex<Option<menu::Words>>,
     /// Said each time a page says something of itself, for an agent that waits on one.
@@ -236,6 +242,9 @@ impl Browser {
             #[cfg(windows)]
             panel: Mutex::default(),
             passwords: passwords::Passwords::default(),
+            fetching: Mutex::default(),
+            #[cfg(target_os = "linux")]
+            drag: Mutex::default(),
             menu: Mutex::default(),
             heard: tokio::sync::watch::Sender::new(()),
             carried: Mutex::default(),
@@ -506,7 +515,7 @@ fn draw(app: &AppHandle, label: &str) {
             let active = held.tab();
             let front = match (held.in_front(), active.and_then(|id| held.tabs.get(id))) {
                 (Some(editor), _) if drawn => Front::Page(editor.id),
-                (_, Some(tab)) if !drawn || tab.crashed => Front::Nothing,
+                (_, Some(tab)) if !drawn || tab.crashed || tab.trouble.is_some() => Front::Nothing,
                 (_, Some(tab)) if tab.url.is_empty() => Front::New,
                 (_, Some(tab)) => Front::Page(tab.id),
                 _ => Front::Nothing,
@@ -550,8 +559,14 @@ fn draw(app: &AppHandle, label: &str) {
         }
         for tab in tabs.iter().filter(|tab| !tab.url.is_empty()) {
             let page = ours(webview_of(&handle, tab.id)).or_else(|| {
-                let awake = !tab.crashed && (!tab.asleep || active == Some(tab.id));
-                let url = address::page(&tab.url).filter(|_| awake)?;
+                if tab.crashed || tab.trouble.is_some() || (tab.asleep && active != Some(tab.id)) {
+                    return None;
+                }
+                if let Some(path) = address::file(&tab.url) {
+                    let private = matches!(session, pages::Session::Private(_));
+                    return documents::page(&handle, &host, tab.id, path, private, place);
+                }
+                let url = address::page(&tab.url)?;
                 if tab.sandbox.is_some() {
                     return editor::build_tab(&handle, &host, tab.id, url, pages::size_at(place))
                         .map_err(|error| eprintln!("intentic: a page could not be opened: {error}"))
@@ -595,8 +610,18 @@ fn draw(app: &AppHandle, label: &str) {
 
 /// The webview page `id` is drawn in, a tab's or the editor's, while it has one.
 fn webview_of(app: &AppHandle, id: u32) -> Option<Webview> {
-    app.get_webview(&pages::label(id))
-        .or_else(|| app.get_webview(&editor::label(id)))
+    [pages::label, documents::label, editor::label]
+        .iter()
+        .find_map(|label| app.get_webview(&label(id)))
+}
+
+/// Tab `id` is gone, and all that was held for it.
+fn forget(app: &AppHandle, id: u32) {
+    permissions::moved(app, id, None);
+    looks::page_gone(app, id);
+    blocker::page_gone(app, id);
+    documents::gone(app, id);
+    app.state::<Browser>().passwords.forget(id);
 }
 
 /// How long the page before another stays up for it: a page that is there already takes a frame or two, and one still on its
@@ -627,7 +652,7 @@ fn look(app: &AppHandle, id: u32, anyway: bool) {
         let Some(page) = webview_of(&app, id) else {
             return;
         };
-        let drawn = if editor::is(page.label()) {
+        let drawn = if editor::is(page.label()) || documents::is(page.label()) {
             editor::has_drawn(&page).await;
             true
         } else {
@@ -914,7 +939,7 @@ fn chosen(app: &AppHandle, id: u32, does: menu::Does) {
 /// What is selected in tab `id`'s page, asked of it.
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 async fn selected_in(app: &AppHandle, id: u32) -> String {
-    let Some(page) = app.get_webview(&pages::label(id)) else {
+    let Some(page) = webview_of(app, id) else {
         return String::new();
     };
     let (say, heard) = tokio::sync::oneshot::channel();
@@ -1198,6 +1223,8 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
     };
     let mut emptied = false;
     let mut closed = None;
+    // The tab goes on under another id.
+    let mut renamed = None;
     let mut window_back = None;
     {
         let mut hosts = browser.hosts();
@@ -1209,7 +1236,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
         let own = |host: &Host, id: u32| host.tabs.here().any(|tab| tab.id == id);
         match act {
             Act::Open { url } => {
-                let url = url.as_deref().and_then(address::page);
+                let url = url.as_deref().and_then(address::asked);
                 host.tabs.open(Tab::new(
                     browser.id(),
                     url.as_ref().map_or("", |url| url.as_str()),
@@ -1235,8 +1262,22 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                 }
             }
             Act::Navigate { id, url } => {
-                let Some(url) = address::page(&url).filter(|_| own(host, id)) else {
+                let Some(url) = address::asked(&url).filter(|_| own(host, id)) else {
                     return;
+                };
+                let is_file = |address: &str| address::file(address).is_some();
+                let from_file = host.tabs.get(id).is_some_and(|tab| is_file(&tab.url));
+                let id = if from_file || is_file(url.as_str()) {
+                    // A file's page is the app's own and a site's never is: the tab goes on under another.
+                    let next = browser.id();
+                    host.tabs.swap(id, Tab::new(next, url.as_str()));
+                    host.typed.remove(&id);
+                    host.stage.closed(id);
+                    closed = Some(id);
+                    renamed = Some((id, next));
+                    next
+                } else {
+                    id
                 };
                 host.typed.insert(id);
                 if let Some(tab) = host.tabs.get_mut(id) {
@@ -1256,6 +1297,23 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             }
             Act::Back { id } if own(host, id) => to(id, step(Step::Back)),
             Act::Forward { id } if own(host, id) => to(id, step(Step::Forward)),
+            Act::Reload { id }
+                if host
+                    .tabs
+                    .get(id)
+                    .is_some_and(|tab| documents::starts_over(app, tab)) =>
+            {
+                let next = browser.id();
+                let was = host.tabs.get(id).cloned().unwrap_or_default();
+                let again = Tab {
+                    title: was.title,
+                    ..Tab::new(next, &was.url)
+                };
+                host.tabs.swap(id, again);
+                host.stage.closed(id);
+                closed = Some(id);
+                renamed = Some((id, next));
+            }
             Act::Reload { id } if own(host, id) => {
                 // One whose webview went with its process is built again by `draw`, on the address it had.
                 if let Some(tab) = host.tabs.get_mut(id) {
@@ -1282,12 +1340,12 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
         if host.front() != front {
             host.stage.turned();
         }
+        if let Some((id, next)) = renamed {
+            own_window::goes_on_as(&mut hosts, label, id, next);
+        }
     }
     if let Some(id) = closed {
-        permissions::moved(app, id, None);
-        looks::page_gone(app, id);
-        blocker::page_gone(app, id);
-        browser.passwords.forget(id);
+        forget(app, id);
     }
     for work in then {
         let _ = app.run_on_main_thread(work);
@@ -1351,6 +1409,7 @@ fn focus_drawn(app: &AppHandle, label: &str) -> bool {
 fn follow(app: &AppHandle, host: &Webview) {
     let (handle, label) = (app.clone(), host.label().to_string());
     menu::watch(app, host, None);
+    drops::watch(app, host, drops::Onto::Host(label.clone()));
     #[cfg(windows)]
     pages::watch_keys(app, host);
     host.window().on_window_event(move |event| {
@@ -1368,10 +1427,7 @@ fn follow(app: &AppHandle, host: &Webview) {
         };
         own_window::gone(&handle, &label, &mut gone);
         for tab in gone.tabs.list() {
-            permissions::moved(&handle, tab.id, None);
-            looks::page_gone(&handle, tab.id);
-            blocker::page_gone(&handle, tab.id);
-            browser.passwords.forget(tab.id);
+            forget(&handle, tab.id);
         }
         if let Some(editor) = &gone.editor {
             editor::gone(editor);
@@ -2065,6 +2121,9 @@ pub fn rebuild(app: &AppHandle) {
         }
     }
     for (label, gone) in own {
+        for tab in gone.tabs.here() {
+            forget(app, tab.id);
+        }
         // Built again from the strip it stands on, which keeps where it was.
         if gone
             .out
@@ -2075,10 +2134,6 @@ pub fn rebuild(app: &AppHandle) {
                 let _ = old.destroy();
             }
             continue;
-        }
-        for tab in gone.tabs.here() {
-            permissions::moved(app, tab.id, None);
-            browser.passwords.forget(tab.id);
         }
         let Some(old) = app.get_window(&label) else {
             continue;

@@ -4,7 +4,7 @@ import { json, type RawRoutes } from "@intentic/contract-serve";
 import type { LocalFolder, LocalOffice } from "@intentic/ext-onlyoffice/local-office";
 import { contentTypeFor, MAX_WRITE_BYTES, openFile, writeFileWhole, writePartAt, type WriteRefusal } from "./files.js";
 import { type Grant, mayWrite, READ_ONLY } from "./grants.js";
-import { cleanRelPath, entryOf, resolveExisting, resolveWritable } from "./paths.js";
+import { cleanRelPath, entryOf, type Resolved, resolveWritable } from "./paths.js";
 
 // The routes the daemon serves outside oRPC that a window on a folder uses: the bytes behind the viewers, the one write
 // path (the editor's save, a drop into the explorer), and the office extension's own namespace. Each answers in the
@@ -63,11 +63,19 @@ const writeUpload = async (target: UploadTarget, request: Request, cap: number):
     return request.body === null ? undefined : writePartAt(target.abs, request.body, target.offset, cap);
 };
 
-// `cap` bounds one upload, MAX_WRITE_BYTES but where a test sets it lower.
-export const rawFor = (grant: Grant, office: LocalOffice, folder: LocalFolder, cap = MAX_WRITE_BYTES) =>
+export interface RawDeps {
+    readonly office: LocalOffice;
+    readonly folder: LocalFolder;
+    // Where a path is read, in an archive too (archives/through.ts).
+    readonly resolve: (path: string) => Promise<Resolved>;
+    // One upload's bound, MAX_WRITE_BYTES but where a test sets it lower.
+    readonly cap?: number | undefined;
+}
+
+export const rawFor = (grant: Grant, { office, folder, resolve, cap = MAX_WRITE_BYTES }: RawDeps) =>
     ({
         "GET /workspace/raw": async ({ url, request }) => {
-            const resolved = await resolveExisting(grant, url.searchParams.get(`path`) ?? ``);
+            const resolved = await resolve(url.searchParams.get(`path`) ?? ``);
             if (resolved.kind === `refused`) {
                 return json({ error: resolved.why }, 400);
             }

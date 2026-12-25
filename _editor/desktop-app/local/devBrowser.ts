@@ -17,13 +17,15 @@ import type {
     LocalBrowserTab,
     LocalBrowserNative,
     LocalBrowserThing,
+    LocalBrowserTrouble,
 } from "@intentic/web/local-host";
 import { installDevOs } from "./devOs";
 import { type DevWindow, devWindow } from "./devOwnWindow";
 
 /* THE BROWSER STOOD IN FOR ON A DEV SERVER (src-tauri/src/browser.rs): its tabs kept here, and the page in front a frame laid
    over the rectangle the editor leaves, above everything the editor draws, as the app's own webview is. A site that refuses
-   to be framed is drawn as its address, and one at `crash.` dies once it has loaded, until it is reloaded.
+   to be framed is drawn as its address, and one at `crash.` dies once it has loaded, until it is reloaded. What is dropped
+   opens under its name alone, one that starts with a trouble's (`locked.zip`) as if it had it.
    `?tabs` starts with a few open, an app of a sandbox's among them; `?own=tab|app|sandbox` is a window with one thing in it,
    taken out of a strip; `?os` is Intentic OS's screen. */
 
@@ -222,8 +224,12 @@ const said = (): LocalBrowserState => ({
     asking,
 });
 
+const TROUBLES: readonly LocalBrowserTrouble[] = [`gone`, `denied`, `locked`, `tooLarge`, `failed`];
+const troubleOf = (name: string): LocalBrowserTrouble | undefined => TROUBLES.find((trouble) => name.startsWith(`${trouble}.`));
+const nameAt = (url: string): string | undefined => (url.startsWith(`file:`) ? decodeURIComponent(url.split(`/`).findLast((part) => part !== ``) ?? ``) : undefined);
+
 const pageHtml = (url: string): string =>
-    `<body style="margin:0;font:16px system-ui;background:linear-gradient(160deg,#eef,#fff 60%);color:#223"><div style="padding:64px"><h1>${new URL(url).host}</h1><p>${url}</p>${`<p>A page of the web, stood in for on a dev server.</p>`.repeat(12)}</div></body>`;
+    `<body style="margin:0;font:16px system-ui;background:linear-gradient(160deg,#eef,#fff 60%);color:#223"><div style="padding:64px"><h1>${nameAt(url) ?? new URL(url).host}</h1><p>${url}</p>${`<p>A page of the web, stood in for on a dev server.</p>`.repeat(12)}</div></body>`;
 
 let dark: LocalBrowserDark = `never`;
 let blocker: LocalBrowserBlocker = { on: true, notices: false, strict: true, here: true, counts: true };
@@ -268,9 +274,16 @@ const arrive = (id: number, url: string, step = false): void => {
         own.at = own.urls.length - 1;
     }
     steps.set(id, own);
-    put(id, { url, loading: true, back: own.at > 0, forward: own.at < own.urls.length - 1 });
+    const name = nameAt(url);
+    put(id, { url, loading: true, back: own.at > 0, forward: own.at < own.urls.length - 1, ...(name === undefined ? {} : { title: name }) });
     setTimeout(() => {
-        put(id, { loading: false, title: `${new URL(url).host.replace(/^www\./, ``)}: a page`, crashed: new URL(url).host.startsWith(`crash.`) });
+        const trouble = name === undefined ? undefined : troubleOf(name);
+        put(id, {
+            loading: false,
+            title: name ?? `${new URL(url).host.replace(/^www\./, ``)}: a page`,
+            crashed: new URL(url).host.startsWith(`crash.`),
+            ...(trouble === undefined ? {} : { trouble }),
+        });
         // One at `meet.` asks for what a call does.
         asking = new URL(url).host.startsWith(`meet.`) ? { id: next++, site: new URL(url).origin, permissions: [`camera`, `microphone`] } : null;
         tell();
@@ -284,6 +297,17 @@ const open = (url: string | undefined): void => {
         arrive(id, url);
     }
 };
+
+// The app is told what was dropped by the system; here the page's own event says it, once the page has taken it.
+window.addEventListener(`drop`, ({ defaultPrevented, dataTransfer }) => {
+    if (!defaultPrevented) {
+        return;
+    }
+    for (const item of dataTransfer?.items ?? []) {
+        const isFolder = item.webkitGetAsEntry()?.isDirectory === true;
+        act({ do: `open`, url: `file:///home/me/${encodeURIComponent(item.getAsFile()?.name ?? ``)}${isFolder ? `/` : ``}` });
+    }
+});
 
 const close = (id: number): void => {
     const at = state.tabs.findIndex((tab) => tab.id === id);

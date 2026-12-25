@@ -88,3 +88,15 @@ describe(`a drag that is not files from outside`, () => {
         expect([drop.rootDragging.value, over.dataTransfer.dropEffect, uploads.enqueueFromDataTransfer.mock.calls]).toEqual([false, `none`, []]);
     });
 });
+
+it(`leaves files alone in a tab of Intentic Browser's, which opens them itself`, () => {
+    window.__INTENTIC_LOCAL__ = { daemonUrl: `http://127.0.0.1:47201`, token: `t`.repeat(64), id: `w1`, name: `trip.zip`, path: `/home/me/trip.zip`, tab: true };
+    const { drop, scope } = surface();
+    stop = () => {
+        scope.stop();
+        delete window.__INTENTIC_LOCAL__;
+    };
+    drop.onRootDragEnter(dragEvent().event);
+    drop.onRootDrop(dragEvent().event);
+    expect([drop.rootDragging.value, uploads.enqueueFromDataTransfer.mock.calls]).toEqual([false, []]);
+});

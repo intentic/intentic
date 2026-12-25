@@ -13,14 +13,14 @@ use std::time::{Duration, Instant};
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{
     AppHandle, LogicalSize, Manager, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-    WindowEvent,
+    WindowEvent, Wry,
 };
 
 /* A WINDOW ON A FOLDER OF THE USER'S OWN DISK (local.rs). */
 
 /// Where a local window may navigate in place: the app's own bundle (whichever scheme this platform serves it
 /// under, or the dev server's), and the loopback editor ONLYOFFICE frames. Anything else leaves for the browser.
-fn stays_in_files_window(url: &Url) -> bool {
+pub(crate) fn stays_in_files_window(url: &Url) -> bool {
     match url.scheme() {
         "tauri" | "about" | "blob" | "data" => true,
         "http" | "https" => matches!(
@@ -40,14 +40,11 @@ pub enum FilesWindow {
     Spare,
 }
 
-/// What every page of the app's own bundle on a folder has in common, the main window's and each folder's or
-/// document's window: the local face of `files/local`, told who it is by `init` (`__INTENTIC_LOCAL__`, local.rs) before
-/// any of its script runs, its own dark under it, and its links kept to the bundle. One chain for two builders, as
-/// [`hosted_page`] is.
-macro_rules! local_page {
-    ($builder:expr, $app:expr, $label:expr, $init:expr) => {{
+/// What every page of the app's own bundle is made with: its own dark under it, and what it is told before any of its script
+/// runs, `init` (`__INTENTIC_LOCAL__`, local.rs) last. One chain for the two kinds of builder, as [`hosted_page`] is.
+macro_rules! bundle_page {
+    ($builder:expr, $app:expr, $at:expr, $init:expr) => {{
         let app: &AppHandle = $app;
-        let label: &str = $label;
         let state = app.state::<AppState>();
         $builder
             .background_color(face_background(state.ui_mode()))
@@ -58,7 +55,7 @@ macro_rules! local_page {
             .initialization_script(workspace_init_script(
                 &state.install_id(),
                 update_told(&crate::update::stage(app), true),
-                PageIn::Window,
+                $at,
             ))
             // The look the reader was last seen in, as every hosted page is handed it (`hosted_page`).
             .initialization_script(look_init_script(state.ui_look()))
@@ -66,6 +63,23 @@ macro_rules! local_page {
             // before it paints (prefs.rs).
             .initialization_script(super::prefs::local_init_script(app))
             .initialization_script($init)
+    }};
+}
+
+/// The page of a tab of Intentic Browser's that shows `init`'s file or folder (browser/documents.rs), its links and its
+/// loading that module's.
+pub fn tab_page(app: &AppHandle, label: &str, init: &str) -> WebviewBuilder<Wry> {
+    let page = WebviewBuilder::new(label, WebviewUrl::App("files/local".into()));
+    bundle_page!(page, app, PageIn::Browser, init)
+}
+
+/// What the main window's page has in common with each folder's or document's window: the local face of `files/local`,
+/// its links kept to the bundle.
+macro_rules! local_page {
+    ($builder:expr, $app:expr, $label:expr, $init:expr) => {{
+        let app: &AppHandle = $app;
+        let label: &str = $label;
+        bundle_page!($builder, app, PageIn::Window, $init)
             // A page starting over has no unsaved changes yet: it says again what it holds once it mounts, and until
             // then nothing of the page before it may hold a close. And whether a spare's page has loaded, so only one
             // that has is worn: a face evaluated into a page still navigating lands in the document it is leaving

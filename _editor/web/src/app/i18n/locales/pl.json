@@ -17425,6 +17425,13 @@
             "newWindow": "Nowe okno",
             "makeDefault": "Ustaw jako domyślną przeglądarkę",
             "crashed": "Ta strona uległa awarii",
+            "trouble": {
+                "gone": "Przeniesiono lub usunięto {name}",
+                "denied": "Brak uprawnień do otwarcia {name}",
+                "locked": "Plik {name} jest chroniony hasłem",
+                "tooLarge": "Plik {name} jest zbyt duży, by go otworzyć",
+                "failed": "Nie udało się otworzyć {name}"
+            },
             "agents": "Agenci",
             "agentsOn": "Włączeni",
             "agentsPaused": "Wstrzymani",

@@ -1,5 +1,8 @@
-import { realpath, stat } from "node:fs/promises";
+import { readdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname } from "node:path";
+import { type Archives, holdsOneFile, isArchive } from "./archives/archives.js";
+import { NoTool } from "./archives/tools.js";
+import { ArchiveError, type ArchiveTrouble } from "./archives/trouble.js";
 
 // What one window of the desktop app may touch, handed over by the app itself on this process's stdin and never by a
 // page: a page only ever presents the token it was given, and the token decides the folder. A folder grant reads and
@@ -35,6 +38,8 @@ export interface GrantAsk {
     readonly path: string;
     readonly kind: `folder` | `file`;
     readonly readOnly?: boolean | undefined;
+    // An archive opens as the folder of what it holds, in a window that writes nothing.
+    readonly unpack?: boolean | undefined;
     readonly origins?: readonly string[] | undefined;
     readonly expiresInMs?: number | undefined;
 }
@@ -60,14 +65,40 @@ const limitsOf = (ask: GrantAsk, now: number): GrantLimits => {
     return limits;
 };
 
+// Why nothing was granted: `reason` is the kind of it, where the app has words of its own for that kind.
+export interface Ungranted {
+    readonly error: string;
+    readonly reason?: `gone` | ArchiveTrouble;
+}
+
+// What a grant serves of an archive opened as what it holds (archives.ts): a folder under the archive's own name, or the
+// one file a `notes.txt.gz` is. The file itself when it is no archive, or one nothing on this computer opens.
+const servedOf = async (real: string, archives: Archives | undefined): Promise<Pick<Grant, `root` | `file` | `name`>> => {
+    const name = basename(real);
+    const itself = { root: dirname(real), file: name, name };
+    if (archives === undefined || !isArchive(name)) {
+        return itself;
+    }
+    try {
+        const root = await archives.folderOf(real);
+        const [sole] = holdsOneFile(name) ? await readdir(root) : [];
+        return sole === undefined ? { root, name } : { root, file: sole, name: sole };
+    } catch (error) {
+        if (error instanceof NoTool) {
+            return itself;
+        }
+        throw error;
+    }
+};
+
 // The grant an ask describes, or why it cannot be one. A file is granted where it really is: a link on the desktop to a
 // document elsewhere serves the folder the document is in, not the desktop.
-export const grantFor = async (ask: GrantAsk, now = Date.now()): Promise<Grant | { readonly error: string }> => {
+export const grantFor = async (ask: GrantAsk, now = Date.now(), archives?: Archives): Promise<Grant | Ungranted> => {
     let real: string;
     try {
         real = await realpath(ask.path);
     } catch {
-        return { error: `${ask.path} is not there` };
+        return { error: `${ask.path} is not there`, reason: `gone` };
     }
     const found = await stat(real);
     if (ask.kind === `folder`) {
@@ -81,7 +112,15 @@ export const grantFor = async (ask: GrantAsk, now = Date.now()): Promise<Grant |
     if (!found.isFile()) {
         return { error: `${ask.path} is not a file` };
     }
-    return { token: ask.token, id: ask.id, root: dirname(real), file: basename(real), name: basename(real), ...limitsOf(ask, now) };
+    try {
+        const served = await servedOf(real, ask.unpack === true && ask.readOnly === true ? archives : undefined);
+        return { token: ask.token, id: ask.id, ...served, ...limitsOf(ask, now) };
+    } catch (error) {
+        if (error instanceof ArchiveError) {
+            return { error: error.message, reason: error.trouble };
+        }
+        throw error;
+    }
 };
 
 // Why a window may not write: it writes nothing at all, or it opened one document and writes only that.

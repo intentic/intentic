@@ -1,7 +1,7 @@
 import { LOCAL_PAGES, localPath } from "@intentic/sandbox-contract/app-routes";
 import { t } from "@intentic/ui/i18n";
 import type { RouteLocationRaw, RouteRecordRaw } from "vue-router";
-import { localFace } from "../app/environments/local";
+import { inBrowserTab, localFace } from "../app/environments/local";
 import { localHost } from "../app/environments/localHost";
 import { useAccount } from "../client/auth/useAccount";
 import { asyncView } from "../components/asyncView";
@@ -34,6 +34,18 @@ const desktopRoute: RouteRecordRaw = {
 // A page over one part of the app's: routed only where the app behind this window has that part.
 const given = (part: unknown, route: RouteRecordRaw): RouteRecordRaw[] => (part === undefined ? [] : [route]);
 
+// A tab of Intentic Browser's: what it shows (local/tab/LocalTab.vue), and no shell round it.
+const tabRoutes = (): RouteRecordRaw[] => [
+    {
+        path: localPath(`files`),
+        name: `workspace`,
+        meta: { title: () => localFace()?.name ?? t(`shared.files`) },
+        beforeEnter: [requireAuth, requireSetup],
+        component: asyncView(() => import(`../local/tab/LocalTab.vue`)),
+    },
+    { path: `/:pathMatch(.*)*`, redirect: localPath(`files`) },
+];
+
 // A DESKTOP WINDOW ON A FOLDER OF THIS COMPUTER (app/environments/local.ts) has a shell of its own, not a sandbox's: the
 // same rail, holding what needs no sandbox (local/LocalShell.vue). Files is the folder; every other tile is a view the app
 // adds (localHost.ts), This device first; the account's Settings open from the rail's foot, as in the sandbox shell.
@@ -41,7 +53,9 @@ const given = (part: unknown, route: RouteRecordRaw): RouteRecordRaw[] => (part 
 // The bare address is the window's first screen (lib/routes/firstScreens.ts `localFirstScreen`): Agents in the app's
 // main window, the folder in a window opened on a folder or a document. Anything else leads back to the folder, since
 // every other screen reads a sandbox.
-export const localRoutes = (): RouteRecordRaw[] => [
+export const localRoutes = (): RouteRecordRaw[] => (inBrowserTab() ? tabRoutes() : shellRoutes());
+
+const shellRoutes = (): RouteRecordRaw[] => [
     {
         path: `/`,
         beforeEnter: [requireAuth, requireSetup],

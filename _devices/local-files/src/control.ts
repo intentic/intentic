@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Ungranted } from "./grants.js";
 
 // The one channel that changes what this process serves: JSON lines on stdin from the desktop app that started it,
 // answered as JSON lines on stdout. A page can only present a token; only the app, which holds this process's stdin,
@@ -33,6 +34,8 @@ export const ControlMessageSchema = z.discriminatedUnion(`op`, [
         kind: z.enum([`folder`, `file`]),
         // Nothing may be written through it: no save, drop, move, copy, new folder or delete.
         readOnly: z.boolean().optional(),
+        // An archive is served as the folder of what it holds; read-only grants alone, since nothing is packed again.
+        unpack: z.boolean().optional(),
         // A handoff: the document's bytes for pages of these origins only, and nothing else (grants.ts).
         origins: z.array(OriginSchema).min(1).max(16).optional(),
         // How long the token opens anything; after it, it answers as one never granted.
@@ -67,13 +70,13 @@ export type AppAsk =
     { readonly verb: `trash`; readonly path: string } | { readonly verb: `browser`; readonly body: Readonly<Record<string, unknown>> };
 
 // What this process tells the app. `granted` carries what the app shows (the folder served, the name) and `refused` why
-// a path could not be served. `ask` wants an `answer` line back with its id. `office` says where the editor's download
+// a path could not be served, with its kind where the app has words for it. `ask` wants an `answer` line back with its id. `office` says where the editor's download
 // ended, after a `prefetch-office`. `agents` says how many turns run on this computer now, each time that changes: what
 // the app asks about before it quits, since they end with this process.
 export type ControlEvent =
     | { readonly event: `ready`; readonly port: number; readonly version: string }
     | { readonly event: `granted`; readonly token: string; readonly root: string; readonly name: string; readonly file?: string | undefined }
-    | { readonly event: `refused`; readonly token: string; readonly error: string }
+    | { readonly event: `refused`; readonly token: string; readonly error: string; readonly reason?: Ungranted[`reason`] }
     | { readonly event: `revoked`; readonly token: string }
     | ({ readonly event: `ask`; readonly id: string } & AppAsk)
     | { readonly event: `agents`; readonly running: number }

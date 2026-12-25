@@ -5,15 +5,17 @@ import { TRANSLATOR_PROVIDERS } from "@intentic/sandbox-contract/models/provider
 import { TranslatorAccountsSchema } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { RgRunner } from "@intentic/text-search";
 import { toRelPath } from "@intentic/workspace-ignore";
+import type { Archives } from "./archives/archives.js";
+import { childrenThrough, resolveThrough, through } from "./archives/through.js";
 import type { DerivedTexts } from "./derived.js";
 import { type Grant, isHandoff } from "./grants.js";
 import { readWindow } from "./files.js";
 import type { MediaTickets } from "./media.js";
-import { hides, hidesReal, resolveExisting, within } from "./paths.js";
+import { hides, hidesReal, within } from "./paths.js";
 import { placeOf } from "./ripgrep.js";
 import { resolveIn, searchFolder } from "./search.js";
 import { type Ask, treeVerbsFor } from "./tree-verbs.js";
-import { listChildren, walkTree } from "./walk.js";
+import { walkTree } from "./walk.js";
 import type { Watches } from "./watch.js";
 
 // The contract's procedures a window on a folder needs, answered for that window's grant: the explorer's reads and its
@@ -67,6 +69,8 @@ export interface ProcedureContext {
     readonly ask: Ask;
     // Documents' text for the quick look, kept in the app's cache.
     readonly derived: DerivedTexts;
+    // What the archives opened as folders hold, kept there too.
+    readonly archives: Archives;
     // What searches a folder and lists its files, where this computer has it (ripgrep.ts); without it they are read here.
     readonly rg?: RgRunner | undefined;
     // The agents that run on this computer itself (@intentic/host-agents); absent where the app started this side
@@ -144,6 +148,12 @@ const chromeFor = (grant: Grant, context: ProcedureContext): FixtureRouter => {
 
 const NO_CONVERSATIONS = `This folder has no conversations.`;
 
+// A document's text, of one in an archive too, under the path the window knows it by.
+const derivedThrough = async (grant: Grant, path: string, { archives, derived }: ProcedureContext, verb: `read` | `derive`) => {
+    const at = await through(grant, path, archives);
+    return at.kind === `refused` ? refuse(at.why, 400) : { ...(await derived[verb](at.reach, at.path)), path };
+};
+
 // Every procedure but the event stream, which advertises them.
 const answersFor = (grant: Grant, context: ProcedureContext, tickets: MediaTickets) =>
     ({
@@ -155,12 +165,18 @@ const answersFor = (grant: Grant, context: ProcedureContext, tickets: MediaTicke
         workspace: {
             // A conversation's own copy exists only in a sandbox; asking for one here is asking for nothing.
             tree: ({ agent }) => (agent === undefined ? walkTree(grant) : refuse(NO_CONVERSATIONS, 404)),
-            children: ({ path, depth, agent }) => (agent === undefined ? listChildren(grant, path, depth) : refuse(NO_CONVERSATIONS, 404)),
+            children: async ({ path, depth, agent }) => {
+                if (agent !== undefined) {
+                    return refuse(NO_CONVERSATIONS, 404);
+                }
+                const listed = await childrenThrough(grant, path, depth, context.archives);
+                return `kind` in listed ? refuse(listed.why, 400) : listed;
+            },
             file: async ({ path, offset, limit, agent }) => {
                 if (agent !== undefined) {
                     return refuse(NO_CONVERSATIONS, 404);
                 }
-                const resolved = await resolveExisting(grant, path);
+                const resolved = await resolveThrough(grant, path, context.archives);
                 if (resolved.kind === `refused`) {
                     return refuse(resolved.why, 400);
                 }
@@ -176,14 +192,14 @@ const answersFor = (grant: Grant, context: ProcedureContext, tickets: MediaTicke
                 if (agent !== undefined) {
                     return refuse(NO_CONVERSATIONS, 404);
                 }
-                const resolved = await resolveExisting(grant, path);
+                const resolved = await resolveThrough(grant, path, context.archives);
                 if (resolved.kind === `refused`) {
                     return refuse(resolved.why, 400);
                 }
                 return resolved.kind === `found` ? tickets.mint(grant, resolved.abs) : refuse(`not found`, 404);
             },
-            derived: ({ path }) => context.derived.read(grant, path),
-            derive: ({ path }) => context.derived.derive(grant, path),
+            derived: ({ path }) => derivedThrough(grant, path, context, `read`),
+            derive: ({ path }) => derivedThrough(grant, path, context, `derive`),
             ...treeVerbsFor(grant, context.ask),
         },
         extensions: {

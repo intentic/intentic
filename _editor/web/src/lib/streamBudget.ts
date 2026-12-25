@@ -81,7 +81,9 @@ if (`PerformanceObserver` in globalThis && PerformanceObserver.supportedEntryTyp
     }).observe({ type: `resource`, buffered: true });
 }
 
-// What the browser negotiated with `base`'s origin, or undefined until a timed response from it has been seen.
+// What the browser speaks to `base`'s origin: as last timed, else HTTP/1.1 where the address is plain `http:`, which no
+// browser speaks h2 to (a folder on the user's own computer, whose address is its sandbox's only one). Undefined for an
+// `https:` one until a timed response from it has been seen.
 export const measuredProtocol = (base: string | undefined): string | undefined => {
     if (base === undefined) {
         return undefined;
@@ -89,7 +91,8 @@ export const measuredProtocol = (base: string | undefined): string | undefined =
     // Read for the dependency alone: a watch over this answer runs again once the origin's protocol is heard.
     void protocolsHeard.value;
     try {
-        return protocols.get(new URL(base).origin);
+        const { origin, protocol } = new URL(base);
+        return protocols.get(origin) ?? (protocol === `http:` ? `http/1.1` : undefined);
         // allow(silent-catch): a malformed endpoint is unknown, which keeps the HTTP/1.1 reserve on loopback.
     } catch {
         return undefined;

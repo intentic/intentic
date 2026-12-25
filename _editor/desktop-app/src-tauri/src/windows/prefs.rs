@@ -187,8 +187,8 @@ pub(crate) fn heard(app: &AppHandle, from: &str, told: Values) {
     let script = tell_script(version, &changed);
     for page in app.webviews().into_values() {
         let label = page.label();
-        let wears =
-            label != from && (is_local_window(label) || (label == WORKSPACE && !from_workspace));
+        let local = is_local_window(label) || crate::browser::documents::is(label);
+        let wears = label != from && (local || (label == WORKSPACE && !from_workspace));
         if wears {
             let _ = page.eval(&script);
         }

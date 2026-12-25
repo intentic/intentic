@@ -25,7 +25,7 @@ use crate::local::Trouble;
 const READY_WAIT: Duration = Duration::from_secs(20);
 
 /// How long a grant may take: a `realpath` and a `stat`.
-const GRANT_WAIT: Duration = Duration::from_secs(10);
+pub const GRANT_WAIT: Duration = Duration::from_secs(10);
 
 /// How long after a launch the sidecar is started when a local window is likely (lib.rs): long enough for the
 /// first window of the launch to paint, short enough to be done before anybody picks a folder.
@@ -48,6 +48,8 @@ enum Event {
     Refused {
         token: String,
         error: String,
+        /// Its kind, where there is one the reader is told of.
+        reason: Option<String>,
     },
     Revoked {
         token: String,
@@ -103,7 +105,7 @@ pub struct Sidecar {
     port: Mutex<Option<u16>>,
     /// Where the start waiting on a spawn hears its port, and which spawn may answer it.
     ready: Mutex<Option<(u64, SyncSender<u16>)>>,
-    waiting: Mutex<HashMap<String, SyncSender<Result<Granted, String>>>>,
+    waiting: Mutex<HashMap<String, SyncSender<Result<Granted, Trouble>>>>,
     /// The office editor is wanted this run: Home was shown at launch, or a local window opened.
     office_wanted: AtomicBool,
     /// `prefetch-office` has been sent: once per run, whatever the process does after.
@@ -344,8 +346,13 @@ pub fn send(app: &AppHandle, line: &str) -> Result<(), String> {
         .map_err(|error| format!("the file server stopped listening: {error}"))
 }
 
-/// Grant `line` (whose token is `token`) and wait for what the sidecar made of it.
-pub fn grant(app: &AppHandle, token: &str, line: &str) -> Result<Granted, Trouble> {
+/// Grant `line` (whose token is `token`) and wait up to `limit` for what the sidecar made of it.
+pub fn grant(
+    app: &AppHandle,
+    token: &str,
+    line: &str,
+    limit: Duration,
+) -> Result<Granted, Trouble> {
     let sidecar = app.state::<Sidecar>();
     let (sender, receiver) = mpsc::sync_channel(1);
     sidecar
@@ -357,14 +364,16 @@ pub fn grant(app: &AppHandle, token: &str, line: &str) -> Result<Granted, Troubl
         sidecar.waiting.lock().unwrap().remove(token);
         return Err(Trouble::NotStarted(error));
     }
-    let answer = receiver.recv_timeout(GRANT_WAIT);
+    let answer = receiver.recv_timeout(limit);
     sidecar.waiting.lock().unwrap().remove(token);
     match answer {
-        Ok(Ok(granted)) => Ok(granted),
-        Ok(Err(error)) => Err(Trouble::Refused(error)),
-        Err(_) => Err(Trouble::NotStarted(format!(
+        Ok(answer) => answer,
+        Err(RecvTimeoutError::Disconnected) => Err(Trouble::Gone(
+            "it was let go of before it was granted".to_string(),
+        )),
+        Err(RecvTimeoutError::Timeout) => Err(Trouble::NotStarted(format!(
             "the file server did not answer a grant within {}s",
-            GRANT_WAIT.as_secs()
+            limit.as_secs()
         ))),
     }
 }
@@ -396,10 +405,18 @@ fn read_events(app: &AppHandle, stdout: ChildStdout, generation: u64) {
                     let _ = sender.send(Ok(Granted { root, name, file }));
                 }
             }
-            Ok(Event::Refused { token, error }) => {
+            Ok(Event::Refused {
+                token,
+                error,
+                reason,
+            }) => {
                 if let Some(sender) = sidecar.waiting.lock().unwrap().remove(&token) {
-                    let _ = sender.send(Err(error));
+                    let _ = sender.send(Err(Trouble::refused(error, reason.as_deref())));
                 }
+            }
+            // One still being unpacked as its tab closed is never granted: whoever waits hears so by its sender going.
+            Ok(Event::Revoked { token }) => {
+                sidecar.waiting.lock().unwrap().remove(&token);
             }
             Ok(Event::Ask {
                 id,
@@ -412,7 +429,7 @@ fn read_events(app: &AppHandle, stdout: ChildStdout, generation: u64) {
                 Some(error) => eprintln!("intentic-files: the office editor is {state}: {error}"),
                 None => eprintln!("intentic-files: the office editor is {state}"),
             },
-            Ok(Event::Revoked { .. } | Event::Unknown) => {}
+            Ok(Event::Unknown) => {}
             Err(error) => {
                 eprintln!("intentic-files said something this app does not read: {line} ({error})")
             }
@@ -625,11 +642,14 @@ mod tests {
             }
         );
         assert_eq!(
-            serde_json::from_str::<Event>(r#"{"event":"refused","token":"t","error":"gone"}"#)
-                .unwrap(),
+            serde_json::from_str::<Event>(
+                r#"{"event":"refused","token":"t","error":"it needs a password","reason":"locked"}"#
+            )
+            .unwrap(),
             Event::Refused {
                 token: "t".into(),
-                error: "gone".into()
+                error: "it needs a password".into(),
+                reason: Some("locked".into())
             }
         );
         assert_eq!(

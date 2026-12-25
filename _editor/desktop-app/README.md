@@ -10,6 +10,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - Only a person's press switches the view or raises the window. A run that needs an answer flashes the taskbar or sends a notification.
 - Browser tabs, history and bookmarks are files on this computer and ask no server of Intentic's. A sign-in moves to a sandbox only on a yes given that time.
 - A tab taken out of the strip moves with its page still running, so a call or a half-written form survives. It keeps its place on the strip until it is closed.
+- A file or archive in a browser tab is a read-only page of the app's (`document-<id>`). Name it in no capability; tell no page or agent of it.
 - Linux builds need glibc 2.39: Ubuntu 24.04, Debian 13, Fedora 40, RHEL 10, Leap 16.0 or newer. Moving that floor means changing `tauri.conf.json` (deb and rpm), the download page and the quickstart.
 - Every cargo command needs the staged scripts and binaries, so use the package scripts, not bare `cargo`.
 - A machine that installs the app over and over (CI, a VM) sets `INTENTIC_TELEMETRY_INTERNAL=1`, so it is not counted as a user.

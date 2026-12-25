@@ -10,7 +10,16 @@ const t = useT();
    it is on to hand over (one from before any size was served), a large file a viewer would read whole into the tab
    (opened on the reader's word), or an empty file. */
 
-const { mode, size } = defineProps<{ mode: `binary` | `too-large` | `large` | `empty`; size?: number }>();
+const {
+    mode,
+    size,
+    downloadable = true,
+} = defineProps<{
+    mode: `binary` | `too-large` | `large` | `empty`;
+    size?: number;
+    // Whether the bytes are worth handing over: not where the file is on the reader's own computer.
+    downloadable?: boolean;
+}>();
 const emit = defineEmits<{ download: []; open: [] }>();
 
 const icon = computed<IconName>(() => (mode === `empty` ? `file` : mode === `too-large` ? `exclamation-circle` : mode === `large` ? `eye` : `box`));
@@ -32,12 +41,12 @@ const message = computed(() => {
 
 <template>
     <EmptyState :icon="icon" :title="message" :line="mode === 'large' ? t(`workspace.fileUnsupported.largeLine`) : undefined" class="h-full">
-        <template v-if="mode !== 'empty'" #actions>
+        <template v-if="mode === 'large' || (mode !== 'empty' && downloadable)" #actions>
             <Button v-if="mode === 'large'" tier="loud" @click="emit('open')">
                 <Icon name="eye" class="text-xs" />
                 {{ t(`workspace.fileUnsupported.openHere`) }}
             </Button>
-            <Button tier="boring" @click="emit('download')">
+            <Button v-if="downloadable" tier="boring" @click="emit('download')">
                 <Icon name="download" class="text-xs" />
                 {{ t(`ui.action.download`) }}
             </Button>

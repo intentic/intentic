@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { json, serve, servedProcedures } from "@intentic/contract-serve";
 import type { LocalFolder, LocalOffice } from "@intentic/ext-onlyoffice/local-office";
 import { RAW_ROUTE_LIST, type RawRouteKey } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
+import { STREAM_MUX_ROUTE } from "@intentic/sandbox-contract/protocol/stream-mux";
 import { SANDBOX_ROUTE_NAMES, sandboxRouteFor } from "@intentic/sandbox-contract";
+import { isInArchive, resolveThrough } from "./archives/through.js";
 import { type Grant, type Grants, isHandoff, mayWrite } from "./grants.js";
 import { MediaTickets, mediaAnswer } from "./media.js";
-import { cleanRelPath, resolveExisting } from "./paths.js";
+import { cleanRelPath } from "./paths.js";
 import { type ProcedureContext, proceduresFor } from "./procedures.js";
 import { rawFor } from "./raw.js";
 
@@ -32,6 +34,9 @@ export interface ServerDeps {
 
 export interface LocalFilesServer {
     readonly fetch: (request: Request, port: number) => Promise<Response>;
+    // Why `request` may not open a window's socket (window-socket.ts), or undefined where it may: nothing like CORS stands
+    // between a page and a socket, so a page of any other origin is refused here.
+    readonly refusesSocket: (request: Request, port: number) => Response | undefined;
     // Drops what a grant that ended held (revoked, expired, or replaced under its token): its handlers and office editor.
     readonly forget: (grant: Grant) => Promise<void>;
 }
@@ -39,11 +44,14 @@ export interface LocalFilesServer {
 const HOSTS = [`127.0.0.1`, `localhost`, `[::1]`];
 
 // Routes whose answer waits on work longer than a connection may sit idle: a rendering (up to two minutes), the app
-// moving something to the trash (as long again), a copy as large as the disk. The process serving them lifts the idle
-// bound for these alone (cli.ts), so the answer is still there to send when the work ends.
+// moving something to the trash (as long again), a copy as large as the disk, a read in an archive, which is unpacked
+// first. The process serving them lifts the idle bound for these alone (cli.ts), so the answer is still there to send
+// when the work ends.
 // A turn on this computer is watched for as long as it runs (`agent.attach`, silent through a long tool call), and the
 // first read of a harness starts it, or fetches and signs it in.
 const UNHURRIED = new Set([
+    `workspace.children`,
+    `workspace.file`,
     `workspace.derive`,
     `workspace.copy`,
     `workspace.move`,
@@ -135,7 +143,7 @@ const streamed = async (deps: ServerDeps, tickets: MediaTickets, request: Reques
         return json({ error: refused }, 403);
     }
     // Resolved again on every read, so a link put in the file's place since never leads out of the folder.
-    const resolved = await resolveExisting(held.grant, url.searchParams.get(`path`) ?? ``);
+    const resolved = await resolveThrough(held.grant, url.searchParams.get(`path`) ?? ``, deps.context.archives);
     if (resolved.kind !== `found` || resolved.abs !== held.abs) {
         return json({ error: `not found` }, 404);
     }
@@ -168,19 +176,28 @@ export const createLocalFilesServer = (deps: ServerDeps): LocalFilesServer => {
         key: keyOf(grant),
         root: grant.root,
         resolve: async (path) => {
-            const resolved = await resolveExisting(grant, path);
+            const resolved = await resolveThrough(grant, path, deps.context.archives);
             return resolved.kind === `found` ? resolved.abs : undefined;
         },
         writable: (path) => {
             const clean = cleanRelPath(path);
-            return clean !== undefined && mayWrite(grant, clean);
+            return clean !== undefined && mayWrite(grant, clean) && !isInArchive(grant.root, clean);
         },
     });
 
     const handlerFor = (grant: Grant): ((request: Request, url: URL) => Promise<Response>) => {
         let handler = handlers.get(keyOf(grant));
         if (handler === undefined) {
-            const raw = rawFor(grant, deps.office, folderOf(grant), deps.writeCap);
+            const raw = {
+                ...rawFor(grant, {
+                    office: deps.office,
+                    folder: folderOf(grant),
+                    resolve: (path) => resolveThrough(grant, path, deps.context.archives),
+                    cap: deps.writeCap,
+                }),
+                // The process opens the socket (cli.ts), so what comes this far asked for none.
+                [STREAM_MUX_ROUTE]: async () => json({ error: `a socket opens as a WebSocket` }, 426),
+            };
             // What this side answers outside oRPC, the health probe and the ticketed stream the gates below answer included.
             const rawServed = [HEALTH, MEDIA, ...Object.keys(raw)];
             const procedures = proceduresFor(grant, deps.context, rawServed, tickets);
@@ -225,11 +242,17 @@ export const createLocalFilesServer = (deps: ServerDeps): LocalFilesServer => {
         }
     };
 
+    const wrongHost = (request: Request, port: number): Response | undefined =>
+        HOSTS.some((host) => request.headers.get(`host`) === `${host}:${port}`) ? undefined : json({ error: `wrong host` }, 421);
+
     return {
+        refusesSocket: (request, port) =>
+            wrongHost(request, port) ?? (deps.origins.has(request.headers.get(`origin`) ?? ``) ? undefined : json({ error: `not this app's page` }, 403)),
         fetch: async (request, port) => {
             const url = new URL(request.url);
-            if (!HOSTS.some((host) => request.headers.get(`host`) === `${host}:${port}`)) {
-                return json({ error: `wrong host` }, 421);
+            const elsewhere = wrongHost(request, port);
+            if (elsewhere !== undefined) {
+                return elsewhere;
             }
             const agents = url.pathname === AGENTS_BROWSER_PATH ? deps.context.agents?.browser : undefined;
             return agents === undefined ? forWindow(request, url) : agents(request);

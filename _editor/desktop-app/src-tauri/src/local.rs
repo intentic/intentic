@@ -22,6 +22,8 @@ use tauri::{AppHandle, Manager, Webview, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
+pub mod lent;
+
 use crate::picker::{Ask, Want};
 use crate::setup_link::LocalVerb;
 use crate::sidecar::Granted;
@@ -96,6 +98,8 @@ struct SpareWindow {
 pub struct LocalFiles {
     /// Open windows, by label.
     windows: Mutex<HashMap<String, Grant>>,
+    /// What tabs of Intentic Browser show, by tab (local/lent.rs).
+    lent: Mutex<HashMap<u32, Grant>>,
     handoffs: Mutex<Vec<Handoff>>,
     /// Paths an open is working on right now. A second open of one of them is dropped: the first raises its window
     /// when it is ready. Always locked BEFORE `windows`, never after.
@@ -133,12 +137,26 @@ pub enum Trouble {
     Missing(String),
     /// The sidecar would not start, did not say where it listens, or did not answer a grant in time.
     NotStarted(String),
+    /// An archive that needs a password.
+    Locked(String),
+    /// An archive that holds more than is opened here.
+    TooLarge(String),
     /// The sidecar refused the grant.
     Refused(String),
     Failed(String),
 }
 
 impl Trouble {
+    /// What the sidecar refused a grant with, `reason` its kind where it said one (`_devices/local-files`, control.ts).
+    pub fn refused(error: String, reason: Option<&str>) -> Trouble {
+        match reason {
+            Some("gone") => Trouble::Gone(error),
+            Some("locked") => Trouble::Locked(error),
+            Some("too-large") => Trouble::TooLarge(error),
+            _ => Trouble::Refused(error),
+        }
+    }
+
     fn io(error: &std::io::Error) -> Trouble {
         match error.kind() {
             std::io::ErrorKind::NotFound => Trouble::Gone(error.to_string()),
@@ -153,6 +171,8 @@ impl Trouble {
             | Trouble::NotAllowed(detail)
             | Trouble::Missing(detail)
             | Trouble::NotStarted(detail)
+            | Trouble::Locked(detail)
+            | Trouble::TooLarge(detail)
             | Trouble::Refused(detail)
             | Trouble::Failed(detail) => detail,
         }
@@ -171,6 +191,8 @@ impl Trouble {
             Trouble::NotStarted(_) => {
                 "Intentic's file server didn't start. Try again, or restart Intentic.".to_string()
             }
+            Trouble::Locked(_) => format!("“{name}” needs a password."),
+            Trouble::TooLarge(_) => format!("“{name}” is too large to open here."),
             Trouble::Refused(_) | Trouble::Failed(_) => format!("Intentic couldn't open “{name}”."),
         }
     }
@@ -246,6 +268,7 @@ impl LocalFiles {
             .values()
             .map(grant_line)
             .collect();
+        lines.extend(self.lent.lock().unwrap().values().map(lent::line));
         let mut handoffs = self.handoffs.lock().unwrap();
         handoffs.retain(|handoff| handoff.expires > now);
         lines.extend(
@@ -273,7 +296,8 @@ impl LocalFiles {
     /// the tokens pages still send there, to replay against the new one. So before anything is granted again,
     /// every window and every handoff gets a fresh token, and each window's face carries it with the new address.
     fn rehome(&self, port: u16) {
-        for grant in self.windows.lock().unwrap().values_mut() {
+        let (mut windows, mut lent) = (self.windows.lock().unwrap(), self.lent.lock().unwrap());
+        for grant in windows.values_mut().chain(lent.values_mut()) {
             grant.token = token();
             grant.face["token"] = serde_json::Value::String(grant.token.clone());
             grant.face["daemonUrl"] = serde_json::Value::String(daemon_url(port));
@@ -283,13 +307,18 @@ impl LocalFiles {
         }
     }
 
-    /// Each window's face, by label.
+    /// Each window's face, by label, and each tab's.
     fn faces(&self) -> Vec<(String, serde_json::Value)> {
-        self.windows
-            .lock()
-            .unwrap()
+        let (windows, lent) = (self.windows.lock().unwrap(), self.lent.lock().unwrap());
+        let windows = windows
             .iter()
-            .map(|(label, grant)| (label.clone(), grant.face.clone()))
+            .map(|(label, grant)| (label.clone(), grant.face.clone()));
+        windows
+            .chain(
+                lent.iter().map(|(tab, grant)| {
+                    (crate::browser::documents::label(*tab), grant.face.clone())
+                }),
+            )
             .collect()
     }
 
@@ -323,9 +352,11 @@ pub fn live_grant_lines(app: &AppHandle) -> Vec<String> {
     app.state::<LocalFiles>().grant_lines(Instant::now())
 }
 
-/// Whether any window is being served: what makes a sidecar that stopped one to start again. Handoffs never count.
+/// Whether any window or tab is being served: what makes a sidecar that stopped one to start again. Handoffs never count.
 pub fn serving(app: &AppHandle) -> bool {
-    !app.state::<LocalFiles>().windows.lock().unwrap().is_empty()
+    let files = app.state::<LocalFiles>();
+    let windows = !files.windows.lock().unwrap().is_empty();
+    windows || !files.lent.lock().unwrap().is_empty()
 }
 
 /// The roots of the folders windows show (`LocalFiles::folder_roots`).
@@ -1125,14 +1156,8 @@ fn granted_path(
         file: None,
         face: serde_json::Value::Null,
     };
-    let granted =
-        crate::sidecar::grant(app, &grant.token, &grant_line(&grant)).map_err(|trouble| {
-            match trouble {
-                // Refused because it went between the look and the grant: said as gone, which is what it is.
-                Trouble::Refused(detail) if !path.exists() => Trouble::Gone(detail),
-                other => other,
-            }
-        })?;
+    let limit = crate::sidecar::GRANT_WAIT;
+    let granted = crate::sidecar::grant(app, &grant.token, &grant_line(&grant), limit)?;
     grant.root = PathBuf::from(&granted.root);
     grant.file.clone_from(&granted.file);
     let sandbox = if folder {
@@ -1656,7 +1681,8 @@ fn hand_off(app: &AppHandle, file: &Path) -> Result<(), Trouble> {
     };
     let line = handoff_line(&handoff, now)
         .ok_or_else(|| Trouble::Failed("a handoff expired before it was granted".to_string()))?;
-    let granted = crate::sidecar::grant(app, &handoff.token, &line)?;
+    let limit = crate::sidecar::GRANT_WAIT;
+    let granted = crate::sidecar::grant(app, &handoff.token, &line, limit)?;
     files.handoffs.lock().unwrap().push(handoff.clone());
     // The reader's own "Ask about this", which names the workspace's agent.
     crate::windows::show_workspace_at(
@@ -2085,6 +2111,14 @@ mod tests {
         assert_eq!(
             Trouble::Refused("is not a folder".into()).friendly("x"),
             "Intentic couldn't open “x”."
+        );
+        assert_eq!(
+            Trouble::refused("it needs one".into(), Some("locked")).friendly("a.zip"),
+            "“a.zip” needs a password."
+        );
+        assert_eq!(
+            Trouble::refused("odd".into(), Some("unreadable")).friendly("a.zip"),
+            "Intentic couldn't open “a.zip”."
         );
         // The original survives for stderr.
         assert_eq!(

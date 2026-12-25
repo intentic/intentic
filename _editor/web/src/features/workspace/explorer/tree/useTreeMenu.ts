@@ -11,6 +11,7 @@ import type { RowAction } from "../rowActions";
 import type { useWorkspaceTree } from "../../../../models/workspace/tree/useWorkspaceTree";
 import type { useTreeRules } from "./useTreeRules";
 import type { MultiSelect } from "../../../../lib/multiSelect";
+import { inBrowserTab } from "../../../../app/environments/local";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 
 // The right-click menu (entryMenu.ts) of a file surface: on a selected entry it acts on the whole selection.
@@ -140,6 +141,7 @@ export const useTreeMenu = (host: TreeMenuHost) => {
             locked: target !== undefined && isLockedWorkspacePath(target.path),
             kept: target !== undefined && (multi ? [...selection.value] : [target.path]).some(holdsLockedWorkspacePath),
             canEdit: editsHere(host.rules, dir, multi ? [...selection.value] : target === undefined ? [] : [target.path]),
+            plain: inBrowserTab(),
             // The folder the verbs would act in decides it: the archive's own row keeps its verbs, a row inside it does not.
             archived: host.rules.archiveDir(dir),
             multi,
@@ -162,7 +164,9 @@ export const useTreeMenu = (host: TreeMenuHost) => {
         if (entry !== undefined && !selection.value.has(entry.path)) {
             selectSingle(entry.path);
         }
-        menu.value?.show(event);
+        if (menuItems.value.length > 0) {
+            menu.value?.show(event);
+        }
     };
 
     return { menu, menuItems, openMenu, runAction };

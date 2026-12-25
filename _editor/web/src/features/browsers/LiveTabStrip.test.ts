@@ -81,6 +81,16 @@ const layOut = (host: HTMLElement, ids: readonly string[], width: number): void 
 const pointer = (type: string, clientX: number): Event =>
     Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX }), { pointerType: `mouse`, pointerId: 1 });
 
+test(`a wheel that only turns up and down moves the strip sideways, and one that moves sideways is left alone`, async () => {
+    const { host } = await stage([tab(`p1`), tab(`p2`)]);
+    const strip = host.querySelector<HTMLElement>(`[role="tablist"]`)!;
+    const turn = (by: WheelEventInit): boolean => strip.dispatchEvent(new WheelEvent(`wheel`, { bubbles: true, cancelable: true, ...by }));
+    expect(turn({ deltaY: 120 })).toBe(false);
+    expect(strip.scrollLeft).toBe(120);
+    expect(turn({ deltaX: 80, deltaY: 10 })).toBe(true);
+    expect(strip.scrollLeft).toBe(120);
+});
+
 describe(`a web page's tab on the strip`, () => {
     test(`shows its site's icon where it has one, and its glyph where it has none`, async () => {
         const { host } = await stage([tab(`p1`, { favicon: FAVICON }), tab(`p2`)]);

@@ -33,6 +33,11 @@ export interface LocalFace {
     // Set on the app's main window (windows.rs `HOME`), the one the app shows for work of its own: a setup handed over
     // from the workspace, a Docker start at launch. Every other local window is a folder or a document opened beside it.
     readonly home?: boolean;
+    // Set on a tab of Intentic Browser's (its browser/documents.rs): read-only, its page has nothing round what it shows, and
+    // the app answers it nothing.
+    readonly tab?: boolean;
+    // Set on such a tab when what it shows is a copy of what an archive holds, which is on this computer nowhere else.
+    readonly unpacked?: boolean;
 }
 
 declare global {
@@ -82,6 +87,9 @@ export const isLocalFolderRow = (id: string): boolean => {
     return face !== undefined && id === localSandboxId(face);
 };
 
+/** Whether this page is a tab of Intentic Browser's on a file, a folder or an archive of this computer. */
+export const inBrowserTab = (): boolean => localFace()?.tab === true;
+
 const isText = (value: unknown): value is string => typeof value === `string`;
 const isOptional = (value: unknown, is: (value: unknown) => boolean): boolean => value === undefined || is(value);
 
@@ -101,7 +109,9 @@ export const faceOf = (detail: unknown): LocalFace | undefined => {
         isOptional(face.sandbox, (value) => typeof value === `boolean`) &&
         isOptional(face.otherAccount, (value) => value === true || value === false) &&
         isOptional(face.owner, isText) &&
-        isOptional(face.home, (value) => typeof value === `boolean`);
+        isOptional(face.home, (value) => typeof value === `boolean`) &&
+        isOptional(face.tab, (value) => typeof value === `boolean`) &&
+        isOptional(face.unpacked, (value) => typeof value === `boolean`);
     // SAFETY: every field LocalFace names was checked just above.
     return whole ? (detail as LocalFace) : undefined;
 };

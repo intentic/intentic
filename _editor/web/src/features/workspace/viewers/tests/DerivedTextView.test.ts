@@ -69,8 +69,8 @@ const nothing = (over: Partial<Extract<WorkspaceDerived, { present: false }>> = 
 });
 
 const draw = mounting();
-const mount = (path: string | Ref<string>): HTMLElement =>
-    draw(() => h(DerivedTextView, { path: unref(path), downloadable: true }), {}, { plugins: [(app) => app.use(PrimeVue)] });
+const mount = (path: string | Ref<string>, only = false): HTMLElement =>
+    draw(() => h(DerivedTextView, { path: unref(path), downloadable: true, only }), {}, { plugins: [(app) => app.use(PrimeVue)] });
 const button = (element: Element, label: string): HTMLButtonElement | undefined =>
     [...element.querySelectorAll(`button`)].find((node) => node.textContent?.includes(label));
 
@@ -201,4 +201,11 @@ it.each([[`broken`], [`undeliverable`]] as const)(`offers the bytes, and no rend
     const element = mount(`bundle.zip`);
     await settle();
     expect([button(element, `Render as text`), button(element, `Download`) === undefined]).toEqual([undefined, false]);
+});
+
+it.each([[`broken`], [`undeliverable`]] as const)(`says a file with no view of its own cannot be shown when the renderer is %s`, async (state) => {
+    answers.read = nothing({ derivable: false, state });
+    const [beside, alone] = [mount(`bundle.zip`), mount(`bundle.zip`, true)];
+    await settle();
+    expect([beside.textContent?.includes(`Preview isn't available`), alone.textContent?.includes(`Preview isn't available`)]).toEqual([false, true]);
 });

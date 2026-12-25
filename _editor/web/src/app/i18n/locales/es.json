@@ -7099,6 +7099,13 @@
             "newWindow": "Ventana nueva",
             "makeDefault": "Establecer como navegador predeterminado",
             "crashed": "Esta página ha dejado de funcionar",
+            "trouble": {
+                "gone": "{name} se ha movido o eliminado",
+                "denied": "No tienes permiso para abrir {name}",
+                "locked": "{name} está protegido con contraseña",
+                "tooLarge": "{name} es demasiado grande para abrirlo",
+                "failed": "No se ha podido abrir {name}"
+            },
             "agents": "Agentes",
             "agentsOn": "Activos",
             "agentsPaused": "En pausa",

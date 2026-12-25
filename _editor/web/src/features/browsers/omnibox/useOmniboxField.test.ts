@@ -190,6 +190,21 @@ test("an address gone to in the tick it was typed in is what the field shows", a
     box.stop();
 });
 
+test("an address nobody typed over follows its page while it has the keyboard, and one being typed stays", async () => {
+    const box = mountField();
+    box.value.value = ``;
+    await box.focus();
+    box.value.value = `file:///C:/ticket.pdf`;
+    await box.settle();
+    expect(box.input.value).toBe(`file:///C:/ticket.pdf`);
+    expect([box.input.selectionStart, box.input.selectionEnd]).toEqual([0, 21]);
+    box.type(`zzz`);
+    box.value.value = `file:///C:/other.pdf`;
+    await box.settle();
+    expect(box.input.value).toBe(`zzz`);
+    box.stop();
+});
+
 test("a blank page's empty field offers the pages most worth going back to as it takes focus", async () => {
     const box = mountField(``);
     await box.focus();

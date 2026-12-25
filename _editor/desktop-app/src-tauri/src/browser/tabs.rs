@@ -50,6 +50,9 @@ pub struct Tab {
     /// Its page's process died: nothing is drawn until it is reloaded.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub crashed: bool,
+    /// Why the file or folder it is on is not shown (documents.rs): nothing is drawn until it is reloaded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trouble: Option<super::documents::Trouble>,
     /// An agent opened it (agent_access.rs).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub agent: bool,
@@ -204,6 +207,43 @@ impl Tabs {
         self.opened_after = Some(id);
         if front {
             self.select(id);
+        }
+    }
+
+    /// Puts `tab` in the place of tab `id`, which is gone and not to be brought back.
+    pub fn swap(&mut self, id: u32, tab: Tab) -> bool {
+        let Some(at) = self.at(id) else {
+            return false;
+        };
+        for held in [&mut self.active, &mut self.opened_after] {
+            if *held == Some(id) {
+                *held = Some(tab.id);
+            }
+        }
+        self.list[at] = Tab {
+            pinned: self.list[at].pinned,
+            ..tab
+        };
+        true
+    }
+
+    /// The files dropped on tab `on`, or with no tab in front, on the strip: one tab each, side by side, the first in front
+    /// and the others not read until they are looked at. A new tab takes the first of them itself, unless it is in a window
+    /// of its own.
+    pub fn dropped(&mut self, on: Option<u32>, tabs: Vec<Tab>) {
+        let mut beside = on.filter(|id| self.at(*id).is_some());
+        for (nth, tab) in tabs.into_iter().enumerate() {
+            let id = tab.id;
+            let is_new = |tab: &Tab| tab.url.is_empty() && tab.window.is_none();
+            match beside {
+                Some(new) if nth == 0 && self.get(new).is_some_and(is_new) => {
+                    self.swap(new, tab);
+                    self.select(id);
+                }
+                Some(opener) => self.open_from(opener, tab, nth == 0),
+                None => self.open(tab),
+            }
+            beside = Some(id);
         }
     }
 
@@ -432,6 +472,54 @@ mod tests {
         assert_eq!(tabs.active(), Some(1));
         tabs.close(1);
         assert_eq!(tabs.active(), None);
+    }
+
+    #[test]
+    fn dropped_files_stand_side_by_side_beside_the_page_they_fell_on() {
+        let files = |first: u32| -> Vec<Tab> {
+            (first..first + 3)
+                .map(|id| Tab::new(id, &format!("file:///{id}.pdf")))
+                .collect()
+        };
+        let mut tabs = three();
+        tabs.dropped(Some(1), files(4));
+        assert_eq!(
+            (ids(&tabs), tabs.active()),
+            (vec![1, 4, 5, 6, 2, 3], Some(4))
+        );
+        // A new tab is one of them.
+        tabs.open(Tab::new(7, ""));
+        tabs.dropped(Some(7), files(8));
+        assert_eq!(
+            (ids(&tabs), tabs.active()),
+            (vec![1, 4, 5, 6, 2, 3, 8, 9, 10], Some(8))
+        );
+        // One in a window of its own keeps its place, and that window its page.
+        let mut out = three();
+        out.open(Tab::new(4, ""));
+        out.take_out(4);
+        out.dropped(Some(4), files(5));
+        assert_eq!(
+            (ids(&out), out.active()),
+            (vec![1, 2, 3, 4, 5, 6, 7], Some(5))
+        );
+        let mut none = Tabs::default();
+        none.dropped(None, files(1));
+        assert_eq!((ids(&none), none.active()), (vec![1, 2, 3], Some(1)));
+    }
+
+    #[test]
+    fn a_tab_in_anothers_place_stands_as_that_one_did() {
+        let mut tabs = three();
+        tabs.pin(2, true);
+        tabs.select(2);
+        assert!(tabs.swap(2, Tab::new(9, "file:///a.pdf")));
+        assert_eq!((ids(&tabs), tabs.active()), (vec![9, 1, 3], Some(9)));
+        assert!(tabs.get(9).is_some_and(|tab| tab.pinned));
+        assert_eq!(
+            (tabs.closed().len(), tabs.swap(2, Tab::new(10, ""))),
+            (0, false)
+        );
     }
 
     #[test]

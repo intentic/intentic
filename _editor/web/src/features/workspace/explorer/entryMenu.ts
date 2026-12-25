@@ -77,6 +77,8 @@ export interface EntryMenuInput {
     // Whether the member may change what the verbs would act on (their tier and edit fence): when not, write verbs are
     // dropped, not disabled, and why is said once at the bottom.
     readonly canEdit: boolean;
+    // Nobody changes anything on this surface (a tab of a browser's), so no line says who may.
+    readonly plain?: boolean;
     // The target is an archive's contents. Read verbs only: nothing here repacks a zip, and Extract is how you get
     // something changeable.
     readonly archived: boolean;
@@ -169,7 +171,7 @@ const askRow = ({ target, multi, verbs }: EntryMenuInput): MenuItem[] =>
 // A download changes nothing, so a reader keeps it.
 const readOnlyMenu = (input: EntryMenuInput): MenuItem[] => {
     const { head = [], lead = [], tail = [] } = input;
-    return joinGroups(head, askRow(input), lead, [...copyPathRow(input), ...downloadRow(input)], tail, [readOnlyNote()]);
+    return joinGroups(head, askRow(input), lead, [...copyPathRow(input), ...downloadRow(input)], tail, input.plain === true ? [] : [readOnlyNote()]);
 };
 
 // Joins the groups that have rows, a rule between them, so a menu never opens or closes on a separator.
@@ -184,7 +186,7 @@ const archiveMenu = (input: EntryMenuInput): MenuItem[] => {
         ? [{ label: multi ? t(`workspace.entryMenu.copyItems`, { count }, count) : t(`ui.action.copy`), icon: `copy`, command: verbs.copy }]
         : [];
     const reads: MenuItem[] = target === undefined ? [] : [...copyRow, ...copyPathRow(input), ...downloadRow(input)];
-    return joinGroups(head, reads, tail, [archiveNote()]);
+    return joinGroups(head, reads, tail, input.plain === true ? [] : [archiveNote()]);
 };
 
 // The rows that can only ever name one entry, which is why a bulk selection has none of them.

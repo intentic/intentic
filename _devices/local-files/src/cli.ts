@@ -7,6 +7,8 @@ import { within } from "@intentic/base/async";
 import { STATE_DIR } from "@intentic/constants";
 import { createLocalOffice } from "@intentic/ext-onlyoffice/local-office";
 import { createHostAgents, createSandboxLinks, type HostAgentsOptions } from "@intentic/host-agents";
+import { STREAM_MUX_PATH } from "@intentic/sandbox-contract/protocol/stream-mux";
+import { Archives } from "./archives/archives.js";
 import { Asks } from "./asks.js";
 import { controlChannel } from "./channel.js";
 import { CHATGPT_TOOLS } from "./chatgpt/tools.js";
@@ -16,6 +18,7 @@ import { Grants } from "./grants.js";
 import { ripgrepWith, searchToolsIn } from "./ripgrep.js";
 import { AGENTS_BROWSER_PATH, createLocalFilesServer, unhurried } from "./server.js";
 import { Watches } from "./watch.js";
+import { windowSocketOf, windowSockets } from "./window-socket.js";
 
 // intentic-files: started by the desktop app, one process for all its windows. It listens on a loopback port it picks,
 // says which on stdout, and serves the folders the app grants on stdin until that stdin closes.
@@ -80,6 +83,8 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
     const office = createLocalOffice({ cacheDir: values.cache, pageDir: values[`office-page`], log });
     // Beside the office cache the app names (`<app cache>/office`), unless it names one of its own.
     const derived = new DerivedTexts({ dir: values[`derived-cache`] ?? join(dirname(values.cache), `derived`), log });
+    const archives = new Archives({ dir: join(dirname(values.cache), `archives`), log });
+    void archives.ready();
     const tools = searchToolsIn(values[`search-tools`]);
     log(`search: ${tools.native ?? `no ripgrep here`}${tools.linux === undefined ? `` : `, ${tools.linux} for WSL folders`}`);
     const rg = tools.native === undefined && tools.linux === undefined ? undefined : ripgrepWith(tools);
@@ -106,6 +111,7 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
                 await asks.ask({ verb, path });
             },
             derived,
+            archives,
             rg,
             agents,
         },
@@ -118,7 +124,14 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
         // An event stream sends a heartbeat every two seconds, and most routes answer well inside this; the few that wait
         // on longer work have no idle bound at all.
         idleTimeout: 30,
+        websocket: windowSockets((request) => server.fetch(request, listens.port ?? 0)),
         fetch: (request, self) => {
+            if (new URL(request.url).pathname === STREAM_MUX_PATH) {
+                const refused = server.refusesSocket(request, self.port ?? 0);
+                if (refused !== undefined || self.upgrade(request, { data: windowSocketOf(request) })) {
+                    return refused;
+                }
+            }
             if (unhurried(request)) {
                 self.timeout(request, 0);
             }
@@ -134,6 +147,7 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
         controlChannel({
             grants,
             server,
+            archives,
             office,
             asks,
             sandboxes,

@@ -62,6 +62,12 @@ describe(`measuredProtocol`, () => {
         expect(measuredProtocol(`https://box.example:4751`)).toBeUndefined();
     });
 
+    it(`reads a plain http address as HTTP/1.1 before any response was timed, as every browser speaks it there`, () => {
+        // A folder on the user's own computer: its server is the sandbox's own address, so its kind says nothing.
+        expect(measuredProtocol(`http://127.0.0.1:47148`)).toBe(`http/1.1`);
+        expect(streamCapacity(`public`, measuredProtocol(`http://127.0.0.1:47148`))).toBe(4);
+    });
+
     it(`keeps what it knew through a response that hides its timing`, () => {
         // A cross-origin response without Timing-Allow-Origin reads as "", which says nothing about the connection.
         recordProtocols([timing(`https://box.example/health`, `h2`), timing(`https://box.example/agent/attach`, ``)]);

@@ -535,6 +535,7 @@ export type {
     LocalBrowserTab,
     LocalBrowserNative,
     LocalBrowserThing,
+    LocalBrowserTrouble,
     LocalBrowserWanted,
 } from "./localHost/localBrowserHost";
 // Repair, the agent that runs on this computer outside every sandbox (localHost/localRepairHost.ts).

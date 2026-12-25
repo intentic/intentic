@@ -1,5 +1,6 @@
 //! Which addresses a tab may show, and where the rest go. Pure.
 
+use std::path::PathBuf;
 use tauri::Url;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +41,20 @@ pub fn page(address: &str) -> Option<Url> {
             .ok()
             .filter(|url| url.scheme() == EXTENSION && url.has_host())
     })
+}
+
+/// The file or folder of this computer a tab shows (documents.rs): only what the person dropped, or typed, ever opens one.
+pub fn file(address: &str) -> Option<PathBuf> {
+    Url::parse(address)
+        .ok()
+        .filter(|url| url.scheme() == "file")?
+        .to_file_path()
+        .ok()
+}
+
+/// An address the person asks for by hand.
+pub fn asked(address: &str) -> Option<Url> {
+    page(address).or_else(|| Url::from_file_path(file(address)?).ok())
 }
 
 /// The site a web page is on, as its own `location.origin` says it: what a person allows things to. None for what is not a
@@ -93,6 +108,17 @@ mod tests {
         ] {
             assert_eq!(web(address), None, "{address}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_is_opened_by_hand_and_by_no_page() {
+        let scan = "file:///home/me/A%20scan%231.pdf";
+        assert_eq!(file(scan), Some(PathBuf::from("/home/me/A scan#1.pdf")));
+        assert_eq!(asked(scan).as_ref().map(Url::as_str), Some(scan));
+        assert_eq!((page(scan), web(scan), origin(scan)), (None, None, None));
+        assert_eq!(file("https://a.test/x.pdf"), None);
+        assert_eq!(asked("ms-msdt:/id"), None);
     }
 
     #[test]

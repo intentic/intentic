@@ -1,12 +1,33 @@
 import type { BrowserClosedTab, BrowserPage } from "@intentic/sandbox-contract/schemas/terminal";
 import type { LocalBrowserAct, LocalBrowserListed, LocalBrowserNative, LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
 import type { StripTab } from "../../features/browsers/stripTab";
+import { type IconName, iconForEntry } from "@intentic/ui";
 import { primaryHeld } from "@intentic/ui/keys";
 
 // This computer's tabs, as the app keeps them, said in the words the sandbox browser's own parts draw (its strip, its address
 // bar, its tab menu), and the keys a browser answers to while the app's page has the keyboard.
 
-const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).host : url);
+// A file of this computer has no site: its whole address says what one's host does.
+const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).host || addressShown(url) : url);
+
+/** An address as the bar shows it: a file's name in its own letters, and still the same file when read back. A site's is
+ *  shown as written. */
+export const addressShown = (url: string): string => {
+    if (!url.startsWith(`file:`)) {
+        return url;
+    }
+    try {
+        // Its `%`, `#` and `?` stay written out: read back bare, each would mean something else.
+        return url.split(`%25`).map(decodeURI).join(`%25`);
+    } catch {
+        // allow(silent-catch): a name that is no UTF-8 is shown as it is written.
+        return url;
+    }
+};
+
+/** What a tab of this computer's own files is on, by its address and the name the app gives it; undefined for a site's. */
+export const fileIconOf = ({ url, title }: Pick<LocalBrowserTab, `url` | `title`>): IconName | undefined =>
+    url.startsWith(`file:`) ? iconForEntry(title ?? ``, url.endsWith(`/`) ? `dir` : `file`) : undefined;
 
 export interface TabWords {
     readonly newTab: string;
@@ -28,7 +49,7 @@ const madeOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrowserListed |
     }
     return tab.url === ``
         ? { label: words.newTab, icon: `browsers` }
-        : { label: tab.title ?? hostOf(tab.url), note: hostOf(tab.url), icon: tab.loading ? `spinner` : `globe` };
+        : { label: tab.title ?? hostOf(tab.url), note: hostOf(tab.url), icon: tab.loading ? `spinner` : (fileIconOf(tab) ?? `globe`) };
 };
 
 export const stripTabOf = (tab: LocalBrowserTab, words: TabWords, box?: LocalBrowserListed): StripTab => ({

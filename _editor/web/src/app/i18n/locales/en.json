@@ -7099,6 +7099,13 @@
             "newWindow": "New window",
             "makeDefault": "Make this your default browser",
             "crashed": "This page crashed",
+            "trouble": {
+                "gone": "{name} was moved or deleted",
+                "denied": "You don't have permission to open {name}",
+                "locked": "{name} is protected with a password",
+                "tooLarge": "{name} is too large to open",
+                "failed": "{name} couldn't be opened"
+            },
             "agents": "Agents",
             "agentsOn": "On",
             "agentsPaused": "Paused",

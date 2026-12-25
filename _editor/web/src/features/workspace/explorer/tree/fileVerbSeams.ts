@@ -21,7 +21,9 @@ export const fileVerbSeams = (): FileVerbSeams & { readonly store: SurfaceStore 
     const store = useWorkspaceTree();
     const shared = { uploads: useUploadQueue(), say: useNotifications().say, sayDeleted: useDeleteUndo().sayDeleted, askConflict: askMoveConflict };
     if (localFace() !== undefined) {
-        return { ...shared, store: { ...store, extractEntry: undefined } };
+        // What an archive held is on this computer nowhere else.
+        const saves = localFace()?.unpacked === true ? { download: downloadEntries } : {};
+        return { ...shared, ...saves, store: { ...store, extractEntry: undefined } };
     }
     const terminalPanel = useTerminalPanel();
     return {

@@ -770,9 +770,33 @@ pub(super) fn window_of(app: &AppHandle, label: &str, thing: Option<Thing>) -> S
 pub(super) fn strip_for(app: &AppHandle, opener: u32) -> Option<Result<String, bool>> {
     let browser = app.state::<Browser>();
     let hosts = browser.hosts();
-    let (label, host) = hosts.iter().find(|(_, host)| host.has(opener))?;
-    host.out.as_ref()?;
-    Some(strip_of(&hosts, label).ok_or(host.private.is_some()))
+    let (label, _) = hosts.iter().find(|(_, host)| host.has(opener))?;
+    strip_from(&hosts, label)
+}
+
+/// The same for what is opened from window `label`.
+pub(super) fn strip_from(
+    hosts: &HashMap<String, Host>,
+    label: &str,
+) -> Option<Result<String, bool>> {
+    let host = hosts.get(label).filter(|host| host.out.is_some())?;
+    Some(strip_of(hosts, label).ok_or(host.private.is_some()))
+}
+
+/// Tab `id`, in window `label`, goes on as `next`: in a window of its own, at its place on its strip too.
+pub(super) fn goes_on_as(hosts: &mut HashMap<String, Host>, label: &str, id: u32, next: u32) {
+    let out = hosts.get_mut(label).and_then(|host| host.out.as_mut());
+    let Some(out) = out.filter(|out| out.tab == Some(id)) else {
+        return;
+    };
+    out.tab = Some(next);
+    let home = out.home.clone();
+    if let Some(tab) = home
+        .and_then(|home| hosts.get_mut(&home))
+        .and_then(|home| home.tabs.get_mut(id))
+    {
+        tab.id = next;
+    }
 }
 
 /* ITS WINDOW. */
@@ -1012,4 +1036,70 @@ pub async fn browser_carry(webview: Webview, step: Carry) -> Result<(), String> 
     super::refused(&webview)?;
     carry(webview.app_handle(), webview.label(), step);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn out_of(home: Option<&str>, tab: u32) -> Host {
+        Host {
+            out: Some(Out {
+                home: home.map(str::to_string),
+                tab: Some(tab),
+                frame: Frame {
+                    x: 0,
+                    y: 0,
+                    width: 900,
+                    height: 600,
+                },
+                front: false,
+                back: None,
+            }),
+            ..Host::default()
+        }
+    }
+
+    /// A strip with tab 1 on it and tab 2 in a window of its own.
+    fn hosts() -> HashMap<String, Host> {
+        let mut strip = Host::default();
+        strip.tabs.open(Tab::new(1, "https://1.test/"));
+        strip.tabs.open(Tab::new(2, "file:///trip.zip"));
+        let mut own = out_of(Some("browser-1"), 2);
+        own.tabs.open(strip.tabs.take_out(2).unwrap());
+        HashMap::from([
+            ("browser-1".to_string(), strip),
+            ("browser-2".to_string(), own),
+        ])
+    }
+
+    #[test]
+    fn what_a_window_of_one_thing_opens_goes_on_its_strip() {
+        let mut hosts = hosts();
+        assert_eq!(
+            strip_from(&hosts, "browser-2"),
+            Some(Ok("browser-1".to_string()))
+        );
+        assert_eq!(strip_from(&hosts, "browser-1"), None);
+        // With no strip left it is a window of the browser's own, private as that one is.
+        hosts.remove("browser-1");
+        assert_eq!(strip_from(&hosts, "browser-2"), Some(Err(false)));
+    }
+
+    #[test]
+    fn a_tab_read_anew_in_its_own_window_is_still_the_one_on_its_strip() {
+        let mut hosts = hosts();
+        let own = &mut hosts.get_mut("browser-2").unwrap().tabs;
+        own.swap(2, Tab::new(3, "file:///trip.zip"));
+        goes_on_as(&mut hosts, "browser-2", 2, 3);
+        assert_eq!(hosts["browser-2"].out.as_ref().unwrap().tab, Some(3));
+        let ids = |hosts: &HashMap<String, Host>| -> Vec<u32> {
+            let strip = &hosts["browser-1"];
+            strip.tabs.list().iter().map(|tab| tab.id).collect()
+        };
+        assert_eq!(ids(&hosts), [1, 3]);
+        // One on the strip itself is no other window's.
+        goes_on_as(&mut hosts, "browser-1", 1, 4);
+        assert_eq!(ids(&hosts), [1, 3]);
+    }
 }

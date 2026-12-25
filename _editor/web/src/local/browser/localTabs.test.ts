@@ -1,5 +1,5 @@
 import type { LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
-import { frequentSites, nativeTabOf, pageOf, placeOnStrip, pressedOf, sandboxPressed, stripTabOf } from "./localTabs";
+import { addressShown, fileIconOf, frequentSites, nativeTabOf, pageOf, placeOnStrip, pressedOf, sandboxPressed, stripTabOf } from "./localTabs";
 
 const tab = (id: number, more: Partial<LocalBrowserTab> = {}): LocalBrowserTab => ({
     id,
@@ -169,6 +169,13 @@ it(`draws an app's own window among the tabs, as out for good`, () => {
     expect(nativeTabOf({ window: 42, name: `Doom`, front: false }, WORDS)).toMatchObject({ note: `Runs on this computer`, place: undefined, out: `apart` });
 });
 
+it(`draws a tab on this computer's own files as what it is on, under its whole address`, () => {
+    const scan = `file:///home/me/A%20scan.pdf`;
+    expect(stripTabOf(tab(1, { url: scan, title: `A scan.pdf` }), WORDS)).toMatchObject({ label: `A scan.pdf`, note: `file:///home/me/A scan.pdf`, icon: `file-pdf` });
+    expect(fileIconOf({ url: `file:///home/me/photos/`, title: `photos` })).toBe(`folder`);
+    expect(fileIconOf({ url: `https://site1.example/a.pdf`, title: `a.pdf` })).toBeUndefined();
+});
+
 it(`offers each site once on a new tab, by its best page, eight at most`, () => {
     const visited = [
         { url: `https://www.github.com/intentic`, title: `intentic` },
@@ -197,4 +204,15 @@ describe(`a pinned tab`, () => {
         expect(placeOnStrip(tabs, 2, 0)).toBe(0);
         expect(placeOnStrip(tabs, 4, 0)).toBe(2);
     });
+});
+
+test.each([
+    [`file:///tmp/za%C5%BC%C3%B3%C5%82%C4%87%20&%20100%25.txt`, `file:///tmp/zażółć & 100%25.txt`],
+    // Bare, each of these would name another file.
+    [`file:///tmp/a%2520b%23c%3Fd.txt`, `file:///tmp/a%2520b%23c%3Fd.txt`],
+    [`file:///tmp/%FF.txt`, `file:///tmp/%FF.txt`],
+    [`https://a.example/%C5%BC`, `https://a.example/%C5%BC`],
+])(`%s is shown as %s, and is the same address read back`, (url, shown) => {
+    expect(addressShown(url)).toBe(shown);
+    expect(new URL(shown).href).toBe(url);
 });

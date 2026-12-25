@@ -2276,7 +2276,6 @@ fn event_script(detail: &Value) -> String {
 
 #[cfg(windows)]
 pub fn watch(window: &tauri::Webview, app_origin: &url::Url) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::WebMessageReceivedEventHandler;
 
     let handle = window.clone();
@@ -2344,32 +2343,38 @@ pub fn watch(window: &tauri::Webview, app_origin: &url::Url) {
     if let Err(error) = watched {
         eprintln!("drop copy: the window's WebView2 was not reachable: {error}");
     }
+}
 
-    /// The dropped files' places on disk, as WebView2 hands them over with the message.
-    fn places_of(args: &ICoreWebView2WebMessageReceivedEventArgs) -> Result<Vec<PathBuf>, String> {
-        use windows::core::Interface;
-        let too_old =
-            |_| "This computer's WebView2 is too old to say where a dropped file is.".to_string();
-        let args: ICoreWebView2WebMessageReceivedEventArgs2 = args.cast().map_err(too_old)?;
-        let objects = unsafe { args.AdditionalObjects() }.map_err(too_old)?;
-        let mut count = 0u32;
-        unsafe { objects.Count(&mut count) }.map_err(too_old)?;
-        let mut places = Vec::new();
-        for index in 0..count {
-            let file: ICoreWebView2File = unsafe { objects.GetValueAtIndex(index) }
-                .and_then(|object| object.cast())
-                .map_err(|_| "Something dropped has no place on disk.".to_string())?;
-            let mut path = windows::core::PWSTR::null();
-            unsafe { file.Path(&mut path) }
-                .map_err(|_| "Something dropped has no place on disk.".to_string())?;
-            let path = webview2_com::take_pwstr(path);
-            if path.is_empty() || !std::path::Path::new(&path).is_absolute() {
-                return Err("Something dropped has no place on disk.".to_string());
-            }
-            places.push(PathBuf::from(path));
+/// The dropped files' places on disk, as WebView2 hands them over with the message.
+#[cfg(windows)]
+pub fn places_of(
+    args: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebMessageReceivedEventArgs,
+) -> Result<Vec<PathBuf>, String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2File, ICoreWebView2WebMessageReceivedEventArgs2,
+    };
+    use windows::core::Interface;
+    let too_old =
+        |_| "This computer's WebView2 is too old to say where a dropped file is.".to_string();
+    let args: ICoreWebView2WebMessageReceivedEventArgs2 = args.cast().map_err(too_old)?;
+    let objects = unsafe { args.AdditionalObjects() }.map_err(too_old)?;
+    let mut count = 0u32;
+    unsafe { objects.Count(&mut count) }.map_err(too_old)?;
+    let mut places = Vec::new();
+    for index in 0..count {
+        let file: ICoreWebView2File = unsafe { objects.GetValueAtIndex(index) }
+            .and_then(|object| object.cast())
+            .map_err(|_| "Something dropped has no place on disk.".to_string())?;
+        let mut path = windows::core::PWSTR::null();
+        unsafe { file.Path(&mut path) }
+            .map_err(|_| "Something dropped has no place on disk.".to_string())?;
+        let path = webview2_com::take_pwstr(path);
+        if path.is_empty() || !std::path::Path::new(&path).is_absolute() {
+            return Err("Something dropped has no place on disk.".to_string());
         }
-        Ok(places)
+        places.push(PathBuf::from(path));
     }
+    Ok(places)
 }
 
 /// Elsewhere the page is never told this app takes a drop (`nativeCopy` in the init script), so never asks.

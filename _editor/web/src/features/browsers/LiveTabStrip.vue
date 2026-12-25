@@ -16,6 +16,7 @@ import { ContextMenu, Icon, SandboxLogo, type TooltipValue, ui, useDevice, vMidd
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useT } from "@intentic/ui/i18n";
+import { wheelSideways } from "../../lib/wheelSideways";
 import { type StripCarrier, stepsAside, useStripCarry } from "./strip/stripCarry";
 import StripLift from "./strip/StripLift.vue";
 import { runOf, stripItems, type StripGroup, type StripTab } from "./stripTab";
@@ -241,6 +242,7 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
             role="tablist"
             class="scrollbar-none relative flex min-w-0 items-end px-2"
             :class="roams ? `` : `overflow-x-auto overflow-y-hidden`"
+            @wheel="wheelSideways($event, stripEl)"
         >
             <StripLift
                 v-if="indicator"

@@ -228,6 +228,21 @@ export const useOmniboxField = (options: OmniboxFieldOptions): OmniboxField => {
             field.setSelectionRange(typed.length, now.length);
         }
     };
+    // An address nobody has typed over is the page's still, and follows it: the keyboard may come here as another page does
+    // (a file dropped, a tab opened), before its address has.
+    watch(options.value, (now, before) => {
+        const field = input.value;
+        if (!focused.value || field === undefined || state.typed.value !== before) {
+            return;
+        }
+        const whole = field.selectionStart === 0 && field.selectionEnd === field.value.length;
+        resetState(state);
+        state.typed.value = now;
+        paint();
+        if (whole) {
+            field.select();
+        }
+    });
     // The address too: gone to in the tick it was typed in, it leaves `shown` unchanged over a field back on the page before.
     watch([ranking.shown, options.value, input], paint, { immediate: true });
 

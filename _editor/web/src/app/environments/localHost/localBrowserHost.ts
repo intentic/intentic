@@ -28,9 +28,12 @@ export interface LocalBrowserBlocker {
     readonly counts: boolean;
 }
 
+/** Why a tab on a file, a folder or an archive of this computer shows nothing (its browser/documents.rs). */
+export type LocalBrowserTrouble = `gone` | `denied` | `locked` | `tooLarge` | `failed`;
+
 export interface LocalBrowserTab {
     readonly id: number;
-    /** Empty for a new tab, which this page draws itself. */
+    /** Empty for a new tab, which this page draws itself; `file:` of this computer's own, a folder's ending in `/`. */
     readonly url: string;
     readonly title?: string;
     /** The site's icon, as a `data:` URL. */
@@ -48,6 +51,8 @@ export interface LocalBrowserTab {
     readonly bareStore?: boolean;
     /** Its page's process died: nothing is drawn there until it is reloaded. */
     readonly crashed?: boolean;
+    /** What it is on is of this computer, and was not opened. */
+    readonly trouble?: LocalBrowserTrouble;
     /** An agent opened it. */
     readonly agent?: boolean;
     /** Held at the strip's start, as its icon alone. */
@@ -333,6 +338,10 @@ export interface LocalBrowserHost {
     /** A tab or a sandbox dragged off the strip, each step of it as it comes. */
     carry(step: LocalBrowserCarry): Promise<void>;
     onDocking(listener: (docking: LocalBrowserDocking) => void): () => void;
+    /** Opens each of what was just let go on this page in a tab: files, folders, archives. Said in the drop's own event. */
+    drop(files: FileList): void;
+    /** Files are over this page, or no longer, where its own events do not say so and the app opens them by itself. */
+    onFilesOver(listener: (over: boolean) => void): () => void;
     /** The person's sandboxes for the strip's left end; none in a window that has none (a private one). */
     roster(): Promise<LocalBrowserRoster | undefined>;
     onRoster(listener: (roster: LocalBrowserRoster) => void): () => void;

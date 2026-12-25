@@ -244,6 +244,21 @@ pub(crate) fn announce_frame(page: &Webview, always: bool) {
     ));
 }
 
+/// The page `label` has drawn its first screen.
+pub(crate) fn page_drew(app: &AppHandle, label: &str) {
+    chrome_of(label).drawn.store(true, Ordering::Relaxed);
+    SAID.notify_waiters();
+    if label == WORKSPACE {
+        crate::processes::page_came_up(app);
+    }
+    if crate::browser::editor::is(label) || crate::browser::documents::is(label) {
+        // It draws no bar to say `ready` with, which is when every other page first hears whether it is seen.
+        if let Some(page) = app.get_webview(label) {
+            crate::shown::tell(&page, true);
+        }
+    }
+}
+
 /* A PRESS ON THE PAGE'S OWN TITLE BAR — answered on the window it was pressed in. */
 ///
 /// A face's page works the frame it is drawn in.
@@ -267,17 +282,7 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
                 crate::processes::page_came_up(app);
             }
         }
-        WindowVerb::Drawn => {
-            chrome_of(label).drawn.store(true, Ordering::Relaxed);
-            SAID.notify_waiters();
-            if label == WORKSPACE {
-                crate::processes::page_came_up(app);
-            }
-            if crate::browser::editor::is(label) {
-                // It draws no bar to say `ready` with, which is when every other page first hears whether it is seen.
-                crate::shown::tell(&page, true);
-            }
-        }
+        WindowVerb::Drawn => page_drew(app, label),
         WindowVerb::Shown(sandbox) if label == WORKSPACE => workspace_shown(app, sandbox),
         WindowVerb::Shown(_) => {}
         WindowVerb::At(sandbox) => crate::browser::editor::at(app, label, sandbox),

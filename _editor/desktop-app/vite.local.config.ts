@@ -36,19 +36,22 @@ export const platformOrigin = (): Plugin => ({
     transformIndexHtml: { order: `pre`, handler: withPlatformOrigin },
 });
 
-// WHAT MAY RUN IN A WINDOW ON A FOLDER. It shows whatever the folder holds (a stranger's markdown, a document from a
-// mail), so its page says what it trusts: its own bundle, the inline scripts it was built with (by hash, so an injected
-// one is not among them), the app's file server on loopback for data, documents and the office editor's frame, and
-// images from the web as any markdown preview shows them. No script, frame or fetch from anywhere else; no eval.
+// WHAT MAY RUN IN A WINDOW ON A FOLDER, and on the sandbox face. It shows whatever the folder holds (a stranger's
+// markdown, a document from a mail), so its page says what it trusts: its own bundle, the inline scripts it was built
+// with (by hash, so an injected one is not among them), the app's file server on loopback for data, documents and the
+// office editor's frame, and images from the web as any markdown preview shows them. No script, frame or fetch from
+// anywhere else; no eval.
 // Built pages only: the dev server's client is itself scripts and a socket this would refuse.
 const LOOPBACK = `http://127.0.0.1:*`;
 // The app's own commands (the shell's places, This device): Tauri's IPC, which a platform serves at one of these two
 // origins, and the analytics endpoint This device reports the app's own work to (src/analytics.ts).
 const IPC = [`ipc:`, `http://ipc.localhost`];
 const ANALYTICS = process.env.POSTHOG_HOST ?? `https://us.i.posthog.com`;
-const POLICY: Readonly<Record<string, readonly string[]>> = {
+export const POLICY: Readonly<Record<string, readonly string[]>> = {
     "default-src": [`'self'`],
-    "connect-src": [`'self'`, LOOPBACK, ...IPC, ANALYTICS],
+    // WebKit does not read `http:` as covering `ws:`: the socket a page's calls ride (local-files' window-socket.ts), and
+    // on the sandbox face (sandbox.html) the editor's to the sandboxes on this computer.
+    "connect-src": [`'self'`, LOOPBACK, `ws://127.0.0.1:*`, ...IPC, ANALYTICS],
     "img-src": [`'self'`, `data:`, `blob:`, LOOPBACK, `https:`],
     "media-src": [`'self'`, `data:`, `blob:`, LOOPBACK],
     "font-src": [`'self'`, `data:`],
@@ -63,26 +66,16 @@ const POLICY: Readonly<Record<string, readonly string[]>> = {
 
 const INLINE_SCRIPT = /<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g;
 
-// WHAT MAY RUN ON THE SANDBOX FACE (sandbox.html): the same, and the editor's own sockets to the sandboxes on this
-// computer, which a page on a folder never opens (a terminal, a live view). WebKit does not read `http:` as covering `ws:`.
-export const SANDBOX_POLICY = {
-    ...POLICY,
-    "connect-src": [...(POLICY[`connect-src`] ?? []), `ws://127.0.0.1:*`],
-} satisfies Readonly<Record<string, readonly string[]>>;
-
-// Which page's policy a built page gets, by its file.
-const policyOf = (file: string): Readonly<Record<string, readonly string[]>> => (file.endsWith(`sandbox.html`) ? SANDBOX_POLICY : POLICY);
-
-export const contentPolicy = (policy?: Readonly<Record<string, readonly string[]>>): Plugin => ({
+export const contentPolicy = (policy: Readonly<Record<string, readonly string[]>> = POLICY): Plugin => ({
     name: `local-face-content-policy`,
     apply: `build`,
     transformIndexHtml: {
         order: `post`,
-        handler: (html, context) => {
+        handler: (html) => {
             const inline = [...html.matchAll(INLINE_SCRIPT)].map(([, body = ``]) => `'sha256-${createHash(`sha256`).update(body).digest(`base64`)}'`);
             // WebAssembly compiles under 'wasm-unsafe-eval' (the syntax highlighter's engine, the PDF reader's image
             // decoders), which is not eval.
-            const directives = { ...(policy ?? policyOf(context.filename)), "script-src": [`'self'`, `'wasm-unsafe-eval'`, ...inline] };
+            const directives = { ...policy, "script-src": [`'self'`, `'wasm-unsafe-eval'`, ...inline] };
             const content = Object.entries(directives)
                 .map(([directive, sources]) => `${directive} ${sources.join(` `)}`)
                 .join(`; `);

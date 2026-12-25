@@ -102,6 +102,9 @@ it(`keeps a reader, an archive's contents and a private entry to what each may d
     const own = { lead: [{ label: `Open management panel` }] };
     expect(menu({ canEdit: false, ...own })).toEqual([`Open management panel`, `—`, `Download`, `—`, READER]);
     expect(menu({ canEdit: false, target: undefined })).toEqual([READER]);
+    // In a tab of a browser's there is nobody to ask for more.
+    expect(menu({ canEdit: false, plain: true })).toEqual([`Download`]);
+    expect(menu({ canEdit: false, plain: true, target: undefined })).toEqual([]);
     expect(menu({ archived: true, target: dir, ...own })).toEqual([`Copy`, `Download as ZIP`, `—`, ARCHIVE]);
     // Nothing lands in an archive, so its background has no create to offer.
     expect(menu({ archived: true, target: undefined, clipboardFull: true })).toEqual([ARCHIVE]);

@@ -7099,6 +7099,13 @@
             "newWindow": "Neues Fenster",
             "makeDefault": "Als Standardbrowser festlegen",
             "crashed": "Diese Seite ist abgestürzt",
+            "trouble": {
+                "gone": "{name} wurde verschoben oder gelöscht",
+                "denied": "Du darfst {name} nicht öffnen",
+                "locked": "{name} ist mit einem Passwort geschützt",
+                "tooLarge": "{name} ist zu groß zum Öffnen",
+                "failed": "{name} konnte nicht geöffnet werden"
+            },
             "agents": "Agenten",
             "agentsOn": "An",
             "agentsPaused": "Pausiert",

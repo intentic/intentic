@@ -67,6 +67,7 @@ describe(`grantFor`, () => {
     it(`refuses a path that is not there or not the kind asked for`, async () => {
         expect(await grantFor({ token: TOKEN, id: `w3`, path: join(base, `missing`), kind: `folder` })).toEqual({
             error: `${join(base, `missing`)} is not there`,
+            reason: `gone`,
         });
         expect(await grantFor({ token: TOKEN, id: `w3`, path: join(base, `project`), kind: `file` })).toEqual({
             error: `${join(base, `project`)} is not a file`,

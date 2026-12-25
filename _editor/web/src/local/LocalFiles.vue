@@ -6,15 +6,12 @@ import { useRouter } from "vue-router";
 import { askLocalApp, LOCAL_OPEN_EVENT, localFace } from "../app/environments/local";
 import { localHost } from "../app/environments/localHost";
 import { useExtensionHost } from "../extension-host/useExtensionHost";
-import WorkspaceTree from "../features/workspace/explorer/WorkspaceTree.vue";
 import { useWorkspaceTree } from "../models/workspace/tree/useWorkspaceTree";
 import { useRootDrop } from "../features/workspace/explorer/transfer/useRootDrop";
 import EditorPane from "../features/workspace/files/EditorPane.vue";
 import { supportsRoute } from "../client/sandbox/useDaemonRoutes";
 import { useSandbox } from "../client/sandbox/useSandbox";
 import { HOISTED_CONTEXT } from "../features/workspace/files/viewerChrome";
-import ExplorerSearchBar from "../features/workspace/search/ExplorerSearchBar.vue";
-import WorkspaceSearchResults from "../features/workspace/search/WorkspaceSearchResults.vue";
 import { useExplorerSearch } from "../features/workspace/search/useExplorerSearch";
 import CloseGuardDialog from "../features/workspace/tabs/CloseGuardDialog.vue";
 import MoveConflictDialog from "../features/workspace/explorer/transfer/MoveConflictDialog.vue";
@@ -26,14 +23,17 @@ import ShortcutSheet from "../shell/commands/ShortcutSheet.vue";
 import { useQuickOpen } from "../workbench/commands/useQuickOpen";
 import { openedPath } from "./appEvents";
 import { useFolderSandbox, useOtherAccount, useSandboxOpening } from "./folderSandbox";
+import FolderOpening from "./FolderOpening.vue";
 import { folderDrawn } from "./folderSwitch";
 import LocalBringBack from "./bring-back/LocalBringBack.vue";
 import { useQuietChecks } from "./bring-back/useBringBack";
 import LocalEmptyFolder from "./LocalEmptyFolder.vue";
+import LocalExplorer from "./LocalExplorer.vue";
 import LocalFolderMenu from "./LocalFolderMenu.vue";
 import { registerBuiltin } from "../workbench/commands/builtinCommands";
 import { folderButtonOf } from "./setup/setupView";
 import { nameOf } from "./places";
+import { useFolderListing } from "./useFolderListing";
 import { useLocalProject } from "./useLocalProject";
 import { useAgentChoice } from "./agents/agentChoice";
 
@@ -47,15 +47,12 @@ const face = localFace();
 // The viewers (images, PDF, Office, EPUB) are extensions; this is the host that activates them for this window.
 useExtensionHost();
 
-const { listingOf, hiddenIn, keepListed, hasSnapshot, error, isLoading, busy, expanded, collapseAll } = useWorkspaceTree();
-const tree = computed(() => listingOf(``) ?? []);
-keepListed(() => ``);
-const rootHidden = computed(() => hiddenIn(``));
-// The folder's files are drawn, or its listing has said why they cannot be: a switch to this folder may show it now
-// rather than hold the one it left (folderSwitch.ts).
+const { isLoading, busy } = useWorkspaceTree();
+const { loading: folderLoading, empty: folderEmpty, settled } = useFolderListing();
+// A switch to this folder may show it now rather than hold the one it left (folderSwitch.ts).
 const { activeSandboxId } = useSandbox();
 watch(
-    () => (hasSnapshot.value || error.value !== undefined ? activeSandboxId.value : undefined),
+    () => (settled.value ? activeSandboxId.value : undefined),
     (drawnFor) => {
         if (drawnFor !== undefined) {
             folderDrawn(drawnFor);
@@ -63,30 +60,8 @@ watch(
     },
     { immediate: true },
 );
-// A folder whose listing has not come back yet: the window's connection to the app's sidecar still opening, or the walk
-// still under way. Said as such, never as an empty folder: until the listing is in, nothing is known about what is there.
-const folderLoading = computed(() => face?.file === undefined && !hasSnapshot.value && error.value === undefined);
-// A folder whose listing has come back with nothing to draw. A document opened on its own is never one: its folder is
-// not what the window shows.
-const folderEmpty = computed(() => face?.file === undefined && hasSnapshot.value && listingOf(``)?.length === 0 && error.value === undefined);
-// A wait long enough to need its reason: a big folder, or one in a WSL distro, is read for seconds the first time.
-const SLOW_LOAD_MS = 4000;
-const loadingSlow = ref(false);
-let slowTimer: ReturnType<typeof setTimeout> | undefined;
-watch(
-    folderLoading,
-    (loading) => {
-        clearTimeout(slowTimer);
-        loadingSlow.value = false;
-        if (loading) {
-            slowTimer = setTimeout(() => (loadingSlow.value = true), SLOW_LOAD_MS);
-        }
-    },
-    { immediate: true },
-);
-onUnmounted(() => clearTimeout(slowTimer));
 
-const { activeId, activeTab, openFile, openAtLine, openDirectory, selectTab, keepTab } = useWorkspaceTabs();
+const { activeId, activeTab, openFile, selectTab, keepTab } = useWorkspaceTabs();
 // Every close of a tab that would lose unsaved edits asks first (useCloseGuard.ts): the pane shows a closed tab's edits
 // nowhere else, so a tab holding some closes only once the reader agrees. The window's own close asks from the shell
 // (LocalShell.vue, unsaved/useUnsavedGuard.ts), which stands whichever screen the window is on.
@@ -100,9 +75,6 @@ const leaving = (go: () => void): void => {
     }
     askToClose({ what: `folder`, paths: unsavedPaths(), close: go });
 };
-
-// The outline the tree shows while the folder is read: rows of differing length, so it reads as a listing on its way.
-const TREE_OUTLINE = [`w-24`, `w-32`, `w-20`, `w-40`, `w-28`, `w-36`, `w-16`] as const;
 
 // The breadcrumb and the viewer's actions ride the tab row, as they do in the workspace.
 provide(HOISTED_CONTEXT, true);
@@ -225,43 +197,13 @@ const askActive = (event: Event): void => {
 const { isOpen: paletteOpen } = useQuickOpen();
 const openKept = (path: string): void => openFile(path, `keep`);
 
-// The workspace explorer's own search (ExplorerSearchBar.vue): Name filters the tree, Text searches the folder's files
-// and shows its matches in the tree's place. The same box, the same switches and the same answer as in a sandbox.
 const explorerSearch = useExplorerSearch();
-const { filter, scope, contentMode, results, clear: clearSearch } = explorerSearch;
-const {
-    groups: searchGroups,
-    total: searchTotal,
-    files: searchFiles,
-    partial: searchPartial,
-    truncated: searchTruncated,
-    searching,
-    pending: searchPending,
-    loadingMore: searchLoadingMore,
-    loadMore: searchLoadMore,
-    error: searchError,
-    note: searchNote,
-} = results;
-const searchBar = ref<InstanceType<typeof ExplorerSearchBar>>();
+const explorer = ref<InstanceType<typeof LocalExplorer>>();
 // Into the search box, the folder's text asked for by name (Ctrl/Cmd+Shift+F) switching it to Text.
 const focusSearch = async (asked?: `text`): Promise<void> => {
     treeShown.value = true;
-    if (asked !== undefined) {
-        scope.value = asked;
-    }
     await nextTick();
-    searchBar.value?.focus();
-};
-// Enter in the field opens the first match, at its line; filtering by name has none to open.
-const openFirstMatch = (): void => {
-    if (!contentMode.value) {
-        return;
-    }
-    const [group] = searchGroups.value;
-    const [hit] = group?.hits ?? [];
-    if (group !== undefined && hit !== undefined) {
-        openAtLine(group.path, hit.line, `keep`, hit);
-    }
+    await explorer.value?.focusSearch(asked);
 };
 
 // The workspace's own commands for what this page does, bound through the one registry and dispatcher (LocalShell.vue
@@ -322,111 +264,54 @@ onUnmounted(() => {
         @dragleave="onRootDragLeave"
         @drop="onRootDrop"
     >
-        <!-- Busy while the folder's listing is out: the outline below says so to the eye, this to a screen reader. -->
-        <aside v-if="treeShown" class="ui-side-pane relative flex w-72 shrink-0 flex-col border-r border-line bg-card pl-1" :aria-busy="folderLoading">
-            <div class="flex h-9 shrink-0 items-center gap-1 border-b border-line pl-1.5 pr-1">
-                <!-- The folder's name, and every other folder and document of this computer behind it (LocalFolderMenu.vue). -->
-                <LocalFolderMenu :leaving="leaving" />
-                <span class="flex-1"></span>
-                <Icon v-if="busy || isLoading || folderLoading" name="spinner" class="text-sm text-muted" spin :aria-label="t(`workspace.words.working`)" />
-                <!-- The entry picked in the tree, selected in the file manager; with none picked, the folder itself, opened. -->
-                <button
-                    type="button"
-                    :class="ui.iconButton({ size: `md` })"
-                    v-tooltip.bottom="revealTip"
-                    :aria-label="`${revealTip.title}: ${revealTip.note}`"
-                    @click="askLocalApp(`reveal`, { path: selected })"
-                >
-                    <Icon name="external-link" class="text-sm" />
-                </button>
-            </div>
-            <!-- The workspace's search box (Ctrl/Cmd+Shift+F for Text): matches take the tree's place, and Esc brings it back. -->
-            <ExplorerSearchBar ref="searchBar" :search="explorerSearch" @submit="openFirstMatch">
-                <template #tools>
-                    <!-- Collapse every open folder; inert while a filter forces matches open or nothing is open. -->
+        <LocalExplorer v-if="treeShown" ref="explorer" v-model:selected="selected" :search="explorerSearch" :loading="folderLoading" @ask="(path) => ask(path)">
+            <template #head>
+                <div class="flex h-9 shrink-0 items-center gap-1 border-b border-line pl-1.5 pr-1">
+                    <!-- The folder's name, and every other folder and document of this computer behind it (LocalFolderMenu.vue). -->
+                    <LocalFolderMenu :leaving="leaving" />
+                    <span class="flex-1"></span>
+                    <Icon v-if="busy || isLoading || folderLoading" name="spinner" class="text-sm text-muted" spin :aria-label="t(`workspace.words.working`)" />
+                    <!-- The entry picked in the tree, selected in the file manager; with none picked, the folder itself, opened. -->
                     <button
-                        v-if="!contentMode"
                         type="button"
-                        :class="ui.iconButton({ size: `xs` }, `shrink-0 hover:bg-transparent`)"
-                        :disabled="filter.trim() !== '' || expanded.size === 0"
-                        v-tooltip.bottom="t(`workspace.workspaceDesktop.collapseAll`)"
-                        :aria-label="t(`workspace.workspaceDesktop.collapseAllFolders`)"
-                        @click="collapseAll"
+                        :class="ui.iconButton({ size: `md` })"
+                        v-tooltip.bottom="revealTip"
+                        :aria-label="`${revealTip.title}: ${revealTip.note}`"
+                        @click="askLocalApp(`reveal`, { path: selected })"
                     >
-                        <Icon name="collapse-all" class="text-xs" />
+                        <Icon name="external-link" class="text-sm" />
                     </button>
-                </template>
-            </ExplorerSearchBar>
-            <p v-if="error" class="px-3 py-2 text-2xs text-danger">{{ error }}</p>
-            <div v-if="contentMode" class="min-h-0 flex-1" @keydown.esc="clearSearch">
-                <WorkspaceSearchResults
-                    :groups="searchGroups"
-                    :total="searchTotal"
-                    :files="searchFiles"
-                    :partial="searchPartial"
-                    :truncated="searchTruncated"
-                    :searching="searching"
-                    :pending="searchPending"
-                    :loading-more="searchLoadingMore"
-                    :error="searchError"
-                    :note="searchNote"
-                    :query="filter"
-                    @open-match="openAtLine"
-                    @load-more="searchLoadMore"
-                />
-            </div>
-            <!-- The folder's rows, outlined until its listing is in: an unread folder is not an empty one. -->
-            <div v-else-if="folderLoading" class="min-h-0 flex-1 overflow-hidden px-2 py-1.5" aria-hidden="true">
-                <div v-for="width in TREE_OUTLINE" :key="width" class="flex h-6 items-center gap-2 px-1">
-                    <span class="skeleton h-3 w-3 shrink-0 rounded-sm"></span>
-                    <span class="skeleton h-2.5" :class="width"></span>
                 </div>
-            </div>
-            <div v-else class="min-h-0 flex-1 overflow-hidden">
-                <WorkspaceTree
-                    :tree="tree"
-                    root-dir=""
-                    :root-hidden="rootHidden"
-                    :filter="filter"
-                    :selected-path="selected ?? null"
-                    @open-file="openFile"
-                    @open-directory="openDirectory"
-                    @pick="(entry) => (selected = entry.path)"
-                    @clear="selected = undefined"
-                    @ask="(path) => ask(path)"
-                />
-            </div>
-            <!-- What agents changed in the folder's own sandbox, brought back on request (bring-back/LocalBringBack.vue). -->
-            <LocalBringBack v-if="face !== undefined && face.file === undefined && hasSandbox" />
-            <!-- The way from this folder to an agent: its own sandbox, its copy kept in sync with it (the app's project.rs). Not for
-                 a folder with nothing in it yet, which would hand an agent nothing to work on. -->
-            <div v-if="face !== undefined && face.file === undefined && !folderEmpty && !folderLoading" class="shrink-0 border-t border-line p-2">
-                <Button
-                    class="w-full"
-                    size="small"
-                    tier="boring"
-                    :label="sandboxLabel"
-                    :loading="openingShown"
-                    v-tooltip.top="sandboxTip"
-                    @click="toSandbox"
-                />
-            </div>
-            <!-- The folder taking a drop, drawn over its tree as the workspace draws it; a folder row lights its own ring. -->
-            <div
-                v-if="rootDragging"
-                class="pointer-events-none absolute inset-1 z-10 rounded-sm border-2 border-dashed border-primary-500/60 bg-primary-500/6"
-            ></div>
-        </aside>
+            </template>
+            <template #foot>
+                <!-- What agents changed in the folder's own sandbox, brought back on request (bring-back/LocalBringBack.vue). -->
+                <LocalBringBack v-if="face !== undefined && face.file === undefined && hasSandbox" />
+                <!-- The way from this folder to an agent: its own sandbox, its copy kept in sync with it (the app's project.rs). Not for
+                     a folder with nothing in it yet, which would hand an agent nothing to work on. -->
+                <div v-if="face !== undefined && face.file === undefined && !folderEmpty && !folderLoading" class="shrink-0 border-t border-line p-2">
+                    <Button
+                        class="w-full"
+                        size="small"
+                        tier="boring"
+                        :label="sandboxLabel"
+                        :loading="openingShown"
+                        v-tooltip.top="sandboxTip"
+                        @click="toSandbox"
+                    />
+                </div>
+                <!-- The folder taking a drop, drawn over its tree as the workspace draws it; a folder row lights its own ring. -->
+                <div
+                    v-if="rootDragging"
+                    class="pointer-events-none absolute inset-1 z-10 rounded-sm border-2 border-dashed border-primary-500/60 bg-primary-500/6"
+                ></div>
+            </template>
+        </LocalExplorer>
         <div class="relative flex min-h-0 min-w-0 flex-1">
             <EditorPane pane="main" :empty="folderEmpty || folderLoading" @select="selectTab" @keep="keepTab" @close="closeTab">
                 <!-- A folder with nothing in it yet (the one the app starts in, first of all): what it is for, and the ways to fill it.
                      Before its listing is in, the folder being opened, by name. -->
                 <template #empty>
-                    <div v-if="folderLoading" class="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center" role="status">
-                        <Icon name="spinner" spin class="text-lg text-muted" />
-                        <p class="text-sm text-content">{{ t(`local.localFiles.opening`, { name: face?.name ?? `` }) }}</p>
-                        <p v-if="loadingSlow" class="max-w-read-sm text-xs text-subtle">{{ t(`local.localFiles.openingSlow`) }}</p>
-                    </div>
+                    <FolderOpening v-if="folderLoading" :name="face?.name ?? ``" />
                     <LocalEmptyFolder v-else />
                 </template>
                 <template #lead>

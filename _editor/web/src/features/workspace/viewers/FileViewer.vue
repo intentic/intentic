@@ -6,7 +6,7 @@ import { Await, Button, CopyButton, EmptyState, Meter, Notice, ui, useDevice } f
 import { messageOr, useLatest } from "@intentic/ui/async";
 import { basename } from "@intentic/ui/path";
 import { computed, ref, shallowRef, watch, type Component } from "vue";
-import { localFace } from "../../../app/environments/local";
+import { inBrowserTab, localFace } from "../../../app/environments/local";
 import ShareFileButton from "../../share-links/ShareFileButton.vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { type AccessReason, accessReasonOf } from "../../../client/sandbox/access/accessReason";
@@ -133,6 +133,10 @@ const { read: readBlob, readMeasured, measured, stream: mediaSource, stop: stopR
 // A document window (the desktop app opened one file on its own, `LocalFace.file`) may change that document and nothing
 // else: the folder's other files open read-only there, and its file server refuses their writes anyway.
 const soleDocument = localFace()?.file;
+// In a tab of a browser nothing is anybody's to edit, which goes without saying, and what is on this computer already is
+// not saved onto it again; a file out of an archive is.
+const browserTab = inBrowserTab();
+const downloadOffered = !browserTab || localFace()?.unpacked === true;
 const writableHere = (target: string): boolean => soleDocument === undefined || target === soleDocument;
 
 // A `path` viewer's props for `target`, each only where it applies: an unset prop would still fall through as an attr.
@@ -554,7 +558,7 @@ const printFile = async (): Promise<void> => {
 // Shared from the workspace's own copy: not an agent's checkout, an archive's insides, or a folder on this computer.
 const shareOffered = computed(() => viewAgent.value === undefined && !inArchive.value && localFace() === undefined);
 // The file's own bytes are worth offering beside its text wherever they aren't already on screen as text.
-const derivedDownloadable = computed(() => open.value.kind !== `code` && open.value.kind !== `markdown` && open.value.kind !== `big-text`);
+const derivedDownloadable = computed(() => downloadOffered && open.value.kind !== `code` && open.value.kind !== `markdown` && open.value.kind !== `big-text`);
 
 // Inline editing (text only): direct editing in Monaco or Markdown, seeded from the live
 // buffer or disk text. Ctrl+S/Save persists via upload; the tree refetch then refreshes size and the read view.
@@ -585,7 +589,7 @@ const canEdit = computed(
 // Reason lives here, where a reader would look for edit capability (readOnlyTip.ts names the four causes); any one
 // disables Edit. A lossy read says why in a line of its own over the text instead.
 const scopedReadOnly = computed(
-    () => !mobile.value && editableKind.value && (!memberWrites.value || sharedFallback.value || inArchive.value || !writableHere(path)),
+    () => !browserTab && !mobile.value && editableKind.value && (!memberWrites.value || sharedFallback.value || inArchive.value || !writableHere(path)),
 );
 // A look at a file this reader could edit in the Workspace: says where the caret is, rather than leaving it missing.
 const lookReadOnly = computed(() => readOnly && !mobile.value && !scopedReadOnly.value && editableKind.value && !lossy.value);
@@ -738,6 +742,7 @@ const onEditorSave = (value: string): void =>
             <!-- The file as a file: saved to this computer, or on paper as it reads here. Words beside the glyphs while the bar
                  has room, since these are the presses a reader who does not write code comes for. -->
             <Button
+                v-if="downloadOffered"
                 size="small"
                 tier="quiet"
                 class="shrink-0"
@@ -814,7 +819,7 @@ const onEditorSave = (value: string): void =>
                 />
             </div>
             <!-- Ahead of every other surface, including the editor's: this is the reader's own choice for formats that have another view. -->
-            <DerivedTextView v-if="showDerived" :path="path" :downloadable="derivedDownloadable" @download="download" />
+            <DerivedTextView v-if="showDerived" :path="path" :only="derivedOnly" :downloadable="derivedDownloadable" @download="download" />
             <AccessGate v-else-if="refused" :reason="refused" :place="basename(path)" size="panel" />
             <EmptyState v-else-if="error" tone="danger" :title="error" class="h-full" />
             <!-- Text waits as the lines it will be, anything else as a spinner, since its shape is not known. From the second
@@ -867,13 +872,13 @@ const onEditorSave = (value: string): void =>
                     </template>
                 </component>
                 <!-- A file the viewer would hold whole, past the size a click should commit a tab to: opened on the reader's word. -->
-                <FileUnsupported v-else-if="open.kind === 'large'" mode="large" :size="meta?.size" @open="openAnyway(path)" @download="download" />
-                <FileUnsupported v-else-if="open.kind === 'too-large'" mode="too-large" :size="meta?.size" @download="download" />
+                <FileUnsupported v-else-if="open.kind === 'large'" mode="large" :size="meta?.size" :downloadable="downloadOffered" @open="openAnyway(path)" @download="download" />
+                <FileUnsupported v-else-if="open.kind === 'too-large'" mode="too-large" :size="meta?.size" :downloadable="downloadOffered" @download="download" />
                 <FileUnsupported v-else-if="open.kind === 'empty'" mode="empty" />
                 <!-- Sandbox keeps this one to itself; resolveOpenFile knows from the path alone, no fetch needed. -->
                 <FileLocked v-else-if="open.kind === 'locked'" :path="path" />
                 <!-- Everything left: a known binary, or the unreachable case of a viewer that resolved with no component; both just hand over bytes. -->
-                <FileUnsupported v-else mode="binary" @download="download" />
+                <FileUnsupported v-else mode="binary" :downloadable="downloadOffered" @download="download" />
             </Await>
         </div>
     </div>

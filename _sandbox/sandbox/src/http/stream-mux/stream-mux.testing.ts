@@ -1,5 +1,6 @@
 import { MuxServerMessageSchema, readMuxDataFrame } from "@intentic/sandbox-contract/protocol/stream-mux";
-import { createMuxSession, MUX_LIMITS, type MuxLimits, type MuxSession, type MuxWire } from "./stream-mux.js";
+import { MUX_LIMITS, type MuxLimits, type MuxSession, type MuxWire } from "@intentic/sandbox-contract/protocol/stream-mux-session";
+import { createDaemonMuxSession } from "./stream-mux.js";
 
 // The editor's half of a socket of channels, written as plainly as a test can read it: each `fetch` opens a channel on
 // an in-memory session and answers the Response its head, frames and end make, so a suite can hand it to an oRPC client
@@ -86,7 +87,7 @@ export const muxHarness = (
             state.closedWith = { code, reason };
         },
     };
-    const session = createMuxSession(
+    const session = createDaemonMuxSession(
         dispatch,
         wire,
         { url: `http://sandbox-test.local/system/mux`, headers: new Headers(options.upgradeHeaders ?? {}) },

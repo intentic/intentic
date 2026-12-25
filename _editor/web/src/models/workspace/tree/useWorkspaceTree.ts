@@ -1,4 +1,5 @@
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
+import { inBrowserTab } from "../../../app/environments/local";
 import type { ViewScope } from "../../../app/workspaceScope";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { mapPool } from "@intentic/base/async";
@@ -190,13 +191,14 @@ export function useWorkspaceTree() {
     const queryClient = useQueryClient();
     // Where this member may change files by hand (editScope.ts): everywhere for the tiers that manage the sandbox,
     // nowhere below writer, and a writer's own edit areas otherwise, resolved to folders the way the daemon resolves
-    // them. Every write verb is offered only where `canWriteAt` says yes, so nothing is drawn that would be refused.
+    // them. Every write verb is offered only where `canWriteAt` says yes, so nothing is drawn that would be refused. A tab
+    // of Intentic Browser's is lent what it shows to look at, whoever is looking.
     const { tier } = useTier();
     const self = selfMember();
     // The manifest only matters for a writer whose edit names areas; everyone else's answer needs none of it.
     const namesAreas = computed(() => tier.value === `writer` && Array.isArray(self.value?.edit));
     const { query: areasQuery } = useSandboxQuery({ ...rpcQuery(`areas.list`), enabled: namesAreas });
-    const editFence = computed(() => editFenceOf(tier.value, self.value, areasQuery.data.value?.areas));
+    const editFence = computed(() => (inBrowserTab() ? [] : editFenceOf(tier.value, self.value, areasQuery.data.value?.areas)));
     // Whether the member may change `path` (a file, or a folder and what goes in it).
     const canWriteAt = (path: string, view: ViewScope = workspaceView.value): boolean =>
         fenceWrites(editFence.value, path) && (view.branch === undefined || view.repo === `root` || path === view.repo || path.startsWith(`${view.repo}/`));

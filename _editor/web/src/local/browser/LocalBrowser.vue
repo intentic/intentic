@@ -40,6 +40,8 @@ import LiveTabStrip from "../../features/browsers/LiveTabStrip.vue";
 import Omnibox from "../../features/browsers/Omnibox.vue";
 import { tabMenu } from "../../features/browsers/pageTabMenu";
 import SiteInfo from "../../features/browsers/siteInfo/SiteInfo.vue";
+import { filesOffered } from "../../features/workspace/explorer/transfer/dragSource";
+import { useFilesDropped } from "../../features/workspace/explorer/transfer/useFilesDropped";
 import type { StripTab } from "../../features/browsers/stripTab";
 import { provideOsBarPanels } from "../../shell/os/osBarPanels";
 import BrowserAgents from "./agents/BrowserAgents.vue";
@@ -53,7 +55,7 @@ import ExtensionOffer from "./ExtensionOffer.vue";
 import { extensionAt, type StoreExtension } from "./extensionStores";
 import LocalNewTab from "./LocalNewTab.vue";
 import { provideLocalBrowsing } from "./localBrowsing";
-import { closedOf, nativeTabOf, pageOf, placeOnStrip, pressedOf, stripTabOf } from "./localTabs";
+import { addressShown, closedOf, fileIconOf, nativeTabOf, pageOf, placeOnStrip, pressedOf, stripTabOf } from "./localTabs";
 import PageAsking from "./PageAsking.vue";
 import OwnBar from "./strip/OwnBar.vue";
 import { stripCarrier, useDocking } from "./strip/ownWindows";
@@ -88,6 +90,8 @@ const box = computed(() => boxOf(editor.value?.sandbox ?? active.value?.sandbox)
 const front = computed(() => editor.value?.page ?? active.value?.id);
 const pages = computed(() => tabs.value.map((tab) => pageOf(tab, state.value?.active ?? null)));
 const page = computed(() => pages.value.find((listed) => listed.active && listed.url !== ``));
+// What it is of where it is no site's: this computer's own.
+const fileIcon = computed(() => (active.value === undefined ? undefined : fileIconOf(active.value)));
 const marks = computed(() => pageMarks(bookmarks.nodes.value, pages.value, icons.value));
 provideSiteIcons(computed(() => marks.value.icons));
 const pinned = computed(() => new Set(tabs.value.filter((tab) => tab.pinned === true).map((tab) => String(tab.id))));
@@ -137,7 +141,8 @@ const library = useHistoryOverlay(go);
 // Another tab picked, or an address gone to, is the page wanted back.
 watch([front, () => active.value?.url], () => library.close());
 
-const hasPage = computed(() => (isPlace.value || (page.value !== undefined && active.value?.crashed !== true)) && !library.shown.value);
+const stands = computed(() => page.value !== undefined && active.value?.crashed !== true && active.value?.trouble === undefined);
+const hasPage = computed(() => (isPlace.value || stands.value) && !library.shown.value);
 
 // Come to, the browser has the keyboard: the page in front once it is laid, or a new tab's address bar (the watch below).
 // Never later, when it may be somebody's who is writing in the chat beside it.
@@ -155,11 +160,11 @@ usePageStage(
         }
     },
 );
-// The first sandbox opened has its whole screen to load, said once the wait is one.
+// The first sandbox opened has its whole screen to load, and an archive is unpacked first: said once the wait is one.
 const ARRIVES_WITHIN_MS = 250;
 const arriving = ref(false);
 watch(
-    () => isPlace.value && state.value?.laid !== front.value,
+    () => (isPlace.value || fileIcon.value !== undefined) && state.value?.laid !== front.value,
     (waits, _before, onCleanup) => {
         arriving.value = false;
         if (waits) {
@@ -180,7 +185,10 @@ const own = computed(() => {
     if (page.value === undefined) {
         return state.value === undefined ? undefined : isPrivate.value ? `private` : `newTab`;
     }
-    return active.value?.crashed === true ? `crashed` : undefined;
+    if (stands.value) {
+        return arriving.value ? `arriving` : undefined;
+    }
+    return active.value?.trouble === undefined ? `crashed` : `trouble`;
 });
 const drawn = shallowRef(own.value);
 watch([own, () => state.value?.laid], ([here, laid]) => {
@@ -188,6 +196,26 @@ watch([own, () => state.value?.laid], ([here, laid]) => {
         drawn.value = here;
     }
 });
+
+const troubles = computed(() => {
+    const names = { name: active.value?.title ?? `` };
+    return {
+        gone: { title: t(`local.browser.trouble.gone`, names), again: true },
+        denied: { title: t(`local.browser.trouble.denied`, names), again: true },
+        locked: { title: t(`local.browser.trouble.locked`, names), again: false },
+        tooLarge: { title: t(`local.browser.trouble.tooLarge`, names), again: false },
+        failed: { title: t(`local.browser.trouble.failed`, names), again: true },
+    };
+});
+const trouble = computed(() => (active.value?.trouble === undefined ? undefined : troubles.value[active.value.trouble]));
+
+// Files, folders and archives let go on what this page draws. The page in front hears its own drops, and the app does.
+// Anything else dragged here, words to the address bar, is the engine's to let go.
+const { dragging, onDragEnter, onDragOver, onDragLeave, onDrop } = useFilesDropped({
+    accepts: () => true,
+    take: ({ files }) => host.drop(files),
+});
+const filesOver = ref(false);
 
 const hear = (said: LocalBrowserState): void => {
     if (state.value === undefined) {
@@ -294,7 +322,8 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             pin: (on) => act({ do: `pin`, id, pinned: on }),
             ownWindow: { out: tab.out !== undefined, move: () => act({ do: tab.out === undefined ? `takeOut` : `putBack`, thing: { tab: id } }) },
             copyAddress: () => void writeClipboard(listed.url),
-            openInSandbox: (agents.value?.sandboxes ?? []).map((sandbox) => ({
+            // A sandbox has none of this computer's files.
+            openInSandbox: (listed.url.startsWith(`file:`) ? [] : (agents.value?.sandboxes ?? [])).map((sandbox) => ({
                 label: t(`local.browser.send.openIn`, { name: sandbox.name }),
                 run: () => (sending.value = { sandbox, tab: { id, url: listed.url } }),
             })),
@@ -415,6 +444,7 @@ onMounted(async () => {
         host.onExtensions((list) => (extensions.value = list)),
         host.onExtensionWanted((extension) => (wanted.value = extension)),
         host.onRoster((list) => (roster.value = sandboxes ? list : undefined)),
+        host.onFilesOver((over) => (filesOver.value = over)),
     ];
     window.addEventListener(`keydown`, onKey, true);
     void readDefault();
@@ -429,7 +459,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <div ref="root" class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-card" @contextmenu="quietMenu">
+    <div
+        ref="root"
+        class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-card"
+        @contextmenu="quietMenu"
+        @dragenter="onDragEnter"
+        @dragover="(event) => filesOffered(event) && onDragOver(event)"
+        @dragleave="onDragLeave"
+        @drop="(event) => filesOffered(event) && onDrop(event)"
+    >
         <!-- The strip is the window's title bar where the browser is all there is in it (controlsReserve.ts). -->
         <div
             v-if="!isOwn"
@@ -509,8 +547,9 @@ onBeforeUnmount(() => {
             <Omnibox
                 ref="omnibox"
                 editable
-                :value="held.shown.value ?? active?.url ?? ``"
+                :value="held.shown.value ?? addressShown(active?.url ?? ``)"
                 :page="page"
+                :kind="fileIcon"
                 :placeholder="t(`browsers.browsers.addressPlaceholder`)"
                 :engine="engine.engine.value"
                 :tabs="switchable"
@@ -651,11 +690,18 @@ onBeforeUnmount(() => {
             />
             <LocalNewTab v-else-if="drawn === `newTab`" @open="go" />
             <Icon v-else-if="drawn === `arriving`" name="spinner" spin class="absolute inset-0 m-auto text-lg text-subtle" aria-hidden="true" />
+            <EmptyState v-else-if="drawn === `trouble` && trouble" class="absolute inset-0" :title="trouble.title">
+                <template v-if="trouble.again" #actions>
+                    <Button size="small" tier="accent" :label="t(`ui.action.reload`)" @click="step(`reload`)" />
+                </template>
+            </EmptyState>
             <EmptyState v-else-if="drawn === `crashed`" class="absolute inset-0" :title="t(`local.browser.crashed`)">
                 <template #actions>
                     <Button size="small" tier="accent" :label="t(`ui.action.reload`)" @click="step(`reload`)" />
                 </template>
             </EmptyState>
+            <!-- What is dropped here opens; over a page in front, which is above it, the page's own say. -->
+            <div v-if="dragging || filesOver" class="pointer-events-none absolute inset-2 rounded-sm border-2 border-dashed border-primary-500/60 bg-primary-500/6"></div>
             <CardAhead :covered="hasPage" />
             <canvas ref="still" hidden aria-hidden="true" class="pointer-events-none absolute inset-0 size-full object-cover object-left-top" />
         </div>

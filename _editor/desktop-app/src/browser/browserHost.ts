@@ -18,11 +18,25 @@ const heard = <Said>(event: string, listener: (said: Said) => void): (() => void
     return () => void listening.then((stop) => stop());
 };
 
+// WebView2's bridge, as far as this uses it. The message is a string, as nativeCopy.ts says why.
+interface WebviewBridge {
+    postMessageWithAdditionalObjects?(message: string, objects: ArrayLike<unknown>): void;
+}
+
+// No page is told where a file dropped on it is; the app is, of files posted to it. That is Windows's: on Linux no page
+// hears of files at all, and the app takes the drop itself (its browser/drops.rs).
+const drop = (files: FileList): void => {
+    const bridge = (globalThis as { chrome?: { webview?: WebviewBridge } }).chrome?.webview;
+    bridge?.postMessageWithAdditionalObjects?.(JSON.stringify({ intentic: `browser-drop` }), files);
+};
+
 export const browserHost = (): LocalBrowserHost => ({
     state: () => invoke<LocalBrowserState>(`browser_state`),
     onState: (listener) => heard(`browser://state`, listener),
     onWanted: (listener) => heard<LocalBrowserWanted>(`browser://ask`, listener),
     act: (act) => invoke(`browser_act`, { act }),
+    drop,
+    onFilesOver: (listener) => heard(`browser://files-over`, listener),
     roster: async () => (await invoke<LocalBrowserRoster | null>(`browser_roster`)) ?? undefined,
     onRoster: (listener) => heard(`browser://roster`, listener),
     carry: (step) => invoke(`browser_carry`, { step }),

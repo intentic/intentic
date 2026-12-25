@@ -14,7 +14,8 @@ const t = useT();
 /* Derived text is the agent-readable rendering of a file. */
 
 // `downloadable`: the parent can hand over the bytes, so the empty state and the band can offer that too.
-const { path, downloadable = false } = defineProps<{ path: string; downloadable?: boolean }>();
+// `only`: the file has no other view here, so one that has no text either cannot be shown at all.
+const { path, downloadable = false, only = false } = defineProps<{ path: string; downloadable?: boolean; only?: boolean }>();
 const emit = defineEmits<{ download: [] }>();
 
 const shadow = ref<WorkspaceDerived | undefined>(undefined);
@@ -177,9 +178,9 @@ const emptyMessage = computed(() => {
         case `deriving`:
             return t(`workspace.derivedTextView.deriving`);
         case `broken`:
-            return t(`workspace.derivedTextView.noRenderer`);
+            return only ? t(`workspace.fileUnsupported.noPreview`) : t(`workspace.derivedTextView.noRenderer`);
         case `undeliverable`:
-            return t(`workspace.derivedTextView.undeliverable`);
+            return only ? t(`workspace.fileUnsupported.noPreview`) : t(`workspace.derivedTextView.undeliverable`);
         default:
             // `reason` is set exactly when a derivation was just attempted and produced nothing, which is the common
             // way to arrive here: opening the file already tried, so "nothing has read this" would be untrue.

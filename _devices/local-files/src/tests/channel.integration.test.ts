@@ -1,10 +1,12 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { OfficePrefetch } from "@intentic/ext-onlyoffice/local-office";
+import { Archives } from "../archives/archives.js";
 import { type Channel, controlChannel } from "../channel.js";
 import type { AnswerMessage, ControlEvent } from "../control.js";
 import { type Grant, Grants } from "../grants.js";
+import { zipOf } from "../testing.js";
 
 // The app's lines, played by the test, against a real folder: what each one does and what this process says back.
 
@@ -39,6 +41,7 @@ beforeEach(() => {
                 forgotten.push(grant);
             },
         },
+        archives: new Archives({ dir: join(dir, `cache`), log: (line) => logged.push(line) }),
         office: { prefetch: async () => prefetched },
         asks: {
             answer: (message) => {
@@ -123,7 +126,7 @@ describe(`the control channel`, () => {
             [TOKEN],
         ]);
         write(JSON.stringify({ op: `grant`, token: TOKEN, id: `w1`, path: join(dir, `gone`), kind: `folder` }));
-        expect((await saidWhen(3)).at(-1)).toEqual({ event: `refused`, token: TOKEN, error: `${join(dir, `gone`)} is not there` });
+        expect((await saidWhen(3)).at(-1)).toEqual({ event: `refused`, token: TOKEN, error: `${join(dir, `gone`)} is not there`, reason: `gone` });
     });
 
     // Let go at its end as a revoked grant is, and the app told so.
@@ -158,5 +161,18 @@ describe(`the control channel`, () => {
         await new Promise((resolve) => setTimeout(resolve, Math.max(0, firstEnds - Date.now()) + 40));
         expect([grants.byToken(TOKEN)?.root, forgotten.map((grant) => grant.root)]).toEqual([other, [dir]]);
         expect(said.map((event) => event.event)).toEqual([`granted`, `granted`]);
+    });
+
+    // Unpacking takes a while, and the tab can be closed by then.
+    it(`gives an archive's folder to no window that was closed while it was unpacked, and keeps no copy`, async () => {
+        writeFileSync(join(dir, `a.zip`), zipOf({ "a.txt": `x` }));
+        const line = { op: `grant`, token: TOKEN, id: `t1`, path: join(dir, `a.zip`), kind: `file`, readOnly: true, unpack: true };
+        write(JSON.stringify(line));
+        write(JSON.stringify({ op: `revoke`, token: TOKEN }));
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect([said.map((event) => event.event), grants.all(), readdirSync(join(dir, `cache`))]).toEqual([[`revoked`], [], []]);
+        write(JSON.stringify(line));
+        expect((await saidWhen(2)).at(-1)).toMatchObject({ event: `granted`, name: `a.zip` });
+        expect(readdirSync(join(dir, `cache`))).toHaveLength(1);
     });
 });

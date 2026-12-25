@@ -120,8 +120,9 @@
                 "scripts/*.mjs",
                 "src/**/*.test.{ts,mts,mjs}",
                 "local/**/*.test.ts",
-                // Read into the app by include_str!, to run in an extension's panel (browser/extensions/popup.rs).
-                "src-tauri/src/browser/extensions/*.js",
+                // Read into the app by include_str!, to run in an extension's panel (browser/extensions/popup.rs) and in a page
+                // files are dropped on (browser/drops.rs).
+                "src-tauri/src/browser/{drops,extensions/*}.js",
                 // As above, as the extension that keeps other sites' cookies out (browser/blocker/third_party.rs).
                 "src-tauri/src/browser/blocker/third_party/background.js"
             ],
