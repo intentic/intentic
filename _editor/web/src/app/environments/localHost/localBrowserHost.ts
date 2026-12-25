@@ -20,6 +20,8 @@ export interface LocalBrowserBlocker {
     readonly on: boolean;
     /** Whether cookie notices are hidden with them. */
     readonly notices: boolean;
+    /** Whether sites are kept from knowing their reader again; none in an app older than that. */
+    readonly strict?: boolean;
     /** On the site in front. */
     readonly here: boolean;
     /** Whether what was kept out is counted: not on Linux, whose engine does not say. */
@@ -331,8 +333,9 @@ export interface LocalBrowserHost {
     dark(when: LocalBrowserDark): Promise<void>;
     /** Shows the site in front in the dark, or as it was made; with neither, the other of what it is. */
     darkSite(on?: boolean): Promise<void>;
-    /** Keeps adverts and trackers out of every site nothing was said of, or of none; and cookie notices with them. */
-    blocker(on: boolean, notices: boolean): Promise<void>;
+    /** Keeps adverts and trackers out of every site nothing was said of, or of none; cookie notices with them; and is
+     *  `strict` with what a site learns. */
+    blocker(on: boolean, notices: boolean, strict: boolean | undefined): Promise<void>;
     /** Keeps them out of the site in front, or lets it have them, and loads its page again. */
     blockerSite(on: boolean): Promise<void>;
     /** What the site in front may use of this computer: each thing it can ask for, as decided. */

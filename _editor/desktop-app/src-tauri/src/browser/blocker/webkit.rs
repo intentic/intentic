@@ -2,7 +2,10 @@
 //! page to. The rules are compiled once into a file beside the lists, which takes it some seconds, and only read after.
 //! A site that is let through is so by its page not having the rules, seen to as each page sets out.
 
-use super::before;
+mod signal;
+
+use super::{before, disguise as disguises};
+use crate::browser::by_site::site_of;
 use crate::browser::Browser;
 use gtk::glib::translate::{from_glib_full, from_glib_none, ToGlibPtr};
 use gtk::{gio, glib};
@@ -13,8 +16,8 @@ use std::os::unix::ffi::OsStrExt;
 use tauri::{AppHandle, Manager, Webview};
 use webkit2gtk::ffi;
 use webkit2gtk::{
-    LoadEvent, UserContentInjectedFrames, UserContentManager, UserContentManagerExt, UserScript,
-    UserScriptInjectionTime, WebViewExt,
+    CookieAcceptPolicy, CookieManagerExt, LoadEvent, UserContentInjectedFrames, UserContentManager,
+    UserContentManagerExt, UserScript, UserScriptInjectionTime, WebViewExt, WebsiteDataManagerExt,
 };
 
 /// The rules, compiled. The crate does not wrap them.
@@ -33,6 +36,12 @@ struct Page {
     rules: Option<String>,
     /// What runs before its own scripts.
     before: Option<UserScript>,
+    /// It says that its reader is not to be sold.
+    says: bool,
+    /// Of a private window, whose cookies are apart from the others'.
+    private: bool,
+    /// Its site is let through.
+    is_open: bool,
 }
 
 thread_local! {
@@ -166,7 +175,52 @@ fn hold(app: &AppHandle, view: &webkit2gtk::WebView, id: u32, private: bool) {
             page.rules = wanted.map(|(key, _)| key.clone());
         });
     });
-    run_before(&manager, id, before(app, &uri, private, &uri));
+    let disguise = disguises::for_page(app, &uri, private);
+    // A page with no site yet says what the first one is to hear.
+    let says = disguise.is_some() || (site_of(&uri).is_none() && super::holds(app));
+    let said = PAGES
+        .with_borrow_mut(|pages| std::mem::replace(&mut pages.entry(id).or_default().says, says));
+    if said != says {
+        signal::say(view, says);
+    }
+    let scripts: Vec<String> = disguise
+        .into_iter()
+        .chain(before(app, &uri, private, &uri))
+        .collect();
+    run_before(
+        &manager,
+        id,
+        (!scripts.is_empty()).then(|| scripts.join("\n")),
+    );
+    keep_others_out(app, view, id, &uri, private);
+}
+
+/// Other sites' cookies are kept out by WebKit's tracking prevention, and without it by a rule of its own, looser and there
+/// by default. Both are for all the pages of a session or for none: off while one is up whose site is let through.
+fn keep_others_out(app: &AppHandle, view: &webkit2gtk::WebView, id: u32, uri: &str, private: bool) {
+    let (is_open, is_strict_anywhere) = {
+        let browser = app.state::<Browser>();
+        let blocker = browser.blocker();
+        let is_open = site_of(uri).is_some() && !blocker.blocks_on(uri, private);
+        (is_open, blocker.is_strict_anywhere())
+    };
+    let is_any_open = PAGES.with_borrow_mut(|pages| {
+        let page = pages.entry(id).or_default();
+        (page.private, page.is_open) = (private, is_open);
+        pages
+            .values()
+            .any(|page| page.is_open && page.private == private)
+    });
+    if let Some(session) = view.website_data_manager() {
+        session.set_itp_enabled(is_strict_anywhere && !is_any_open);
+        if let Some(cookies) = session.cookie_manager() {
+            cookies.set_accept_policy(if is_any_open {
+                CookieAcceptPolicy::Always
+            } else {
+                CookieAcceptPolicy::NoThirdParty
+            });
+        }
+    }
 }
 
 /// `script` runs in the next document before its own, in place of what ran in the last.
@@ -207,6 +261,9 @@ pub fn put(app: &AppHandle, page: &Webview, id: u32, private: bool) {
 
 /// Each page sees to it as it sets out, and is loaded again where that changed.
 pub fn watch(_: &AppHandle, _: &Webview, _: u32, _: bool, _: bool) {}
+
+/// As above: what it is disguised with is made anew for each.
+pub fn disguise(_: &AppHandle, _: &Webview, _: u32, _: bool) {}
 
 /// Nothing to do yet: what a page is held to and what runs in it are seen to as it sets out.
 pub fn toward(_: &AppHandle, _: &Webview, _: u32, _: bool, _: &str) {}

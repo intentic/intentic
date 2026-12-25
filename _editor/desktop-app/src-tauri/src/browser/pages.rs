@@ -63,6 +63,15 @@ fn builder(
         .additional_browser_args(SWITCHES)
         .browser_extensions_enabled(true)
         .initialization_script(super::extensions::store::SCRIPT);
+    // Here and not once the page is up: only of these is the engine waited for until it has them.
+    #[cfg(windows)]
+    let page = {
+        let private = matches!(session, Session::Private(_));
+        match super::blocker::disguise::for_every_page(app, private) {
+            Some(script) => page.initialization_script_for_all_frames(script),
+            None => page,
+        }
+    };
     let page = page
         // A file dropped on a page is the page's, as in any browser.
         .disable_drag_drop_handler()
@@ -163,6 +172,12 @@ pub fn build(
         use tauri::Manager;
         app.state::<super::Browser>().profile.clone()
     };
+    // WebView2 goes nowhere yet: what is asked for before its requests are heard is asked for as it is.
+    #[cfg(windows)]
+    let (url, to) = (
+        Url::parse("about:blank").map_err(tauri::Error::InvalidUrl)?,
+        url,
+    );
     let page = window.add_child(
         builder(app, id, url, session, profile),
         LogicalPosition::new(0.0, 0.0),
@@ -185,6 +200,8 @@ pub fn build(
         super::extensions::page_up(app);
         super::passwords::page_up(app);
     }
+    #[cfg(windows)]
+    super::blocker::set_out(app, &page, id, private, to);
     Ok(page)
 }
 

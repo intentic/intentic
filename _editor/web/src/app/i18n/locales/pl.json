@@ -17566,7 +17566,8 @@
                 "let": "Reklamy i śledzenie są dozwolone",
                 "everywhere": "Na wszystkich innych stronach",
                 "all": "Na wszystkich stronach",
-                "notices": "Ukrywaj pytania o pliki cookie"
+                "notices": "Ukrywaj pytania o pliki cookie",
+                "strict": "Silniejsza ochrona prywatności"
             }
         }
     },

@@ -1,8 +1,8 @@
 # @intentic/page-looks
 
-The script Intentic Browser runs on every web page: it shows light sites in the dark, takes adverts and what they leave out of sight, and opens links beside the page.
+The scripts Intentic Browser runs on every web page. One shows light sites in the dark, takes adverts and what they leave out of sight, and opens links beside the page. The other keeps a site from knowing this computer again.
 
-The Desktop app puts the built file into each page before the site's own scripts, in a world the page cannot see. Which requests to block is the app's job.
+The Desktop app puts the built files into each page before the site's own scripts, the first in a world the page cannot see. Which requests and cookies to block is the app's job.
 
 ## Rules
 
@@ -12,6 +12,7 @@ The Desktop app puts the built file into each page before the site's own scripts
 - The `trusted-` scriptlets are left out: they would let whoever writes a filter list run code on a page.
 - A frame can take over the window of the empty page before it, and `document.open` drops listeners. `page.ts` handles both.
 - A box is closed only when it is empty and an advert's, and it opens again when something comes into it. A gap costs less than a missing piece of the page.
+- The disguise runs in the page's own world. A site is told the same each time and another site something else, never more than the computer has, and a flat colour or silence reads as it is.
 - Tests run in jsdom, which lays nothing out. Judge looks in the real app.
 
 ## Key files
@@ -23,3 +24,4 @@ The Desktop app puts the built file into each page before the site's own scripts
 - [src/blocker/hiding.ts](src/blocker/hiding.ts): what the filter lists hide.
 - [src/blocker/leftovers.ts](src/blocker/leftovers.ts): the empty boxes adverts leave, and when they may be closed.
 - [src/blocker/addresses.ts](src/blocker/addresses.ts): what a followed link is cleaned of.
+- [src/disguise/disguise.ts](src/disguise/disguise.ts): what a site is told of the computer, and how that is taken back.

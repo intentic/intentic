@@ -13,7 +13,7 @@ use tauri::{Url, Webview};
 #[serde(rename_all = "camelCase")]
 pub struct Cookie {
     name: String,
-    value: String,
+    pub(super) value: String,
     /// As the engine keeps it: with a leading dot where subdomains are sent it too.
     domain: String,
     path: String,

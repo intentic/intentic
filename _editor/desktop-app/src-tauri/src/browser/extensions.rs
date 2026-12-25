@@ -11,10 +11,11 @@
 //! - The list here is what holds. The engine lets go of an extension by itself at times, and is given it again before it is
 //!   opened or turned on.
 //! - Windows only: WebKitGTK runs none that a store has.
+//! - One more is the app's own, which nobody added and no list has (blocker/third_party.rs).
 
 #[cfg(any(windows, test))]
 mod fitted;
-mod loader;
+pub(super) mod loader;
 mod package;
 #[cfg(windows)]
 pub mod popup;
@@ -403,7 +404,7 @@ pub async fn open(
 }
 
 /// A page on the browser's own profile, which is all the engine takes a word about extensions through.
-fn some_page(app: &AppHandle) -> Option<Webview> {
+pub(super) fn some_page(app: &AppHandle) -> Option<Webview> {
     let browser = app.state::<Browser>();
     let hosts = browser.hosts();
     hosts

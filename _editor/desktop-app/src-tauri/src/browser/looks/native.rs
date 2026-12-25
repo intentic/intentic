@@ -2,8 +2,9 @@
 //! turning its `Runtime` on, which a page can tell: the world is known by its name, and the way out is bound to it as each
 //! document arrives, since without `Runtime` the engine binds nothing by a name. Until then the script keeps its words.
 //!
-//! A frame of another site's is a page of its own to the engine, with a protocol of its own (a session). Each is held as it
-//! is made until the script is in it, so it is dark from its first frame too.
+//! A frame of another site's is a page of its own to the engine, with a protocol of its own (a session), and so is a worker,
+//! which has nothing to look like and is disguised (blocker/disguise.rs). Where there is anything to disguise, each is held
+//! as it is made until what is for it is in it.
 
 use super::{heard, scheme, SAY, WORLD};
 use crate::browser::{blocker, Browser};
@@ -25,7 +26,7 @@ use windows::core::{Interface, HSTRING, PWSTR};
 // where `with_webview` runs its closure and where WebView2 raises its events.
 
 /// The page itself, among the sessions of its frames.
-const PAGE: &str = "";
+pub const PAGE: &str = "";
 
 /// What the sessions of one page begin with, by the name the engine gave it.
 type Begins = HashMap<(String, Part), Option<String>>;
@@ -191,25 +192,47 @@ fn like(core: &ICoreWebView2, session: &str, scheme: Option<&str>) {
     call(core, session, "Emulation.setEmulatedMedia", &given, None);
 }
 
-fn begin(core: &ICoreWebView2, id: u32, session: &str, script: &str, scheme: Option<&str>) {
+/// Has the engine say what is made in `session`: its frames, and where they are to be held, all it can be, since what is
+/// held and not said waits for ever (a sound worklet did, with frames and workers alone). Not a service worker: held as its
+/// site puts it in the place of another, the engine forgets to let one of the two go.
+pub fn attach(core: &ICoreWebView2, session: &str, holds: bool) {
+    let filter = if holds {
+        json!([
+            { "type": "browser", "exclude": true },
+            { "type": "tab", "exclude": true },
+            { "type": "service_worker", "exclude": true },
+            {},
+        ])
+    } else {
+        json!([{ "type": "iframe" }])
+    };
+    let given = json!({
+        "autoAttach": true,
+        "waitForDebuggerOnStart": holds,
+        "flatten": true,
+        "filter": filter,
+    });
+    call(core, session, "Target.setAutoAttach", &given, None);
+}
+
+fn begin(
+    core: &ICoreWebView2,
+    id: u32,
+    session: &str,
+    script: &str,
+    scheme: Option<&str>,
+    holds: bool,
+) {
     PUT.with_borrow_mut(|put| {
         let put = put.entry(id).or_default();
         put.insert((session.to_string(), Part::Looks), None);
     });
     let none = json!({});
-    // None is held until the script is in it: held, a frame's workers are too, of which nothing is said, and they never
-    // start. The script comes before the frame draws all the same.
-    let frames = json!({
-        "autoAttach": true,
-        "waitForDebuggerOnStart": false,
-        "flatten": true,
-        "filter": [{ "type": "iframe" }],
-    });
     // The engine takes calls in the order they are made.
     call(core, session, "Page.enable", &none, None);
     begin_with(core, id, session, Part::Looks, script, true);
     like(core, session, scheme);
-    call(core, session, "Target.setAutoAttach", &frames, None);
+    attach(core, session, holds);
     // A document that came before anybody listened for one.
     let (own, of) = (core.clone(), session.to_string());
     let then: Then = Box::new(move |tree| {
@@ -270,16 +293,42 @@ pub fn put(app: &AppHandle, page: &Webview, id: u32, private: bool, script: Stri
                 let Some(session) = attached["sessionId"].as_str() else {
                     return;
                 };
-                // As it is now: a choice may have been made since the page was.
-                if let Some(script) = super::script(&app, private) {
-                    let page = source(core);
-                    begin(core, id, session, &script, scheme(&app, &page, private));
-                    let url = attached["targetInfo"]["url"].as_str().unwrap_or_default();
-                    let late = blocker::before(&app, &page, private, url)
-                        .filter(|_| !blocker::native::frame_begins(id, url));
-                    if let Some(script) = late {
-                        begin_with(core, id, session, Part::Before, &script, true);
+                let page = source(core);
+                let holds = blocker::holds(&app);
+                match attached["targetInfo"]["type"].as_str() {
+                    Some("iframe") => {
+                        // As it is now: a choice may have been made since the page was.
+                        if let Some(script) = super::script(&app, private) {
+                            let scheme = scheme(&app, &page, private);
+                            begin(core, id, session, &script, scheme, holds);
+                            let url = attached["targetInfo"]["url"].as_str().unwrap_or_default();
+                            let late = blocker::before(&app, &page, private, url)
+                                .filter(|_| !blocker::native::frame_begins(id, url));
+                            if let Some(script) = late {
+                                begin_with(core, id, session, Part::Before, &script, true);
+                            }
+                        }
                     }
+                    Some("worker") => {
+                        if let Some(script) = blocker::disguise::for_page(&app, &page, private) {
+                            let given = json!({ "expression": script });
+                            call(core, session, "Runtime.evaluate", &given, None);
+                        }
+                        // It may have workers of its own.
+                        attach(core, session, holds);
+                    }
+                    _ => {}
+                }
+                // Whatever it is, and whatever became of the above.
+                if attached["waitingForDebugger"] == true {
+                    let none = json!({});
+                    call(
+                        core,
+                        session,
+                        "Runtime.runIfWaitingForDebugger",
+                        &none,
+                        None,
+                    );
                 }
             }
         });
@@ -302,7 +351,15 @@ pub fn put(app: &AppHandle, page: &Webview, id: u32, private: bool, script: Stri
                 hear(core, &session, &frame["id"]);
             }
         });
-        begin(&core, id, PAGE, &script, scheme(&app, &address, private));
+        let holds = blocker::holds(&app);
+        begin(
+            &core,
+            id,
+            PAGE,
+            &script,
+            scheme(&app, &address, private),
+            holds,
+        );
         let mut token = 0i64;
         let starting = NavigationStartingEventHandler::create(Box::new(move |core, args| {
             if let (Some(core), Some(args)) = (core, args) {

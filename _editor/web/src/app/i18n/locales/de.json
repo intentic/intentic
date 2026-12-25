@@ -7240,7 +7240,8 @@
                 "let": "Werbung und Tracker sind erlaubt",
                 "everywhere": "Auf allen anderen Websites",
                 "all": "Auf allen Websites",
-                "notices": "Cookie-Hinweise ausblenden"
+                "notices": "Cookie-Hinweise ausblenden",
+                "strict": "Strengerer Datenschutz"
             }
         }
     },

@@ -7240,7 +7240,8 @@
                 "let": "Ads and trackers are let in",
                 "everywhere": "On every other site",
                 "all": "On every site",
-                "notices": "Hide cookie notices"
+                "notices": "Hide cookie notices",
+                "strict": "Stricter privacy"
             }
         }
     },

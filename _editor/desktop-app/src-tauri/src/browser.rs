@@ -1563,11 +1563,17 @@ pub async fn browser_dark_site(webview: Webview, on: Option<bool>) -> Result<(),
     looks::turn_site(webview.app_handle(), webview.label(), on)
 }
 
-/// Keeps adverts and trackers out, on every site nothing was said of; and cookie notices with them.
+/// Keeps adverts and trackers out, on every site nothing was said of; cookie notices with them; and is `strict` with what
+/// a site learns, or not.
 #[tauri::command]
-pub async fn browser_blocker(webview: Webview, on: bool, notices: bool) -> Result<(), String> {
+pub async fn browser_blocker(
+    webview: Webview,
+    on: bool,
+    notices: bool,
+    strict: Option<bool>,
+) -> Result<(), String> {
     refused(&webview)?;
-    blocker::choose(webview.app_handle(), webview.label(), on, notices)
+    blocker::choose(webview.app_handle(), webview.label(), on, notices, strict)
 }
 
 /// Keeps them out of the site in front, or lets it have them.

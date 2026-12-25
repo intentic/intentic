@@ -71,17 +71,36 @@ defineExpose({ open });
                     <span class="block truncate text-xs font-medium text-content">{{ site }}</span>
                     <span class="block text-2xs text-muted">{{ note }}</span>
                 </span>
-                <ToggleSwitch :model-value="state.here" :aria-label="t(`local.browser.blocker.here`)" @update:model-value="(on: boolean) => change(host.blockerSite(on))" />
+                <ToggleSwitch
+                    :model-value="state.here"
+                    :aria-label="t(`local.browser.blocker.here`)"
+                    @update:model-value="(on: boolean) => change(host.blockerSite(on))"
+                />
             </label>
             <div class="flex flex-col gap-2.5" :class="site ? 'border-t border-line pt-3' : ''">
                 <span v-if="!site" class="text-xs font-medium text-content">{{ t(`local.browser.blocker.title`) }}</span>
                 <label class="flex cursor-pointer items-center gap-3">
-                    <span class="min-w-0 flex-1 text-xs text-content">{{ site ? t(`local.browser.blocker.everywhere`) : t(`local.browser.blocker.all`) }}</span>
-                    <ToggleSwitch :model-value="state.on" @update:model-value="(on: boolean) => change(host.blocker(on, state.notices))" />
+                    <span class="min-w-0 flex-1 text-xs text-content">{{
+                        site ? t(`local.browser.blocker.everywhere`) : t(`local.browser.blocker.all`)
+                    }}</span>
+                    <ToggleSwitch
+                        :model-value="state.on"
+                        @update:model-value="(on: boolean) => change(host.blocker(on, state.notices, state.strict))"
+                    />
                 </label>
                 <label class="flex cursor-pointer items-center gap-3">
                     <span class="min-w-0 flex-1 text-xs text-content">{{ t(`local.browser.blocker.notices`) }}</span>
-                    <ToggleSwitch :model-value="state.notices" @update:model-value="(on: boolean) => change(host.blocker(state.on, on))" />
+                    <ToggleSwitch
+                        :model-value="state.notices"
+                        @update:model-value="(on: boolean) => change(host.blocker(state.on, on, state.strict))"
+                    />
+                </label>
+                <label v-if="state.strict !== undefined" class="flex cursor-pointer items-center gap-3">
+                    <span class="min-w-0 flex-1 text-xs text-content">{{ t(`local.browser.blocker.strict`) }}</span>
+                    <ToggleSwitch
+                        :model-value="state.strict"
+                        @update:model-value="(on: boolean) => change(host.blocker(state.on, state.notices, on))"
+                    />
                 </label>
             </div>
             <p v-if="failed" class="text-2xs text-danger" role="alert">{{ failed }}</p>

@@ -9,12 +9,13 @@
 //! A frame's is handed over as the frame sets out, which holds nothing up: it is there before the site has answered. One
 //! that came faster than that, out of the cache, is given it as soon as it is there (looks/native.rs).
 
-use super::{before, judged, Asked, Instead};
-use crate::browser::looks::native::{call, source};
+use super::{before, disguise as disguises, judged, Asked, Instead};
+use crate::browser::looks::native::{attach, call, source, PAGE};
+use crate::browser::Browser;
 use serde_json::json;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use tauri::{AppHandle, Url, Webview};
+use tauri::{AppHandle, Manager, Url, Webview};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
     take_pwstr, AddScriptToExecuteOnDocumentCreatedCompletedHandler,
@@ -46,6 +47,8 @@ thread_local! {
     static BEFORE: RefCell<HashMap<u32, HashMap<String, Before>>> = RefCell::default();
     /// What it was handed for the frames of the page it is on, by theirs: its name for each, once it has said so.
     static FRAMES: RefCell<HashMap<u32, HashMap<String, Option<String>>>> = RefCell::default();
+    /// What each tab's engine was handed over its first disguise, by its names for them.
+    static DISGUISED: RefCell<HashMap<u32, Vec<String>>> = RefCell::default();
     /// The tabs whose engine asks.
     static WATCHED: RefCell<HashSet<u32>> = RefCell::default();
 }
@@ -105,6 +108,19 @@ fn sets_out(app: &AppHandle, core: &ICoreWebView2, id: u32, private: bool, mut t
     // A request says nothing of the place in the page.
     to.truncate(to.find('#').unwrap_or(to.len()));
     GOING.with_borrow_mut(|going| going.insert(id, to));
+}
+
+/// Sends tab `id`'s page to `url`, unless it was sent somewhere while this waited.
+pub fn set_out(page: &Webview, id: u32, url: &Url) {
+    let url = HSTRING::from(url.as_str());
+    let _ = page.with_webview(move |view| {
+        if GOING.with_borrow(|going| going.contains_key(&id)) {
+            return;
+        }
+        if let Ok(core) = unsafe { view.controller().CoreWebView2() } {
+            let _ = unsafe { core.Navigate(&url) };
+        }
+    });
 }
 
 /// Tab `id`'s page is about to go to `url`.
@@ -246,6 +262,37 @@ fn drop_frames(core: &ICoreWebView2, id: u32) {
     }
 }
 
+/// Every document tab `id` begins from here on is disguised as was just chosen. By the script again, which runs after the one
+/// the tab was made with and takes back what that did (page-looks, disguise.ts): the engine never says the name of that one.
+pub fn disguise(app: &AppHandle, page: &Webview, id: u32, private: bool) {
+    let Some(script) = disguises::for_every_page(app, private) else {
+        return;
+    };
+    let holds = super::holds(app);
+    let _ = page.with_webview(move |view| {
+        let Ok(core) = (unsafe { view.controller().CoreWebView2() }) else {
+            return;
+        };
+        attach(&core, PAGE, holds);
+        let last = DISGUISED.with_borrow_mut(|disguised| disguised.remove(&id));
+        for name in last.into_iter().flatten() {
+            unsafe {
+                let _ = core.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(name));
+            }
+        }
+        let added = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(
+            move |done, name: String| {
+                done?;
+                DISGUISED.with_borrow_mut(|disguised| disguised.entry(id).or_default().push(name));
+                Ok(())
+            },
+        ));
+        unsafe {
+            let _ = core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(script), &added);
+        }
+    });
+}
+
 /// The engine asks about tab `id`'s requests from here on, or no longer, and runs nothing where nothing is blocked now.
 pub fn watch(app: &AppHandle, page: &Webview, id: u32, private: bool, on: bool) {
     let app = app.clone();
@@ -307,18 +354,25 @@ unsafe fn asked(
     request.Uri(&mut url)?;
     let url = take_pwstr(url);
     args.ResourceContext(&mut context)?;
-    if context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT {
-        let is_page = GOING.with_borrow(|going| going.get(&id) == Some(&url));
-        if is_page {
-            return Ok(None);
-        }
+    let is_page = context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT
+        && GOING.with_borrow(|going| going.get(&id) == Some(&url));
+    let page = if is_page {
+        url.clone()
+    } else {
+        core.Source(&mut page)?;
+        take_pwstr(page)
+    };
+    let headers = request.Headers()?;
+    if app.state::<Browser>().blocker().is_strict(&page, private) {
+        // Not to be sold (globalprivacycontrol.org), as the page itself is told by its disguise.
+        headers.SetHeader(&HSTRING::from("Sec-GPC"), &HSTRING::from("1"))?;
     }
-    core.Source(&mut page)?;
-    let page = take_pwstr(page);
+    if is_page {
+        return Ok(None);
+    }
     request.Method(&mut method)?;
     // The document that asks says where it is; one that will not is taken for the page.
     let mut from = PWSTR::null();
-    let headers = request.Headers()?;
     let from = match headers.GetHeader(&HSTRING::from("Referer"), &mut from) {
         Ok(()) => take_pwstr(from),
         Err(_) => page.clone(),
@@ -392,6 +446,7 @@ unsafe fn answer(
 pub fn gone(id: u32) {
     BEFORE.with_borrow_mut(|before| before.remove(&id));
     FRAMES.with_borrow_mut(|frames| frames.remove(&id));
+    DISGUISED.with_borrow_mut(|disguised| disguised.remove(&id));
     GOING.with_borrow_mut(|going| going.remove(&id));
     WATCHED.with_borrow_mut(|watched| watched.remove(&id));
 }

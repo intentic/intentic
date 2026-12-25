@@ -69,7 +69,7 @@ export const browserHost = (): LocalBrowserHost => ({
     answer: (id, reply) => invoke(`browser_answer`, { id, reply }),
     dark: (when) => invoke(`browser_dark`, { when }),
     darkSite: (on) => invoke(`browser_dark_site`, { on: on ?? null }),
-    blocker: (on, notices) => invoke(`browser_blocker`, { on, notices }),
+    blocker: (on, notices, strict) => invoke(`browser_blocker`, { on, notices, strict: strict ?? null }),
     blockerSite: (on) => invoke(`browser_blocker_site`, { on }),
     permissions: async () => {
         const decided = await invoke<readonly { permission: BrowserPermission; setting: `allow` | `block` | null }[]>(`browser_permissions`);

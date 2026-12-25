@@ -1,0 +1,12 @@
+{
+    "manifest_version": 3,
+    "name": "Intentic Browser: other sites' cookies",
+    "version": "1.0",
+    "incognito": "not_allowed",
+    "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAizlGCb9iq4bbMsasYZgEMmiX+4Gho0M7LNYWxGBehzcAKlL1243I6YTtTimV33rMJVR9gqmOD3wkfd6a3ZsE+Z0ecTCaM1sYbcTx6YzP2+nGLTftzL9xNS/dE5NmpFBQuOJe+ZQEMzqlVdkVDPCb29vMuwSqZ9ouU0vFTNzLhVOMw7GYczKONwjK8UPB50tWK79xd1jAdp0AYkfKX7CjeABKniNssK1G1sywVXyOtfhSt99uimMQwCpipjsjyeJjntM3Bt+vFqDkYAsQ1KGdco8Wb8Usrth4WHplHvsb1EkeZrndZQLcXS1dV/8/H0cPoP1E79ZcRw5oIdwXi3WHSwIDAQAB",
+    "permissions": ["contentSettings", "cookies", "privacy"],
+    "host_permissions": ["https://intentic.invalid/*"],
+    "background": {
+        "service_worker": "background.js"
+    }
+}

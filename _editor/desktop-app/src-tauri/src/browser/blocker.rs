@@ -11,6 +11,11 @@
 //!   name here, so nothing a list says is ever run.
 //! - OPENED: a window that is an advert is not (`is_advert`).
 //!
+//! STRICTER PRIVACY (2026-12-25), where it is blocked and as long as that is chosen: other sites' cookies are kept out
+//! (blocker/third_party.rs; on Linux by WebKit's own tracking prevention), a site is told that its reader is not to be sold
+//! (`Sec-GPC`; on Linux by WebKit itself, blocker/signal.rs), and is not told which computer this is (blocker/disguise.rs).
+//! Any of the three may break a sign-in, which letting the site through mends.
+//!
 //! The page itself is always let through: a list stops what a page brings along, never the page a person asked for.
 
 use super::by_site::{site_of, Sites};
@@ -27,8 +32,11 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, Webview};
 use tokio::sync::watch;
 
+pub mod disguise;
 mod languages;
 mod lists;
+#[cfg(windows)]
+mod third_party;
 
 /// The lists, read.
 pub struct Judge {
@@ -62,6 +70,8 @@ struct Chosen {
     on: bool,
     /// Whether the notices that ask about cookies are hidden with the adverts.
     notices: bool,
+    /// Whether sites are kept from knowing their reader again, too.
+    strict: bool,
     sites: Sites,
 }
 
@@ -70,6 +80,7 @@ impl Default for Chosen {
         Chosen {
             on: true,
             notices: false,
+            strict: true,
             sites: Sites::default(),
         }
     }
@@ -81,6 +92,7 @@ pub struct Shown {
     /// Whether it blocks, on a site nothing was said of.
     on: bool,
     notices: bool,
+    strict: bool,
     /// Whether it blocks on the site in front.
     here: bool,
     /// Whether what it stopped is known (not on Linux, where the engine does not say).
@@ -101,6 +113,7 @@ pub struct Blocker {
     /// What judges, once the lists are read. Said to whoever waits for it, and again as anything else is chosen.
     engine: watch::Sender<Option<Arc<Judge>>>,
     stopped: HashMap<u32, Stopped>,
+    secrets: disguise::Secrets,
     /// Says the lists wanted are others now; none before the first page is up.
     wake: Option<tokio::sync::mpsc::UnboundedSender<()>>,
 }
@@ -116,6 +129,7 @@ impl Blocker {
             chosen,
             engine: watch::Sender::new(None),
             stopped: HashMap::new(),
+            secrets: disguise::Secrets::default(),
             wake: None,
         }
     }
@@ -127,6 +141,25 @@ impl Blocker {
                 .of(&site, private)
                 .unwrap_or(self.chosen.on)
         })
+    }
+
+    /// Whether the page at `page` is kept from knowing its reader again.
+    fn is_strict(&self, page: &str, private: bool) -> bool {
+        self.chosen.strict && self.blocks_on(page, private)
+    }
+
+    /// Whether any page may be.
+    fn is_strict_anywhere(&self) -> bool {
+        self.chosen.strict && self.is_needed()
+    }
+
+    /// The sites that may have other sites' cookies in their pages. None where every site may: the engine can keep them out
+    /// of all sites but some, and not out of some alone.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn open_to_others(&self) -> Option<Vec<String>> {
+        let sites = self.chosen.sites.all(false).into_iter();
+        (self.chosen.strict && self.chosen.on)
+            .then(|| sites.filter(|(_, on)| !on).map(|(site, _)| site).collect())
     }
 
     /// Whether any page may need it at all.
@@ -146,6 +179,7 @@ impl Blocker {
         Shown {
             on: self.chosen.on,
             notices: self.chosen.notices,
+            strict: self.chosen.strict,
             here: page.is_some_and(|page| self.blocks_on(page, private)),
             counts: cfg!(windows),
         }
@@ -167,25 +201,38 @@ impl Blocker {
     /// The last private window closed.
     pub fn private_gone(&mut self) {
         self.chosen.sites.private_gone();
+        self.secrets.private_gone();
     }
 }
 
 /* WHAT WAS CHOSEN. */
 
-/// Blocks on every site nothing was said of, or on none; and hides cookie notices with it, or not. The page in front is
-/// loaded again by it, as the others are when they next are.
-pub fn choose(app: &AppHandle, label: &str, on: bool, notices: bool) -> Result<(), String> {
+/// Blocks on every site nothing was said of, or on none; hides cookie notices with it, or not; and is `strict`, or not, or
+/// as it was for a page of the editor's that does not know of it. The page in front is loaded again by it, as the others
+/// are when they next are.
+pub fn choose(
+    app: &AppHandle,
+    label: &str,
+    on: bool,
+    notices: bool,
+    strict: Option<bool>,
+) -> Result<(), String> {
     let browser = app.state::<Browser>();
     let (is_other, needs_lists) = {
         let mut blocker = browser.blocker();
         let next = Chosen {
             on,
             notices,
+            strict: strict.unwrap_or(blocker.chosen.strict),
             sites: blocker.chosen.sites.clone(),
         };
         let was = blocker.chosen.clone();
+        let is_strict = next.strict;
         blocker.keep(next)?;
-        (was.on != on, was.notices != notices)
+        (
+            was.on != on || was.strict != is_strict,
+            was.notices != notices,
+        )
     };
     if needs_lists {
         if let Some(wake) = &browser.blocker().wake {
@@ -236,6 +283,9 @@ fn turned(app: &AppHandle, label: &str, is_other: bool) {
     for (id, private) in tabs {
         if let Some(page) = app.get_webview(&pages::label(id)) {
             native::watch(app, &page, id, private, is_needed);
+            if is_other {
+                native::disguise(app, &page, id, private);
+            }
         }
     }
     if is_other {
@@ -243,12 +293,18 @@ fn turned(app: &AppHandle, label: &str, is_other: bool) {
             let tab = host.tabs.get(host.tab()?)?;
             Some((tab.id, tab.url.clone(), host.private.is_some()))
         });
-        if let Some((id, url, private)) = front {
-            if let Some(page) = app.get_webview(&pages::label(id)) {
-                native::toward(app, &page, id, private, &url);
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            #[cfg(windows)]
+            third_party::settle(&app).await;
+            let page = front.and_then(|(id, url, private)| {
+                Some((app.get_webview(&pages::label(id))?, id, url, private))
+            });
+            if let Some((page, id, url, private)) = page {
+                native::toward(&app, &page, id, private, &url);
                 let _ = page.reload();
             }
-        }
+        });
     }
     let labels: Vec<String> = browser.hosts().keys().cloned().collect();
     for label in labels {
@@ -359,6 +415,30 @@ pub fn page_up(app: &AppHandle, page: &Webview, id: u32, private: bool) {
     native::put(app, page, id, private);
     let is_needed = app.state::<Browser>().blocker().is_needed();
     native::watch(app, page, id, private, is_needed);
+}
+
+/// Sends tab `id`'s new page to `url`, all it asks for being judged: the first of a run once the engine was told of other
+/// sites' cookies.
+#[cfg(windows)]
+pub fn set_out(app: &AppHandle, page: &Webview, id: u32, private: bool, url: tauri::Url) {
+    // The engine keeps those out of a private one by itself.
+    let told = (!private).then(|| third_party::told(app)).flatten();
+    match told {
+        Some(told) => {
+            let page = page.clone();
+            tauri::async_runtime::spawn(async move {
+                told.await;
+                native::set_out(&page, id, &url);
+            });
+        }
+        None => native::set_out(page, id, &url),
+    }
+}
+
+/// Whether anything is to be in a page's frames and workers before they are.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn holds(app: &AppHandle) -> bool {
+    app.state::<Browser>().blocker().is_strict_anywhere()
 }
 
 /// Tab `id`'s page is about to go to `url`: one whose engine takes nothing new on the way is handed now what runs there.
@@ -651,6 +731,7 @@ pub mod native {
 
     pub fn put(_: &AppHandle, _: &Webview, _: u32, _: bool) {}
     pub fn watch(_: &AppHandle, _: &Webview, _: u32, _: bool, _: bool) {}
+    pub fn disguise(_: &AppHandle, _: &Webview, _: u32, _: bool) {}
     pub fn toward(_: &AppHandle, _: &Webview, _: u32, _: bool, _: &str) {}
     pub fn gone(_: u32) {}
 }
@@ -780,6 +861,37 @@ mod tests {
         let again = Blocker::load(folder.join("blocker.json"));
         assert!(!again.blocks_on("https://www.a.test/page", true));
         assert!(again.blocks_on("https://b.test/", false));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn what_was_saved_before_there_was_stricter_privacy_has_it_and_a_site_let_through_does_not() {
+        let folder =
+            std::env::temp_dir().join(format!("intentic-blocker-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("blocker.json");
+        std::fs::write(
+            &file,
+            r#"{"on":true,"notices":true,"sites":{"a.test":false}}"#,
+        )
+        .unwrap();
+        let mut blocker = Blocker::load(file);
+        assert!(blocker.is_strict("https://b.test/", false));
+        assert!(!blocker.is_strict("https://a.test/", false));
+        assert_eq!(blocker.open_to_others(), Some(vec!["a.test".to_string()]));
+        let mut next = blocker.chosen.clone();
+        next.sites.tell("b.test", false, true, true);
+        blocker.choose(next);
+        // A private choice is told to no one outside of the private windows.
+        assert!(!blocker.is_strict("https://b.test/", true));
+        assert_eq!(blocker.open_to_others().map(|sites| sites.len()), Some(1));
+        let next = Chosen {
+            strict: false,
+            ..blocker.chosen.clone()
+        };
+        blocker.choose(next);
+        assert!(!blocker.is_strict("https://b.test/", false) && !blocker.is_strict_anywhere());
+        assert_eq!(blocker.open_to_others(), None);
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

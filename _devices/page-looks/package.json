@@ -2,7 +2,7 @@
     "name": "@intentic/page-looks",
     "version": "0.0.0",
     "private": true,
-    "description": "The script Intentic Browser runs on each web page to show light sites in the dark and to take their adverts out.",
+    "description": "The scripts Intentic Browser runs on each web page to show light sites in the dark, take their adverts out and keep them from knowing the computer again.",
     "license": "MIT",
     "type": "module",
     "scripts": {

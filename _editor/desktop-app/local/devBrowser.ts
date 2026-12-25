@@ -211,7 +211,7 @@ const pageHtml = (url: string): string =>
     `<body style="margin:0;font:16px system-ui;background:linear-gradient(160deg,#eef,#fff 60%);color:#223"><div style="padding:64px"><h1>${new URL(url).host}</h1><p>${url}</p>${`<p>A page of the web, stood in for on a dev server.</p>`.repeat(12)}</div></body>`;
 
 let dark: LocalBrowserDark = `never`;
-let blocker: LocalBrowserBlocker = { on: true, notices: false, here: true, counts: true };
+let blocker: LocalBrowserBlocker = { on: true, notices: false, strict: true, here: true, counts: true };
 // A sandbox's page stood in for, as the hosted editor is drawn there: its rail, and what it was asked for.
 const sandboxHtml = (path: string): string =>
     `<body style="margin:0;font:14px system-ui;background:#fff;color:#223;display:grid;grid-template-columns:48px 1fr;height:100vh"><nav style="background:#eef0f4"></nav><main style="padding:48px"><h1>${editor?.sandbox ?? `No sandbox`}</h1><p>${path}</p></main></body>`;
@@ -450,6 +450,7 @@ type Given = {
     readonly when: LocalBrowserDark;
     readonly on: boolean | null;
     readonly notices: boolean;
+    readonly strict: boolean | undefined;
     readonly ask: number | undefined;
 };
 
@@ -471,7 +472,7 @@ const lookVerbs = (given: Given): Verbs => ({
         }
     },
     browser_blocker: () => {
-        blocker = { ...blocker, on: given.on === true, notices: given.notices, here: given.on === true };
+        blocker = { ...blocker, on: given.on === true, notices: given.notices, strict: given.strict, here: given.on === true };
         tell();
     },
     browser_blocker_site: () => {

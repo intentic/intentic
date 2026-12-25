@@ -20,7 +20,7 @@ afterEach(() => {
 const mount = async (given: { state?: Partial<LocalBrowserBlocker>; url?: string | undefined; stopped?: number } = {}) => {
     const asked: unknown[] = [];
     const host = unstubbed<LocalBrowserHost>(`host`, {
-        blocker: async (on, notices) => void asked.push([`all`, on, notices]),
+        blocker: async (on, notices, strict) => void asked.push([`all`, on, notices, strict]),
         blockerSite: async (on) => {
             asked.push([`site`, on]);
             if (!on) {
@@ -31,7 +31,7 @@ const mount = async (given: { state?: Partial<LocalBrowserBlocker>; url?: string
     const props = reactive({
         host,
         url: `url` in given ? given.url : `https://www.news.example/today`,
-        state: { on: true, notices: false, here: true, counts: true, ...given.state },
+        state: { on: true, notices: false, strict: true, here: true, counts: true, ...given.state },
         stopped: given.stopped ?? 0,
         menu: undefined,
     });
@@ -76,14 +76,30 @@ describe(`the shield`, () => {
         expect((await mount({ url: undefined })).shield()).toBe(null);
     });
 
-    it(`turns this site, the others and the cookie notices, each by its own switch, and says what failed`, async () => {
+    it(`turns this site, the others, the cookie notices and the stricter privacy, each by its own switch, and says what failed`, async () => {
         const page = await mount();
         const card = await page.open();
-        const [here, everywhere, notices] = page.switches(card);
+        const [here, everywhere, notices, strict] = page.switches(card);
         here?.click();
         everywhere?.click();
         notices?.click();
-        await waitFor(() => expect(page.asked).toEqual([[`site`, false], [`all`, false, false], [`all`, true, true]]));
+        strict?.click();
+        await waitFor(() =>
+            expect(page.asked).toEqual([
+                [`site`, false],
+                [`all`, false, false, true],
+                [`all`, true, true, true],
+                [`all`, true, false, false],
+            ]),
+        );
         await waitFor(() => expect(card.querySelector(`[role=alert]`)?.textContent).toBe(`That could not be saved.`));
+    });
+
+    it(`has no switch for stricter privacy in an app that knows none, and tells it nothing of it`, async () => {
+        const page = await mount({ state: { strict: undefined } });
+        const switches = page.switches(await page.open());
+        expect(switches).toHaveLength(3);
+        switches[2]?.click();
+        await waitFor(() => expect(page.asked).toEqual([[`all`, true, true, undefined]]));
     });
 });

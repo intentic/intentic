@@ -7240,7 +7240,8 @@
                 "let": "Les publicités et traceurs sont autorisés",
                 "everywhere": "Sur tous les autres sites",
                 "all": "Sur tous les sites",
-                "notices": "Masquer les avis de cookies"
+                "notices": "Masquer les avis de cookies",
+                "strict": "Confidentialité renforcée"
             }
         }
     },
