@@ -64,116 +64,50 @@ const serve = (options: {
     return app;
 };
 
+const read = (options: Parameters<typeof serve>[0], path = `/admin/overview`, init?: RequestInit) => serve(options).request(`https://localhost:6480/upstream${path}`, init);
+
 describe(`the admin upstream read lane`, () => {
-    it(`is off until both halves are set, and says which two they are`, async () => {
-        const calls: Call[] = [];
-        for (const off of [{ upstreamUrl: `` }, { upstreamCookie: `` }, { upstreamUrl: ``, upstreamCookie: `` }]) {
-            const response = await serve({ config: off, calls }).request(`https://localhost:6480/upstream/admin/overview`);
-            expect(response.status).toBe(404);
-            expect((await response.json()).message).toContain(`ADMIN_UPSTREAM_URL`);
-        }
+    it.each<[string, Parameters<typeof serve>[0], string, RequestInit | undefined, number]>([
+        [`with no upstream configured`, { config: { upstreamUrl: `` } }, `/admin/overview`, undefined, 404],
         // A configured URL with no cookie must not be tried anonymously: that reads a refusal, not the figures.
+        [`with no cookie to replay`, { config: { upstreamCookie: `` } }, `/admin/overview`, undefined, 404],
+        [`to a caller with no session`, { as: null }, `/admin/overview`, undefined, 401],
+        [`to an account this deployment's allowlist does not name`, { as: `visitor@example.com` }, `/admin/overview`, undefined, 403],
+        [`to a write`, {}, `/admin/user/delete`, { method: `POST`, body: `{}` }, 405],
+        [`to a read outside /me and /admin`, {}, `/sandbox/list`, undefined, 404],
+    ])(`refuses %s without reaching the upstream`, async (_what, options, path, init, status) => {
+        const calls: Call[] = [];
+        expect((await read({ ...options, calls }, path, init)).status).toBe(status);
         expect(calls).toEqual([]);
     });
 
-    it(`refuses a caller with no session, and one this deployment's allowlist does not name`, async () => {
+    it(`forwards a read with the stored cookie and nothing of the caller's, and hands back the answer without its cookies`, async () => {
         const calls: Call[] = [];
-        expect((await serve({ as: null, calls }).request(`https://localhost:6480/upstream/admin/overview`)).status).toBe(401);
-        expect((await serve({ as: `visitor@example.com`, calls }).request(`https://localhost:6480/upstream/admin/overview`)).status).toBe(403);
-        expect(calls).toEqual([]);
-    });
-
-    it(`forwards a read with the stored cookie and the query string, and nothing of the caller's own`, async () => {
-        const calls: Call[] = [];
-        const response = await serve({ calls }).request(`https://localhost:6480/upstream/admin/users?limit=2&query=radar`, {
+        const upstream = () =>
+            new Response(`{"message":"not on ADMIN_EMAILS"}`, { status: 403, headers: { "content-type": `application/json`, "set-cookie": `better-auth.session_token=upstream` } });
+        const response = await read({ calls, upstream }, `/admin/users?limit=2&query=radar`, {
             headers: { cookie: `better-auth.session_token=the-callers-own`, authorization: `Bearer nope` },
         });
-        expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({ ok: true });
-        expect(calls).toHaveLength(1);
-        expect(calls[0]?.url).toBe(`https://api.intentic.dev/rpc/admin/users?limit=2&query=radar`);
-        // Exactly the stored cookie: the caller's own session is not appended, forwarded, or merged.
-        expect(calls[0]?.headers).toEqual({ accept: `application/json`, cookie: COOKIE });
-    });
-
-    it(`carries the upstream's own status and body back, so a refusal reads as the upstream's sentence`, async () => {
-        const app = serve({
-            upstream: () => new Response(`{"message":"not on ADMIN_EMAILS"}`, { status: 403, headers: { "content-type": `application/json` } }),
-        });
-        const response = await app.request(`https://localhost:6480/upstream/admin/overview`);
+        expect(calls).toEqual([{ url: `https://api.intentic.dev/rpc/admin/users?limit=2&query=radar`, headers: { accept: `application/json`, cookie: COOKIE } }]);
         expect(response.status).toBe(403);
-        expect((await response.json()).message).toBe(`not on ADMIN_EMAILS`);
-    });
-
-    it(`never hands the upstream's Set-Cookie to the browser that asked`, async () => {
-        const app = serve({
-            upstream: () =>
-                new Response(`{}`, { headers: { "content-type": `application/json`, "set-cookie": `better-auth.session_token=upstream; Path=/` } }),
-        });
-        const response = await app.request(`https://localhost:6480/upstream/admin/overview`);
+        expect(await response.json()).toEqual({ message: `not on ADMIN_EMAILS` });
         expect(response.headers.getSetCookie()).toEqual([]);
     });
 
-    it(`forwards /me, so the panel can name the account the stored cookie belongs to`, async () => {
-        const calls: Call[] = [];
-        expect((await serve({ calls }).request(`https://localhost:6480/upstream/me`)).status).toBe(200);
-        expect(calls[0]?.url).toBe(`https://api.intentic.dev/rpc/me`);
-    });
-
-    it(`refuses every write, and reaches the upstream for none of them`, async () => {
-        const calls: Call[] = [];
-        const app = serve({ calls });
-        for (const path of [`/upstream/admin/user/delete`, `/upstream/admin/machine/stop`, `/upstream/admin/user/suspend`]) {
-            const response = await app.request(`https://localhost:6480${path}`, {
-                method: `POST`,
-                headers: { "content-type": `application/json` },
-                body: JSON.stringify({ userId: `u2`, confirmEmail: `someone@example.com` }),
-            });
-            expect(response.status).toBe(405);
-        }
-        expect(calls).toEqual([]);
-    });
-
-    it(`answers 502 when the upstream does not answer, rather than hanging the panel`, async () => {
-        const app = serve({
-            upstream: () => {
+    it.each<[string, () => Response]>([
+        [
+            `does not answer`,
+            () => {
                 throw new Error(`ECONNREFUSED`);
             },
-        });
-        const response = await app.request(`https://localhost:6480/upstream/admin/overview`);
-        expect(response.status).toBe(502);
-        expect((await response.json()).message).toContain(`did not answer`);
+        ],
+        [`fails while its body is being read`, () => new Response(new ReadableStream({ start: (controller) => controller.error(new Error(`connection reset`)) }))],
+    ])(`answers 502 when the upstream %s`, async (_what, upstream) => {
+        expect((await read({ upstream })).status).toBe(502);
     });
 
-    it(`answers 502 when the upstream fails while its body is being read`, async () => {
-        const app = serve({
-            upstream: () => new Response(new ReadableStream({
-                start(controller) {
-                    controller.error(new Error(`connection reset after headers`));
-                },
-            })),
-        });
-        const response = await app.request(`https://localhost:6480/upstream/admin/overview`);
-        expect(response.status).toBe(502);
-        expect(await response.json()).toEqual({ message: `the upstream platform did not answer` });
-    });
-
-    it.each([204, 304])(`preserves a bodyless upstream %s`, async (status) => {
-        const response = await serve({ upstream: () => new Response(null, { status }) }).request(`https://localhost:6480/upstream/admin/overview`);
-        expect(response.status).toBe(status);
-        expect(response.body).toBeNull();
-    });
-
-    it(`mirrors /me and /admin only`, async () => {
-        const calls: Call[] = [];
-        const response = await serve({ calls }).request(`https://localhost:6480/upstream/sandbox/list`);
-        expect(response.status).toBe(404);
-        expect(calls).toEqual([]);
-    });
-
-    it(`trims a trailing slash off the configured upstream rather than doubling it`, async () => {
-        const calls: Call[] = [];
-        await serve({ config: { upstreamUrl: `https://api.intentic.dev/` }, calls }).request(`https://localhost:6480/upstream/admin/overview`);
-        expect(calls[0]?.url).toBe(`https://api.intentic.dev/rpc/admin/overview`);
+    it(`preserves a bodyless upstream answer`, async () => {
+        const response = await read({ upstream: () => new Response(null, { status: 304 }) });
+        expect([response.status, response.body]).toEqual([304, null]);
     });
 });

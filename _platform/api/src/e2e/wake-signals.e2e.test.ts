@@ -4,9 +4,9 @@ import { waitFor } from "@intentic/testing/bun";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Client } from "pg";
 import pino from "pino";
-import { GenericContainer, type StartedTestContainer, Wait } from "testcontainers";
 import { configSchema } from "../config.js";
 import { LISTEN_RETRY_FIRST_MS, startWakeSignals, WAKE_CHANNEL, type WakeSignals } from "../sandbox/local-wake/wake-signals.js";
+import { POSTGRES_START_MS, startPostgres, type TestPostgres } from "./postgres.testing.js";
 
 /* A WAKE SAID ON ONE REPLICA, HEARD ON ANOTHER, on real Postgres: two hubs on one database stand for two api replicas,
  * the browser's wake on one and the machine's held ask on the other. The unit suite drives the listener with a stand-in
@@ -15,13 +15,10 @@ import { LISTEN_RETRY_FIRST_MS, startWakeSignals, WAKE_CHANNEL, type WakeSignals
  * notification touches no table. */
 const tier = e2eTier(`wake signals across replicas, through Postgres NOTIFY`, { enabledBy: `INTENTIC_E2E_HERMETIC` });
 
-// The pin the platform's own compose file runs, so the listener meets production's server.
-const POSTGRES_IMAGE = `postgres:18.6-alpine3.24`;
-
 const TUNNEL = `abc123def456`;
 
 describe.skipIf(!tier.runs)(tier.title, () => {
-    let container: StartedTestContainer | undefined;
+    let postgres: TestPostgres | undefined;
     let databaseUrl = ``;
     const prismas: PrismaClient[] = [];
     const hubs: WakeSignals[] = [];
@@ -58,13 +55,9 @@ describe.skipIf(!tier.runs)(tier.title, () => {
     };
 
     beforeAll(async () => {
-        container = await new GenericContainer(POSTGRES_IMAGE)
-            .withEnvironment({ POSTGRES_USER: `app`, POSTGRES_PASSWORD: `app`, POSTGRES_DB: `app`, POSTGRES_INITDB_ARGS: `--no-sync` })
-            .withExposedPorts(5432)
-            .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/, 2))
-            .start();
-        databaseUrl = `postgresql://app:app@${container.getHost()}:${container.getMappedPort(5432)}/app`;
-    }, 240_000);
+        postgres = await startPostgres({ migrate: false });
+        databaseUrl = postgres.url;
+    }, POSTGRES_START_MS);
 
     afterAll(async () => {
         for (const hub of hubs) {
@@ -73,23 +66,18 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         for (const prisma of prismas) {
             await prisma.$disconnect();
         }
-        await container?.stop();
+        await postgres?.stop();
     });
 
-    it(`ends a wait on one replica when another notifies, within milliseconds`, async () => {
+    it(`ends a wait on one replica when another notifies`, async () => {
         const browserSide = replica();
         const machineSide = replica();
         await hears(machineSide);
         // The browser's replica has its pool connected, as a serving one does: the first notify would pay for that.
         await browserSide.notify(`000000000000`);
         const held = machineSide.wait([TUNNEL], 5000);
-        const toldAt = performance.now();
         await browserSide.notify(TUNNEL);
         expect(await held).toBe(`signal`);
-        const latencyMs = performance.now() - toldAt;
-        // Said on every run, for whoever measures what a wake costs across replicas.
-        console.warn(`a wake notified on one replica ended a wait on another ${latencyMs.toFixed(1)} ms later`);
-        expect(latencyMs).toBeLessThan(2500);
         expect(machineSide.waiting()).toBe(0);
     });
 

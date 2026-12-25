@@ -1,15 +1,14 @@
 import type { WalletCardIssued } from "@intentic/api-contract/ingress";
 import type { PrismaClient } from "@intentic/prisma";
 import { merchantHostOf } from "@intentic/sandbox-contract/protocol/cards/card-purchase";
-import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { parseJsonWith } from "@intentic/base/json";
 import { type Context, Hono } from "hono";
 import type { Logger } from "pino";
 import { z } from "zod";
 import type { Config } from "../../config.js";
-import { ingressServer } from "../../ingress.js";
 import { verifyStripeSignature } from "../../sandbox/hosted/plan/hosted-plan-stripe.js";
 import { ISSUERS } from "./card-issuers.js";
+import { type WalletCaller, walletDoor } from "../wallet.routes.js";
 import { cancelCard, CardRefused, cardsOf, catchUpCard, isRepeatOf, issueCard, type OpenRequest, openCard, revealCard, type Served } from "./card-lifecycle.js";
 import { CARDS_OFF, type CardKit, cardsEnabled, issuingAvailable, RailError, railAvailable, railsOf } from "./card-rails.js";
 import { type CardRecord, cardRowOf, cardSelect, isOpen } from "./card-store.js";
@@ -22,8 +21,6 @@ import { AuthorizationSchema, decideAuthorization, onAuthorizationRecorded, onTr
  * row's writing, and a card's details go only to the sandbox that asked, only while the card is live. Plus Stripe's
  * webhook for Issuing (card-webhook.ts). All of it 404s while the platform offers no card rail. */
 
-type Admitted = { readonly ok: true; readonly ownerId: string; readonly sandboxId: string } | { readonly ok: false; readonly reason: string };
-
 export interface WalletCardDeps {
     readonly config: Config;
     readonly prisma: PrismaClient;
@@ -34,17 +31,7 @@ export interface WalletCardDeps {
 
 type Env = { Variables: { logger: Logger } };
 
-// Who is asking, or 404 for a platform with no card rail and for an unknown token alike.
-const admit = async (config: Config, prisma: PrismaClient, token: string | undefined): Promise<Admitted> => {
-    if (!cardsEnabled(config)) {
-        return { ok: false, reason: CARDS_OFF };
-    }
-    const sandbox = token === undefined ? null : await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) }, select: { id: true, ownerId: true } });
-    return sandbox === null ? { ok: false, reason: `unknown sandbox` } : { ok: true, ownerId: sandbox.ownerId, sandboxId: sandbox.id };
-};
-
-const issuedOf = (served: Served): WalletCardIssued =>
-    served.credentials === undefined ? { card: cardRowOf(served.card) } : { card: cardRowOf(served.card), credentials: served.credentials };
+const issuedOf = (served: Served): WalletCardIssued => ({ card: cardRowOf(served.card), credentials: served.credentials });
 
 // A card made earlier for the same purchase, answered again: caught up with its rail, with its details when it is live
 // and this is the sandbox that asked.
@@ -129,7 +116,7 @@ const recorded = async (kit: CardKit, event: CardEvent): Promise<void> => {
 // The caller's card by id: 404 for none of the account's, 403 for one another of its sandboxes asked for.
 const callerCard = async (
     prisma: PrismaClient,
-    caller: { readonly ownerId: string; readonly sandboxId: string },
+    caller: WalletCaller,
     ask: { readonly cardId: string; readonly onlyTheAsker: string },
 ): Promise<{ readonly card: CardRecord } | { readonly status: 403 | 404; readonly message: string }> => {
     const card = await prisma.walletCard.findFirst({ where: { id: ask.cardId, userId: caller.ownerId }, select: cardSelect });
@@ -166,32 +153,16 @@ const cardWebhook = (app: Hono<Env>, deps: { readonly config: Config; readonly k
 
 export const walletCardHttpRoutes = ({ config, prisma, fetch: fetchFn = globalThis.fetch, now = () => new Date() }: WalletCardDeps) => {
     const app = new Hono<Env>();
-    const ingress = ingressServer(app, `/wallet`);
+    const door = walletDoor(app, prisma, cardsEnabled(config) ? undefined : CARDS_OFF);
     const kitOf = (c: Context<Env>): CardKit => ({ config, prisma, fetch: fetchFn, logger: c.get(`logger`), now: now() });
 
-    ingress(`walletCards`, async (c, kit) => {
-        const caller = await admit(config, prisma, kit.connectToken);
-        if (!caller.ok) {
-            return kit.refuse(404, caller.reason);
-        }
-        const parsed = await kit.body();
-        if (parsed === undefined) {
-            return kit.refuse(400, `the cards body must be {"ids"?: [card or purchase ids], "limit"?}`);
-        }
+    door(`walletCards`, `the cards body must be {"ids"?: [card or purchase ids], "limit"?}`, async (c, kit, caller, asked) => {
         const cardKit = kitOf(c);
-        const cards = await cardsOf(cardKit, caller.ownerId, parsed);
+        const cards = await cardsOf(cardKit, caller.ownerId, asked);
         return kit.answer({ rails: await railsOf(cardKit, caller.ownerId), cards: cards.map(cardRowOf) });
     });
 
-    ingress(`walletCardIssue`, async (c, kit) => {
-        const caller = await admit(config, prisma, kit.connectToken);
-        if (!caller.ok) {
-            return kit.refuse(404, caller.reason);
-        }
-        const body = await kit.body();
-        if (body === undefined) {
-            return kit.refuse(400, `the issue body must carry an approvalId, a purchaseId (8 to 64 characters), a rail, the merchant's URL, an amount in minor units and a currency`);
-        }
+    door(`walletCardIssue`, `the issue body must carry an approvalId, a purchaseId (8 to 64 characters), a rail, the merchant's URL, an amount in minor units and a currency`, async (c, kit, caller, body) => {
         const checked = purchaseRefusal(config, body);
         if (!(`merchantHost` in checked)) {
             return kit.refuse(checked.status, checked.message);
@@ -207,15 +178,7 @@ export const walletCardHttpRoutes = ({ config, prisma, fetch: fetchFn = globalTh
         }
     });
 
-    ingress(`walletCardCredentials`, async (c, kit) => {
-        const caller = await admit(config, prisma, kit.connectToken);
-        if (!caller.ok) {
-            return kit.refuse(404, caller.reason);
-        }
-        const body = await kit.body();
-        if (body === undefined) {
-            return kit.refuse(400, `the credentials body must be {"cardId"}`);
-        }
+    door(`walletCardCredentials`, `the credentials body must be {"cardId"}`, async (c, kit, caller, body) => {
         const own = await callerCard(prisma, caller, { cardId: body.cardId, onlyTheAsker: `is served its details` });
         if (!(`card` in own)) {
             return kit.refuse(own.status, own.message);
@@ -235,15 +198,7 @@ export const walletCardHttpRoutes = ({ config, prisma, fetch: fetchFn = globalTh
         return kit.answer(issuedOf(served));
     });
 
-    ingress(`walletCardCancel`, async (c, kit) => {
-        const caller = await admit(config, prisma, kit.connectToken);
-        if (!caller.ok) {
-            return kit.refuse(404, caller.reason);
-        }
-        const body = await kit.body();
-        if (body === undefined) {
-            return kit.refuse(400, `the cancel body must be {"cardId"}`);
-        }
+    door(`walletCardCancel`, `the cancel body must be {"cardId"}`, async (c, kit, caller, body) => {
         const own = await callerCard(prisma, caller, { cardId: body.cardId, onlyTheAsker: `gives it up` });
         if (!(`card` in own)) {
             return kit.refuse(own.status, own.message);

@@ -2,7 +2,7 @@ import type { PrismaClient } from "@intentic/prisma";
 import type { Config } from "../config.js";
 import { DAY_MS } from "../durations.js";
 import { internalAccountMatcher } from "../me/internal-accounts.js";
-import { type Capture, capturePosthog, type EventProperties, type PlatformEvent, posthogConfigured, stableUuid } from "./posthog.js";
+import { capturePosthog, type EventProperties, type PlatformEvent, posthogConfigured, stableUuid } from "./posthog.js";
 
 /* THE PLATFORM'S DAY, IN COUNTS (`platform_daily`, 2026-12-15). One event a day with no person in it: how many accounts
  * were active, how many are new, how many sandboxes checked in, each with and without the team's own accounts
@@ -23,12 +23,13 @@ const both = (name: string, emails: readonly string[], internal: (email: string)
     [`${name}_external`]: emails.filter((email) => !internal(email)).length,
 });
 
-/** The platform's counts for the UTC day `day` (new accounts), and for the 24 hours and 7 days before `now`. */
-export const platformDailyEvent = async (prisma: PrismaClient, config: Config, day: string, now: Date): Promise<PlatformEvent> => {
+/** The platform's counts for the UTC day `day` (new accounts), and for the 24 hours and 7 days before now. */
+const platformDailyEvent = async (prisma: PrismaClient, config: Config, day: string): Promise<PlatformEvent> => {
     const internal = internalAccountMatcher(config);
+    const now = Date.now();
     const dayStart = new Date(`${day}T00:00:00.000Z`);
     const dayEnd = new Date(dayStart.getTime() + DAY_MS);
-    const since = (ms: number) => new Date(now.getTime() - ms);
+    const since = (ms: number) => new Date(now - ms);
     const activeSince = (ms: number) =>
         prisma.user.findMany({
             where: { sessions: { some: { OR: [{ updatedAt: { gte: since(ms) } }, { createdAt: { gte: since(ms) } }] } } },
@@ -61,15 +62,9 @@ export const platformDailyEvent = async (prisma: PrismaClient, config: Config, d
 };
 
 /** Sends the day's event; answers what happened, for the sweep's log line. */
-export const sendPlatformDaily = async (
-    prisma: PrismaClient,
-    config: Config,
-    day: string,
-    now: Date = new Date(),
-    capture: Capture = capturePosthog,
-): Promise<{ readonly sent: boolean; readonly skipped?: string }> => {
+export const sendPlatformDaily = async (prisma: PrismaClient, config: Config, day: string): Promise<{ readonly sent: boolean; readonly skipped?: string }> => {
     if (!posthogConfigured(config)) {
         return { sent: false, skipped: `no PostHog key` };
     }
-    return { sent: await capture(config, [await platformDailyEvent(prisma, config, day, now)]) };
+    return { sent: await capturePosthog(config, await platformDailyEvent(prisma, config, day)) };
 };

@@ -1,3 +1,4 @@
+import { errorMessage } from "@intentic/base/errors";
 import { Hono } from "hono";
 import { FAVICON_ICO_BASE64 } from "./favicon.generated.js";
 
@@ -27,7 +28,7 @@ export const probeRoutes = ({ ping, build }: { readonly ping: () => Promise<void
             await pinged();
             return c.json({ status: `ok`, build });
         } catch (error) {
-            return c.json({ status: `error`, message: error instanceof Error ? error.message : `unknown` }, 503);
+            return c.json({ status: `error`, message: errorMessage(error) }, 503);
         }
     });
     app.get(`/favicon.ico`, (c) => c.body(FAVICON, 200, { "Content-Type": `image/x-icon`, "Cache-Control": `public, max-age=604800, immutable` }));

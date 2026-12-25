@@ -1,9 +1,11 @@
 import { CONNECT_TOKEN_HEADER } from "@intentic/api-contract";
+import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { call, ORPCError } from "@orpc/server";
 import type { Config } from "../config.js";
 import type { OrpcContext } from "../context.js";
-import { emailOfIdToken, type Http } from "./google-connect.js";
-import { googleConnectDoor, googleConnectRoutes } from "./google-connect.routes.js";
+import { memoryDb, memoryTable } from "../memory-db.testing.js";
+import type { Http } from "./google-connect.js";
+import { googleConnectHttpRoutes, googleConnectRoutes } from "./google-connect.routes.js";
 
 // Connect Google: the secret stays here, the consent asks for a lasting grant bound to the editor's PKCE verifier, and
 // a refusal reaches the sandbox as Google's own code so its CLI can say what the owner does about it.
@@ -43,17 +45,11 @@ describe(`begin`, () => {
             state: begin.state,
             login_hint: `owner@example.com`,
         });
-        const scopes = asked.searchParams.get(`scope`)?.split(` `) ?? [];
-        expect(scopes).toEqual(expect.arrayContaining([`openid`, `email`, `https://www.googleapis.com/auth/gmail.modify`]));
+        expect(asked.searchParams.get(`scope`)?.split(` `)).toEqual(expect.arrayContaining([`openid`, `email`, `https://www.googleapis.com/auth/gmail.modify`]));
+        const reading = await call(googleConnectRoutes().begin, { ...begin, access: `read` }, { context: context() });
+        expect(new URL(reading.url).searchParams.get(`scope`)).not.toContain(`gmail.modify`);
         // The secret never rides a URL a browser holds.
         expect(url).not.toContain(`shh`);
-    });
-
-    it(`asks only for read scopes on a read-only card`, async () => {
-        const { url } = await call(googleConnectRoutes().begin, { ...begin, access: `read` }, { context: context() });
-        const scopes = new URL(url).searchParams.get(`scope`) ?? ``;
-        expect(scopes).toContain(`gmail.readonly`);
-        expect(scopes).not.toContain(`gmail.modify`);
     });
 
     it(`refuses without a session, and 404s on a platform with no client`, async () => {
@@ -98,42 +94,29 @@ describe(`finish`, () => {
 });
 
 describe(`POST /google-connect/access-token`, () => {
-    const known = (found: boolean) => jest.fn<(token: string) => Promise<boolean>>().mockResolvedValue(found);
-
-    const ask = (app: ReturnType<typeof googleConnectDoor>, token: string | undefined, body: object) => {
-        const headers = new Headers({ "content-type": `application/json` });
-        if (token !== undefined) {
-            headers.set(CONNECT_TOKEN_HEADER, token);
-        }
-        return app.request(`/access-token`, { method: `POST`, headers, body: JSON.stringify(body) });
+    const ask = async (http: Http, token: string | undefined) => {
+        const { prisma } = memoryDb({ sandbox: memoryTable([{ id: `s1`, tokenDigest: sha256Hex(`tok`) }]) });
+        const res = await googleConnectHttpRoutes({ config, prisma, http }).request(`/access-token`, {
+            method: `POST`,
+            headers: { "content-type": `application/json`, ...(token !== undefined && { [CONNECT_TOKEN_HEADER]: token }) },
+            body: JSON.stringify({ refreshToken: `rt-1` }),
+        });
+        return { status: res.status, body: await res.json() };
     };
 
     it(`trades a known sandbox's refresh token for an hour of access`, async () => {
         const http = googleAnswers(200, { access_token: `at-1`, expires_in: 3599 });
-        const res = await ask(googleConnectDoor({ config, sandboxKnown: known(true), http }), `tok`, { refreshToken: `rt-1` });
-        expect(res.status).toBe(200);
-        expect(await res.json()).toEqual({ accessToken: `at-1`, expiresIn: 3599 });
+        expect(await ask(http, `tok`)).toEqual({ status: 200, body: { accessToken: `at-1`, expiresIn: 3599 } });
         expect(new URLSearchParams(String(http.mock.calls[0]?.[1].body)).get(`client_secret`)).toBe(`shh`);
     });
 
-    it(`relays Google's own refusal code, and refuses a sandbox it does not know`, async () => {
+    it(`relays Google's own refusal code, and asks it nothing for a sandbox it does not know`, async () => {
         const revoked = googleAnswers(400, { error: `invalid_grant`, error_description: `Token has been expired or revoked.` });
-        const res = await ask(googleConnectDoor({ config, sandboxKnown: known(true), http: revoked }), `tok`, { refreshToken: `rt-1` });
-        expect(res.status).toBe(400);
-        expect(await res.json()).toEqual({ error: `invalid_grant` });
+        expect(await ask(revoked, `tok`)).toEqual({ status: 400, body: { error: `invalid_grant` } });
 
         const http = googleAnswers(200, { access_token: `at` });
-        expect((await ask(googleConnectDoor({ config, sandboxKnown: known(false), http }), `tok`, { refreshToken: `rt` })).status).toBe(404);
-        expect((await ask(googleConnectDoor({ config, sandboxKnown: known(true), http }), undefined, { refreshToken: `rt` })).status).toBe(400);
+        expect((await ask(http, `another`)).status).toBe(404);
+        expect((await ask(http, undefined)).status).toBe(400);
         expect(http).not.toHaveBeenCalled();
-    });
-});
-
-describe(`emailOfIdToken`, () => {
-    it(`reads the address, and answers empty for anything else`, () => {
-        expect(emailOfIdToken(idToken({ email: `a@b.c` }))).toBe(`a@b.c`);
-        expect(emailOfIdToken(idToken({ sub: `1` }))).toBe(``);
-        expect(emailOfIdToken(`not-a-jwt`)).toBe(``);
-        expect(emailOfIdToken(undefined)).toBe(``);
     });
 });

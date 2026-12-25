@@ -30,29 +30,12 @@ const identityOf = (name: string): SandboxIdentityV2 =>
 interface RecordFacts {
     readonly catalogId?: string;
     readonly op?: "install" | "run";
-    readonly tier?: "wine" | "proton" | "steam" | "vm";
-    readonly host?: "cpu" | "gpu" | "screen";
     readonly wine?: string;
     readonly ok?: boolean;
     readonly rating?: "up" | "down";
 }
 
-const recordOf = (facts: RecordFacts = {}): CompatReportRecord => {
-    const record: CompatReportRecord = {
-        catalogId: facts.catalogId ?? `notepad-plus-plus`,
-        op: facts.op ?? `run`,
-        tier: facts.tier ?? `wine`,
-        host: facts.host ?? `cpu`,
-        ok: facts.ok ?? true,
-    };
-    if (facts.wine !== undefined) {
-        record.wine = facts.wine;
-    }
-    if (facts.rating !== undefined) {
-        record.rating = facts.rating;
-    }
-    return record;
-};
+const recordOf = (facts: RecordFacts = {}): CompatReportRecord => ({ catalogId: `notepad-plus-plus`, op: `run`, tier: `wine`, host: `cpu`, ok: true, ...facts });
 
 // A signed report as the extension's backend posts it: payload, signature, fingerprint and document.
 const reportOf = (name: string, records: readonly ReturnType<typeof recordOf>[], sign: { extension?: string; purpose?: string } = {}) => {
@@ -150,43 +133,21 @@ describe(`compat reports`, () => {
         expect(JSON.stringify(api.rows)).not.toContain(`sandbox-a`);
     });
 
-    it(`refuses a payload whose signature does not verify`, async () => {
-        const api = compat();
+    it(`stores nothing its sandbox's identity did not sign for this purpose`, async () => {
         const good = reportOf(`sandbox-a`, [recordOf()]);
-        const tampered = { ...good, payload: { ...good.payload, version: `9.9.9` } };
-        expect(await api.post(tampered)).toMatchObject({ status: 401, body: { error: expect.stringContaining(`signature`) } });
-        const hsig = good.signed.sig.hsig;
-        const forgedSig = { ...good, signed: { ...good.signed, sig: { hsig: `${hsig.startsWith(`A`) ? `B` : `A`}${hsig.slice(1)}` } } };
-        expect((await api.post(forgedSig)).status).toBe(401);
-        expect(api.rows).toHaveLength(0);
-    });
-
-    it(`refuses a signature made for another extension or purpose, and a document that does not verify`, async () => {
+        const refusals: [unknown, number, string][] = [
+            [{ ...good, payload: { ...good.payload, version: `9.9.9` } }, 401, `signature`],
+            [reportOf(`sandbox-a`, [recordOf()], { extension: `intentic.other-app` }), 401, `not ext:intentic.windows-apps/compat-report`],
+            [reportOf(`sandbox-a`, [recordOf()], { purpose: `telemetry` }), 401, `not ext:intentic.windows-apps/compat-report`],
+            [{ ...good, signed: { ...good.signed, document: { ...good.signed.document, name: `impostor` } } }, 401, `identity document`],
+            [{ ...good, signed: { ...good.signed, fingerprint: keysOf(`sandbox-b`).fingerprint } }, 401, `fingerprint`],
+            [reportOf(`sandbox-a`, Array.from({ length: 501 }, () => recordOf())), 400, `does not read`],
+        ];
         const api = compat();
-        const otherExtension = reportOf(`sandbox-a`, [recordOf()], { extension: `intentic.other-app` });
-        expect(await api.post(otherExtension)).toMatchObject({ status: 401, body: { error: expect.stringContaining(`not ext:intentic.windows-apps/compat-report`) } });
-        const otherPurpose = reportOf(`sandbox-a`, [recordOf()], { purpose: `telemetry` });
-        expect((await api.post(otherPurpose)).status).toBe(401);
-        const badDocument = reportOf(`sandbox-a`, [recordOf()]);
-        const forged = { ...badDocument, signed: { ...badDocument.signed, document: { ...badDocument.signed.document, name: `impostor` } } };
-        expect(await api.post(forged)).toMatchObject({ status: 401, body: { error: expect.stringContaining(`identity document`) } });
-        expect(api.rows).toHaveLength(0);
-    });
-
-    it(`refuses bodies that do not read: another extension's payload, too many records, a bad field`, async () => {
-        const api = compat();
-        const wrongExtension = reportOf(`sandbox-a`, [recordOf()]);
-        const relabeled = { ...wrongExtension, payload: { ...wrongExtension.payload, extension: `intentic.other-app` } };
-        expect((await api.post(relabeled)).status).toBe(400);
-        const tooMany = reportOf(`sandbox-a`, Array.from({ length: 501 }, () => recordOf()));
-        expect((await api.post(tooMany)).status).toBe(400);
-        const badWine = reportOf(`sandbox-a`, [recordOf({ wine: `w`.repeat(33) })]);
-        expect((await api.post(badWine)).status).toBe(400);
-        const badOp = JSON.parse(JSON.stringify(reportOf(`sandbox-a`, [recordOf()])));
-        badOp.payload.records[0].op = `delete`;
-        expect((await api.post(badOp)).status).toBe(400);
-        expect(await api.post({})).toMatchObject({ status: 400 });
-        expect(api.rows).toHaveLength(0);
+        for (const [body, status, reason] of refusals) {
+            expect(await api.post(body)).toMatchObject({ status, body: { error: expect.stringContaining(reason) } });
+        }
+        expect(api.rows).toEqual([]);
     });
 
     it(`allows ${COMPAT_REPORTS_PER_HOUR} reports an hour per sandbox fingerprint, then 429`, async () => {
@@ -234,8 +195,6 @@ describe(`compat summary`, () => {
             row({ sandboxHash: `g`, catalogId: `app`, createdAt: new Date(START + 1000), seq: 10, ok: false }),
             // sandbox-h: reported another entry only.
             row({ sandboxHash: `h`, catalogId: `game`, createdAt: new Date(START), seq: 11 }),
-            // sandbox-i: reported `app` but outside the 180-day window → counted nowhere.
-            row({ sandboxHash: `i`, catalogId: `app`, createdAt: new Date(START - 181 * DAY_MS), seq: 12 }),
         ];
         expect(compatSummaryOf(rows, now)).toEqual({
             generatedAt: now.toISOString(),

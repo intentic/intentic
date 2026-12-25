@@ -18,7 +18,7 @@ const withoutInlineComment = (raw: string): string => {
 };
 
 // Comma-separated list with no spaces in an entry; the keys and the models parse the same way.
-export const listed = (raw: string): string[] =>
+const listed = (raw: string): string[] =>
     withoutInlineComment(raw)
         .split(`,`)
         .map((entry) => entry.trim())
@@ -72,7 +72,7 @@ const responseWithin = async (fetchFn: Fetcher, url: string, init: RequestInit, 
     }
 };
 
-export interface RepairCall {
+interface RepairCall {
     readonly url: string;
     readonly keys: readonly string[];
     // Candidate models in preference order, each its own quota bucket upstream.
@@ -84,12 +84,12 @@ export interface RepairCall {
 /** The last response any (model, key) pair gave, or undefined when none answered at all. Walks the models in order and,
  * within each, the keys; a refusal tries the next key, and silence moves to the next model, since a model that hangs
  * hangs on every key. */
-export const callRepairModel = async (fetchFn: Fetcher, call: RepairCall, now: () => number = Date.now): Promise<Response | undefined> => {
-    const deadline = now() + WALK_DEADLINE_MS;
+export const callRepairModel = async (fetchFn: Fetcher, call: RepairCall): Promise<Response | undefined> => {
+    const deadline = Date.now() + WALK_DEADLINE_MS;
     let last: Response | undefined;
     walk: for (const model of call.models) {
         for (const key of call.keys) {
-            const remaining = deadline - now();
+            const remaining = deadline - Date.now();
             if (remaining <= 0) {
                 break walk;
             }

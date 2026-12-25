@@ -1,3 +1,4 @@
+import { errorMessage } from "@intentic/base/errors";
 import type { WalletSignSvmBodySchema } from "@intentic/api-contract/ingress";
 import { walletApprovalDigest } from "@intentic/sandbox-contract/protocol/wallet/wallet-approval";
 import { checkSvmPayment, decodeSvmBase64, isSignedAs, SvmDecodeError, type SvmTransaction } from "@intentic/sandbox-contract/protocol/solana/x402-svm";
@@ -33,11 +34,6 @@ export interface SvmSignDeps {
     readonly mint: (request: MintRequest) => Promise<Minted | { readonly status: 403 | 409 | 428 | 503; readonly message: string }>;
 }
 
-export interface SvmCaller {
-    readonly ownerId: string;
-    readonly sandboxId: string;
-}
-
 export type SvmSignAnswer =
     | { readonly ok: true; readonly transaction: string; readonly paymentId: string }
     | { readonly ok: false; readonly status: 400 | 403 | 404 | 409 | 428 | 502 | 503; readonly message: string };
@@ -56,7 +52,7 @@ const decoded = (base64: string): { readonly ok: true; readonly transaction: Svm
     }
 };
 
-export const signSvmPayment = async (deps: SvmSignDeps, caller: SvmCaller, body: z.output<typeof WalletSignSvmBodySchema>): Promise<SvmSignAnswer> => {
+export const signSvmPayment = async (deps: SvmSignDeps, caller: { readonly ownerId: string; readonly sandboxId: string }, body: z.output<typeof WalletSignSvmBodySchema>): Promise<SvmSignAnswer> => {
     const { network, amountUsd, payTo } = body;
     const host = policyHost(body.host);
     const known = solanaUsdcNetworkOf(network);
@@ -128,7 +124,7 @@ export const signSvmPayment = async (deps: SvmSignDeps, caller: SvmCaller, body:
     } catch (error) {
         await unmint(deps.prisma, minted, deps.logger);
         deps.logger.warn({ err: error }, `wallet sign-svm failed`);
-        return refused(502, error instanceof Error ? error.message : `the signature could not be produced`);
+        return refused(502, errorMessage(error));
     }
     // The custody provider's answer, held to the transaction the platform checked: the same message, signed by this wallet.
     if (!isSignedAs(signed, transaction.messageBytes, wallet.address)) {

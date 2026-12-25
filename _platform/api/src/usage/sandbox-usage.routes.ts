@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
-import type { SandboxConfiguration, SandboxUsage } from "@intentic/api-contract/ingress";
+import type { IngressRouteName, SandboxConfiguration, SandboxUsage } from "@intentic/api-contract/ingress";
 import type { PrismaClient } from "@intentic/prisma";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { Hono } from "hono";
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import { DAY_MS } from "../durations.js";
-import { ingressServer } from "../ingress.js";
+import { type IngressHandler, type IngressKit, ingressServer, withToken } from "../ingress.js";
 import { internalAccountMatcher } from "../me/internal-accounts.js";
-import { type Capture, capturePosthog, type EventProperties, flatProperties, type PlatformEvent, posthogConfigured, sandboxAnalyticsId, stableUuid } from "./posthog.js";
+import { capturePosthog, type EventProperties, flatProperties, type PlatformEvent, posthogConfigured, sandboxAnalyticsId, stableUuid } from "./posthog.js";
 
 /* A SANDBOX'S DAY, FORWARDED (`POST /sandbox/usage`, 2026-12-15). A sandbox whose owner leaves `productAnalytics` on sends
  * yesterday's usage once a day (api-contract usage-schemas.ts: counts only, keyed by names Intentic defines); this turns
@@ -26,13 +26,6 @@ import { type Capture, capturePosthog, type EventProperties, flatProperties, typ
  * it. The platform keeps none of it. */
 
 type UsageEnv = { Variables: { logger: Logger } };
-
-export interface SandboxUsageDeps {
-    readonly config: Config;
-    readonly prisma: PrismaClient;
-    readonly capture?: Capture;
-    readonly now?: () => Date;
-}
 
 // How far back a day may be: a sandbox keeps a week of counts to send, and a day of slack covers its clock.
 const OLDEST_DAY_MS = 8 * DAY_MS;
@@ -83,12 +76,12 @@ const sandboxUsageEvent = (config: Pick<Config, "betterAuth">, sandbox: Reporter
 };
 
 /** The event a sandbox's setup becomes, with the names it changed as lists a dashboard breaks down by. */
-const sandboxConfigurationEvent = (config: Pick<Config, "betterAuth">, sandbox: Reporter, configuration: SandboxConfiguration, at: Date): PlatformEvent => {
+const sandboxConfigurationEvent = (config: Pick<Config, "betterAuth">, sandbox: Reporter, configuration: SandboxConfiguration): PlatformEvent => {
     const { version, changed, ...parts } = configuration;
     return {
         event: `sandbox_configuration`,
         distinctId: sandboxAnalyticsId(config, sandbox.id),
-        timestamp: at.toISOString(),
+        timestamp: new Date().toISOString(),
         uuid: randomUUID(),
         properties: {
             ...flatProperties(parts),
@@ -99,74 +92,72 @@ const sandboxConfigurationEvent = (config: Pick<Config, "betterAuth">, sandbox: 
     };
 };
 
-export const sandboxUsageHttpRoutes = ({ config, prisma, capture = capturePosthog, now = () => new Date() }: SandboxUsageDeps) => {
+export const sandboxUsageHttpRoutes = ({ config, prisma }: { readonly config: Config; readonly prisma: PrismaClient }) => {
     const app = new Hono<UsageEnv>();
     const ingress = ingressServer(app);
     const internal = internalAccountMatcher(config);
     const forwarded = new Set<string>();
 
-    const reporterOf = async (token: string): Promise<Reporter | undefined> => {
-        const sandbox = await prisma.sandbox.findUnique({
-            where: { tokenDigest: sha256Hex(token) },
-            select: { id: true, daemonVersion: true, owner: { select: { email: true } }, hosted: { select: { id: true } } },
+    // A handler for a report from a sandbox this platform knows.
+    const forReporter = <K extends IngressRouteName>(
+        handler: (kit: IngressKit<K>, sandbox: Reporter, logger: Logger) => Promise<Response>,
+    ): IngressHandler<UsageEnv, K> =>
+        withToken(async (c, kit, token) => {
+            const sandbox = await prisma.sandbox.findUnique({
+                where: { tokenDigest: sha256Hex(token) },
+                select: { id: true, daemonVersion: true, owner: { select: { email: true } }, hosted: { select: { id: true } } },
+            });
+            return sandbox === null
+                ? kit.refuse(404, `unknown sandbox`)
+                : handler(
+                      kit,
+                      { id: sandbox.id, hosted: sandbox.hosted !== null, internal: internal(sandbox.owner.email), daemonVersion: sandbox.daemonVersion },
+                      c.get(`logger`),
+                  );
         });
-        return sandbox === null
-            ? undefined
-            : { id: sandbox.id, hosted: sandbox.hosted !== null, internal: internal(sandbox.owner.email), daemonVersion: sandbox.daemonVersion };
-    };
 
-    ingress(`sandboxUsage`, async (c, kit) => {
-        const token = kit.connectToken;
-        if (token === undefined) {
-            return kit.refuse(400, `missing token`);
-        }
-        const sandbox = await reporterOf(token);
-        if (sandbox === undefined) {
-            return kit.refuse(404, `unknown sandbox`);
-        }
-        const summary = await kit.body();
-        if (summary === undefined) {
-            return kit.refuse(400, `a usage summary names its day and counts what was used, by the names Intentic defines`);
-        }
-        const at = now().getTime();
-        const dayStart = Date.parse(`${summary.day}T00:00:00Z`);
-        if (!(dayStart > at - OLDEST_DAY_MS && dayStart <= at)) {
-            return kit.refuse(400, `a usage summary covers one of the last seven finished days`);
-        }
-        const key = `${sandbox.id}:${summary.day}`;
-        if (!posthogConfigured(config) || forwarded.has(key)) {
+    ingress(
+        `sandboxUsage`,
+        forReporter(async (kit, sandbox, logger) => {
+            const summary = await kit.body();
+            if (summary === undefined) {
+                return kit.refuse(400, `a usage summary names its day and counts what was used, by the names Intentic defines`);
+            }
+            const at = Date.now();
+            const dayStart = Date.parse(`${summary.day}T00:00:00Z`);
+            if (!(dayStart > at - OLDEST_DAY_MS && dayStart <= at)) {
+                return kit.refuse(400, `a usage summary covers one of the last seven finished days`);
+            }
+            const key = `${sandbox.id}:${summary.day}`;
+            if (!posthogConfigured(config) || forwarded.has(key)) {
+                return kit.answer({ ok: true });
+            }
+            if (!(await capturePosthog(config, sandboxUsageEvent(config, sandbox, summary)))) {
+                logger.warn({ sandboxId: sandbox.id, day: summary.day }, `sandbox usage: PostHog did not take the day's event`);
+                return kit.refuse(502, `the usage summary could not be forwarded; send it again later`);
+            }
+            if (forwarded.size >= FORWARDED_KEPT) {
+                forwarded.clear();
+            }
+            forwarded.add(key);
             return kit.answer({ ok: true });
-        }
-        if (!(await capture(config, [sandboxUsageEvent(config, sandbox, summary)]))) {
-            c.get(`logger`).warn({ sandboxId: sandbox.id, day: summary.day }, `sandbox usage: PostHog did not take the day's event`);
-            return kit.refuse(502, `the usage summary could not be forwarded; send it again later`);
-        }
-        if (forwarded.size >= FORWARDED_KEPT) {
-            forwarded.clear();
-        }
-        forwarded.add(key);
-        return kit.answer({ ok: true });
-    });
+        }),
+    );
 
-    ingress(`sandboxConfiguration`, async (c, kit) => {
-        const token = kit.connectToken;
-        if (token === undefined) {
-            return kit.refuse(400, `missing token`);
-        }
-        const sandbox = await reporterOf(token);
-        if (sandbox === undefined) {
-            return kit.refuse(404, `unknown sandbox`);
-        }
-        const configuration = await kit.body();
-        if (configuration === undefined) {
-            return kit.refuse(400, `a configuration holds the words, switches and rounded sizes Intentic defines, and nothing else`);
-        }
-        if (posthogConfigured(config) && !(await capture(config, [sandboxConfigurationEvent(config, sandbox, configuration, now())]))) {
-            c.get(`logger`).warn({ sandboxId: sandbox.id }, `sandbox configuration: PostHog did not take the event`);
-            return kit.refuse(502, `the configuration could not be forwarded; send it again later`);
-        }
-        return kit.answer({ ok: true });
-    });
+    ingress(
+        `sandboxConfiguration`,
+        forReporter(async (kit, sandbox, logger) => {
+            const configuration = await kit.body();
+            if (configuration === undefined) {
+                return kit.refuse(400, `a configuration holds the words, switches and rounded sizes Intentic defines, and nothing else`);
+            }
+            if (posthogConfigured(config) && !(await capturePosthog(config, sandboxConfigurationEvent(config, sandbox, configuration)))) {
+                logger.warn({ sandboxId: sandbox.id }, `sandbox configuration: PostHog did not take the event`);
+                return kit.refuse(502, `the configuration could not be forwarded; send it again later`);
+            }
+            return kit.answer({ ok: true });
+        }),
+    );
 
     return app;
 };

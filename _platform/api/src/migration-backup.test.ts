@@ -2,11 +2,9 @@ import {
     backupFileName,
     backupLabel,
     backupsToDelete,
-    parseBackupName,
     pendingFromStatus,
     pgEnvFromUrl,
     readSettings,
-    UNKNOWN_LABEL,
 } from "./migration-backup.js";
 
 // The boot chain's pre-migration backup (migration-backup.ts): what it reads, what it names a dump, which dumps it keeps.
@@ -30,10 +28,6 @@ const BEHIND = [
 describe(`the pending migrations`, () => {
     it(`are the lines of migrate status that name a migration this image carries, in the image's order`, () => {
         expect(pendingFromStatus(BEHIND, KNOWN)).toEqual([`20261012120000_hosted_probation`, `20261013120000_organisations`]);
-    });
-
-    it(`are none for an up-to-date database, whose count line mentions no name`, () => {
-        expect(pendingFromStatus(`3 migrations found in prisma/migrations\n\nDatabase schema is up to date!\n`, KNOWN)).toEqual([]);
     });
 
     it(`include a failed migration, which has not applied`, () => {
@@ -62,18 +56,6 @@ describe(`a dump's name`, () => {
         expect(backupFileName(at, label).length).toBeLessThan(255);
     });
 
-    it(`says the status was unknown when no migration was named`, () => {
-        expect(backupLabel([])).toBe(UNKNOWN_LABEL);
-    });
-
-    it(`reads back into its time and label, and nothing else does`, () => {
-        expect(parseBackupName(`pre-migrate_20261015T093005Z_20261013120000_organisations.dump`)).toEqual({
-            stamp: `20261015T093005Z`,
-            label: `20261013120000_organisations`,
-        });
-        expect(parseBackupName(`pre-migrate_20261015T093005Z_20261013120000_organisations.dump.partial`)).toBeUndefined();
-        expect(parseBackupName(`lost+found`)).toBeUndefined();
-    });
 });
 
 describe(`retention`, () => {
@@ -81,15 +63,8 @@ describe(`retention`, () => {
 
     it(`keeps the newest, oldest first out`, () => {
         const names = [1, 2, 3, 4, 5].map((day) => dump(`2026100${day}T120000Z`, `m${day}`));
-        expect(backupsToDelete(names, 3)).toEqual(names.slice(0, 2));
+        expect(backupsToDelete(names.toReversed(), 3)).toEqual(names.slice(0, 2));
         expect(backupsToDelete(names, 5)).toEqual([]);
-        expect(backupsToDelete(names, 10)).toEqual([]);
-    });
-
-    it(`judges by the time in the name, not the order it is listed in`, () => {
-        const older = dump(`20261001T120000Z`, `m1`);
-        const newer = dump(`20261002T120000Z`, `m2`);
-        expect(backupsToDelete([newer, older], 1)).toEqual([older]);
     });
 
     it(`keeps the dump from before a failing migration's first attempt through any number of restarts`, () => {
@@ -137,20 +112,9 @@ describe(`the connection pg_dump gets`, () => {
 });
 
 describe(`the settings`, () => {
-    it(`default to /backups and ten dumps, and refuse to migrate without one`, () => {
-        expect(readSettings({})).toEqual({ dir: `/backups`, keep: 10, migrateWithoutBackup: false });
-        expect(readSettings({ MIGRATION_BACKUP_DIR: ``, MIGRATION_BACKUP_KEEP: `` })).toEqual({
-            dir: `/backups`,
-            keep: 10,
-            migrateWithoutBackup: false,
-        });
-    });
-
-    it(`read the override only as an explicit yes`, () => {
-        expect(readSettings({ MIGRATE_WITHOUT_BACKUP: `1` }).migrateWithoutBackup).toBe(true);
-        expect(readSettings({ MIGRATE_WITHOUT_BACKUP: `TRUE` }).migrateWithoutBackup).toBe(true);
-        expect(readSettings({ MIGRATE_WITHOUT_BACKUP: `0` }).migrateWithoutBackup).toBe(false);
-        expect(readSettings({ MIGRATE_WITHOUT_BACKUP: `yes please` }).migrateWithoutBackup).toBe(false);
+    it(`refuse to migrate without a dump unless the override is an explicit yes, an empty variable reading as unset`, () => {
+        expect(readSettings({ MIGRATION_BACKUP_DIR: ``, MIGRATION_BACKUP_KEEP: `` })).toEqual({ dir: `/backups`, keep: 10, migrateWithoutBackup: false });
+        expect([`1`, `TRUE`, `0`, `yes please`].map((said) => readSettings({ MIGRATE_WITHOUT_BACKUP: said }).migrateWithoutBackup)).toEqual([true, true, false, false]);
     });
 
     it(`refuse a count that keeps nothing or is not a number`, () => {

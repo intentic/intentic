@@ -38,10 +38,11 @@ import { sandboxUsageHttpRoutes } from "./usage/sandbox-usage.routes.js";
 import type { Config } from "./config.js";
 import { buildOrpcContext, type OrpcContext } from "./context.js";
 import { rpcAnswer, rpcExpectationRefusal } from "./device-sessions/device-sessions.js";
-import { ingressServer } from "./ingress.js";
+import { ingressServer, withToken } from "./ingress.js";
 import { sandboxIdFromToken, sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { localDaemonPort } from "@intentic/sandbox-run";
 import { decryptSecret } from "./crypto.js";
+import { errorMessage } from "@intentic/base/errors";
 import { reportHostedBuild } from "./sandbox/hosted/build/hosted-build.js";
 import { LOG_TAIL_BYTES, REPORT_HEADERS } from "./sandbox/hosted/build/hosted-build-script.js";
 import type { Logger } from "pino";
@@ -76,11 +77,12 @@ const hostOf = (url: string): string | undefined => (URL.canParse(url) ? new URL
 // payload or hosted machine); an attach-only row has no derivation and pins on whatever announce first records.
 const expectedDaemonHost = (
     config: Config,
-    sandbox: { token: string; setupPayload: unknown; daemonUrl: string | null; hosted?: { id: string } | null },
+    token: string,
+    sandbox: { setupPayload: unknown; daemonUrl: string | null; hosted?: { id: string } | null },
 ): string | undefined => {
     const handedAGrant = sandbox.setupPayload !== null || (sandbox.hosted ?? null) !== null;
     if (handedAGrant && ingressEnabled(config)) {
-        return sandboxHostname(config.ingress.zone, decryptSecret(config, sandbox.token));
+        return sandboxHostname(config.ingress.zone, token);
     }
     return sandbox.daemonUrl === null ? undefined : hostOf(sandbox.daemonUrl);
 };
@@ -243,124 +245,121 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     // (2026-10-05) A daemon sends it again every hour once registered, so `lastSeenAt` is its heartbeat rather than its
     // registration; and one new enough names which copy it is, which the row keeps to tell two containers on one token
     // apart from one that restarted (announce-copies.ts).
-    ingress(`announce`, async (c, kit) => {
-        const token = kit.connectToken;
-        if (token === undefined) {
-            return kit.refuse(400, `missing token`);
-        }
-        const body = await kit.body();
-        if (body === undefined) {
-            return kit.refuse(400, `daemonUrl must be an https URL`);
-        }
-        const { daemonUrl } = body;
-        // Stored as the daemon names itself; null for a daemon too old to say, so the row never keeps a stale one.
-        const version = DaemonVersionSchema.safeParse(body.version);
-        if (!version.success && body.version !== undefined) {
-            c.get(`logger`).warn({ version: String(body.version).slice(0, 80) }, `announce: the version named is not one; not stored`);
-        }
-        // `hosted` rides along: a hosted machine's address is ours by construction, and its row is what says so.
-        const sandbox = await prisma.sandbox.findUnique({
-            where: { tokenDigest: sha256Hex(token) },
-            select: ANNOUNCE_COLUMNS,
-        });
-        if (!sandbox) {
-            const tunnelId = sandboxIdFromToken(token);
-            return tunnelId !== undefined && (await isTombstoned(prisma, tunnelId))
-                ? kit.refuse(410, `this sandbox was deleted`)
-                : kit.refuse(404, `unknown sandbox`);
-        }
-        // Pinned to the address already known for this sandbox; a mismatch is refused and recorded, nothing else moves.
-        const expected = expectedDaemonHost(config, sandbox);
-        if (expected !== undefined && hostOf(daemonUrl) !== expected) {
-            c.get(`logger`).warn({ sandboxId: sandbox.id, announced: hostOf(daemonUrl), expected }, `announce rejected: daemonUrl host mismatch`);
-            await prisma.sandbox.updateMany({
-                where: { id: sandbox.id, tokenDigest: sha256Hex(token) },
-                data: { announceRefusal: { announced: hostOf(daemonUrl) ?? daemonUrl, expected } },
+    ingress(
+        `announce`,
+        withToken(async (c, kit, token) => {
+            const body = await kit.body();
+            if (body === undefined) {
+                return kit.refuse(400, `daemonUrl must be an https URL`);
+            }
+            const { daemonUrl } = body;
+            // Stored as the daemon names itself; null for a daemon too old to say, so the row never keeps a stale one.
+            const version = DaemonVersionSchema.safeParse(body.version);
+            if (!version.success && body.version !== undefined) {
+                c.get(`logger`).warn({ version: String(body.version).slice(0, 80) }, `announce: the version named is not one; not stored`);
+            }
+            // `hosted` rides along: a hosted machine's address is ours by construction, and its row is what says so.
+            const sandbox = await prisma.sandbox.findUnique({
+                where: { tokenDigest: sha256Hex(token) },
+                select: ANNOUNCE_COLUMNS,
             });
-            return kit.refuse(409, `this sandbox announces at ${expected}`);
-        }
-        // Which copy this is, beside the last other one that announced; a daemon too old to say leaves the record as it is.
-        const now = new Date();
-        const copy = announcedCopyOf(body);
-        const copies =
-            copy === undefined
-                ? undefined
-                : noteAnnounce({ seen: seenCopiesOf(sandbox.seenInstances), duplicateSince: sandbox.duplicateSince }, copy, now);
-        if (copies !== undefined && copies.duplicateSince !== null && sandbox.duplicateSince === null) {
-            c.get(`logger`).warn(
-                { sandboxId: sandbox.id, copies: copies.seen },
-                `announce: two copies of this sandbox are running side by side on one token`,
-            );
-        }
-        // What it writes, the moments written once among it (announce-row.ts).
-        const heard = heardOf(body, version.success ? version.data : null, copies);
-        const announced = await prisma.sandbox.updateMany({
-            where: { id: sandbox.id, tokenDigest: sha256Hex(token) },
-            data: announcedRow(sandbox, heard, now),
-        });
-        if (announced.count === 0) {
-            return kit.refuse(404, `unknown sandbox`);
-        }
-        // A daemon that announces is awake: nothing it let the platform hold while it slept is held any longer (2026-11-27).
-        await releaseSleepWatches(prisma, sandbox.id);
-        // With the identity keys for the platform's assertions (sign-in.ts, hybrid-keys.ts), the row's id for opening it offline, the digest
-        // of its name and logo (ingress-schemas.ts), its owner's domain (sandbox-domain.ts), and whether this copy is the one that
-        // runs it (active-host-announce.ts).
-        return kit.answer({
-            ok: true as const,
-            ...(await identityField(prisma)),
-            platformId: sandbox.id,
-            identityKey: identityKeyOf(config),
-            identityKeyPq: identityKeyPqOf(config),
-            presentationDigest: await presentationDigest(sandbox.name, sandbox.image),
-            ...(await announcedDomain(prisma, sandbox, heard.ownDomains, now)),
-            ...(await announceActive(prisma, { sandbox, copy, body, now, logger: c.get(`logger`) })),
-        });
-    });
+            if (!sandbox) {
+                const tunnelId = sandboxIdFromToken(token);
+                return tunnelId !== undefined && (await isTombstoned(prisma, tunnelId))
+                    ? kit.refuse(410, `this sandbox was deleted`)
+                    : kit.refuse(404, `unknown sandbox`);
+            }
+            // Pinned to the address already known for this sandbox; a mismatch is refused and recorded, nothing else moves.
+            const expected = expectedDaemonHost(config, token, sandbox);
+            if (expected !== undefined && hostOf(daemonUrl) !== expected) {
+                c.get(`logger`).warn({ sandboxId: sandbox.id, announced: hostOf(daemonUrl), expected }, `announce rejected: daemonUrl host mismatch`);
+                await prisma.sandbox.updateMany({
+                    where: { id: sandbox.id, tokenDigest: sha256Hex(token) },
+                    data: { announceRefusal: { announced: hostOf(daemonUrl) ?? daemonUrl, expected } },
+                });
+                return kit.refuse(409, `this sandbox announces at ${expected}`);
+            }
+            // Which copy this is, beside the last other one that announced; a daemon too old to say leaves the record as it is.
+            const now = new Date();
+            const copy = announcedCopyOf(body);
+            const copies =
+                copy === undefined
+                    ? undefined
+                    : noteAnnounce({ seen: seenCopiesOf(sandbox.seenInstances), duplicateSince: sandbox.duplicateSince }, copy, now);
+            if (copies !== undefined && copies.duplicateSince !== null && sandbox.duplicateSince === null) {
+                c.get(`logger`).warn(
+                    { sandboxId: sandbox.id, copies: copies.seen },
+                    `announce: two copies of this sandbox are running side by side on one token`,
+                );
+            }
+            // What it writes, the moments written once among it (announce-row.ts).
+            const heard = heardOf(body, version.success ? version.data : null, copies);
+            const announced = await prisma.sandbox.updateMany({
+                where: { id: sandbox.id, tokenDigest: sha256Hex(token) },
+                data: announcedRow(sandbox, heard, now),
+            });
+            if (announced.count === 0) {
+                return kit.refuse(404, `unknown sandbox`);
+            }
+            // A daemon that announces is awake: nothing it let the platform hold while it slept is held any longer (2026-11-27).
+            await releaseSleepWatches(prisma, sandbox.id);
+            // With the identity keys for the platform's assertions (sign-in.ts, hybrid-keys.ts), the row's id for opening it offline, the digest
+            // of its name and logo (ingress-schemas.ts), its owner's domain (sandbox-domain.ts), and whether this copy is the one that
+            // runs it (active-host-announce.ts).
+            return kit.answer({
+                ok: true as const,
+                ...(await identityField(prisma)),
+                platformId: sandbox.id,
+                identityKey: identityKeyOf(config),
+                identityKeyPq: identityKeyPqOf(config),
+                presentationDigest: await presentationDigest(sandbox.name, sandbox.image),
+                ...(await announcedDomain(prisma, sandbox, heard.ownDomains, now)),
+                ...(await announceActive(prisma, { sandbox, copy, body, now, logger: c.get(`logger`) })),
+            });
+        }),
+    );
 
     // The doors a platform that forgot a sandbox needs (recovery.routes.ts), and a sandbox's daily usage summary and setup (usage/).
     app.route(`/`, recoveryHttpRoutes({ config, prisma })).route(`/`, sandboxUsageHttpRoutes({ config, prisma }));
 
     /* A deletion report records that the container is gone when absence alone is ambiguous. */
-    ingress(`farewell`, async (_c, kit) => {
-        const token = kit.connectToken;
-        if (token === undefined) {
-            return kit.refuse(400, `missing token`);
-        }
-        // Who removed it is a courtesy: a body that does not say is still a farewell.
-        const claimed = (await kit.body())?.removedBy ?? ``;
-        const removed = await prisma.sandbox.updateMany({
-            where: { tokenDigest: sha256Hex(token) },
-            data: { removedAt: new Date(), removedBy: claimed === `` ? null : claimed, daemonUrl: null },
-        });
-        // Nothing is held for a sandbox that is gone (2026-11-27, sleep-watch.ts).
-        await prisma.sleepWatch.deleteMany({ where: { sandbox: { tokenDigest: sha256Hex(token) } } });
-        return removed.count === 0 ? kit.refuse(404, `unknown sandbox`) : kit.answer({ ok: true });
-    });
+    ingress(
+        `farewell`,
+        withToken(async (_c, kit, token) => {
+            // Who removed it is a courtesy: a body that does not say is still a farewell.
+            const claimed = (await kit.body())?.removedBy ?? ``;
+            const removed = await prisma.sandbox.updateMany({
+                where: { tokenDigest: sha256Hex(token) },
+                data: { removedAt: new Date(), removedBy: claimed === `` ? null : claimed, daemonUrl: null },
+            });
+            // Nothing is held for a sandbox that is gone (2026-11-27, sleep-watch.ts).
+            await prisma.sleepWatch.deleteMany({ where: { sandbox: { tokenDigest: sha256Hex(token) } } });
+            return removed.count === 0 ? kit.refuse(404, `unknown sandbox`) : kit.answer({ ok: true });
+        }),
+    );
 
     app.route(`/`, orgPolicyHttpRoutes({ prisma }));
 
     /* The sandbox presents itself through the same sessionless credentialed door as announce. The daemon asks when an
      * announce's digest says its copy is stale, when someone asks it to refresh, and when an export packs a bundle. */
-    ingress(`presentation`, async (_c, kit) => {
-        const token = kit.connectToken;
-        if (token === undefined) {
-            return kit.refuse(400, `missing token`);
-        }
-        const sandbox = await prisma.sandbox.findUnique({
-            where: { tokenDigest: sha256Hex(token) },
-            select: { name: true, image: true },
-        });
-        if (!sandbox) {
-            return kit.refuse(404, `unknown sandbox`);
-        }
-        // With the digest an announce carries for the same pair, which the daemon keeps beside its copy.
-        return kit.answer({
-            name: sandbox.name,
-            ...(sandbox.image === null ? {} : { image: sandbox.image }),
-            digest: await presentationDigest(sandbox.name, sandbox.image),
-        });
-    });
+    ingress(
+        `presentation`,
+        withToken(async (_c, kit, token) => {
+            const sandbox = await prisma.sandbox.findUnique({
+                where: { tokenDigest: sha256Hex(token) },
+                select: { name: true, image: true },
+            });
+            if (!sandbox) {
+                return kit.refuse(404, `unknown sandbox`);
+            }
+            // With the digest an announce carries for the same pair, which the daemon keeps beside its copy.
+            return kit.answer({
+                name: sandbox.name,
+                ...(sandbox.image === null ? {} : { image: sandbox.image }),
+                digest: await presentationDigest(sandbox.name, sandbox.image),
+            });
+        }),
+    );
 
     // A builder's report, authenticated by its per-build secret; body capped twice against an abusive caller.
     ingress(
@@ -394,29 +393,21 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     );
 
     // The announce's other half: whether the public address answers, authenticated the same way, same path.
-    ingress(`bootReport`, async (_c, kit) => {
-        const token = kit.connectToken;
-        if (token === undefined) {
-            return kit.refuse(400, `missing token`);
-        }
-        // The whole body, as the contract states it, with the moment it arrived. (2026-10-05) The fields were once
-        // named one by one here, and `retrying` and `drift` were left out: the editor's "unreachable for good" card,
-        // which waits for `retrying: false`, never showed, and no setup's missing environment ever reached it.
-        const body = await kit.body();
-        if (body === undefined) {
-            return kit.refuse(400, `malformed report`);
-        }
-        const report: BootReport = { ...body, at: new Date().toISOString() };
-        const sandbox = await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) }, select: { id: true } });
-        if (!sandbox) {
-            return kit.refuse(404, `unknown sandbox`);
-        }
-        const updated = await prisma.sandbox.updateMany({
-            where: { id: sandbox.id, tokenDigest: sha256Hex(token) },
-            data: { bootReport: report },
-        });
-        return updated.count === 0 ? kit.refuse(404, `unknown sandbox`) : kit.answer({ ok: true });
-    });
+    ingress(
+        `bootReport`,
+        withToken(async (_c, kit, token) => {
+            // The whole body, as the contract states it, with the moment it arrived. (2026-10-05) The fields were once
+            // named one by one here, and `retrying` and `drift` were left out: the editor's "unreachable for good" card,
+            // which waits for `retrying: false`, never showed, and no setup's missing environment ever reached it.
+            const body = await kit.body();
+            if (body === undefined) {
+                return kit.refuse(400, `malformed report`);
+            }
+            const report: BootReport = { ...body, at: new Date().toISOString() };
+            const updated = await prisma.sandbox.updateMany({ where: { tokenDigest: sha256Hex(token) }, data: { bootReport: report } });
+            return updated.count === 0 ? kit.refuse(404, `unknown sandbox`) : kit.answer({ ok: true });
+        }),
+    );
 
     // Unauthenticated by design (existence isn't secret); matches `tunnelId` exactly, never a prefix over it. A 404 here
     // is a deletion record and only that (2026-10-02), and its body says so (`ReachabilityDeletedSchema`, `deleted:
@@ -451,80 +442,62 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
 
     // The loopback certificate's DNS relay: a same-machine sandbox still needs a real cert for 127.0.0.1. Both routes take
     // `{ challenge? }` from a sandbox presenting its connect token, and act only on that sandbox's own record.
-    const loopbackHostname = async (token: string | undefined): Promise<{ hostname: string } | { error: string; status: 400 | 404 }> => {
-        if (token === undefined) {
-            return { error: `missing token`, status: 400 };
-        }
-        const sandbox = await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) }, select: { token: true } });
-        if (!sandbox) {
+    const onLoopbackRecord = async <T>(
+        token: string,
+        work: (at: { apiToken: string; zone: string; hostname: string; record: string }) => Promise<T>,
+    ): Promise<{ answer: T } | { error: string; status: 400 | 404 | 502 }> => {
+        const sandbox = await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) }, select: { id: true } });
+        const sandboxId = sandboxIdFromToken(token);
+        if (!sandbox || sandboxId === undefined) {
             return { error: `unknown sandbox`, status: 404 };
         }
         const { apiToken, zone } = config.intenticCloudflare;
         if (apiToken === `` || zone === ``) {
             return { error: `the loopback-certificate path is not enabled on this platform`, status: 404 };
         }
-        const sandboxId = sandboxIdFromToken(decryptSecret(config, sandbox.token));
-        if (sandboxId === undefined) {
-            return { error: `this sandbox has no connect token to derive a hostname from`, status: 404 };
-        }
-        return { hostname: localHostname(sandboxId, zone) };
-    };
-
-    // Runs a Cloudflare call for a route: its answer, or the failure as the route's error (a bad token is the caller's 400).
-    const viaCloudflare = async <T>(work: () => Promise<T>): Promise<{ body: T } | { error: string; status: 400 | 502 }> => {
+        const hostname = localHostname(sandboxId, zone);
         try {
-            return { body: await work() };
+            return { answer: await work({ apiToken, zone, hostname, record: `_acme-challenge.${hostname}` }) };
         } catch (error) {
-            if (error instanceof CloudflareTokenError) {
-                return { error: error.message, status: 400 };
-            }
-            return { error: error instanceof Error ? error.message : `local DNS update failed`, status: 502 };
+            // A bad token is the caller's 400; anything else is Cloudflare's.
+            return { error: errorMessage(error), status: error instanceof CloudflareTokenError ? 400 : 502 };
         }
     };
 
     const CHALLENGE_REFUSAL = `challenge must be a string of at most 128 characters`;
 
     // Publishes `challenge` as the sandbox's DNS-01 record, or withdraws it when absent, asserting the loopback A record.
-    ingress(`localDns`, async (_c, kit) => {
-        if (kit.connectToken === undefined) {
-            return kit.refuse(400, `missing token`);
-        }
-        const body = await kit.body();
-        if (body === undefined) {
-            return kit.refuse(400, CHALLENGE_REFUSAL);
-        }
-        const request = await loopbackHostname(kit.connectToken);
-        if (`error` in request) {
-            return kit.refuse(request.status, request.error);
-        }
-        const { apiToken, zone } = config.intenticCloudflare;
-        const answer = await viaCloudflare(async () => {
-            await ensureLocalDnsRecord(apiToken, zone);
-            await setAcmeChallenge(apiToken, zone, `_acme-challenge.${request.hostname}`, body.challenge);
-            return { ok: true as const, hostname: request.hostname };
-        });
-        return `error` in answer ? kit.refuse(answer.status, answer.error) : kit.answer(answer.body);
-    });
+    ingress(
+        `localDns`,
+        withToken(async (_c, kit, token) => {
+            const body = await kit.body();
+            if (body === undefined) {
+                return kit.refuse(400, CHALLENGE_REFUSAL);
+            }
+            const done = await onLoopbackRecord(token, async ({ apiToken, zone, hostname, record }) => {
+                await ensureLocalDnsRecord(apiToken, zone);
+                await setAcmeChallenge(apiToken, zone, record, body.challenge);
+                return { ok: true as const, hostname };
+            });
+            return `error` in done ? kit.refuse(done.status, done.error) : kit.answer(done.answer);
+        }),
+    );
 
     // Cloudflare's own word on whether the sandbox's DNS-01 record holds `challenge`: the proof a sandbox whose network
     // cannot see the zone's nameservers orders on (obtainCertificate's `confirmChallenge`). Read-only.
-    ingress(`localDnsConfirm`, async (_c, kit) => {
-        if (kit.connectToken === undefined) {
-            return kit.refuse(400, `missing token`);
-        }
-        const body = await kit.body();
-        if (body === undefined) {
-            return kit.refuse(400, `challenge is required: ${CHALLENGE_REFUSAL}`);
-        }
-        const request = await loopbackHostname(kit.connectToken);
-        if (`error` in request) {
-            return kit.refuse(request.status, request.error);
-        }
-        const { apiToken, zone } = config.intenticCloudflare;
-        const recordName = `_acme-challenge.${request.hostname}`;
-        const answer = await viaCloudflare(async () => ({ confirmed: await acmeChallengeHolds(apiToken, zone, recordName, body.challenge) }));
-        return `error` in answer ? kit.refuse(answer.status, answer.error) : kit.answer(answer.body);
-    });
+    ingress(
+        `localDnsConfirm`,
+        withToken(async (_c, kit, token) => {
+            const body = await kit.body();
+            if (body === undefined) {
+                return kit.refuse(400, `challenge is required: ${CHALLENGE_REFUSAL}`);
+            }
+            const done = await onLoopbackRecord(token, async ({ apiToken, zone, record }) => ({
+                confirmed: await acmeChallengeHolds(apiToken, zone, record, body.challenge),
+            }));
+            return `error` in done ? kit.refuse(done.status, done.error) : kit.answer(done.answer);
+        }),
+    );
 
     const orpcHandler = new OpenAPIHandler(router, {
         interceptors: [

@@ -1,28 +1,26 @@
 import { createHmac } from "node:crypto";
-import type { PrismaClient } from "@intentic/prisma";
-import { walletApprovalDigest } from "@intentic/sandbox-contract/protocol/wallet/wallet-approval";
-import { Prisma } from "@intentic/prisma";
+import type { WalletApproval, WalletCard, WalletCardAccount } from "@intentic/prisma";
 import { z } from "zod";
 import type { Config } from "../../config.js";
-import { fakeWalletStore, NOW, type StoredApproval, type WalletSeed, walletConfig } from "../wallet.testing.js";
+import { encryptSecret } from "../../crypto.js";
+import { approvalOf, NOW, walletConfig } from "../wallet.testing.js";
 
-/* THE CARD SUITES' COMMON GROUND (2026-12-21): the platform config with both card rails on, an in-memory store answering
- * the Prisma calls the card code makes (on top of the wallet's, wallet.testing.ts), and in-process stand-ins of Stripe
- * Issuing and of Link that speak their wire shapes over a fetch the routes are handed. Neither stand-in is reached over
- * a network, and neither is the real service: the suites pin what the platform sends and how it reads the answers. */
+/* THE CARD SUITES' COMMON GROUND (2026-12-21): the platform config with both card rails on, rows to seed (wallet.testing.ts
+ * holds them), and in-process stand-ins of Stripe Issuing and of Link that speak their wire shapes over a fetch the
+ * routes are handed. Neither stand-in is reached over a network, and neither is the real service: the suites pin what the
+ * platform sends and how it reads the answers. */
 
 const STRIPE_URL = `https://stripe.test`;
 const LINK_API = `https://api.link.test`;
 const LINK_LOGIN = `https://login.link.test`;
 const WEBHOOK_SECRET = `whsec_test`;
-// A secrets key, so the suites see the Link tokens written encrypted.
-const SECRETS_KEY = `cards-suite-secrets-key`;
 
 export const cardConfig = (over: { issuing?: boolean; link?: boolean; currency?: string; attested?: boolean } = {}): Config => {
     const base = walletConfig();
     return {
         ...base,
-        secrets: { ...base.secrets, key: SECRETS_KEY },
+        // A secrets key, so the suites see the Link tokens written encrypted.
+        secrets: { ...base.secrets, key: `cards-suite-secrets-key` },
         walletCards: {
             stripeKey: over.issuing === false ? `` : `sk_test_cards`,
             stripeWebhookSecret: over.issuing === false ? `` : WEBHOOK_SECRET,
@@ -36,57 +34,8 @@ export const cardConfig = (over: { issuing?: boolean; link?: boolean; currency?:
     };
 };
 
-export interface StoredCard {
-    id: string;
-    userId: string;
-    rail: string;
-    status: string;
-    merchantHost: string;
-    merchantUrl: string;
-    amountMinor: number;
-    limitMinor: number;
-    currency: string;
-    providerId: string | null;
-    last4: string | null;
-    brand: string | null;
-    expMonth: number | null;
-    expYear: number | null;
-    expiresAt: Date;
-    purchaseId: string;
-    approvalId: string | null;
-    approved: string;
-    sandboxId: string | null;
-    conversationId: string | null;
-    authorizedMinor: number;
-    verificationAuths: number;
-    spentMinor: number | null;
-    merchantName: string | null;
-    approvalUrl: string | null;
-    reason: string | null;
-    usedAt: Date | null;
-    railCanceledAt: Date | null;
-    createdAt: Date;
-    updatedAt: Date;
-}
-
-export interface StoredCardAccount {
-    id: string;
-    userId: string;
-    stripeCardholderId: string | null;
-    linkAccessToken: string | null;
-    linkRefreshToken: string | null;
-    linkTokenExpiresAt: Date | null;
-    linkEmail: string | null;
-    linkDeviceCode: string | null;
-    linkDeviceUrl: string | null;
-    linkUserCode: string | null;
-    linkDeviceExpiresAt: Date | null;
-    linkDeviceInterval: number | null;
-    linkDevicePolledAt: Date | null;
-}
-
-export const storedCard = (over: Partial<StoredCard> = {}): StoredCard => ({
-    id: `card-seed`,
+export const storedCard = (over: Partial<WalletCard> = {}): WalletCard => ({
+    id: `card-1`,
     userId: `user-1`,
     rail: `issuing`,
     status: `live`,
@@ -95,13 +44,13 @@ export const storedCard = (over: Partial<StoredCard> = {}): StoredCard => ({
     amountMinor: 2340,
     limitMinor: 2387,
     currency: `usd`,
-    providerId: `ic_seed`,
+    providerId: `ic_1`,
     last4: `4242`,
     brand: `Visa`,
     expMonth: 12,
     expYear: 2030,
     expiresAt: new Date(NOW.getTime() + 10 * 60_000),
-    purchaseId: `purchase-seed`,
+    purchaseId: over.id === undefined ? `purchase-0001` : `purchase-${over.id}`,
     approvalId: null,
     approved: `session`,
     sandboxId: `sbx-1`,
@@ -119,7 +68,7 @@ export const storedCard = (over: Partial<StoredCard> = {}): StoredCard => ({
     ...over,
 });
 
-export const storedAccount = (over: Partial<StoredCardAccount> = {}): StoredCardAccount => ({
+export const storedAccount = (over: Partial<WalletCardAccount> = {}): WalletCardAccount => ({
     id: `account-1`,
     userId: `user-1`,
     stripeCardholderId: `ich_1`,
@@ -133,217 +82,38 @@ export const storedAccount = (over: Partial<StoredCardAccount> = {}): StoredCard
     linkDeviceExpiresAt: null,
     linkDeviceInterval: null,
     linkDevicePolledAt: null,
+    createdAt: NOW,
+    updatedAt: NOW,
     ...over,
 });
 
-export const cardSubject = (over: { rail?: `issuing` | `link`; merchantHost?: string; amountMinor?: number; currency?: string } = {}) => ({
-    kind: `card` as const,
-    rail: over.rail ?? `issuing`,
-    merchantHost: over.merchantHost ?? `shop.example.com`,
-    amountMinor: over.amountMinor ?? 2340,
-    currency: over.currency ?? `usd`,
-});
-
-// An approval of a card purchase as wallet.approve writes one.
-export const cardApproval = (over: Partial<StoredApproval> & { subject?: Parameters<typeof cardSubject>[0] } = {}): StoredApproval => {
-    const { subject: subjectOver, ...rest } = over;
-    const subject = cardSubject(subjectOver);
-    return {
-        id: `approval-card`,
-        userId: `user-1`,
-        digest: walletApprovalDigest(subject),
-        kind: `card`,
-        network: null,
-        payTo: null,
-        amountUsd: null,
-        host: subject.merchantHost,
-        rail: subject.rail,
-        amountMinor: subject.amountMinor,
-        currency: subject.currency,
-        sandboxId: `sbx-1`,
-        item: `card-offer-1`,
-        method: `session`,
-        credentialId: null,
-        expiresAt: new Date(NOW.getTime() + 5 * 60_000),
-        spentAt: null,
-        createdAt: NOW,
-        ...rest,
-    };
-};
-
-/* THE STORE. Filters as the card code writes them: a value, a set, not-null, before / at-or-before, and an OR of those. */
-
-type Column = string | number | boolean | Date | null;
-type ColumnFilter = Column | { readonly in: readonly string[] } | { readonly not: null } | { readonly lt: Date } | { readonly lte: Date };
-interface CardWhere {
-    readonly [column: string]: ColumnFilter | readonly CardWhere[] | { readonly userId: string; readonly purchaseId: string } | undefined;
-}
-
-const isSet = (filter: ColumnFilter): filter is { readonly in: readonly string[] } => typeof filter === `object` && filter !== null && `in` in filter;
-const isNotNull = (filter: ColumnFilter): filter is { readonly not: null } => typeof filter === `object` && filter !== null && `not` in filter;
-const isBefore = (filter: ColumnFilter): filter is { readonly lt: Date } => typeof filter === `object` && filter !== null && `lt` in filter;
-const isAtOrBefore = (filter: ColumnFilter): filter is { readonly lte: Date } => typeof filter === `object` && filter !== null && `lte` in filter;
-
-const passes = (value: Column, filter: ColumnFilter): boolean => {
-    if (isSet(filter)) {
-        return filter.in.includes(String(value));
-    }
-    if (isNotNull(filter)) {
-        return value !== null;
-    }
-    if (isBefore(filter)) {
-        return value instanceof Date && value.getTime() < filter.lt.getTime();
-    }
-    if (isAtOrBefore(filter)) {
-        return value instanceof Date && value.getTime() <= filter.lte.getTime();
-    }
-    if (filter instanceof Date) {
-        return value instanceof Date && value.getTime() === filter.getTime();
-    }
-    return value === filter;
-};
-
-type Stored = StoredCard | StoredCardAccount;
-
-const columnOf = (row: Stored, column: string): Column => Object.getOwnPropertyDescriptor(row, column)?.value ?? null;
-
-const matches = (row: Stored, where: CardWhere): boolean =>
-    Object.entries(where).every(([column, filter]) => {
-        if (filter === undefined) {
-            return true;
-        }
-        if (Array.isArray(filter)) {
-            // SAFETY: the one array a where holds is OR's list of branches.
-            return (filter as readonly CardWhere[]).some((branch) => matches(row, branch));
-        }
-        if (column === `userId_purchaseId`) {
-            // SAFETY: the compound unique key is the one object-valued entry that is no filter.
-            const key = filter as { readonly userId: string; readonly purchaseId: string };
-            return columnOf(row, `userId`) === key.userId && columnOf(row, `purchaseId`) === key.purchaseId;
-        }
-        // SAFETY: every other entry is one column's filter.
-        return passes(columnOf(row, column), filter as ColumnFilter);
+// An account whose Link wallet is connected under at-1 / rt-1, as the device sign-in leaves it.
+export const linkedAccount = (over: Partial<WalletCardAccount> = {}): WalletCardAccount =>
+    storedAccount({
+        linkAccessToken: encryptSecret(cardConfig(), `at-1`),
+        linkRefreshToken: encryptSecret(cardConfig(), `rt-1`),
+        linkTokenExpiresAt: new Date(NOW.getTime() + 60 * 60_000),
+        linkEmail: `ada@example.test`,
+        ...over,
     });
 
-const uniqueViolation = (target: string): Prisma.PrismaClientKnownRequestError =>
-    new Prisma.PrismaClientKnownRequestError(`Unique constraint failed on ${target}`, { code: `P2002`, clientVersion: `test`, meta: { target } });
+export const cardSubject = (over: { rail?: `issuing` | `link`; merchantHost?: string; amountMinor?: number; currency?: string } = {}) => ({
+    kind: `card` as const,
+    rail: `issuing` as const,
+    merchantHost: `shop.example.com`,
+    amountMinor: 2340,
+    currency: `usd`,
+    ...over,
+});
 
-let counter = 0;
-const nextId = (prefix: string): string => `${prefix}-${(counter += 1)}`;
-
-// A write's columns onto its row; undefined is Prisma's "unchanged".
-const assign = <T extends Stored>(row: T, data: Partial<T>): T => {
-    for (const [column, value] of Object.entries(data)) {
-        if (value !== undefined) {
-            Object.assign(row, { [column]: value });
-        }
-    }
-    return row;
-};
-
-export interface CardSeed extends WalletSeed {
-    cards?: StoredCard[];
-    accounts?: StoredCardAccount[];
-}
-
-export const fakeCardStore = (seed: CardSeed = {}) => {
-    const base = fakeWalletStore(seed);
-    const cards = seed.cards ?? [];
-    const accounts = seed.accounts ?? [];
-    const copy = (row: StoredCard | undefined): StoredCard | null => (row === undefined ? null : { ...row });
-    const walletCard = {
-        findUnique: jest.fn(async ({ where }: { where: CardWhere }) => copy(cards.find((row) => matches(row, where)))),
-        findFirst: jest.fn(async ({ where }: { where: CardWhere }) => copy(cards.find((row) => matches(row, where)))),
-        findUniqueOrThrow: jest.fn(async ({ where }: { where: CardWhere }) => {
-            const row = copy(cards.find((candidate) => matches(candidate, where)));
-            if (row === null) {
-                throw new Error(`no card`);
-            }
-            return row;
-        }),
-        findMany: jest.fn(async ({ where, orderBy, take }: { where: CardWhere; orderBy?: { createdAt?: `desc`; expiresAt?: `asc` }; take?: number }) => {
-            const found = cards.filter((row) => matches(row, where)).map((row) => ({ ...row }));
-            if (orderBy?.expiresAt === `asc`) {
-                found.sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime());
-            } else {
-                found.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-            }
-            return found.slice(0, take ?? found.length);
-        }),
-        create: jest.fn(async ({ data }: { data: Partial<StoredCard> }) => {
-            if (cards.some((row) => row.userId === data.userId && row.purchaseId === data.purchaseId)) {
-                throw uniqueViolation(`userId, purchaseId`);
-            }
-            if (data.approvalId !== undefined && data.approvalId !== null && cards.some((row) => row.approvalId === data.approvalId)) {
-                throw uniqueViolation(`approvalId`);
-            }
-            const row = storedCard({ id: nextId(`card`), providerId: null, last4: null, brand: null, expMonth: null, expYear: null, createdAt: NOW, ...data });
-            cards.push(row);
-            return { ...row };
-        }),
-        update: jest.fn(async ({ where, data }: { where: { id: string }; data: Partial<StoredCard> }) => {
-            const row = cards.find((candidate) => candidate.id === where.id);
-            if (row === undefined) {
-                throw new Error(`no card ${where.id}`);
-            }
-            if (data.providerId !== undefined && data.providerId !== null && cards.some((other) => other !== row && other.providerId === data.providerId)) {
-                throw uniqueViolation(`providerId`);
-            }
-            return { ...assign(row, data) };
-        }),
-        updateMany: jest.fn(async ({ where, data }: { where: CardWhere; data: Partial<StoredCard> }) => {
-            const hit = cards.filter((row) => matches(row, where));
-            for (const row of hit) {
-                assign(row, data);
-            }
-            return { count: hit.length };
-        }),
-    };
-    const walletCardAccount = {
-        findUnique: jest.fn(async ({ where }: { where: { userId: string } }) => {
-            const row = accounts.find((candidate) => candidate.userId === where.userId);
-            return row === undefined ? null : { ...row };
-        }),
-        findMany: jest.fn(async ({ where }: { where: { userId: string } }) => accounts.filter((row) => row.userId === where.userId).map((row) => ({ ...row }))),
-        upsert: jest.fn(
-            async ({ where, create, update }: { where: { userId: string }; create: Partial<StoredCardAccount>; update: Partial<StoredCardAccount> }) => {
-                const held = accounts.find((row) => row.userId === where.userId);
-                if (held !== undefined) {
-                    return { ...assign(held, update) };
-                }
-                const row = storedAccount({ id: nextId(`account`), stripeCardholderId: null, ...create });
-                accounts.push(row);
-                return { ...row };
-            },
-        ),
-        update: jest.fn(async ({ where, data }: { where: { userId: string }; data: Partial<StoredCardAccount> }) => {
-            const row = accounts.find((candidate) => candidate.userId === where.userId);
-            if (row === undefined) {
-                throw new Error(`no card account for ${where.userId}`);
-            }
-            return { ...assign(row, data) };
-        }),
-        updateMany: jest.fn(async ({ where, data }: { where: CardWhere; data: Partial<StoredCardAccount> }) => {
-            const hit = accounts.filter((row) => matches(row, where));
-            for (const row of hit) {
-                assign(row, data);
-            }
-            return { count: hit.length };
-        }),
-    };
-    const delegates = { ...base.db, walletCard, walletCardAccount };
-    const db = { ...delegates, $transaction: jest.fn(async <T>(run: (tx: typeof delegates) => Promise<T>): Promise<T> => run(delegates)) };
-    // SAFETY: every delegate method the card routes, lifecycle, webhook and owner routes call is present above or in the
-    // wallet's store, answering in the shape Prisma would for the fields they read; a call the fake lacks fails loudly.
-    const prisma: PrismaClient = db as never;
-    return { ...base, db, prisma, cards, accounts };
-};
+export const cardApproval = (over: Partial<WalletApproval> = {}, subject: Parameters<typeof cardSubject>[0] = {}): WalletApproval =>
+    approvalOf(cardSubject(subject), { id: `approval-card`, ...over });
 
 /* STRIPE ISSUING, IN PROCESS. Cards and cardholders as Stripe answers them; every request recorded with its form and
  * headers. An idempotency key answers its first card again, as Stripe does. `lose` drops the next answer of a call (it
  * still happens), the way a timeout loses one; `down` answers nothing at all. */
 
-export interface StripeRequest {
+interface StripeRequest {
     readonly method: string;
     readonly path: string;
     readonly form: URLSearchParams;
@@ -362,7 +132,6 @@ interface FakeIssuingCard {
     cvc: string;
     cardholder: { id: string; name: string };
     spending_controls: { spending_limits: { amount: number; interval: string }[] };
-    metadata: { intentic_card: string };
 }
 
 interface FakeCardholder {
@@ -406,6 +175,24 @@ export const fakeStripe = () => {
             billing: { address: { country: holder.country } },
             requirements: { past_due: holder.pastDue },
         });
+    // A live card of $23.40 and its buffer, as an earlier create left it.
+    const seedCard = (id = `ic_1`): FakeIssuingCard => {
+        const card: FakeIssuingCard = {
+            id,
+            status: `active`,
+            currency: `usd`,
+            last4: `4242`,
+            brand: `Visa`,
+            exp_month: 12,
+            exp_year: 2030,
+            number: `4000002500004242`,
+            cvc: `123`,
+            cardholder: { id: `ich_1`, name: `Ada Lovelace` },
+            spending_controls: { spending_limits: [{ amount: 2387, interval: `all_time` }] },
+        };
+        cards.set(id, card);
+        return card;
+    };
     const createCard = (form: URLSearchParams, key: string): Response => {
         const prior = cards.get(byKey.get(key) ?? ``);
         if (prior !== undefined) {
@@ -416,25 +203,16 @@ export const fakeStripe = () => {
         }
         const id = `ic_${cards.size + 1}`;
         const holder = cardholders.get(field(form, `cardholder`));
-        const card: FakeIssuingCard = {
-            id,
+        const card = Object.assign(seedCard(id), {
             status: form.get(`status`) ?? `inactive`,
             currency: field(form, `currency`),
-            last4: `4242`,
-            brand: `Visa`,
-            exp_month: 12,
-            exp_year: 2030,
-            number: `4000002500004242`,
-            cvc: `123`,
             cardholder: { id: field(form, `cardholder`), name: holder?.name ?? `Ada Lovelace` },
             spending_controls: {
                 spending_limits: [
                     { amount: Number(field(form, `spending_controls[spending_limits][0][amount]`)), interval: field(form, `spending_controls[spending_limits][0][interval]`) },
                 ],
             },
-            metadata: { intentic_card: field(form, `metadata[intentic_card]`) },
-        };
-        cards.set(id, card);
+        });
         byKey.set(key, id);
         return answer(cardJson(card, false));
     };
@@ -501,10 +279,8 @@ export const fakeStripe = () => {
         }
         return response;
     };
-    const seedCardholder = (id: string, name = `Ada Lovelace`): void => {
-        cardholders.set(id, { id, name, status: `active`, email: `ada@example.test`, country: `US`, pastDue: [] });
-    };
-    return { fetch: fetchFn, requests, cards, cardholders, knobs, seedCardholder };
+    cardholders.set(`ich_1`, { id: `ich_1`, name: `Ada Lovelace`, status: `active`, email: `ada@example.test`, country: `US`, pastDue: [] });
+    return { fetch: fetchFn, requests, cards, cardholders, knobs, seedCard };
 };
 
 /* LINK, IN PROCESS: the device sign-in on its login host and the spend requests on its API host. Access tokens are
@@ -516,12 +292,9 @@ interface FakeSpend {
     amount: number;
     currency: string;
     merchant_url: string;
-    merchant_name: string;
     credential_type: string;
     approval_url: string;
-    context: string;
     buffer_amount: number | undefined;
-    idempotency_key: string;
 }
 
 interface LinkKnobs {
@@ -540,7 +313,7 @@ interface LinkKnobs {
 const LinkRequestBodySchema = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]));
 type LinkRequestBody = z.infer<typeof LinkRequestBodySchema>;
 
-export interface LinkRequest {
+interface LinkRequest {
     readonly method: string;
     readonly path: string;
     readonly body: LinkRequestBody;
@@ -610,6 +383,25 @@ export const fakeLink = () => {
                 return oauthError(`unrouted`);
         }
     };
+    // An approved request of $23.40, as an earlier issue left it.
+    const seedSpend = (id: string): void => {
+        spends.set(id, {
+            id,
+            status: `approved`,
+            amount: 2340,
+            currency: `usd`,
+            merchant_url: `https://shop.example.com`,
+            credential_type: `card`,
+            approval_url: `https://app.link.test/approve/${id}`,
+            buffer_amount: undefined,
+        });
+    };
+    // The owner's answer in Link to the request it holds.
+    const answers = (status: string): void => {
+        for (const spend of spends.values()) {
+            spend.status = status;
+        }
+    };
     const createSpend = (body: LinkRequestBody): Response => {
         if (knobs.refuseBuffer && body[`buffer_amount`] !== undefined) {
             return linkRefusal(`parameter_unknown`, 400, `buffer_amount`);
@@ -627,12 +419,9 @@ export const fakeLink = () => {
             amount: Number(body[`amount`]),
             currency: String(body[`currency`]),
             merchant_url: String(body[`merchant_url`]),
-            merchant_name: String(body[`merchant_name`]),
             credential_type: String(body[`credential_type`]),
             approval_url: `https://app.link.test/approve/${id}`,
-            context: String(body[`context`]),
             buffer_amount: buffer === undefined ? undefined : Number(buffer),
-            idempotency_key: key,
         };
         spends.set(id, spend);
         return answer(spendJson(spend, false));
@@ -678,7 +467,7 @@ export const fakeLink = () => {
         requests.push({ method, path: url.pathname + url.search, body, headers });
         return url.origin === LINK_LOGIN ? login(url.pathname, form) : api(method, url, body, headers);
     };
-    return { fetch: fetchFn, requests, access, refresh, spends, knobs };
+    return { fetch: fetchFn, requests, refresh, spends, knobs, seedSpend, answers };
 };
 
 // Stripe and Link behind one fetch, by host.

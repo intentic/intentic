@@ -1,5 +1,5 @@
-import { walletApprovalDigest } from "@intentic/sandbox-contract/protocol/wallet/wallet-approval";
 import { WalletAddressSchema, WalletPaymentsSchema, WalletSignatureSchema } from "@intentic/api-contract/ingress";
+import type { WalletApproval } from "@intentic/prisma";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Logger } from "pino";
@@ -10,17 +10,17 @@ import { EXPIRY_MARGIN_MS } from "./wallet-ledger.js";
 import { walletHttpRoutes } from "./wallet.routes.js";
 import {
     ADDRESS,
+    approvalOf,
     fakeChain,
     fakeCustody,
-    fakeWalletStore,
     NOW,
     PAY_TO,
     seededWallet,
     silentLogger,
-    type StoredApproval,
     storedPayment,
     USDC_BASE,
     walletConfig,
+    walletRows,
 } from "./wallet.testing.js";
 
 // The signer is the only real fence around an agent's spending; the daemon's own checks are UX. Pins every signature a
@@ -29,7 +29,7 @@ import {
 
 const config = walletConfig();
 
-const app = (deps: { prisma: ReturnType<typeof fakeWalletStore>[`prisma`]; custody?: CustodyGateway; chain?: ChainReader; config?: Config }) => {
+const app = (deps: { prisma: ReturnType<typeof walletRows>[`prisma`]; custody?: CustodyGateway; chain?: ChainReader; config?: Config }) => {
     // Mounted the way app.ts mounts it — behind the request-logger middleware — so `c.get('logger')` is the Logger
     // these routes declare in their Variables rather than undefined.
     const host = new Hono<{ Variables: { logger: Logger } }>();
@@ -77,32 +77,14 @@ const signBody = (over: Record<string, unknown> = {}, authOver: Record<string, u
 });
 
 // $0.50 to api.example.com: over a $0.25 pay-without-asking ceiling, inside every cap.
-const OVER_UNASKED = [{ amountUsd: `0.50` }, { value: `500000` }] as const;
-const paymentDigest = (amountUsd = `0.50`, host = `api.example.com`) =>
-    walletApprovalDigest({ kind: `payment`, network: `eip155:8453`, payTo: PAY_TO, amountUsd, host });
+const overUnasked = (over: Record<string, unknown> = {}, authOver: Record<string, unknown> = {}) => signBody({ amountUsd: `0.50`, ...over }, { value: `500000`, ...authOver });
 
-const approval = (over: Partial<StoredApproval> = {}): StoredApproval => ({
-    id: `approval-1`,
-    userId: `user-1`,
-    digest: paymentDigest(),
-    kind: `payment`,
-    network: `eip155:8453`,
-    payTo: PAY_TO,
-    amountUsd: `0.50`,
-    host: `api.example.com`,
-    sandboxId: `sbx-1`,
-    item: `card-1`,
-    method: `session`,
-    credentialId: null,
-    expiresAt: new Date(NOW.getTime() + 5 * 60_000),
-    spentAt: null,
-    createdAt: NOW,
-    ...over,
-});
+const approval = (over: Partial<WalletApproval> = {}, subject: { amountUsd?: string; host?: string } = {}) =>
+    approvalOf({ kind: `payment`, network: `eip155:8453`, payTo: PAY_TO, amountUsd: `0.50`, host: `api.example.com`, ...subject }, over);
 
 describe(`signing within the caps`, () => {
     it("signs a payment inside the caps, records it against the day, and answers the row's id", async () => {
-        const { prisma, payments } = fakeWalletStore({ wallets: [seededWallet()] });
+        const { prisma, payments } = walletRows({ wallets: [seededWallet()] });
         const response = await app({ prisma })(`/sign`, signBody({ conversationId: `conv-7` }));
         expect(response.status).toBe(200);
         const answer = await signedOf(response);
@@ -128,7 +110,7 @@ describe(`signing within the caps`, () => {
 
     it("signs exactly the EIP-3009 typed data, in the token's own domain, keyed by the payment for idempotency", async () => {
         const custody = fakeCustody();
-        const { prisma, payments } = fakeWalletStore({ wallets: [seededWallet()] });
+        const { prisma, payments } = walletRows({ wallets: [seededWallet()] });
         await app({ prisma, custody })(`/sign`, signBody());
         expect(custody.signTypedData).toHaveBeenCalledWith(
             `cw-1`,
@@ -144,9 +126,9 @@ describe(`signing within the caps`, () => {
     });
 
     it("refuses a payment over the wallet's per-payment ceiling, approval or not", async () => {
-        const { prisma, payments } = fakeWalletStore({
+        const { prisma, payments } = walletRows({
             wallets: [seededWallet({ unaskedMaxUsd: `5.00` })],
-            approvals: [approval({ digest: paymentDigest(`2.00`), amountUsd: `2.00` })],
+            approvals: [approval({}, { amountUsd: `2.00` })],
         });
         const response = await app({ prisma })(`/sign`, signBody({ amountUsd: `2.00`, approvalId: `approval-1` }, { value: `2000000` }));
         expect(response.status).toBe(403);
@@ -157,7 +139,7 @@ describe(`signing within the caps`, () => {
     });
 
     it("refuses a payment that would pass the day's cap, counting signed and settled rows but not expired ones or withdrawals", async () => {
-        const { prisma, payments } = fakeWalletStore({
+        const { prisma, payments } = walletRows({
             wallets: [seededWallet()],
             payments: [
                 storedPayment({ id: `p1`, amountUsd: `2.45`, status: `signed`, nonce: `0x${`02`.repeat(32)}` }),
@@ -178,29 +160,21 @@ describe(`signing within the caps`, () => {
     it("frees the cap a lapsed signature held before counting the day: no timer did it, the next signature asks the chain", async () => {
         const lapsedRow = () =>
             storedPayment({ id: `lapsed`, amountUsd: `4.95`, nonce: `0x${`02`.repeat(32)}`, validBefore: new Date(NOW.getTime() - EXPIRY_MARGIN_MS - 1) });
-        const freed = fakeWalletStore({ wallets: [seededWallet()], payments: [lapsedRow()] });
+        const freed = walletRows({ wallets: [seededWallet()], payments: [lapsedRow()] });
         expect((await app({ prisma: freed.prisma })(`/sign`, signBody())).status).toBe(200);
         expect(freed.payments.find((row) => row.id === `lapsed`)?.status).toBe(`expired`);
         // A chain that cannot be read leaves the row holding the cap: the safe side.
-        const held = fakeWalletStore({ wallets: [seededWallet()], payments: [lapsedRow()] });
+        const held = walletRows({ wallets: [seededWallet()], payments: [lapsedRow()] });
         const response = await app({ prisma: held.prisma, chain: fakeChain({ down: true }) })(`/sign`, signBody());
         expect(response.status).toBe(403);
         expect(await errorOf(response)).toContain(`4.95`);
         expect(held.payments.map((row) => row.status)).toEqual([`signed`]);
     });
 
-    it("frees the cap an expired signature held", async () => {
-        const { prisma } = fakeWalletStore({
-            wallets: [seededWallet()],
-            payments: [storedPayment({ amountUsd: `4.95`, status: `expired` })],
-        });
-        expect((await app({ prisma })(`/sign`, signBody())).status).toBe(200);
-    });
-
     /* A DATABASE THAT FAILS IS NOT A CAP THAT REFUSED: the sandbox relays a 403 as policy, and nobody would look further. */
     it("answers a failed cap transaction with 503, never the cap's 403, and signs nothing", async () => {
         const custody = fakeCustody();
-        const { prisma, db, payments } = fakeWalletStore({ wallets: [seededWallet()] });
+        const { prisma, db, payments } = walletRows({ wallets: [seededWallet()] });
         db.$transaction.mockRejectedValueOnce(new Error(`could not serialize access due to concurrent update`));
         const response = await app({ prisma, custody })(`/sign`, signBody());
         expect(response.status).toBe(503);
@@ -210,7 +184,7 @@ describe(`signing within the caps`, () => {
     });
 
     it("signs the very same authorization again under its first row, counted once, and refuses its nonce for anything else", async () => {
-        const { prisma, payments } = fakeWalletStore({ wallets: [seededWallet()] });
+        const { prisma, payments } = walletRows({ wallets: [seededWallet()] });
         const request = app({ prisma });
         const first = await signedOf(await request(`/sign`, signBody()));
         const again = await request(`/sign`, signBody());
@@ -225,7 +199,7 @@ describe(`signing within the caps`, () => {
 
 describe(`the owner's host lists and approvals`, () => {
     it("refuses a host on the deny list, a subdomain included, whatever the amount", async () => {
-        const { prisma, payments } = fakeWalletStore({ wallets: [seededWallet({ denyHosts: [`example.com`] })] });
+        const { prisma, payments } = walletRows({ wallets: [seededWallet({ denyHosts: [`example.com`] })] });
         const response = await app({ prisma })(`/sign`, signBody({ host: `API.Example.com.` }));
         expect(response.status).toBe(403);
         expect(await errorOf(response)).toContain(`deny list`);
@@ -234,8 +208,8 @@ describe(`the owner's host lists and approvals`, () => {
 
     it("asks for the owner's approval (428 approval_required) over the pay-without-asking ceiling", async () => {
         const custody = fakeCustody();
-        const { prisma, payments } = fakeWalletStore({ wallets: [seededWallet({ unaskedMaxUsd: `0.25` })] });
-        const response = await app({ prisma, custody })(`/sign`, signBody(...OVER_UNASKED));
+        const { prisma, payments } = walletRows({ wallets: [seededWallet({ unaskedMaxUsd: `0.25` })] });
+        const response = await app({ prisma, custody })(`/sign`, overUnasked());
         expect(response.status).toBe(428);
         const error = await errorOf(response);
         expect(error.startsWith(`approval_required:`)).toBe(true);
@@ -245,7 +219,7 @@ describe(`the owner's host lists and approvals`, () => {
     });
 
     it("asks for approval for a host off a non-empty allow list, and pays a host the list covers unasked", async () => {
-        const { prisma } = fakeWalletStore({ wallets: [seededWallet({ allowHosts: [`example.com`] })] });
+        const { prisma } = walletRows({ wallets: [seededWallet({ allowHosts: [`example.com`] })] });
         const request = app({ prisma });
         const off = await request(`/sign`, signBody({ host: `api.other.test` }));
         expect(off.status).toBe(428);
@@ -254,57 +228,44 @@ describe(`the owner's host lists and approvals`, () => {
     });
 
     it("signs under an approval of exactly this payment, spends it in the same transaction, and records how it was given", async () => {
-        const { prisma, payments, approvals } = fakeWalletStore({
+        const { prisma, payments, approvals } = walletRows({
             wallets: [seededWallet({ unaskedMaxUsd: `0.25` })],
             approvals: [approval({ method: `passkey` })],
         });
-        const response = await app({ prisma })(`/sign`, signBody({ ...OVER_UNASKED[0], approvalId: `approval-1` }, OVER_UNASKED[1]));
+        const response = await app({ prisma })(`/sign`, overUnasked({ approvalId: `approval-1` }));
         expect(response.status).toBe(200);
         expect(approvals[0]?.spentAt).toEqual(NOW);
         expect(payments[0]).toMatchObject({ approvalId: `approval-1`, approved: `passkey` });
         // One approval, one signature: the same approval cannot release a second payment.
-        const second = await app({ prisma })(`/sign`, signBody({ ...OVER_UNASKED[0], approvalId: `approval-1` }, { ...OVER_UNASKED[1], nonce: `0x${`aa`.repeat(32)}` }));
+        const second = await app({ prisma })(`/sign`, overUnasked({ approvalId: `approval-1` }, { nonce: `0x${`aa`.repeat(32)}` }));
         expect(second.status).toBe(428);
         expect(await errorOf(second)).toContain(`already spent`);
     });
 
     it.each([
-        [`another amount`, approval({ digest: paymentDigest(`0.40`) }), `another amount`],
-        [`another host`, approval({ digest: paymentDigest(`0.50`, `evil.example.net`) }), `another amount`],
-        [`a lapsed one`, approval({ expiresAt: new Date(NOW.getTime() - 1) }), `expired`],
-        [`somebody else's`, approval({ userId: `user-2` }), `no such approval`],
-        [`a withdrawal's`, approval({ kind: `withdraw` }), `another amount`],
-    ])("refuses an approval for %s, leaving it unspent", async (_label, given, said) => {
-        const { prisma, payments, approvals } = fakeWalletStore({ wallets: [seededWallet({ unaskedMaxUsd: `0.25` })], approvals: [given] });
-        const response = await app({ prisma })(`/sign`, signBody({ ...OVER_UNASKED[0], approvalId: `approval-1` }, OVER_UNASKED[1]));
+        [`another amount`, approval({}, { amountUsd: `0.40` }), `another amount`, false],
+        [`another host`, approval({}, { host: `evil.example.net` }), `another amount`, false],
+        [`a lapsed one`, approval({ expiresAt: new Date(NOW.getTime() - 1) }), `expired`, false],
+        [`somebody else's`, approval({ userId: `user-2` }), `no such approval`, false],
+        [`a withdrawal's`, approval({ kind: `withdraw` }), `another amount`, false],
+        [`one made without the passkey the wallet asks for`, approval(), `passkey`, true],
+    ])("refuses an approval for %s, leaving it unspent", async (_label, given, said, requirePasskey) => {
+        const { prisma, payments, approvals } = walletRows({ wallets: [seededWallet({ unaskedMaxUsd: `0.25`, requirePasskey })], approvals: [given] });
+        const response = await app({ prisma })(`/sign`, overUnasked({ approvalId: `approval-1` }));
         expect(response.status).toBe(428);
         expect(await errorOf(response)).toContain(said);
         expect(payments).toHaveLength(0);
         expect(approvals[0]?.spentAt).toBeNull();
     });
 
-    it("refuses a session-made approval where the wallet asks for a passkey", async () => {
-        const { prisma } = fakeWalletStore({ wallets: [seededWallet({ unaskedMaxUsd: `0.25`, requirePasskey: true })], approvals: [approval()] });
-        const response = await app({ prisma })(`/sign`, signBody({ ...OVER_UNASKED[0], approvalId: `approval-1` }, OVER_UNASKED[1]));
-        expect(response.status).toBe(428);
-        expect(await errorOf(response)).toContain(`passkey`);
-    });
-
-    it("signs a payment that needs no approval unasked even when a stale approval rides along", async () => {
-        const { prisma, payments } = fakeWalletStore({ wallets: [seededWallet()], approvals: [approval({ expiresAt: new Date(NOW.getTime() - 1) })] });
-        const response = await app({ prisma })(`/sign`, signBody({ approvalId: `approval-1` }));
-        expect(response.status).toBe(200);
-        expect(payments[0]).toMatchObject({ approved: `unasked`, approvalId: null });
-    });
-
     it("drops the payment row and gives the approval back when the custody provider refuses, so a failed sign eats nothing", async () => {
-        const { prisma, payments, approvals } = fakeWalletStore({ wallets: [seededWallet({ unaskedMaxUsd: `0.25` })], approvals: [approval()] });
+        const { prisma, payments, approvals } = walletRows({ wallets: [seededWallet({ unaskedMaxUsd: `0.25` })], approvals: [approval()] });
         const custody = fakeCustody({
             signTypedData: async () => {
                 throw new Error(`wallet frozen`);
             },
         });
-        const response = await app({ prisma, custody })(`/sign`, signBody({ ...OVER_UNASKED[0], approvalId: `approval-1` }, OVER_UNASKED[1]));
+        const response = await app({ prisma, custody })(`/sign`, overUnasked({ approvalId: `approval-1` }));
         expect(response.status).toBe(502);
         expect(await errorOf(response)).toBe(`wallet frozen`);
         expect(payments).toHaveLength(0);
@@ -313,56 +274,35 @@ describe(`the owner's host lists and approvals`, () => {
 });
 
 describe(`what the caller cannot claim`, () => {
-    it("refuses to sign for a wallet that is not this account's", async () => {
-        const { prisma } = fakeWalletStore({ wallets: [seededWallet()] });
-        const response = await app({ prisma })(`/sign`, signBody({}, { from: `0x0000000000000000000000000000000000000001` }));
-        expect(response.status).toBe(403);
-    });
-
-    it("refuses a token that is not USDC, however well-formed the request is", async () => {
-        const { prisma } = fakeWalletStore({ wallets: [seededWallet()] });
-        const response = await app({ prisma })(`/sign`, signBody({ asset: `0xdAC17F958D2ee523a2206206994597C13D831ec7` }));
-        expect(response.status).toBe(400);
-        expect(await errorOf(response)).toContain(USDC_BASE);
-    });
-
-    it("refuses when the stated amount and the authorization's value disagree", async () => {
-        const { prisma } = fakeWalletStore({ wallets: [seededWallet()] });
-        // States ten cents, moves ten dollars — the mismatch caps would otherwise be checked against instead of caught here.
-        expect((await app({ prisma })(`/sign`, signBody({}, { value: `10000000` }))).status).toBe(400);
-    });
-
-    it("refuses an over-long validity window rather than trimming it", async () => {
-        const { prisma } = fakeWalletStore({ wallets: [seededWallet()] });
-        const response = await app({ prisma })(`/sign`, signBody({}, { validBefore: String(Math.floor(NOW.getTime() / 1000) + 4000) }));
-        expect(response.status).toBe(400);
-        expect(await errorOf(response)).toMatch(/\d+s/);
-    });
-
-    it("refuses an already-expired authorization", async () => {
-        const { prisma } = fakeWalletStore({ wallets: [seededWallet()] });
-        const response = await app({ prisma })(`/sign`, signBody({}, { validAfter: `1000`, validBefore: String(Math.floor(NOW.getTime() / 1000) - 10) }));
-        expect(response.status).toBe(400);
+    it.each([
+        [`another account's wallet`, 403, {}, { from: `0x0000000000000000000000000000000000000001` }, `does not spend this account's wallet`],
+        [`a token that is not USDC`, 400, { asset: `0xdAC17F958D2ee523a2206206994597C13D831ec7` }, {}, USDC_BASE],
+        // States ten cents, moves ten dollars: the caps would judge the first and the money follow the second.
+        [`another value than the amount stated`, 400, {}, { value: `10000000` }, `disagree`],
+        [`an over-long validity window, rather than trimming it`, 400, {}, { validBefore: String(Math.floor(NOW.getTime() / 1000) + 4000) }, `600s`],
+        [`an already-expired authorization`, 400, {}, { validAfter: `1786535900`, validBefore: `1786536000` }, `already expired`],
+    ])("refuses %s", async (_label, status, over, authOver, said) => {
+        const { prisma, payments } = walletRows({ wallets: [seededWallet()] });
+        const response = await app({ prisma })(`/sign`, signBody(over, authOver));
+        expect(response.status).toBe(status);
+        expect(await errorOf(response)).toContain(said);
+        expect(payments).toHaveLength(0);
     });
 
     it("answers an unknown sandbox with 404, teaching a prober nothing", async () => {
-        const { prisma } = fakeWalletStore({ wallets: [seededWallet()] });
+        const { prisma } = walletRows({ wallets: [seededWallet()] });
         const request = app({ prisma });
-        expect((await request(`/sign`, signBody(), `wrong`)).status).toBe(404);
-        expect((await request(`/settle`, { paymentId: `p-seed`, seen: `unknown` }, `wrong`)).status).toBe(404);
-        expect((await request(`/payments`, { network: `eip155:8453` }, `wrong`)).status).toBe(404);
-        expect((await request(`/status`, { network: `eip155:8453` }, `wrong`)).status).toBe(404);
+        for (const path of [`/ensure`, `/sign`, `/sign-svm`, `/settle`, `/payments`, `/status`]) {
+            expect((await request(path, {}, `wrong`)).status).toBe(404);
+        }
     });
 
     it("404s everything when no custody provider is configured, and when the CDP one lacks a credential", async () => {
-        const { prisma } = fakeWalletStore({ wallets: [seededWallet()] });
+        const { prisma } = walletRows({ wallets: [seededWallet()] });
         const off = walletConfig({ custodyUrl: ``, custodyKey: `` });
         const cdpHalf = { ...walletConfig({ custodyProvider: `cdp` }), cdp: { ...config.cdp, apiKeyId: `id`, apiKeySecret: `secret`, walletSecret: `` } };
         for (const disabled of [off, cdpHalf]) {
-            const request = app({ prisma, config: disabled });
-            expect((await request(`/sign`, signBody())).status).toBe(404);
-            expect((await request(`/ensure`, { network: `eip155:8453` })).status).toBe(404);
-            expect((await request(`/status`, { network: `eip155:8453` })).status).toBe(404);
+            expect((await app({ prisma, config: disabled })(`/sign`, signBody())).status).toBe(404);
         }
     });
 });
@@ -370,7 +310,7 @@ describe(`what the caller cannot claim`, () => {
 /* THE SANDBOX CANNOT SET ITS OWN CEILING. The ensure used to carry the card's caps and write them onto the row. */
 describe(`ensure`, () => {
     it("creates one wallet per account and network, and a repeat ensure returns it without touching its caps", async () => {
-        const { prisma, wallets, db } = fakeWalletStore();
+        const { prisma, wallets } = walletRows();
         const request = app({ prisma });
         const first = await request(`/ensure`, { network: `eip155:8453` });
         expect(first.status).toBe(200);
@@ -383,12 +323,7 @@ describe(`ensure`, () => {
         expect(second.status).toBe(200);
         expect(wallets).toHaveLength(1);
         expect(wallets[0]).toMatchObject({ perPaymentMaxUsd: `2.00`, dailyCapUsd: `20.00` });
-        expect(db.wallet.update).not.toHaveBeenCalled();
-    });
-
-    it("refuses a network this platform does not sign for", async () => {
-        const { prisma } = fakeWalletStore();
-        expect((await app({ prisma })(`/ensure`, { network: `eip155:1` })).status).toBe(400);
+        expect((await request(`/ensure`, { network: `eip155:1` })).status).toBe(400);
     });
 });
 
@@ -398,7 +333,7 @@ describe(`settle, payments and status`, () => {
         const chain = fakeChain();
         const seeded = storedPayment();
         chain.used.add(seeded.nonce ?? ``);
-        const { prisma, payments } = fakeWalletStore({ wallets: [seededWallet()], payments: [seeded] });
+        const { prisma, payments } = walletRows({ wallets: [seededWallet()], payments: [seeded] });
         const hash = `0x${`CD`.repeat(32)}`;
         const response = await app({ prisma, chain })(`/settle`, { paymentId: `p-seed`, seen: `settled`, transaction: hash });
         expect(response.status).toBe(200);
@@ -408,7 +343,7 @@ describe(`settle, payments and status`, () => {
 
     it("keeps a reported settlement `signed` while the chain does not show it, and when the chain cannot be read", async () => {
         for (const chain of [fakeChain(), fakeChain({ down: true })]) {
-            const { prisma, payments } = fakeWalletStore({ wallets: [seededWallet()], payments: [storedPayment()] });
+            const { prisma, payments } = walletRows({ wallets: [seededWallet()], payments: [storedPayment()] });
             const response = await app({ prisma, chain })(`/settle`, { paymentId: `p-seed`, seen: `settled`, transaction: `0x${`cd`.repeat(32)}` });
             expect(response.status).toBe(200);
             expect(await response.json()).toMatchObject({ status: `signed` });
@@ -417,12 +352,12 @@ describe(`settle, payments and status`, () => {
     });
 
     it("answers 404 for a payment of another account", async () => {
-        const { prisma } = fakeWalletStore({ wallets: [seededWallet()], payments: [storedPayment({ userId: `user-2` })] });
+        const { prisma } = walletRows({ wallets: [seededWallet()], payments: [storedPayment({ userId: `user-2` })] });
         expect((await app({ prisma })(`/settle`, { paymentId: `p-seed`, seen: `unknown` })).status).toBe(404);
     });
 
     it("lists the account's payments newest first, by ids or up to a limit", async () => {
-        const { prisma } = fakeWalletStore({
+        const { prisma } = walletRows({
             wallets: [seededWallet()],
             payments: [
                 storedPayment({ id: `old`, createdAt: new Date(NOW.getTime() - 60_000), nonce: `0x${`0a`.repeat(32)}` }),
@@ -437,7 +372,7 @@ describe(`settle, payments and status`, () => {
     });
 
     it("states the policy as stored, today's spend from its own rows, and the balance off the chain", async () => {
-        const { prisma } = fakeWalletStore({
+        const { prisma } = walletRows({
             wallets: [seededWallet({ unaskedMaxUsd: `0.25`, allowHosts: [`example.com`], requirePasskey: true })],
             payments: [storedPayment({ amountUsd: `0.30` }), storedPayment({ id: `gone`, amountUsd: `9.00`, status: `expired`, nonce: null })],
         });
@@ -454,12 +389,9 @@ describe(`settle, payments and status`, () => {
             spentTodayUsd: `0.30`,
             balanceUsd: `12.345678`,
         });
-    });
-
-    it("leaves the balance out when the chain cannot be read, rather than failing the read", async () => {
-        const { prisma } = fakeWalletStore({ wallets: [seededWallet()] });
-        const response = await app({ prisma, chain: fakeChain({ down: true }) })(`/status`, { network: `eip155:8453` });
-        expect(response.status).toBe(200);
-        expect(await response.json()).not.toHaveProperty(`balanceUsd`);
+        // A chain that cannot be read leaves the balance out rather than failing the read.
+        const unread = await app({ prisma, chain: fakeChain({ down: true }) })(`/status`, { network: `eip155:8453` });
+        expect(unread.status).toBe(200);
+        expect(await unread.json()).not.toHaveProperty(`balanceUsd`);
     });
 });

@@ -1,5 +1,4 @@
 import type { IngressRouteName } from "@intentic/api-contract/ingress";
-import { shareStateAt } from "@intentic/api-contract/share-host";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -126,10 +125,9 @@ const keepingRoutes = (ingress: Ingress, deps: ShareDeps, { callerOf, ownShareOf
             return found;
         }
         // A held share's settings still change; an ended one's do not.
-        const state = shareStateAt(found.share, deps.now());
-        if (state === `expired` || state === `removed`) {
-            const closed = await closedRefusalOf(deps, found.share);
-            return kit.refuse(closed?.status ?? 410, closed?.error ?? `this share has ended`);
+        const closed = await closedRefusalOf(deps, found.share);
+        if (closed?.status === 410) {
+            return kit.refuse(closed.status, closed.error);
         }
         const body = await kit.body();
         if (body === undefined) {

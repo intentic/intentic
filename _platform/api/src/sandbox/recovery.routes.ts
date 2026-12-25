@@ -2,7 +2,7 @@ import type { PrismaClient } from "@intentic/prisma";
 import { Hono } from "hono";
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
-import { ingressServer } from "../ingress.js";
+import { ingressServer, withToken } from "../ingress.js";
 import { DaemonVersionSchema } from "./daemon-version.js";
 import { adoptSandbox, identityField, readPlatformIdentity } from "./recovery.js";
 
@@ -23,38 +23,37 @@ export const recoveryHttpRoutes = ({ config, prisma }: RecoveryDeps) => {
     // it makes carries that token, so the daemon's next announce lands on it.
     // The version is read on its own, since a daemon naming none (or a malformed one) is still adopted, only without a
     // stored version, as an announce is.
-    ingress(`adopt`, async (c, kit) => {
-        const token = kit.connectToken;
-        if (token === undefined) {
-            return kit.refuse(400, `missing token`);
-        }
-        const body = await kit.body();
-        if (body === undefined) {
-            return kit.refuse(400, `an adoption names its ticket, its grant and an https daemonUrl`);
-        }
-        const version = DaemonVersionSchema.safeParse(body.version);
-        const verdict = await adoptSandbox(
-            prisma,
-            config,
-            {
-                token,
-                ticket: body.ticket,
-                grant: body.grant,
-                daemonUrl: body.daemonUrl,
-                owner: body.owner === `` ? undefined : body.owner,
-                name: body.name,
-                image: body.image,
-                version: version.success ? version.data : null,
-            },
-            Date.now(),
-        );
-        if (verdict.kind === `refused`) {
-            c.get(`logger`).warn({ status: verdict.status, reason: verdict.message }, `adoption refused`);
-            return kit.refuse(verdict.status, verdict.message);
-        }
-        c.get(`logger`).info({ sandboxId: verdict.sandboxId, kind: verdict.kind }, `sandbox adopted`);
-        return kit.answer({ ok: true, sandboxId: verdict.sandboxId, ...(await identityField(prisma)) });
-    });
+    ingress(
+        `adopt`,
+        withToken(async (c, kit, token) => {
+            const body = await kit.body();
+            if (body === undefined) {
+                return kit.refuse(400, `an adoption names its ticket, its grant and an https daemonUrl`);
+            }
+            const version = DaemonVersionSchema.safeParse(body.version);
+            const verdict = await adoptSandbox(
+                prisma,
+                config,
+                {
+                    token,
+                    ticket: body.ticket,
+                    grant: body.grant,
+                    daemonUrl: body.daemonUrl,
+                    owner: body.owner === `` ? undefined : body.owner,
+                    name: body.name,
+                    image: body.image,
+                    version: version.success ? version.data : null,
+                },
+                Date.now(),
+            );
+            if (verdict.kind === `refused`) {
+                c.get(`logger`).warn({ status: verdict.status, reason: verdict.message }, `adoption refused`);
+                return kit.refuse(verdict.status, verdict.message);
+            }
+            c.get(`logger`).info({ sandboxId: verdict.sandboxId, kind: verdict.kind }, `sandbox adopted`);
+            return kit.answer({ ok: true, sandboxId: verdict.sandboxId, ...(await identityField(prisma)) });
+        }),
+    );
 
     // Which database this platform is reading: unauthenticated, since an identity is no secret and the editor asks
     // before anyone is signed in. 503 when the database cannot say, never an identity made up for it.

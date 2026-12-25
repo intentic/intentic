@@ -1,14 +1,13 @@
 import type { RouteCandidates } from "@intentic/api-contract/ingress";
 import type { Prisma, PrismaClient } from "@intentic/prisma";
 import { normalizeProjectId } from "@intentic/sandbox-contract/project-id";
-import { SANDBOX_PASS_TTL_MS } from "@intentic/sandbox-contract/sandbox-pass";
+import { type CrossesOrg, SANDBOX_PASS_TTL_MS } from "@intentic/sandbox-contract/sandbox-pass";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Context } from "hono";
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import type { IngressHandler } from "../ingress.js";
 import { mintPassFor } from "../token-signing/platform-tokens.js";
-import { orgCrossing } from "./org-crossing.js";
 
 /* ACCOUNT-LEVEL ROUTING AS A PERSON, the directory's half: a pass for one scope to
  * a sandbox the named person reaches, whoever owns it. The connect token says which sandbox is asking; the person must
@@ -20,7 +19,7 @@ import { orgCrossing } from "./org-crossing.js";
 type Env = { Variables: { logger: Logger } };
 
 const ORG = { select: { id: true, name: true } } as const;
-const TARGET = { id: true, tunnelId: true, name: true, daemonUrl: true, daemonTokens: true, org: ORG } as const;
+export const TARGET = { id: true, tunnelId: true, name: true, daemonUrl: true, daemonTokens: true, org: ORG } as const;
 
 // A sandbox this person reaches: they own it, or they accepted a place on it. Addresses compare without case, as a
 // sign-in lowercases them and an address kept from before might not.
@@ -99,9 +98,6 @@ const callerOf = async (prisma: PrismaClient, token: string | undefined) =>
 
 type Caller = NonNullable<Awaited<ReturnType<typeof callerOf>>>;
 
-const targetFor = (prisma: PrismaClient, caller: Caller, body: Body, project: string | undefined): Promise<Found> =>
-    body.scope === `report` ? reportTarget(prisma, caller, project ?? ``, body.person) : namedTarget(prisma, caller, body.sandbox ?? ``, body.person ?? ``);
-
 // The ask checked and its target found, or the refusal to answer instead.
 const resolveAsk = async (prisma: PrismaClient, caller: Caller, body: Body): Promise<Found> => {
     const project = body.project === undefined ? undefined : normalizeProjectId(body.project);
@@ -112,33 +108,30 @@ const resolveAsk = async (prisma: PrismaClient, caller: Caller, body: Body): Pro
     if (body.person !== undefined && (await prisma.sandbox.count({ where: { id: caller.id, ...reaches(body.person) } })) === 0) {
         return { status: 403, error: `that person is not on this sandbox` };
     }
-    const found = await targetFor(prisma, caller, body, project);
-    if (`target` in found && found.target.daemonUrl === null) {
-        return { status: 409, error: `${found.target.name} has never come online, so it has no address yet` };
-    }
-    return found;
+    return body.scope === `report`
+        ? reportTarget(prisma, caller, project ?? ``, body.person)
+        : namedTarget(prisma, caller, body.sandbox ?? ``, body.person ?? ``);
 };
 
-type Deps = { readonly config: Config; readonly prisma: PrismaClient; readonly now: () => Date };
+type Deps = { readonly config: Config; readonly prisma: PrismaClient };
 
-// The pass and the answer for a found target: `project` on a report alone, `crossesOrg` when the two differ.
-const issued = (deps: Deps, caller: Caller, target: Target & { daemonUrl: string }, body: Body) => {
-    const issuedAtMs = deps.now().getTime();
+type OrgSide = { readonly id: string; readonly name: string } | null;
+
+// Which organisations a pass crosses: allowed, and said, so the receiver can label what came across the line
+// (2026-11-24, the owner's call). Undefined when both sandboxes sit in the same organisation, or both in none.
+const orgCrossing = (from: OrgSide, to: OrgSide): CrossesOrg | undefined =>
+    from?.id === to?.id ? undefined : { ...(from !== null && { from }), ...(to !== null && { to }) };
+
+type PassUse = { readonly scope?: Body["scope"]; readonly project: string | undefined; readonly person?: string | undefined };
+
+// A pass from the caller to `target` and where to take it. `sp2` for a receiver whose daemon said it verifies one, `sp1`
+// otherwise (platform-tokens.ts).
+export const issuePass = (config: Config, caller: Pick<Caller, "tunnelId" | "name" | "org">, target: Target & { daemonUrl: string }, use: PassUse) => {
+    const issuedAtMs = Date.now();
     const crossesOrg = orgCrossing(caller.org, target.org);
-    const project = body.scope === `report` && body.project !== undefined ? normalizeProjectId(body.project) : undefined;
-    // `sp2` for a receiver whose daemon said it verifies one, `sp1` otherwise (platform-tokens.ts).
-    const pass = mintPassFor(deps.config, target.daemonTokens, {
-        from: caller.tunnelId,
-        fromName: caller.name,
-        to: target.tunnelId,
-        scope: body.scope,
-        project,
-        person: body.person,
-        issuedAtMs,
-        crossesOrg,
-    });
+    const pass = mintPassFor(config, target.daemonTokens, { from: caller.tunnelId, fromName: caller.name, to: target.tunnelId, ...use, issuedAtMs, crossesOrg });
     const expiresAt = new Date(issuedAtMs + SANDBOX_PASS_TTL_MS).toISOString();
-    return { scope: body.scope, project, sandboxId: target.tunnelId, name: target.name, address: target.daemonUrl, pass, expiresAt, crossesOrg };
+    return { project: use.project, sandboxId: target.tunnelId, name: target.name, address: target.daemonUrl, pass, expiresAt, crossesOrg };
 };
 
 export const routeResolveHandler =
@@ -159,5 +152,10 @@ export const routeResolveHandler =
                 : c.json({ error: found.error, candidates: candidatesOf(found.candidates) } satisfies RouteCandidates, found.status);
         }
         const { target } = found;
-        return target.daemonUrl === null ? kit.refuse(409, `no address`) : kit.answer(issued(deps, caller, { ...target, daemonUrl: target.daemonUrl }, body));
+        if (target.daemonUrl === null) {
+            return kit.refuse(409, `${target.name} has never come online, so it has no address yet`);
+        }
+        // `project` on a report alone (`askProblem`).
+        const use = { scope: body.scope, project: body.project === undefined ? undefined : normalizeProjectId(body.project), person: body.person };
+        return kit.answer({ scope: body.scope, ...issuePass(deps.config, caller, { ...target, daemonUrl: target.daemonUrl }, use) });
     };

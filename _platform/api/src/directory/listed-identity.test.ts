@@ -1,4 +1,3 @@
-import type { PrismaClient } from "@intentic/prisma";
 import { type ListingStatementInput, signListingStatement } from "@intentic/sandbox-contract/protocol/s2s/listing-statement";
 import { keySetFor } from "@intentic/sandbox-contract/protocol/s2s/s2s.testing";
 import { signDirectoryCard, signIdentity, vouchFor, type S2sKeySetV2 } from "@intentic/sandbox-contract/s2s";
@@ -11,6 +10,7 @@ import { type Logger, pino } from "pino";
 import { z } from "zod";
 import type { OrpcContext } from "../context.js";
 import { DAY_MS, HOUR_MS } from "../durations.js";
+import { memoryDb, memoryTable } from "../memory-db.testing.js";
 import { memoryAllowances, testIngressConfig } from "../testing.js";
 import { sandboxRoutes } from "../sandbox/sandbox.routes.js";
 import { directoryHttpRoutes } from "./directory.routes.js";
@@ -69,27 +69,7 @@ const cardOf = (keys = keysOf(`dev`), facts: { seq?: number; address?: string; s
         keys,
     );
 
-/* THE SANDBOX AND LISTING TABLES IN MEMORY, with the slice of Prisma's API pinning and the listed doors call: equality,
- * `in` and `not`, and the unique pinned key, which a write that would break it throws on as Postgres would. */
-type Row = Record<string, unknown> & { id: string };
-const isOperators = (condition: unknown): condition is Record<string, unknown> =>
-    condition !== null && Object.getPrototypeOf(condition) === Object.prototype;
-const fieldMatches = (value: unknown, condition: unknown): boolean =>
-    isOperators(condition)
-        ? Object.entries(condition).every(([op, operand]) => {
-              if (op === `in`) {
-                  return Array.isArray(operand) && operand.includes(value);
-              }
-              if (op === `not`) {
-                  return value !== operand;
-              }
-              throw new Error(`the fake has no operator ${op}`);
-          })
-        : value === condition;
-const matches = (row: Row, where: Record<string, unknown> = {}) => Object.entries(where).every(([key, condition]) => fieldMatches(row[key], condition));
-const picked = (row: Row, select?: Record<string, unknown>) => (select === undefined ? row : Object.fromEntries(Object.keys(select).map((key) => [key, row[key]])));
-
-const sandboxRow = (id: string, tunnelId: string, daemonUrl: string | null, ownerId = OWNER.id): Row => ({
+const sandboxRow = (id: string, tunnelId: string, daemonUrl: string | null, ownerId = OWNER.id) => ({
     id,
     ownerId,
     name: id,
@@ -97,126 +77,45 @@ const sandboxRow = (id: string, tunnelId: string, daemonUrl: string | null, owne
     token: `tok-${id}`,
     tunnelId,
     daemonUrl,
-    lastSeenAt: null,
+    lastSeenAt: null as Date | null,
     setupCodeClaimedAt: null,
     setupReport: null,
     bootReport: null,
     announceRefusal: null,
     removedAt: null,
     removedBy: null,
-    listedSandbox: null,
-    listedKey: null,
+    listedSandbox: null as string | null,
+    listedKey: null as string | null,
 });
 
 const fakePrisma = () => {
-    const sandboxes = new Map<string, Row>(
-        [
-            sandboxRow(`r1`, `111111111111`, `https://dev.example.com`),
-            sandboxRow(`r2`, `222222222222`, `https://dev.example.com/`),
-            sandboxRow(`home`, `333333333333`, `https://home.example.com`),
-            sandboxRow(`other`, `444444444444`, `https://other.example.com`),
-            sandboxRow(`bare`, `555555555555`, null),
-            sandboxRow(`theirs`, `666666666666`, `https://dev.example.com`, `u2`),
-        ].map((row) => [row.id, row]),
-    );
-    const listings = new Map<string, Row>();
-    const write = (row: Row, data: Record<string, unknown>) => {
-        const next = { ...row, ...data };
-        if (next[`listedKey`] !== null && [...sandboxes.values()].some((held) => held.id !== row.id && held[`listedKey`] === next[`listedKey`])) {
-            throw new Error(`unique constraint failed on listedKey`);
+    const sandboxes = [
+        sandboxRow(`r1`, `111111111111`, `https://dev.example.com`),
+        sandboxRow(`r2`, `222222222222`, `https://dev.example.com/`),
+        sandboxRow(`home`, `333333333333`, `https://home.example.com`),
+        sandboxRow(`other`, `444444444444`, `https://other.example.com`),
+        sandboxRow(`bare`, `555555555555`, null),
+        sandboxRow(`theirs`, `666666666666`, `https://dev.example.com`, `u2`),
+    ];
+    const listings: { sandboxId: string; hiddenAt: Date | null }[] = [];
+    const { prisma } = memoryDb({
+        sandbox: memoryTable(sandboxes, { uniques: [[`listedKey`]], relations: { hosted: () => null } }),
+        directoryListing: memoryTable(listings, { uniques: [[`sandboxId`]], defaults: () => ({ hiddenAt: null }) }),
+    });
+    const sandboxOf = (id: string) => {
+        const row = sandboxes.find((held) => held.id === id);
+        if (row === undefined) {
+            throw new Error(`no sandbox ${id}`);
         }
-        sandboxes.set(row.id, next);
-        return next;
+        return row;
     };
-    const one = (where: Record<string, unknown>) => [...sandboxes.values()].find((row) => matches(row, where));
-    const sandbox = {
-        findFirst: async ({ where }: { where: Record<string, unknown> }) => one(where) ?? null,
-        findUnique: async ({ where, select }: { where: Record<string, unknown>; select?: Record<string, unknown> }) => {
-            const row = one(where);
-            return row === undefined ? null : picked(row, select);
-        },
-        findUniqueOrThrow: async ({ where, select }: { where: Record<string, unknown>; select?: Record<string, unknown> }) => {
-            const row = one(where);
-            if (row === undefined) {
-                throw new Error(`no sandbox ${JSON.stringify(where)}`);
-            }
-            return picked(row, select);
-        },
-        findMany: async ({ where, select }: { where: Record<string, unknown>; select?: Record<string, unknown> }) =>
-            [...sandboxes.values()].filter((row) => matches(row, where)).map((row) => picked(row, select)),
-        update: async ({ where, data, include }: { where: { id: string }; data: Record<string, unknown>; include?: unknown }) => {
-            const row = sandboxes.get(where.id);
-            if (row === undefined) {
-                throw new Error(`no sandbox ${where.id}`);
-            }
-            const next = write(row, data);
-            return include === undefined ? next : { ...next, hosted: null };
-        },
-        updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
-            const hit = [...sandboxes.values()].filter((row) => matches(row, where));
-            for (const row of hit) {
-                write(row, data);
-            }
-            return { count: hit.length };
-        },
-    };
-    const directoryListing = {
-        findUnique: async ({ where, select }: { where: { sandboxId: string }; select?: Record<string, unknown> }) => {
-            const row = listings.get(where.sandboxId);
-            return row === undefined ? null : picked(row, select);
-        },
-        upsert: async ({ where, create, update, select }: { where: { sandboxId: string }; create: Record<string, unknown>; update: Record<string, unknown>; select?: Record<string, unknown> }) => {
-            const held = listings.get(where.sandboxId);
-            const row: Row = held === undefined ? { id: where.sandboxId, hiddenAt: null, ...create } : { ...held, ...update };
-            listings.set(where.sandboxId, row);
-            return picked(row, select);
-        },
-        deleteMany: async ({ where }: { where: { sandboxId: unknown } }) => {
-            const gone = [...listings.keys()].filter((sandboxId) => fieldMatches(sandboxId, where.sandboxId));
-            for (const sandboxId of gone) {
-                listings.delete(sandboxId);
-            }
-            return { count: gone.length };
-        },
-    };
-    const client = { sandbox, directoryListing };
-    // Transaction-scoped advisory locks as Postgres holds them: taken by the transaction's raw SELECT, waited for by
-    // anyone asking for the same one, let go when the transaction ends.
-    const locks = new Map<string, Promise<void>>();
-    type Transaction = typeof client & { $executeRaw: (sql: TemplateStringsArray, ...values: unknown[]) => Promise<number> };
-    const transaction = async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
-        const releases: (() => void)[] = [];
-        const $executeRaw = async (_sql: TemplateStringsArray, ...values: unknown[]): Promise<number> => {
-            const key = values.map(String).join(`|`);
-            for (let held = locks.get(key); held !== undefined; held = locks.get(key)) {
-                await held;
-            }
-            const lock = Promise.withResolvers<void>();
-            locks.set(key, lock.promise);
-            releases.push(() => {
-                locks.delete(key);
-                lock.resolve();
-            });
-            return 1;
-        };
-        try {
-            return await work({ ...client, $executeRaw });
-        } finally {
-            for (const release of releases) {
-                release();
-            }
-        }
-    };
-    // SAFETY: only the delegates pinning, its summary and the listed doors call, each in the shape they read; a
-    // transaction runs on the same tables.
-    const prisma: PrismaClient = { ...client, $transaction: transaction } as never;
-    return { prisma, sandboxes, listings };
+    return { prisma, sandboxOf, listings, listed: () => listings.map((row) => row.sandboxId) };
 };
 
 const AnswerSchema = z.record(z.string(), z.unknown());
 
 const platform = () => {
-    const { prisma, sandboxes, listings } = fakePrisma();
+    const { prisma, sandboxOf, listings, listed } = fakePrisma();
     let now = Date.now();
     // SAFETY: the config and context fields pinning and its summary read; nothing else is reached.
     const context = (email = OWNER.email): OrpcContext =>
@@ -251,11 +150,12 @@ const platform = () => {
         rename: (sandboxId: string) => call(sandboxRoutes.update, { sandboxId, name: `renamed` }, { context: context() }),
         announce: (card = cardOf(), identity = identityOf()) => door(`announce`, { card, identity }),
         withdraw: (statement = statementOf(`withdraw`), identity = identityOf()) => door(`withdraw`, { identity, statement }),
-        sandboxes,
+        sandboxOf,
         listings,
+        listed,
         pinOf: (id: string) => {
-            const row = sandboxes.get(id);
-            return { listedSandbox: row?.[`listedSandbox`], listedKey: row?.[`listedKey`] };
+            const { listedSandbox, listedKey } = sandboxOf(id);
+            return { listedSandbox, listedKey };
         },
         advance: (ms: number) => {
             now += ms;
@@ -286,36 +186,23 @@ describe(`sandbox.pinIdentity`, () => {
         expect(await here.rename(`r2`)).toMatchObject({ id: `r2`, identityPinned: false });
     });
 
-    it(`refuses a consent for another platform or another account, and a consent or document that does not verify`, async () => {
+    it(`refuses what the sandbox's current key did not say for this platform, this account and this row's address`, async () => {
         const here = platform();
-        expect(await refusal(here.pin(`r1`, identityOf(), statementOf(`consent`, keysOf(`dev`), { platform: `https://api.elsewhere.test` })))).toEqual({
-            code: `BAD_REQUEST`,
-            message: expect.stringContaining(`not this one (${PLATFORM})`),
-        });
-        expect(await refusal(here.pin(`r1`, identityOf(), statementOf(`consent`, keysOf(`dev`), { account: `someone@example.com` })))).toEqual({
-            code: `BAD_REQUEST`,
-            message: expect.stringContaining(`lets someone@example.com list the sandbox, not this account`),
-        });
-        const tampered = { ...statementOf(`consent`), issuedAt: Date.now() - 1 };
-        expect(await refusal(here.pin(`r1`, identityOf(), tampered))).toEqual({ code: `BAD_REQUEST`, message: expect.stringContaining(`signature does not verify`) });
-        expect(await refusal(here.pin(`r1`, identityOf(), statementOf(`consent`, keysOf(`stranger`))))).toEqual({
-            code: `BAD_REQUEST`,
-            message: expect.stringContaining(`not its sandbox's current key`),
-        });
-        expect(await refusal(here.pin(`r1`, identityOf(), statementOf(`withdraw`)))).toEqual({ code: `BAD_REQUEST`, message: expect.stringContaining(`not a consent`) });
-        const forged = { ...identityOf(), name: `someone else` };
-        expect(await refusal(here.pin(`r1`, forged))).toEqual({ code: `BAD_REQUEST`, message: expect.stringContaining(`identity document does not verify`) });
-        expect(here.pinOf(`r1`)).toEqual(UNPINNED);
-    });
-
-    it(`refuses a document for another host than the row's address, and a row with no address yet`, async () => {
-        const here = platform();
-        expect(await refusal(here.pin(`other`))).toEqual({
-            code: `BAD_REQUEST`,
-            message: `the identity document is for dev.example.com, not this sandbox's address here (other.example.com)`,
-        });
-        expect(await refusal(here.pin(`bare`))).toEqual({ code: `BAD_REQUEST`, message: expect.stringContaining(`no address here yet`) });
-        expect([here.pinOf(`other`), here.pinOf(`bare`)]).toEqual([UNPINNED, UNPINNED]);
+        const consent = statementOf(`consent`);
+        const refusals: [string, SandboxIdentityV2, S2sListingStatement, string][] = [
+            [`r1`, identityOf(), statementOf(`consent`, keysOf(`dev`), { platform: `https://api.elsewhere.test` }), `not this one (${PLATFORM})`],
+            [`r1`, identityOf(), statementOf(`consent`, keysOf(`dev`), { account: `someone@example.com` }), `lets someone@example.com list the sandbox, not this account`],
+            [`r1`, identityOf(), { ...consent, validUntil: consent.validUntil - 1 }, `signature does not verify`],
+            [`r1`, identityOf(), statementOf(`consent`, keysOf(`stranger`)), `not its sandbox's current key`],
+            [`r1`, identityOf(), statementOf(`withdraw`), `not a consent`],
+            [`r1`, { ...identityOf(), name: `someone else` }, consent, `identity document does not verify`],
+            [`other`, identityOf(), consent, `not this sandbox's address here (other.example.com)`],
+            [`bare`, identityOf(), consent, `no address here yet`],
+        ];
+        for (const [row, identity, statement, reason] of refusals) {
+            expect(await refusal(here.pin(row, identity, statement))).toEqual({ code: `BAD_REQUEST`, message: expect.stringContaining(reason) });
+            expect(here.pinOf(row)).toEqual(UNPINNED);
+        }
     });
 
     it(`refuses with CONFLICT a sandbox whose home is this platform: its own row, or any row here`, async () => {
@@ -325,7 +212,7 @@ describe(`sandbox.pinIdentity`, () => {
         const homeConsent = statementOf(`consent`, home, { sandbox: `333333333333` });
         expect(await refusal(here.pin(`home`, homeIdentity, homeConsent))).toEqual({ code: `CONFLICT`, message: expect.stringContaining(`home is this platform`) });
         // Another row attached at the same address, for the sandbox whose token a row here holds.
-        here.sandboxes.set(`r1`, { ...sandboxRow(`r1`, `111111111111`, `https://home.example.com`) });
+        here.sandboxOf(`r1`).daemonUrl = `https://home.example.com`;
         expect(await refusal(here.pin(`r1`, homeIdentity, homeConsent))).toMatchObject({ code: `CONFLICT` });
         expect([here.pinOf(`home`), here.pinOf(`r1`)]).toEqual([UNPINNED, UNPINNED]);
     });
@@ -339,12 +226,12 @@ describe(`sandbox.pinIdentity`, () => {
         const here = platform();
         await here.pin(`r1`);
         expect((await here.announce()).status).toBe(200);
-        expect(here.listings.has(`r1`)).toBe(true);
+        expect(here.listed()).toEqual([`r1`]);
         expect(await here.pin(`r2`)).toMatchObject({ id: `r2`, identityPinned: true });
         expect([here.pinOf(`r1`), here.pinOf(`r2`)]).toEqual([UNPINNED, { listedSandbox: DEV.sandbox, listedKey: keysOf(`dev`).fingerprint }]);
-        expect(here.listings.has(`r1`)).toBe(false);
+        expect(here.listed()).toEqual([]);
         expect((await here.announce(cardOf(keysOf(`dev`), { seq: 2 }))).status).toBe(200);
-        expect([...here.listings.keys()]).toEqual([`r2`]);
+        expect(here.listed()).toEqual([`r2`]);
     });
 
     /* TWO PINS OF ONE KEY AT THE SAME INSTANT, from two rows: both used to read the key unheld, and the second write
@@ -363,11 +250,11 @@ describe(`sandbox.pinIdentity`, () => {
         await here.pin(`r1`);
         await here.announce();
         await here.pin(`r1`);
-        expect(here.listings.has(`r1`)).toBe(true);
+        expect(here.listed()).toEqual([`r1`]);
         const fresh = keysOf(`reinstalled`);
         await here.pin(`r1`, identityOf(fresh), statementOf(`consent`, fresh));
         expect(here.pinOf(`r1`)).toEqual({ listedSandbox: DEV.sandbox, listedKey: fresh.fingerprint });
-        expect(here.listings.has(`r1`)).toBe(false);
+        expect(here.listed()).toEqual([]);
     });
 });
 
@@ -376,8 +263,8 @@ describe(`the listed directory doors`, () => {
         const here = platform();
         await here.pin(`r1`);
         expect(await here.announce()).toEqual({ status: 200, body: { state: `listed`, seq: 1, validUntil: expect.any(Number) } });
-        expect(here.listings.get(`r1`)).toMatchObject({ address: DEV.host, seq: 1 });
-        expect(here.sandboxes.get(`r1`)?.[`lastSeenAt`]).toBeInstanceOf(Date);
+        expect(here.listings[0]).toMatchObject({ address: DEV.host, seq: 1 });
+        expect(here.sandboxOf(`r1`).lastSeenAt).toBeInstanceOf(Date);
         expect(await here.announce(cardOf(keysOf(`dev`), { seq: 0 }))).toMatchObject({ status: 409, body: { error: expect.stringContaining(`stale card`) } });
     });
 
@@ -388,7 +275,7 @@ describe(`the listed directory doors`, () => {
         await here.pin(`r1`);
         const stranger = keysOf(`stranger`);
         expect((await here.announce(cardOf(stranger), identityOf(stranger))).status).toBe(404);
-        expect(here.listings.size).toBe(0);
+        expect(here.listed()).toEqual([]);
     });
 
     it(`refuse a document for another host than the row's, and a card for another host than its document's`, async () => {
@@ -400,7 +287,7 @@ describe(`the listed directory doors`, () => {
             body: { error: expect.stringContaining(`host elsewhere.example`) },
         });
         expect(await here.announce(cardOf(keysOf(`dev`), { address: `elsewhere.example` }))).toMatchObject({ status: 400, body: { error: expect.stringContaining(`card does not verify`) } });
-        expect(here.listings.size).toBe(0);
+        expect(here.listed()).toEqual([]);
     });
 
     it(`move the pin to the key a document rotated to under the pinned one, and refuse a rotation the pinned key never made`, async () => {
@@ -428,9 +315,9 @@ describe(`the listed directory doors`, () => {
             body: { error: expect.stringContaining(`not this one`) },
         });
         expect(await here.withdraw(statementOf(`consent`))).toMatchObject({ status: 400, body: { error: expect.stringContaining(`not a withdraw`) } });
-        expect(here.listings.has(`r1`)).toBe(true);
+        expect(here.listed()).toEqual([`r1`]);
         expect(await here.withdraw()).toEqual({ status: 200, body: { ok: true } });
-        expect(here.listings.size).toBe(0);
+        expect(here.listed()).toEqual([]);
         here.advance(HOUR_MS);
         expect((await here.announce(cardOf(keysOf(`dev`), { seq: 2 }))).status).toBe(200);
     });

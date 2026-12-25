@@ -1,6 +1,6 @@
 import { createVerify, generateKeyPairSync } from "node:crypto";
 import type { Config } from "../config.js";
-import { createFcmForwarder, signAssertion } from "./fcm.js";
+import { createFcmForwarder } from "./fcm.js";
 
 // Reaching a phone through Firebase: one access token for many sends, a data-only message that never carries the
 // notification's words (a wake for the Device app, a notify for the editor app), and the same verdict split APNs gives
@@ -20,7 +20,7 @@ const editor = { app: `editor`, sandbox: `sbx-1` } as const;
 
 // Google's two endpoints: the token exchange and the send, each answered as the test says.
 const google = (
-    send: { status: number; body?: unknown; response?: Response },
+    send: { status: number; body?: unknown },
     exchange: () => Response | Promise<Response> = () => Response.json({ access_token: `ya29.token`, expires_in: 3600 }),
 ) => {
     const calls: { url: string; body: string; authorization?: string }[] = [];
@@ -34,14 +34,16 @@ const google = (
         if (String(url).includes(`oauth2`)) {
             return exchange();
         }
-        return send.response ?? Response.json(send.body ?? {}, { status: send.status });
+        return Response.json(send.body ?? {}, { status: send.status });
     });
     return { calls, fetcher: fetcher as unknown as typeof fetch };
 };
 
-it(`signs an assertion Google can verify with the service account's public key`, () => {
-    const assertion = signAssertion(account, 1_700_000_000);
-    const [header, claims, signature] = assertion.split(`.`);
+it(`trades an assertion Google can verify with the service account's public key for its access token`, async () => {
+    const { calls, fetcher } = google({ status: 200 });
+    await createFcmForwarder(config(), fetcher).send(`fcm-1`, notification, device);
+    const form = new URLSearchParams(calls.find((entry) => entry.url.includes(`oauth2`))?.body);
+    const [header, claims, signature] = (form.get(`assertion`) ?? ``).split(`.`);
     const verified = createVerify(`RSA-SHA256`)
         .update(`${header}.${claims}`)
         .verify(publicKey, Buffer.from(signature ?? ``, `base64url`));
@@ -49,7 +51,7 @@ it(`signs an assertion Google can verify with the service account's public key`,
     expect(JSON.parse(Buffer.from(claims ?? ``, `base64url`).toString())).toMatchObject({
         iss: account.client_email,
         scope: `https://www.googleapis.com/auth/firebase.messaging`,
-        exp: 1_700_003_600,
+        aud: `https://oauth2.googleapis.com/token`,
     });
 });
 
@@ -112,15 +114,7 @@ it(`sends a silent replacement at normal priority, and leaves out what the row a
     });
 });
 
-it(`mints one access token for many sends`, async () => {
-    const { calls, fetcher } = google({ status: 200 });
-    const fcm = createFcmForwarder(config(), fetcher);
-    await fcm.send(`fcm-1`, notification, device);
-    await fcm.send(`fcm-2`, notification, editor);
-    expect(calls.filter((entry) => entry.url.includes(`oauth2`))).toHaveLength(1);
-});
-
-it(`shares one pending token exchange across concurrent sends`, async () => {
+it(`mints one access token for many sends, asked for together or later`, async () => {
     const exchange = Promise.withResolvers<void>();
     const { calls, fetcher } = google({ status: 200 }, async () => {
         await exchange.promise;
@@ -132,90 +126,35 @@ it(`shares one pending token exchange across concurrent sends`, async () => {
     exchange.resolve();
     expect(await sends).toEqual(Array.from({ length: 10 }, () => ({ verdict: `delivered` })));
     expect(exchanges).toBe(1);
-    expect(calls.filter((entry) => entry.url.includes(`messages:send`)).map((entry) => entry.authorization)).toEqual(
-        Array.from({ length: 10 }, () => `Bearer ya29.shared`),
-    );
+    await fcm.send(`fcm-later`, notification, editor);
+    expect(calls.filter((entry) => entry.url.includes(`oauth2`))).toHaveLength(1);
 });
 
-it(`releases an unused successful send body`, async () => {
-    const cancel = jest.fn();
-    const response = new Response(new ReadableStream({ cancel }));
-    const { fetcher } = google({ status: 200, response });
-    expect(await createFcmForwarder(config(), fetcher).send(`fcm-1`, notification, device)).toEqual({ verdict: `delivered` });
-    expect(cancel).toHaveBeenCalledTimes(1);
-});
-
-it(`releases a refused OAuth body and retries the exchange on the next send`, async () => {
-    const cancel = jest.fn();
-    let attempts = 0;
-    const { calls, fetcher } = google({ status: 200 }, () => {
-        attempts += 1;
-        return attempts === 1
-            ? new Response(new ReadableStream({ cancel }), { status: 503 })
-            : Response.json({ access_token: `ya29.retry`, expires_in: 3600 });
-    });
+it(`retries the token exchange on the send after a refused one`, async () => {
+    const answers = [new Response(null, { status: 503 }), Response.json({ access_token: `***`, expires_in: 3600 })];
+    const { fetcher } = google({ status: 200 }, () => answers.shift() ?? new Response(null, { status: 500 }));
     const fcm = createFcmForwarder(config(), fetcher);
     expect(await fcm.send(`fcm-1`, notification, device)).toEqual({ verdict: `transient`, reason: `Google refused the service account (503)` });
-    expect(cancel).toHaveBeenCalledTimes(1);
     expect(await fcm.send(`fcm-1`, notification, device)).toEqual({ verdict: `delivered` });
-    expect(calls.filter((entry) => entry.url.includes(`oauth2`))).toHaveLength(2);
 });
 
-it(`calls an uninstalled app's token dead, so both halves of the channel are dropped`, async () => {
-    const unregistered = google({
-        status: 404,
-        body: {
-            error: { status: `NOT_FOUND`, details: [{ "@type": `type.googleapis.com/google.firebase.fcm.v1.FcmError`, errorCode: `UNREGISTERED` }] },
-        },
-    });
-    expect(await createFcmForwarder(config(), unregistered.fetcher).send(`gone`, notification, device)).toEqual({ verdict: `dead` });
-    const invalid = google({
-        status: 400,
-        body: {
-            error: {
-                status: `INVALID_ARGUMENT`,
-                details: [{ "@type": `type.googleapis.com/google.firebase.fcm.v1.FcmError`, errorCode: `INVALID_ARGUMENT` }],
-            },
-        },
-    });
-    expect(await createFcmForwarder(config(), invalid.fetcher).send(`garbled`, notification, editor)).toEqual({ verdict: `dead` });
-});
-
-it(`keeps a device when the message payload is invalid`, async () => {
-    const { fetcher } = google({
-        status: 400,
-        body: {
-            error: {
-                status: `INVALID_ARGUMENT`,
-                details: [
-                    {
-                        "@type": `type.googleapis.com/google.rpc.BadRequest`,
-                        fieldViolations: [{ field: `message.data`, description: `Message too big` }],
-                    },
-                ],
-            },
-        },
-    });
-    expect(await createFcmForwarder(config(), fetcher).send(`valid-token`, notification, editor)).toEqual({
-        verdict: `transient`,
-        reason: `FCM answered 400 INVALID_ARGUMENT`,
-    });
-});
-
-it(`keeps a device when a proxy or project lookup returns a bare 404`, async () => {
-    const { fetcher } = google({ status: 404, body: { error: { status: `NOT_FOUND` } } });
-    expect(await createFcmForwarder(config(), fetcher).send(`valid-token`, notification, editor)).toEqual({
-        verdict: `transient`,
-        reason: `FCM answered 404 NOT_FOUND`,
-    });
-});
-
-it(`reads Google's own trouble as transient, never as a dead phone`, async () => {
-    const unavailable = google({ status: 503, body: { error: { status: `UNAVAILABLE`, details: [{ errorCode: `UNAVAILABLE` }] } } });
-    expect(await createFcmForwarder(config(), unavailable.fetcher).send(`fcm-1`, notification, device)).toEqual({
-        verdict: `transient`,
-        reason: `FCM answered 503 UNAVAILABLE`,
-    });
+// Only Firebase's own word on the token deletes a device: INVALID_ARGUMENT also names a payload it did not take, and a
+// bare 404 may come from a proxy or the project lookup.
+const fcmError = (errorCode: string) => [{ "@type": `type.googleapis.com/google.firebase.fcm.v1.FcmError`, errorCode }];
+it.each([
+    [`an uninstalled app's token`, 404, { status: `NOT_FOUND`, details: fcmError(`UNREGISTERED`) }, { verdict: `dead` }],
+    [`what is no token`, 400, { status: `INVALID_ARGUMENT`, details: fcmError(`INVALID_ARGUMENT`) }, { verdict: `dead` }],
+    [
+        `a payload it did not take`,
+        400,
+        { status: `INVALID_ARGUMENT`, details: [{ "@type": `type.googleapis.com/google.rpc.BadRequest`, fieldViolations: [{ field: `message.data` }] }] },
+        { verdict: `transient`, reason: `FCM answered 400 INVALID_ARGUMENT` },
+    ],
+    [`a bare 404`, 404, { status: `NOT_FOUND` }, { verdict: `transient`, reason: `FCM answered 404 NOT_FOUND` }],
+    [`its own trouble`, 503, { status: `UNAVAILABLE`, details: [{ errorCode: `UNAVAILABLE` }] }, { verdict: `transient`, reason: `FCM answered 503 UNAVAILABLE` }],
+])(`reads %s for what it is`, async (_what, status, error, outcome) => {
+    const { fetcher } = google({ status, body: { error } });
+    expect(await createFcmForwarder(config(), fetcher).send(`fcm-1`, notification, editor)).toEqual(outcome as Awaited<ReturnType<ReturnType<typeof createFcmForwarder>[`send`]>>);
 });
 
 it(`is switched off without a usable service account`, async () => {

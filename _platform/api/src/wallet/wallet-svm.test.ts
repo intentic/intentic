@@ -1,6 +1,4 @@
-import { generateKeyPairSync, sign } from "node:crypto";
 import { WalletPaymentsSchema, WalletSvmSignatureSchema } from "@intentic/api-contract/ingress";
-import { walletApprovalDigest } from "@intentic/sandbox-contract/protocol/wallet/wallet-approval";
 import {
     base58Encode,
     buildSvmTransfer,
@@ -19,7 +17,7 @@ import { z } from "zod";
 import type { ChainReader } from "./wallet-chain.js";
 import type { CustodyGateway } from "./wallet-custody.js";
 import { walletHttpRoutes } from "./wallet.routes.js";
-import { fakeChain, fakeCustody, fakeWalletStore, NOW, seededWallet, silentLogger, type StoredApproval, storedPayment, walletConfig } from "./wallet.testing.js";
+import { approvalOf, fakeChain, fakeCustody, NOW, seededWallet, silentLogger, solanaAccount, solanaSigned, storedPayment, walletConfig, walletRows } from "./wallet.testing.js";
 
 // The signer is the only real fence around an agent's spending, and on Solana the custody provider signs whatever it is
 // handed. Pins that the platform signs one honest payment and refuses every transaction a compromised sandbox could
@@ -29,36 +27,22 @@ import { fakeChain, fakeCustody, fakeWalletStore, NOW, seededWallet, silentLogge
 const SOLANA = SOLANA_USDC_NETWORKS[0]!;
 const NETWORK = SOLANA.network;
 
-const keyPair = () => {
-    // allow(crypto-primitives): a Solana account is an Ed25519 key, which the fake custody provider holds
-    const { publicKey, privateKey } = generateKeyPairSync(`ed25519`);
-    const { x = `` } = publicKey.export({ format: `jwk` });
-    return { address: base58Encode(Buffer.from(x, `base64url`)), key: privateKey };
-};
-
-const OWNER = keyPair();
-const SPONSOR = keyPair().address;
-const MERCHANT = keyPair().address;
-const ATTACKER = keyPair().address;
+const OWNER = solanaAccount();
+const SPONSOR = solanaAccount().address;
+const MERCHANT = solanaAccount().address;
+const ATTACKER = solanaAccount().address;
 const BLOCKHASH = base58Encode(Uint8Array.from({ length: 32 }, (_, index) => 200 - index));
 
 // A custody provider that signs exactly what it is handed with the owner's key, as CDP does: in the owner's slot.
 const signingCustody = (signer = OWNER): CustodyGateway =>
     fakeCustody({
         wallet: jest.fn(async () => ({ id: OWNER.address, address: OWNER.address })),
-        signSolanaTransaction: jest.fn(async (_walletId: string, _network: string, transaction: string) => {
-            const { messageBytes, message } = decodeSvmBase64(transaction);
-            const slot = message.accounts.indexOf(OWNER.address);
-            // allow(crypto-primitives): the fake provider's Ed25519 signature, as a Solana signer makes it
-            const signature = new Uint8Array(sign(null, messageBytes, signer.key));
-            const signatures = message.accounts.slice(0, message.header.requiredSignatures).map((_, index) => (index === slot ? signature : new Uint8Array(64)));
-            return toBase64(encodeSvmTransaction(signatures, messageBytes));
-        }),
+        signSolanaTransaction: jest.fn(async (_walletId: string, _network: string, transaction: string) => solanaSigned({ address: OWNER.address, key: signer.key }, transaction)),
     });
 
 const solanaWallet = (over: Parameters<typeof seededWallet>[0] = {}) => seededWallet({ network: NETWORK, address: OWNER.address, providerWalletId: OWNER.address, ...over });
 
-const app = (deps: { prisma: ReturnType<typeof fakeWalletStore>[`prisma`]; custody?: CustodyGateway; chain?: ChainReader }) => {
+const app = (deps: { prisma: ReturnType<typeof walletRows>[`prisma`]; custody?: CustodyGateway; chain?: ChainReader }) => {
     const host = new Hono<{ Variables: { logger: Logger } }>();
     host.use(`*`, async (c, next) => {
         c.set(`logger`, silentLogger);
@@ -104,7 +88,7 @@ const rewritten = (edit: (message: SvmMessage) => SvmMessage): string => {
 describe(`signing a Solana payment`, () => {
     it(`signs the one payment it states, in this wallet's slot only, and records it by its message against the day`, async () => {
         const custody = signingCustody();
-        const { prisma, payments } = fakeWalletStore({ wallets: [solanaWallet()] });
+        const { prisma, payments } = walletRows({ wallets: [solanaWallet()] });
         const built = buildSvmTransfer(plan());
         const response = await app({ prisma, custody })(`/sign-svm`, signBody(built.transaction, { conversationId: `conv-7` }));
         expect(response.status).toBe(200);
@@ -132,9 +116,9 @@ describe(`signing a Solana payment`, () => {
     });
 
     /* EVERY REWRITE A COMPROMISED SANDBOX COULD SEND, refused before the custody provider sees it, with nothing recorded. */
-    const refusals: readonly (readonly [string, () => string, Record<string, unknown>?])[] = [
+    it.each<readonly [string, () => string]>([
         [`an extra instruction`, () => rewritten((message) => ({ ...message, instructions: [...message.instructions, message.instructions[3]!] }))],
-        [`another mint`, () => buildSvmTransfer(plan({ mint: keyPair().address })).transaction],
+        [`another mint`, () => buildSvmTransfer(plan({ mint: solanaAccount().address })).transaction],
         [`another destination than the stated recipient's`, () => buildSvmTransfer(plan({ payTo: ATTACKER })).transaction],
         [`another amount than the stated price`, () => buildSvmTransfer(plan({ amount: 5_000_000n })).transaction],
         [
@@ -150,22 +134,18 @@ describe(`signing a Solana payment`, () => {
                 })),
         ],
         [`a transfer from another wallet's account`, () => buildSvmTransfer(plan({ owner: ATTACKER })).transaction],
-    ];
-
-    for (const [what, transaction, over] of refusals) {
-        it(`refuses ${what}`, async () => {
-            const custody = signingCustody();
-            const { prisma, payments } = fakeWalletStore({ wallets: [solanaWallet()] });
-            const response = await app({ prisma, custody })(`/sign-svm`, signBody(transaction(), over));
-            expect(response.status).toBe(403);
-            expect(await errorOf(response)).toContain(`the transaction is not the payment it states`);
-            expect(custody.signSolanaTransaction).not.toHaveBeenCalled();
-            expect(payments).toHaveLength(0);
-        });
-    }
+    ])(`refuses %s`, async (_label, transaction) => {
+        const custody = signingCustody();
+        const { prisma, payments } = walletRows({ wallets: [solanaWallet()] });
+        const response = await app({ prisma, custody })(`/sign-svm`, signBody(transaction()));
+        expect(response.status).toBe(403);
+        expect(await errorOf(response)).toContain(`the transaction is not the payment it states`);
+        expect(custody.signSolanaTransaction).not.toHaveBeenCalled();
+        expect(payments).toHaveLength(0);
+    });
 
     it(`refuses bytes that are no transaction, and a network or provider that has no Solana`, async () => {
-        const { prisma } = fakeWalletStore({ wallets: [solanaWallet()] });
+        const { prisma } = walletRows({ wallets: [solanaWallet()] });
         expect(await errorOf(await app({ prisma })(`/sign-svm`, signBody(`AAAA`)))).toContain(`not a Solana transaction`);
         expect((await app({ prisma })(`/sign-svm`, signBody(buildSvmTransfer(plan()).transaction, { network: `eip155:8453` }))).status).toBe(400);
         const generic = await app({ prisma, custody: fakeCustody() })(`/sign-svm`, signBody(buildSvmTransfer(plan()).transaction));
@@ -185,11 +165,11 @@ describe(`signing a Solana payment`, () => {
     });
 
     it(`holds a Solana payment to the same rules as a Base one: per-payment ceiling, deny list, day's cap`, async () => {
-        const over = fakeWalletStore({ wallets: [solanaWallet({ perPaymentMaxUsd: `0.05` })] });
+        const over = walletRows({ wallets: [solanaWallet({ perPaymentMaxUsd: `0.05` })] });
         expect(await errorOf(await app({ prisma: over.prisma })(`/sign-svm`, signBody(buildSvmTransfer(plan()).transaction)))).toContain(`per-payment ceiling`);
-        const denied = fakeWalletStore({ wallets: [solanaWallet({ denyHosts: [`example.com`] })] });
+        const denied = walletRows({ wallets: [solanaWallet({ denyHosts: [`example.com`] })] });
         expect(await errorOf(await app({ prisma: denied.prisma })(`/sign-svm`, signBody(buildSvmTransfer(plan()).transaction)))).toContain(`deny list`);
-        const spent = fakeWalletStore({
+        const spent = walletRows({
             wallets: [solanaWallet()],
             payments: [storedPayment({ amountUsd: `4.95`, nonce: `ab`.repeat(32), payTo: MERCHANT, lastValidBlockHeight: 5_000n })],
         });
@@ -200,34 +180,15 @@ describe(`signing a Solana payment`, () => {
 
     it(`asks the owner's approval above the unasked ceiling, and takes one whose digest names this recipient as spelled`, async () => {
         const built = buildSvmTransfer(plan());
-        const asked = fakeWalletStore({ wallets: [solanaWallet({ unaskedMaxUsd: `0.05` })] });
+        const asked = walletRows({ wallets: [solanaWallet({ unaskedMaxUsd: `0.05` })] });
         const unapproved = await app({ prisma: asked.prisma })(`/sign-svm`, signBody(built.transaction));
         expect(unapproved.status).toBe(428);
         expect(await errorOf(unapproved)).toContain(`approval_required`);
-        const approval: StoredApproval = {
-            id: `approval-1`,
-            userId: `user-1`,
-            digest: walletApprovalDigest({ kind: `payment`, network: NETWORK, payTo: MERCHANT, amountUsd: `0.10`, host: `api.example.com` }),
-            kind: `payment`,
-            network: NETWORK,
-            payTo: MERCHANT,
-            amountUsd: `0.10`,
-            host: `api.example.com`,
-            sandboxId: `sbx-1`,
-            item: `card-1`,
-            method: `session`,
-            credentialId: null,
-            expiresAt: new Date(NOW.getTime() + 60_000),
-            spentAt: null,
-            createdAt: NOW,
-        };
+        const approval = (payTo: string) => approvalOf({ kind: `payment`, network: NETWORK, payTo, amountUsd: `0.10`, host: `api.example.com` });
         // A base58 recipient's case is part of it: an approval of the lowercased address releases nothing.
-        const lowered = fakeWalletStore({
-            wallets: [solanaWallet({ unaskedMaxUsd: `0.05` })],
-            approvals: [{ ...approval, digest: walletApprovalDigest({ kind: `payment`, network: NETWORK, payTo: MERCHANT.toLowerCase(), amountUsd: `0.10`, host: `api.example.com` }) }],
-        });
+        const lowered = walletRows({ wallets: [solanaWallet({ unaskedMaxUsd: `0.05` })], approvals: [approval(MERCHANT.toLowerCase())] });
         expect((await app({ prisma: lowered.prisma })(`/sign-svm`, signBody(built.transaction, { approvalId: `approval-1` }))).status).toBe(428);
-        const approved = fakeWalletStore({ wallets: [solanaWallet({ unaskedMaxUsd: `0.05` })], approvals: [approval] });
+        const approved = walletRows({ wallets: [solanaWallet({ unaskedMaxUsd: `0.05` })], approvals: [approval(MERCHANT)] });
         const response = await app({ prisma: approved.prisma })(`/sign-svm`, signBody(built.transaction, { approvalId: `approval-1` }));
         expect(response.status).toBe(200);
         expect(approved.approvals[0]?.spentAt).toEqual(NOW);
@@ -236,7 +197,7 @@ describe(`signing a Solana payment`, () => {
 
     it(`signs nothing while the chain's height cannot be read: the row's expiry would have no bound`, async () => {
         const custody = signingCustody();
-        const { prisma, payments } = fakeWalletStore({ wallets: [solanaWallet()] });
+        const { prisma, payments } = walletRows({ wallets: [solanaWallet()] });
         const response = await app({ prisma, custody, chain: fakeChain({ down: true }) })(`/sign-svm`, signBody(buildSvmTransfer(plan()).transaction));
         expect(response.status).toBe(503);
         expect(custody.signSolanaTransaction).not.toHaveBeenCalled();
@@ -244,13 +205,13 @@ describe(`signing a Solana payment`, () => {
     });
 
     it(`passes on no signature the provider made over another message or with another key, and frees the row`, async () => {
-        const otherKey = signingCustody(keyPair());
-        const keyed = fakeWalletStore({ wallets: [solanaWallet()] });
+        const otherKey = signingCustody(solanaAccount());
+        const keyed = walletRows({ wallets: [solanaWallet()] });
         const response = await app({ prisma: keyed.prisma, custody: otherKey })(`/sign-svm`, signBody(buildSvmTransfer(plan()).transaction));
         expect(response.status).toBe(502);
         expect(keyed.payments).toHaveLength(0);
         const swapped = fakeCustody({ signSolanaTransaction: jest.fn(async () => buildSvmTransfer(plan({ payTo: ATTACKER })).transaction) });
-        const messaged = fakeWalletStore({ wallets: [solanaWallet()] });
+        const messaged = walletRows({ wallets: [solanaWallet()] });
         expect((await app({ prisma: messaged.prisma, custody: swapped })(`/sign-svm`, signBody(buildSvmTransfer(plan()).transaction))).status).toBe(502);
         expect(messaged.payments).toHaveLength(0);
     });
@@ -262,7 +223,7 @@ describe(`a Solana wallet's rows, read off the chain`, () => {
     it(`settles a row whose message landed, keeping the transaction's case, and expires one past its height`, async () => {
         const landedHash = `ab`.repeat(32);
         const chain = fakeChain({ landed: new Map([[landedHash, SIGNATURE]]), height: 2_000n });
-        const { prisma, payments } = fakeWalletStore({
+        const { prisma, payments } = walletRows({
             wallets: [solanaWallet()],
             payments: [
                 storedPayment({ id: `landed`, nonce: landedHash, payTo: MERCHANT, lastValidBlockHeight: 1_500n }),
@@ -282,7 +243,7 @@ describe(`a Solana wallet's rows, read off the chain`, () => {
 
     it(`takes a settle report's Solana signature as it came, and has the chain check it against the message`, async () => {
         const chain = fakeChain();
-        const { prisma, payments } = fakeWalletStore({
+        const { prisma, payments } = walletRows({
             wallets: [solanaWallet()],
             payments: [storedPayment({ id: `p1`, nonce: `ab`.repeat(32), payTo: MERCHANT, lastValidBlockHeight: 5_000n })],
         });
@@ -295,7 +256,7 @@ describe(`a Solana wallet's rows, read off the chain`, () => {
     });
 
     it(`gives an owner a Solana wallet through a provider that holds Solana accounts, and refuses one through a provider without`, async () => {
-        const { prisma, wallets } = fakeWalletStore();
+        const { prisma, wallets } = walletRows();
         const made = await app({ prisma })(`/ensure`, { network: NETWORK });
         expect(made.status).toBe(200);
         expect(z.object({ address: z.string() }).parse(await made.json()).address).toBe(OWNER.address);

@@ -89,62 +89,50 @@ export const runRetention = async (
     };
 };
 
-// A short list in a digest line: the first few names, and how many more.
-const named = (names: readonly string[]): string =>
-    names.length <= 8 ? names.join(`, `) : `${names.slice(0, 8).join(`, `)} and ${names.length - 8} more`;
+// The digest's line on `names`, or none: `detail` gets the first few of them, and how many more.
+const linesOn = (names: readonly string[], severity: AdminDigestLine[`severity`], title: string, detail: (named: string) => string): AdminDigestLine[] =>
+    names.length === 0
+        ? []
+        : [{ severity, title, detail: detail(names.length <= 8 ? names.join(`, `) : `${names.slice(0, 8).join(`, `)} and ${names.length - 8} more`) }];
 
 /* WHAT THE HOSTED REAPER LEFT FOR A HUMAN (2026-10-05), for the admin digest: it destroys only on a deletion record, so
  * what it cannot prove gone is somebody's to decide, and a pass it refused or cut short is somebody's to watch. */
-export const reapDigestLines = (report: HostedReapReport): AdminDigestLine[] => [
-    ...(report.refused.length === 0
-        ? []
-        : [
-              {
-                  severity: `danger` as const,
-                  title: `The hosted reaper refused to destroy ${report.refused.length} apps at once`,
-                  detail: `That is more than a quarter of the fleet, which looks like a wrong database rather than litter, so nothing was destroyed: ${named(report.refused)}.`,
-              },
-          ]),
-    ...(report.forgotten.length === 0
-        ? []
-        : [
-              {
-                  severity: `warning` as const,
-                  title: `${report.forgotten.length} hosted app(s) belong to sandboxes this database has no record of`,
-                  detail: `Neither a sandbox row nor a deletion record names them, so the reaper leaves them standing: ${named(report.forgotten)}. A restore from an older backup leaves exactly these. Delete one by hand only once you know its sandbox is gone; the owner's Reconnect brings a live one back.`,
-              },
-          ]),
-    ...(report.deferred.length === 0
-        ? []
-        : [
-              {
-                  severity: `warning` as const,
-                  title: `${report.deferred.length} deleted sandboxes' apps wait for the next reaper pass`,
-                  detail: `One pass destroys a tenth of the fleet at most; these go tomorrow: ${named(report.deferred)}.`,
-              },
-          ]),
+const reapDigestLines = ({ refused, forgotten, deferred }: HostedReapReport): AdminDigestLine[] => [
+    ...linesOn(
+        refused,
+        `danger`,
+        `The hosted reaper refused to destroy ${refused.length} apps at once`,
+        (named) => `That is more than a quarter of the fleet, which looks like a wrong database rather than litter, so nothing was destroyed: ${named}.`,
+    ),
+    ...linesOn(
+        forgotten,
+        `warning`,
+        `${forgotten.length} hosted app(s) belong to sandboxes this database has no record of`,
+        (named) =>
+            `Neither a sandbox row nor a deletion record names them, so the reaper leaves them standing: ${named}. A restore from an older backup leaves exactly these. Delete one by hand only once you know its sandbox is gone; the owner's Reconnect brings a live one back.`,
+    ),
+    ...linesOn(
+        deferred,
+        `warning`,
+        `${deferred.length} deleted sandboxes' apps wait for the next reaper pass`,
+        (named) => `One pass destroys a tenth of the fleet at most; these go tomorrow: ${named}.`,
+    ),
 ];
 
 // What the daily app-shape check would not touch: a machine another deployment or nobody made, a disk no row names.
-export const shapeDigestLines = (report: HostedShapeReport): AdminDigestLine[] => [
-    ...(report.foreignMachines.length === 0
-        ? []
-        : [
-              {
-                  severity: `warning` as const,
-                  title: `${report.foreignMachines.length} machine(s) this platform did not make are in sandboxes' apps`,
-                  detail: `Left running: another deployment shares the Fly org, or someone made them by hand. ${named(report.foreignMachines)}.`,
-              },
-          ]),
-    ...(report.strayVolumes.length === 0
-        ? []
-        : [
-              {
-                  severity: `warning` as const,
-                  title: `${report.strayVolumes.length} volume(s) in sandboxes' apps are not the disk their row names`,
-                  detail: `Billed and kept, since each may be somebody's older disk: ${named(report.strayVolumes)}.`,
-              },
-          ]),
+const shapeDigestLines = ({ foreignMachines, strayVolumes }: HostedShapeReport): AdminDigestLine[] => [
+    ...linesOn(
+        foreignMachines,
+        `warning`,
+        `${foreignMachines.length} machine(s) this platform did not make are in sandboxes' apps`,
+        (named) => `Left running: another deployment shares the Fly org, or someone made them by hand. ${named}.`,
+    ),
+    ...linesOn(
+        strayVolumes,
+        `warning`,
+        `${strayVolumes.length} volume(s) in sandboxes' apps are not the disk their row names`,
+        (named) => `Billed and kept, since each may be somebody's older disk: ${named}.`,
+    ),
 ];
 
 /* One sweep, isolated: a failure here must not crash the API or stop the sweeps after it, and the next daily run
@@ -243,7 +231,7 @@ export const startRetention = (prisma: PrismaClient, config: Config, logger: Log
         // Last, so the day it rolls up reflects the sweeps above; the digest latches to once per day on that row.
         await step(logger, `admin rollup/digest`, async () => {
             const rollup = await rollupAdminDaily(prisma);
-            await sendAdminDigest(prisma, config, logger, rollup.day, undefined, findings);
+            await sendAdminDigest(prisma, config, logger, rollup.day, findings);
             // (2026-12-15) The platform's own day for product analytics (usage/platform-daily.ts), latched to the pass
             // that first rolls the day up, as the digest is.
             return rollup.created ? { ...rollup, platformDaily: await sendPlatformDaily(prisma, config, rollup.day) } : rollup;

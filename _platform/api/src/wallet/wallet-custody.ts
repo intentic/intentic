@@ -1,3 +1,4 @@
+import { parseJsonWith } from "@intentic/base/json";
 import type { UsdcNetwork } from "@intentic/sandbox-contract/x402";
 import { z } from "zod";
 import type { Config } from "../config.js";
@@ -98,18 +99,13 @@ const call = async (config: Config, fetchFn: typeof fetch, path: string, body: G
     return text;
 };
 
-// The provider's answer read against what this call needs; a body that is not JSON or not that is one sentence.
+// The provider's answer read against what this call needs; anything else is one sentence.
 const answerOf = <T>(schema: z.ZodType<T>, text: string, what: string): T => {
-    let parsed: z.ZodSafeParseResult<T>;
-    try {
-        parsed = schema.safeParse(JSON.parse(text));
-    } catch {
-        throw new Error(`the custody provider's answer was not JSON`);
-    }
-    if (!parsed.success) {
+    const answer = parseJsonWith(text, schema);
+    if (answer === undefined) {
         throw new Error(`the custody provider returned no usable ${what}`);
     }
-    return parsed.data;
+    return answer;
 };
 
 const genericCustody = (config: Config, fetchFn: typeof fetch = fetch): CustodyGateway => ({

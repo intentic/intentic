@@ -20,7 +20,6 @@ export const ANNOUNCE_COLUMNS = {
     id: true,
     name: true,
     image: true,
-    token: true,
     setupPayload: true,
     daemonUrl: true,
     seenInstances: true,

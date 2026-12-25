@@ -1,10 +1,10 @@
 import { randomBytes } from "node:crypto";
 import type { PrismaClient } from "@intentic/prisma";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
-import type { PoolSignal } from "@intentic/api-contract/ingress";
+import type { IngressRouteName, PoolSignal } from "@intentic/api-contract/ingress";
 import { Hono } from "hono";
 import type { Logger } from "pino";
-import { ingressServer } from "../ingress.js";
+import { type IngressHandler, type IngressKit, ingressServer } from "../ingress.js";
 
 /* RUN-OUTS SHARED ACROSS SANDBOXES. A daemon whose turn was refused for a spent
  * allowance says so here, naming the provider account only by a fingerprint it made from the provider's own account ids
@@ -24,13 +24,8 @@ import { ingressServer } from "../ingress.js";
 
 type PoolSignalsEnv = { Variables: { logger: Logger } };
 
-export interface PoolSignalsDeps {
-    readonly prisma: PrismaClient;
-    readonly now?: () => Date;
-}
-
 // A week, the longest pool any provider sells, and a day of slack: past it the window has certainly turned over.
-export const POOL_SIGNAL_KEEP_MS = 8 * 24 * 60 * 60_000;
+const POOL_SIGNAL_KEEP_MS = 8 * 24 * 60 * 60_000;
 // A reporter's clock a little ahead is believed; one far ahead would hold a signal past every window.
 const CLOCK_SKEW_MS = 5 * 60_000;
 
@@ -50,16 +45,24 @@ const signalOf = (row: SignalRow): PoolSignal => {
     return signal;
 };
 
-export const poolSignalsHttpRoutes = ({ prisma, now = () => new Date() }: PoolSignalsDeps) => {
+export const poolSignalsHttpRoutes = ({ prisma }: { readonly prisma: PrismaClient }) => {
     const app = new Hono<PoolSignalsEnv>();
     const ingress = ingressServer(app, `/pool-signals`);
 
-    // The calling sandbox and the owner its signals belong to; null for an unknown token, answered 404, not 401, as the
-    // wallet's and the projects' doors answer. Every sandbox row names its owner, so a caller found is one whose owner is.
-    const callerOf = async (token: string | undefined) =>
-        token === undefined
-            ? null
-            : await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) }, select: { id: true, ownerId: true } });
+    // A handler for the calling sandbox and the owner its signals belong to; an unknown token is answered 404, not 401, as
+    // the wallet's and the projects' doors answer. Every sandbox row names its owner, so a caller found is one whose owner is.
+    const forCaller =
+        <K extends IngressRouteName>(
+            handler: (kit: IngressKit<K>, caller: { readonly id: string; readonly ownerId: string }) => Promise<Response>,
+        ): IngressHandler<PoolSignalsEnv, K> =>
+        async (_c, kit) => {
+            const token = kit.connectToken;
+            const caller =
+                token === undefined
+                    ? null
+                    : await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) }, select: { id: true, ownerId: true } });
+            return caller === null ? kit.refuse(404, `unknown sandbox`) : await handler(kit, caller);
+        };
 
     // The owner's key, minted by whichever of its sandboxes asks first. Two asking at once both mint: the insert that
     // loses is dropped, and both read the one that won.
@@ -72,65 +75,59 @@ export const poolSignalsHttpRoutes = ({ prisma, now = () => new Date() }: PoolSi
         return (await prisma.providerPoolKey.findUniqueOrThrow({ where: { ownerId }, select: { key: true } })).key;
     };
 
-    ingress(`poolSignalKey`, async (_c, kit) => {
-        const caller = await callerOf(kit.connectToken);
-        return caller === null ? kit.refuse(404, `unknown sandbox`) : kit.answer({ key: await keyOf(caller.ownerId) });
-    });
+    ingress(
+        `poolSignalKey`,
+        forCaller(async (kit, caller) => kit.answer({ key: await keyOf(caller.ownerId) })),
+    );
 
-    ingress(`poolSignal`, async (_c, kit) => {
-        const caller = await callerOf(kit.connectToken);
-        if (caller === null) {
-            return kit.refuse(404, `unknown sandbox`);
-        }
-        const body = await kit.body();
-        const at = now();
-        if (body === undefined || body.ranOutAt > at.getTime() + CLOCK_SKEW_MS) {
-            return kit.refuse(400, `name a fingerprint, a pool, and when it ran out (epoch ms, not in the future)`);
-        }
-        const key = { ownerId: caller.ownerId, fingerprint: body.fingerprint, pool: body.pool };
-        const held = await prisma.providerPoolSignal.findUnique({ where: { ownerId_fingerprint_pool: key }, select: { ranOutAt: true } });
-        // The latest run-out per owner, account and pool: a slower sandbox's report of an older one keeps the newer on file.
-        if (held === null || held.ranOutAt.getTime() <= body.ranOutAt) {
+    ingress(
+        `poolSignal`,
+        forCaller(async (kit, caller) => {
+            const body = await kit.body();
+            if (body === undefined || body.ranOutAt > Date.now() + CLOCK_SKEW_MS) {
+                return kit.refuse(400, `name a fingerprint, a pool, and when it ran out (epoch ms, not in the future)`);
+            }
+            const key = { ownerId: caller.ownerId, fingerprint: body.fingerprint, pool: body.pool };
             const fields = {
                 ranOutAt: new Date(body.ranOutAt),
                 resetsAt: body.resetsAt === undefined ? null : new Date(body.resetsAt * 1000),
                 sandboxId: caller.id,
             };
-            await prisma.providerPoolSignal.upsert({ where: { ownerId_fingerprint_pool: key }, create: { ...key, ...fields }, update: fields });
-        }
-        // Pruned as written: one indexed delete, and a table nobody writes holds nothing anybody reads.
-        await prisma.providerPoolSignal.deleteMany({ where: { updatedAt: { lt: new Date(at.getTime() - POOL_SIGNAL_KEEP_MS) } } });
-        return kit.answer({ ok: true });
-    });
+            // The latest run-out per owner, account and pool: the write itself passes over a newer one, so two sandboxes
+            // reporting at once keep the later whichever lands last, and the insert is dropped where that row exists.
+            const newest = await prisma.providerPoolSignal.updateMany({ where: { ...key, ranOutAt: { lte: fields.ranOutAt } }, data: fields });
+            if (newest.count === 0) {
+                await prisma.providerPoolSignal.createMany({ data: [{ ...key, ...fields }], skipDuplicates: true });
+            }
+            // Pruned as written: one indexed delete, and a table nobody writes holds nothing anybody reads.
+            await prisma.providerPoolSignal.deleteMany({ where: { updatedAt: { lt: new Date(Date.now() - POOL_SIGNAL_KEEP_MS) } } });
+            return kit.answer({ ok: true });
+        }),
+    );
 
-    ingress(`poolSignals`, async (_c, kit) => {
-        const caller = await callerOf(kit.connectToken);
-        if (caller === null) {
-            return kit.refuse(404, `unknown sandbox`);
-        }
-        const body = await kit.body();
-        if (body === undefined) {
-            return kit.refuse(400, `name at most 32 fingerprints, each 64 hex characters`);
-        }
-        if (body.fingerprints.length === 0) {
-            return kit.answer({ signals: [] });
-        }
-        const at = now();
-        const rows = await prisma.providerPoolSignal.findMany({
-            where: {
-                // The caller's owner's own, and never another owner's, whatever fingerprints it names.
-                ownerId: caller.ownerId,
-                fingerprint: { in: body.fingerprints },
-                // The caller heard its own refusal first-hand.
-                sandboxId: { not: caller.id },
-                updatedAt: { gte: new Date(at.getTime() - POOL_SIGNAL_KEEP_MS) },
-                // Live only: one past the provider's own reset is over.
-                OR: [{ resetsAt: null }, { resetsAt: { gt: at } }],
-            },
-            select: { fingerprint: true, pool: true, ranOutAt: true, resetsAt: true },
-        });
-        return kit.answer({ signals: rows.map(signalOf) });
-    });
+    ingress(
+        `poolSignals`,
+        forCaller(async (kit, caller) => {
+            const body = await kit.body();
+            if (body === undefined) {
+                return kit.refuse(400, `name at most 32 fingerprints, each 64 hex characters`);
+            }
+            const rows = await prisma.providerPoolSignal.findMany({
+                where: {
+                    // The caller's owner's own, and never another owner's, whatever fingerprints it names.
+                    ownerId: caller.ownerId,
+                    fingerprint: { in: body.fingerprints },
+                    // The caller heard its own refusal first-hand.
+                    sandboxId: { not: caller.id },
+                    updatedAt: { gte: new Date(Date.now() - POOL_SIGNAL_KEEP_MS) },
+                    // Live only: one past the provider's own reset is over.
+                    OR: [{ resetsAt: null }, { resetsAt: { gt: new Date() } }],
+                },
+                select: { fingerprint: true, pool: true, ranOutAt: true, resetsAt: true },
+            });
+            return kit.answer({ signals: rows.map(signalOf) });
+        }),
+    );
 
     return app;
 };

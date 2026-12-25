@@ -1,17 +1,13 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { CONNECT_TOKEN_HEADER, ShareListAnswerSchema, SharePassSchema } from "@intentic/api-contract/ingress";
-import { repoRoot } from "@intentic/constants/node";
 import { PrismaClient } from "@intentic/prisma";
 import { e2eTier } from "@intentic/testing/e2e";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Hono } from "hono";
 import { pino } from "pino";
-import { GenericContainer, type StartedTestContainer, Wait } from "testcontainers";
 import { adminShares, setShareHeld } from "../admin/admin-shares.js";
 import { configSchema } from "../config.js";
 import type { Mail } from "../mail.js";
@@ -19,6 +15,7 @@ import { shareDepsOf, type ShareDeps } from "../share/share-context.js";
 import { runSharePurges, sweepShares } from "../share/share-lifecycle.js";
 import { mountShares } from "../share/share-mount.js";
 import { fileShareStore } from "../share/share-store.js";
+import { POSTGRES_START_MS, startPostgres, type TestPostgres } from "./postgres.testing.js";
 
 /* SHARED LINKS ON REAL POSTGRES: the migration replayed as a deployment replays it, then a share's whole life through
  * the routes (share.integration.test.ts drives the same routes over rows held in memory), so every query they make meets the real
@@ -29,11 +26,6 @@ const tier = e2eTier(`shared links on real Postgres: the migration, its trigger 
     enabledBy: `INTENTIC_E2E_HERMETIC`,
 });
 
-const exec = promisify(execFile);
-
-// The pin the platform's own compose file runs.
-const POSTGRES_IMAGE = `postgres:18.6-alpine3.24`;
-const DB_PASSWORD = `app`;
 const SHARE_ORIGIN = `https://share.test`;
 const HOUR = 60 * 60 * 1000;
 
@@ -42,7 +34,7 @@ const idOf = (name: string): string => name.padEnd(22, `x`);
 const bytesOf = (size: number, seed = 1): Uint8Array<ArrayBuffer> => new Uint8Array(Array.from({ length: size }, (_, index) => (index * seed + seed) % 256));
 
 describe.skipIf(!tier.runs)(tier.title, () => {
-    let container: StartedTestContainer | undefined;
+    let postgres: TestPostgres | undefined;
     let prisma: PrismaClient;
     let deps: ShareDeps;
     let app: Hono;
@@ -91,16 +83,10 @@ describe.skipIf(!tier.runs)(tier.title, () => {
     };
 
     beforeAll(async () => {
-        container = await new GenericContainer(POSTGRES_IMAGE)
-            .withEnvironment({ POSTGRES_USER: `app`, POSTGRES_PASSWORD: DB_PASSWORD, POSTGRES_DB: `app`, POSTGRES_INITDB_ARGS: `--no-sync` })
-            .withExposedPorts(5432)
-            .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/, 2))
-            .start();
-        const databaseUrl = `postgresql://app:${DB_PASSWORD}@${container.getHost()}:${container.getMappedPort(5432)}/app`;
-        await exec(`pnpm`, [`--filter`, `@intentic/prisma`, `migrate:deploy`], { cwd: repoRoot(import.meta.url), env: { ...process.env, DATABASE_URL: databaseUrl } });
-        prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl, max: 4 }) });
+        postgres = await startPostgres();
+        prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: postgres.url, max: 4 }) });
         const config = configSchema.parse({
-            database: { url: databaseUrl },
+            database: { url: postgres.url },
             betterAuth: { secret: `e2e-secret` },
             webOrigin: `https://app.test`,
             api: { url: `https://api.test`, trustedIpHeader: `cf-connecting-ip` },
@@ -122,11 +108,11 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         mountShares(app, deps);
         await seedPerson(`ada`, `ada@example.com`, [`token-laptop`]);
         await seedPerson(`bo`, `bo@example.com`, [`token-other`]);
-    }, 240_000);
+    }, POSTGRES_START_MS);
 
     afterAll(async () => {
         await prisma?.$disconnect();
-        await container?.stop();
+        await postgres?.stop();
     });
 
     it(`lives a share's whole life through its routes`, async () => {

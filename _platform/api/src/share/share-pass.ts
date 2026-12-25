@@ -25,5 +25,3 @@ export const sharePassKeyOf = (config: Pick<Config, "share" | "betterAuth">): Bu
 /* A sign-in code, kept only as an HMAC under the pass key, bound to its share and address. */
 export const shareCodeHash = (key: Buffer, shareId: string, email: string, code: string): string =>
     createHmac(`sha256`, key).update(`share-code\0${shareId}\0${email}\0${code}`).digest(`hex`);
-
-export const invitedVisitorKey = (email: string): string => `e:${email}`;

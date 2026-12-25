@@ -5,17 +5,17 @@ import type { Config } from "../config.js";
 import { walletEnabled } from "../wallet/wallet-custody.js";
 import { hostedEnabled } from "../sandbox/hosted/hosted.js";
 import { hostedPlanEnabled } from "../sandbox/hosted/plan/hosted-plan.js";
-import { DAY_MS } from "../durations.js";
+import { DAY_MS, MINUTE_MS } from "../durations.js";
 
 // Counts only, no rows, computed fresh on every read: query cost stays flat as tables grow, and nothing here caches a
 // number an admin might be reacting to.
 
 // Announced within this window reads as connected, the same recency the setup wizard trusts `lastSeenAt` for.
-const ACTIVE_DAEMON_WINDOW_MS = 5 * 60 * 1000;
+const ACTIVE_DAEMON_WINDOW_MS = 5 * MINUTE_MS;
 
-export const adminOverview = async (prisma: PrismaClient, config: Config, now: () => Date = () => new Date()): Promise<AdminOverview> => {
-    const at = now();
-    const seenSince = (ms: number) => prisma.sandbox.count({ where: { lastSeenAt: { gte: new Date(at.getTime() - ms) } } });
+export const adminOverview = async (prisma: PrismaClient, config: Config): Promise<AdminOverview> => {
+    const at = Date.now();
+    const seenSince = (ms: number) => prisma.sandbox.count({ where: { lastSeenAt: { gte: new Date(at - ms) } } });
     const [users, sandboxes, activeDaemons, day, week, month, plansByStatus, canceled30d, hostedMachines, activeSlots] = await Promise.all([
         prisma.user.count(),
         prisma.sandbox.count(),
@@ -25,7 +25,7 @@ export const adminOverview = async (prisma: PrismaClient, config: Config, now: (
         seenSince(30 * DAY_MS),
         prisma.hostedPlan.groupBy({ by: [`status`], _count: { _all: true } }),
         // Churn that already happened: canceled rows whose last webhook update landed this month.
-        prisma.hostedPlan.count({ where: { status: `canceled`, updatedAt: { gte: new Date(at.getTime() - 30 * DAY_MS) } } }),
+        prisma.hostedPlan.count({ where: { status: `canceled`, updatedAt: { gte: new Date(at - 30 * DAY_MS) } } }),
         prisma.hostedMachine.count(),
         // Slots, not rows, and per rung: a plan covering a Standard and a Max bills two different prices.
         prisma.hostedPlanItem.groupBy({ by: [`tier`], where: { plan: { status: `active` } }, _sum: { quantity: true } }),

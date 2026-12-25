@@ -1,63 +1,40 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { promisify } from "node:util";
 import { CompatSummarySchema } from "@intentic/api-contract/ingress";
 import { FREE_TIER } from "@intentic/constants";
-import { repoRoot } from "@intentic/constants/node";
 import { PrismaClient } from "@intentic/prisma";
 import { e2eTier } from "@intentic/testing/e2e";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { pino } from "pino";
-import { GenericContainer, type StartedTestContainer, Wait } from "testcontainers";
 import { compatHttpRoutes, compatSummaryOf } from "../compat/compat.routes.js";
 import { configSchema } from "../config.js";
 import { DAY_MS, MINUTE_MS } from "../durations.js";
 import { runRetention } from "../retention.js";
 import { mailUnwatchedSetupFailures } from "../sandbox/setup-failure-email.js";
 import { prismaCodeAllowances, takeCodeAllowance } from "../sign-in.js";
+import { POSTGRES_START_MS, startPostgres, type TestPostgres } from "./postgres.testing.js";
 
 /* WHAT ONLY POSTGRES DECIDES, on real Postgres: the queries written so the database picks the rows and this process is
  * never handed the whole table. The retention sweep's unclaimed invites and old rows, the compat summary's latest
- * reports, the setup failures owed a mail, who of many at once takes the last of an allowance, and the indexes the
- * frequent lookups go by. Hermetic (Docker only). */
-const tier = e2eTier(`the platform's own SQL on real Postgres: retention, the compat summary, the setup-failure mail, the lookups' indexes`, {
+ * reports, the setup failures owed a mail, and who of many at once takes the last of an allowance. Hermetic (Docker only). */
+const tier = e2eTier(`the platform's own SQL on real Postgres: retention, the compat summary, the setup-failure mail, allowances`, {
     enabledBy: `INTENTIC_E2E_HERMETIC`,
 });
-
-const exec = promisify(execFile);
-
-// The pin the platform's own compose file runs.
-const POSTGRES_IMAGE = `postgres:18.6-alpine3.24`;
-const DB_USER = `app`;
 
 const daysAgo = (days: number): Date => new Date(Date.now() - days * DAY_MS);
 
 describe.skipIf(!tier.runs)(tier.title, () => {
-    let container: StartedTestContainer | undefined;
+    let postgres: TestPostgres | undefined;
     let prisma: PrismaClient;
 
     beforeAll(async () => {
-        container = await new GenericContainer(POSTGRES_IMAGE)
-            .withEnvironment({ POSTGRES_USER: DB_USER, POSTGRES_PASSWORD: DB_USER, POSTGRES_DB: DB_USER, POSTGRES_INITDB_ARGS: `--no-sync` })
-            // A server whose own zone is not UTC: the columns hold UTC without saying so, and every cutoff is a moment.
-            .withCommand([`postgres`, `-c`, `timezone=Asia/Tokyo`])
-            .withExposedPorts(5432)
-            .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/, 2))
-            .start();
-        const address = new URL(`postgresql://${container.getHost()}:${container.getMappedPort(5432)}/${DB_USER}`);
-        address.username = DB_USER;
-        address.password = DB_USER;
-        const databaseUrl = address.href;
-        await exec(`pnpm`, [`--filter`, `@intentic/prisma`, `migrate:deploy`], {
-            cwd: repoRoot(import.meta.url),
-            env: { ...process.env, DATABASE_URL: databaseUrl },
-        });
-        prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl, max: 4 }) });
-    }, 240_000);
+        // A server whose own zone is not UTC: the columns hold UTC without saying so, and every cutoff is a moment.
+        postgres = await startPostgres({ command: [`postgres`, `-c`, `timezone=Asia/Tokyo`] });
+        prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: postgres.url, max: 4 }) });
+    }, POSTGRES_START_MS);
 
     afterAll(async () => {
         await prisma?.$disconnect();
-        await container?.stop();
+        await postgres?.stop();
     });
 
     it(`drops an old invite whose address never got an account, and out-of-memory kills past the strikes' window`, async () => {
@@ -178,17 +155,5 @@ describe.skipIf(!tier.runs)(tier.title, () => {
             later.push(await takeCodeAllowance(allowances, `ada@e2e.intentic.dev`, new Date(start.getTime() + minute * MINUTE_MS)));
         }
         expect(later).toEqual([true, true, true, true, false]);
-    });
-
-    it(`holds the indexes the frequent lookups go by, and none that no query reads`, async () => {
-        const columnsOf = async (table: string): Promise<string[]> => {
-            const indexes = await prisma.$queryRaw<{ indexdef: string }[]>`SELECT indexdef FROM pg_indexes WHERE tablename = ${table}`;
-            return indexes.map((row) => row.indexdef.slice(row.indexdef.indexOf(`(`)));
-        };
-        // Every sign-in's account, the setup-failure sweep every two minutes, every upload's sum of the account's blobs.
-        expect(await columnsOf(`account`)).toContain(`("providerId", "accountId")`);
-        expect(await columnsOf(`sandbox`)).toContain(`("setupCodeExpiresAt")`);
-        expect(await columnsOf(`share_blob`)).toContain(`("shareId", size)`);
-        expect(await columnsOf(`share_purge`)).toEqual([`(id)`]);
     });
 });

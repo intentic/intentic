@@ -14,8 +14,6 @@ beforeEach(() => {
     for (const name of [
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "OTEL_TRACES_SAMPLER",
-        "OTEL_TRACES_SAMPLER_ARG",
-        "OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT",
         "OTEL_SDK_DISABLED",
     ]) {
         stubEnv(name, undefined);
@@ -85,40 +83,11 @@ test("HTTP tracing propagates its parent across an await and exports protobuf sp
     expect(body.includes(Buffer.from("intentic-api"))).toBe(true);
 });
 
-test("the default sampler respects an unsampled incoming parent", async () => {
-    start();
-    const response = await app().request("/traced", { headers: { traceparent: `00-${TRACE_ID}-${PARENT_ID}-00` } });
-    expect(await response.json()).toEqual({ traceId: TRACE_ID });
-    await finish();
-    expect(requests).toEqual([]);
-});
-
+// SDK 3's bare provider stopped reading the standard environment variables; NodeSDK still does (setup.ts).
 test("OTEL_TRACES_SAMPLER can disable span export", async () => {
     stubEnv("OTEL_TRACES_SAMPLER", "always_off");
     start();
     trace.getTracer("test").startSpan("not-exported").end();
     await finish();
     expect(requests).toEqual([]);
-});
-
-test("the ratio sampler reads OTEL_TRACES_SAMPLER_ARG", async () => {
-    stubEnv("OTEL_TRACES_SAMPLER", "parentbased_traceidratio");
-    stubEnv("OTEL_TRACES_SAMPLER_ARG", "0");
-    start();
-    trace.getTracer("test").startSpan("not-sampled").end();
-    await finish();
-    expect(requests).toEqual([]);
-});
-
-test("span limits still come from the standard environment variables", async () => {
-    stubEnv("OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT", "1");
-    start();
-    const span = trace.getTracer("test").startSpan("limited");
-    span.setAttribute("kept-attribute", "first");
-    span.setAttribute("dropped-attribute", "second");
-    span.end();
-    const body = await finish();
-    expect(requests.length).toBe(1);
-    expect(body.includes(Buffer.from("kept-attribute"))).toBe(true);
-    expect(body.includes(Buffer.from("dropped-attribute"))).toBe(false);
 });

@@ -1,3 +1,4 @@
+import { errorMessage } from "@intentic/base/errors";
 import type { z } from "zod";
 import type { WalletFundSchema } from "@intentic/api-contract";
 import { walletUsdcOf } from "@intentic/sandbox-contract/x402";
@@ -35,6 +36,6 @@ export const fundingOf = async (
     try {
         return { url: await onramp(wallet.address), kind: `onramp` };
     } catch (error) {
-        throw new ORPCError(`BAD_GATEWAY`, { message: `Coinbase did not open an onramp session: ${error instanceof Error ? error.message : `no reason given`}` });
+        throw new ORPCError(`BAD_GATEWAY`, { message: `Coinbase did not open an onramp session: ${errorMessage(error)}` });
     }
 };

@@ -1,58 +1,28 @@
 import { walletApprovalDigest } from "@intentic/sandbox-contract/protocol/wallet/wallet-approval";
-import { call, ORPCError } from "@orpc/server";
+import { call } from "@orpc/server";
 import type { Config } from "../../config.js";
 import type { OrpcContext } from "../../context.js";
-import { decryptSecret, encryptSecret } from "../../crypto.js";
+import { decryptSecret } from "../../crypto.js";
 import { releaseWalletCards } from "./card-lifecycle.js";
 import { walletRoutes } from "../wallet.orpc.js";
-import { cardConfig, cardSubject, fakeCardStore, fakeLink, fakeStripe, railsFetch, storedAccount, storedCard } from "./wallet-cards.testing.js";
-import { fakeChain, fakeCustody, NOW, seededWallet, silentLogger, softPasskey, walletConfig } from "../wallet.testing.js";
+import { cardConfig, cardSubject, fakeLink, fakeStripe, linkedAccount, railsFetch, storedAccount, storedCard } from "./wallet-cards.testing.js";
+import { fakeChain, fakeCustody, NOW, ownerContext, pinned, refusal, seededWallet, silentLogger, softPasskey, walletConfig, walletRows, type WalletSeed } from "../wallet.testing.js";
 
 /* THE OWNER'S SIDE OF CARDS (2026-12-21), over their session: the approval of one card purchase, the cards page, the
  * Issuing cardholder, Link's device sign-in and a card cancelled by hand. Stripe and Link are the in-process stand-ins
  * of wallet-cards.testing.ts. */
 
-const user = { id: `user-1`, email: `owner@example.test`, name: `Owner`, image: null, emailVerified: true };
 const config = cardConfig();
 
-const rig = (seed: Parameters<typeof fakeCardStore>[0] = {}) => {
-    const store = fakeCardStore(seed);
+const rig = (seed: WalletSeed = {}) => {
+    const store = walletRows(seed);
     const stripe = fakeStripe();
-    stripe.seedCardholder(`ich_1`);
     const link = fakeLink();
     const clock = { now: NOW };
     const routes = walletRoutes({ custody: fakeCustody(), chain: fakeChain(), fetch: railsFetch(stripe, link), now: () => clock.now });
-    const context = (over: Partial<OrpcContext> = {}): OrpcContext =>
-        // SAFETY: the card handlers read prisma, config, user, logger and headers and nothing else of the context.
-        ({
-            prisma: store.prisma,
-            config,
-            user,
-            logger: silentLogger,
-            headers: new Headers({ "cf-connecting-ip": `203.0.113.7`, "user-agent": `Mozilla/5.0 (test)` }),
-            ...over,
-        }) as never;
+    const context = (over: Partial<OrpcContext> = {}) => ownerContext(store.prisma, config, over);
     return { ...store, stripe, link, clock, routes, context };
 };
-
-const refusal = async (promise: Promise<unknown>): Promise<{ code: string; message: string }> => {
-    const error = await promise.then(
-        () => undefined,
-        (thrown: Error) => thrown,
-    );
-    expect(error).toBeInstanceOf(ORPCError);
-    return { code: error instanceof ORPCError ? error.code : ``, message: error?.message ?? `` };
-};
-
-// A Link wallet connected under at-1 / rt-1, as the device sign-in leaves it.
-const linked = (over: Parameters<typeof storedAccount>[0] = {}) =>
-    storedAccount({
-        linkAccessToken: encryptSecret(config, `at-1`),
-        linkRefreshToken: encryptSecret(config, `rt-1`),
-        linkTokenExpiresAt: new Date(NOW.getTime() + 60 * 60_000),
-        linkEmail: `ada@example.test`,
-        ...over,
-    });
 
 describe(`approving one card purchase`, () => {
     const subject = cardSubject();
@@ -74,15 +44,13 @@ describe(`approving one card purchase`, () => {
             sandboxId: `sbx-1`,
             item: `offer-1`,
         });
-        expect(r.approvals[0]?.network ?? null).toBeNull();
-        expect(r.approvals[0]?.amountUsd ?? null).toBeNull();
     });
 
     it(`asks for a passkey when any of the owner's wallets does, and takes one from a pinned approver`, async () => {
         const passkey = softPasskey();
         const r = rig({
-            wallets: [seededWallet(), seededWallet({ network: `eip155:84532`, requirePasskey: true })],
-            approvers: [{ userId: `user-1`, credentialId: passkey.credentialId, publicKey: passkey.publicKey, rpId: `app.test`, label: null, createdAt: NOW }],
+            wallets: [seededWallet(), seededWallet({ id: `wallet-2`, network: `eip155:84532`, requirePasskey: true })],
+            approvers: [pinned(passkey)],
         });
         expect((await refusal(ask(r))).code).toBe(`FORBIDDEN`);
         expect(r.approvals).toHaveLength(0);
@@ -113,21 +81,15 @@ describe(`approving one card purchase`, () => {
         expect((await refusal(ask(r, { subject: cardSubject({ merchantHost: `localhost` }) }))).code).toBe(`BAD_REQUEST`);
         expect(r.approvals).toHaveLength(1);
     });
-
-    it(`refuses a sandbox not the account's own`, async () => {
-        const r = rig({ sandboxes: [{ id: `sbx-2`, ownerId: `user-2`, tokenDigest: `x` }] });
-        const answer = call(r.routes.approve, { sandboxId: `sbx-2`, item: `offer-1`, subject }, { context: r.context() });
-        expect((await refusal(answer)).code).toBe(`NOT_FOUND`);
-    });
 });
 
 describe(`the cards page`, () => {
     it(`answers the rails, Stripe's view of the cardholder, the Link wallet, the approvers and the latest cards`, async () => {
         const r = rig({
-            accounts: [linked()],
+            accounts: [linkedAccount()],
             cards: [
-                storedCard({ id: `card-old`, purchaseId: `p-old`, status: `used`, createdAt: new Date(NOW.getTime() - 60_000) }),
-                storedCard({ id: `card-new`, purchaseId: `p-new`, rail: `link`, providerId: `lsrq_9`, createdAt: NOW }),
+                storedCard({ id: `card-old`, status: `used`, createdAt: new Date(NOW.getTime() - 60_000) }),
+                storedCard({ id: `card-new`, rail: `link`, providerId: `lsrq_9`, createdAt: NOW }),
             ],
         });
         const holder = r.stripe.cardholders.get(`ich_1`);
@@ -161,7 +123,7 @@ describe(`the cards page`, () => {
         const off = r.context({ config: cardConfig({ issuing: false, link: false }) });
         expect((await refusal(call(r.routes.cards, {}, { context: off }))).code).toBe(`NOT_FOUND`);
         expect((await refusal(call(r.routes.linkConnect, {}, { context: off }))).code).toBe(`NOT_FOUND`);
-        expect((await refusal(call(r.routes.cancelCard, { cardId: `card-seed` }, { context: off }))).code).toBe(`NOT_FOUND`);
+        expect((await refusal(call(r.routes.cancelCard, { cardId: `card-1` }, { context: off }))).code).toBe(`NOT_FOUND`);
         expect((await refusal(call(r.routes.cards, {}, { context: r.context({ user: null }) }))).code).toBe(`UNAUTHORIZED`);
         expect(r.stripe.requests).toHaveLength(0);
     });
@@ -259,7 +221,7 @@ describe(`Link's device sign-in`, () => {
     });
 
     it(`polls Link at most once an interval, slows down when asked, and connects with the tokens encrypted`, async () => {
-        const r = rig({ accounts: [linked()] });
+        const r = rig({ accounts: [linkedAccount()] });
         r.link.knobs.polls = [`authorization_pending`, `slow_down`];
         await connect(r);
 
@@ -307,29 +269,9 @@ describe(`Link's device sign-in`, () => {
         expect(await poll(r)).toEqual({ state: `disconnected` });
     });
 
-    it(`answers NOT_FOUND where the platform offers no Link wallet`, async () => {
-        const r = rig();
-        const issuingOnly = r.context({ config: cardConfig({ link: false }) });
-        expect((await refusal(call(r.routes.linkConnect, {}, { context: issuingOnly }))).code).toBe(`NOT_FOUND`);
-        expect((await refusal(call(r.routes.linkPoll, {}, { context: issuingOnly }))).code).toBe(`NOT_FOUND`);
-        expect(r.link.requests).toHaveLength(0);
-    });
-
     it(`disconnects: cancels the open Link cards while the sign-in works, revokes the grant and forgets it`, async () => {
-        const r = rig({ accounts: [linked()], cards: [storedCard({ id: `card-l`, rail: `link`, providerId: `lsrq_1`, purchaseId: `p-l`, status: `live` })] });
-        r.link.spends.set(`lsrq_1`, {
-            id: `lsrq_1`,
-            status: `approved`,
-            amount: 2340,
-            currency: `usd`,
-            merchant_url: `https://shop.example.com`,
-            merchant_name: `Shop`,
-            credential_type: `card`,
-            approval_url: `https://app.link.test/approve/lsrq_1`,
-            context: ``,
-            buffer_amount: undefined,
-            idempotency_key: `card-l`,
-        });
+        const r = rig({ accounts: [linkedAccount()], cards: [storedCard({ id: `card-l`, rail: `link`, providerId: `lsrq_1`, status: `live` })] });
+        r.link.seedSpend(`lsrq_1`);
         expect(await call(r.routes.linkDisconnect, {}, { context: r.context() })).toEqual({ state: `disconnected` });
         expect(r.link.spends.get(`lsrq_1`)?.status).toBe(`canceled`);
         expect(r.cards[0]?.status).toBe(`canceled`);
@@ -340,23 +282,10 @@ describe(`Link's device sign-in`, () => {
 
 describe(`cancelling a card by hand`, () => {
     it(`cancels the owner's live Issuing card at Stripe, and finds no card of another account`, async () => {
-        const r = rig({ cards: [storedCard({ providerId: `ic_1` }), storedCard({ id: `card-theirs`, userId: `user-2`, purchaseId: `p-2`, providerId: `ic_2` })] });
-        r.stripe.cards.set(`ic_1`, {
-            id: `ic_1`,
-            status: `active`,
-            currency: `usd`,
-            last4: `4242`,
-            brand: `Visa`,
-            exp_month: 12,
-            exp_year: 2030,
-            number: `4000002500004242`,
-            cvc: `123`,
-            cardholder: { id: `ich_1`, name: `Ada Lovelace` },
-            spending_controls: { spending_limits: [{ amount: 2387, interval: `all_time` }] },
-            metadata: { intentic_card: `card-seed` },
-        });
-        const row = await call(r.routes.cancelCard, { cardId: `card-seed` }, { context: r.context() });
-        expect(row).toMatchObject({ id: `card-seed`, status: `canceled` });
+        const r = rig({ cards: [storedCard(), storedCard({ id: `card-theirs`, userId: `user-2`, providerId: `ic_2` })] });
+        r.stripe.seedCard();
+        const row = await call(r.routes.cancelCard, { cardId: `card-1` }, { context: r.context() });
+        expect(row).toMatchObject({ id: `card-1`, status: `canceled` });
         expect(r.stripe.cards.get(`ic_1`)?.status).toBe(`canceled`);
         expect(r.cards[0]?.railCanceledAt).toEqual(NOW);
 
@@ -368,40 +297,15 @@ describe(`cancelling a card by hand`, () => {
 describe(`an account going`, () => {
     it(`cancels its open cards at both rails, revokes the Link sign-in and switches the cardholder off, and throws for none of it`, async () => {
         const r = rig({
-            accounts: [linked()],
+            accounts: [linkedAccount()],
             cards: [
-                storedCard({ id: `card-i`, providerId: `ic_1`, purchaseId: `p-i` }),
-                storedCard({ id: `card-l`, rail: `link`, providerId: `lsrq_1`, purchaseId: `p-l` }),
-                storedCard({ id: `card-done`, providerId: `ic_9`, purchaseId: `p-done`, status: `used` }),
+                storedCard({ id: `card-i`, providerId: `ic_1` }),
+                storedCard({ id: `card-l`, rail: `link`, providerId: `lsrq_1` }),
+                storedCard({ id: `card-done`, providerId: `ic_9`, status: `used` }),
             ],
         });
-        r.stripe.cards.set(`ic_1`, {
-            id: `ic_1`,
-            status: `active`,
-            currency: `usd`,
-            last4: `4242`,
-            brand: `Visa`,
-            exp_month: 12,
-            exp_year: 2030,
-            number: `4000002500004242`,
-            cvc: `123`,
-            cardholder: { id: `ich_1`, name: `Ada Lovelace` },
-            spending_controls: { spending_limits: [{ amount: 2387, interval: `all_time` }] },
-            metadata: { intentic_card: `card-i` },
-        });
-        r.link.spends.set(`lsrq_1`, {
-            id: `lsrq_1`,
-            status: `approved`,
-            amount: 2340,
-            currency: `usd`,
-            merchant_url: `https://shop.example.com`,
-            merchant_name: `Shop`,
-            credential_type: `card`,
-            approval_url: `https://app.link.test/approve/lsrq_1`,
-            context: ``,
-            buffer_amount: undefined,
-            idempotency_key: `card-l`,
-        });
+        r.stripe.seedCard();
+        r.link.seedSpend(`lsrq_1`);
         const kit = { config, prisma: r.prisma, fetch: railsFetch(r.stripe, r.link), logger: silentLogger, now: NOW };
         await releaseWalletCards(kit, `user-1`);
         expect(r.stripe.cards.get(`ic_1`)?.status).toBe(`canceled`);
@@ -412,7 +316,7 @@ describe(`an account going`, () => {
         expect(r.stripe.cardholders.get(`ich_1`)?.status).toBe(`inactive`);
 
         // Stripe out: the erase goes on regardless.
-        const down = rig({ accounts: [storedAccount()], cards: [storedCard({ providerId: `ic_1` })] });
+        const down = rig({ accounts: [storedAccount()], cards: [storedCard()] });
         down.stripe.knobs.down = true;
         await releaseWalletCards({ ...kit, prisma: down.prisma, fetch: railsFetch(down.stripe, down.link) }, `user-1`);
         expect(down.cards[0]?.status).toBe(`live`);

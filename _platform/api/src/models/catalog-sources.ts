@@ -6,7 +6,7 @@ import { z } from "zod";
 
 // Each source is chosen for an integration, not a vendor: an API catalog is not proof of subscription access.
 // Headers belong to the platform's service accounts and never travel in a snapshot, error body or log.
-export const CatalogSourceSchema = z.object({
+const CatalogSourceSchema = z.object({
     provider: z.enum(NATIVE_PROVIDERS),
     url: z.url().refine((url) => new URL(url).protocol === `https:`, `catalog sources require HTTPS`),
     format: z.enum([`anthropic`, `openai`, `catalog`]),

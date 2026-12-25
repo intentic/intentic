@@ -476,34 +476,18 @@ const definition = {
 
 export type Config = z.infer<typeof configSchema>;
 
-// Dotted paths of secret fields; pass to mask() before logging the config.
-export const CONFIG_SECRETS = [
-    `database.url`,
-    `betterAuth.secret`,
-    `secrets.key`,
-    `google.clientSecret`,
-    `identity.signingKey`,
-    `identity.signingKeyPq`,
-    `email.apiKey`,
-    `intenticCloudflare.apiToken`,
-    `ingress.signingKey`,
-    `ingress.signingKeyPq`,
-    `ingress.platformToken`,
-    `hosted.flyApiToken`,
-    `trial.keys`,
-    `repair.keys`,
-    `modelCatalog.sources`,
-    `hostedPlan.stripeSecretKey`,
-    `hostedPlan.stripeWebhookSecret`,
-    `apns.keyP8`,
-    `fcm.serviceAccount`,
-    `share.s3SecretAccessKey`,
-    `share.passSecret`,
-    `wallet.custodyKey`,
-    `cdp.apiKeySecret`,
-    `cdp.walletSecret`,
-    `walletCards.stripeKey`,
-    `walletCards.stripeWebhookSecret`,
-];
+// The dotted path of every field the schema marks secret, under `schema`.
+const secretPaths = (schema: unknown, path: readonly string[] = []): string[] => {
+    if (schema instanceof z.ZodType && schema.meta()?.[`secret`] === true) {
+        return [path.join(`.`)];
+    }
+    if (schema instanceof z.ZodPrefault) {
+        return secretPaths(schema.unwrap(), path);
+    }
+    return schema instanceof z.ZodObject ? Object.entries(schema.shape).flatMap(([key, field]) => secretPaths(field, [...path, key])) : [];
+};
+
+// What to mask() before logging the config.
+export const CONFIG_SECRETS = secretPaths(configSchema);
 
 export const loadConfig = (): Config => loadPuristicConfig(definition);

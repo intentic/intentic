@@ -57,7 +57,7 @@ export const toInviteRecord = (member: InviteRow, now: Date): InviteRecord => {
 
 // Whether this caller can accept, and if a fresh accept or already done; email-locked to the invited address, since the
 // daemon authorizes by that exact email.
-export type InviteAcceptDecision = "accept" | "already-accepted" | "expired" | "wrong-email";
+type InviteAcceptDecision = "accept" | "already-accepted" | "expired" | "wrong-email";
 
 export const inviteAcceptDecision = (
     member: Pick<InviteRow, "email" | "acceptedAt" | "inviteExpiresAt">,

@@ -1,6 +1,7 @@
 import type { AdminFunnel, AdminFunnelStages } from "@intentic/api-contract";
 import type { PrismaClient } from "@intentic/prisma";
-import { DAY_MS } from "../durations.js";
+import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
+import { DAY_MS, HOUR_MS } from "../durations.js";
 import { internalAccountMatcher } from "../me/internal-accounts.js";
 
 // Every stage counts distinct accounts, so each is a superset of the next and conversion is a subtraction. `setupEngaged`
@@ -28,8 +29,6 @@ import { internalAccountMatcher } from "../me/internal-accounts.js";
 // (marketing/bin/mkt.mjs).
 
 const SERIES_DAYS = 30;
-
-const utcDayOf = (at: Date): string => at.toISOString().slice(0, 10);
 
 interface SandboxRow {
     readonly id: string;
@@ -115,10 +114,10 @@ export const adminFunnel = async (
     // Exactly SERIES_DAYS entries, zero-filled, oldest first, so the chart never has to guess at gaps.
     const buckets = new Map<string, number>();
     for (let index = 0; index < SERIES_DAYS; index += 1) {
-        buckets.set(utcDayOf(new Date(seriesStart.getTime() + index * DAY_MS)), 0);
+        buckets.set(utcDayOf(seriesStart.getTime() + index * DAY_MS), 0);
     }
     for (const account of accounts) {
-        const day = utcDayOf(account.createdAt);
+        const day = utcDayOf(account.createdAt.getTime());
         const count = buckets.get(day);
         if (count !== undefined) {
             buckets.set(day, count + 1);
@@ -153,7 +152,7 @@ const earliestOf = (account: AccountRow, moment: (sandbox: SandboxRow) => Date |
         .filter((at): at is Date => at !== null)
         .reduce<Date | undefined>((earliest, at) => (earliest === undefined || at < earliest ? at : earliest), undefined);
 
-const hoursSince = (from: Date, to: Date): number => Math.max(0, (to.getTime() - from.getTime()) / (60 * 60 * 1000));
+const hoursSince = (from: Date, to: Date): number => Math.max(0, (to.getTime() - from.getTime()) / HOUR_MS);
 
 // The median of `hours`, to a tenth, with how many it is over; null for none.
 const medianOf = (hours: readonly number[]): Median | null => {

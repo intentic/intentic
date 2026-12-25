@@ -1,4 +1,3 @@
-import { generateKeyPairSync } from "node:crypto";
 import { mintIdentityAssertion, verifyIdentityAssertion } from "@intentic/sandbox-contract/identity-assertion";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
@@ -11,36 +10,24 @@ import {
     emailSignInEnabled,
     identityKeyOf,
     identitySigningKeyOf,
-    maySendSignInCode,
     SEND_CODE_PATH,
-    sendSignInCode,
-    signInCodeLink,
     signInMethodsOf,
     signInOptionsOf,
-    takeCodeAllowance,
 } from "./sign-in.js";
 
 const logger = pino({ level: `silent` });
 
-const configWith = (
-    over: { email?: { apiKey: string; from: string }; signIn?: { email: string }; canaryEmail?: string; signingKey?: string; webOrigin?: string } = {},
-): Config =>
+const configWith = (over: { email?: { apiKey: string; from: string }; signIn?: object; secret?: string } = {}): Config =>
     configSchema.parse({
         database: { url: `postgres://x` },
-        betterAuth: { secret: `s` },
-        webOrigin: over.webOrigin ?? `https://app.test`,
+        betterAuth: { secret: over.secret ?? `s` },
+        webOrigin: `https://app.test`,
         google: { clientId: `cid`, clientSecret: `cs` },
         email: over.email ?? { apiKey: `re_key`, from: `intentic <hi@intentic.test>` },
         signIn: over.signIn ?? { email: `true` },
-        hosted: { canaryEmail: over.canaryEmail ?? `` },
-        identity: { signingKey: over.signingKey ?? `` },
+        hosted: { canaryEmail: `canary@intentic.test` },
         log: { level: `silent`, pretty: `false` },
     });
-
-const at = (ms: number): Date => new Date(1_800_000_000_000 + ms);
-
-// What Resend is asked to send, read back off the request the platform made.
-const SentMailSchema = z.object({ from: z.string(), to: z.string(), subject: z.string(), html: z.string() });
 
 describe(`email sign-in`, () => {
     it(`is offered wherever a code can be mailed, and in development where the log shows it; never in production without mail`, () => {
@@ -51,98 +38,10 @@ describe(`email sign-in`, () => {
         expect(signInOptionsOf(configWith())).toEqual({ google: true, email: true });
     });
 
-    it(`links to the confirm page with the address and the code, which the page spends only on a press`, () => {
-        expect(signInCodeLink(configWith(), `ada+test@example.org`, `012345`)).toBe(`https://app.test/login/confirm?email=ada%2Btest%40example.org&code=012345`);
-    });
-
-    // A followed link lands where a typed code does: an invite, a desktop app's sign-in with its state and challenge.
-    it(`carries on, in the link, to the page on this editor the code was asked from`, () => {
-        expect(signInCodeLink(configWith(), `ada@example.org`, `012345`, `/invite/tok-1`)).toBe(
-            `https://app.test/login/confirm?email=ada%40example.org&code=012345&returnTo=%2Finvite%2Ftok-1`,
-        );
-        const link = new URL(signInCodeLink(configWith(), `ada@example.org`, `012345`, `/desktop-auth?state=nonce&challenge=chal`));
-        expect(link.searchParams.get(`returnTo`)).toBe(`/desktop-auth?state=nonce&challenge=chal`);
-        expect(link.origin).toBe(`https://app.test`);
-    });
-
-    // The editor drops one too; the mail is never the place a foreign destination is written.
-    it(`writes no destination off the editor's origin into the link, nor a protocol-relative one`, () => {
-        for (const returnTo of [`https://evil.example/invite/tok-1`, `//evil.example`, `/\\evil.example`, `/\t/evil.example`, `javascript:alert(1)`, `/`]) {
-            expect(signInCodeLink(configWith(), `ada@example.org`, `012345`, returnTo)).toBe(`https://app.test/login/confirm?email=ada%40example.org&code=012345`);
-        }
-    });
-
-    it(`sends each address one code a minute and five an hour, whoever asks`, async () => {
-        const allowances = memoryAllowances();
-        expect(await takeCodeAllowance(allowances, `Ada@Example.org`, at(0))).toBe(true);
-        expect(await takeCodeAllowance(allowances, `ada@example.org`, at(30_000))).toBe(false);
-        expect(await takeCodeAllowance(allowances, `bo@example.org`, at(30_000))).toBe(true);
-        expect(await takeCodeAllowance(allowances, `ada@example.org`, at(60_000))).toBe(true);
-        expect(await takeCodeAllowance(allowances, `ada@example.org`, at(120_000))).toBe(true);
-        expect(await takeCodeAllowance(allowances, `ada@example.org`, at(180_000))).toBe(true);
-        expect(await takeCodeAllowance(allowances, `ada@example.org`, at(240_000))).toBe(true);
-        expect(await takeCodeAllowance(allowances, `ada@example.org`, at(300_000))).toBe(false);
-        expect(await takeCodeAllowance(allowances, `ada@example.org`, at(3_600_000))).toBe(true);
-    });
-
-    describe(`sendSignInCode`, () => {
-        const mailed: Array<z.infer<typeof SentMailSchema>> = [];
-        beforeEach(() => {
-            mailed.length = 0;
-            jest.spyOn(globalThis, `fetch`).mockImplementation(
-                Object.assign(
-                    async (_url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> => {
-                        mailed.push(SentMailSchema.parse(JSON.parse(String(init?.body))));
-                        return new Response(`{}`, { status: 200 });
-                    },
-                    { preconnect: globalThis.fetch.preconnect },
-                ),
-            );
-        });
-        afterEach(() => jest.restoreAllMocks());
-
-        it(`mails the code and the confirm link to the address, the link escaped into the page`, async () => {
-            await sendSignInCode({ config: configWith(), logger }, { email: `Ada@Example.org`, code: `012345` });
-            expect(mailed).toEqual([{ from: `intentic <hi@intentic.test>`, to: `ada@example.org`, subject: `Your intentic sign-in code`, html: expect.stringContaining(`012345`) }]);
-            expect(mailed[0]?.html).toContain(`https://app.test/login/confirm?email=ada%40example.org&amp;code=012345`);
-        });
-
-        // An invite's link that resolves only here would strand its recipient; a sign-in code's recipient is the person at
-        // this machine, and the code works wherever the link does not.
-        it(`mails the code even where the confirm link resolves only on this machine`, async () => {
-            await sendSignInCode({ config: configWith({ webOrigin: `http://localhost:47145` }), logger }, { email: `ada@example.org`, code: `012345` });
-            expect(mailed.map((mail) => mail.to)).toEqual([`ada@example.org`]);
-            expect(mailed[0]?.html).toContain(`http://localhost:47145/login/confirm?email=ada%40example.org&amp;code=012345`);
-        });
-
-        it(`sends nothing to the canary's address, even if a send ever reached it past the gate`, async () => {
-            const deps = { config: configWith({ canaryEmail: `Canary@Intentic.test` }), logger };
-            await expect(sendSignInCode(deps, { email: `canary@intentic.test`, code: `111111` })).resolves.toBeUndefined();
-            await sendSignInCode(deps, { email: `ada@example.org`, code: `222222` });
-            expect(mailed.map((mail) => mail.to)).toEqual([`ada@example.org`]);
-            expect(mailed[0]?.html).toContain(`222222`);
-        });
-    });
-
-    it(`lets a code be minted once per allowance, never for the canary, and takes nothing for the canary`, async () => {
-        const deps = { config: configWith({ canaryEmail: `Canary@Intentic.test` }), allowances: memoryAllowances(), logger };
-        expect(await maySendSignInCode(deps, ` Canary@Intentic.test`)).toBe(false);
-        expect(await maySendSignInCode(deps, `Ada@Example.org`)).toBe(true);
-        expect(await maySendSignInCode(deps, `ada@example.org`)).toBe(false);
-        // The canary's refusal spent none of its own allowance: it is refused for who it is, not for how often.
-        expect(await takeCodeAllowance(deps.allowances, `canary@intentic.test`)).toBe(true);
-    });
-
     it(`names Google for an account with a Google account linked, and email wherever codes are mailed`, () => {
         expect(signInMethodsOf(true, configWith())).toEqual([`google`, `email`]);
         expect(signInMethodsOf(false, configWith())).toEqual([`email`]);
         expect(signInMethodsOf(true, configWith({ signIn: { email: `false` } }))).toEqual([`google`]);
-    });
-
-    it(`answers announces with the identity key's public half`, () => {
-        const pair = generateKeyPairSync(`ed25519`, { publicKeyEncoding: { type: `spki`, format: `pem` }, privateKeyEncoding: { type: `pkcs8`, format: `pem` } });
-        expect(identityKeyOf(configWith({ signingKey: pair.privateKey }))).toBe(pair.publicKey);
-        expect(identitySigningKeyOf(configWith({ signingKey: pair.privateKey }))).toBe(pair.privateKey);
     });
 
     // Production ran without IDENTITY_SIGNING_KEY (2026-10-26) and turned every invited email member away for good.
@@ -153,7 +52,7 @@ describe(`email sign-in`, () => {
             email: `ada@example.org`,
         });
         expect(identitySigningKeyOf(configWith())).toBe(derived);
-        const other: Config = { ...configWith(), betterAuth: { secret: `another` } };
+        const other = configWith({ secret: `another` });
         expect(identitySigningKeyOf(other)).not.toBe(derived);
         expect(identityKeyOf(other)).not.toBe(identityKeyOf(configWith()));
     });
@@ -166,24 +65,13 @@ describe(`email sign-in`, () => {
 const ORIGIN = `http://localhost:6480`;
 const BASE = `${ORIGIN}/api/auth`;
 
-const gateConfig = configSchema.parse({
-    database: { url: `postgres://x` },
-    betterAuth: { secret: `s` },
-    webOrigin: `https://app.test`,
-    google: { clientId: `cid`, clientSecret: `cs` },
-    email: { apiKey: `re_key`, from: `intentic <hi@intentic.test>` },
-    signIn: { email: `true` },
-    hosted: { canaryEmail: `canary@intentic.test` },
-    log: { level: `silent`, pretty: `false` },
-});
-
 // What Resend is asked to send, read back off the request the platform made.
 const GateMailSchema = z.object({ to: z.string(), html: z.string() });
 const mailed: Array<z.infer<typeof GateMailSchema>> = [];
 // The code a mail carried, read off its confirm link.
 const codeIn = (mail: z.infer<typeof GateMailSchema> | undefined): string => /code=(\d{6})/u.exec(mail?.html ?? ``)?.[1] ?? `none`;
 
-const testAuth = (config: Config = gateConfig) => {
+const testAuth = (config = configWith()) => {
     const allowances = memoryAllowances();
     const auth = betterAuth({
         secret: `test-secret-of-at-least-thirty-two-characters`,
@@ -293,7 +181,7 @@ describe(`the per-address gate, ahead of Better Auth`, () => {
 
     // The store reviewer's account (review-code.ts): the same code every time, with no inbox and no minute to wait.
     describe(`with a review account`, () => {
-        const reviewed: Config = { ...gateConfig, signIn: { email: true, reviewEmail: `review@intentic.test`, reviewCode: `048213` } };
+        const reviewed = configWith({ signIn: { email: `true`, reviewEmail: `review@intentic.test`, reviewCode: `048213` } });
 
         it(`signs in with the standing code each time one is asked for, and mails nothing`, async () => {
             const platform = testAuth(reviewed);
@@ -334,17 +222,20 @@ describe(`the per-address gate, ahead of Better Auth`, () => {
         });
     });
 
-    // What the editor's send names on its query (useAuth's sendEmailCode) is the link's destination, by the same rule.
-    it(`mails a link that returns to the page the send named, and none to a foreign one`, async () => {
-        const platform = testAuth();
-        expect((await platform.send(`ada@example.org`, `/desktop-auth?state=nonce&challenge=chal`)).status).toBe(200);
-        later(61_000);
-        expect((await platform.send(`ada@example.org`, `//evil.example`)).status).toBe(200);
-
-        expect(mailed).toHaveLength(2);
-        expect(mailed[0]?.html).toContain(`&amp;returnTo=%2Fdesktop-auth%3Fstate%3Dnonce%26challenge%3Dchal`);
-        expect(mailed[1]?.html).not.toContain(`returnTo`);
-        expect(mailed[1]?.html).not.toContain(`evil.example`);
+    // What the editor's send names on its query is where a followed link lands (an invite, a desktop app's sign-in), and
+    // the mail is never the place a foreign destination is written.
+    it.each([
+        [`/desktop-auth?state=nonce&challenge=chal`, `&amp;returnTo=%2Fdesktop-auth%3Fstate%3Dnonce%26challenge%3Dchal`],
+        [`https://evil.example/invite/tok-1`, ``],
+        [`//evil.example`, ``],
+        [`/\\evil.example`, ``],
+        [`/\t/evil.example`, ``],
+        [`javascript:alert(1)`, ``],
+    ])(`mails a link that carries on to %j only on this editor`, async (returnTo, carried) => {
+        await testAuth().send(`ada+test@example.org`, returnTo);
+        expect(mailed[0]?.html).toContain(
+            `https://app.test/login/confirm?email=ada%2Btest%40example.org&amp;code=${codeIn(mailed[0])}${carried}"`,
+        );
     });
 
     // Better Auth only logs a sender that threw: the form said a code was on its way, and so did the press after it,

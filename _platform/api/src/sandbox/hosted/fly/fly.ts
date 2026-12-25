@@ -202,15 +202,12 @@ export const listAppNames = async (token: string, org: string): Promise<string[]
     return parsed.apps.map((app) => app.name);
 };
 
-/* HOW A NEW VOLUME IS FILLED, and where its machine will have to fit.
+/* WHERE A NEW VOLUME IS PLACED, and how long its snapshots are kept.
  *
- * `snapshotId` restores one from a snapshot, never into a smaller one: Fly volumes grow and never shrink.
- *
- * `compute` is a placement hint, and leaving it off is how a migration discovers too late that the host holding the
+ * `compute` is a placement hint, and leaving it off is how a provision discovers too late that the host holding the
  * volume has no room for the guest that is supposed to mount it. Ask for the shape up front and Fly picks a host that
  * can take it. */
 export interface FlyVolumeOptions {
-    readonly snapshotId?: string;
     readonly compute?: { readonly cpuKind: "shared" | "performance"; readonly cpus: number; readonly memoryMb: number };
     // Days Fly keeps this volume's daily snapshots, 1 to 60. Left off, Fly's own default (5) applies unstated.
     readonly snapshotRetention?: number;
@@ -228,7 +225,6 @@ export const createVolume = async (
             name: `data`,
             region,
             size_gb: sizeGb,
-            ...(options.snapshotId === undefined ? {} : { snapshot_id: options.snapshotId }),
             ...(options.snapshotRetention === undefined ? {} : { snapshot_retention: options.snapshotRetention }),
             ...(options.compute === undefined
                 ? {}
@@ -238,64 +234,14 @@ export const createVolume = async (
     return { volumeId: parsed.id };
 };
 
-// A volume's own state, for the two questions a migration asks: how big is it, and how much of it is free. `blocks`
-// and `blocks_avail` are optional because Fly omits them on a volume that is still being created or restored.
-const volumeSchema = z.object({
-    id: z.string(),
-    size_gb: z.number(),
-    state: z.string(),
-    block_size: z.number().optional(),
-    blocks: z.number().optional(),
-    blocks_avail: z.number().optional(),
-});
-
-export interface FlyVolume {
-    readonly id: string;
-    readonly sizeGb: number;
-    readonly state: string;
-    // Bytes in use, or undefined when Fly has not reported the block counts yet.
-    readonly usedBytes: number | undefined;
-}
-
-export const getVolume = async (token: string, app: string, volumeId: string): Promise<FlyVolume> => {
-    const parsed = volumeSchema.parse(await call(token, `GET`, `/apps/${encodeURIComponent(app)}/volumes/${encodeURIComponent(volumeId)}`));
-    const { block_size: blockSize, blocks, blocks_avail: free } = parsed;
-    return {
-        id: parsed.id,
-        sizeGb: parsed.size_gb,
-        state: parsed.state,
-        usedBytes: blockSize === undefined || blocks === undefined || free === undefined ? undefined : (blocks - free) * blockSize,
-    };
-};
-
 // Grows a volume in place. Fly refuses a size below the current one, which is the whole reason a downgrade leaves the
-// disk alone. `needs_restart` says the filesystem will only see the new size after the machine restarts.
-const extendSchema = z.object({ volume: volumeSchema, needs_restart: z.boolean().optional() });
-
-export const extendVolume = async (token: string, app: string, volumeId: string, sizeGb: number): Promise<{ needsRestart: boolean }> => {
-    const parsed = extendSchema.parse(
-        await call(token, `PUT`, `/apps/${encodeURIComponent(app)}/volumes/${encodeURIComponent(volumeId)}/extend`, { size_gb: sizeGb }),
-    );
-    return { needsRestart: parsed.needs_restart === true };
+// disk alone. The guest sees the new size once its machine restarts, which the caller's next config update does.
+export const extendVolume = async (token: string, app: string, volumeId: string, sizeGb: number): Promise<void> => {
+    await call(token, `PUT`, `/apps/${encodeURIComponent(app)}/volumes/${encodeURIComponent(volumeId)}/extend`, { size_gb: sizeGb });
 };
 
 // A snapshot as Fly reports it. `status` walks waiting → running → created; only `created` can be restored from.
-const snapshotSchema = z.object({ id: z.string(), status: z.string().optional(), created_at: z.string().optional(), size: z.number().optional() });
-
-export interface FlySnapshot {
-    readonly id: string;
-    readonly status: string;
-    readonly createdAt: Date | undefined;
-    // Stored bytes, which is the incremental size Fly bills for, not the volume's.
-    readonly sizeBytes: number | undefined;
-}
-
-const toSnapshot = (raw: z.infer<typeof snapshotSchema>): FlySnapshot => ({
-    id: raw.id,
-    status: raw.status ?? ``,
-    createdAt: parsedDate(raw.created_at),
-    sizeBytes: raw.size,
-});
+const snapshotSchema = z.object({ id: z.string(), status: z.string().optional() });
 
 /* WHAT FLY ANSWERS AN ON-DEMAND SNAPSHOT WITH: the backup job it scheduled, never the snapshot. The job's `graph_id` is
  * the id the snapshot is then listed under (`vs_…`); its own `id` is a job number nothing else names. Read off the live
@@ -314,13 +260,9 @@ export const createVolumeSnapshot = async (token: string, app: string, volumeId:
     return { id: answer.data.Msg.backup.graph_id };
 };
 
-// Every snapshot Fly still holds for a volume, newest first; the daily automatic ones and any taken on demand.
-export const listVolumeSnapshots = async (token: string, app: string, volumeId: string): Promise<FlySnapshot[]> => {
-    const parsed = z
-        .array(snapshotSchema)
-        .parse(await call(token, `GET`, `/apps/${encodeURIComponent(app)}/volumes/${encodeURIComponent(volumeId)}/snapshots`));
-    return parsed.map(toSnapshot).toSorted((left, right) => (right.createdAt?.getTime() ?? 0) - (left.createdAt?.getTime() ?? 0));
-};
+// Every snapshot Fly still holds for a volume: the daily automatic ones and any taken on demand.
+export const listVolumeSnapshots = async (token: string, app: string, volumeId: string): Promise<z.infer<typeof snapshotSchema>[]> =>
+    z.array(snapshotSchema).parse(await call(token, `GET`, `/apps/${encodeURIComponent(app)}/volumes/${encodeURIComponent(volumeId)}/snapshots`));
 
 // `instance_id`: this create's machine version; the build row records it to distinguish builder runs.
 const createdSchema = z.object({ id: z.string(), state: z.string(), instance_id: z.string().optional() });

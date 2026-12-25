@@ -33,39 +33,38 @@ const mayCreate = async (context: OrpcContext): Promise<boolean> => {
 
 type OrgRow = { readonly id: string; readonly name: string; readonly policy: Prisma.JsonValue; readonly policyVersion: number };
 
+// A role this build does not know is the least one there is.
+const roleOf = (stored: string): OrgRole => OrgRoleSchema.catch(`member`).parse(stored);
+
 // The caller's row in an organisation, and the organisation. One that does not exist and one the caller is not in
 // answer alike, so an id is no oracle for which organisations exist.
-const membershipIn = async (context: OrpcContext, orgId: string): Promise<{ readonly org: OrgRow; readonly role: OrgRole; readonly email: string }> => {
-    const user = requireUser(context);
-    const email = user.email.toLowerCase();
-    const row = await context.prisma.orgMember.findUnique({
+const membershipIn = async (
+    context: OrpcContext,
+    orgId: string,
+    db: Prisma.TransactionClient = context.prisma,
+): Promise<{ readonly org: OrgRow; readonly role: OrgRole }> => {
+    const email = requireUser(context).email.toLowerCase();
+    const row = await db.orgMember.findUnique({
         where: { orgId_email: { orgId, email } },
         select: { role: true, org: { select: { id: true, name: true, policy: true, policyVersion: true } } },
     });
     if (row === null) {
         throw new ORPCError(`NOT_FOUND`, { message: `organisation not found` });
     }
-    // A role this build does not know is the least one there is.
-    return { org: row.org, role: OrgRoleSchema.catch(`member`).parse(row.role), email };
+    return { org: row.org, role: roleOf(row.role) };
 };
 
 // An admin's change: one transaction, the organisation's row locked first, the caller's role read under the lock. A
 // caller removed or demoted by a change that committed first is answered as such, never let through on a stale read.
 const asAdmin = async <T>(context: OrpcContext, orgId: string, change: (tx: Prisma.TransactionClient, org: OrgRow) => Promise<T>): Promise<T> => {
-    const email = requireUser(context).email.toLowerCase();
+    requireUser(context);
     return context.prisma.$transaction(async (tx) => {
         await lockOrganisation(tx, orgId);
-        const row = await tx.orgMember.findUnique({
-            where: { orgId_email: { orgId, email } },
-            select: { role: true, org: { select: { id: true, name: true, policy: true, policyVersion: true } } },
-        });
-        if (row === null) {
-            throw new ORPCError(`NOT_FOUND`, { message: `organisation not found` });
-        }
-        if (OrgRoleSchema.catch(`member`).parse(row.role) !== `admin`) {
+        const { org, role } = await membershipIn(context, orgId, tx);
+        if (role !== `admin`) {
             throw new ORPCError(`FORBIDDEN`, { message: `only an admin of this organisation can do that` });
         }
-        return change(tx, row.org);
+        return change(tx, org);
     });
 };
 
@@ -86,7 +85,7 @@ const detailOf = async (context: OrpcContext, org: OrgRow, role: OrgRole): Promi
         ...base,
         members: members.map((member) => ({
             email: member.email,
-            role: OrgRoleSchema.catch(`member`).parse(member.role),
+            role: roleOf(member.role),
             addedAt: member.createdAt.toISOString(),
         })),
         sandboxes: sandboxes.map((sandbox) => {
@@ -140,7 +139,7 @@ export const orgRoutes = {
             orgs: rows.map((row) => ({
                 id: row.org.id,
                 name: row.org.name,
-                role: OrgRoleSchema.catch(`member`).parse(row.role),
+                role: roleOf(row.role),
                 sandboxCount: row.org._count.sandboxes,
             })),
             canCreate: await mayCreate(context),

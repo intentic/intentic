@@ -32,64 +32,41 @@ export interface AccountErasure {
 // person (or an operator) must do first. Both deletions answer it as a refusal rather than a fault.
 export class ErasureRefused extends Error {}
 
-// Refused before anything is touched: the account owns sandboxes an organisation holds.
-// The organisation's work in them is not the person's to erase with their account, and the erase would destroy them with
-// no recovery window. An admin of the organisation releases them first (org.unbindSandbox), or hands the account's
-// work over; then the account goes as any other does.
-export class OwnsOrganisationSandboxes extends ErasureRefused {
-    constructor(readonly sandboxes: readonly { readonly name: string; readonly org: string }[]) {
-        const orgs = [...new Set(sandboxes.map((sandbox) => sandbox.org))].join(`, `);
-        super(
-            `this account owns ${sandboxes.map((sandbox) => sandbox.name).join(`, `)}, which ${orgs} holds; an admin of ${orgs} must release ${
-                sandboxes.length === 1 ? `it` : `them`
-            } before the account can be deleted`,
-        );
-        this.name = `OwnsOrganisationSandboxes`;
-    }
-}
-
-// Refused too: the account is the only admin of an organisation other people are still in. With its seat gone nobody
-// could administer it, change its policy or release a sandbox from it, the rule org.routes.ts `lastAdmin` holds an
-// admin's own removal to.
-class LastOrganisationAdmin extends ErasureRefused {
-    constructor(readonly orgs: readonly string[]) {
-        super(`this account is the only admin of ${orgs.join(`, `)}; make another member an admin before the account can be deleted`);
-        this.name = `LastOrganisationAdmin`;
-    }
-}
-
-// Refused too (2026-12-21): a wallet of the account's still holds USDC on a real-money network, or its balance could not
-// be read. The wallet row is the only way anyone could sign for that money again (wallet/wallet-erase.ts).
-class WalletHoldsMoney extends ErasureRefused {
-    constructor(message: string) {
-        super(message);
-        this.name = `WalletHoldsMoney`;
-    }
-}
-
+// Refused (2026-12-21) while a wallet of the account's still holds USDC on a real-money network, or its balance cannot be
+// read. The wallet row is the only way anyone could sign for that money again (wallet/wallet-erase.ts).
 const assertWalletsEmpty = async (prisma: PrismaClient, chain: ChainReader, logger: Logger, userId: string): Promise<void> => {
     const holdings = await walletHoldings(prisma, chain, userId);
     if (!holdings.ok) {
         logger.warn({ err: holdings.error, userId, network: holdings.network }, `account erase: the wallet's balance could not be read`);
-        throw new WalletHoldsMoney(`the balance of this account's wallet on ${holdings.network} could not be read; try again, and withdraw what it holds before deleting the account`);
+        throw new ErasureRefused(`the balance of this account's wallet on ${holdings.network} could not be read; try again, and withdraw what it holds before deleting the account`);
     }
     if (holdings.held.length > 0) {
         const held = holdings.held.map((wallet) => `$${wallet.usd} of USDC in ${wallet.address} (${wallet.network})`).join(` and `);
-        throw new WalletHoldsMoney(`this account's wallet holds ${held}; withdraw it to an address of your own first (Wallet, Withdraw), since nobody can move it once the account is gone`);
+        throw new ErasureRefused(`this account's wallet holds ${held}; withdraw it to an address of your own first (Wallet, Withdraw), since nobody can move it once the account is gone`);
     }
 };
 
-// The account's sandboxes an organisation holds, or none. The erase reads it inside its transaction, after it has taken
-// every owned sandbox's row lock: a bind takes the same lock (org.routes.ts), so one that committed first is seen here
-// and refuses the erase, and one still waiting finds the sandbox gone.
-export const organisationSandboxesOf = async (prisma: Pick<Prisma.TransactionClient, "sandbox">, userId: string): Promise<{ name: string; org: string }[]> =>
-    (
-        await prisma.sandbox.findMany({
-            where: { ownerId: userId, orgId: { not: null } },
-            select: { name: true, org: { select: { name: true } } },
-            orderBy: { createdAt: `asc` },
-        })
-    ).map((sandbox) => ({ name: sandbox.name, org: sandbox.org?.name ?? `an organisation` }));
+/* Refused while the account owns sandboxes an organisation holds: the organisation's work in them is not the person's to
+ * erase with their account, and the erase would destroy them with no recovery window. An admin of the organisation releases
+ * them first (org.unbindSandbox), or hands the account's work over. Read inside the erase's transaction, after it has taken
+ * every owned sandbox's row lock: a bind takes the same lock (org.routes.ts), so one that committed first is seen here, and
+ * one still waiting finds the sandbox gone. */
+const assertNoneInstitutional = async (tx: Prisma.TransactionClient, userId: string): Promise<void> => {
+    const held = await tx.sandbox.findMany({
+        where: { ownerId: userId, orgId: { not: null } },
+        select: { name: true, org: { select: { name: true } } },
+        orderBy: { createdAt: `asc` },
+    });
+    if (held.length === 0) {
+        return;
+    }
+    const orgs = [...new Set(held.map((sandbox) => sandbox.org?.name ?? `an organisation`))].join(`, `);
+    throw new ErasureRefused(
+        `this account owns ${held.map((sandbox) => sandbox.name).join(`, `)}, which ${orgs} holds; an admin of ${orgs} must release ${
+            held.length === 1 ? `it` : `them`
+        } before the account can be deleted`,
+    );
+};
 
 /* THE ACCOUNT'S PLACES KEYED BY ITS ADDRESS (2026-11-24): an organisation seat, a grant to somebody else's sandbox, an
  * invite still pending. Nothing cascades them from the user row, so an account made later on the same address inherited
@@ -122,9 +99,10 @@ const releaseAddress = async (tx: Prisma.TransactionClient, email: string, orgId
             reissued.push(orgId);
         }
     }
-    // Before any write: nothing of the account has been touched yet, so the refusal leaves it whole.
+    // The account is the only admin of an organisation other people are still in: with its seat gone nobody could administer
+    // it, the rule org.routes.ts `lastAdmin` holds an admin's own removal to. Before any write, so the refusal leaves it whole.
     if (stranded.length > 0) {
-        throw new LastOrganisationAdmin(stranded);
+        throw new ErasureRefused(`this account is the only admin of ${stranded.join(`, `)}; make another member an admin before the account can be deleted`);
     }
     for (const orgId of reissued) {
         await tx.organisation.update({ where: { id: orgId }, data: { policyVersion: { increment: 1 } } });
@@ -195,10 +173,7 @@ export const eraseAccount = async (
             await lockHostedSandbox(tx, sandbox.id);
         }
         // Before anything is queued, carried or deleted: the transaction rolls back whole if an organisation holds one.
-        const institutional = await organisationSandboxesOf(tx, userId);
-        if (institutional.length > 0) {
-            throw new OwnsOrganisationSandboxes(institutional);
-        }
+        await assertNoneInstitutional(tx, userId);
         if (email !== undefined) {
             await releaseAddress(tx, email, seats);
         }

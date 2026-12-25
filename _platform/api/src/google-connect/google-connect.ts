@@ -89,7 +89,7 @@ const IdClaimsSchema = z.object({ email: z.string() });
 
 // The ID token came straight from Google's token endpoint over TLS, so its claims are read, not verified: the
 // signature would only prove what the channel already does. Empty when it carries no address, for the owner to type.
-export const emailOfIdToken = (idToken: string | undefined): string => {
+const emailOfIdToken = (idToken: string | undefined): string => {
     const payload = idToken?.split(`.`)[1];
     if (payload === undefined) {
         return ``;

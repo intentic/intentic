@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { parseJsonWith } from "@intentic/base/json";
 import { SOLANA_USDC_NETWORKS, type UsdcNetwork } from "@intentic/sandbox-contract/x402";
 import { z } from "zod";
 import type { Config } from "../config.js";
@@ -93,32 +94,20 @@ class CdpRefused extends Error {
         readonly status: number,
         text: string,
     ) {
-        let said = text.slice(0, 300);
-        try {
-            const parsed = CdpErrorSchema.safeParse(JSON.parse(text));
-            if (parsed.success && parsed.data.errorMessage !== undefined) {
-                said = `${parsed.data.errorType ?? `error`}: ${parsed.data.errorMessage}`;
-            }
-        } catch {
-            // allow(silent-catch): a body that is not JSON is quoted as it came, bounded
-        }
+        const refusal = parseJsonWith(text, CdpErrorSchema);
+        const said = refusal?.errorMessage === undefined ? text.slice(0, 300) : `${refusal.errorType ?? `error`}: ${refusal.errorMessage}`;
         super(`Coinbase CDP refused (${status}): ${said}`);
         this.name = `CdpRefused`;
     }
 }
 
-// The answer read against what this call needs; a body that is not that is one sentence naming what was missing.
+// The answer read against what this call needs; anything else is one sentence naming what was missing.
 const parsedAnswer = <T>(schema: z.ZodType<T>, answer: CdpAnswer, what: string): T => {
-    let parsed: z.ZodSafeParseResult<T>;
-    try {
-        parsed = schema.safeParse(JSON.parse(answer.text));
-    } catch {
-        throw new Error(`Coinbase CDP's answer was not JSON`);
-    }
-    if (!parsed.success) {
+    const parsed = parseJsonWith(answer.text, schema);
+    if (parsed === undefined) {
         throw new Error(`Coinbase CDP returned no usable ${what}`);
     }
-    return parsed.data;
+    return parsed;
 };
 
 export interface CdpClient {

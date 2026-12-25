@@ -1,19 +1,16 @@
-import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { promisify } from "node:util";
-import { repoRoot } from "@intentic/constants/node";
 import { PrismaClient } from "@intentic/prisma";
 import { e2eTier } from "@intentic/testing/e2e";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { call, ORPCError } from "@orpc/server";
 import pino from "pino";
-import { GenericContainer, type StartedTestContainer, Wait } from "testcontainers";
-import { eraseAccount, OwnsOrganisationSandboxes } from "../account-erase.js";
+import { eraseAccount, ErasureRefused } from "../account-erase.js";
 import { configSchema, type Config } from "../config.js";
 import type { OrpcContext } from "../context.js";
 import { orgRoutes } from "../org/org.routes.js";
 import { sandboxRoutes } from "../sandbox/sandbox.routes.js";
 import { testIngressConfig } from "../testing.js";
+import { POSTGRES_START_MS, startPostgres, type TestPostgres } from "./postgres.testing.js";
 
 /* THE ORGANISATION'S GUARDS UNDER CONCURRENCY, on real Postgres: two admins acting on each other at the same moment,
  * and a sandbox bound while its owner deletes it or their account is erased. Each case is raced many times over fresh
@@ -21,10 +18,6 @@ import { testIngressConfig } from "../testing.js";
  * sandbox is never both bound and deleted. Hermetic (Docker only). */
 const tier = e2eTier(`organisations under concurrent admins, binds, deletes and erasures, on real Postgres`, { enabledBy: `INTENTIC_E2E_HERMETIC` });
 
-const exec = promisify(execFile);
-
-// The pin the platform's own compose file and migrations job run, so the guard matches production's database.
-const POSTGRES_IMAGE = `postgres:18.6-alpine3.24`;
 // How many times each race is run. Every round is a fresh pair of transactions racing from the same start, so a guard
 // that reads and then writes outside one lock loses a good share of them.
 const ROUNDS = 25;
@@ -45,7 +38,7 @@ const outcome = (settled: PromiseSettledResult<unknown>): Outcome => {
     if (settled.reason instanceof ORPCError) {
         return { ok: false, code: settled.reason.code };
     }
-    if (settled.reason instanceof OwnsOrganisationSandboxes) {
+    if (settled.reason instanceof ErasureRefused) {
         return { ok: false, code: `OWNS_ORGANISATION_SANDBOXES` };
     }
     throw settled.reason;
@@ -68,7 +61,7 @@ const raced = async <A, B>(round: number, bind: () => Promise<A>, other: () => P
 };
 
 describe.skipIf(!tier.runs)(tier.title, () => {
-    let container: StartedTestContainer | undefined;
+    let postgres: TestPostgres | undefined;
     let prisma: PrismaClient;
     let config: Config;
     let seq = 0;
@@ -102,81 +95,51 @@ describe.skipIf(!tier.runs)(tier.title, () => {
     const adminCount = (orgId: string) => prisma.orgMember.count({ where: { orgId, role: `admin` } });
 
     beforeAll(async () => {
-        container = await new GenericContainer(POSTGRES_IMAGE)
-            .withEnvironment({ POSTGRES_USER: `app`, POSTGRES_PASSWORD: `app`, POSTGRES_DB: `app`, POSTGRES_INITDB_ARGS: `--no-sync` })
-            .withExposedPorts(5432)
-            .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/, 2))
-            .start();
-        const databaseUrl = `postgresql://app:app@${container.getHost()}:${container.getMappedPort(5432)}/app`;
-        await exec(`pnpm`, [`--filter`, `@intentic/prisma`, `migrate:deploy`], {
-            cwd: repoRoot(import.meta.url),
-            env: { ...process.env, DATABASE_URL: databaseUrl },
-        });
+        postgres = await startPostgres();
         config = configSchema.parse({
-            database: { url: databaseUrl, poolMax: 10 },
+            database: { url: postgres.url, poolMax: 10 },
             betterAuth: { secret: `org-concurrency-e2e-secret` },
             secrets: { key: `` },
             webOrigin: `https://app.test`,
             ingress: testIngressConfig,
             orgs: { creation: `anyone` },
         });
-        prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl, max: 10 }) });
-    }, 240_000);
+        prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: postgres.url, max: 10 }) });
+    }, POSTGRES_START_MS);
 
     afterAll(async () => {
         await prisma?.$disconnect();
-        await container?.stop();
+        await postgres?.stop();
     });
 
-    it(`two admins removing each other at once leave one admin, never none`, async () => {
-        for (let round = 0; round < ROUNDS; round++) {
-            // each round is one race over its own fresh rows
-            const [a, b] = await Promise.all([person(`a`), person(`b`)]);
-            // as above
-            const orgId = await orgWithAdmins(a, b);
-            // as above
-            const settled = await Promise.allSettled([
-                call(orgRoutes.removeMember, { orgId, email: b.email }, { context: as(a) }),
-                call(orgRoutes.removeMember, { orgId, email: a.email }, { context: as(b) }),
-            ]);
-            const done = settled.map(outcome).filter((result) => result.ok);
-            // as above
-            expect({ round, admins: await adminCount(orgId), done: done.length }).toEqual({ round, admins: 1, done: 1 });
-        }
-    }, 120_000);
-
-    it(`two admins demoting each other at once leave one admin, never none`, async () => {
-        for (let round = 0; round < ROUNDS; round++) {
-            // each round is one race over its own fresh rows
-            const [a, b] = await Promise.all([person(`a`), person(`b`)]);
-            // as above
-            const orgId = await orgWithAdmins(a, b);
-            // as above
-            const settled = await Promise.allSettled([
-                call(orgRoutes.addMember, { orgId, email: b.email, role: `member` }, { context: as(a) }),
-                call(orgRoutes.addMember, { orgId, email: a.email, role: `member` }, { context: as(b) }),
-            ]);
-            const done = settled.map(outcome).filter((result) => result.ok);
-            // as above
-            expect({ round, admins: await adminCount(orgId), done: done.length }).toEqual({ round, admins: 1, done: 1 });
-        }
-    }, 120_000);
+    it.each([
+        [`removing`, (orgId: string, by: Person, other: Person) => call(orgRoutes.removeMember, { orgId, email: other.email }, { context: as(by) })],
+        [`demoting`, (orgId: string, by: Person, other: Person) => call(orgRoutes.addMember, { orgId, email: other.email, role: `member` }, { context: as(by) })],
+    ])(
+        `two admins %s each other at once leave one admin, never none`,
+        async (_what, act) => {
+            for (let round = 0; round < ROUNDS; round++) {
+                const [a, b] = await Promise.all([person(`a`), person(`b`)]);
+                const orgId = await orgWithAdmins(a, b);
+                const settled = await Promise.allSettled([act(orgId, a, b), act(orgId, b, a)]);
+                const done = settled.map(outcome).filter((result) => result.ok);
+                expect({ round, admins: await adminCount(orgId), done: done.length }).toEqual({ round, admins: 1, done: 1 });
+            }
+        },
+        120_000,
+    );
 
     it(`a sandbox bound while its owner deletes it ends up either bound or deleted, never deleted while bound`, async () => {
         for (let round = 0; round < ROUNDS; round++) {
-            // each round is one race over its own fresh rows
             const owner = await person(`owner`);
-            // as above
             const [orgId, sandboxId] = await Promise.all([orgWithAdmins(owner), sandboxOf(owner)]);
             const [bind, remove] = (
-                // as above
                 await raced(
                     round,
                     () => call(orgRoutes.bindSandbox, { orgId, sandboxId }, { context: as(owner) }),
                     () => call(sandboxRoutes.delete, { sandboxId }, { context: as(owner) }),
                 )
             ).map(outcome);
-            // as above
             const row = await prisma.sandbox.findUnique({ where: { id: sandboxId }, select: { orgId: true } });
             // Exactly one of the two took effect, and the database says the same thing the answers did.
             expect({ round, bound: bind?.ok, deleted: remove?.ok, row }).toEqual(
@@ -201,19 +164,15 @@ describe.skipIf(!tier.runs)(tier.title, () => {
 
     it(`a sandbox bound while its owner's account is erased ends up either bound with the account kept, or gone`, async () => {
         for (let round = 0; round < ROUNDS; round++) {
-            // each round is one race over its own fresh rows
             const owner = await person(`leaver`);
-            // as above
             const [orgId, sandboxId] = await Promise.all([orgWithAdmins(owner), sandboxOf(owner)]);
             const [bind, erase] = (
-                // as above
                 await raced(
                     round,
                     () => call(orgRoutes.bindSandbox, { orgId, sandboxId }, { context: as(owner) }),
                     () => eraseAccount(prisma, config, logger, owner.id),
                 )
             ).map(outcome);
-            // as above
             const row = await prisma.sandbox.findUnique({ where: { id: sandboxId }, select: { orgId: true } });
             expect({ round, bound: bind?.ok, erased: erase?.ok, row }).toEqual(
                 bind?.ok === true ? { round, bound: true, erased: false, row: { orgId } } : { round, bound: false, erased: true, row: null },

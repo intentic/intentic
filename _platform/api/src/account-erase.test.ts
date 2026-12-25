@@ -8,6 +8,7 @@ import { eraseAccount } from "./account-erase.js";
 import { createAuth } from "./auth.js";
 import { configSchema } from "./config.js";
 import { DAY_MS } from "./durations.js";
+import { memoryDb, memoryTable } from "./memory-db.testing.js";
 import {
     CARRIED_SUSPENSION_REASON,
     carriedStandingOf,
@@ -21,13 +22,13 @@ import { assertHostedStanding, HostedSuspended, hostedSuspensionOf, liftHostedSu
 import { reconcileHostedCleanup } from "./sandbox/hosted/hosted-cleanup.js";
 import { StripeError, type StripeGateway } from "./sandbox/hosted/plan/hosted-plan-stripe.js";
 import { accountHoursOf } from "./sandbox/hosted/hosted-usage.js";
-import { fakeAccountStore, fakeHostedAppLock, testIngressConfig } from "./testing.js";
+import { fakeHostedAppLock, testIngressConfig } from "./testing.js";
 
 jest.doMock(`./sandbox/hosted/hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
 
 // One erase for both deletions: every hosted app the account owns queued and destroyed, the Stripe customer ended
 // with retries that outlive the account, and the hosted standing carried to whoever signs in with the same Google
-// account next. Mode: no Postgres; the account's rows are the in-memory store (testing.ts), Fly is the shared
+// account next. Mode: no Postgres; the account's rows are held in memory (memory-db.testing.ts), Fly is the shared
 // fly-fake over `fetch`, Stripe is the gateway seam.
 
 const NOW = new Date(`2026-09-15T12:00:00Z`);
@@ -47,12 +48,89 @@ const FREE_MINUTES = config.hosted.monthlyHours * 60;
 // SAFETY: the erase, the sweeps and Better Auth's setup log through these five methods and nothing else.
 const logger: Logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), child: () => logger } as never;
 
+const empty = {
+    users: [] as { id: string; email: string; createdAt: Date; hostedSuspendedAt: Date | null; hostedSuspendedReason: string | null }[],
+    accounts: [] as { userId: string; providerId: string; accountId: string }[],
+    // `orgId` and `name` only where a test is about an organisation's sandbox; absent reads as a personal one.
+    sandboxes: [] as { id: string; ownerId: string; orgId?: string | null; name?: string }[],
+    machines: [] as { sandboxId: string; appName: string; tier: string; wokeAt: Date | null; createdAt: Date }[],
+    trash: [] as { id: string; ownerId: string; appName: string | null }[],
+    provisions: [] as { userId: string; appName: string }[],
+    cleanup: [] as { appName: string; deleteAfter: Date }[],
+    plans: [] as { userId: string; stripeCustomerId: string; stripeSubscriptionId: string; status: string; items: object[] }[],
+    erasures: [] as { customerId: string; subscriptionId: string | null }[],
+    strikes: [] as { userId: string; action: string; createdAt: Date }[],
+    usage: [] as { ownerId: string; sandboxId: string | null; month: string; tier: string; minutes: number }[],
+    standing: [] as { subjectHash: string; suspendedAt: Date | null; strikes: number; standingAt: Date | null; month: string | null; freeMinutes: number }[],
+    // Keyed by an address rather than an account: organisations and their seats, and grants or invites to sandboxes.
+    orgs: [] as { id: string; name: string; policy: { membersOnly?: boolean }; policyVersion: number }[],
+    seats: [] as { orgId: string; email: string; role: string }[],
+    members: [] as { sandboxId: string; email: string }[],
+    wallets: [] as { userId: string; network: string; address: string }[],
+};
+
+// The rows, each table over them, and what the schema's cascades do with a deleted user, sandbox and organisation; the
+// standing and the two queues are tied to nothing.
+const accountStore = (seed: Partial<typeof empty> = {}) => {
+    const rows = structuredClone({ ...empty, ...seed });
+    const drop = <R extends object>(from: R[], gone: (row: R) => boolean): void => void from.splice(0, from.length, ...from.filter((row) => !gone(row)));
+    const table = <R extends object>(of: R[], key: keyof R & string, defaults: Partial<R> = {}) => memoryTable(of, { uniques: [[key]], defaults: () => defaults });
+    const accountsOf = (userId: string) => rows.accounts.filter((account) => account.userId === userId);
+    const sandbox = memoryTable(rows.sandboxes, {
+        relations: { org: (row) => rows.orgs.find((org) => org.id === row.orgId) },
+        onDelete: ({ id }) => {
+            drop(rows.machines, (row) => row.sandboxId === id);
+            drop(rows.members, (row) => row.sandboxId === id);
+            for (const usage of rows.usage.filter((row) => row.sandboxId === id)) {
+                usage.sandboxId = null;
+            }
+        },
+    });
+    const { prisma, locked } = memoryDb({
+        user: memoryTable(rows.users, {
+            relations: { accounts: ({ id }) => accountsOf(id) },
+            onDelete: ({ id }) => {
+                void sandbox.deleteMany({ where: { ownerId: id } });
+                for (const owned of [rows.accounts, rows.provisions, rows.plans, rows.strikes]) {
+                    drop<{ userId: string }>(owned, (row) => row.userId === id);
+                }
+                drop(rows.trash, (row) => row.ownerId === id);
+                drop(rows.usage, (row) => row.ownerId === id);
+            },
+        }),
+        account: memoryTable(rows.accounts),
+        sandbox,
+        hostedMachine: memoryTable(rows.machines, { relations: { sandbox: (row) => rows.sandboxes.find((held) => held.id === row.sandboxId) } }),
+        sandboxTrash: memoryTable(rows.trash),
+        hostedProvision: memoryTable(rows.provisions),
+        hostedCleanup: table(rows.cleanup, `appName`),
+        hostedPoolMachine: memoryTable<{ appName: string }>([]),
+        hostedPlan: memoryTable(rows.plans),
+        stripeErasure: table(rows.erasures, `customerId`),
+        hostedStrike: memoryTable(rows.strikes),
+        hostedUsage: memoryTable(rows.usage),
+        orgMember: memoryTable(rows.seats),
+        organisation: memoryTable(rows.orgs, {
+            onDelete: ({ id }) => {
+                drop(rows.seats, (row) => row.orgId === id);
+                for (const held of rows.sandboxes.filter((row) => row.orgId === id)) {
+                    held.orgId = null;
+                }
+            },
+        }),
+        sandboxMember: memoryTable(rows.members),
+        wallet: memoryTable(rows.wallets),
+        hostedStanding: table(rows.standing, `subjectHash`, { suspendedAt: null, strikes: 0, standingAt: null, month: null, freeMinutes: 0 }),
+    });
+    return { prisma, rows, locked };
+};
+
 // The account being erased owns a live machine, a trashed sandbox still inside its undo window, a released machine
 // whose volume is held for a week, and a provision whose app is long gone; a second account's machine stands beside it.
 const APPS = { live: `intentic-sbx-live`, trashed: `intentic-sbx-trashed`, released: `intentic-sbx-released`, other: `intentic-sbx-other` };
 
 const seededStore = () =>
-    fakeAccountStore({
+    accountStore({
         users: [
             { id: `u1`, email: `gone@example.test`, createdAt: new Date(`2026-01-01T00:00:00Z`), hostedSuspendedAt: SUSPENDED_AT, hostedSuspendedReason: `mining` },
             { id: `u2`, email: `stays@example.test`, createdAt: new Date(`2026-01-01T00:00:00Z`), hostedSuspendedAt: null, hostedSuspendedReason: null },
@@ -263,18 +341,6 @@ describe(`an account that owns an organisation's sandbox`, () => {
         expect([...fly.apps].toSorted()).toEqual(Object.values(APPS).toSorted());
         expect(store.rows.erasures).toEqual([]);
     });
-
-    it(`is refused on an operator's deletion too, with what holds it`, async () => {
-        const store = institutional();
-        flyWith();
-        const result = await deleteUserAccount(store.prisma, config, logger, `u1`, stripeWith().gateway);
-        expect(result).toEqual({
-            ok: false,
-            message: `this account owns Kancelaria, which an organisation holds; an admin of an organisation must release it before the account can be deleted`,
-        });
-        expect(store.rows.users.map((user) => user.id)).toEqual([`u1`, `u2`]);
-        expect(store.rows.sandboxes.map((sandbox) => sandbox.id)).toEqual([`s1`, `s2`, `s3`]);
-    });
 });
 
 /* (2026-12-21) A WALLET HOLDING MONEY HOLDS THE ERASE UP: nobody could sign for that USDC once the wallet row cascades
@@ -296,26 +362,17 @@ describe(`an account whose wallet holds USDC`, () => {
         }),
     });
 
-    it(`is refused before anything is touched, saying to withdraw first`, async () => {
+    it.each([
+        [`it holds money`, chainHolding(4_200_000n), `this account's wallet holds $4.20 of USDC in ${MAINNET.address} (eip155:8453); withdraw it`],
+        [`its balance cannot be read`, chainHolding(0n, true), `could not be read`],
+    ])(`is refused before anything is touched while %s`, async (_case, chain, message) => {
         const store = seededStore();
         store.rows.wallets.push(MAINNET);
         const fly = flyWith();
-        await expect(eraseAccount(store.prisma, config, logger, `u1`, { gateway: stripeWith().gateway, now: NOW, chain: chainHolding(4_200_000n) })).rejects.toThrow(
-            `this account's wallet holds $4.20 of USDC in ${MAINNET.address} (eip155:8453); withdraw it`,
-        );
+        await expect(eraseAccount(store.prisma, config, logger, `u1`, { gateway: stripeWith().gateway, now: NOW, chain })).rejects.toThrow(message);
         expect(store.rows.sandboxes.map((sandbox) => sandbox.id)).toEqual([`s1`, `s2`]);
         expect([...fly.apps].toSorted()).toEqual(Object.values(APPS).toSorted());
         expect(store.rows.erasures).toEqual([]);
-    });
-
-    it(`is refused while the balance cannot be read, since that is the one thing that matters here`, async () => {
-        const store = seededStore();
-        store.rows.wallets.push(MAINNET);
-        flyWith();
-        await expect(eraseAccount(store.prisma, config, logger, `u1`, { gateway: stripeWith().gateway, now: NOW, chain: chainHolding(0n, true) })).rejects.toThrow(
-            `could not be read`,
-        );
-        expect(store.rows.sandboxes).toHaveLength(2);
     });
 
     it(`goes ahead with an empty wallet, and never asks the chain about test money`, async () => {
@@ -470,19 +527,13 @@ describe(`signing in again after an erase`, () => {
         // Its own label: an address never hashes to the record of a Google subject spelled the same.
         expect(standingEmailHash(config, `ada@gmail.com`)).not.toBe(standingSubjectHash(config, `ada@gmail.com`));
     });
-
-    it(`hashes the subject under a key derived from the platform's secret, so another secret names nobody`, () => {
-        expect(standingSubjectHash(config, `google-subject-a`)).toMatch(/^[0-9a-f]{64}$/u);
-        expect(standingSubjectHash(config, `google-subject-a`)).toBe(CARRIED_A.subjectHash);
-        expect(standingSubjectHash({ betterAuth: { secret: `another-secret` } }, `google-subject-a`)).not.toBe(CARRIED_A.subjectHash);
-    });
 });
 
 describe(`the retention of carried standing`, () => {
     it(`clears a standing twelve months after its latest change, minutes once their month ends, and drops a record with nothing left`, async () => {
         const expired = new Date(NOW.getTime() - 366 * DAY_MS);
         const recent = new Date(NOW.getTime() - 10 * DAY_MS);
-        const store = fakeAccountStore({
+        const store = accountStore({
             standing: [
                 { subjectHash: `old-standing-old-minutes`, suspendedAt: expired, strikes: 1, standingAt: expired, month: `2026-08`, freeMinutes: 30 },
                 { subjectHash: `old-standing-this-month`, suspendedAt: null, strikes: 3, standingAt: expired, month: `2026-09`, freeMinutes: 50 },

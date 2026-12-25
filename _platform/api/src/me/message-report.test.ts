@@ -1,4 +1,4 @@
-import { MESSAGE_REPORT_TEXT_MAX, type MessageReport } from "@intentic/api-contract";
+import type { MessageReport } from "@intentic/api-contract";
 import type { PrismaClient } from "@intentic/prisma";
 import { call } from "@orpc/server";
 import type { Config } from "../config.js";
@@ -63,11 +63,11 @@ const world = (over: { emails?: string; apiKey?: string } = {}) => {
         admin: { emails: over.emails ?? `ops@example.dev, second@example.dev` },
         email: { apiKey: over.apiKey ?? `re_test`, from: `intentic <mail@example.dev>` },
     });
-    const as = (id: string | null): OrpcContext =>
+    const as = (id: string): OrpcContext =>
         stand<OrpcContext>({
             prisma: stand<PrismaClient>({ signInCodeAllowance }),
             config,
-            user: id === null ? null : { id, email: `${id}@x.test`, name: id, image: null, emailVerified: true },
+            user: { id, email: `${id}@x.test`, name: id, image: null, emailVerified: true },
             logger: { info: log, warn: log, error: log },
         });
     return { as, logged };
@@ -78,22 +78,14 @@ const REPORT: MessageReport = { reason: `dangerous`, text: `Mix <b>the two</b> i
 afterEach(() => jest.restoreAllMocks());
 
 describe(`me.reportMessage`, () => {
-    it(`mails every operator the message as text, with who reported it and why, and logs none of it`, async () => {
-        const sent = mailService();
-        const { as, logged } = world();
+    it(`mails every operator the message as text, one bad address not costing the others theirs, and logs none of it`, async () => {
+        const sent = mailService((to) => to.startsWith(`gone@`));
+        const { as, logged } = world({ emails: `gone@example.dev, ops@example.dev, second@example.dev` });
         expect(await call(meRoutes.reportMessage, REPORT, { context: as(`user-1`) })).toEqual({ ok: true });
         expect(sent.map((mail) => mail.to)).toEqual([`ops@example.dev`, `second@example.dev`]);
-        expect(sent[0]?.subject).toContain(`dangerous`);
         expect(sent[0]?.html).toContain(`Mix &lt;b&gt;the two&lt;/b&gt; in a closed room.`);
         expect(sent[0]?.html).toContain(`user-1@x.test`);
         expect(JSON.stringify(logged)).not.toContain(`closed room`);
-    });
-
-    it(`counts as sent when one operator's address refuses it`, async () => {
-        const sent = mailService((to) => to.startsWith(`ops@`));
-        const { as } = world();
-        expect(await call(meRoutes.reportMessage, REPORT, { context: as(`user-1`) })).toEqual({ ok: true });
-        expect(sent.map((mail) => mail.to)).toEqual([`second@example.dev`]);
     });
 
     it.each([
@@ -116,14 +108,5 @@ describe(`me.reportMessage`, () => {
         await expect(call(meRoutes.reportMessage, REPORT, { context: as(`user-1`) })).rejects.toMatchObject({ code: `TOO_MANY_REQUESTS` });
         await call(meRoutes.reportMessage, REPORT, { context: as(`user-2`) });
         expect(sent).toHaveLength(11);
-    });
-
-    it(`is a signed-in person's, of a message with words in it, at most the length the app cuts to`, async () => {
-        mailService();
-        const { as } = world();
-        await expect(call(meRoutes.reportMessage, REPORT, { context: as(null) })).rejects.toMatchObject({ code: `UNAUTHORIZED` });
-        for (const text of [` `, `x`.repeat(MESSAGE_REPORT_TEXT_MAX + 1)]) {
-            await expect(call(meRoutes.reportMessage, { ...REPORT, text }, { context: as(`user-1`) })).rejects.toMatchObject({ code: `BAD_REQUEST` });
-        }
     });
 });

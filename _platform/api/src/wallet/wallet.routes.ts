@@ -1,12 +1,13 @@
-import type { WalletPaymentRow } from "@intentic/api-contract/ingress";
+import { errorMessage } from "@intentic/base/errors";
+import type { IngressBody, IngressRouteName, WalletPaymentRow } from "@intentic/api-contract/ingress";
 import type { PrismaClient } from "@intentic/prisma";
 import { walletApprovalDigest } from "@intentic/sandbox-contract/protocol/wallet/wallet-approval";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { type UsdcNetwork, usdcNetworkOf, usdToAtomic, WALLET_USDC, walletUsdcOf } from "@intentic/sandbox-contract/x402";
-import { Hono } from "hono";
+import { type Context, type Env, Hono } from "hono";
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
-import { type IngressHandler, ingressServer } from "../ingress.js";
+import { type IngressKit, ingressServer } from "../ingress.js";
 import { type ChainReader, chainReader } from "./wallet-chain.js";
 import { type CustodyGateway, custodyGateway, type TransferAuthorization, type TypedData, transferTypedData, walletEnabled } from "./wallet-custody.js";
 import { paymentRowOf, paymentSelect, paymentsOf, pendingSelect, readPayment, signerStatusOf } from "./wallet-ledger.js";
@@ -25,7 +26,33 @@ const SIGNED_NETWORKS = WALLET_USDC.map(({ network }) => network).join(`, `);
 // Validity ceiling: a signature is a bearer instrument until it expires; too long is refused, never trimmed.
 const MAX_VALIDITY_S = 600;
 
-type Admitted = { readonly ok: true; readonly ownerId: string; readonly sandboxId: string } | { readonly ok: false; readonly reason: string };
+export interface WalletCaller {
+    readonly ownerId: string;
+    readonly sandboxId: string;
+}
+
+/* A route only a sandbox calls, handed who asks and its body as the route's schema reads it. 404, not 401, for an unknown
+ * token, so neither a probe nor a disabled feature (`off`, why it is) learns which part was wrong; `shape` answers a body
+ * that does not parse. */
+export const walletDoor =
+    <E extends Env>(app: Hono<E>, prisma: PrismaClient, off: string | undefined) =>
+    <K extends IngressRouteName>(
+        name: K,
+        shape: string,
+        handler: (c: Context<E>, kit: IngressKit<K>, caller: WalletCaller, body: IngressBody<K>) => Promise<Response>,
+    ): void =>
+        ingressServer(app, `/wallet`)(name, async (c, kit) => {
+            if (off !== undefined) {
+                return kit.refuse(404, off);
+            }
+            const token = kit.connectToken;
+            const sandbox = token === undefined ? null : await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) }, select: { id: true, ownerId: true } });
+            if (sandbox === null) {
+                return kit.refuse(404, `unknown sandbox`);
+            }
+            const body = await kit.body();
+            return body === undefined ? kit.refuse(400, shape) : handler(c, kit, { ownerId: sandbox.ownerId, sandboxId: sandbox.id }, body);
+        });
 
 export interface WalletDeps {
     readonly config: Config;
@@ -73,16 +100,6 @@ const authorizationRefusal = (
     return undefined;
 };
 
-// Who is asking, or why nobody is: 404, not 401, for an unknown token, so neither a probe nor a disabled feature learns
-// which part was wrong.
-const admit = async (config: Config, prisma: PrismaClient, token: string | undefined): Promise<Admitted> => {
-    if (!walletEnabled(config)) {
-        return { ok: false, reason: `wallet signing is not enabled on this platform` };
-    }
-    const sandbox = token === undefined ? null : await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) }, select: { id: true, ownerId: true } });
-    return sandbox === null ? { ok: false, reason: `unknown sandbox` } : { ok: true, ownerId: sandbox.ownerId, sandboxId: sandbox.id };
-};
-
 // The custody provider's signature over a minted row; a refusal drops the row and gives its approval back.
 const signMinted = async (
     prisma: PrismaClient,
@@ -95,7 +112,7 @@ const signMinted = async (
     } catch (error) {
         await unmint(prisma, signing.minted, logger);
         logger.warn({ err: error }, `wallet sign failed`);
-        return { ok: false, message: error instanceof Error ? error.message : `the signature could not be produced` };
+        return { ok: false, message: errorMessage(error) };
     }
 };
 
@@ -150,43 +167,13 @@ const settleReport = async (
 
 type WalletEnv = { Variables: { logger: Logger } };
 
-// (2026-12-21) One Solana payment: its transaction checked against the stated payment, then the same rules (wallet-svm.ts).
-const signSvmHandler =
-    ({ config, prisma, chain, now }: Required<Omit<WalletDeps, `custody`>>, gateway: () => CustodyGateway): IngressHandler<WalletEnv, `walletSignSvm`> =>
-    async (c, kit) => {
-        const caller = await admit(config, prisma, kit.connectToken);
-        if (!caller.ok) {
-            return kit.refuse(404, caller.reason);
-        }
-        const parsed = await kit.body();
-        if (parsed === undefined) {
-            return kit.refuse(400, `the sign-svm body must carry a network, the unsigned transaction, the recipient, amount and host`);
-        }
-        const logger = c.get(`logger`);
-        const answer = await signSvmPayment(
-            { prisma, custody: gateway(), chain, logger, now: now(), mint: (request) => mint({ prisma, chain }, request, logger) },
-            caller,
-            parsed,
-        );
-        return answer.ok ? kit.answer({ transaction: answer.transaction, paymentId: answer.paymentId }) : kit.refuse(answer.status, answer.message);
-    };
-
 export const walletHttpRoutes = ({ config, prisma, custody, chain = chainReader(), now = () => new Date() }: WalletDeps) => {
     const app = new Hono<WalletEnv>();
-    const ingress = ingressServer(app, `/wallet`);
+    const door = walletDoor(app, prisma, walletEnabled(config) ? undefined : `wallet signing is not enabled on this platform`);
     const gateway = (): CustodyGateway => custody ?? custodyGateway(config);
 
     /* The ensure route returns an address and does not set spending caps. */
-    ingress(`walletEnsure`, async (c, kit) => {
-        const caller = await admit(config, prisma, kit.connectToken);
-        if (!caller.ok) {
-            return kit.refuse(404, caller.reason);
-        }
-        const parsed = await kit.body();
-        if (parsed === undefined) {
-            return kit.refuse(400, `the ensure body must be {"network":"eip155:…"}`);
-        }
-        const { network } = parsed;
+    door(`walletEnsure`, `the ensure body must be {"network":"eip155:…"}`, async (c, kit, caller, { network }) => {
         const usdc = walletUsdcOf(network);
         if (usdc === undefined) {
             return kit.refuse(400, `this platform signs USDC on ${SIGNED_NETWORKS} only`);
@@ -199,21 +186,13 @@ export const walletHttpRoutes = ({ config, prisma, custody, chain = chainReader(
             return kit.answer({ address: wallet.address });
         } catch (error) {
             c.get(`logger`).warn({ err: error }, `wallet ensure failed`);
-            return kit.refuse(502, error instanceof Error ? error.message : `the wallet could not be created`);
+            return kit.refuse(502, errorMessage(error));
         }
     });
 
     // One signature over one fully-specified transfer; everything is checked against this database, never against what
     // the caller asserted. The caller's numbers are only ever used to refuse.
-    ingress(`walletSign`, async (c, kit) => {
-        const caller = await admit(config, prisma, kit.connectToken);
-        if (!caller.ok) {
-            return kit.refuse(404, caller.reason);
-        }
-        const parsed = await kit.body();
-        if (parsed === undefined) {
-            return kit.refuse(400, `the sign body must carry a network, asset, EIP-712 domain, amount, host and authorization`);
-        }
+    door(`walletSign`, `the sign body must carry a network, asset, EIP-712 domain, amount, host and authorization`, async (c, kit, caller, parsed) => {
         const { network, domainName, domainVersion, amountUsd, authorization } = parsed;
         const host = policyHost(parsed.host);
         const known = usdcNetworkOf(network);
@@ -265,50 +244,35 @@ export const walletHttpRoutes = ({ config, prisma, custody, chain = chainReader(
         return signed.ok ? kit.answer({ signature: signed.signature, paymentId: minted.paymentId }) : kit.refuse(502, signed.message);
     });
 
-    ingress(`walletSignSvm`, signSvmHandler({ config, prisma, chain, now }, gateway));
-
-    ingress(`walletSettle`, async (c, kit) => {
-        const caller = await admit(config, prisma, kit.connectToken);
-        if (!caller.ok) {
-            return kit.refuse(404, caller.reason);
-        }
-        const parsed = await kit.body();
-        if (parsed === undefined) {
-            return kit.refuse(400, `the settle body must be {"paymentId", "seen": "settled"|"unknown", "transaction"?}`);
-        }
-        const row = await settleReport(prisma, chain, c.get(`logger`), caller.ownerId, parsed, now());
-        return row === undefined ? kit.refuse(404, `no payment ${parsed.paymentId} of this account`) : kit.answer(row);
+    // (2026-12-21) One Solana payment: its transaction checked against the stated payment, then the same rules (wallet-svm.ts).
+    door(`walletSignSvm`, `the sign-svm body must carry a network, the unsigned transaction, the recipient, amount and host`, async (c, kit, caller, parsed) => {
+        const logger = c.get(`logger`);
+        const answer = await signSvmPayment(
+            { prisma, custody: gateway(), chain, logger, now: now(), mint: (request) => mint({ prisma, chain }, request, logger) },
+            caller,
+            parsed,
+        );
+        return answer.ok ? kit.answer({ transaction: answer.transaction, paymentId: answer.paymentId }) : kit.refuse(answer.status, answer.message);
     });
 
-    ingress(`walletPayments`, async (c, kit) => {
-        const caller = await admit(config, prisma, kit.connectToken);
-        if (!caller.ok) {
-            return kit.refuse(404, caller.reason);
-        }
-        const parsed = await kit.body();
-        if (parsed === undefined) {
-            return kit.refuse(400, `the payments body must be {"network", "ids"?, "limit"?}`);
-        }
-        const wallet = await prisma.wallet.findUnique({ where: { userId_network: { userId: caller.ownerId, network: parsed.network } }, select: { id: true } });
+    door(`walletSettle`, `the settle body must be {"paymentId", "seen": "settled"|"unknown", "transaction"?}`, async (c, kit, caller, report) => {
+        const row = await settleReport(prisma, chain, c.get(`logger`), caller.ownerId, report, now());
+        return row === undefined ? kit.refuse(404, `no payment ${report.paymentId} of this account`) : kit.answer(row);
+    });
+
+    door(`walletPayments`, `the payments body must be {"network", "ids"?, "limit"?}`, async (c, kit, caller, { network, ids, limit }) => {
+        const wallet = await prisma.wallet.findUnique({ where: { userId_network: { userId: caller.ownerId, network } }, select: { id: true } });
         if (wallet === null) {
             return kit.answer({ payments: [] });
         }
         await catchUpWallet(prisma, chain, c.get(`logger`), wallet.id, `open`, now());
-        return kit.answer({ payments: await paymentsOf(prisma, { userId: caller.ownerId, walletId: wallet.id, ids: parsed.ids, limit: parsed.limit }) });
+        return kit.answer({ payments: await paymentsOf(prisma, { userId: caller.ownerId, walletId: wallet.id, ids, limit }) });
     });
 
-    ingress(`walletStatus`, async (c, kit) => {
-        const caller = await admit(config, prisma, kit.connectToken);
-        if (!caller.ok) {
-            return kit.refuse(404, caller.reason);
-        }
-        const parsed = await kit.body();
-        if (parsed === undefined) {
-            return kit.refuse(400, `the status body must be {"network":"eip155:…"}`);
-        }
-        const wallet = await prisma.wallet.findUnique({ where: { userId_network: { userId: caller.ownerId, network: parsed.network } }, select: walletSelect });
+    door(`walletStatus`, `the status body must be {"network":"eip155:…"}`, async (c, kit, caller, { network }) => {
+        const wallet = await prisma.wallet.findUnique({ where: { userId_network: { userId: caller.ownerId, network } }, select: walletSelect });
         if (wallet === null) {
-            return kit.refuse(404, `no wallet exists for this account on ${parsed.network}`);
+            return kit.refuse(404, `no wallet exists for this account on ${network}`);
         }
         await catchUpWallet(prisma, chain, c.get(`logger`), wallet.id, `overdue`, now());
         return kit.answer(await signerStatusOf(prisma, chain, wallet, now()));

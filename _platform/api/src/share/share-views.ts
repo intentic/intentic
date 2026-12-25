@@ -3,7 +3,6 @@ import { anonymousVisitorKey, SHARE_VIEW_EVERY_MS } from "@intentic/api-contract
 import { HOUR_MS } from "../durations.js";
 import type { ShareDeps } from "./share-context.js";
 import { mailShareOpened } from "./share-mail.js";
-import { invitedVisitorKey } from "./share-pass.js";
 
 /* HOW OFTEN A SHARED LINK WAS OPENED. An open is counted when a visitor fetches the manifest, at most once per visitor an
  * hour. A visitor is the address signed in with on an invite share, else a keyed hash of the client's address and user
@@ -55,7 +54,7 @@ const countVisitor = async (deps: ShareDeps, shareId: string, visitorKey: string
 // Counts an open of `share` (its manifest fetched) and mails its owner for a new visitor when they asked.
 export const countOpen = async (deps: ShareDeps, share: OpenedShare, visit: Visit): Promise<void> => {
     const now = deps.now();
-    const visitorKey = visit.email === null ? anonymousVisitorKey(await saltOf(deps, now), visit.ip, visit.userAgent) : invitedVisitorKey(visit.email);
+    const visitorKey = visit.email === null ? anonymousVisitorKey(await saltOf(deps, now), visit.ip, visit.userAgent) : `e:${visit.email}`;
     const counted = await countVisitor(deps, share.id, visitorKey, visit.email, now);
     if (counted === `none`) {
         return;

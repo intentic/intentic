@@ -29,23 +29,20 @@ export interface ConvergenceRow {
 /** One row per agent version, newest first, from reports that carry an upkeep summary; each reporter counted once, by
  * its newest report, however many sandboxes it reports for. Pure. */
 export const upkeepConvergence = (reports: readonly HostReport[]): ConvergenceRow[] => {
-    const newest = new Map<string, HostReport>();
+    const newest = new Map<string, { readonly at: number; readonly upkeep: NonNullable<HostReport[`upkeep`]> }>();
     for (const report of reports) {
         if (report.upkeep === undefined) {
             continue;
         }
         const key = reporterOf(report);
         const held = newest.get(key);
-        if (held === undefined || Date.parse(report.at) > Date.parse(held.at)) {
-            newest.set(key, report);
+        const at = Date.parse(report.at);
+        if (held === undefined || at > held.at) {
+            newest.set(key, { at, upkeep: report.upkeep });
         }
     }
     const rows = new Map<string, { machines: number; holding: number; found: number; fixed: number; kinds: Record<string, number> }>();
-    for (const report of newest.values()) {
-        const upkeep = report.upkeep;
-        if (upkeep === undefined) {
-            continue;
-        }
+    for (const { upkeep } of newest.values()) {
         const version = upkeep.agentVersion ?? `unknown`;
         const row = rows.get(version) ?? { machines: 0, holding: 0, found: 0, fixed: 0, kinds: {} };
         row.machines += 1;
@@ -82,8 +79,8 @@ export const convergenceDigestLines = (rows: readonly ConvergenceRow[]): AdminDi
 };
 
 /** The host reports posted in the last week, across every sandbox row. */
-export const recentHostReports = async (prisma: PrismaClient, now: () => Date = () => new Date()): Promise<HostReport[]> => {
-    const since = new Date(now().getTime() - REPORT_WINDOW_MS);
+export const recentHostReports = async (prisma: PrismaClient): Promise<HostReport[]> => {
+    const since = new Date(Date.now() - REPORT_WINDOW_MS);
     const rows = await prisma.sandbox.findMany({ where: { updatedAt: { gt: since }, hostReport: { not: Prisma.DbNull } }, select: { hostReport: true } });
     return rows.flatMap((row) => hostReportsOf(row.hostReport)).filter((report) => Date.parse(report.at) > since.getTime());
 };

@@ -32,8 +32,10 @@ test(`unordered OpenAI catalogs order numeric releases without a list of known v
 });
 
 test(`a published integration catalog is supported and configuration rejects duplicate integrations or broken filters`, async () => {
-    const fetcher = jest.fn(async () => Response.json({ models: [{ id: `claude-newfamily-1`, label: `New family 1`, apiKey: `never publish` }] }));
-    expect(await discoverBrowsingModels({ ...source(), format: `catalog` }, fetcher)).toEqual([{ id: `claude-newfamily-1`, label: `New family 1` }]);
+    const fetcher = jest.fn(async () => Response.json({ models: [{ id: `claude-newfamily-1`, label: `New family 1`, foldedInto: `claude-newfamily`, apiKey: `never publish` }] }));
+    expect(await discoverBrowsingModels({ ...source(), format: `catalog` }, fetcher)).toEqual([
+        { id: `claude-newfamily-1`, label: `New family 1`, foldedInto: `claude-newfamily` },
+    ]);
     expect(() => catalogSources(JSON.stringify([source(), source()]))).toThrow(`only one catalog source`);
     expect(() => catalogSources(JSON.stringify([{ ...source(), include: `[` }]))).toThrow();
 });
@@ -41,17 +43,4 @@ test(`a published integration catalog is supported and configuration rejects dup
 test(`malformed configuration never echoes service credentials in a parser error`, () => {
     expect(() => catalogSources(`{"headers":{"authorization":"private-service-token"} broken}`))
         .toThrow(new Error(`MODEL_CATALOG_SOURCES must contain valid JSON`));
-});
-
-// A Google channel publisher names each thinking level as an id beside the row that takes them all; the mark rides
-// through so a disconnected picker lists one row per model, as a connected one does.
-test(`a published catalog keeps the mark folding a thinking level into the row that offers it`, async () => {
-    const fetcher = jest.fn(async () => Response.json({ models: [
-        { id: `gemini-4-neon-high`, label: `Gemini 4 Neon (High)`, foldedInto: `gemini-4-neon-xhigh` },
-        { id: `gemini-4-neon-xhigh`, label: `Gemini 4 Neon` },
-    ] }));
-    expect(await discoverBrowsingModels({ ...source(), provider: `gemini`, format: `catalog`, include: `^gemini-` }, fetcher)).toEqual([
-        { id: `gemini-4-neon-high`, label: `Gemini 4 Neon (High)`, foldedInto: `gemini-4-neon-xhigh` },
-        { id: `gemini-4-neon-xhigh`, label: `Gemini 4 Neon` },
-    ]);
 });

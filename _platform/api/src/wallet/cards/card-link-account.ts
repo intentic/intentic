@@ -46,28 +46,16 @@ const expiryOf = (tokens: LinkTokens, now: Date): Date | null => (tokens.expires
 
 // The sign-in as the owner's page draws it.
 const linkStateOf = (account: LinkAccount | null, now: Date): WalletLinkState => {
-    if (account?.linkDeviceCode != null && account.linkDeviceUrl !== null && account.linkDeviceExpiresAt !== null) {
-        if (account.linkDeviceExpiresAt.getTime() > now.getTime()) {
-            const state: WalletLinkState = {
-                state: `pending`,
-                verificationUrl: account.linkDeviceUrl,
-                expiresAt: account.linkDeviceExpiresAt.toISOString(),
-                intervalSeconds: account.linkDeviceInterval ?? 5,
-            };
-            if (account.linkUserCode !== null) {
-                state.userCode = account.linkUserCode;
-            }
-            return state;
-        }
+    if (account?.linkDeviceCode != null && account.linkDeviceUrl !== null && account.linkDeviceExpiresAt !== null && account.linkDeviceExpiresAt.getTime() > now.getTime()) {
+        return {
+            state: `pending`,
+            verificationUrl: account.linkDeviceUrl,
+            userCode: account.linkUserCode ?? undefined,
+            expiresAt: account.linkDeviceExpiresAt.toISOString(),
+            intervalSeconds: account.linkDeviceInterval ?? 5,
+        };
     }
-    if (account?.linkAccessToken == null) {
-        return { state: `disconnected` };
-    }
-    const state: WalletLinkState = { state: `connected` };
-    if (account.linkEmail !== null) {
-        state.email = account.linkEmail;
-    }
-    return state;
+    return account?.linkAccessToken == null ? { state: `disconnected` } : { state: `connected`, email: account.linkEmail ?? undefined };
 };
 
 export const linkStateFor = async (kit: Pick<CardKit, "prisma" | "now">, userId: string): Promise<WalletLinkState> => linkStateOf(await readAccount(kit, userId), kit.now);
@@ -120,12 +108,12 @@ export const pollLinkSignIn = async (kit: CardKit, userId: string): Promise<Wall
     if (account?.linkDeviceCode == null || account.linkDeviceExpiresAt === null) {
         return linkStateOf(account, kit.now);
     }
-    const ended = (state: `denied` | `expired`) => async (): Promise<WalletLinkState> => {
+    const ended = async (state: `denied` | `expired`): Promise<WalletLinkState> => {
         await kit.prisma.walletCardAccount.update({ where: { userId }, data: DEVICE_CLEARED });
         return { state };
     };
     if (account.linkDeviceExpiresAt.getTime() <= kit.now.getTime()) {
-        return ended(`expired`)();
+        return ended(`expired`);
     }
     const intervalS = account.linkDeviceInterval ?? 5;
     if (account.linkDevicePolledAt !== null && account.linkDevicePolledAt.getTime() + intervalS * 1000 > kit.now.getTime()) {
@@ -142,9 +130,8 @@ export const pollLinkSignIn = async (kit: CardKit, userId: string): Promise<Wall
             return linkStateOf(slower, kit.now);
         }
         case `denied`:
-            return ended(`denied`)();
         case `expired`:
-            return ended(`expired`)();
+            return ended(poll.kind);
         case `tokens`: {
             // The grant this replaces is revoked rather than left valid at Link with nobody holding it.
             await revokeQuietly(kit, account);

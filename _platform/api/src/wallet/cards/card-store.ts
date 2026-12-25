@@ -1,4 +1,4 @@
-import type { WalletCardRow, WalletCardStatus } from "@intentic/api-contract/ingress";
+import { type WalletCardRow, type WalletCardStatus, WalletCardStatusSchema } from "@intentic/api-contract/ingress";
 import type { Prisma } from "@intentic/prisma";
 import type { CardRail } from "@intentic/sandbox-contract/protocol/cards/card-purchase";
 
@@ -39,76 +39,37 @@ export const cardSelect = {
 export type CardRecord = Prisma.WalletCardGetPayload<{ select: typeof cardSelect }>;
 
 // The statuses a card may still be charged, or become chargeable, in.
-export const OPEN_STATUSES: readonly WalletCardStatus[] = [`pending`, `live`];
-export const isOpen = (card: Pick<CardRecord, "status">): boolean => card.status === `pending` || card.status === `live`;
+export const OPEN_STATUSES: WalletCardStatus[] = [`pending`, `live`];
+export const isOpen = (card: Pick<CardRecord, "status">): boolean => OPEN_STATUSES.some((status) => status === card.status);
 
 export const railOf = (card: Pick<CardRecord, "rail">): CardRail => (card.rail === `link` ? `link` : `issuing`);
 
-const statusOf = (status: string): WalletCardStatus => {
-    switch (status) {
-        case `pending`:
-        case `live`:
-        case `used`:
-        case `canceled`:
-        case `expired`:
-        case `failed`:
-            return status;
-        default:
-            return `failed`;
-    }
-};
-
 // The row as the contract spells it; absent columns are left out rather than sent as null.
-export const cardRowOf = (card: CardRecord): WalletCardRow => {
-    const row: WalletCardRow = {
-        id: card.id,
-        purchaseId: card.purchaseId,
-        rail: railOf(card),
-        status: statusOf(card.status),
-        merchantHost: card.merchantHost,
-        merchantUrl: card.merchantUrl,
-        amountMinor: card.amountMinor,
-        limitMinor: card.limitMinor,
-        currency: card.currency,
-        expiresAt: card.expiresAt.toISOString(),
-        createdAt: card.createdAt.toISOString(),
-        approved: card.approved === `passkey` ? `passkey` : `session`,
-    };
-    if (card.last4 !== null) {
-        row.last4 = card.last4;
-    }
-    if (card.brand !== null) {
-        row.brand = card.brand;
-    }
-    if (card.expMonth !== null) {
-        row.expMonth = card.expMonth;
-    }
-    if (card.expYear !== null) {
-        row.expYear = card.expYear;
-    }
-    if (card.usedAt !== null) {
-        row.usedAt = card.usedAt.toISOString();
-    }
-    if (card.spentMinor !== null) {
-        row.spentMinor = card.spentMinor;
-    }
-    if (card.merchantName !== null) {
-        row.merchantName = card.merchantName;
-    }
-    if (card.approvalUrl !== null && card.status === `pending`) {
-        row.approvalUrl = card.approvalUrl;
-    }
-    if (card.reason !== null) {
-        row.reason = card.reason;
-    }
-    if (card.sandboxId !== null) {
-        row.sandboxId = card.sandboxId;
-    }
-    if (card.conversationId !== null) {
-        row.conversationId = card.conversationId;
-    }
-    return row;
-};
+export const cardRowOf = (card: CardRecord): WalletCardRow => ({
+    id: card.id,
+    purchaseId: card.purchaseId,
+    rail: railOf(card),
+    status: WalletCardStatusSchema.safeParse(card.status).data ?? `failed`,
+    merchantHost: card.merchantHost,
+    merchantUrl: card.merchantUrl,
+    amountMinor: card.amountMinor,
+    limitMinor: card.limitMinor,
+    currency: card.currency,
+    expiresAt: card.expiresAt.toISOString(),
+    createdAt: card.createdAt.toISOString(),
+    approved: card.approved === `passkey` ? `passkey` : `session`,
+    last4: card.last4 ?? undefined,
+    brand: card.brand ?? undefined,
+    expMonth: card.expMonth ?? undefined,
+    expYear: card.expYear ?? undefined,
+    usedAt: card.usedAt?.toISOString(),
+    spentMinor: card.spentMinor ?? undefined,
+    merchantName: card.merchantName ?? undefined,
+    approvalUrl: card.status === `pending` ? (card.approvalUrl ?? undefined) : undefined,
+    reason: card.reason ?? undefined,
+    sandboxId: card.sandboxId ?? undefined,
+    conversationId: card.conversationId ?? undefined,
+});
 
 // What a step on a card writes to its row: any of the columns a rail or a lifecycle step moves.
 export type CardUpdate = Partial<

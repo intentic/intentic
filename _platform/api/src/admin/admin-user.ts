@@ -4,14 +4,12 @@ import { DAY_MS } from "../durations.js";
 
 /* THE SUPPORT PAGE — one account, everything operational the platform knows, assembled so "it doesn't work" is answerable without psql. */
 
-
 // Enough strikes to read a pattern; the ledger keeps more.
 const STRIKES = 20;
 
 export const adminUserDetail = async (
     prisma: PrismaClient,
     idOrEmail: string,
-    now: () => Date = () => new Date(),
 ): Promise<AdminUserDetail | null> => {
     const needle = idOrEmail.trim();
     const user = await prisma.user.findFirst({
@@ -21,7 +19,7 @@ export const adminUserDetail = async (
     if (user === null) {
         return null;
     }
-    const at = now();
+    const at = new Date();
     const month = at.toISOString().slice(0, 7);
     const memberEmail = user.email.toLowerCase();
 

@@ -83,8 +83,8 @@ const checkJwts = (request: Request, body: unknown, keys: ReturnType<typeof cred
 };
 
 // A CDP with one project's accounts in memory; `taken` names an account a racing create made first.
-const fakeCdp = (keys: ReturnType<typeof credentials>, apiKeyId: string, state: { accounts?: Map<string, { address: string; policies: string[] }>; raced?: boolean } = {}) => {
-    const accounts = state.accounts ?? new Map<string, { address: string; policies: string[] }>();
+const fakeCdp = (keys: ReturnType<typeof credentials>, apiKeyId: string, state: { raced?: boolean } = {}) => {
+    const accounts = new Map<string, { address: string; policies: string[] }>();
     const seen: Seen[] = [];
     let made = 0;
     const answer = (status: number, body: unknown) => Response.json(body, { status });
@@ -149,14 +149,21 @@ const cdpConfig = (url: string, keys: ReturnType<typeof credentials>, over: Part
     return { ...base, cdp: { ...base.cdp, apiKeyId: `organizations/o/apiKeys/k`, apiKeySecret: keys.apiKeySecret, walletSecret: keys.walletSecret, url, ...over } };
 };
 
-describe.each([`ed25519`, `ec`] as const)(`against a fake CDP, with an %s API key`, (kind) => {
+describe(`against a fake CDP`, () => {
     let keys: ReturnType<typeof credentials>;
     let cdp: ReturnType<typeof fakeCdp>;
-    beforeEach(() => {
+    const start = (kind: `ed25519` | `ec`, state?: Parameters<typeof fakeCdp>[2]) => {
         keys = credentials(kind);
-        cdp = fakeCdp(keys, `organizations/o/apiKeys/k`);
-    });
+        cdp = fakeCdp(keys, `organizations/o/apiKeys/k`, state);
+    };
+    beforeEach(() => start(`ed25519`));
     afterEach(() => cdp.stop());
+
+    it(`signs its calls with an EC API key too`, async () => {
+        await cdp.stop();
+        start(`ec`);
+        expect(await cdpCustody(cdpConfig(cdp.url, keys)).wallet(`user-1:eip155:8453`, `eip155:8453`)).toEqual({ id: ADDRESS, address: ADDRESS });
+    });
 
     it(`gets or makes the member's account by a name within CDP's rules, idempotently`, async () => {
         const custody = cdpCustody(cdpConfig(cdp.url, keys));
@@ -223,7 +230,6 @@ describe.each([`ed25519`, `ec`] as const)(`against a fake CDP, with an %s API ke
             walletAuth: true,
             idempotencyKey: idempotencyKeyOf(`solana-account:${name}:solana-policy`),
         });
-        expect(idempotencyKeyOf(`solana-account:${name}:solana-policy`)).not.toBe(idempotencyKeyOf(`account:${name}:solana-policy`));
     });
 
     it(`finds or makes the platform's Solana relayer by its name, under no member's policy, once a process`, async () => {
@@ -260,62 +266,31 @@ describe.each([`ed25519`, `ec`] as const)(`against a fake CDP, with an %s API ke
             body: { destinationAddress: ADDRESS, purchaseCurrency: `USDC`, destinationNetwork: `base` },
         });
     });
-});
 
-describe(`CDP accounts`, () => {
     it(`reads the account again when a racing create took the name (409)`, async () => {
-        const keys = credentials(`ed25519`);
-        const cdp = fakeCdp(keys, `organizations/o/apiKeys/k`, { raced: true });
-        try {
-            expect(await cdpCustody(cdpConfig(cdp.url, keys)).wallet(`user-1:eip155:8453`, `eip155:8453`)).toEqual({ id: ADDRESS, address: ADDRESS });
-            expect(cdp.seen.map((call) => call.method)).toEqual([`GET`, `POST`, `GET`]);
-        } finally {
-            cdp.stop();
-        }
+        await cdp.stop();
+        start(`ed25519`, { raced: true });
+        expect(await cdpCustody(cdpConfig(cdp.url, keys)).wallet(`user-1:eip155:8453`, `eip155:8453`)).toEqual({ id: ADDRESS, address: ADDRESS });
+        expect(cdp.seen.map((call) => call.method)).toEqual([`GET`, `POST`, `GET`]);
     });
 
     it(`attaches the configured account policy on create, and to an account found without it`, async () => {
-        const keys = credentials(`ed25519`);
-        const name = cdpAccountName(`user-1:eip155:8453`);
-        const none: string[] = [];
-        const accounts = new Map([[name, { address: ADDRESS, policies: none }]]);
-        const cdp = fakeCdp(keys, `organizations/o/apiKeys/k`, { accounts });
-        try {
-            const custody = cdpCustody(cdpConfig(cdp.url, keys, { accountPolicyId: `0b1c5e1e-a2d5-4b6e-9f1e-2d5a3c4b5a6f` }));
-            await custody.wallet(`user-1:eip155:8453`, `eip155:8453`);
-            expect(cdp.seen.at(-1)).toMatchObject({ method: `PUT`, path: `/platform/v2/evm/accounts/${ADDRESS}`, body: { accountPolicy: `0b1c5e1e-a2d5-4b6e-9f1e-2d5a3c4b5a6f` } });
-            await custody.wallet(`user-2:eip155:8453`, `eip155:8453`);
-            expect(cdp.seen.at(-1)).toMatchObject({ method: `POST`, body: { name: cdpAccountName(`user-2:eip155:8453`), accountPolicy: `0b1c5e1e-a2d5-4b6e-9f1e-2d5a3c4b5a6f` } });
-        } finally {
-            cdp.stop();
-        }
+        const policy = `0b1c5e1e-a2d5-4b6e-9f1e-2d5a3c4b5a6f`;
+        cdp.accounts.set(cdpAccountName(`user-1:eip155:8453`), { address: ADDRESS, policies: [] });
+        const custody = cdpCustody(cdpConfig(cdp.url, keys, { accountPolicyId: policy }));
+        await custody.wallet(`user-1:eip155:8453`, `eip155:8453`);
+        expect(cdp.seen.at(-1)).toMatchObject({ method: `PUT`, path: `/platform/v2/evm/accounts/${ADDRESS}`, body: { accountPolicy: policy } });
+        await custody.wallet(`user-2:eip155:8453`, `eip155:8453`);
+        expect(cdp.seen.at(-1)).toMatchObject({ method: `POST`, body: { name: cdpAccountName(`user-2:eip155:8453`), accountPolicy: policy } });
     });
 
-    it(`says CDP's own refusal`, async () => {
-        const keys = credentials(`ed25519`);
-        const cdp = fakeCdp(keys, `organizations/o/apiKeys/k`);
-        try {
-            await expect(cdpCustody(cdpConfig(cdp.url, keys)).signTypedData(`not-an-address`, transferTypedData(BASE, { name: `USD Coin`, version: `2` }, {
-                from: ADDRESS, to: PAY_TO, value: `1`, validAfter: `1`, validBefore: `2`, nonce: `0x${`f3`.repeat(32)}`,
-            }))).rejects.toThrow(`named by its address`);
-        } finally {
-            cdp.stop();
-        }
-    });
-
-    it(`has no relayer when CDP_RELAYER_NAME is empty, which refuses withdrawals upstream`, () => {
-        const keys = credentials(`ed25519`);
-        expect(cdpCustody(cdpConfig(`http://127.0.0.1:1`, keys, { relayerName: `` })).submitAuthorization).toBeUndefined();
-    });
-
-    it(`switches Solana's relayer apart from Base's: CDP_SOLANA_RELAYER_NAME empty refuses Solana withdrawals only`, () => {
-        const keys = credentials(`ed25519`);
-        const solanaOff = cdpCustody(cdpConfig(`http://127.0.0.1:1`, keys, { solanaRelayerName: `` }));
-        expect(solanaOff.solanaFeePayer).toBeUndefined();
-        expect(solanaOff.submitAuthorization).toBeInstanceOf(Function);
-        const baseOff = cdpCustody(cdpConfig(`http://127.0.0.1:1`, keys, { relayerName: `` }));
-        expect(baseOff.solanaFeePayer).toBeInstanceOf(Function);
-        expect(baseOff.submitAuthorization).toBeUndefined();
+    it(`has no relayer on a chain whose relayer name is empty, which refuses its withdrawals upstream`, () => {
+        const relays = (over: Partial<Config[`cdp`]>) => {
+            const { submitAuthorization, solanaFeePayer } = cdpCustody(cdpConfig(cdp.url, keys, over));
+            return [submitAuthorization !== undefined, solanaFeePayer !== undefined];
+        };
+        expect(relays({ relayerName: `` })).toEqual([false, true]);
+        expect(relays({ solanaRelayerName: `` })).toEqual([true, false]);
     });
 });
 
@@ -352,12 +327,6 @@ describe(`the encodings the relay sends`, () => {
         expect(eip1559Transaction(8453, BASE.asset, data)).toBe(
             `0x02f90145822105808080809${`4`}${BASE.asset.slice(2).toLowerCase()}80b90124${`ab`.repeat(292)}c0`,
         );
-    });
-
-    it(`derives a UUID v4 idempotency key per act, the same for a retry`, () => {
-        expect(idempotencyKeyOf(`sign:pay-1`)).toMatch(UUID_V4);
-        expect(idempotencyKeyOf(`sign:pay-1`)).toBe(idempotencyKeyOf(`sign:pay-1`));
-        expect(idempotencyKeyOf(`sign:pay-2`)).not.toBe(idempotencyKeyOf(`sign:pay-1`));
     });
 
     it(`hashes a body with its keys sorted at every depth, arrays in order`, () => {

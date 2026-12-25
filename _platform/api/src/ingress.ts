@@ -25,6 +25,14 @@ export interface IngressKit<K extends IngressRouteName> {
     readonly refuse: (status: ContentfulStatusCode, error: string) => Response;
 }
 
+// A handler that is only for a sandbox: it gets the connect token, and a request without one is refused before it runs.
+export const withToken =
+    <E extends Env, K extends IngressRouteName>(
+        handler: (c: Context<E>, kit: IngressKit<K>, token: string) => Response | Promise<Response>,
+    ): IngressHandler<E, K> =>
+    (c, kit) =>
+        kit.connectToken === undefined ? kit.refuse(400, `missing token`) : handler(c, kit, kit.connectToken);
+
 export type IngressHandler<E extends Env, K extends IngressRouteName> = (c: Context<E>, kit: IngressKit<K>) => Response | Promise<Response>;
 
 const readBody = async <K extends IngressRouteName>(c: Context, name: K): Promise<IngressBody<K> | undefined> => {

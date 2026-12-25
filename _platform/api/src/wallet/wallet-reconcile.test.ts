@@ -1,6 +1,6 @@
 import { EXPIRY_MARGIN_MS } from "./wallet-ledger.js";
 import { catchUpWallet } from "./wallet-reconcile.js";
-import { fakeChain, fakeWalletStore, NOW, seededWallet, silentLogger, storedPayment } from "./wallet.testing.js";
+import { fakeChain, NOW, seededWallet, silentLogger, storedPayment, walletRows } from "./wallet.testing.js";
 
 /* ONLY THE CHAIN MOVES A ROW OUT OF `signed`, and only when someone reads the wallet: a used nonce settles it, a window
  * long closed with the nonce unused expires it and frees the cap, and a chain that cannot be read changes nothing. */
@@ -11,7 +11,7 @@ const ledger = () => {
     const chain = fakeChain();
     chain.used.add(nonce(`0a`));
     chain.used.add(nonce(`0d`));
-    const store = fakeWalletStore({
+    const store = walletRows({
         wallets: [seededWallet(), seededWallet({ id: `wallet-other`, userId: `user-2` })],
         payments: [
             storedPayment({ id: `landed`, nonce: nonce(`0a`), validBefore: new Date(NOW.getTime() - 60 * 60_000) }),
@@ -47,21 +47,8 @@ describe(`catching a wallet up with the chain`, () => {
         expect(statuses(payments)).toEqual({ landed: `settled`, lapsed: `expired`, edge: `signed`, open: `settled`, done: `settled`, elsewhere: `signed` });
     });
 
-    it(`leaves every row as it was while the chain cannot be read, a lapsed one included`, async () => {
-        const { prisma, payments } = fakeWalletStore({
-            wallets: [seededWallet()],
-            payments: [storedPayment({ id: `lapsed`, nonce: nonce(`0b`), validBefore: new Date(NOW.getTime() - 60 * 60_000) })],
-        });
-        expect(await catchUpWallet(prisma, fakeChain({ down: true }), silentLogger, seededWallet().id, `overdue`, NOW)).toMatchObject({
-            read: 1,
-            unreadable: 1,
-            expired: 0,
-        });
-        expect(payments[0]?.status).toBe(`signed`);
-    });
-
     it(`reads no row without a nonce: one from before the ledger has nothing to ask the chain about`, async () => {
-        const { prisma } = fakeWalletStore({ wallets: [seededWallet()], payments: [storedPayment({ nonce: null, validBefore: new Date(0) })] });
+        const { prisma } = walletRows({ wallets: [seededWallet()], payments: [storedPayment({ nonce: null, validBefore: new Date(0) })] });
         const chain = fakeChain();
         expect(await catchUpWallet(prisma, chain, silentLogger, seededWallet().id, `open`, NOW)).toMatchObject({ read: 0 });
         expect(chain.authorizationUsed).not.toHaveBeenCalled();

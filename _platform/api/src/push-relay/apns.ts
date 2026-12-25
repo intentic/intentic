@@ -1,4 +1,5 @@
 import { errorMessage } from "@intentic/base/errors";
+import { parseJsonOr } from "@intentic/base/json";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import { createPrivateKey, createSign } from "node:crypto";
 import { connect, constants } from "node:http2";
@@ -94,13 +95,8 @@ export const createApnsForwarder = (config: Config): ApnsForwarder => {
             request.on("data", (chunk: Buffer) => chunks.push(chunk));
             request.on("end", () => {
                 session.close();
-                let reason = "";
-                try {
-                    reason = String((JSON.parse(Buffer.concat(chunks).toString()) as { reason?: string }).reason ?? "");
-                } catch {
-                    reason = "";
-                }
-                resolve({ status, reason });
+                const answer = parseJsonOr(Buffer.concat(chunks).toString(), undefined) as { reason?: unknown } | null | undefined;
+                resolve({ status, reason: typeof answer?.reason === "string" ? answer.reason : "" });
             });
             request.on("error", (error) => {
                 session.close();

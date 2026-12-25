@@ -1,10 +1,11 @@
 import { type SetupReport, SetupReportSchema } from "@intentic/api-contract";
+import { escapeHtml } from "@intentic/base/escape";
 import { Prisma, type PrismaClient } from "@intentic/prisma";
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import { DAY_MS, MINUTE_MS } from "../durations.js";
 import { JOB_SETUP_FAILURE_MAIL, runExclusive } from "../jobs-lock.js";
-import { escapeHtml, linkEmail, type Mail, sendMail } from "../mail.js";
+import { linkEmail, type Mail, sendMail } from "../mail.js";
 import { hostedEnabled } from "./hosted/hosted.js";
 import { setupLink } from "./setup-email.js";
 

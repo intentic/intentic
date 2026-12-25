@@ -1,4 +1,6 @@
 import { apiContract } from "@intentic/api-contract";
+import { normalizeHostPattern } from "@intentic/sandbox-contract/policy/secret-hosts";
+import { normalizeUsd } from "@intentic/sandbox-contract/x402";
 import { implement, ORPCError } from "@orpc/server";
 import type { Config } from "../config.js";
 import type { OrpcContext } from "../context.js";
@@ -10,7 +12,6 @@ import { type CustodyGateway, custodyGateway, walletEnabled } from "./wallet-cus
 import { fundingOf } from "./wallet-fund.js";
 import { paymentsOf, signerStatusOf } from "./wallet-ledger.js";
 import { catchUpWallet } from "./wallet-reconcile.js";
-import { hostListOf, policyUsd } from "./wallet-rules.js";
 import { ensureWallet, storedPolicyOf, walletSelect } from "./wallet-store.js";
 import { cardUser, type WalletCardOrpcDeps, walletCardRoutes } from "./cards/wallet-cards.orpc.js";
 import { withdraw } from "./wallet-withdraw.js";
@@ -38,16 +39,16 @@ const enabledUser = (context: OrpcContext) => {
     return user;
 };
 
-// The owner's host list as stored patterns, or BAD_REQUEST naming what is no host.
+// The owner's host list as stored patterns, normalized and deduplicated, or BAD_REQUEST naming what is no host.
 const hostsOrRefuse = (entries: readonly string[] | undefined, list: string): string[] | undefined => {
     if (entries === undefined) {
         return undefined;
     }
-    const parsed = hostListOf(entries);
-    if (!parsed.ok) {
-        throw new ORPCError(`BAD_REQUEST`, { message: `the ${list} holds what is no host name: ${parsed.invalid.join(`, `)}` });
+    const invalid = entries.filter((entry) => normalizeHostPattern(entry) === undefined);
+    if (invalid.length > 0) {
+        throw new ORPCError(`BAD_REQUEST`, { message: `the ${list} holds what is no host name: ${invalid.join(`, `)}` });
     }
-    return parsed.hosts;
+    return [...new Set(entries.flatMap((entry) => normalizeHostPattern(entry) ?? []))];
 };
 
 export const walletRoutes = (deps: WalletOrpcDeps = {}) => {
@@ -70,9 +71,9 @@ export const walletRoutes = (deps: WalletOrpcDeps = {}) => {
                 where: { id: wallet.id },
                 // Absent fields leave the stored value as it is (Prisma reads undefined as "unchanged").
                 data: {
-                    perPaymentMaxUsd: policyUsd(input.perPaymentMaxUsd),
-                    dailyCapUsd: policyUsd(input.dailyCapUsd),
-                    unaskedMaxUsd: input.unaskedMaxUsd === undefined ? undefined : policyUsd(input.unaskedMaxUsd),
+                    perPaymentMaxUsd: normalizeUsd(input.perPaymentMaxUsd),
+                    dailyCapUsd: normalizeUsd(input.dailyCapUsd),
+                    unaskedMaxUsd: input.unaskedMaxUsd === undefined ? undefined : normalizeUsd(input.unaskedMaxUsd),
                     allowHosts,
                     denyHosts,
                     requirePasskey: input.requirePasskey,

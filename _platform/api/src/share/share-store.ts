@@ -18,7 +18,6 @@ export interface ByteRange {
 }
 
 export interface ShareStore {
-    readonly kind: `fs` | `s3`;
     // Writes `body` under `key` as it arrives, never holding it whole: the bytes written, or undefined when it ran past
     // `limit`, in which case nothing is kept.
     readonly put: (key: string, body: ReadableStream<Uint8Array>, limit: number) => Promise<number | undefined>;
@@ -77,7 +76,6 @@ const counted = (body: ReadableStream<Uint8Array>, limit: number) => {
 export const fileShareStore = (root: string): ShareStore => {
     const pathOf = (key: string): string => join(root, checkedKey(key));
     return {
-        kind: `fs`,
         put: async (key, body, limit) => {
             const target = pathOf(key);
             await mkdir(dirname(target), { recursive: true });
@@ -165,7 +163,6 @@ const s3ShareStore = (options: {
 }): ShareStore => {
     const client = new Bun.S3Client(options);
     return {
-        kind: `s3`,
         put: async (key, body, limit) => {
             const { stream, state } = counted(body, limit);
             try {

@@ -8,7 +8,6 @@ import {
     FlyError,
     getMachine,
     getMachineDetail,
-    getVolume,
     isFlyCapacity,
     isFlyGone,
     isFlySnapshotPending,
@@ -118,13 +117,13 @@ it(`reads a machine's newest exit, and none for one that never exited`, async ()
 
 describe(`volumes`, () => {
     // A mistyped key is a silent no-op at Fly, not a refusal, which is why the payload is asserted.
-    it(`creates or restores a volume with Fly's own keys, and sends none that was not asked for`, async () => {
+    it(`creates a volume with Fly's own keys, and sends none that was not asked for`, async () => {
         const sent = flyAnswers({ id: `vol_2` });
         await createVolume(`tok`, `app`, `arn`, 25, {
             compute: { cpuKind: `shared`, cpus: 8, memoryMb: 8192 },
             snapshotRetention: 7,
         });
-        await createVolume(`tok`, `app`, `iad`, 10, { snapshotId: `vs_1` });
+        await createVolume(`tok`, `app`, `iad`, 10);
         expect(sent).toEqual([
             {
                 name: `data`,
@@ -133,16 +132,8 @@ describe(`volumes`, () => {
                 snapshot_retention: 7,
                 compute: { cpu_kind: `shared`, cpus: 8, memory_mb: 8192 },
             },
-            { name: `data`, region: `iad`, size_gb: 10, snapshot_id: `vs_1` },
+            { name: `data`, region: `iad`, size_gb: 10 },
         ]);
-    });
-
-    // A volume mid-restore reports no blocks at all; answering 0 used would read as an empty disk, which it is not.
-    it(`reads what is used of a volume from its block counts, and does not guess zero without them`, async () => {
-        flyAnswers({ id: `vol_1`, size_gb: 10, state: `created`, block_size: 4096, blocks: 2_500_000, blocks_avail: 2_000_000 });
-        expect(await getVolume(`tok`, `app`, `vol_1`)).toEqual({ id: `vol_1`, sizeGb: 10, state: `created`, usedBytes: 2_048_000_000 });
-        flyAnswers({ id: `vol_1`, size_gb: 10, state: `restoring` });
-        expect((await getVolume(`tok`, `app`, `vol_1`)).usedBytes).toBeUndefined();
     });
 
     /* WHAT FLY REALLY ANSWERS (live API, 2026-10-01): the backup job, whose `graph_id` is the snapshot's listed id. Its own

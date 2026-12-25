@@ -159,7 +159,7 @@ export const rollupVersionDay = async (prisma: PrismaClient, day: string, sandbo
 };
 
 /** The rollup rows as history: one row per day and version, both lanes side by side, oldest day first. Pure. */
-export const versionHistory = (rows: readonly { day: string; version: string; hosted: boolean; sandboxes: number }[]): AdminVersions[`history`] => {
+const versionHistory = (rows: readonly { day: string; version: string; hosted: boolean; sandboxes: number }[]): AdminVersions[`history`] => {
     const merged = new Map<string, { day: string; version: string; hosted: number; ownMachine: number }>();
     for (const row of rows) {
         const key = `${row.day}\u0000${row.version}`;
@@ -174,13 +174,12 @@ export const adminVersions = async (
     prisma: PrismaClient,
     config: Config,
     input: { readonly floor?: string | undefined },
-    now: () => Date = () => new Date(),
 ): Promise<AdminVersions> => {
-    const at = now();
+    const at = new Date();
     const historySince = utcDayOf(at.getTime() - HISTORY_DAYS * DAY_MS);
     const [{ sandboxes, internalLeftOut }, reports, historyRows] = await Promise.all([
         activeVersionedSandboxes(prisma, config, at),
-        recentHostReports(prisma, () => at),
+        recentHostReports(prisma),
         prisma.sandboxVersionDay.findMany({ where: { day: { gte: historySince } }, select: { day: true, version: true, hosted: true, sandboxes: true } }),
     ]);
     const candidate = input.floor ?? NEXT_DAEMON_FLOOR ?? null;

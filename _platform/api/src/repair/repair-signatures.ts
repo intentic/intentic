@@ -6,7 +6,7 @@
 // that did survive is left as it came.
 import { z } from "zod";
 
-export const SKIPPED_SIGNATURE = `skip_thought_signature_validator`;
+const SKIPPED_SIGNATURE = `skip_thought_signature_validator`;
 
 // Google's OpenAI-compatible surface is the one under `/openai`. Any other upstream gets the messages untouched: OpenAI's
 // own API refuses a field it does not know.

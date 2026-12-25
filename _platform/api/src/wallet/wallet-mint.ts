@@ -1,8 +1,9 @@
 import type { Prisma, PrismaClient } from "@intentic/prisma";
+import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
 import { atomicToUsd, normalizeUsd, usdToAtomic } from "@intentic/sandbox-contract/x402";
 import type { Logger } from "pino";
 import type { TransferAuthorization } from "./wallet-custody.js";
-import { spentToday, utcDay } from "./wallet-ledger.js";
+import { spentToday } from "./wallet-ledger.js";
 import { approvalProblem } from "./wallet-rules.js";
 import type { WalletRow } from "./wallet-store.js";
 
@@ -136,7 +137,7 @@ export const mintPayment = async (prisma: PrismaClient, request: MintRequest): P
                 data: {
                     walletId: request.wallet.id,
                     userId: request.userId,
-                    day: utcDay(request.now),
+                    day: utcDayOf(request.now.getTime()),
                     kind: request.kind,
                     amountUsd: request.amountUsd,
                     host: request.host,

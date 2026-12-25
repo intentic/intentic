@@ -122,7 +122,7 @@ const parseAccount = (raw: string): ServiceAccount | undefined => {
 const base64url = (data: string): string => Buffer.from(data).toString("base64url");
 
 // The OAuth 2.0 JWT-bearer assertion Google trades for an access token, signed RS256 with node:crypto.
-export const signAssertion = (account: ServiceAccount, nowSeconds: number): string => {
+const signAssertion = (account: ServiceAccount, nowSeconds: number): string => {
     const header = base64url(
         JSON.stringify({ alg: "RS256", typ: "JWT", ...(account.private_key_id === undefined ? {} : { kid: account.private_key_id }) }),
     );

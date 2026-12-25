@@ -183,8 +183,9 @@ const shutdown = async () => {
     stopBrowsingCatalog();
     await stopSleepWatches();
     await wakeSignals.stop();
-    await prisma.$disconnect();
+    // The requests in flight first, which read the database.
     await server.stop();
+    await prisma.$disconnect();
     await tracing?.shutdown();
     process.exit(0);
 };

@@ -18,9 +18,9 @@ const PARTIAL = `.partial`;
 const LABEL_BUDGET = 160;
 // Written when `migrate status` failed without naming anything: the database is unreachable (and the dump will fail
 // too) or in a state the migration would stop on. Either way a dump before trying costs little.
-export const UNKNOWN_LABEL = `status-unknown`;
+const UNKNOWN_LABEL = `status-unknown`;
 
-export type BackupSettings = { dir: string; keep: number; migrateWithoutBackup: boolean };
+type BackupSettings = { dir: string; keep: number; migrateWithoutBackup: boolean };
 
 /** The three variables, empty read as unset like every other api setting. Throws on a KEEP that is not a whole number above 0. */
 export function readSettings(env: Record<string, string | undefined>): BackupSettings {
@@ -62,12 +62,8 @@ export function backupFileName(at: Date, label: string): string {
     return `${PREFIX}${stamp}_${label}${SUFFIX}`;
 }
 
-const NAME = /^pre-migrate_(\d{8}T\d{6}Z)_(.+)\.dump$/;
-
-export function parseBackupName(name: string): { stamp: string; label: string } | undefined {
-    const match = NAME.exec(name);
-    return match?.[1] === undefined || match[2] === undefined ? undefined : { stamp: match[1], label: match[2] };
-}
+// A dump's name, its label captured; a `.partial` or anything else in the directory is not one.
+const NAME = /^pre-migrate_\d{8}T\d{6}Z_(.+)\.dump$/;
 
 /**
  * Which dumps to delete so `keep` remain. The newest are kept, with one exception that comes first: of several dumps for
@@ -76,17 +72,10 @@ export function parseBackupName(name: string): { stamp: string; label: string } 
  * first attempt. The newest of the set stays too, since a set can come back pending after a restore, over newer data.
  */
 export function backupsToDelete(names: readonly string[], keep: number): string[] {
-    const dumps = names
-        .map((name) => ({ name, parsed: parseBackupName(name) }))
-        .filter((entry) => entry.parsed !== undefined)
-        .sort((a, b) => a.name.localeCompare(b.name));
-    const byLabel = new Map<string, string[]>();
-    for (const { name, parsed } of dumps) {
-        const label = parsed?.label ?? ``;
-        byLabel.set(label, [...(byLabel.get(label) ?? []), name]);
-    }
-    const repeats = new Set([...byLabel.values()].flatMap((group) => group.slice(1, -1)));
-    const survivors = dumps.map((entry) => entry.name).filter((name) => !repeats.has(name));
+    // Sorted, so each set and the whole list read oldest first.
+    const dumps = names.filter((name) => NAME.test(name)).toSorted();
+    const repeats = new Set([...Map.groupBy(dumps, (name) => NAME.exec(name)?.[1]).values()].flatMap((group) => group.slice(1, -1)));
+    const survivors = dumps.filter((name) => !repeats.has(name));
     const aged = survivors.slice(0, Math.max(0, survivors.length - keep));
     return [...repeats, ...aged].sort();
 }
@@ -94,7 +83,7 @@ export function backupsToDelete(names: readonly string[], keep: number): string[
 type LibpqVariable =
     `PGHOST` | `PGPORT` | `PGUSER` | `PGPASSWORD` | `PGDATABASE` | `PGSSLMODE` | `PGSSLROOTCERT` | `PGSSLCERT` | `PGSSLKEY` | `PGCONNECT_TIMEOUT`;
 /** The libpq environment pg_dump and pg_restore connect with. */
-export type LibpqEnv = Partial<Record<LibpqVariable, string>> & { PGAPPNAME: string };
+type LibpqEnv = Partial<Record<LibpqVariable, string>> & { PGAPPNAME: string };
 
 // libpq's own connection parameters that can ride a Prisma URL's query string. Prisma's own (schema, connection_limit,
 // pool_timeout, pgbouncer, …) are dropped: pg_dump refuses a URI carrying a parameter it does not know.

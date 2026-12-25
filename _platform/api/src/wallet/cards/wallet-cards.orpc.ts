@@ -3,6 +3,7 @@ import { implement, ORPCError } from "@orpc/server";
 import { clientIp } from "../../client-ip.js";
 import type { OrpcContext } from "../../context.js";
 import { requireUser } from "../../guards.js";
+import { cardholderIdOf } from "./card-issuers.js";
 import { cancelCard, cardsOf, cardsRequirePasskey } from "./card-lifecycle.js";
 import { disconnectLink, linkStateFor, pollLinkSignIn, startLinkSignIn } from "./card-link-account.js";
 import { CARDS_OFF, type CardKit, cardsEnabled, issuingAvailable, linkAvailable, RailError, railsOf } from "./card-rails.js";
@@ -32,14 +33,11 @@ export const cardUser = (context: OrpcContext) => {
 };
 
 // A rail's failure as the owner's page reads it: Stripe's or Link's own words for a refusal, a 502 for a lost answer.
-const railRefusal = (error: RailError): ORPCError<string, unknown> =>
-    error.kind === `refused` ? new ORPCError(`BAD_REQUEST`, { message: error.message }) : new ORPCError(`BAD_GATEWAY`, { message: error.message });
-
 const orRailRefusal = async <T>(work: Promise<T>): Promise<T> => {
     try {
         return await work;
     } catch (error) {
-        throw error instanceof RailError ? railRefusal(error) : error;
+        throw error instanceof RailError ? new ORPCError(error.kind === `refused` ? `BAD_REQUEST` : `BAD_GATEWAY`, { message: error.message }) : error;
     }
 };
 
@@ -50,14 +48,11 @@ const cardholderOf = (held: IssuingCardholder): WalletCardholder => ({
     requirementsDue: held.requirements?.past_due ?? [],
 });
 
-const stripeCardholderOf = async (kit: CardKit, userId: string): Promise<string | null> =>
-    (await kit.prisma.walletCardAccount.findUnique({ where: { userId }, select: { stripeCardholderId: true } }))?.stripeCardholderId ?? null;
-
 // Stripe's own view of the account's cardholder, with what it still wants; none where there is none yet, and none while
 // Stripe does not answer, so the page draws without it.
 const stripeViewOf = async (kit: CardKit, userId: string): Promise<WalletCardholder | undefined> => {
-    const holderId = await stripeCardholderOf(kit, userId);
-    if (holderId === null) {
+    const holderId = await cardholderIdOf(kit, userId);
+    if (holderId === undefined) {
         return undefined;
     }
     try {
@@ -71,7 +66,7 @@ const stripeViewOf = async (kit: CardKit, userId: string): Promise<WalletCardhol
 // The account's open Link cards, cancelled while the sign-in still works. One that will not cancel is logged, and its
 // row still expires with its life.
 const cancelOpenLinkCards = async (kit: CardKit, userId: string): Promise<void> => {
-    const open = await kit.prisma.walletCard.findMany({ where: { userId, rail: `link`, status: { in: [...OPEN_STATUSES] } }, select: cardSelect });
+    const open = await kit.prisma.walletCard.findMany({ where: { userId, rail: `link`, status: { in: OPEN_STATUSES } }, select: cardSelect });
     for (const card of open) {
         // the owner's few open Link cards
         await cancelCard(kit, card, `the Link wallet was disconnected`).catch((error: Error) =>
@@ -127,8 +122,8 @@ export const walletCardRoutes = (deps: WalletCardOrpcDeps = {}) => {
                 terms: { at: kit.now, ip: clientIp(context.headers, context.config), userAgent: context.headers.get(`user-agent`) ?? undefined },
             };
             const client = issuingClient(kit.config, kit.fetch);
-            const held = await stripeCardholderOf(kit, user.id);
-            const holder = await orRailRefusal(held === null ? client.createCardholder(fields) : client.updateCardholder(held, fields));
+            const held = await cardholderIdOf(kit, user.id);
+            const holder = await orRailRefusal(held === undefined ? client.createCardholder(fields) : client.updateCardholder(held, fields));
             await context.prisma.walletCardAccount.upsert({
                 where: { userId: user.id },
                 create: { userId: user.id, stripeCardholderId: holder.id },

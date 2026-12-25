@@ -1,22 +1,30 @@
-import { generateKeyPairSync, sign } from "node:crypto";
-import type { PrismaClient } from "@intentic/prisma";
+import type { PrismaClient, WalletApproval } from "@intentic/prisma";
 import { buildSvmWithdrawal } from "@intentic/sandbox-contract/protocol/solana/svm-withdraw";
 import {
     associatedTokenAddress,
     base58Encode,
     decodeSvmBase64,
-    encodeSvmTransaction,
     svmSignedBy,
-    toBase64,
 } from "@intentic/sandbox-contract/protocol/solana/x402-svm";
-import { walletApprovalDigest } from "@intentic/sandbox-contract/protocol/wallet/wallet-approval";
 import { SOLANA_USDC_NETWORKS, solanaUsdcNetworkOf } from "@intentic/sandbox-contract/x402";
-import { call, ORPCError } from "@orpc/server";
-import type { OrpcContext } from "../context.js";
+import { call } from "@orpc/server";
 import type { ChainReader } from "./wallet-chain.js";
 import type { CustodyGateway } from "./wallet-custody.js";
 import { walletRoutes } from "./wallet.orpc.js";
-import { FAKE_BLOCKHASH, fakeChain, fakeCustody, fakeWalletStore, NOW, seededWallet, silentLogger, type StoredApproval, walletConfig } from "./wallet.testing.js";
+import {
+    approvalOf,
+    FAKE_BLOCKHASH,
+    fakeChain,
+    fakeCustody,
+    NOW,
+    ownerContext,
+    refusal,
+    seededWallet,
+    solanaAccount,
+    solanaSigned,
+    walletConfig,
+    walletRows,
+} from "./wallet.testing.js";
 
 /* A SOLANA WALLET'S BALANCE GOES BACK TO ITS OWNER (2026-12-21): the only way out for USDC on Solana, and what lets an
  * account holding it be deleted. Pins that the owner's approval of exactly this withdrawal releases one transfer of
@@ -26,22 +34,12 @@ import { FAKE_BLOCKHASH, fakeChain, fakeCustody, fakeWalletStore, NOW, seededWal
 const NETWORK = `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` as const;
 const SOLANA = solanaUsdcNetworkOf(NETWORK)!;
 
-const keyPair = () => {
-    // allow(crypto-primitives): a Solana account is an Ed25519 key, which the fake custody provider holds
-    const { publicKey, privateKey } = generateKeyPairSync(`ed25519`);
-    const { x = `` } = publicKey.export({ format: `jwk` });
-    return { address: base58Encode(Buffer.from(x, `base64url`)), key: privateKey };
-};
+const MEMBER = solanaAccount();
+const RELAYER = solanaAccount();
+const OWN = solanaAccount().address;
+const ELSEWHERE = solanaAccount().address;
 
-const MEMBER = keyPair();
-const RELAYER = keyPair();
-const OWN = keyPair().address;
-const ELSEWHERE = keyPair().address;
-
-const user = { id: `user-1`, email: `owner@example.test`, name: `Owner`, image: null, emailVerified: true };
-const context = (prisma: PrismaClient): OrpcContext =>
-    // SAFETY: the wallet's handlers read prisma, config, user and logger and nothing else of the context.
-    ({ prisma, config: walletConfig(), user, logger: silentLogger }) as never;
+const context = (prisma: PrismaClient) => ownerContext(prisma, walletConfig());
 
 const routes = (custody: CustodyGateway, chain: ChainReader) => walletRoutes({ custody, chain, now: () => NOW });
 
@@ -54,49 +52,20 @@ const cdp = (over: Partial<CustodyGateway> = {}): CustodyGateway =>
             if (signer === undefined) {
                 throw new Error(`no account ${walletId}`);
             }
-            const { messageBytes, message } = decodeSvmBase64(transaction);
-            const slot = message.accounts.indexOf(signer.address);
-            // allow(crypto-primitives): the fake provider's Ed25519 signature, as a Solana signer makes it
-            const signature = new Uint8Array(sign(null, messageBytes, signer.key));
-            return toBase64(encodeSvmTransaction([0, 1].map((index) => (index === slot ? signature : new Uint8Array(64))), messageBytes));
+            return solanaSigned(signer, transaction);
         }),
         solanaFeePayer: jest.fn(async () => RELAYER.address),
         ...over,
     });
 
-const approvalOf = (over: Partial<StoredApproval> = {}): StoredApproval => ({
-    id: `approval-w`,
-    userId: `user-1`,
-    digest: walletApprovalDigest({ kind: `withdraw`, network: NETWORK, to: OWN, amountUsd: `3.00` }),
-    kind: `withdraw`,
-    network: NETWORK,
-    payTo: OWN,
-    amountUsd: `3.00`,
-    host: null,
-    sandboxId: `platform`,
-    item: `form-1`,
-    method: `session`,
-    credentialId: null,
-    expiresAt: new Date(NOW.getTime() + 60_000),
-    spentAt: null,
-    createdAt: NOW,
-    ...over,
-});
+const approval = (subject: { network?: string; to?: string; amountUsd?: string } = {}, over: Partial<WalletApproval> = {}) =>
+    approvalOf({ kind: `withdraw`, network: NETWORK, to: OWN, amountUsd: `3.00`, ...subject }, { id: `approval-w`, sandboxId: `platform`, ...over });
 
 // A $1 daily cap the $3 withdrawal would pass were it an agent's payment.
-const store = (approvals: StoredApproval[] = [approvalOf()]) =>
-    fakeWalletStore({ wallets: [seededWallet({ network: NETWORK, address: MEMBER.address, providerWalletId: MEMBER.address, dailyCapUsd: `1.00` })], approvals });
+const store = (approvals: WalletApproval[] = [approval()]) =>
+    walletRows({ wallets: [seededWallet({ network: NETWORK, address: MEMBER.address, providerWalletId: MEMBER.address, dailyCapUsd: `1.00` })], approvals });
 
 const request = { network: NETWORK, to: OWN, amountUsd: `3`, approvalId: `approval-w` };
-
-const refusal = async (promise: Promise<unknown>): Promise<{ code: string; message: string }> => {
-    const error = await promise.then(
-        () => undefined,
-        (thrown: Error) => thrown,
-    );
-    expect(error).toBeInstanceOf(ORPCError);
-    return { code: error instanceof ORPCError ? error.code : ``, message: error?.message ?? `` };
-};
 
 describe(`withdrawing from a Solana wallet`, () => {
     it(`sends one transfer of the approved amount to the approved address, the relayer paying, and records a withdraw row`, async () => {
@@ -149,10 +118,10 @@ describe(`withdrawing from a Solana wallet`, () => {
 
     it.each([
         [`no approval of it`, []],
-        [`an approval of another amount`, [approvalOf({ digest: walletApprovalDigest({ kind: `withdraw`, network: NETWORK, to: OWN, amountUsd: `30.00` }) })]],
-        [`an approval of another address`, [approvalOf({ digest: walletApprovalDigest({ kind: `withdraw`, network: NETWORK, to: ELSEWHERE, amountUsd: `3.00` }) })]],
-        [`an approval of the same on another network`, [approvalOf({ digest: walletApprovalDigest({ kind: `withdraw`, network: SOLANA_USDC_NETWORKS[1]!.network, to: OWN, amountUsd: `3.00` }) })]],
-        [`a payment's approval`, [approvalOf({ kind: `payment` })]],
+        [`an approval of another amount`, [approval({ amountUsd: `30.00` })]],
+        [`an approval of another address`, [approval({ to: ELSEWHERE })]],
+        [`an approval of the same on another network`, [approval({ network: SOLANA_USDC_NETWORKS[1]!.network })]],
+        [`a payment's approval`, [approval({}, { kind: `payment` })]],
     ])(`refuses a withdrawal under %s, and signs and sends nothing`, async (_label, approvals) => {
         const custody = cdp();
         const chain = fakeChain({ balance: 10_000_000n });
@@ -171,7 +140,7 @@ describe(`withdrawing from a Solana wallet`, () => {
         [`the platform's relayer`, RELAYER.address, `the platform's own Solana relayer`],
     ])(`refuses %s as the destination, before any approval is spent`, async (_label, to, says) => {
         const custody = cdp();
-        const { prisma, approvals } = store([approvalOf({ digest: walletApprovalDigest({ kind: `withdraw`, network: NETWORK, to, amountUsd: `3.00` }) })]);
+        const { prisma, approvals } = store([approval({ to })]);
         const refused = await refusal(call(routes(custody, fakeChain({ balance: 10_000_000n })).withdraw, { ...request, to }, { context: context(prisma) }));
         expect(refused.code).toBe(`BAD_REQUEST`);
         expect(refused.message).toContain(says);

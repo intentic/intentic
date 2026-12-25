@@ -7,7 +7,7 @@ import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import type { OrpcContext } from "../context.js";
 import { requireUser } from "../guards.js";
-import { ingressServer } from "../ingress.js";
+import { ingressServer, withToken } from "../ingress.js";
 import { consentUrl, exchangeCode, GoogleRefusal, googleConnectEnabled, type Http, refreshAccess } from "./google-connect.js";
 
 const os = implement(apiContract).$context<OrpcContext>();
@@ -54,35 +54,18 @@ export const googleConnectRoutes = (http: Http = fetch) => ({
     }),
 });
 
-export interface GoogleConnectDoor {
-    readonly config: Config;
-    // Whether a connect token names a sandbox this platform knows.
-    readonly sandboxKnown: (connectToken: string) => Promise<boolean>;
-    // Injectable so tests drive the trade without Google.
-    readonly http?: Http;
-}
-
-export const googleConnectHttpRoutes = ({ config, prisma }: { readonly config: Config; readonly prisma: PrismaClient }) =>
-    googleConnectDoor({
-        config,
-        sandboxKnown: async (token) => (await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) }, select: { id: true } })) !== null,
-    });
-
-export const googleConnectDoor = ({ config, sandboxKnown, http = fetch }: GoogleConnectDoor) => {
+// `http` is what reaches Google, a parameter so a test answers for it.
+export const googleConnectHttpRoutes = ({ config, prisma, http = fetch }: { readonly config: Config; readonly prisma: PrismaClient; readonly http?: Http }) => {
     const app = new Hono<{ Variables: { logger: Logger } }>();
     const ingress = ingressServer(app, `/google-connect`);
 
     // Any sandbox this platform knows may ask: the refresh token is the grant, and it was issued to a person through
     // this client, so the connect token only keeps the door from being an open relay for whoever finds it.
-    ingress(`googleAccessToken`, async (c, kit) => {
+    ingress(`googleAccessToken`, withToken(async (c, kit, token) => {
         if (!googleConnectEnabled(config)) {
             return kit.refuse(404, NOT_HERE);
         }
-        const token = kit.connectToken;
-        if (token === undefined) {
-            return kit.refuse(400, `missing token`);
-        }
-        if (!(await sandboxKnown(token))) {
+        if ((await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) }, select: { id: true } })) === null) {
             return kit.refuse(404, `unknown sandbox`);
         }
         const body = await kit.body();
@@ -99,7 +82,7 @@ export const googleConnectDoor = ({ config, sandboxKnown, http = fetch }: Google
             c.get(`logger`).warn({ err: error }, `google access token trade failed`);
             return kit.refuse(502, `Google could not be reached`);
         }
-    });
+    }));
 
     return app;
 };

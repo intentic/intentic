@@ -1,14 +1,13 @@
 import type { AdminAttention, AdminAttentionItem, BootReport, SetupReport } from "@intentic/api-contract";
 import { Prisma, type PrismaClient } from "@intentic/prisma";
-import { DAY_MS } from "../durations.js";
+import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
+import { DAY_MS, MINUTE_MS } from "../durations.js";
 import { PLAN_CHANGE_TRIES, stalledPlanChanges } from "../sandbox/hosted/plan/hosted-plan-changes.js";
 
 // Every row that is a person's setup, plan, or machine waiting on a human, composed into sentences here. Each category
 // is capped (`truncated` says so) and the event-shaped ones are windowed; ordered severity first, then newest.
 
 const TAKE = 20;
-
-const MINUTE_MS = 60 * 1000;
 
 // A pool claim is an instant; one still `claimed` this long is a claim that crashed mid-handoff.
 const CLAIM_LINGER_MS = 15 * MINUTE_MS;
@@ -18,8 +17,6 @@ const BUILD_STALE_MS = 2 * 60 * MINUTE_MS;
 const STRIKE_WINDOW_MS = 7 * DAY_MS;
 // Setup, reach and announce rows record one moment that nothing ever clears, so they age off the feed like a strike does; must exceed the digest's day, or a row landing between two sends is announced by neither.
 const EVENT_WINDOW_MS = 3 * DAY_MS;
-// UTC day, matching every other bucket in the admin rollups, so two panels cannot disagree about which day a row is on.
-const utcDayWord = (at: Date): string => at.toISOString().slice(0, 10);
 
 // What the watch measured, in the operator's units.
 const strikeWords = (strike: { kind: string; measure: number; windowMinutes: number }): string =>
@@ -155,7 +152,7 @@ export const adminAttention = async (prisma: PrismaClient, now: () => Date = () 
                 kind: `plan-past-due`,
                 severity: `warning`,
                 title: `${plan.user.email}'s hosted plan is past due`,
-                detail: `Stripe is retrying; the plan is paused and the free plan's ceiling applies. Period ran to ${utcDayWord(plan.currentPeriodEnd)}.`,
+                detail: `Stripe is retrying; the plan is paused and the free plan's ceiling applies. Period ran to ${utcDayOf(plan.currentPeriodEnd.getTime())}.`,
                 at: plan.updatedAt.toISOString(),
                 email: plan.user.email,
             }),

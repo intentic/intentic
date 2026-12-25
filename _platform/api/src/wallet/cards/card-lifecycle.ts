@@ -5,7 +5,7 @@ import { walletApprovalDigest } from "@intentic/sandbox-contract/protocol/wallet
 import type { Logger } from "pino";
 import type { Config } from "../../config.js";
 import { JOB_WALLET_CARDS, runExclusive } from "../../jobs-lock.js";
-import { issuerOf } from "./card-issuers.js";
+import { cardholderIdOf, issuerOf } from "./card-issuers.js";
 import { disconnectLinkQuietly } from "./card-link-account.js";
 import { type CardKit, cardsEnabled, LinkDisconnected, RailError } from "./card-rails.js";
 import { type CardRecord, type CardUpdate, cardSelect, isOpen, OPEN_STATUSES } from "./card-store.js";
@@ -200,7 +200,7 @@ const expireCard = async (kit: CardKit, card: CardRecord): Promise<CardRecord> =
         kit.logger.warn({ err: error, cardId: card.id }, `wallet card: an expired card could not be cancelled at its rail yet`);
     }
     const moved = await kit.prisma.walletCard.updateMany({
-        where: { id: card.id, status: { in: [...OPEN_STATUSES] } },
+        where: { id: card.id, status: { in: OPEN_STATUSES } },
         data: { status: `expired`, reason: card.status === `pending` ? `the card's time ran out before it was usable` : `its life ran out unspent`, railCanceledAt: canceledAt },
     });
     if (moved.count === 0 && canceledAt !== null) {
@@ -255,7 +255,7 @@ export const cancelCard = async (kit: CardKit, card: CardRecord, reason: string)
     }
     await issuerOf(card).cancel(kit, card);
     await kit.prisma.walletCard.updateMany({
-        where: { id: card.id, status: { in: [...OPEN_STATUSES] } },
+        where: { id: card.id, status: { in: OPEN_STATUSES } },
         data: { status: `canceled`, reason, railCanceledAt: kit.now },
     });
     return kit.prisma.walletCard.findUniqueOrThrow({ where: { id: card.id }, select: cardSelect });
@@ -283,7 +283,7 @@ export const cardsOf = async (kit: CardKit, userId: string, named: { readonly id
  * rail cancel is still owed cancelled. Exported for main.ts's scheduler and the suites. */
 export const sweepWalletCards = async (kit: CardKit): Promise<{ readonly expired: number; readonly canceled: number }> => {
     const due = await kit.prisma.walletCard.findMany({
-        where: { status: { in: [...OPEN_STATUSES] }, expiresAt: { lte: kit.now } },
+        where: { status: { in: OPEN_STATUSES }, expiresAt: { lte: kit.now } },
         orderBy: { expiresAt: `asc` },
         take: SWEEP_BATCH,
         select: cardSelect,
@@ -341,7 +341,7 @@ export const releaseWalletCards = async (kit: CardKit, userId: string): Promise<
     if (!cardsEnabled(kit.config)) {
         return;
     }
-    const open = await kit.prisma.walletCard.findMany({ where: { userId, status: { in: [...OPEN_STATUSES] } }, select: cardSelect });
+    const open = await kit.prisma.walletCard.findMany({ where: { userId, status: { in: OPEN_STATUSES } }, select: cardSelect });
     for (const card of open) {
         // the account's few open cards
         await cancelCard(kit, card, `the account was deleted`).catch((error: Error) =>
@@ -349,10 +349,10 @@ export const releaseWalletCards = async (kit: CardKit, userId: string): Promise<
         );
     }
     await disconnectLinkQuietly(kit, userId);
-    const account = await kit.prisma.walletCardAccount.findUnique({ where: { userId }, select: { stripeCardholderId: true } });
-    if (account?.stripeCardholderId != null && kit.config.walletCards.stripeKey !== ``) {
+    const cardholder = await cardholderIdOf(kit, userId);
+    if (cardholder !== undefined && kit.config.walletCards.stripeKey !== ``) {
         await issuingClient(kit.config, kit.fetch)
-            .deactivateCardholder(account.stripeCardholderId)
+            .deactivateCardholder(cardholder)
             .catch((error: Error) => kit.logger.warn({ err: error, userId }, `account erase: the Issuing cardholder could not be switched off`));
     }
 };

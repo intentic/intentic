@@ -26,13 +26,13 @@ type SessionAnswer = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0]["
 const UNFENCED_PREFIXES = [`/sign-in/`, `/callback/`, `/oauth2/callback`, `/email-otp/`, `/one-time-token/`] as const;
 const UNFENCED_PATHS = new Set([`/get-session`, `/one-tap/callback`, `/multi-session/list-device-sessions`, `/multi-session/set-active`, `/error`, `/ok`]);
 
-export const fencedAuthPath = (path: string): boolean => !UNFENCED_PATHS.has(path) && !UNFENCED_PREFIXES.some((prefix) => path.startsWith(prefix));
+const fencedAuthPath = (path: string): boolean => !UNFENCED_PATHS.has(path) && !UNFENCED_PREFIXES.some((prefix) => path.startsWith(prefix));
 
 // What a call meant for `expected` is told when the platform would answer it as `actual` instead: nothing when they are
 // the same account; a malformed header is refused as one (a page never sends one, so it is not mistaken for a switch).
-export type ExpectationRefusal = { readonly status: 400; readonly message: string } | { readonly status: 409; readonly message: string };
+type ExpectationRefusal = { readonly status: 400; readonly message: string } | { readonly status: 409; readonly message: string };
 
-export const expectationRefusal = (expected: string, actual: string | undefined): ExpectationRefusal | undefined => {
+const expectationRefusal = (expected: string, actual: string | undefined): ExpectationRefusal | undefined => {
     if (!ACCOUNT_ID_PATTERN.test(expected)) {
         return { status: 400, message: `The ${ACCOUNT_HEADER} header does not name an account.` };
     }

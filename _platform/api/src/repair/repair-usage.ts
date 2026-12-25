@@ -1,55 +1,42 @@
 import type { PrismaClient } from "@intentic/prisma";
+import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
+import { DAY_MS } from "../durations.js";
 
-// The UTC day the allowance is counted in: the allowance resets at UTC midnight.
-const repairUtcDay = (now: Date): string => now.toISOString().slice(0, 10);
-
-const resetsAt = (now: Date): string => {
-    const next = new Date(now);
-    next.setUTCHours(24, 0, 0, 0);
-    return next.toISOString();
-};
-
-export interface RepairAllowance {
+interface RepairAllowance {
     readonly allowance: number;
     readonly used: number;
     readonly remaining: number;
     readonly resetsAt: string;
 }
 
-export const repairStatus = async (prisma: PrismaClient, config: Config, userId: string, now: Date): Promise<RepairAllowance> => {
-    const allowance = config.repair.dailyTurns;
-    const day = repairUtcDay(now);
-    const row = await prisma.repairUsage.findUnique({ where: { userId_day: { userId, day } } });
-    const used = row?.turns ?? 0;
-    return { allowance, used, remaining: Math.max(0, allowance - used), resetsAt: resetsAt(now) };
-};
+// The allowance is counted in UTC days, and is whole again when the next one starts.
+const keyOf = (userId: string, now: Date) => ({ userId_day: { userId, day: utcDayOf(now.getTime()) } });
 
-export const spendRepairTurn = async (
-    prisma: PrismaClient,
-    config: Config,
-    userId: string,
-    now: Date,
-): Promise<RepairAllowance & { allowed: boolean }> => {
-    const allowance = config.repair.dailyTurns;
-    const day = repairUtcDay(now);
-    const row = await prisma.repairUsage.upsert({
-        where: { userId_day: { userId, day } },
-        create: { userId, day, turns: 1 },
-        update: { turns: { increment: 1 } },
-    });
-    const used = row.turns;
-    return { allowance, used, remaining: Math.max(0, allowance - used), resetsAt: resetsAt(now), allowed: used <= allowance };
+const allowanceAt = (config: Config, used: number, now: Date): RepairAllowance => ({
+    allowance: config.repair.dailyTurns,
+    used,
+    remaining: Math.max(0, config.repair.dailyTurns - used),
+    resetsAt: new Date((Math.floor(now.getTime() / DAY_MS) + 1) * DAY_MS).toISOString(),
+});
+
+export const repairStatus = async (prisma: PrismaClient, config: Config, userId: string, now: Date): Promise<RepairAllowance> =>
+    allowanceAt(config, (await prisma.repairUsage.findUnique({ where: keyOf(userId, now) }))?.turns ?? 0, now);
+
+export const spendRepairTurn = async (prisma: PrismaClient, config: Config, userId: string, now: Date): Promise<RepairAllowance & { allowed: boolean }> => {
+    const where = keyOf(userId, now);
+    const { turns } = await prisma.repairUsage.upsert({ where, create: { ...where.userId_day, turns: 1 }, update: { turns: { increment: 1 } } });
+    return { ...allowanceAt(config, turns, now), allowed: turns <= config.repair.dailyTurns };
 };
 
 // Gives back a turn that never got an answer: non-throwing, since the caller still owes its reply, and a refund that did
 // not land is logged rather than dropped.
 export const refundRepairTurn = async (prisma: PrismaClient, logger: Logger, userId: string, now: Date): Promise<void> => {
-    const day = repairUtcDay(now);
+    const where = keyOf(userId, now);
     try {
-        await prisma.repairUsage.update({ where: { userId_day: { userId, day } }, data: { turns: { decrement: 1 } } });
+        await prisma.repairUsage.update({ where, data: { turns: { decrement: 1 } } });
     } catch (error) {
-        logger.error({ err: error, userId, day }, `repair: refunding an unanswered turn failed; it stays spent`);
+        logger.error({ err: error, ...where.userId_day }, `repair: refunding an unanswered turn failed; it stays spent`);
     }
 };

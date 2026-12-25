@@ -12,7 +12,8 @@ interface InternalConfig {
     readonly telemetry: { readonly internalAccounts: string };
 }
 
-const entriesOf = (list: string): string[] =>
+/** A comma-separated list from the deployment's config, trimmed and lowercased, empty entries dropped. */
+export const configList = (list: string): string[] =>
     list
         .split(`,`)
         .map((entry) => entry.trim().toLowerCase())
@@ -20,9 +21,9 @@ const entriesOf = (list: string): string[] =>
 
 /** Whether an address belongs to the team, by the deployment's lists. Case-insensitive; `@domain` matches the domain exactly. */
 export const internalAccountMatcher = (config: InternalConfig): ((email: string) => boolean) => {
-    const addresses = new Set([...entriesOf(config.admin.emails), ...entriesOf(config.hosted.canaryEmail)]);
+    const addresses = new Set([...configList(config.admin.emails), ...configList(config.hosted.canaryEmail)]);
     const domains = new Set<string>();
-    for (const entry of entriesOf(config.telemetry.internalAccounts)) {
+    for (const entry of configList(config.telemetry.internalAccounts)) {
         if (entry.startsWith(`@`)) {
             if (entry.length > 1) {
                 domains.add(entry.slice(1));
@@ -40,6 +41,3 @@ export const internalAccountMatcher = (config: InternalConfig): ((email: string)
         return at >= 0 && domains.has(address.slice(at + 1));
     };
 };
-
-/** The signed-in account's own answer: is this address one of the team's. */
-export const isInternalAccount = (config: InternalConfig, email: string): boolean => internalAccountMatcher(config)(email);

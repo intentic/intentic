@@ -37,6 +37,15 @@ const StoredRulesSchema = z
         phoneRules: z.array(z.unknown()).optional().catch(undefined),
     })
     .catch({ sections: {} });
+// The entries of a stored list this build can read, up to `max`: one it cannot is left out on its own, the others still hold.
+const readable = <T>(schema: z.ZodType<T>, entries: readonly unknown[], max: number): T[] =>
+    entries
+        .flatMap((entry) => {
+            const parsed = schema.safeParse(entry);
+            return parsed.success ? [parsed.data] : [];
+        })
+        .slice(0, max);
+
 export const rulesOf = (stored: Prisma.JsonValue): OrgPolicyRules => {
     const { sections, preset, membersOnly, profiles, ceiling, phoneRules } = StoredRulesSchema.parse(stored);
     const read: Partial<Record<OrgSection, OrgSectionMode>> = {};
@@ -55,35 +64,24 @@ export const rulesOf = (stored: Prisma.JsonValue): OrgPolicyRules => {
         rules.membersOnly = true;
     }
     if (profiles !== undefined) {
-        rules.profiles = profiles
-            .flatMap((profile) => {
-                const parsed = AccessProfileSchema.safeParse(profile);
-                return parsed.success ? [parsed.data] : [];
-            })
-            .slice(0, 50);
+        rules.profiles = readable(AccessProfileSchema, profiles, 50);
     }
     const parsedCeiling = OrgCeilingSchema.safeParse(ceiling);
     if (parsedCeiling.success) {
         rules.ceiling = parsedCeiling.data;
     }
-    // One rule this build cannot read is left out on its own: the others still hold every phone.
     if (phoneRules !== undefined) {
-        rules.phoneRules = phoneRules
-            .flatMap((rule) => {
-                const parsed = PhoneRuleSchema.safeParse(rule);
-                return parsed.success ? [parsed.data] : [];
-            })
-            .slice(0, 20);
+        rules.phoneRules = readable(PhoneRuleSchema, phoneRules, 20);
     }
     return rules;
 };
 
 // One organisation member as a bound daemon is handed them (sandbox-contract `people`): a salted digest, never the address.
-export const orgPersonDigest = (orgId: string, email: string): string => sha256Hex(orgPersonPreimage(orgId, email));
+const orgPersonDigest = (orgId: string, email: string): string => sha256Hex(orgPersonPreimage(orgId, email));
 
 // The policy as a bound daemon receives it. `members` is the organisation's member list, read only while the rules keep
 // sandboxes to the organisation's people; it is sent as digests, sorted, so the same list is the same policy.
-export const policyOf = (
+const policyOf = (
     org: { readonly id: string; readonly name: string; readonly policy: Prisma.JsonValue; readonly policyVersion: number },
     members: readonly { readonly email: string }[] = [],
 ): OrgPolicy => {
@@ -99,7 +97,7 @@ export const policyOf = (
 // bind, a move to another organisation) resets the record first, and the third has none, so what is left is a held file
 // deleted, broken, restored from somewhere older or edited, which the console shows. An edit that keeps the edition
 // number is not seen here; the answer this report gets replaces it all the same.
-export const policyWasReset = (recorded: number | null, applied: number | undefined, issued: number): boolean =>
+const policyWasReset = (recorded: number | null, applied: number | undefined, issued: number): boolean =>
     (applied !== undefined && applied > issued) || (recorded !== null && (applied === undefined || applied < recorded));
 
 // What a daemon's fetch is answered (the ingress `orgPolicy`), recording the edition it says it holds. `undefined` is a
@@ -108,7 +106,6 @@ export const orgPolicyForToken = async (
     prisma: PrismaClient,
     tokenDigest: string,
     applied: number | undefined,
-    now: Date = new Date(),
 ): Promise<{ readonly policy: OrgPolicy | null } | undefined> => {
     const sandbox = await prisma.sandbox.findUnique({
         where: { tokenDigest },
@@ -129,7 +126,7 @@ export const orgPolicyForToken = async (
     if (held !== sandbox.orgPolicyApplied || reset) {
         await prisma.sandbox.update({
             where: { id: sandbox.id },
-            data: reset ? { orgPolicyApplied: held, orgPolicyResetAt: now } : { orgPolicyApplied: held },
+            data: reset ? { orgPolicyApplied: held, orgPolicyResetAt: new Date() } : { orgPolicyApplied: held },
         });
     }
     return { policy: sandbox.org === null ? null : policyOf(sandbox.org, sandbox.org.members) };

@@ -11,13 +11,13 @@ import type { Config } from "../config.js";
 type PosthogConfig = Pick<Config, "posthog">;
 
 // What one property of a platform event holds: a count, a word, a switch, or a list of names.
-export type PropertyValue = string | number | boolean | readonly string[];
+type PropertyValue = string | number | boolean | readonly string[];
 // An event's properties, flat (`turns.runtime.codex`), as PostHog's filters and breakdowns read them.
 export interface EventProperties {
     readonly [name: string]: PropertyValue;
 }
 // Counts nested under names, as a sandbox's summary carries them.
-export interface NestedProperties {
+interface NestedProperties {
     readonly [name: string]: PropertyValue | NestedProperties;
 }
 
@@ -30,8 +30,6 @@ export interface PlatformEvent {
     readonly uuid: string;
     readonly properties: EventProperties;
 }
-
-export type Capture = (config: PosthogConfig, events: readonly PlatformEvent[]) => Promise<boolean>;
 
 export const posthogConfigured = (config: PosthogConfig): boolean => config.posthog.key.trim() !== ``;
 
@@ -48,20 +46,19 @@ const batchUrl = (apiHost: string): string => {
 // with the team's.
 const PLATFORM_PROPERTIES = { $process_person_profile: false, $geoip_disable: true, $ip: `0.0.0.0`, $lib: `intentic-platform` } as const;
 
-/** Sends the events in one batch; answers whether PostHog took them. Nothing is sent, and false answered, without a key. */
-export const capturePosthog: Capture = async (config, events) => {
-    if (!posthogConfigured(config) || events.length === 0) {
-        return false;
-    }
+/** Sends one event; answers whether PostHog took it. A caller asks `posthogConfigured` first. */
+export const capturePosthog = async (config: PosthogConfig, event: PlatformEvent): Promise<boolean> => {
     const body = {
         api_key: config.posthog.key.trim(),
-        batch: events.map((event) => ({
-            event: event.event,
-            distinct_id: event.distinctId,
-            timestamp: event.timestamp,
-            uuid: event.uuid,
-            properties: { ...event.properties, ...PLATFORM_PROPERTIES },
-        })),
+        batch: [
+            {
+                event: event.event,
+                distinct_id: event.distinctId,
+                timestamp: event.timestamp,
+                uuid: event.uuid,
+                properties: { ...event.properties, ...PLATFORM_PROPERTIES },
+            },
+        ],
     };
     try {
         const answer = await fetch(batchUrl(config.posthog.apiHost), {

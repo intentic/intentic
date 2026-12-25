@@ -1,3 +1,4 @@
+import { errorMessage } from "@intentic/base/errors";
 import type { WalletPaymentRow } from "@intentic/api-contract/ingress";
 import type { PrismaClient } from "@intentic/prisma";
 import { assembleSvm, buildSvmWithdrawal, isWalletKey, signatureOf } from "@intentic/sandbox-contract/protocol/solana/svm-withdraw";
@@ -11,7 +12,7 @@ import type { Logger } from "pino";
 import type { ChainReader } from "./wallet-chain.js";
 import { type CustodyGateway, type TransferAuthorization, transferTypedData } from "./wallet-custody.js";
 import { paymentRowOf, paymentSelect } from "./wallet-ledger.js";
-import { type Minted, mintPayment, SignRefused, unmint } from "./wallet-mint.js";
+import { type Minted, type MintRequest, mintPayment, SignRefused, unmint } from "./wallet-mint.js";
 import { type WalletRow, walletSelect } from "./wallet-store.js";
 import { LANDING_ESTIMATE_MS } from "./wallet-svm.js";
 
@@ -50,7 +51,7 @@ export interface WithdrawDeps {
     readonly now: Date;
 }
 
-const mintOrRefuse = async (deps: WithdrawDeps, request: Parameters<typeof mintPayment>[1]): Promise<Minted> => {
+const mintOrRefuse = async (deps: WithdrawDeps, request: MintRequest): Promise<Minted> => {
     try {
         return await mintPayment(deps.prisma, request);
     } catch (error) {
@@ -72,6 +73,72 @@ const assertHeld = async (deps: WithdrawDeps, network: string, address: string, 
     if (held < value) {
         throw new ORPCError(`BAD_REQUEST`, { message: `the wallet holds $${atomicToUsd(held)}, less than the $${atomicToUsd(value)} asked` });
     }
+};
+
+// The wallet the money leaves and the amount, once the wallet exists, `to` is an address to send it to, and it holds
+// that much.
+const leaving = async (deps: WithdrawDeps, userId: string, request: WithdrawRequest, problemOf: (wallet: string) => string | undefined) => {
+    const wallet = await deps.prisma.wallet.findUnique({ where: { userId_network: { userId, network: request.network } }, select: walletSelect });
+    if (wallet === null) {
+        throw new ORPCError(`NOT_FOUND`, { message: `this account has no wallet on ${request.network}` });
+    }
+    const problem = problemOf(wallet.address);
+    if (problem !== undefined) {
+        throw new ORPCError(`BAD_REQUEST`, { message: problem });
+    }
+    const value = usdToAtomic(request.amountUsd);
+    if (value <= 0n) {
+        throw new ORPCError(`BAD_REQUEST`, { message: `nothing to withdraw: the amount is zero` });
+    }
+    await assertHeld(deps, wallet.network, wallet.address, value);
+    return { wallet, value };
+};
+
+// The withdrawal's row, its approval spent with it. `signed` is what the signature will cover.
+const mintWithdrawal = (
+    deps: WithdrawDeps,
+    userId: string,
+    { wallet, request, ...signed }: { wallet: WalletRow; request: WithdrawRequest } & Pick<MintRequest, "authorization" | "lastValidBlockHeight">,
+): Promise<Minted> => {
+    const amountUsd = normalizeUsd(request.amountUsd);
+    return mintOrRefuse(deps, {
+        ...signed,
+        wallet,
+        userId,
+        kind: `withdraw`,
+        amountUsd,
+        host: ``,
+        approvalNeeded: `a withdrawal always needs the owner's approval`,
+        approvalId: request.approvalId,
+        digest: walletApprovalDigest({ kind: `withdraw`, network: request.network, to: request.to, amountUsd }),
+        capped: false,
+        now: deps.now,
+    });
+};
+
+// Signs the minted withdrawal; without a signature nothing can land, so the row goes and its approval is given back.
+const signOrUnmint = async <T>(deps: WithdrawDeps, minted: Minted, sign: () => Promise<T>): Promise<T> => {
+    try {
+        return await sign();
+    } catch (error) {
+        await unmint(deps.prisma, minted, deps.logger);
+        throw new ORPCError(`BAD_GATEWAY`, { message: `the custody provider did not sign the withdrawal; nothing moved: ${errorMessage(error)}` });
+    }
+};
+
+/* Puts the signed withdrawal on chain and records its transaction. One that could not be sent is left `signed`: a send
+ * that timed out may still have landed, and the wallet's next read asks the chain either way; one that never left expires
+ * with its window. The approval stays spent, since the signature exists. */
+const sendSigned = async (deps: WithdrawDeps, { paymentId }: Minted, lapsesIn: string, send: () => Promise<string>): Promise<WalletPaymentRow> => {
+    try {
+        await deps.prisma.walletPayment.update({ where: { id: paymentId }, data: { transaction: await send() } });
+    } catch (error) {
+        deps.logger.warn({ err: error, paymentId }, `wallet withdraw: the signed transfer could not be sent`);
+        throw new ORPCError(`BAD_GATEWAY`, {
+            message: `the withdrawal was signed but could not be sent (${errorMessage(error)}); the history shows whether it landed, and it lapses unsent ${lapsesIn}`,
+        });
+    }
+    return paymentRowOf(await deps.prisma.walletPayment.findUniqueOrThrow({ where: { id: paymentId }, select: paymentSelect }));
 };
 
 // Why `to` is no address of the owner's to send this wallet's USDC to, or undefined where it is one.
@@ -157,20 +224,7 @@ const withdrawOnSolana = async (deps: WithdrawDeps, userId: string, request: Wit
             message: `withdrawals from a Solana wallet are not supported on this platform: it has no Solana account of its own to pay their fees (WALLET_CUSTODY_PROVIDER=cdp with CDP_SOLANA_RELAYER_NAME set has)`,
         });
     }
-    const wallet = await deps.prisma.wallet.findUnique({ where: { userId_network: { userId, network: request.network } }, select: walletSelect });
-    if (wallet === null) {
-        throw new ORPCError(`NOT_FOUND`, { message: `this account has no wallet on ${request.network}` });
-    }
-    const problem = destinationProblem(known, wallet.address, request.to);
-    if (problem !== undefined) {
-        throw new ORPCError(`BAD_REQUEST`, { message: problem });
-    }
-    const amountUsd = normalizeUsd(request.amountUsd);
-    const value = usdToAtomic(amountUsd);
-    if (value <= 0n) {
-        throw new ORPCError(`BAD_REQUEST`, { message: `nothing to withdraw: the amount is zero` });
-    }
-    await assertHeld(deps, wallet.network, wallet.address, value);
+    const { wallet, value } = await leaving(deps, userId, request, (address) => destinationProblem(known, address, request.to));
     const feePayer = await solanaFeePayer().catch((error: Error) => {
         throw new ORPCError(`BAD_GATEWAY`, { message: `the platform's Solana relayer could not be found at the custody provider; nothing moved: ${error.message}` });
     });
@@ -179,43 +233,20 @@ const withdrawOnSolana = async (deps: WithdrawDeps, userId: string, request: Wit
     }
     const { built, lastValidBlockHeight } = await planOnSolana(deps, known, { owner: wallet.address, feePayer, to: request.to, amount: value });
 
-    const minted = await mintOrRefuse(deps, {
+    const minted = await mintWithdrawal(deps, userId, {
         wallet,
-        userId,
-        kind: `withdraw`,
-        amountUsd,
-        host: ``,
+        request,
         authorization: { to: request.to, nonce: built.messageHash, validBefore: String(Math.floor((deps.now.getTime() + LANDING_ESTIMATE_MS) / 1000)) },
         lastValidBlockHeight,
-        approvalNeeded: `a withdrawal always needs the owner's approval`,
-        approvalId: request.approvalId,
-        digest: walletApprovalDigest({ kind: `withdraw`, network: request.network, to: request.to, amountUsd }),
-        capped: false,
-        now: deps.now,
     });
-    let signed: SignedWithdrawal;
-    try {
-        signed = await signOnSolana(sign, wallet, feePayer, built, minted.paymentId);
-    } catch (error) {
-        // Without both signatures the transaction cannot land, so nothing holds the row or the approval.
-        await unmint(deps.prisma, minted, deps.logger);
-        throw new ORPCError(`BAD_GATEWAY`, { message: `the custody provider did not sign the withdrawal; nothing moved: ${error instanceof Error ? error.message : `no reason given`}` });
-    }
-    try {
+    const signed = await signOrUnmint(deps, minted, () => signOnSolana(sign, wallet, feePayer, built, minted.paymentId));
+    return sendSigned(deps, minted, `within about two minutes`, async () => {
         const sent = await deps.chain.svmSend(wallet.network, signed.wire);
         if (sent !== signed.id) {
             deps.logger.warn({ paymentId: minted.paymentId, sent, id: signed.id }, `wallet withdraw: the RPC named another signature than the fee payer's`);
         }
-        await deps.prisma.walletPayment.update({ where: { id: minted.paymentId }, data: { transaction: signed.id } });
-    } catch (error) {
-        // Left `signed`, as on Base: the catch-up finds it in the wallet's history if it landed, and expires it once its
-        // blockhash has lapsed if it did not.
-        deps.logger.warn({ err: error, paymentId: minted.paymentId }, `wallet withdraw: the signed Solana transfer could not be sent`);
-        throw new ORPCError(`BAD_GATEWAY`, {
-            message: `the withdrawal was signed but could not be sent (${error instanceof Error ? error.message : `no reason given`}); the history shows whether it landed, and it lapses unsent within about two minutes`,
-        });
-    }
-    return paymentRowOf(await deps.prisma.walletPayment.findUniqueOrThrow({ where: { id: minted.paymentId }, select: paymentSelect }));
+        return signed.id;
+    });
 };
 
 export const withdraw = async (deps: WithdrawDeps, userId: string, request: WithdrawRequest): Promise<WalletPaymentRow> => {
@@ -236,20 +267,9 @@ export const withdraw = async (deps: WithdrawDeps, userId: string, request: With
             message: `withdrawals are not supported with this platform's custody provider: it cannot put a transfer on chain (WALLET_CUSTODY_PROVIDER=cdp can)`,
         });
     }
-    const wallet = await deps.prisma.wallet.findUnique({ where: { userId_network: { userId, network: request.network } }, select: walletSelect });
-    if (wallet === null) {
-        throw new ORPCError(`NOT_FOUND`, { message: `this account has no wallet on ${request.network}` });
-    }
-    if (request.to.toLowerCase() === wallet.address.toLowerCase()) {
-        throw new ORPCError(`BAD_REQUEST`, { message: `that is the wallet's own address` });
-    }
-    const amountUsd = normalizeUsd(request.amountUsd);
-    const value = usdToAtomic(amountUsd);
-    if (value <= 0n) {
-        throw new ORPCError(`BAD_REQUEST`, { message: `nothing to withdraw: the amount is zero` });
-    }
-    await assertHeld(deps, wallet.network, wallet.address, value);
-
+    const { wallet, value } = await leaving(deps, userId, request, (address) =>
+        request.to.toLowerCase() === address.toLowerCase() ? `that is the wallet's own address` : undefined,
+    );
     const at = Math.floor(deps.now.getTime() / 1000);
     const authorization: TransferAuthorization = {
         from: wallet.address,
@@ -259,41 +279,8 @@ export const withdraw = async (deps: WithdrawDeps, userId: string, request: With
         validBefore: String(at + VALIDITY_S),
         nonce: `0x${randomBytes(32).toString(`hex`)}`,
     };
-    const minted = await mintOrRefuse(deps, {
-        wallet,
-        userId,
-        kind: `withdraw`,
-        amountUsd,
-        host: ``,
-        authorization,
-        approvalNeeded: `a withdrawal always needs the owner's approval`,
-        approvalId: request.approvalId,
-        digest: walletApprovalDigest({ kind: `withdraw`, network: request.network, to: request.to, amountUsd }),
-        capped: false,
-        now: deps.now,
-    });
-
-    let signature: string;
-    try {
-        signature = await deps.custody.signTypedData(
-            wallet.providerWalletId,
-            transferTypedData(known, { name: known.domainName, version: known.domainVersion }, authorization),
-            minted.paymentId,
-        );
-    } catch (error) {
-        await unmint(deps.prisma, minted, deps.logger);
-        throw new ORPCError(`BAD_GATEWAY`, { message: `the custody provider did not sign the withdrawal; nothing moved: ${error instanceof Error ? error.message : `no reason given`}` });
-    }
-    try {
-        const transaction = await submit(known, authorization, signature, minted.paymentId);
-        await deps.prisma.walletPayment.update({ where: { id: minted.paymentId }, data: { transaction: transaction.toLowerCase() } });
-    } catch (error) {
-        // Left `signed`: a send that timed out may still have landed, and the wallet's next read asks the chain either way; one
-        // that never left expires with its window. The approval stays spent, since the signature exists.
-        deps.logger.warn({ err: error, paymentId: minted.paymentId }, `wallet withdraw: the signed transfer could not be sent`);
-        throw new ORPCError(`BAD_GATEWAY`, {
-            message: `the withdrawal was signed but could not be sent (${error instanceof Error ? error.message : `no reason given`}); the history shows whether it landed, and it lapses unsent in ten minutes`,
-        });
-    }
-    return paymentRowOf(await deps.prisma.walletPayment.findUniqueOrThrow({ where: { id: minted.paymentId }, select: paymentSelect }));
+    const minted = await mintWithdrawal(deps, userId, { wallet, request, authorization });
+    const typedData = transferTypedData(known, { name: known.domainName, version: known.domainVersion }, authorization);
+    const signature = await signOrUnmint(deps, minted, () => deps.custody.signTypedData(wallet.providerWalletId, typedData, minted.paymentId));
+    return sendSigned(deps, minted, `in ten minutes`, async () => (await submit(known, authorization, signature, minted.paymentId)).toLowerCase());
 };

@@ -40,7 +40,7 @@ export const signInOptionsOf = (config: Config): SignInOptions => ({
 // would: a path on the editor's own origin, by the editor's own rule (`returnPath`), or nothing.
 // (2026-11-23) Without it a followed link landed on `/`, so an invitee was sent to make a workspace of their own and a
 // desktop app's sign-in never reached its handoff.
-export const signInCodeLink = (config: Config, email: string, code: string, returnTo?: string): string => {
+const signInCodeLink = (config: Config, email: string, code: string, returnTo?: string): string => {
     const destination = returnPath(returnTo);
     return new URL(topPath(`loginConfirm`, {}, { email, code, returnTo: destination === `/` ? undefined : destination }), config.webOrigin).toString();
 };
@@ -156,7 +156,7 @@ type CodeDeps = { readonly config: Config; readonly allowances: CodeAllowances; 
 // code with one that was never mailed, and the code in the earlier mail stopped working (a reader who reloaded and
 // pressed again within the minute was left with no code that signed in). Switching to `resendStrategy: "reuse"` was
 // passed over: it needs the stored codes encrypted rather than hashed.
-export const maySendSignInCode = async (deps: CodeDeps, rawEmail: string): Promise<boolean> => {
+const maySendSignInCode = async (deps: CodeDeps, rawEmail: string): Promise<boolean> => {
     const email = rawEmail.trim().toLowerCase();
     const address = sha256Hex(email).slice(0, 12);
     const canary = deps.config.hosted.canaryEmail.trim().toLowerCase();

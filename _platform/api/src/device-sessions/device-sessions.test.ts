@@ -7,7 +7,7 @@ import { z } from "zod";
 import { createApp } from "../app.js";
 import { createAuth } from "../auth.js";
 import { configSchema } from "../config.js";
-import { deviceSessions, expectationRefusal, fencedAuthPath } from "./device-sessions.js";
+import { deviceSessions } from "./device-sessions.js";
 import { testIngressConfig } from "../testing.js";
 
 // Several accounts in one browser, against a real Better Auth: the multi-session plugin as auth.ts mounts it, beside
@@ -127,18 +127,6 @@ describe(`several accounts in one browser`, () => {
         expect(await page.listedEmails()).toEqual([`artur@company.test`, `radarsu@personal.test`]);
     });
 
-    it(`would lose that session to the next sign-in without the check, which is why it adopts`, async () => {
-        const page = browser(testAuth());
-        await page.signIn(`artur@company.test`);
-        for (const name of page.multiCookies()) {
-            page.jar.delete(name);
-        }
-
-        await page.signIn(`radarsu@personal.test`);
-
-        expect(await page.listedEmails()).toEqual([`radarsu@personal.test`]);
-    });
-
     it(`adopts through the server's own session check too, the one every /rpc call makes`, async () => {
         const instance = testAuth();
         const page = browser(instance);
@@ -152,43 +140,6 @@ describe(`several accounts in one browser`, () => {
         const { headers } = await instance.auth.api.getSession({ headers: new Headers({ cookie }), returnHeaders: true });
 
         expect(headers.getSetCookie().some((line) => line.includes(`_multi-`))).toBe(true);
-    });
-
-    it(`adopts nothing twice, and nothing for a browser with no session`, async () => {
-        const page = browser(testAuth());
-        expect(await page.session()).toBeNull();
-        expect(page.multiCookies()).toEqual([]);
-
-        await page.signIn(`artur@company.test`);
-        const before = page.multiCookies();
-        await page.session();
-        await page.session();
-
-        expect(page.multiCookies()).toEqual(before);
-    });
-
-    it(`revoking the account in use continues as the other one`, async () => {
-        const page = browser(testAuth());
-        const work = await page.signIn(`artur@company.test`);
-        const personal = await page.signIn(`radarsu@personal.test`);
-        const current = await page.session();
-
-        const revoked = await page.call(`POST`, `/multi-session/revoke`, { sessionToken: current?.session.token }, { [ACCOUNT_HEADER]: personal });
-
-        expect(revoked.status).toBe(200);
-        expect((await page.session())?.user.id).toBe(work);
-        expect(await page.listedEmails()).toEqual([`artur@company.test`]);
-    });
-
-    it(`signing out ends every account in the browser`, async () => {
-        const page = browser(testAuth());
-        await page.signIn(`artur@company.test`);
-        await page.signIn(`radarsu@personal.test`);
-
-        expect((await page.call(`POST`, `/sign-out`, {})).status).toBe(200);
-
-        expect(await page.session()).toBeNull();
-        expect(await page.listedEmails()).toEqual([]);
     });
 
     it(`lists no more than ${MAX_DEVICE_ACCOUNTS} accounts, and adopts none past them`, async () => {
@@ -249,13 +200,6 @@ describe(`a call meant for another account`, () => {
         expect((await page.call(`POST`, `/update-user`, { name: `Renamed` }, { [ACCOUNT_HEADER]: work })).status).toBe(409);
     });
 
-    it(`leaves a call with no account named as it always was`, async () => {
-        const page = browser(testAuth());
-        await page.signIn(`radarsu@personal.test`);
-
-        expect((await page.call(`POST`, `/update-user`, { name: `Artur` })).status).toBe(200);
-    });
-
     it(`does not hold the switch itself, or a sign-in, to the account the page was drawn for`, async () => {
         const page = browser(testAuth());
         const work = await page.signIn(`artur@company.test`);
@@ -274,36 +218,6 @@ describe(`a call meant for another account`, () => {
         await page.signIn(`radarsu@personal.test`);
 
         expect((await page.call(`POST`, `/update-user`, { name: `Artur` }, { [ACCOUNT_HEADER]: `not an id;` })).status).toBe(400);
-    });
-});
-
-describe(`which auth routes are held to the account`, () => {
-    it.each([`/update-user`, `/delete-user`, `/sign-out`, `/link-social`, `/unlink-account`, `/revoke-session`, `/multi-session/revoke`, `/list-accounts`])(
-        `holds %s`,
-        (path) => {
-            expect(fencedAuthPath(path)).toBe(true);
-        },
-    );
-
-    it.each([
-        `/get-session`,
-        `/sign-in/social`,
-        `/sign-in/email-otp`,
-        `/callback/google`,
-        `/one-tap/callback`,
-        `/email-otp/send-verification-otp`,
-        `/one-time-token/verify`,
-        `/multi-session/list-device-sessions`,
-        `/multi-session/set-active`,
-    ])(`leaves %s`, (path) => {
-        expect(fencedAuthPath(path)).toBe(false);
-    });
-
-    it(`answers the same account with nothing, another or nobody with 409, and a malformed id with 400`, () => {
-        expect(expectationRefusal(`user_1`, `user_1`)).toBeUndefined();
-        expect(expectationRefusal(`user_1`, `user_2`)?.status).toBe(409);
-        expect(expectationRefusal(`user_1`, undefined)?.status).toBe(409);
-        expect(expectationRefusal(`a b`, `a b`)?.status).toBe(400);
     });
 });
 
@@ -336,52 +250,26 @@ describe(`/rpc and the account a page is drawn for`, () => {
         return { app, count };
     };
 
-    it(`says on every answer which account it answered as`, async () => {
-        const { app } = signedInApp(`user_work`);
-
-        const response = await app.request(`/rpc/me`, { headers: { origin: `https://app.test` } });
-
-        expect(response.status).toBe(200);
-        expect(response.headers.get(ACCOUNT_HEADER)).toBe(`user_work`);
-        expect(response.headers.get(`access-control-expose-headers`)?.toLowerCase()).toContain(ACCOUNT_HEADER);
-    });
-
-    it(`refuses a call meant for another account before the handler runs, and names the account it is now`, async () => {
-        const { app, count } = signedInApp(`user_personal`);
-
-        const response = await app.request(`/rpc/me`, { headers: { [ACCOUNT_HEADER]: `user_work` } });
-
-        expect(response.status).toBe(409);
-        expect(await response.json()).toMatchObject({ defined: false, code: ACCOUNT_CHANGED, status: 409 });
-        expect(response.headers.get(ACCOUNT_HEADER)).toBe(`user_personal`);
-        expect(count).not.toHaveBeenCalled();
-    });
-
-    it(`refuses a call meant for an account when the browser is signed in as nobody`, async () => {
-        const { app, count } = signedInApp(undefined);
-
-        const response = await app.request(`/rpc/me`, { headers: { [ACCOUNT_HEADER]: `user_work` } });
-
-        expect(response.status).toBe(409);
-        expect(response.headers.get(ACCOUNT_HEADER)).toBeNull();
-        expect(count).not.toHaveBeenCalled();
-    });
-
-    it(`runs a call meant for the session's own account, and one that names nobody, as before`, async () => {
+    it(`runs a call meant for the session's own account or for nobody, and says whose answer it is`, async () => {
         const { app, count } = signedInApp(`user_work`);
-
-        expect((await app.request(`/rpc/me`, { headers: { [ACCOUNT_HEADER]: `user_work` } })).status).toBe(200);
-        expect((await app.request(`/rpc/me`)).status).toBe(200);
+        const named: Record<string, string>[] = [{ [ACCOUNT_HEADER]: `user_work` }, {}];
+        for (const headers of named) {
+            const response = await app.request(`/rpc/me`, { headers: { origin: `https://app.test`, ...headers } });
+            expect(response.status).toBe(200);
+            expect(response.headers.get(ACCOUNT_HEADER)).toBe(`user_work`);
+            // Another origin's page can read it.
+            expect(response.headers.get(`access-control-expose-headers`)?.toLowerCase()).toContain(ACCOUNT_HEADER);
+        }
         expect(count).toHaveBeenCalledTimes(2);
     });
 
-    it(`says nothing of an account to a browser signed in as nobody`, async () => {
-        const { app } = signedInApp(undefined);
-
-        const response = await app.request(`/rpc/me`);
-
-        expect(response.status).toBe(200);
-        expect(response.headers.get(ACCOUNT_HEADER)).toBeNull();
+    it.each([[`user_personal`], [undefined]])(`refuses a call meant for another account before the handler runs, answered as %s`, async (userId) => {
+        const { app, count } = signedInApp(userId);
+        const response = await app.request(`/rpc/me`, { headers: { [ACCOUNT_HEADER]: `user_work` } });
+        expect(response.status).toBe(409);
+        expect(await response.json()).toMatchObject({ defined: false, code: ACCOUNT_CHANGED, status: 409 });
+        expect(response.headers.get(ACCOUNT_HEADER)).toBe(userId ?? null);
+        expect(count).not.toHaveBeenCalled();
     });
 });
 

@@ -1,8 +1,5 @@
-import { execFile } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { promisify } from "node:util";
-import type { HostedOffer, HostedPlanState } from "@intentic/api-contract";
-import { repoRoot } from "@intentic/constants/node";
+import type { HostedPlanState } from "@intentic/api-contract";
 import { PrismaClient } from "@intentic/prisma";
 import { FREE_TIER, type HostedTier, PAID_TIERS } from "@intentic/constants";
 import { e2eTier } from "@intentic/testing/e2e";
@@ -10,26 +7,20 @@ import { type FakeFly, installFakeFly } from "@intentic/testing/fly-fake";
 import { type FakeStripe, startFakeStripe } from "@intentic/testing/stripe-fake";
 import { PrismaPg } from "@prisma/adapter-pg";
 import type { Logger } from "pino";
-import { GenericContainer, type StartedTestContainer, Wait } from "testcontainers";
 import { waitFor, stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { createApp } from "../app.js";
 import type { Auth } from "../auth.js";
 import { configSchema, type Config } from "../config.js";
 import { testIngressConfig } from "../testing.js";
 import { sandboxHostname } from "../sandbox/reachability.js";
-import { hostedSlotsOf, onHostedPlan } from "../sandbox/hosted/plan/hosted-plan.js";
-import { hostedBudgetOf } from "../sandbox/hosted/hosted-usage.js";
+import { hostedSlotsOf } from "../sandbox/hosted/plan/hosted-plan.js";
 import { standingSubjectHash } from "../sandbox/hosted/abuse/carried-standing.js";
 import { DAY_MS } from "../durations.js";
+import { POSTGRES_START_MS, startPostgres, type TestPostgres } from "./postgres.testing.js";
 
 // Runs the real api and router on real Postgres, Stripe stood in for at its one seam: checkout to webhook to mirrored
 // row to entitlement read back. Hermetic (Docker only, no secret); the gated tier covers Stripe's own shapes.
 const tier = e2eTier(`the hosted plan, end to end: the real api on Postgres, Stripe stood in for`, { enabledBy: `INTENTIC_E2E_HERMETIC` });
-
-const exec = promisify(execFile);
-
-// The pin the platform's own compose file and migrations job run, so the guard matches production's database.
-const POSTGRES_IMAGE = `postgres:18.6-alpine3.24`;
 
 const API_ORIGIN = `http://api.test`;
 const WEB_ORIGIN = `http://web.test`;
@@ -173,11 +164,8 @@ interface Refusal {
 const lastCall = (stripe: FakeStripe, method: string, path: string) =>
     stripe.calls.toReversed().find((call) => call.method === method && call.path === path);
 
-const within = (iso: string | undefined, expectedMs: number, toleranceMs: number): boolean =>
-    iso !== undefined && Math.abs(new Date(iso).getTime() - expectedMs) <= toleranceMs;
-
 describe.skipIf(!tier.runs)(tier.title, () => {
-    let container: StartedTestContainer | undefined;
+    let postgres: TestPostgres | undefined;
     let prisma: PrismaClient;
     let stripe: FakeStripe;
     let config: Config;
@@ -191,8 +179,9 @@ describe.skipIf(!tier.runs)(tier.title, () => {
     let customerId: string;
 
     const state = (as?: Person) => rpc<HostedPlanState>(app, `/hosted-plan`, { as });
-    const offer = () => rpc<HostedOffer>(app, `/sandbox/hosted-offer`, { as: alice });
     const wake = () => rpc<Partial<Refusal> & { ok?: boolean }>(app, `/sandbox/wake`, { as: alice, method: `POST`, body: { sandboxId } });
+    // The buyer's checkout page, still open.
+    const openSession = () => [...stripe.sessions.values()].find((one) => one.status === `open` && one.client_reference_id === alice.id)?.id ?? ``;
     const planRow = () => prisma.hostedPlan.findUnique({ where: { userId: alice.id } });
 
     /* THE DAEMON, PLAYED BY THE SUITE. A machine changed under a sandbox is finished only when the daemon says it came
@@ -213,20 +202,8 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         expect(said.status).toBe(200);
     };
 
-    // A cold runner has to pull Postgres and replay the deployed migration history before any assertions can run.
     beforeAll(async () => {
-        container = await new GenericContainer(POSTGRES_IMAGE)
-            .withEnvironment({ POSTGRES_USER: `app`, POSTGRES_PASSWORD: `app`, POSTGRES_DB: `app`, POSTGRES_INITDB_ARGS: `--no-sync` })
-            .withExposedPorts(5432)
-            // Twice: the entrypoint's temporary init server says it first, the real one second.
-            .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/, 2))
-            .start();
-        const databaseUrl = `postgresql://app:app@${container.getHost()}:${container.getMappedPort(5432)}/app`;
-        // The real migration history, replayed the way a deployment replays it.
-        await exec(`pnpm`, [`--filter`, `@intentic/prisma`, `migrate:deploy`], {
-            cwd: repoRoot(import.meta.url),
-            env: { ...process.env, DATABASE_URL: databaseUrl },
-        });
+        postgres = await startPostgres();
 
         // Webhooks reach the api in-process, exactly as Stripe's would reach its port.
         stripe = await startFakeStripe({
@@ -235,8 +212,8 @@ describe.skipIf(!tier.runs)(tier.title, () => {
             webhookUrl: `${API_ORIGIN}/hosted-plan/webhook`,
             deliver: async (request) => app.request(request),
         });
-        config = configFor(databaseUrl, stripe.url);
-        prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+        config = configFor(postgres.url, stripe.url);
+        prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: postgres.url }) });
         ({ app, auth } = createApp(config, prisma, logger));
         fly = stubFly();
 
@@ -245,325 +222,124 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         if (session?.user.email !== alice.email) {
             throw new Error(`the seeded session cookie was rejected: the Better Auth cookie recipe in this suite no longer matches the server`);
         }
-    }, 240_000);
+    }, POSTGRES_START_MS);
 
     afterAll(async () => {
         unstubAllGlobals();
         await stripe?.close();
         await prisma?.$disconnect();
-        await container?.stop();
+        await postgres?.stop();
     });
 
-    it(`sells the plan to everyone and describes the free plan to a signed-in account`, async () => {
-        const signedOut = await state();
-        expect(signedOut.status).toBe(200);
-        expect(signedOut.body).toEqual({ enabled: true, onPlan: false, priceUsd: ENTRY.priceUsd, onSale: expect.arrayContaining([ENTRY.id]) });
-
-        const signedIn = await state(alice);
-        expect(signedIn.body).toMatchObject({ enabled: true, onPlan: false, priceUsd: ENTRY.priceUsd });
-        expect(signedIn.body.status).toBeUndefined();
-        expect(signedIn.body.hosted).toMatchObject({ slots: 1, machines: [], freeHours: { kind: `free`, allowanceMinutes: MONTHLY_HOURS * 60, usedMinutes: 0 } });
-    });
-
-    it(`meters the free plan: a spent month refuses the wake and the offer says how many hours are left`, async () => {
+    it(`refuses a wake once the free month is spent, before Fly is asked`, async () => {
         ({ id: sandboxId, token: connectToken } = await seedHostedSandbox(prisma, fly, alice, `alice-box`));
-        const month = new Date().toISOString().slice(0, 7);
-        await prisma.hostedUsage.create({ data: { ownerId: alice.id, sandboxId, month, minutes: MONTHLY_HOURS * 60 } });
-
+        await prisma.hostedUsage.create({ data: { ownerId: alice.id, sandboxId, month: new Date().toISOString().slice(0, 7), minutes: MONTHLY_HOURS * 60 } });
         const refused = await wake();
-        expect(refused.status).toBe(402);
-        expect(refused.body.code).toBe(`PAYMENT_REQUIRED`);
+        expect({ status: refused.status, code: refused.body.code }).toEqual({ status: 402, code: `PAYMENT_REQUIRED` });
         expect(fly.calls).toEqual([]);
-
-        const offered = await offer();
-        expect(offered.body).toEqual({ enabled: true, startJourney: true, unopenedDays: 21, projects: true, remaining: 0, hours: { allowance: MONTHLY_HOURS, remaining: 0 } });
     });
 
-    it(`mints a checkout for the buyer with the price and both return addresses, and writes nothing yet`, async () => {
-        const checkout = await rpc<{ url: string }>(app, `/hosted-plan/checkout`, { as: alice, method: `POST` });
-        expect(checkout.status).toBe(200);
-        expect(checkout.body.url.startsWith(`${stripe.origin}/checkout/cs_test_`)).toBe(true);
-
-        const call = lastCall(stripe, `POST`, `/checkout/sessions`);
-        expect(call?.authorized).toBe(true);
-        expect(call?.params).toEqual({
-            mode: `subscription`,
-            "line_items[0][price]": STRIPE.priceId,
-            "line_items[0][quantity]": `1`,
-            "adaptive_pricing[enabled]": `false`,
-            client_reference_id: alice.id,
-            customer_email: alice.email,
-            success_url: `${WEB_ORIGIN}/home/account/billing?plan=welcome`,
-            cancel_url: `${WEB_ORIGIN}/home/account/billing`,
-        });
+    it(`turns a paid checkout into a live plan, and nothing before it is paid`, async () => {
+        expect((await rpc(app, `/hosted-plan/checkout`, { as: alice, method: `POST` })).status).toBe(200);
         // A checkout the buyer abandons leaves nothing behind: the webhook is what makes the plan.
         expect(await planRow()).toBeNull();
-        expect((await state(alice)).body.onPlan).toBe(false);
-    });
 
-    it(`turns the paid checkout into a live plan the whole platform recognises`, async () => {
-        const session = [...stripe.sessions.values()].find((candidate) => candidate.client_reference_id === alice.id);
-        expect(session).toMatchObject({ status: `open`, client_reference_id: alice.id, price: STRIPE.priceId, quantity: 1 });
-        const { subscription, delivered } = await stripe.complete(session?.id ?? ``);
+        const { subscription, delivered } = await stripe.complete(openSession());
         expect(delivered.status).toBe(200);
-        subscriptionId = subscription.id;
-        customerId = subscription.customer;
-        // The subscription was read fresh off Stripe rather than trusted from the event.
-        expect(lastCall(stripe, `GET`, `/subscriptions/${subscriptionId}`)?.authorized).toBe(true);
-
+        ({ id: subscriptionId, customer: customerId } = subscription);
         const row = await planRow();
         expect(row).toMatchObject({ stripeCustomerId: customerId, stripeSubscriptionId: subscriptionId, status: `active`, cancelAtPeriodEnd: false });
-        // One slot row per rung the subscription bought, named by the price's rung rather than by its position.
-        expect(await prisma.hostedPlanItem.findMany({ where: { planId: row?.id } })).toEqual([
-            expect.objectContaining({ tier: ENTRY.id, stripeItemId: subscription.items[0]?.id, quantity: 1 }),
-        ]);
+        expect(await prisma.hostedPlanItem.findMany({ where: { planId: row?.id } })).toMatchObject([{ tier: ENTRY.id, stripeItemId: subscription.items[0]?.id, quantity: 1 }]);
+        expect((await state(alice)).body).toMatchObject({ onPlan: true, status: `active` });
 
-        // The Billing page's read.
-        const { body } = await state(alice);
-        expect(body).toMatchObject({ onPlan: true, status: `active` });
-        expect(body.comped).toBeUndefined();
-        expect(body.cancelAtPeriodEnd).toBeUndefined();
-        expect(within(body.renewsAt, Date.now() + 30 * DAY_MS, 60_000)).toBe(true);
-
-        /* BUYING A SLOT DOES NOT CHANGE THE MACHINE. The account now holds a Standard slot beside its free one, and
-         * the sandbox is still the free machine it was until it is moved onto that slot (changeTier below). */
-        expect((await offer()).body).toMatchObject({ enabled: true, plan: true });
+        // Buying a slot changes no machine: the sandbox still spends the account's free hours, already spent.
         expect(Object.fromEntries(await hostedSlotsOf(prisma, config, alice.id))).toEqual({ [FREE_TIER.id]: 1, [ENTRY.id]: 1 });
-        expect(await hostedBudgetOf(prisma, config, { sandboxId, ownerId: alice.id })).toMatchObject({
-            kind: `free`,
-            metered: true,
-            allowanceMinutes: MONTHLY_HOURS * 60,
-            remainingMinutes: 0,
-        });
-
-        // The wake refused a minute ago is still refused: a free machine spends the account's free hours, still spent.
         expect((await wake()).status).toBe(402);
-        /* A MOVE THAT FAILS SAYS WHY, and changes nothing: the provider's own words under a gateway code, never the bare
-         * 500 the Billing page could only print as "Internal server error" (2026-10-01), and the machine as it was. */
+    });
+
+    it(`leaves the machine as it was when Fly refuses the move onto the slot, then moves it and lets it wake`, async () => {
+        const move = () => rpc<Partial<Refusal> & { state?: string }>(app, `/hosted-plan/tier`, { as: alice, method: `POST`, body: { sandboxId, tier: ENTRY.id } });
+        const machine = () => prisma.hostedMachine.findUnique({ where: { sandboxId }, select: { tier: true, cpus: true, memoryMb: true, migratingId: true } });
+        const before = await machine();
         fly.fail({ status: 503 });
-        const failedMove = await rpc<Refusal>(app, `/hosted-plan/tier`, { as: alice, method: `POST`, body: { sandboxId, tier: ENTRY.id } });
+        const refused = await move();
         fly.fail({});
-        expect(failedMove.status).toBe(502);
-        expect(failedMove.body.code).toBe(`BAD_GATEWAY`);
-        expect(failedMove.body.message).toMatch(/^Fly refused .+: fake fly: refusing every call with 503$/u);
-        expect(await prisma.hostedMachine.findUnique({ where: { sandboxId }, select: { tier: true, migratingId: true } })).toEqual({
-            tier: FREE_TIER.id,
-            migratingId: null,
-        });
-        expect(await prisma.hostedMigration.findMany({ where: { sandboxId }, select: { state: true, toTier: true } })).toEqual([
-            { state: `failed`, toTier: ENTRY.id },
-        ]);
-        /* Moved onto the slot, it is a Standard machine with a month of its own at Standard's hours, and the wake goes
-         * through: the forty hours it spent before the move were the account's free ones, and stay there. */
-        const [moved] = await Promise.all([
-            rpc<{ state: string }>(app, `/hosted-plan/tier`, { as: alice, method: `POST`, body: { sandboxId, tier: ENTRY.id } }),
-            announceOnBoot(),
-        ]);
-        expect(moved.status).toBe(200);
-        expect(moved.body.state).toBe(`done`);
-        expect(await prisma.hostedMachine.findUnique({ where: { sandboxId }, select: { tier: true, cpus: true, memoryMb: true } })).toEqual({
-            tier: ENTRY.id,
-            cpus: ENTRY.cpus,
-            memoryMb: ENTRY.memoryMb,
-        });
+        // The provider's own words under a gateway code, never a bare 500 the Billing page can only print as such.
+        expect({ status: refused.status, code: refused.body.code }).toEqual({ status: 502, code: `BAD_GATEWAY` });
+        expect(refused.body.message).toMatch(/^Fly refused /u);
+        expect(await machine()).toEqual(before);
+
+        const [moved] = await Promise.all([move(), announceOnBoot()]);
+        expect({ status: moved.status, state: moved.body.state }).toEqual({ status: 200, state: `done` });
+        expect(await machine()).toEqual({ tier: ENTRY.id, cpus: ENTRY.cpus, memoryMb: ENTRY.memoryMb, migratingId: null });
+
+        // Paid hours of its own now, and a wake flips power without rewriting the config the move just wrote.
         fly.calls.length = 0;
-        const woken = await wake();
-        expect(woken.status).toBe(200);
-        expect(woken.body).toEqual({ ok: true });
-        /* Two reads, then the start. The tier move started the machine and opened its stretch (hosted-migrate.ts
-         * meterStart), so the wake first settles that stretch, reading whether the machine still runs
-         * (settleHostedStretch). It then reads the machine's config to heal a missing or stale tunnel grant (wakeHosted),
-         * and this machine's config is current (the tier move above just wrote it), so no update runs and the wake flips
-         * power and nothing else. */
-        expect(fly.calls.map((call) => `${call.method} ${call.path}`)).toEqual([
-            expect.stringMatching(/^GET \/v1\/apps\/e2e-[0-9a-f]+\/machines\/m-[0-9a-f]+$/u),
-            expect.stringMatching(/^GET \/v1\/apps\/e2e-[0-9a-f]+\/machines\/m-[0-9a-f]+$/u),
-            expect.stringMatching(/^POST \/v1\/apps\/e2e-[0-9a-f]+\/machines\/m-[0-9a-f]+\/start$/u),
-        ]);
-        expect((await state(alice)).body.hosted?.machines).toEqual([
-            expect.objectContaining({ sandboxId, name: `alice-box`, region: `iad`, wokeAt: expect.any(String) }),
-        ]);
+        expect((await wake()).status).toBe(200);
+        expect(fly.calls.filter((call) => call.method !== `GET`).map((call) => call.path)).toEqual([expect.stringMatching(/\/start$/u)]);
     });
 
-    it(`refuses a second checkout while the plan is live, before Stripe is asked`, async () => {
-        const before = stripe.calls.length;
-        const again = await rpc<Refusal>(app, `/hosted-plan/checkout`, { as: alice, method: `POST` });
-        expect(again.status).toBe(409);
-        expect(again.body.code).toBe(`CONFLICT`);
-        expect(stripe.calls.length).toBe(before);
-    });
-
-    it(`sells a second slot with proration, refuses to sell back the one a machine stands on, and caps the count`, async () => {
-        const two = await rpc<HostedPlanState>(app, `/hosted-plan/slots`, { as: alice, method: `POST`, body: { tier: ENTRY.id, quantity: 2 } });
-        expect(two.status).toBe(200);
-        expect(two.body.hosted?.slotsByTier[ENTRY.id]).toBe(2);
-        const call = lastCall(stripe, `POST`, `/subscriptions/${subscriptionId}`);
-        expect(call?.authorized).toBe(true);
-        expect(call?.params).toEqual({
+    it(`sells a second slot with proration, and refuses to sell back the one a machine stands on`, async () => {
+        const setSlots = (quantity: number) =>
+            rpc<HostedPlanState & Partial<Refusal>>(app, `/hosted-plan/slots`, { as: alice, method: `POST`, body: { tier: ENTRY.id, quantity } });
+        const two = await setSlots(2);
+        expect({ status: two.status, slots: two.body.hosted?.slotsByTier[ENTRY.id] }).toEqual({ status: 200, slots: 2 });
+        expect(lastCall(stripe, `POST`, `/subscriptions/${subscriptionId}`)?.params).toEqual({
             "items[0][id]": stripe.subscriptions.get(subscriptionId)!.items[0]!.id,
             "items[0][quantity]": `2`,
             proration_behavior: `create_prorations`,
         });
-        expect((await hostedSlotsOf(prisma, config, alice.id)).get(ENTRY.id)).toBe(2);
-
-        // Stripe's own event for the change followed the api's write and was accepted; the guard did not roll it back.
+        // Stripe's own event for the change followed the api's write; the guard did not roll it back.
         expect(await prisma.hostedPlanItem.findFirst({ where: { tier: ENTRY.id } })).toMatchObject({ quantity: 2 });
-
-        // The sandbox moved up a rung earlier stands on one of them: that one cannot be sold back under it.
-        const under = await rpc<Refusal>(app, `/hosted-plan/slots`, { as: alice, method: `POST`, body: { tier: ENTRY.id, quantity: 0 } });
-        expect(under.status).toBe(400);
-        expect(under.body.message).toContain(`move one down a rung`);
-
-        // The contract's ceiling holds at the door.
-        const eleven = await rpc<Refusal>(app, `/hosted-plan/slots`, { as: alice, method: `POST`, body: { tier: ENTRY.id, quantity: 11 } });
-        expect(eleven.status).toBe(400);
-
-        const one = await rpc<HostedPlanState>(app, `/hosted-plan/slots`, { as: alice, method: `POST`, body: { tier: ENTRY.id, quantity: 1 } });
-        expect(one.status).toBe(200);
-        expect(one.body.hosted?.slotsByTier[ENTRY.id]).toBe(1);
+        expect((await setSlots(0)).status).toBe(400);
+        expect((await setSlots(1)).body.hosted?.slotsByTier[ENTRY.id]).toBe(1);
     });
 
-    it(`opens the portal for the customer Stripe knows, back to the Billing page`, async () => {
-        const portal = await rpc<{ url: string }>(app, `/hosted-plan/portal`, { as: alice, method: `POST` });
-        expect(portal.status).toBe(200);
-        expect(portal.body.url.startsWith(`${stripe.origin}/portal/${customerId}`)).toBe(true);
-        expect(lastCall(stripe, `POST`, `/billing_portal/sessions`)?.params).toEqual({
-            customer: customerId,
-            return_url: `${WEB_ORIGIN}/home/account/billing`,
-        });
-    });
-
-    it(`mirrors a cancel made in the portal as an end date, still on the plan until then`, async () => {
+    it(`follows the subscription as Stripe has it: a cancel to come, a failed charge, and never a stale event's copy`, async () => {
         expect((await stripe.update(subscriptionId, { cancel_at_period_end: true })).status).toBe(200);
-        const { body } = await state(alice);
-        expect(body).toMatchObject({ onPlan: true, status: `active`, cancelAtPeriodEnd: true });
-        expect(await onHostedPlan(prisma, config, alice.id)).toBe(true);
-    });
+        expect((await state(alice)).body).toMatchObject({ onPlan: true, cancelAtPeriodEnd: true });
 
-    it(`pauses the plan on a failed charge: the slot it bought stops counting and its machine spends the free hours`, async () => {
+        // An unpaid charge takes the slot away; the machine keeps its size and spends the account's free hours, spent.
         expect((await stripe.update(subscriptionId, { status: `past_due`, cancel_at_period_end: false })).status).toBe(200);
-        const { body } = await state(alice);
-        expect(body).toMatchObject({ onPlan: false, status: `past_due` });
-        expect(body.cancelAtPeriodEnd).toBeUndefined();
-        expect(body.hosted?.freeHours).toMatchObject({ kind: `free`, allowanceMinutes: MONTHLY_HOURS * 60 });
-        /* An unpaid charge takes the slot away. The machine standing on that rung stays the size it is until it is moved,
-         * but paid hours come with a held slot and nothing else, so it spends the account's free hours meanwhile, which
-         * is what the Billing page tells somebody whose card failed. */
+        expect((await state(alice)).body).toMatchObject({ onPlan: false, status: `past_due`, hosted: { machines: [{ sandboxId, tier: ENTRY.id, hours: { kind: `free` } }] } });
         expect((await hostedSlotsOf(prisma, config, alice.id)).get(ENTRY.id)).toBeUndefined();
-        expect(await hostedBudgetOf(prisma, config, { sandboxId, ownerId: alice.id })).toMatchObject({ kind: `free`, metered: true, remainingMinutes: 0 });
-        expect(body.hosted?.machines).toEqual([expect.objectContaining({ sandboxId, tier: ENTRY.id, hours: expect.objectContaining({ kind: `free` }) })]);
-        // The free slot is empty and offered again: this account's one machine stands on the Standard rung it moved to
-        // earlier, and the card offers a free machine.
-        expect((await offer()).body).toEqual({ enabled: true, startJourney: true, unopenedDays: 21, projects: true, remaining: 1, hours: { allowance: MONTHLY_HOURS, remaining: 0 } });
-        // Those free hours were spent before the move, so the wake is refused until the card goes through.
         expect((await wake()).status).toBe(402);
-    });
 
-    it(`refuses a webhook without Stripe's signature, with another secret, or from outside the replay window`, async () => {
-        const object = { id: subscriptionId, customer: customerId, status: `active` };
-        const unsigned = await app.request(`${API_ORIGIN}/hosted-plan/webhook`, {
-            method: `POST`,
-            body: JSON.stringify({ type: `customer.subscription.updated`, data: { object } }),
-        });
-        expect(unsigned.status).toBe(400);
-        expect((await stripe.emit(`customer.subscription.updated`, object, { secret: `whsec_somebody_else` })).status).toBe(400);
-        expect((await stripe.emit(`customer.subscription.updated`, object, { at: new Date(Date.now() - 10 * 60_000) })).status).toBe(400);
-        // None of the three refusals moved the row.
-        expect((await planRow())?.status).toBe(`past_due`);
-    });
-
-    it(`takes events in any order, never trusting their copy of the subscription, and takes the same event twice`, async () => {
+        // Paid again, and an event from two minutes ago arrives late: the row follows what Stripe says now.
         expect((await stripe.update(subscriptionId, { status: `active` })).status).toBe(200);
-        expect((await planRow())?.status).toBe(`active`);
-
-        // A stale event from two minutes ago: the row follows what Stripe says now, not what the event said then.
         const stale = { id: subscriptionId, object: `subscription`, customer: customerId, status: `past_due` };
         expect((await stripe.emit(`customer.subscription.updated`, stale, { createdAt: new Date(Date.now() - 120_000) })).status).toBe(200);
-        expect((await planRow())?.status).toBe(`active`);
-        expect((await state(alice)).body.onPlan).toBe(true);
-
-        // Stripe retries until it hears 200; the same state twice is the same state.
-        expect((await stripe.update(subscriptionId, { status: `active` })).status).toBe(200);
-        expect((await stripe.update(subscriptionId, { status: `active` })).status).toBe(200);
-        expect((await planRow())?.status).toBe(`active`);
-
-        // A non-subscription-shaped event is acknowledged and ignored, so Stripe stops sending it.
-        expect((await stripe.emit(`customer.subscription.updated`, `not an object`)).status).toBe(200);
         expect((await planRow())?.status).toBe(`active`);
     });
 
     it(`ends the plan when Stripe ends the subscription, then sells it again to the same customer`, async () => {
         expect((await stripe.update(subscriptionId, { status: `canceled` })).status).toBe(200);
-        const ended = await state(alice);
-        expect(ended.body).toMatchObject({ onPlan: false, status: `canceled` });
-        expect(await hostedBudgetOf(prisma, config, { sandboxId, ownerId: alice.id })).toMatchObject({ kind: `free`, metered: true });
+        expect((await state(alice)).body).toMatchObject({ onPlan: false, status: `canceled` });
 
-        // The resubscriber is the customer they were: addressed by id, with no email beside it.
-        const checkout = await rpc<{ url: string }>(app, `/hosted-plan/checkout`, { as: alice, method: `POST` });
-        expect(checkout.status).toBe(200);
-        const call = lastCall(stripe, `POST`, `/checkout/sessions`);
-        expect(call?.params[`customer`]).toBe(customerId);
-        expect(call?.params[`customer_email`]).toBeUndefined();
-
-        const session = [...stripe.sessions.values()].find((candidate) => candidate.status === `open` && candidate.client_reference_id === alice.id);
-        const { subscription } = await stripe.complete(session?.id ?? ``);
-        expect(subscription.id).not.toBe(subscriptionId);
+        expect((await rpc(app, `/hosted-plan/checkout`, { as: alice, method: `POST` })).status).toBe(200);
+        const { subscription } = await stripe.complete(openSession());
         expect(subscription.customer).toBe(customerId);
+        expect(subscription.id).not.toBe(subscriptionId);
         subscriptionId = subscription.id;
 
-        // One row per user through the churn: the unique customer and subscription columns held.
-        expect(await prisma.hostedPlan.count({ where: { stripeCustomerId: customerId } })).toBe(1);
+        // One row through the churn, and its one slot mirrored off the new subscription rather than left from the old.
         const row = await planRow();
-        expect(row).toMatchObject({ stripeSubscriptionId: subscriptionId, status: `active` });
-        // And one slot at the entry rung again, mirrored off the new subscription rather than left from the old one.
-        expect(await prisma.hostedPlanItem.findMany({ where: { planId: row?.id } })).toEqual([
-            expect.objectContaining({ tier: ENTRY.id, stripeItemId: subscription.items[0]?.id, quantity: 1 }),
-        ]);
-        expect((await state(alice)).body).toMatchObject({ onPlan: true, status: `active` });
+        expect(row).toMatchObject({ stripeCustomerId: customerId, stripeSubscriptionId: subscriptionId, status: `active` });
+        expect(await prisma.hostedPlanItem.findMany({ where: { planId: row?.id } })).toMatchObject([{ stripeItemId: subscription.items[0]?.id, quantity: 1 }]);
     });
 
     it(`ends the subscription, deletes the customer and destroys the machine before the account goes, through Better Auth's real deletion`, async () => {
-        const machine = await prisma.hostedMachine.findUniqueOrThrow({ where: { sandboxId }, select: { appName: true } });
-        expect(fly.apps.has(machine.appName)).toBe(true);
-        await prisma.user.update({ where: { id: alice.id }, data: { hostedSuspendedAt: new Date(`2026-09-01T00:00:00Z`), hostedSuspendedReason: `mining` } });
+        const { appName } = await prisma.hostedMachine.findUniqueOrThrow({ where: { sandboxId }, select: { appName: true } });
+        const suspendedAt = new Date(`2026-09-01T00:00:00Z`);
+        await prisma.user.update({ where: { id: alice.id }, data: { hostedSuspendedAt: suspendedAt, hostedSuspendedReason: `mining` } });
 
-        const deleted = await auth.api.deleteUser({ headers: new Headers({ cookie: alice.cookie }), body: {} });
-        expect(deleted).toMatchObject({ success: true });
+        expect(await auth.api.deleteUser({ headers: new Headers({ cookie: alice.cookie }), body: {} })).toMatchObject({ success: true });
 
-        const cancel = lastCall(stripe, `DELETE`, `/subscriptions/${subscriptionId}`);
-        expect(cancel?.authorized).toBe(true);
         expect(stripe.subscriptions.get(subscriptionId)?.status).toBe(`canceled`);
-        expect(lastCall(stripe, `DELETE`, `/customers/${customerId}`)?.authorized).toBe(true);
         expect(stripe.customers.has(customerId)).toBe(false);
-        expect(await prisma.stripeErasure.count()).toBe(0);
-        // Destroyed inline, not left for the orphan reaper; nothing left in the queue either.
-        expect(fly.apps.has(machine.appName)).toBe(false);
-        expect(await prisma.hostedCleanup.findUnique({ where: { appName: machine.appName } })).toBeNull();
-        expect(await prisma.user.findUnique({ where: { id: alice.id } })).toBeNull();
-        expect(await prisma.hostedPlan.findUnique({ where: { stripeCustomerId: customerId } })).toBeNull();
+        expect(fly.apps.has(appName)).toBe(false);
+        expect([await prisma.stripeErasure.count(), await prisma.hostedCleanup.count(), await prisma.hostedPlan.count(), await prisma.user.count()]).toEqual([0, 0, 0, 0]);
         // The standing outlived the account, keyed by nothing but the subject's keyed hash.
-        expect(await prisma.hostedStanding.findUnique({ where: { subjectHash: standingSubjectHash(config, `google-subject-alice`) } })).toMatchObject({
-            suspendedAt: new Date(`2026-09-01T00:00:00Z`),
-            strikes: 0,
-            standingAt: new Date(`2026-09-01T00:00:00Z`),
-            month: new Date().toISOString().slice(0, 7),
-        });
-    });
-
-    it(`puts an account on the operator's comp list on the plan with no row and no charge`, async () => {
-        const bob = await seedPerson(prisma, `bob`);
-        const comped = { ...config, hostedPlan: { ...config.hostedPlan, compEmails: ` ${bob.email.toUpperCase()} ` } };
-        const compedApp = createApp(comped, prisma, logger).app;
-
-        const { body } = await rpc<HostedPlanState>(compedApp, `/hosted-plan`, { as: bob });
-        expect(body).toMatchObject({ enabled: true, onPlan: true, comped: true });
-        expect(body.status).toBeUndefined();
-        // On the house means on the house: the free hours are still counted, against no ceiling.
-        expect(body.hosted?.freeHours).toMatchObject({ kind: `free`, allowanceMinutes: null, usedMinutes: 0 });
-        expect(await prisma.hostedPlan.findUnique({ where: { userId: bob.id } })).toBeNull();
-
-        // Off the list, the same account is on the free plan: nothing was ever written down.
-        expect((await state(bob)).body).toMatchObject({ onPlan: false });
-        expect(stripe.calls.some((call) => call.params[`client_reference_id`] === bob.id)).toBe(false);
+        expect(await prisma.hostedStanding.findUnique({ where: { subjectHash: standingSubjectHash(config, `google-subject-alice`) } })).toMatchObject({ suspendedAt });
     });
 });

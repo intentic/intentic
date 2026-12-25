@@ -5,7 +5,7 @@ import { type GrantedTier, GrantedTierSchema } from "@intentic/sandbox-contract/
 import { errorMessage } from "@intentic/base/errors";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../context.js";
-import { requireRosterManager, requireUser, type RosterManager } from "../guards.js";
+import { requireRosterManager, requireUser } from "../guards.js";
 import { refuseWhenOrgHolds } from "../org/org-policy.js";
 import { inviteLink, sendInviteEmail } from "./email.js";
 import { INVITE_TTL_MS, inviteAcceptDecision, inviteStatus, rightsOnRow, storedGrant, toInviteRecord } from "./invites.js";
@@ -37,34 +37,43 @@ const deliverInvite = async (
     }
 };
 
-// Refuses a change the manager may not make to this person's access (`peopleChangeRefusal`, the daemon's own bound), in
-// its words. Only People & access alone is ever refused; the owner and Full access change anyone's.
-const refuseChange = (manager: RosterManager, target: Parameters<typeof peopleChangeRefusal>[1]) => {
-    const refusal = peopleChangeRefusal(manager, target);
-    if (refusal !== undefined) {
-        throw new ORPCError(`FORBIDDEN`, { message: refusal });
-    }
+/* What every change to one person's access starts from: the sandbox the caller may manage, the person's address and row,
+ * and `refuse`, the bound on what the caller may do to them. */
+const personOf = async (context: OrpcContext, input: { readonly sandboxId: string; readonly email: string }) => {
+    const { sandbox, manager } = await requireRosterManager(context, input.sandboxId);
+    await refuseWhenOrgHolds(context.prisma, sandbox, `access`);
+    const email = input.email.toLowerCase();
+    const row = await context.prisma.sandboxMember.findUnique({ where: { sandboxId_email: { sandboxId: sandbox.id, email } } });
+    const before = row === null ? undefined : storedGrant(row);
+    // Refuses a change the manager may not make to this person's access (`peopleChangeRefusal`, the daemon's own bound),
+    // in its words. Only People & access alone is ever refused; the owner and Full access change anyone's.
+    const refuse = (after?: Parameters<typeof peopleChangeRefusal>[1][`after`]) => {
+        const refusal = peopleChangeRefusal(manager, { email, before, after });
+        if (refusal !== undefined) {
+            throw new ORPCError(`FORBIDDEN`, { message: refusal });
+        }
+    };
+    return { sandbox, email, row, before, refuse };
 };
+
+// A fresh link and how long it opens; the one before it stops working once this is on the row.
+const freshLink = () => ({ inviteToken: randomBytes(32).toString(`base64url`), inviteExpiresAt: new Date(Date.now() + INVITE_TTL_MS) });
 
 // Re-grades an invitee's tier, and their rights when `manages` is given (absent keeps the row's); mirror-only, the
 // daemon's own grant is pushed separately by the manager's browser. One handler for setTier and its older name.
 const setTier = async (context: OrpcContext, input: { readonly sandboxId: string; readonly email: string; readonly tier: GrantedTier; readonly manages?: ManageRight[] | undefined }) => {
-    const { sandbox, manager } = await requireRosterManager(context, input.sandboxId);
-    await refuseWhenOrgHolds(context.prisma, sandbox, `access`);
-    const email = input.email.toLowerCase();
-    const existing = await context.prisma.sandboxMember.findUnique({ where: { sandboxId_email: { sandboxId: sandbox.id, email } } });
-    if (!existing) {
+    const { sandbox, email, row, before, refuse } = await personOf(context, input);
+    if (row === null) {
         throw new ORPCError(`NOT_FOUND`, { message: `No invite for ${email}.` });
     }
-    const before = storedGrant(existing);
-    refuseChange(manager, { email, before, after: { tier: input.tier, manages: input.manages } });
-    const manages = rightsOnRow(input.tier, input.manages ?? before.manages);
-    await context.prisma.sandboxMember.update({ where: { id: existing.id }, data: { tier: input.tier, manages } });
+    refuse({ tier: input.tier, manages: input.manages });
+    const manages = rightsOnRow(input.tier, input.manages ?? before?.manages ?? []);
+    await context.prisma.sandboxMember.update({ where: { id: row.id }, data: { tier: input.tier, manages } });
     return listInvites(context, sandbox.id);
 };
 
 // Every roster route is for whoever manages access (guards.ts `requireRosterManager`): the owner, Full access, or People
-// & access. Each change is bounded by `refuseChange`; the daemon's authorized list is pushed separately by that person's
+// & access. Each change is bounded by `personOf`; the daemon's authorized list is pushed separately by that person's
 // browser, which the daemon bounds the same way.
 export const inviteRoutes = {
     // The sandbox's roster, for anyone who manages its access.
@@ -76,46 +85,36 @@ export const inviteRoutes = {
     // `manages` absent keeps a re-invited row's rights, none for a new one.
     create: os.invite.create.handler(async ({ context, input }) => {
         const user = requireUser(context);
-        const { sandbox, manager } = await requireRosterManager(context, input.sandboxId);
-        await refuseWhenOrgHolds(context.prisma, sandbox, `access`);
-        const email = input.email.toLowerCase();
-        const existing = await context.prisma.sandboxMember.findUnique({ where: { sandboxId_email: { sandboxId: sandbox.id, email } } });
-        if (existing?.acceptedAt) {
+        const { sandbox, email, row, before, refuse } = await personOf(context, input);
+        if (row?.acceptedAt) {
             throw new ORPCError(`CONFLICT`, { message: `${email} already has access to this sandbox.` });
         }
-        const before = existing ? storedGrant(existing) : undefined;
-        refuseChange(manager, { email, before, after: { tier: input.tier, manages: input.manages } });
+        refuse({ tier: input.tier, manages: input.manages });
         const manages = rightsOnRow(input.tier, input.manages ?? before?.manages ?? []);
-        const token = randomBytes(32).toString(`base64url`);
-        const inviteExpiresAt = new Date(Date.now() + INVITE_TTL_MS);
+        const link = freshLink();
         await context.prisma.sandboxMember.upsert({
             where: { sandboxId_email: { sandboxId: sandbox.id, email } },
-            create: { sandboxId: sandbox.id, email, tier: input.tier, manages, inviteToken: token, inviteExpiresAt },
-            update: { tier: input.tier, manages, inviteToken: token, inviteExpiresAt },
+            create: { sandboxId: sandbox.id, email, tier: input.tier, manages, ...link },
+            update: { tier: input.tier, manages, ...link },
         });
-        const delivered = await deliverInvite(context, { to: email, sandboxName: sandbox.name, inviterName: user.name, token });
+        const delivered = await deliverInvite(context, { to: email, sandboxName: sandbox.name, inviterName: user.name, token: link.inviteToken });
         return { ...(await listInvites(context, sandbox.id)), ...delivered };
     }),
     // Mints a fresh token and expiry and emails again; only for a not-yet-accepted invitee. It changes no grant, but the
     // invitee must still be someone the manager may change.
     resend: os.invite.resend.handler(async ({ context, input }) => {
         const user = requireUser(context);
-        const { sandbox, manager } = await requireRosterManager(context, input.sandboxId);
-        await refuseWhenOrgHolds(context.prisma, sandbox, `access`);
-        const email = input.email.toLowerCase();
-        const existing = await context.prisma.sandboxMember.findUnique({ where: { sandboxId_email: { sandboxId: sandbox.id, email } } });
-        if (!existing) {
+        const { sandbox, email, row, before, refuse } = await personOf(context, input);
+        if (row === null || before === undefined) {
             throw new ORPCError(`NOT_FOUND`, { message: `No invite for ${email}.` });
         }
-        if (existing.acceptedAt) {
+        if (row.acceptedAt) {
             throw new ORPCError(`CONFLICT`, { message: `${email} has already accepted.` });
         }
-        const before = storedGrant(existing);
-        refuseChange(manager, { email, before, after: { tier: before.tier } });
-        const token = randomBytes(32).toString(`base64url`);
-        const inviteExpiresAt = new Date(Date.now() + INVITE_TTL_MS);
-        await context.prisma.sandboxMember.update({ where: { id: existing.id }, data: { inviteToken: token, inviteExpiresAt } });
-        const delivered = await deliverInvite(context, { to: email, sandboxName: sandbox.name, inviterName: user.name, token });
+        refuse({ tier: before.tier });
+        const link = freshLink();
+        await context.prisma.sandboxMember.update({ where: { id: row.id }, data: link });
+        const delivered = await deliverInvite(context, { to: email, sandboxName: sandbox.name, inviterName: user.name, token: link.inviteToken });
         return { ...(await listInvites(context, sandbox.id)), ...delivered };
     }),
     // Re-grades an invitee's tier, and their rights when `manages` is given (absent keeps the row's); mirror-only, the
@@ -126,11 +125,8 @@ export const inviteRoutes = {
     // Revokes access; the manager's browser then removes the email from the daemon's authorized list. Full access may
     // revoke their own row, which is them leaving.
     revoke: os.invite.revoke.handler(async ({ context, input }) => {
-        const { sandbox, manager } = await requireRosterManager(context, input.sandboxId);
-        await refuseWhenOrgHolds(context.prisma, sandbox, `access`);
-        const email = input.email.toLowerCase();
-        const existing = await context.prisma.sandboxMember.findUnique({ where: { sandboxId_email: { sandboxId: sandbox.id, email } } });
-        refuseChange(manager, { email, before: existing ? storedGrant(existing) : undefined });
+        const { sandbox, email, refuse } = await personOf(context, input);
+        refuse();
         await context.prisma.sandboxMember.deleteMany({ where: { sandboxId: sandbox.id, email } });
         return listInvites(context, sandbox.id);
     }),

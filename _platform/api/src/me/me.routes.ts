@@ -3,7 +3,7 @@ import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../context.js";
 import { requireUser } from "../guards.js";
 import { dataExportOf } from "./data-export.js";
-import { isInternalAccount } from "./internal-accounts.js";
+import { internalAccountMatcher } from "./internal-accounts.js";
 import { hasGoogleAccount, signInMethodsOf, signInOptionsOf } from "../sign-in.js";
 import { mailMessageReport } from "./message-report.js";
 import { patchedPreferences, storedPreferences } from "./preferences.js";
@@ -20,7 +20,7 @@ export const meRoutes = {
         return {
             ...user,
             signInMethods: signInMethodsOf(await hasGoogleAccount(context.prisma, user.id), context.config),
-            internal: isInternalAccount(context.config, user.email),
+            internal: internalAccountMatcher(context.config)(user.email),
         };
     }),
     // Sessionless: the login page reads it before anyone has signed in.

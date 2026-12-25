@@ -1,5 +1,5 @@
-import { hostCovers, normalizeHostPattern } from "@intentic/sandbox-contract/policy/secret-hosts";
-import { normalizeUsd, usdToAtomic } from "@intentic/sandbox-contract/x402";
+import { hostCovers } from "@intentic/sandbox-contract/policy/secret-hosts";
+import { usdToAtomic } from "@intentic/sandbox-contract/x402";
 
 /* THE OWNER'S POLICY AS THE SIGNER JUDGES IT (2026-12-21). Pure: the routes read the wallet row and the approval from the
  * database and hand them here, never a value the sandbox stated. Before this the signer held only the two caps, and the
@@ -85,23 +85,3 @@ export const approvalProblem = (approval: StoredApproval | null, expected: Appro
     }
     return undefined;
 };
-
-export type HostList = { readonly ok: true; readonly hosts: string[] } | { readonly ok: false; readonly invalid: string[] };
-
-// What the owner typed, as stored patterns: normalized, deduplicated; the entries that are no host pattern are named.
-export const hostListOf = (entries: readonly string[]): HostList => {
-    const hosts: string[] = [];
-    const invalid: string[] = [];
-    for (const entry of entries) {
-        const pattern = normalizeHostPattern(entry);
-        if (pattern === undefined) {
-            invalid.push(entry);
-        } else if (!hosts.includes(pattern)) {
-            hosts.push(pattern);
-        }
-    }
-    return invalid.length === 0 ? { ok: true, hosts } : { ok: false, invalid };
-};
-
-// One spelling of an owner's amount ("2" and "2.000" are "2.00").
-export const policyUsd = (usd: string): string => normalizeUsd(usd);

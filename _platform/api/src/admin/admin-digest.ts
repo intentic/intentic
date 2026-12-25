@@ -1,3 +1,4 @@
+import { escapeHtml } from "@intentic/base/escape";
 import type { Logger } from "pino";
 import type { PrismaClient } from "@intentic/prisma";
 import type { Config } from "../config.js";
@@ -24,7 +25,6 @@ export const sendAdminDigest = async (
     config: Config,
     logger: Logger,
     day: string,
-    now: () => Date = () => new Date(),
     extra: readonly AdminDigestLine[] = [],
 ): Promise<void> => {
     const admins = operatorEmails(config);
@@ -32,11 +32,11 @@ export const sendAdminDigest = async (
         return;
     }
     // A conditional update wins the once-per-day latch exactly once even if two replicas raced past the job lock.
-    const latch = await prisma.adminDailyStat.updateMany({ where: { day, digestAt: null }, data: { digestAt: now() } });
+    const latch = await prisma.adminDailyStat.updateMany({ where: { day, digestAt: null }, data: { digestAt: new Date() } });
     if (latch.count === 0) {
         return;
     }
-    const attention = await adminAttention(prisma, now);
+    const attention = await adminAttention(prisma);
     // The sweeps' own lines first: they are this morning's, and the feed's rows are in the panel anyway.
     const items: readonly AdminDigestLine[] = [...extra, ...attention.items];
     if (items.length === 0) {
@@ -48,7 +48,7 @@ export const sendAdminDigest = async (
         .slice(0, TOP_ITEMS)
         .map(
             (item) =>
-                `<li style="margin: 0.4rem 0;">${item.severity === `danger` ? `🔴` : `🟡`} ${item.title}${item.detail ? `<br/><span style="color:#888; font-size: 0.85rem;">${item.detail}</span>` : ``}</li>`,
+                `<li style="margin: 0.4rem 0;">${item.severity === `danger` ? `🔴` : `🟡`} ${escapeHtml(item.title)}${item.detail ? `<br/><span style="color:#888; font-size: 0.85rem;">${escapeHtml(item.detail)}</span>` : ``}</li>`,
         )
         .join(``);
     const more = items.length > TOP_ITEMS ? `<p style="color:#888;">…and ${items.length - TOP_ITEMS} more in the panel.</p>` : ``;

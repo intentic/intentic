@@ -1,10 +1,11 @@
 import type { MessageReport } from "@intentic/api-contract";
+import { escapeHtml } from "@intentic/base/escape";
 import type { PrismaClient } from "@intentic/prisma";
 import { ORPCError } from "@orpc/server";
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import { takeHourlyAllowance } from "../directory/hourly-allowance.js";
-import { escapeHtml, linkEmail, operatorEmails, sendMail } from "../mail.js";
+import { linkEmail, operatorEmails, sendMail } from "../mail.js";
 import { prismaCodeAllowances } from "../sign-in.js";
 
 /* A MESSAGE, AN AGENT'S OR A PERSON'S, REPORTED BY ITS READER (the Android app's message menu): mailed to the platform's operators

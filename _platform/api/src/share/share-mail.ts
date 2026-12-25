@@ -1,5 +1,6 @@
 import type { ShareReportBody } from "@intentic/api-contract/ingress";
-import { escapeHtml, linkEmail, operatorEmails } from "../mail.js";
+import { escapeHtml } from "@intentic/base/escape";
+import { linkEmail, operatorEmails } from "../mail.js";
 import type { ShareDeps } from "./share-context.js";
 
 /* WHAT THE SHARED LINKS MAIL, on mail.ts's frame: a sign-in code to an invited address, "<label> was opened" to an owner

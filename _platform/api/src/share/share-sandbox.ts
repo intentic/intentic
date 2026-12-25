@@ -1,4 +1,4 @@
-import { SHARE_FILES_MAX, type ShareCommitBody, type ShareCreateBody, type ShareSettingsBody, type ShareStatus } from "@intentic/api-contract/ingress";
+import { SHARE_FILES_MAX, type ShareAccess, type ShareCommitBody, type ShareCreateBody, type ShareSettingsBody, type ShareStatus } from "@intentic/api-contract/ingress";
 import { accessChangeRekeys, accessColumnsOf, blobVersionOf, shareStateAt, type ShareStatusRow, shareStatusOf } from "@intentic/api-contract/share-host";
 import { Prisma, type Share } from "@intentic/prisma";
 import { ishareManifestBlobId } from "@intentic/sandbox-contract/crypto";
@@ -24,6 +24,9 @@ export interface Refusal {
 export type Outcome<T> = { readonly ok: T } | Refusal;
 
 const refuse = (status: ContentfulStatusCode, error: string): Refusal => ({ status, error });
+
+// What an access is kept as in a share's row.
+const accessData = (access: ShareAccess) => ({ ...accessColumnsOf(access), invitees: [...accessColumnsOf(access).invitees] });
 
 const HOLDING_STATES = [`draft`, `live`];
 const STORAGE_REFUSAL = `this blob would take the share or the account past its storage`;
@@ -84,15 +87,13 @@ export const createShare = async (deps: ShareDeps, caller: Caller, body: ShareCr
     }
     // Bytes a share of this id once held go before the id is used again.
     await runSharePurges(deps.prisma, deps.store, deps.logger, { shareId: body.id });
-    const access = accessColumnsOf(body.access);
     try {
         await deps.prisma.share.create({
             data: {
                 id: body.id,
                 sandboxId: caller.id,
                 ownerId: caller.ownerId,
-                ...access,
-                invitees: [...access.invitees],
+                ...accessData(body.access),
                 expiresAt: body.expiresAt === null ? null : new Date(body.expiresAt),
                 notifyLabel: body.notifyLabel,
             },
@@ -239,17 +240,16 @@ const swapVersion = (deps: ShareDeps, share: Share, body: ShareCommitBody): Prom
         const { named, bytes } = blobs.ok;
         const data: Prisma.ShareUpdateManyMutationInput = { version: body.version, manifestBlobId: body.manifest, bytes, state: `live` };
         if (body.access !== undefined) {
-            const access = accessColumnsOf(body.access);
-            Object.assign(data, { ...access, invitees: [...access.invitees] });
+            Object.assign(data, accessData(body.access));
         }
         const moved = await tx.share.updateMany({ where: writable(share, deps.now()), data });
         if (moved.count === 0) {
             return refuse(409, `the share changed while this commit was made`);
         }
-        await tx.shareBlob.updateMany({ where: { shareId: share.id, blobId: { in: [...named] } }, data: { live: true } });
+        await tx.shareBlob.updateMany({ where: { shareId: share.id, blobId: { in: named } }, data: { live: true } });
         // A blob uploaded for a later version stays.
         const doomed = await tx.shareBlob.findMany({
-            where: { shareId: share.id, blobId: { notIn: [...named] }, version: { lte: body.version } },
+            where: { shareId: share.id, blobId: { notIn: named }, version: { lte: body.version } },
             select: { blobId: true, storageKey: true },
         });
         if (doomed.length > 0) {
@@ -258,7 +258,7 @@ const swapVersion = (deps: ShareDeps, share: Share, body: ShareCommitBody): Prom
         }
         if (body.access !== undefined) {
             // A code mailed to an address no longer invited opens nothing.
-            await tx.shareSignInCode.deleteMany({ where: { shareId: share.id, email: { notIn: [...accessColumnsOf(body.access).invitees] } } });
+            await tx.shareSignInCode.deleteMany({ where: { shareId: share.id, email: { notIn: accessData(body.access).invitees } } });
         }
         return { ok: true };
     });
@@ -283,9 +283,8 @@ export const changeSettings = async (deps: ShareDeps, share: Share, body: ShareS
     }
     const data: Prisma.ShareUpdateManyMutationInput = {};
     if (body.access !== undefined) {
-        const access = accessColumnsOf(body.access);
-        data.accessKind = access.accessKind;
-        data.invitees = [...access.invitees];
+        const { accessKind, invitees } = accessData(body.access);
+        Object.assign(data, { accessKind, invitees });
     }
     if (body.expiresAt !== undefined) {
         data.expiresAt = body.expiresAt === null ? null : new Date(body.expiresAt);
@@ -299,7 +298,7 @@ export const changeSettings = async (deps: ShareDeps, share: Share, body: ShareS
             return false;
         }
         if (body.access !== undefined) {
-            await tx.shareSignInCode.deleteMany({ where: { shareId: share.id, email: { notIn: [...accessColumnsOf(body.access).invitees] } } });
+            await tx.shareSignInCode.deleteMany({ where: { shareId: share.id, email: { notIn: accessData(body.access).invitees } } });
         }
         return true;
     });

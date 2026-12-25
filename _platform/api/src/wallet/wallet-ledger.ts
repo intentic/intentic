@@ -1,5 +1,6 @@
 import { type WalletPaymentRow, WalletPaymentRowSchema, type WalletSignerStatus } from "@intentic/api-contract/ingress";
 import type { Prisma, PrismaClient } from "@intentic/prisma";
+import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
 import { atomicToUsd, solanaUsdcNetworkOf, usdToAtomic } from "@intentic/sandbox-contract/x402";
 import type { ChainReader } from "./wallet-chain.js";
 import { storedPolicyOf, type WalletRow } from "./wallet-store.js";
@@ -13,8 +14,6 @@ export const EXPIRY_MARGIN_MS = 5 * 60_000;
 
 // The statuses that hold money against the day's cap: a signature still settleable, and one that settled.
 const SPENDING_STATUSES = [`signed`, `settled`];
-
-export const utcDay = (at: Date): string => at.toISOString().slice(0, 10);
 
 export const paymentSelect = {
     id: true,
@@ -66,14 +65,11 @@ export const paymentsOf = async (
 // A withdrawal is the owner's own money leaving and never counts; an expired signature frees what it held.
 export const spentToday = async (prisma: Pick<Prisma.TransactionClient, "walletPayment">, walletId: string, now: Date): Promise<bigint> => {
     const today = await prisma.walletPayment.findMany({
-        where: { walletId, day: utcDay(now), kind: `x402`, status: { in: SPENDING_STATUSES } },
+        where: { walletId, day: utcDayOf(now.getTime()), kind: `x402`, status: { in: SPENDING_STATUSES } },
         select: { amountUsd: true },
     });
     return today.reduce((total, row) => total + usdToAtomic(row.amountUsd), 0n);
 };
-
-const spentTodayUsd = async (prisma: Pick<Prisma.TransactionClient, "walletPayment">, walletId: string, now: Date): Promise<string> =>
-    atomicToUsd(await spentToday(prisma, walletId, now));
 
 // One signed row as a catch-up reads it (wallet-reconcile.ts).
 export interface PendingPayment {
@@ -164,11 +160,11 @@ export const signerStatusOf = async (
     now: Date,
 ): Promise<WalletSignerStatus> => {
     const [spent, balance] = await Promise.all([
-        spentTodayUsd(prisma, wallet.id, now),
+        spentToday(prisma, wallet.id, now),
         chain.balance(wallet.network, wallet.address).then(
             (atomic) => atomicToUsd(atomic),
             () => undefined,
         ),
     ]);
-    return { ...storedPolicyOf(wallet), address: wallet.address, spentTodayUsd: spent, balanceUsd: balance };
+    return { ...storedPolicyOf(wallet), address: wallet.address, spentTodayUsd: atomicToUsd(spent), balanceUsd: balance };
 };

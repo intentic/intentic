@@ -52,12 +52,6 @@ export interface CompatReportRow {
     readonly seq: number;
 }
 
-// What one sandbox's newest word on an entry amounts to: its latest run, and its latest rating when it gave one.
-interface Standing {
-    run?: { ok: boolean; at: number; seq: number };
-    rating?: { value: string; at: number; seq: number };
-}
-
 // The rows of the window the summary can turn on: each sandbox's latest on an entry among its runs and its other
 // reports, rated and unrated apart, so its latest run and its latest rating are both among them. Chosen inside Postgres,
 // since the reports are append-only and one sandbox may send thousands an hour: read here, a busy window is hundreds of
@@ -70,61 +64,29 @@ const latestReports = (prisma: PrismaClient, since: Date): Promise<CompatReportR
         WHERE "createdAt" >= ${since}
         ORDER BY "catalogId", "sandboxHash", ("op" = 'run'), ("rating" IS NULL), "createdAt" DESC, "seq" DESC`;
 
-// Whether `row` postdates what `held` already names: a later createdAt, or the same instant's later seq (one batch).
-const later = (held: { at: number; seq: number } | undefined, row: CompatReportRow): boolean => {
-    if (held === undefined) {
-        return true;
-    }
-    const at = row.createdAt.getTime();
-    return at > held.at || (at === held.at && row.seq > held.seq);
-};
-
-const noteRow = (entries: Map<string, Map<string, Standing>>, row: CompatReportRow): void => {
-    let sandboxes = entries.get(row.catalogId);
-    if (sandboxes === undefined) {
-        sandboxes = new Map();
-        entries.set(row.catalogId, sandboxes);
-    }
-    let standing = sandboxes.get(row.sandboxHash);
-    if (standing === undefined) {
-        standing = {};
-        sandboxes.set(row.sandboxHash, standing);
-    }
-    if (row.op === `run` && later(standing.run, row)) {
-        standing.run = { ok: row.ok, at: row.createdAt.getTime(), seq: row.seq };
-    }
-    if (row.rating !== null && later(standing.rating, row)) {
-        standing.rating = { value: row.rating, at: row.createdAt.getTime(), seq: row.seq };
-    }
-};
-
-// A sandbox counts as working when its latest run was ok and its latest rating, if any, is not "down"; one that never
-// ran is in `total` but never in `works`.
-const works = (standing: Standing): boolean => standing.run?.ok === true && standing.rating?.value !== `down`;
-
-/* THE SUMMARY'S ARITHMETIC, pure over the window's rows: per catalog id, `total` is the distinct sandboxes that
- * reported a run or install, and `works` those `works` counts. "Latest" is by createdAt, then by seq for the batch
- * that shares one. */
+/* THE SUMMARY'S ARITHMETIC, pure over the window's rows: per catalog id, `total` is the distinct sandboxes that reported
+ * a run or install, and `works` those whose latest run was ok and whose latest rating, if any, is not "down"; one that
+ * never ran is in `total` alone. "Latest" is by createdAt, then by seq for the batch that shares one. */
 export const compatSummaryOf = (rows: readonly CompatReportRow[], now: Date): CompatSummary => {
-    const cutoff = now.getTime() - COMPAT_SUMMARY_WINDOW_MS;
-    const entries = new Map<string, Map<string, Standing>>();
-    for (const row of rows) {
-        if (row.createdAt.getTime() >= cutoff) {
-            noteRow(entries, row);
+    const entries = new Map<string, Map<string, { ok?: boolean; rating?: string }>>();
+    for (const row of rows.toSorted((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.seq - a.seq)) {
+        const sandboxes = entries.get(row.catalogId) ?? new Map<string, { ok?: boolean; rating?: string }>();
+        entries.set(row.catalogId, sandboxes);
+        const latest = sandboxes.get(row.sandboxHash) ?? {};
+        sandboxes.set(row.sandboxHash, latest);
+        // Newest first, so the first run and the first rating met are the latest.
+        if (row.op === `run`) {
+            latest.ok ??= row.ok;
+        }
+        if (row.rating !== null) {
+            latest.rating ??= row.rating;
         }
     }
-    const tally: CompatSummary[`entries`] = {};
-    for (const catalogId of [...entries.keys()].toSorted()) {
-        const sandboxes = entries.get(catalogId) ?? new Map<string, Standing>();
-        let count = 0;
-        for (const standing of sandboxes.values()) {
-            if (works(standing)) {
-                count += 1;
-            }
-        }
-        tally[catalogId] = { works: count, total: sandboxes.size };
-    }
-    return { generatedAt: now.toISOString(), entries: tally };
+    const tally = [...entries].map(([catalogId, sandboxes]) => {
+        const works = [...sandboxes.values()].filter((latest) => latest.ok === true && latest.rating !== `down`).length;
+        return [catalogId, { works, total: sandboxes.size }] as const;
+    });
+    return { generatedAt: now.toISOString(), entries: Object.fromEntries(tally) };
 };
 
 export const compatHttpRoutes = ({ prisma, allowances = prismaCodeAllowances(prisma), now = () => new Date() }: CompatDeps) => {

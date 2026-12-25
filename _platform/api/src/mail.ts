@@ -1,6 +1,7 @@
 import type { Config } from "./config.js";
 import type { Logger } from "pino";
 import { readCappedText } from "@intentic/base/capped-read";
+import { escapeHtml } from "@intentic/base/escape";
 import { bodyExcerpt } from "@intentic/base/fetch-json";
 
 // Three outcomes, not two: sent, unconfigured (no Resend key, link logged instead), or local-link (would only resolve
@@ -18,16 +19,6 @@ export interface Mail {
     forThisMachine?: boolean;
 }
 
-// Text from outside (a machine's failure message, a name the owner typed) goes into a mail as text, never as markup.
-const HTML_ENTITIES = new Map([
-    [`&`, `&amp;`],
-    [`<`, `&lt;`],
-    [`>`, `&gt;`],
-    [`"`, `&quot;`],
-    [`'`, `&#39;`],
-]);
-export const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (char) => HTML_ENTITIES.get(char) ?? char);
-
 /** Who is told what the platform's people should see: ADMIN_EMAILS, who also get the admin digest. */
 export const operatorEmails = (config: Pick<Config, "admin">): string[] =>
     config.admin.emails
@@ -36,7 +27,8 @@ export const operatorEmails = (config: Pick<Config, "admin">): string[] =>
         .filter((email) => email !== ``);
 
 // The shared frame; the link is repeated as plain text since a stripped anchor or a forwarded mail still needs it.
-// `details` is markup placed between the body and the button, `aside` between the button and the plain link: a mail
+// Every field is markup: text from outside (a name somebody typed, a machine's failure message) is escaped by its caller.
+// `details` goes between the body and the button, `aside` between the button and the plain link: a mail
 // with more to say than one sentence keeps the same frame instead of growing its own.
 export const linkEmail = (mail: { heading: string; body: string; action: string; link: string; details?: string; aside?: string }): string => `
     <div style="font-family: -apple-system, Segoe UI, Roboto, sans-serif; max-width: 30rem; margin: 0 auto; color: #1a1a1a;">
@@ -101,7 +93,6 @@ export const sendMail = async (config: Config, logger: Logger, mail: Mail): Prom
     }
     // The status decides delivery. Discard the acknowledgement so a slow or malformed body cannot turn a sent mail
     // into a failure that a caller retries.
-    // allow(silent-catch): cancellation cannot change the successful delivery status
     await response.body?.cancel().catch(() => undefined);
     return `sent`;
 };

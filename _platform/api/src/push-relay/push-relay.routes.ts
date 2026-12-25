@@ -27,26 +27,12 @@ const secretsMatch = (presented: string, storedHash: string): boolean => {
     return a.length === b.length && timingSafeEqual(a, b);
 };
 
-// Per-process cached forwarders, one per config and platform, built on first use so tests can hand in fakes.
-type Builders = Record<PushPlatform, (config: Config) => PushForwarder>;
-const forwarders = new WeakMap<Config, Map<PushPlatform, PushForwarder>>();
-const forwarderFor = (config: Config, builders: Builders, platform: PushPlatform): PushForwarder => {
-    const held = forwarders.get(config) ?? new Map<PushPlatform, PushForwarder>();
-    forwarders.set(config, held);
-    const existing = held.get(platform);
-    if (existing !== undefined) {
-        return existing;
-    }
-    const built = builders[platform](config);
-    held.set(platform, built);
-    return built;
-};
-
 // 404s with no credential configured for that platform, like the platform's other credential-switched lanes.
-const requireRelay = (forwarder: PushForwarder): void => {
+const requireRelay = (forwarder: PushForwarder): PushForwarder => {
     if (!forwarder.enabled) {
         throw new ORPCError("NOT_FOUND", { message: "this platform has no push relay" });
     }
+    return forwarder;
 };
 
 // What the three refusals that end a channel for good carry (sandbox-contract RELAY_CHANNEL_GONE): the daemon forgets the
@@ -64,15 +50,16 @@ const appOf = (stored: string): PushApp => (stored === "editor" ? "editor" : "de
 // unless it says otherwise, which is how the Device app and the editor's phone-wake flow have always registered.
 const appFor = (platform: PushPlatform, asked: PushApp | undefined): PushApp => (platform === "ios" ? "editor" : (asked ?? "device"));
 
+// Each forwarder is built on its first use and kept, with the credential it caches; a test hands in its own builders.
 export const pushRelayRoutes = (
-    build: (config: Config) => PushForwarder = createApnsForwarder,
-    buildAndroid: (config: Config) => PushForwarder = createFcmForwarder,
+    builders: Record<PushPlatform, (config: Config) => PushForwarder> = { ios: createApnsForwarder, android: createFcmForwarder },
 ) => {
-    const builders: Builders = { ios: build, android: buildAndroid };
+    const built: Partial<Record<PushPlatform, PushForwarder>> = {};
+    const relayFor = (config: Config, platform: PushPlatform): PushForwarder => requireRelay((built[platform] ??= builders[platform](config)));
     return {
         register: os.push.register.handler(async ({ input, context }) => {
             const user = requireUser(context);
-            requireRelay(forwarderFor(context.config, builders, input.platform));
+            relayFor(context.config, input.platform);
             // 32 random bytes is the capability; base64url so it rides JSON and logs greppably-opaque.
             const secret = randomBytes(32).toString("base64url");
             const app = appFor(input.platform, input.app);
@@ -105,8 +92,7 @@ export const pushRelayRoutes = (
             if (row === null) {
                 throw new ORPCError("NOT_FOUND", { message: "unknown device", data: GONE });
             }
-            const forwarder = forwarderFor(context.config, builders, platformOf(row.platform));
-            requireRelay(forwarder);
+            const forwarder = relayFor(context.config, platformOf(row.platform));
             if (!secretsMatch(input.secret, row.secretHash)) {
                 throw new ORPCError("FORBIDDEN", { message: "this send capability has been rotated", data: GONE });
             }

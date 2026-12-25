@@ -1,3 +1,4 @@
+import { errorMessage } from "@intentic/base/errors";
 import { type CardCredentials, CardCredentialsSchema } from "@intentic/api-contract/ingress";
 import { type CardRail, formatMoney, merchantHostOf } from "@intentic/sandbox-contract/protocol/cards/card-purchase";
 import { type CardKit, LinkDisconnected, RailError } from "./card-rails.js";
@@ -34,7 +35,8 @@ const lifeEnd = (kit: CardKit): Date => new Date(kit.now.getTime() + kit.config.
 // Stripe keeps an idempotency key 24 hours: past this, replaying the create could make a second card.
 const IDEMPOTENCY_WINDOW_MS = 23 * 3_600_000;
 
-const cardholderOf = async (kit: CardKit, userId: string): Promise<string | undefined> =>
+// The account's cardholder at Stripe, or undefined before one was set up.
+export const cardholderIdOf = async (kit: Pick<CardKit, "prisma">, userId: string): Promise<string | undefined> =>
     (await kit.prisma.walletCardAccount.findUnique({ where: { userId }, select: { stripeCardholderId: true } }))?.stripeCardholderId ?? undefined;
 
 /* What Stripe holds must be the card approved before its number leaves: active, in the purchase's currency, limited
@@ -56,9 +58,9 @@ const issuingCredentials = (card: CardRecord, held: IssuingCard): CardCredential
 const issuingIssuer: CardIssuer = {
     rail: `issuing`,
     notReady: async (kit, userId) =>
-        (await cardholderOf(kit, userId)) === undefined ? `no cardholder is set up for Issuing cards: the owner sets one up on the wallet page` : undefined,
+        (await cardholderIdOf(kit, userId)) === undefined ? `no cardholder is set up for Issuing cards: the owner sets one up on the wallet page` : undefined,
     issue: async (kit, card) => {
-        const cardholder = await cardholderOf(kit, card.userId);
+        const cardholder = await cardholderIdOf(kit, card.userId);
         if (cardholder === undefined) {
             throw new RailError(`refused`, `no cardholder is set up for Issuing cards`);
         }
@@ -189,7 +191,7 @@ const approvedOutcome = async (kit: CardKit, card: CardRecord, spend: SpendReque
         served = linkCredentials(kit, card, read);
     } catch (error) {
         await linkIssuer.cancel(kit, card).catch((cancelError: Error) => kit.logger.error({ err: cancelError, cardId: card.id }, `wallet card: a mismatched Link card could not be cancelled`));
-        return { update: { status: `failed`, reason: error instanceof Error ? error.message : `Link's card did not match the purchase` } };
+        return { update: { status: `failed`, reason: errorMessage(error) } };
     }
     if (card.status === `live`) {
         return { update: {}, credentials: served.credentials };

@@ -6,6 +6,7 @@ import { type WalletApprovalSubject, walletApprovalDigest } from "@intentic/sand
 import { normalizeUsd, walletUsdcOf } from "@intentic/sandbox-contract/x402";
 import { ORPCError } from "@orpc/server";
 import type { Config } from "../config.js";
+import { cardsRequirePasskey } from "./cards/card-lifecycle.js";
 import { railAvailable } from "./cards/card-rails.js";
 import { APPROVAL_TTL_MS, policyHost, WALLET_APPROVERS_MAX } from "./wallet-rules.js";
 
@@ -163,7 +164,7 @@ const cardPasskeyRule = async (prisma: PrismaClient, config: ApproveConfig, user
         throw new ORPCError(`BAD_REQUEST`, { message: `Issuing cards on this platform are made in ${config.walletCards.currency.toUpperCase()} only` });
     }
     await assertPlace(prisma, userId, input);
-    return (await prisma.wallet.count({ where: { userId, requirePasskey: true } })) > 0;
+    return cardsRequirePasskey({ prisma }, userId);
 };
 
 /* Records the owner's yes on one payment, withdrawal or card purchase: good for ten minutes and one signature (or one
@@ -221,34 +222,38 @@ const recordApproval = async (
     // again names a fresh `item` (the editor suffixes the card's id), which is a fresh challenge. A session yes carries
     // nothing to replay, so a lapsed or spent one is simply made anew: a queued payment whose conversation woke after the
     // ten minutes is approved again rather than stuck.
-    const prior = await prisma.walletApproval.findFirst({
-        where: { userId, digest, sandboxId: input.sandboxId, item: input.item },
-        orderBy: { createdAt: `desc` },
-        select: { id: true, expiresAt: true, method: true, spentAt: true },
-    });
-    if (prior !== null) {
-        const standing = prior.spentAt === null && prior.expiresAt.getTime() > now.getTime();
-        if (standing && (credentialId === null || prior.method === `passkey`)) {
-            return approvalAnswer(prior);
+    return prisma.$transaction(async (tx) => {
+        // The same ask twice at once would otherwise find no prior approval in either, and make two of one yes.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('wallet-approval'), hashtext(${userId}))`;
+        const prior = await tx.walletApproval.findFirst({
+            where: { userId, digest, sandboxId: input.sandboxId, item: input.item },
+            orderBy: { createdAt: `desc` },
+            select: { id: true, expiresAt: true, method: true, spentAt: true },
+        });
+        if (prior !== null) {
+            const standing = prior.spentAt === null && prior.expiresAt.getTime() > now.getTime();
+            if (standing && (credentialId === null || prior.method === `passkey`)) {
+                return approvalAnswer(prior);
+            }
+            if (credentialId !== null && prior.method === `passkey`) {
+                throw new ORPCError(`CONFLICT`, {
+                    message: `this passkey co-signature already made an approval that is spent or lapsed; approve again to sign a fresh one`,
+                });
+            }
         }
-        if (credentialId !== null && prior.method === `passkey`) {
-            throw new ORPCError(`CONFLICT`, {
-                message: `this passkey co-signature already made an approval that is spent or lapsed; approve again to sign a fresh one`,
-            });
-        }
-    }
-    const row = await prisma.walletApproval.create({
-        data: {
-            userId,
-            digest,
-            ...(subject.kind === `card` ? cardColumns(subject) : subjectColumns(subject)),
-            sandboxId: input.sandboxId,
-            item: input.item,
-            method: credentialId === null ? `session` : `passkey`,
-            credentialId,
-            expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
-        },
-        select: { id: true, expiresAt: true, method: true },
+        const row = await tx.walletApproval.create({
+            data: {
+                userId,
+                digest,
+                ...(subject.kind === `card` ? cardColumns(subject) : subjectColumns(subject)),
+                sandboxId: input.sandboxId,
+                item: input.item,
+                method: credentialId === null ? `session` : `passkey`,
+                credentialId,
+                expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
+            },
+            select: { id: true, expiresAt: true, method: true },
+        });
+        return approvalAnswer(row);
     });
-    return approvalAnswer(row);
 };

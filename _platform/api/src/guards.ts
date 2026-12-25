@@ -3,6 +3,7 @@ import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import { ORPCError } from "@orpc/server";
 import type { OrpcContext } from "./context.js";
 import { storedGrant } from "./invite/invites.js";
+import { configList } from "./me/internal-accounts.js";
 import { hasGoogleAccount } from "./sign-in.js";
 
 // The session gate shared by every oRPC handler, resolves the caller or throws UNAUTHORIZED.
@@ -19,11 +20,7 @@ export const requireUser = (context: OrpcContext) => {
  * make the inbox the whole key. (2026-10-12) Came with email sign-in, which made an address claimable without Google. */
 export const requireAdmin = async (context: OrpcContext) => {
     const user = requireUser(context);
-    const allowed = context.config.admin.emails
-        .split(`,`)
-        .map((email) => email.trim().toLowerCase())
-        .filter((email) => email.length > 0);
-    if (!allowed.includes(user.email.toLowerCase())) {
+    if (!configList(context.config.admin.emails).includes(user.email.toLowerCase())) {
         throw new ORPCError(`FORBIDDEN`);
     }
     if (!user.emailVerified) {
