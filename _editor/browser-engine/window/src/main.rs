@@ -18,6 +18,7 @@ mod wire;
 use cef::args::Args;
 use cef::*;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -148,16 +149,28 @@ fn written_in(languages: &[String], is_there: impl Fn(&str) -> bool) -> String {
     found.map_or_else(|| "en-US".to_string(), Clone::clone)
 }
 
+/// The folder of the engine this runs on: where its library was loaded from, and all it reads lies beside that.
+fn engine() -> PathBuf {
+    // SAFETY: four addresses, for which nothing is what none is.
+    let mut from: libc::Dl_info = unsafe { std::mem::zeroed() };
+    let asked: *const () = cef_version_info as *const ();
+    // SAFETY: asks what `asked` is in, and is given room for the answer.
+    let is_known = unsafe { libc::dladdr(asked.cast(), &raw mut from) } != 0;
+    if !is_known || from.dli_fname.is_null() {
+        return PathBuf::new();
+    }
+    // SAFETY: the loader's own copy of the library's path, which stays for as long as the library is loaded.
+    let library = unsafe { std::ffi::CStr::from_ptr(from.dli_fname) };
+    let library = Path::new(std::ffi::OsStr::from_bytes(library.to_bytes()));
+    library.parent().map(Path::to_path_buf).unwrap_or_default()
+}
+
 fn settings(home: &Path) -> Settings {
     let path = |path: &Path| CefString::from(path.to_string_lossy().as_ref());
-    let beside = std::env::current_exe()
-        .ok()
-        .and_then(|program| program.parent().map(Path::to_path_buf))
-        .unwrap_or_default();
     let said = ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"].map(|name| std::env::var(name).ok());
     let languages = languages(&said);
     let locale = written_in(&languages, |one| {
-        beside.join("locales").join(format!("{one}.pak")).exists()
+        engine().join("locales").join(format!("{one}.pak")).exists()
     });
     Settings {
         root_cache_path: path(home),

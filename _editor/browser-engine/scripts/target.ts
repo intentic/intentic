@@ -12,15 +12,6 @@ const VERSION = /^\d+\.\d+\.(\d+)\.\d+$/;
 // CEF writes the Chromium it was tested with into a Python dictionary.
 const CEF_CHROMIUM = /'chromium_checkout':\s*'refs\/tags\/([\d.]+)'/;
 
-// What a build of the engine carries for H.264 and AAC, which are licensed. "none": no decoder of ours, so a video plays
-// where the computer's hardware or an FFmpeg library the user has can decode it. "built-in": Chrome's own decoders.
-export type Decoders = "none" | "built-in";
-
-export interface Policy {
-    readonly channel: string;
-    readonly decoders: Decoders;
-}
-
 export interface Release {
     readonly version: string;
     readonly fraction: number;
@@ -65,23 +56,22 @@ export const cefChromiumOf = (compatibility: string): string => {
     return version;
 };
 
-export const gnDefines = (decoders: Decoders): string =>
-    [
-        "is_official_build=true",
-        "proprietary_codecs=true",
-        `ffmpeg_branding=${decoders === "none" ? "Chromium" : "Chrome"}`,
-        // The media library as a file of its own, which a computer's own build of it can stand in for.
-        "is_component_ffmpeg=true",
-        "use_sysroot=true",
-        "is_cfi=false",
-        "use_siso=false",
-        "symbol_level=0",
-    ].join(" ");
+export const GN_DEFINES = [
+    "is_official_build=true",
+    // H.264 and AAC, by Chrome's own decoders. Both are licensed for each copy that goes out.
+    "proprietary_codecs=true",
+    "ffmpeg_branding=Chrome",
+    // The media library as a file of its own, which its licence (LGPL) wants replaceable.
+    "is_component_ffmpeg=true",
+    "use_sysroot=true",
+    "is_cfi=false",
+    "use_siso=false",
+    "symbol_level=0",
+].join(" ");
 
-export const resolveTarget = (chromium: string, cefCommit: string, compatibility: string, policy: Policy, recipe: readonly string[]): Target => {
-    const defines = gnDefines(policy.decoders);
+export const resolveTarget = (chromium: string, cefCommit: string, compatibility: string, recipe: readonly string[]): Target => {
     const hash = createHash("sha256");
-    for (const part of [cefCommit, defines, ...recipe]) {
+    for (const part of [cefCommit, GN_DEFINES, ...recipe]) {
         hash.update(part).update("\0");
     }
     return {
@@ -89,9 +79,8 @@ export const resolveTarget = (chromium: string, cefCommit: string, compatibility
         cefBranch: cefBranchOf(chromium),
         cefCommit,
         cefChromium: cefChromiumOf(compatibility),
-        gnDefines: defines,
-        // Whoever takes one tells by its name whether it plays the licensed formats (newest.sh).
-        name: `browser-engine-${chromium}-${hash.digest("hex").slice(0, 8)}${policy.decoders === "none" ? "" : "-h264"}-linux64`,
+        gnDefines: GN_DEFINES,
+        name: `browser-engine-${chromium}-${hash.digest("hex").slice(0, 8)}-linux64`,
     };
 };
 
@@ -106,33 +95,26 @@ const read = async (url: string): Promise<Response> => {
     return response;
 };
 
-const readPolicy = (): Policy => {
-    const policy = JSON.parse(readFileSync(join(PACKAGE, "engine.json"), "utf8")) as Policy;
-    if (policy.decoders !== "none" && policy.decoders !== "built-in") {
-        throw new Error(`engine.json: decoders is "none" or "built-in", not ${JSON.stringify(policy.decoders)}`);
-    }
-    return policy;
-};
-
 // The files a change to which is a different build.
 const readRecipe = (): string[] => {
     const patches = readdirSync(join(PACKAGE, "patches")).toSorted();
-    return [join(import.meta.dirname, "build.sh"), ...patches.map((name) => join(PACKAGE, "patches", name))].map((file) =>
+    const scripts = ["build.sh", "engine.sh"].map((name) => join(import.meta.dirname, name));
+    return [...scripts, ...patches.map((name) => join(PACKAGE, "patches", name))].map((file) =>
         readFileSync(file, "utf8"),
     );
 };
 
 const main = async (): Promise<void> => {
-    const policy = readPolicy();
+    const { channel } = JSON.parse(readFileSync(join(PACKAGE, "engine.json"), "utf8")) as { channel: string };
     // Windows, because Chrome for Linux has no extended channel. The version is the same source for both.
-    const history = `https://versionhistory.googleapis.com/v1/chrome/platforms/win64/channels/${policy.channel}/versions/all/releases?filter=endtime=none`;
+    const history = `https://versionhistory.googleapis.com/v1/chrome/platforms/win64/channels/${channel}/versions/all/releases?filter=endtime=none`;
     const { releases } = (await (await read(history)).json()) as { releases: Release[] };
     const chromium = servedVersion(releases);
     const { sha } = (await (await read(`https://api.github.com/repos/chromiumembedded/cef/commits/${cefBranchOf(chromium)}`)).json()) as {
         sha: string;
     };
     const compatibility = await (await read(`https://raw.githubusercontent.com/chromiumembedded/cef/${sha}/CHROMIUM_BUILD_COMPATIBILITY.txt`)).text();
-    const target = resolveTarget(chromium, sha, compatibility, policy, readRecipe());
+    const target = resolveTarget(chromium, sha, compatibility, readRecipe());
 
     const lines = Object.entries(target).map(([key, value]) => `${key}=${value}`);
     console.log(lines.join("\n"));

@@ -179,6 +179,26 @@ check_sidecar_runs() {
     fi
 }
 
+# The program Intentic Browser's windows are in, where this build was given one: whole, able to run, and without the engine,
+# which each computer fetches (engine.json).
+check_browser_program() {
+    local label="$1" root="$2" dir
+    [ -n "${INTENTIC_BROWSER_PROGRAM:-}" ] || return 0
+    dir="$(dirname "$(find "$root" -type f -path '*/browser-engine/intentic-browser' -print -quit)")"
+    if [ ! -x "$dir/intentic-browser" ]; then
+        fail "$label: the program Intentic Browser's windows are in did not ship, or not as one that runs"
+    elif ! grep -q '"sha256": *"[0-9a-f]\{64\}"' "$dir/engine.json"; then
+        fail "$label: no engine.json that names an engine beside the program Intentic Browser's windows are in"
+    elif [ -n "$(find "$root" -name libcef.so -print -quit)" ]; then
+        fail "$label: carries Intentic Browser's engine, which is fetched"
+    # In the deb it needs a profile of its own, or Ubuntu gives its pages no sandbox and it does not start (linux/apparmor).
+    elif [ "$label" = deb ] && ! grep -q "^profile .* ${dir#"$root"}/intentic-browser " "$root/etc/apparmor.d/intentic-desktop"; then
+        fail "deb: no AppArmor profile for ${dir#"$root"}/intentic-browser"
+    else
+        echo "  ✓ $label: Intentic Browser's program, and the engine it goes with named beside it"
+    fi
+}
+
 # The floor, over one extracted Linux payload and, for a package, over the metadata the bundler wrote into it.
 check_glibc_floor() {
     need objdump "the Linux binaries' glibc symbol versions"
@@ -198,6 +218,7 @@ check_deb() {
     check_browser_entry "deb" "$out"
     check_ic "deb" "$out" intentic-ic intentic-files
     check_sidecar_runs "deb" "$out"
+    check_browser_program "deb" "$out"
     check_glibc_floor "deb" "$out" "$deb"
     checked=$((checked + 1))
 }
@@ -216,6 +237,7 @@ check_rpm() {
     check_browser_entry "rpm" "$out"
     check_ic "rpm" "$out" intentic-ic intentic-files
     check_sidecar_runs "rpm" "$out"
+    check_browser_program "rpm" "$out"
     check_glibc_floor "rpm" "$out" "$rpm"
     checked=$((checked + 1))
 }
@@ -253,6 +275,7 @@ check_appimage() {
     compare_desktop_entry "appimage" "$out"
     check_ic "appimage" "$out" intentic-ic intentic-files
     check_sidecar_runs "appimage" "$out"
+    check_browser_program "appimage" "$out"
     check_glibc_floor "appimage" "$out"
     check_appimage_library_pairs "appimage" "$out"
     checked=$((checked + 1))

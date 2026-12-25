@@ -9,7 +9,7 @@
 #   build.sh compile     compile until UNTIL_MINUTE after JOB_START; says status=running or status=finished
 #   build.sh save        pack the work folder into ENGINE_STATE, emptying it as it goes
 #   build.sh restore     the other way round
-#   build.sh package     the engine as an archive in ENGINE_OUT
+#   build.sh package     the engine as it goes out (engine.sh), one archive in ENGINE_OUT
 #
 # The names scripts/target.ts prints come in as the environment: CHROMIUM, CEF_BRANCH, CEF_COMMIT, GN_DEFINES, NAME.
 set -euo pipefail
@@ -72,14 +72,12 @@ configure() {
   decoders
 }
 
-# What engine.json says about H.264 and AAC, held against what the build is about to compile.
+# Whether H.264 and AAC would be decoded, asked before the hours it takes to find out by playing one.
 decoders() {
-  local found
-  found="$(grep -rlE --include='*.ninja' 'libavcodec/(h264dec|aac/aacdec[a-z_]*)\.c' "$out/obj/third_party/ffmpeg" || true)"
-  case "$GN_DEFINES" in
-    *ffmpeg_branding=Chromium*) [[ -z "$found" ]] || fail "an H.264 or AAC decoder would be built, and engine.json says none" ;;
-    *) [[ -n "$found" ]] || fail "no H.264 or AAC decoder would be built, and engine.json asks for them" ;;
-  esac
+  local codec
+  for codec in h264dec 'aac/aacdec[a-z_]*'; do
+    grep -rqE --include='*.ninja' "libavcodec/$codec\\.c" "$out/obj/third_party/ffmpeg" || fail "no decoder would be built from $codec"
+  done
 }
 
 compile() {
@@ -125,9 +123,12 @@ package() {
   [[ -f "$made" ]] || fail "CEF packaged nothing"
   # Not grep -q: it stops reading at the first match, tar fails on the closed pipe, and pipefail calls that not found.
   tar -tjf "$made" | grep '/Release/libffmpeg.so$' > /dev/null || fail "libffmpeg.so is not in the engine"
-  mv "$made" "$ENGINE_OUT/${NAME:?}.tar.bz2"
+  mkdir -p "$work/packed"
+  tar -xjf "$made" -C "$work/packed" --strip-components=1
+  "$package/scripts/engine.sh" "$work/packed" "$work/$NAME"
+  # A window of 64 MB, which is as far back as the app that unpacks it looks.
+  tar -C "$work" --sort=name --owner=0 --group=0 --numeric-owner -cf - "$NAME" | zstd -q -T0 --ultra -20 --long=26 -o "$ENGINE_OUT/$NAME.tar.zst"
   cp "$out/args.gn" "$ENGINE_OUT/args.gn"
-  (cd "$ENGINE_OUT" && sha256sum "$NAME.tar.bz2" > "$NAME.tar.bz2.sha256")
 }
 
 case "${1:-}" in

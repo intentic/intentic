@@ -1811,7 +1811,7 @@ fn metered() -> bool {
 /// NetworkManager, or a system bus that does not answer in time, is unmetered: the download is not held back on a
 /// guess.
 #[cfg(target_os = "linux")]
-fn metered() -> bool {
+pub(crate) fn metered() -> bool {
     let asked = tauri::async_runtime::block_on(async {
         tokio::time::timeout(METERED_DEADLINE, network_manager_metered()).await
     });

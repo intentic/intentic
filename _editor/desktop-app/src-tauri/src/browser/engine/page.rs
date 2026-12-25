@@ -9,7 +9,7 @@ use super::super::permissions::{self, Permission};
 use super::super::{address, blocker, documents, editor, keys, looks, pages, passwords, scripts};
 use super::super::{Browser, Word as Said};
 use super::protocol::{bind, call, document, say, world, PAGE};
-use super::{answer, answer_with, protocol, send, window, with_page};
+use super::{answer, answer_with, moved, protocol, send, window, with_page};
 use crate::setup_link::Source;
 use crate::state::AppState;
 use crate::windows::scripts::PageIn;
@@ -209,6 +209,7 @@ fn begin(app: &AppHandle, id: u32, kind: Kind, url: &str) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        moved::with(&app, id, kind).await;
         // Answered where the scripts are kept, and after them.
         let _ = tokio::time::timeout(BEGINS_WITHIN, document(&app, id, PAGE)).await;
         if let Some(url) = with_page(&app, id, |page| page.waits.take()).flatten() {

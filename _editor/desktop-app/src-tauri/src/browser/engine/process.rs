@@ -1,9 +1,10 @@
-//! THE PROGRAM THE BROWSER'S WINDOWS ARE IN: started with the first of them and ended with the app. Where it is not there,
-//! or does not come up, the browser is the system engine's for the rest of this run.
+//! THE PROGRAM THE BROWSER'S WINDOWS ARE IN: started with the first of them and ended with the app. Where it does not come
+//! up, the browser is the system engine's for the rest of this run.
 
 use super::super::{blocker, identity, Browser};
+use super::supply::{self, Supply};
 use intentic_browser_wire::{read, write, Order, Word, SPEAKS};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
@@ -14,14 +15,6 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
-
-/// The engine's folder among the app's own files, the one a system has it in, and the program in either.
-const FOLDER: &str = "browser-engine";
-const SYSTEM: &str = "/usr/lib/intentic-browser";
-const PROGRAM: &str = "intentic-browser";
-
-/// The program of another build of it, for whoever works on one.
-const ELSEWHERE: &str = "INTENTIC_BROWSER_ENGINE";
 
 /// How long it has to come up before the system's engine is taken in its place.
 const COMES_UP_WITHIN: Duration = Duration::from_secs(15);
@@ -37,6 +30,8 @@ enum Run {
     Not,
     Starting(Out),
     Up(Out, Instant),
+    /// There was no engine to start, which may come (supply.rs).
+    Absent,
     /// It did not come up, or not for long.
     Failed,
     /// The app ends, and it is told to.
@@ -72,37 +67,30 @@ impl Process {
     }
 }
 
-fn program(app: &AppHandle) -> Option<PathBuf> {
-    let program = std::env::var_os(ELSEWHERE).map(PathBuf::from).or_else(|| {
-        let own = app.path().resource_dir().ok().map(|dir| dir.join(FOLDER));
-        let folders = own.into_iter().chain([PathBuf::from(SYSTEM)]);
-        folders
-            .map(|folder| folder.join(PROGRAM))
-            .find(|program| program.is_file())
-    })?;
-    if !program.is_file() {
-        eprintln!(
-            "intentic: {ELSEWHERE} names no program: {}",
-            program.display()
-        );
-    }
+/// Where the engine keeps what its pages keep.
+pub fn home(app: &AppHandle) -> PathBuf {
+    let browser = app.state::<Browser>();
+    browser.profile.with_file_name("engine-profile")
+}
+
+fn supplied(app: &AppHandle) -> Option<Supply> {
     // The app's page of its window is served out of its bundle, which one on the dev server has none of.
-    let has_page = || {
-        app.asset_resolver()
-            .get(super::window::PAGE.into())
-            .is_some()
-    };
-    (program.is_file() && has_page()).then_some(program)
+    app.asset_resolver().get(super::window::PAGE.into())?;
+    supply::fetch(app);
+    supply::found(app)
 }
 
 pub fn is_up(app: &AppHandle) -> bool {
     let browser = app.state::<Browser>();
     let process = &browser.engine.process;
+    // One that came meanwhile is taken up by the first window after all of the system's engine's have closed: a tab goes
+    // from window to window, and not from engine to engine.
+    let is_only = browser.hosts().len() <= 1;
     let mut run = process.run();
-    if matches!(*run, Run::Not) {
-        *run = match program(app) {
-            None => Run::Failed,
-            Some(program) => match start(app, &program) {
+    if matches!(*run, Run::Not) || (is_only && matches!(*run, Run::Absent)) {
+        *run = match supplied(app) {
+            None => Run::Absent,
+            Some(supply) => match start(app, &supply) {
                 Ok(out) => Run::Starting(out),
                 Err(error) => {
                     eprintln!("intentic: the browser's engine did not start: {error}");
@@ -124,31 +112,46 @@ pub fn is_up(app: &AppHandle) -> bool {
     matches!(*run, Run::Up(..))
 }
 
-fn start(app: &AppHandle, program: &Path) -> io::Result<Out> {
-    let home = app
-        .state::<Browser>()
-        .profile
-        .with_file_name("engine-profile");
+/// Where a program's libraries are looked for before the system's folders: how the engine's own, which is one, is found.
+const LIBRARIES: &str = "LD_LIBRARY_PATH";
+
+fn before(engine: &Path, libraries: Option<&OsStr>) -> OsString {
+    let mut all = engine.as_os_str().to_owned();
+    if let Some(libraries) = libraries.filter(|libraries| !libraries.is_empty()) {
+        all.push(":");
+        all.push(libraries);
+    }
+    all
+}
+
+fn start(app: &AppHandle, supply: &Supply) -> io::Result<Out> {
+    let home = home(app);
     std::fs::create_dir_all(&home)?;
+    supply::tidy(app, &supply.engine);
     let (ours, theirs) = UnixStream::pair()?;
     let mut held = OsString::from("--home=");
     held.push(&home);
-    let mut command = Command::new(program);
+    let mut command = Command::new(&supply.program);
     command
         .arg("--wire=0")
         .arg(held)
         .arg(format!("--name={}", identity::CLASS))
         .stdin(Stdio::from(OwnedFd::from(theirs)))
         .stdout(Stdio::null());
+    let mut libraries = std::env::var_os(LIBRARIES);
     if let Some(image) = std::env::var_os("APPDIR").filter(|dir| !dir.is_empty()) {
         let vars = crate::terminals::outside_the_image(std::env::vars_os(), Path::new(&image));
         for (name, value) in vars {
+            if name == LIBRARIES {
+                libraries.clone_from(&value);
+            }
             match value {
                 Some(value) => command.env(name, value),
                 None => command.env_remove(name),
             };
         }
     }
+    command.env(LIBRARIES, before(&supply.engine, libraries.as_deref()));
     let mut child = command.spawn()?;
     let browser = app.state::<Browser>();
     browser

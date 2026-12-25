@@ -6,6 +6,7 @@ The app starts it with one end of a [socket](../wire). A window is the app's own
 
 ## Rules
 
+- It comes with the app and the engine does not: `LD_LIBRARY_PATH` names the engine's folder.
 - It decides nothing about tabs, history, blocking or permission: it asks the app.
 - Lay a page out with its panel's insets. A CEF panel fills its window whatever bounds it is given.
 - A page ends when the panel holding it is let go. Asked to close, it takes its whole window along.

@@ -2,15 +2,18 @@
 #
 # Every day `target` asks which Chromium Chrome's extended channel serves, and a version there is no build of yet is built.
 # Security fixes come out about weekly, so this is what keeps a build at most a few days behind Chrome. A run that finds
-# its build already made ends after `target`.
+# the newest published already ends after `target`. One that finds it built and not published checks it again: what failed
+# may have been the check.
 #
 # GitHub's own runners, which are free for a public repository. They stop a job at six hours and a build takes longer
 # (another project's Linux builds: 8 to 19), so `build` runs as parts, one after another: each compiles until its time is
 # up, leaves its work folder as the artifact `state-<engine>`, and the next goes on from it. So does the next run, where
 # this one failed: a mistake in the last step costs that step and not the ten hours before it.
 #
-# The result is an artifact of the run and nothing else: no release and no download page. A build that will not start or
-# fails `check` is a failing run and nobody's browser.
+# What passes `check` is published, in the one release `browser-engine`: an archive of each engine, and newest.json, which
+# names the newest with its size and its hash. From there the desktop app's next version takes it (browser-program.yml)
+# and so does the next image of Intentic OS (os.yml), both with proof that this workflow made it on main (newest.sh).
+# A build that will not start or fails `check` is a failing run and nobody's browser.
 name: Browser engine
 
 on:
@@ -35,7 +38,9 @@ jobs:
       contents: read
       actions: read
     outputs:
+      publish: ${{ steps.made.outputs.publish }}
       build: ${{ steps.made.outputs.build }}
+      built-by: ${{ steps.made.outputs.built-by }}
       name: ${{ steps.target.outputs.name }}
       chromium: ${{ steps.target.outputs.chromium }}
       cef-branch: ${{ steps.target.outputs.cefBranch }}
@@ -53,7 +58,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node _editor/browser-engine/scripts/target.ts
-      - name: Is there a build of it
+      - name: Is it published, and is there a build of it
         id: made
         env:
           GH_TOKEN: ${{ github.token }}
@@ -61,11 +66,14 @@ jobs:
           CHROMIUM: ${{ steps.target.outputs.chromium }}
           CEF_CHROMIUM: ${{ steps.target.outputs.cefChromium }}
         run: |
+          # None yet, or none that GitHub names now: then it is checked and published again, which changes nothing.
+          newest="$(gh release download browser-engine --repo "$GITHUB_REPOSITORY" --pattern newest.json --output - | jq -r .name || true)"
+          if [ "$newest" = "$NAME" ]; then publish=false; else publish=true; fi
           # A fork's pull request can leave an artifact of any name: only this repository's own count.
-          builds="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME" --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length')"
-          if [ "$builds" = 0 ]; then build=true; else build=false; fi
-          echo "build=$build" >> "$GITHUB_OUTPUT"
-          echo "Chrome serves $CHROMIUM, CEF's branch is on $CEF_CHROMIUM. Building $NAME: $build." >> "$GITHUB_STEP_SUMMARY"
+          by="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME" --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | max_by(.created_at) | .workflow_run.id // empty')"
+          if [ "$publish" = true ] && [ -z "$by" ]; then build=true; else build=false; fi
+          printf '%s\n' "publish=$publish" "build=$build" "built-by=$by" >> "$GITHUB_OUTPUT"
+          echo "Chrome serves $CHROMIUM, CEF's branch is on $CEF_CHROMIUM. $NAME: to build $build, to publish $publish." >> "$GITHUB_STEP_SUMMARY"
 
   build:
     needs: target
@@ -156,8 +164,15 @@ jobs:
   # that asks the engine alone, then in the program the browser's windows are really in.
   check:
     needs: [target, build]
+    if: ${{ !cancelled() && needs.target.outputs.publish == 'true' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
+      # The build may be an earlier run's.
+      actions: read
+    outputs:
+      sha256: ${{ steps.unpack.outputs.sha256 }}
     env:
       NAME: ${{ needs.target.outputs.name }}
     steps:
@@ -171,13 +186,16 @@ jobs:
         with:
           name: ${{ env.NAME }}
           path: engine-out
+          run-id: ${{ needs.target.outputs.built-by || github.run_id }}
+          github-token: ${{ github.token }}
       # Ubuntu 24.04 lets a program make the namespaces the page sandbox is built from only when an AppArmor profile
       # says so, and switching the sandbox off would leave out one of the things this checks.
       - name: Unpack, and allow the page sandbox
+        id: unpack
         run: |
-          (cd engine-out && sha256sum --check "$NAME.tar.bz2.sha256")
-          mkdir engine && tar -xjf "engine-out/$NAME.tar.bz2" -C engine --strip-components=1
-          sudo apt-get update -q && sudo apt-get install -y -q weston xdotool xvfb
+          echo "sha256=$(sha256sum "engine-out/$NAME.tar.zst" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          mkdir engine && zstd -q -d --long=26 -c "engine-out/$NAME.tar.zst" | tar -xf - -C engine --strip-components=1
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build weston xdotool xvfb
           printf '%s\n' 'abi <abi/4.0>,' \
             'profile engine-check /tmp/engine-check/app/host flags=(unconfined) {' '  userns,' '}' \
             'profile intentic-browser /tmp/browser/intentic-browser flags=(unconfined) {' '  userns,' '}' > engine-check.apparmor
@@ -188,6 +206,51 @@ jobs:
         run: _editor/browser-engine/scripts/check/run.sh engine
       - name: Intentic Browser's windows on it
         run: |
-          _editor/browser-engine/scripts/browser.sh engine /tmp/browser
-          node _editor/browser-engine/scripts/check/windows.ts /tmp/browser x11
-          node _editor/browser-engine/scripts/check/windows.ts /tmp/browser wayland
+          _editor/browser-engine/scripts/browser.sh engine /tmp/browser/intentic-browser
+          node _editor/browser-engine/scripts/check/windows.ts /tmp/browser/intentic-browser engine x11
+          node _editor/browser-engine/scripts/check/windows.ts /tmp/browser/intentic-browser engine wayland
+
+  # One release holds every engine, so the page people look for the app's versions on names it once. It is a pre-release and
+  # never the latest, which is what the app's own downloads go by.
+  publish:
+    needs: [target, check]
+    if: ${{ !cancelled() && needs.check.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+      # The proof newest.sh asks for.
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NAME: ${{ needs.target.outputs.name }}
+      CHROMIUM: ${{ needs.target.outputs.chromium }}
+      SHA256: ${{ needs.check.outputs.sha256 }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.NAME }}
+          path: engine-out
+          run-id: ${{ needs.target.outputs.built-by || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: The bytes that were checked
+        run: echo "$SHA256  engine-out/$NAME.tar.zst" | sha256sum --check
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: engine-out/${{ env.NAME }}.tar.zst
+      - name: Into the release
+        run: |
+          if ! gh release view browser-engine > /dev/null 2>&1; then
+            gh release create browser-engine --prerelease --latest=false --title "Intentic Browser's engine" --notes \
+              "Chromium as Intentic Browser uses it on Linux. The Intentic app fetches the one it needs by itself: there is nothing here to install. The licences are in each archive."
+          fi
+          jq -n --arg name "$NAME" --arg chromium "$CHROMIUM" --arg sha256 "$SHA256" \
+            --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/browser-engine/$NAME.tar.zst" \
+            --argjson size "$(stat -c %s "engine-out/$NAME.tar.zst")" '$ARGS.named' > newest.json
+          # The archive first, so that newest.json never names one that is not there.
+          gh release upload browser-engine "engine-out/$NAME.tar.zst" --clobber
+          gh release upload browser-engine newest.json --clobber
+          cat newest.json >> "$GITHUB_STEP_SUMMARY"

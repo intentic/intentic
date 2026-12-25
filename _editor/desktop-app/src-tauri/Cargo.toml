@@ -129,6 +129,8 @@ webview2-com = "0.39.1"
 [target.'cfg(target_os = "linux")'.dependencies]
 # What the app and the browser's own windows say to each other (src/browser/engine.rs): both are built on this file.
 intentic-browser-wire = { path = "../../browser-engine/wire" }
+# The browser's engine, unpacked once it is fetched (src/browser/engine/supply.rs): zstd's decoder, in Rust alone.
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 # deep-link 2.6.2 constructs ParseOption with two fields. rust-ini 0.21.2/3 added required fields in a patch
 # release; keep its last compatible patch until the plugin uses ..Default::default().
 rust-ini = "=0.21.1"

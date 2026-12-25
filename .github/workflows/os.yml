@@ -139,8 +139,8 @@ jobs:
     permissions:
       contents: read
       packages: write
-      # The browser's engine is an artifact of another workflow's run.
-      actions: read
+      # Whether the browser's engine was made by this repository's own workflow.
+      attestations: read
     strategy:
       fail-fast: true
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -184,19 +184,14 @@ jobs:
         run: |
           bash _tools/scripts/build/build-ic.sh linux-x64
 
-      # The newest engine browser-engine.yml built and checked that plays H.264 (newest.sh says why), with the program its
-      # windows are in from this commit. While there is none, the image goes out with the browser on WebKitGTK, as the app
-      # does everywhere it finds no engine.
+      # The newest engine browser-engine.yml published, so that no machine has to fetch it; the program that runs on it
+      # comes with the app. While there is none, the image goes out with the browser on WebKitGTK, as the app does
+      # everywhere it finds no engine.
       - name: Intentic Browser's engine
         if: matrix.edition == 'desktop'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          _editor/browser-engine/scripts/newest.sh "$RUNNER_TEMP/engine"
-          if [ -d "$RUNNER_TEMP/engine" ]; then
-            CARGO_TARGET_DIR="$RUNNER_TEMP/browser-target" _editor/browser-engine/scripts/browser.sh "$RUNNER_TEMP/engine" _editor/browser-engine/dist
-            rm -rf "$RUNNER_TEMP/engine" "$RUNNER_TEMP/browser-target"
-          fi
+        run: _editor/browser-engine/scripts/newest.sh _editor/browser-engine/dist
 
       - name: KVM for the boot test
         run: |

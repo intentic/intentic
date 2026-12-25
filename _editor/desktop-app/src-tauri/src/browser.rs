@@ -22,7 +22,7 @@ pub mod documents;
 mod drops;
 pub mod editor;
 #[cfg(target_os = "linux")]
-mod engine;
+pub mod engine;
 mod extensions;
 mod history;
 mod icons;

@@ -63,6 +63,21 @@ if [ "$VERSION" != "0.0.0" ] && [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
 fi
 
 ROOT="$(repo_root)"
+# The program Intentic Browser's windows are in on Linux, and engine.json, which names the engine this version of the app
+# fetches for it: the folder the two are in, as browser-program.yml makes it. Without one the app goes out as it does for
+# a computer with no engine, and its browser is drawn by WebKitGTK.
+BROWSER_PROGRAM="${INTENTIC_BROWSER_PROGRAM:-}"
+if [ -n "$BROWSER_PROGRAM" ]; then
+    BROWSER_PROGRAM="$(cd "$ROOT" && cd "$BROWSER_PROGRAM" && pwd)"
+    for name in intentic-browser engine.json; do
+        if [ ! -f "$BROWSER_PROGRAM/$name" ]; then
+            echo "error: no $name in $BROWSER_PROGRAM (INTENTIC_BROWSER_PROGRAM)" >&2
+            exit 2
+        fi
+    done
+    # Artifacts keep no file modes.
+    chmod +x "$BROWSER_PROGRAM/intentic-browser"
+fi
 APP="$ROOT/_editor/desktop-app"
 TAURI_DIR="$APP/src-tauri"
 OUT="$APP/dist-bin"
@@ -233,6 +248,9 @@ if [ "$WINDOWS_ONLY" -eq 0 ] && [ "$ASSEMBLE" -eq 0 ]; then
     appimage_env
     appimage_fetch_tools
     linux_members="$(appimage_linux_config)" || exit 1
+    if [ -n "$BROWSER_PROGRAM" ]; then
+        linux_members="$linux_members,\"resources\":{\"$BROWSER_PROGRAM/intentic-browser\":\"browser-engine/intentic-browser\",\"$BROWSER_PROGRAM/engine.json\":\"browser-engine/engine.json\"}"
+    fi
     LINUX_CONFIG="$(config_with "$linux_members")"
 fi
 
@@ -338,4 +356,5 @@ ls -lh "$OUT"
 # scripts, without the intentic:// registration or linked against a newer glibc than it declares is not a thing
 # to discover after the GitHub Release is cut. Seconds, no Docker, no display; see the script's header for the
 # regression classes it catches.
+export INTENTIC_BROWSER_PROGRAM="$BROWSER_PROGRAM"
 bash "$ROOT/_tools/scripts/desktop/verify-desktop-bundle.sh" "$OUT"

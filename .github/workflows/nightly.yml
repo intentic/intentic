@@ -359,6 +359,14 @@ jobs:
           export DOCKER_HOST="$JOB_DOCKER_HOST"
           docker image prune -f --filter until=12h || true
 
+  # Intentic Browser's program for the desktop build below, as release.yml makes it.
+  browser-program:
+    if: ${{ (inputs.only || 'all') == 'all' || inputs.only == 'desktop-setup' }}
+    permissions:
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/browser-program.yml
+
   # Desktop verification tiers 1 to 3 for main's Linux bundles, built the way the release builds them:
   #   1. build-desktop.sh ends by running verify-desktop-bundle.sh over its own output.
   #   2. verify-desktop-install.sh installs the .deb and the AppImage on a bare Debian, starts the app under Xvfb and
@@ -370,7 +378,9 @@ jobs:
   # 13 runner-minutes each time; ci.yml keeps desktop-verify for a desktop_smoke dispatch. Tiers 2 and 3 each need only
   # the build, so one failing does not hide the other.
   desktop-setup:
-    if: ${{ (inputs.only || 'all') == 'all' || inputs.only == 'desktop-setup' }}
+    # Without Intentic Browser's program the tiers run as they do on a computer that has no engine for it.
+    needs: browser-program
+    if: ${{ !cancelled() && ((inputs.only || 'all') == 'all' || inputs.only == 'desktop-setup') }}
     runs-on: [self-hosted, intentic, desktop]
     container:
       image: ghcr.io/intentic/ci-desktop:latest
@@ -390,6 +400,7 @@ jobs:
       # build-desktop.sh's `rm -rf` of the bundle directories before it, are outside that lock, so a shared directory
       # let one job delete or replace the other's packages mid-build.
       CARGO_TARGET_DIR: /ci-cache/desktop-nightly-setup-target
+      INTENTIC_BROWSER_PROGRAM: ${{ needs.browser-program.outputs.made == 'true' && '_editor/browser-engine/dist' || '' }}
       INTENTIC_HOST_IMAGE: ghcr.io/intentic/dind-host:latest
       SANDBOX_E2E_IMAGE: ghcr.io/intentic/sandbox:latest
     steps:
@@ -405,6 +416,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: ./.github/actions/pnpm-setup
+      - if: env.INTENTIC_BROWSER_PROGRAM != ''
+        uses: ./.github/actions/download-artifact-retry
+        with:
+          name: browser-program
+          path: ${{ env.INTENTIC_BROWSER_PROGRAM }}
       - id: build
         run: bash _tools/scripts/desktop/build-desktop.sh 0.0.0 --linux-only
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}

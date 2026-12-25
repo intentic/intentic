@@ -271,6 +271,15 @@ jobs:
       attestations: read
     uses: ./.github/workflows/engined.yml
 
+  # The program Intentic Browser's windows are in on Linux, and which engine this version of the app fetches for it.
+  browser-program:
+    needs: plan
+    if: ${{ needs.plan.outputs.version != '' }}
+    permissions:
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/browser-program.yml
+
   # The agents that run on a person's own computer (intentic-machine and intentic-keyring), compiled AHEAD OF TIME on each
   # platform they ship for: Bun's compiler does not cross-compile, so a
   # platform's machine code is made on that platform (compile-agent.sh says what it buys). GitHub's hosted runners,
@@ -528,7 +537,7 @@ jobs:
   # (the 2026-08-03 lesson, previously enforced by running it inside the publish job): a failure here means the
   # publish job never starts, so there is no tag, no Release, and no npm publish.
   linux-build:
-    needs: [plan, ic-build]
+    needs: [plan, ic-build, browser-program]
     if: ${{ needs.plan.outputs.version != '' }}
     runs-on: [self-hosted, intentic, desktop]
     container:
@@ -557,6 +566,7 @@ jobs:
       POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}
       # The sidecar this job ships is compiled ahead of time (compile-agent.sh).
       INTENTIC_AGENT_REQUIRE_AOT: "1"
+      INTENTIC_BROWSER_PROGRAM: ${{ needs.browser-program.outputs.made == 'true' && '_editor/browser-engine/dist' || '' }}
     steps:
       # Nothing a pull request's job left on this runner: the workspace, .git included, and $HOME (header above).
       - name: Start from an empty workspace and home
@@ -574,6 +584,11 @@ jobs:
         with:
           name: ic-release-binaries
           path: _hosts/ic/dist-bin
+      - if: env.INTENTIC_BROWSER_PROGRAM != ''
+        uses: ./.github/actions/download-artifact-retry
+        with:
+          name: browser-program
+          path: ${{ env.INTENTIC_BROWSER_PROGRAM }}
       - run: bash _tools/scripts/desktop/build-desktop.sh "$RELEASE_VERSION" --linux-only
       # …and prove those exact bytes install and run before anything ships them: installs the .deb and the
       # AppImage on a bare Debian, starts the app under Xvfb and fires a real xdg-open intentic:// at it.

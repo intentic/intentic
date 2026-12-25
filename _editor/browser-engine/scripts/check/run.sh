@@ -4,8 +4,8 @@
 #
 #   scripts/check/run.sh <engine folder> [x11|wayland]…     both, side by side, when neither is named
 #
-# The engine folder is an unpacked package of build.sh, or any CEF "minimal" distribution. Needs g++, make, python3,
-# node, and Xvfb or Weston. Exits 1 when an answer is wrong.
+# The engine folder is one of engine.sh, which makes one of any CEF package (a stock one plays no H.264). Needs g++, make,
+# python3, node, and Xvfb or Weston. Exits 1 when an answer is wrong.
 set -uo pipefail
 
 check="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -49,7 +49,7 @@ one() (
   (cd "$build/app" && exec "${clean[@]}" "${ordinary[@]}" ./host --ozone-platform="$screen" --home="$home" --site="http://127.0.0.1:$site" --port="$port" \
     --remote-allow-origins='*' --enable-unsafe-extension-debugging --autoplay-policy=no-user-gesture-required --disable-gpu --disable-dev-shm-usage) > "$home/run/host.log" 2>&1 &
   host=$!
-  timeout 150 node "$check/drive.ts" "$screen" "$port" "http://127.0.0.1:$site" "$home/extension" "$host" "$check/../../engine.json"
+  timeout 150 node "$check/drive.ts" "$screen" "$port" "http://127.0.0.1:$site" "$home/extension" "$host"
   code=$?
   if ((code != 0)); then tail -n 20 "$home/run/host.log"; fi
   exit "$code"

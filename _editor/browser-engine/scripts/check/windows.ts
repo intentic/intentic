@@ -1,7 +1,7 @@
-// ASKS A FINISHED BROWSER FOLDER (browser.sh) whether its windows do as the app says: this is the app's end of the socket,
-// with a strip of a few lines in place of the app's own.
+// ASKS THE PROGRAM INTENTIC BROWSER'S WINDOWS ARE IN (browser.sh), on an engine, whether they do as the app says: this is
+// the app's end of the socket, with a strip of a few lines in place of the app's own.
 //
-//   node scripts/check/windows.ts <folder> x11|wayland
+//   node scripts/check/windows.ts <program> <engine folder> x11|wayland
 //
 // Needs Xvfb and xdotool, or Weston: presses and what is seen are only checked on X11, where a test can do both. Run
 // as root it starts the program as nobody, or the page sandbox would have to be off.
@@ -16,7 +16,7 @@ import { join, resolve } from "node:path";
 import type { Duplex, Readable } from "node:stream";
 import { setTimeout as pause } from "node:timers/promises";
 
-const [folder = "", screen = "x11"] = process.argv.slice(2);
+const [program = "", engine = "", screen = "x11"] = process.argv.slice(2);
 const ANSWER_MS = 15_000;
 // The engine writes its profiles down as it ends, which a busy disk takes its time with.
 const END_MS = 60_000;
@@ -79,7 +79,7 @@ interface Answer {
     readonly id?: number;
     readonly method?: string;
     readonly params?: unknown;
-    readonly result?: { readonly result?: { readonly value?: unknown } };
+    readonly result?: { readonly result?: { readonly value?: unknown }; readonly cookies?: readonly { readonly name: string }[] };
     readonly error?: { readonly message: string };
 }
 
@@ -106,7 +106,7 @@ class App {
             "--disable-dev-shm-usage",
             `--ignore-certificate-errors-spki-list=${OWN_KEY}`,
         ];
-        this.program = start(resolve(folder, "intentic-browser"), args, env, true);
+        this.program = start(resolve(program), args, { ...env, LD_LIBRARY_PATH: resolve(engine) }, true);
         this.wire = this.program.stdio[3] as Duplex;
         this.ended = new Promise((done) =>
             this.program.once("exit", (code) => {
@@ -535,6 +535,12 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         await app.until("the window to go", ({ say, window }) => say === "windowGone" && window === OTHER);
         return (await app.run(8, "kept")) === 42 && (await rate(8)) > 5;
     });
+    await check("a page's cookies are read and written where its profile has them", async () => {
+        await app.run(8, "document.cookie = 'its=1'");
+        await app.ask(8, "Network.setCookies", { cookies: [{ name: "given", value: "1", url: at }] });
+        const names = (await app.ask(8, "Network.getAllCookies", {}))?.cookies?.map(({ name }) => name) ?? [];
+        return names.includes("its") && String(await app.run(8, "document.cookie")).includes("given=1");
+    });
     // Two sites to the engine, and one to this server.
     const other = `${at.replace("127.0.0.1", "localhost")}/other`;
     const fetched = async (): Promise<(typeof sent)[number] | undefined> => {
@@ -620,9 +626,14 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
             app.send({ do: "go", page: 8, url: `${at}/again${round}` });
             const from = app.words.length;
             app.goOn();
-            await pause(700);
+            const isReady = ({ say }: Word): boolean => say === "ready";
+            for (let tries = 0; tries < 50 && !app.words.slice(from).some((word) => isOf8(word) && isReady(word)); tries += 1) {
+                await pause(100);
+            }
+            // What would still be said of the one before.
+            await pause(500);
             const said = app.words.slice(from).filter(isOf8);
-            const ready = said.findIndex(({ say }) => say === "ready");
+            const ready = said.findIndex(isReady);
             if (ready < 0 || said.slice(ready).some(({ say }) => say === "pageGone")) {
                 throw new Error(said.map(({ say }) => say).join(", "));
             }

@@ -6,6 +6,9 @@ appimage_env() {
     appimage_refuse_nix_toolchain || return 1
     export APPIMAGE_EXTRACT_AND_RUN=1
     export NO_STRIP=true
+    # The program Intentic Browser's windows are in is linked to an engine that is fetched onto each computer
+    # (_editor/browser-engine). linuxdeploy fails a bundle on any library it cannot find, but for those named here.
+    export LINUXDEPLOY_EXCLUDED_LIBRARIES=libcef.so
     local patchelf
     patchelf="$(command -v patchelf || true)"
     if [ -z "$patchelf" ]; then

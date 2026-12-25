@@ -1,0 +1,60 @@
+# THE PROGRAM INTENTIC BROWSER'S WINDOWS ARE IN, for the Linux desktop app to carry (_editor/browser-engine/window), with
+# the engine it goes with named beside it (engine.json), which the app then fetches by itself: this run's artifact
+# `browser-program`. release.yml and nightly.yml call it for the app they pack (build-desktop.sh, INTENTIC_BROWSER_PROGRAM).
+#
+# On a GitHub-hosted runner: Ubuntu 24.04 is the oldest system the app is for, `gh` is there to ask for the engine's proof,
+# and no job a pull request controls ever ran on the machine whose build people's computers will run.
+name: Browser program
+
+on:
+  workflow_call:
+    outputs:
+      made:
+        description: Whether there is one. Not before the first engine is published, and the app goes out without it then.
+        value: ${{ jobs.build.outputs.made }}
+  pull_request:
+    paths:
+      - _editor/browser-engine/wire/**
+      - _editor/browser-engine/window/**
+      - _editor/browser-engine/Cargo.*
+      - _editor/browser-engine/scripts/browser.sh
+      - _editor/browser-engine/scripts/newest.sh
+      - .github/workflows/browser-program.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # `gh attestation verify`, on the engine it is built on.
+      attestations: read
+    outputs:
+      made: ${{ steps.build.outputs.made }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          _editor/browser-engine/scripts/newest.sh "$RUNNER_TEMP/engine"
+          if [ ! -d "$RUNNER_TEMP/engine" ]; then
+            echo "made=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+          _editor/browser-engine/scripts/browser.sh "$RUNNER_TEMP/engine" browser-program/intentic-browser
+          cp "$RUNNER_TEMP/engine.json" browser-program/engine.json
+          echo "made=true" >> "$GITHUB_OUTPUT"
+      - if: steps.build.outputs.made == 'true'
+        uses: ./.github/actions/upload-artifact-retry
+        with:
+          name: browser-program
+          path: browser-program
+          if-no-files-found: error
+          retention-days: 7

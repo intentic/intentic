@@ -52,7 +52,7 @@ type Said = tokio::sync::oneshot::Sender<Vec<Cookie>>;
 
 /// Whether the browser sends `cookie` to `url`'s host: the host's own, on whatever path, and those its parent domains share
 /// with their subdomains. Never a subdomain's, never a sibling's, and a secure one over https alone. Pure.
-fn sent_to(url: &Url, cookie: &Cookie) -> bool {
+pub(super) fn sent_to(url: &Url, cookie: &Cookie) -> bool {
     let Some(host) = url.host_str().map(str::to_ascii_lowercase) else {
         return false;
     };
@@ -166,6 +166,41 @@ fn binds(url: &Url, session: &serde_json::Value) -> bool {
     })
 }
 
+/// The cookies in a file of WebKitGTK's that hold at `now`: Netscape's lines, with one column more for the sites that may
+/// have one sent. Pure.
+#[cfg(target_os = "linux")]
+pub fn of_webkit(jar: &str, now: u64) -> Vec<Cookie> {
+    let read = |line: &str| {
+        let (http_only, line) = match line.strip_prefix("#HttpOnly_") {
+            Some(line) => (true, line),
+            None => (false, line),
+        };
+        let mut fields = line.split('\t');
+        let mut next = || fields.next();
+        let domain = next()?.into();
+        let _is_for_subdomains = next()?;
+        let path = next()?.into();
+        let secure = next()? == "TRUE";
+        let expires = next()?.parse().ok()?;
+        let cookie = Cookie {
+            name: next()?.into(),
+            value: next()?.into(),
+            domain,
+            path,
+            http_only,
+            secure,
+            same_site: match next() {
+                Some("Strict") => SameSite::Strict,
+                Some("None") if secure => SameSite::None,
+                _ => SameSite::Lax,
+            },
+            expires: Some(expires),
+        };
+        (expires > i64::try_from(now).ok()?).then_some(cookie)
+    };
+    jar.lines().filter_map(read).collect()
+}
+
 /// Forgets everything `site` keeps in the session `sheet` is in.
 #[cfg(target_os = "linux")]
 pub async fn clear(sheet: &super::engine::Sheet, site: &str) -> Result<(), String> {
@@ -190,6 +225,8 @@ pub async fn clear(sheet: &super::engine::Sheet, site: &str) -> Result<(), Strin
 }
 
 /// In Chromium's own words, which are nearly these: what a cookie is to a page's `fetch` it is to the DevTools protocol.
+/// `Network`'s calls and not `Storage`'s, which are the ones to use by its documents: those are answered of the engine's
+/// first profile, whichever the page is in, and that is nobody's (2026-12-25).
 #[cfg(target_os = "linux")]
 mod engine {
     use super::super::engine::Sheet;
@@ -221,7 +258,7 @@ mod engine {
     }
 
     pub async fn all(sheet: &Sheet) -> Result<Vec<Cookie>, String> {
-        let mut said = sheet.call("Storage.getCookies", json!({})).await?;
+        let mut said = sheet.call("Network.getAllCookies", json!({})).await?;
         let Value::Array(all) = said["cookies"].take() else {
             return Err(SAYS_NOTHING.into());
         };
@@ -233,7 +270,7 @@ mod engine {
         for cookie in cookies {
             let given = json!({ "cookies": [written(cookie)] });
             // Which are there is asked once all are written.
-            let _ = sheet.call("Storage.setCookies", given).await;
+            let _ = sheet.call("Network.setCookies", given).await;
         }
     }
 
@@ -633,6 +670,27 @@ mod tests {
             Some((Some(at), true))
         );
         assert_eq!(read(serde_json::Value::Null), Some((None, true)));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn webkits_own_file_is_read_for_what_still_holds() {
+        let jar = "# HTTP Cookie File\n\
+            #HttpOnly_.a.test\tTRUE\t/\tTRUE\t1800000000\tsid\ta value\tNone\n\
+            a.test\tFALSE\t/api\tFALSE\t1800000000\tplain\t\tNone\n\
+            b.test\tFALSE\t/\tTRUE\t1700000000\told\tx\tStrict\n\
+            half\tTRUE\n";
+        let its = of_webkit(jar, 1_750_000_000);
+        let first = Cookie {
+            same_site: SameSite::None,
+            expires: Some(1_800_000_000),
+            ..cookie(".a.test", "/", true)
+        };
+        assert!(its[0] == first);
+        // Sent everywhere and over plain http is what no Chromium takes.
+        assert!(its[1].same_site == SameSite::Lax && !its[1].http_only);
+        assert_eq!((its[1].path.as_str(), its[1].value.as_str()), ("/api", ""));
+        assert_eq!(its.len(), 2);
     }
 
     #[test]

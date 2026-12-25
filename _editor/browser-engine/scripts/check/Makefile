@@ -6,8 +6,8 @@ FLAGS := -std=c++20 -O0 -w -fno-exceptions -fno-rtti -DNDEBUG -DWRAPPING_CEF_SHA
 
 $(BUILD)/app/host: $(OBJECTS)
 	@mkdir -p $(@D)
-	@cp -r $(ENGINE)/Release/. $(ENGINE)/Resources/. $(@D)/
-	@$(CXX) $^ -o $@ -L$(ENGINE)/Release -lcef -Wl,-rpath,'$$ORIGIN' -Wl,--allow-shlib-undefined
+	@cp -r $(ENGINE)/. $(@D)/
+	@$(CXX) $^ -o $@ -L$(ENGINE) -lcef -Wl,-rpath,'$$ORIGIN' -Wl,--allow-shlib-undefined
 
 $(BUILD)/obj/host.o: host.cc
 	@mkdir -p $(@D)

@@ -1,7 +1,7 @@
 //! WHAT THE APP AND THE BROWSER'S WINDOWS SAY TO EACH OTHER, over the one socket the app starts them with. The app decides
 //! and the windows' program shows: an [`Order`] is what to do, a [`Word`] what happened, and an ask one of the words that
-//! waits for an answer. Both sides are made on this file, and as one can be put on a machine without the other, the
-//! windows' program begins with which [`SPEAKS`] it was made on.
+//! waits for an answer. Both sides are made on this file, and as an update can be put under an app that runs, the windows'
+//! program begins with which [`SPEAKS`] it was made on.
 //!
 //! A frame is two lengths (little endian, four bytes each), a line of JSON, and bytes that are not worth being JSON: a
 //! file, a picture, a message of the DevTools protocol.
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::io::{self, Read, Write};
 
-/// Counted up with every change to what is said here: an app and an engine that differ in it do not go together, and the
+/// Counted up with every change to what is said here: an app and a program that differ in it do not go together, and the
 /// app then uses the system's engine.
 pub const SPEAKS: u32 = 3;
 

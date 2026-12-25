@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build server/desktop bootc images with Docker or OS_ENGINE=podman; desktop builds on the matching server version/channel.
 # Use release ic binaries and desktop RPMs when available, otherwise build ic/fetch the RPM; flags can override both.
-# The browser's own engine goes into the desktop edition where a folder of it was made (_editor/browser-engine/scripts/
-# browser.sh) at _editor/browser-engine/dist or --browser DIR; without one the browser draws with WebKitGTK.
+# The browser's own engine goes into the desktop edition where a folder of it is (_editor/browser-engine/scripts/
+# newest.sh) at _editor/browser-engine/dist or --browser DIR; without one the browser draws with WebKitGTK.
 # Rootful podman rechunks against published layers (--previous none resets layout); push the rpm-ostree image kept in out/oci/.
 # --edition desktop --nvidia builds the NVIDIA image on the desktop edition (Containerfile.nvidia): its modules are signed
 # with --mok-key, the private half of signing/mok.pem (or of --mok-cert, a throwaway pair for a test).
@@ -217,7 +217,7 @@ build_desktop() {
     rm -rf "$HERE/desktop/browser"
     mkdir -p "$HERE/desktop/browser"
     BROWSER="${BROWSER:-$REPO/_editor/browser-engine/dist}"
-    if [ -x "$BROWSER/intentic-browser" ]; then
+    if [ -f "$BROWSER/libcef.so" ]; then
         cp -a "$BROWSER/." "$HERE/desktop/browser/"
     else
         echo "build.sh: no browser engine at $BROWSER: Intentic Browser draws with WebKitGTK in this image"

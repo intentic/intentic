@@ -415,6 +415,8 @@ pub fn run() {
             app.manage(found::FoundCache::default());
             app.manage(sidecar::Sidecar::default());
             app.manage(browser::Browser::load(app.handle())?);
+            #[cfg(target_os = "linux")]
+            browser::engine::renew(app.handle());
             app.manage(browser::sandboxes::Sandboxes::load(app.handle())?);
             app.manage(browser::asking::Asking::default());
             app.manage(browser::scripts::Scripts::load(app.handle())?);

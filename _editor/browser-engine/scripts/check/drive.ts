@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 
-const [screen = "", port = "", site = "", extension = "", host = "", policy = ""] = process.argv.slice(2);
+const [screen = "", port = "", site = "", extension = "", host = ""] = process.argv.slice(2);
 const DEBUGGING = `http://127.0.0.1:${port}/json`;
 const ANSWER_MS = 8_000;
 const CONTROL = 4;
@@ -180,15 +180,12 @@ const windowChecks = async (): Promise<void> => {
 };
 
 const videoChecks = async (): Promise<void> => {
-    const { decoders } = JSON.parse(readFileSync(policy, "utf8")) as { decoders: string };
     const ask = await stripOf(1);
     await ask(`open ${site}/video.html web`);
     const video = await pageAt("/video.html");
     await check("VP9 video plays", async () => (await video.run("vp9()")) === true);
-    const carries = decoders === "built-in";
-    const names = carries ? ["H.264 plays from a file", "H.264 plays as a stream"] : ["no H.264 decoder of its own, by file", "or by stream"];
-    await check(names[0] ?? "", async () => (await video.run("h264File()")) === carries);
-    await check(names[1] ?? "", async () => (await video.run("h264Stream()")) === carries);
+    await check("H.264 plays from a file", async () => (await video.run("h264File()")) === true);
+    await check("H.264 plays as a stream", async () => (await video.run("h264Stream()")) === true);
 };
 
 // Only in the default profile, where CEF keeps extensions.

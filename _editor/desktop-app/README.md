@@ -14,7 +14,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - A page read as a document (`browser/reading.rs`) runs no code of its site's and sends no cookie.
 - What the browser's page calls must be in `capabilities/browser.json` and `browser/engine/calls.rs` too.
 - A file in a browser tab is a read-only page of the app's (`document-<id>`). Name it in no capability; tell no page or agent of it.
-- On Linux, Intentic Browser draws with [our own Chromium](../browser-engine) where installed, else WebKitGTK. Ask its pages anything through `browser/view.rs`.
+- On Linux, Intentic Browser draws with [our own Chromium](../browser-engine) once `browser/engine/supply.rs` has fetched it, else WebKitGTK. Ask its pages anything through `browser/view.rs`.
 - Linux builds need glibc 2.39: Ubuntu 24.04, Debian 13, Fedora 40, RHEL 10, Leap 16.0 or newer. That floor is also in `tauri.conf.json`, the download page and the quickstart.
 - Every cargo command needs the staged scripts and binaries, so use the package scripts, not bare `cargo`.
 - A machine that installs the app over and over sets `INTENTIC_TELEMETRY_INTERNAL=1`, or counts as a user.

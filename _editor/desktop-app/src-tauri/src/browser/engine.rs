@@ -3,22 +3,27 @@
 //! engine's on Wayland. This side decides everything it did before (tabs, history, permissions, what is blocked); that side
 //! puts on screen what it is told and says what happens there, over one socket (the `browser-engine/wire` crate).
 //!
-//! Linux alone, and only where the engine lies beside the app and starts: without it the browser is drawn by the system's
-//! engine as before (pages.rs), and so is the browser that is a tile of This computer's.
+//! Linux alone, and only where the engine is there and starts: without it the browser is drawn by the system's engine as
+//! before (pages.rs), and so is the browser that is a tile of This computer's.
 //!
+//! - supply.rs: where the engine comes from.
 //! - process.rs: the program, its start and its end.
+//! - moved.rs: the sign-ins a person had in the system's engine.
 //! - window.rs: a window of the browser's own, and the app's page that fills it.
 //! - page.rs: a tab's page, or a sandbox's.
 //! - protocol.rs: the engine's DevTools protocol, by which a page is asked for most things.
 //! - calls.rs: the app's commands, as that page calls them.
 
 mod calls;
+mod moved;
 mod page;
 mod process;
 mod protocol;
+mod supply;
 pub mod window;
 
 pub use page::{Kind, FILES};
+pub use supply::renew;
 
 use super::drops::{self, Onto};
 use super::pages::Step;
@@ -36,6 +41,7 @@ pub struct Engine {
     process: process::Process,
     windows: Mutex<HashMap<String, window::Stands>>,
     pages: Mutex<HashMap<u32, page::Page>>,
+    moved: moved::Moved,
 }
 
 impl Engine {
