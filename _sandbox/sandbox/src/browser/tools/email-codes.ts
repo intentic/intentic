@@ -107,7 +107,7 @@ export const matchesSite = (from: string, subject: string, token: string): boole
 
 // RFC 3501 SINCE is day-granular; starts the search a day early and lets Date headers narrow it.
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-export const imapSince = (now: Date): string => {
+const imapSince = (now: Date): string => {
     const start = new Date(now.getTime() - 24 * 3_600_000);
     return `${start.getUTCDate()}-${MONTHS[start.getUTCMonth()]}-${start.getUTCFullYear()}`;
 };

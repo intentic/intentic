@@ -58,7 +58,7 @@ const glyphOf = (report: ProcessReport): ProcessTile[`glyph`] => {
 };
 
 /** The tile's corner marks for a run, as every rail tile wears them (viewBadge.ts). */
-export const processBadgeOf = (report: ProcessReport): ViewBadge | undefined => {
+const processBadgeOf = (report: ProcessReport): ViewBadge | undefined => {
     if (report.state === `failed`) {
         return { mark: `exclamation-circle`, tone: `danger` };
     }
@@ -83,20 +83,6 @@ export const processTileOf = (report: ProcessReport): ProcessTile => ({
     glyph: glyphOf(report),
 });
 
-/**
- * One list from several, one report per id: a later list's report replaces an earlier one's, so a face puts its own
- * richest source last. The order is first-seen, so a tile keeps its place as its reports come in.
- */
-export const mergeProcesses = (...lists: readonly (readonly ProcessReport[])[]): readonly ProcessReport[] => {
-    const byId = new Map<string, ProcessReport>();
-    for (const list of lists) {
-        for (const report of list) {
-            byId.set(report.id, report);
-        }
-    }
-    return [...byId.values()];
-};
-
 // ONE SANDBOX, ONE TILE (2026-10-28, the owner's): a sandbox already on the rail (it reported in, so it is in the
 // switcher's list) carries its own runs, rather than a second tile with the same letters under the divider. While such a
 // run works its sandbox's tile wears the spinning mark; a run that asks something of the reader, or failed, keeps its tile
@@ -118,26 +104,18 @@ export const sandboxRunOf = (reports: readonly ProcessReport[], sandboxId: strin
     reports.find((report) => report.sandboxId === sandboxId && processLive(report) && !processAsks(report));
 
 /**
- * The setups that finished for a sandbox the reader already has (on this rail, or the one the shell is in): put away by
- * the main window as they finish (shell/rail/processHousekeeping.ts), rather than standing as a tile that says "done"
- * beside the sandbox it made.
- */
-export const settledSetups = (reports: readonly ProcessReport[], tiled: ReadonlySet<string>, active: string | undefined): readonly ProcessReport[] =>
-    reports.filter(
-        (report) =>
-            report.kind === `sandbox-setup` &&
-            report.state === `done` &&
-            report.sandboxId !== undefined &&
-            (tiled.has(report.sandboxId) || report.sandboxId === active),
-    );
-
-/**
  * Whether a run is a setup that finished for a sandbox already among `listed`, the sandboxes this face's rail draws: its
  * sandbox's tile is the news, so a second tile with the same letters and a check is not (This computer's rail,
- * local/LocalShell.vue, as `settledSetups` puts them away on Home's).
+ * local/LocalShell.vue).
  */
 export const setupSettled = (report: ProcessReport, listed: ReadonlySet<string>): boolean =>
     report.kind === `sandbox-setup` && report.state === `done` && report.sandboxId !== undefined && listed.has(report.sandboxId);
+
+/** The same on Home's rail, the sandbox the shell is in counted: put away by the main window as they finish (shell/rail/processHousekeeping.ts). */
+export const settledSetups = (reports: readonly ProcessReport[], tiled: ReadonlySet<string>, active: string | undefined): readonly ProcessReport[] => {
+    const listed = active === undefined ? tiled : new Set([...tiled, active]);
+    return reports.filter((report) => setupSettled(report, listed));
+};
 
 // The runs whose end is a sandbox that was not there before: a sandbox's setup (on this computer or a machine of ours) and
 // a folder's own.

@@ -5,7 +5,7 @@ import { S2S_THREADS } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
 import { inSetup, provided } from "../../../testing/inSetup";
 import { forgetOperations } from "../../../workbench/operations/operations";
-import { changesUndelivered, MESSAGE_REACTIONS, mayEdit, messageChips, useEdit, useReactions, withPresses } from "./messageChanges";
+import { changesUndelivered, mayEdit, useEdit, useReactions } from "./messageChanges";
 import { MESSAGES_API, type MessagesApi } from "../messagesApi";
 
 // What changes a message after it was sent: the reactions on it, drawn as pressed before the daemon answers and sent one
@@ -38,27 +38,6 @@ afterEach(() => {
 });
 
 describe(`a message's reactions`, () => {
-    it(`are one chip an emoji, the contact's first, each saying whose it is`, () => {
-        expect(messageChips([`🎉`, `👀`], [`👍`, `🎉`])).toEqual([
-            { emoji: `🎉`, ours: true, theirs: true },
-            { emoji: `👀`, ours: false, theirs: true },
-            { emoji: `👍`, ours: true, theirs: false },
-        ]);
-        expect(messageChips([], [])).toEqual([]);
-    });
-
-    it(`stand as they will once every press is answered`, () => {
-        const on = (emoji: string): S2sReact => ({ emoji, on: true });
-        const off = (emoji: string): S2sReact => ({ emoji, on: false });
-        expect(withPresses([`👍`], [on(`❤️`), off(`👍`), on(`❤️`)])).toEqual([`❤️`]);
-        expect(withPresses([`👍`], [off(`🎉`)])).toEqual([`👍`]);
-    });
-
-    it(`offer each emoji once in the picker`, () => {
-        expect(new Set(MESSAGE_REACTIONS).size).toBe(MESSAGE_REACTIONS.length);
-        expect(MESSAGE_REACTIONS[0]).toBe(`👍`);
-    });
-
     it(`are drawn as they are pressed, and go out one at a time in that order`, async () => {
         const asked: S2sReact[] = [];
         const answers: PromiseWithResolvers<S2sThreadMessage>[] = [];

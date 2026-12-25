@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { finished } from "node:stream/promises";
-import { once } from "node:events";
+import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { download, type DownloadFetch, DownloadRefused } from "@intentic/base/download";
 import { errnoCode, errorMessage } from "@intentic/base/errors";
@@ -84,20 +83,16 @@ const applyPatches = async (pin: BundlePin, dir: string): Promise<void> => {
 const writeHashed = async (body: TarBody, target: string): Promise<string> => {
     await mkdir(dirname(target), { recursive: true });
     const hash = createHash("sha256");
-    const out = createWriteStream(target);
-    try {
-        for await (const chunk of body) {
-            hash.update(chunk);
-            if (!out.write(chunk)) {
-                await once(out, "drain");
+    await pipeline(
+        body,
+        async function* (chunks: AsyncIterable<Buffer>) {
+            for await (const chunk of chunks) {
+                hash.update(chunk);
+                yield chunk;
             }
-        }
-        out.end();
-        await finished(out);
-    } catch (error) {
-        out.destroy();
-        throw error;
-    }
+        },
+        createWriteStream(target),
+    );
     return hash.digest("hex");
 };
 
@@ -129,7 +124,11 @@ export class BundleStore {
     // Reads the disk once: this pin's verified tree is ready at once. An interrupted download and every other pin's tree
     // are removed, since nothing will serve them again.
     async load(): Promise<BundleState> {
-        this.inspected ??= this.inspect();
+        // A look that failed is taken again by the next ask rather than remembered.
+        this.inspected ??= this.inspect().catch((error: unknown) => {
+            this.inspected = undefined;
+            throw error;
+        });
         await this.inspected;
         return this.current;
     }

@@ -87,8 +87,6 @@ test("--delete-data takes the data too, and ~/.intentic goes once nothing of ic'
     await files.sweepAgentFiles(true, false, say);
     expect(await sorted(join(home, STATE_DIR))).toEqual(["bin"]);
     await rm(join(home, STATE_DIR, "bin"), { recursive: true });
-    await device();
-    await rm(join(home, STATE_DIR, "bin"), { recursive: true });
     await files.sweepAgentFiles(true, false, say);
     expect(existsSync(join(home, STATE_DIR))).toBe(false);
 });

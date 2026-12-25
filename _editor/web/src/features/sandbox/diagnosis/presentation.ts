@@ -137,7 +137,7 @@ const machineName = (input: PresentationInput, report: HostReport | undefined): 
     input.lane === `hosted` ? t(`sandbox.diagnosis.ourMachine`) : report?.machine ?? t(`sandbox.diagnosis.itsComputer`);
 
 // Everything the machine did not find fine, the failures first.
-export const findingsOf = (report: HostReport): HostCheck[] => {
+const findingsOf = (report: HostReport): HostCheck[] => {
     const order = { fail: 0, fixing: 1, warn: 2 } as const;
     return report.checks
         .filter((check): check is HostCheck & { state: keyof typeof order } => check.state in order)
@@ -145,7 +145,7 @@ export const findingsOf = (report: HostReport): HostCheck[] => {
 };
 
 // Everything the machine checked and found fine, in the order it checked them.
-export const passedOf = (report: HostReport): HostCheck[] => report.checks.filter((check) => check.state === `ok`);
+const passedOf = (report: HostReport): HostCheck[] => report.checks.filter((check) => check.state === `ok`);
 
 // The report's two lists, as a notice carries them.
 const checksOf = (report: HostReport): Pick<DiagnosisNotice, `findings` | `passed`> => ({ findings: findingsOf(report), passed: passedOf(report) });

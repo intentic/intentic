@@ -92,11 +92,11 @@ let leftoversSweptAt = Number.NEGATIVE_INFINITY;
  * Clears what browsers left, on the way into a turn: this daemon's own expired configs each time, and at most once an
  * hour what others left, which the turn does not wait for.
  */
-export const sweepBrowserScratch = async (now: number, leftovers: (now: number) => Promise<void> = sweepLeftovers): Promise<void> => {
+export const sweepBrowserScratch = async (now: number): Promise<void> => {
     if (now - leftoversSweptAt >= LEFTOVERS_EVERY_MS) {
         leftoversSweptAt = now;
         // allow(silent-catch): a leftover that would not go is met again at the next sweep.
-        void leftovers(now).catch(() => undefined);
+        void sweepLeftovers(now).catch(() => undefined);
     }
     const dir = configDir;
     if (dir === undefined) {

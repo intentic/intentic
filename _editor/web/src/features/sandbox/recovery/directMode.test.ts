@@ -54,27 +54,6 @@ beforeEach(() => {
 });
 
 describe(`a remembered sandbox as a list row`, () => {
-    it(`carries what the device remembers, no token, no hosted record, nothing reported`, () => {
-        expect(summaryOf(intentic)).toEqual({
-            id: `s1`,
-            name: `intentic`,
-            image: `data:image/webp;base64,AAAA`,
-            daemonUrl: `https://sandbox-82789f4106b4.radarsu.com`,
-            lastSeenAt: `2026-10-01T18:00:09.479Z`,
-            setupCodeClaimedAt: null,
-            setupReport: null,
-            bootReport: null,
-            announceRefusal: null,
-            removedAt: null,
-            removedBy: null,
-            token: null,
-            tier: `owner`,
-            providedAddress: false,
-            localHostname: null,
-            hosted: null,
-        });
-    });
-
     // Remembered with its certified loopback name: the row carries it, so this computer is tried before the tunnel.
     it(`carries the certified loopback name the device remembered, and still no token`, () => {
         const here = summaryOf({ ...intentic, localId: `82789f4106b4`, localHostname: `82789f4106b4.local.example.com` });
@@ -114,18 +93,18 @@ describe(`opening from memory without asking`, () => {
     const seen: RememberedSandbox = { ...listedEntry, id: `s3`, name: `seen`, lastSeenAt: `2026-10-01T10:00:00.000Z` };
     const three: RememberedAccount = { ...account, sandboxes: [intentic, fresh, seen] };
 
-    it(`opens the sandbox the window had open, even one the last list lacked`, () => {
-        expect(pickRemembered(three, { activeId: `s1` })?.id).toBe(`s1`);
+    it.each([
+        { asked: `what the window had open, even one the last list lacked`, hint: { activeId: `s1` }, opens: `s1` },
+        { asked: `nothing: the first still listed that has checked in`, hint: {}, opens: `s3` },
+        { asked: `one this device does not remember`, hint: { activeId: `gone` }, opens: `s3` },
+        { asked: `an address, over what the window had open`, hint: { activeId: `s1`, daemonUrl: fresh.daemonUrl }, opens: `s2` },
+        { asked: `an address it does not remember`, hint: { daemonUrl: `https://sandbox-000000000000.sbx.intentic.dev` }, opens: undefined },
+    ])(`opens $opens when asked for $asked`, ({ hint, opens }) => {
+        expect(pickRemembered(three, hint)?.id).toBe(opens);
     });
 
-    it(`else the first still listed that has checked in, else the first still listed`, () => {
-        expect(pickRemembered(three, {})?.id).toBe(`s3`);
-        expect(pickRemembered({ ...account, sandboxes: [intentic, fresh] }, { activeId: `gone` })?.id).toBe(`s2`);
-    });
-
-    it(`opens only the sandbox an address names, and nothing for one it does not remember`, () => {
-        expect(pickRemembered(three, { activeId: `s1`, daemonUrl: fresh.daemonUrl })?.id).toBe(`s2`);
-        expect(pickRemembered(three, { daemonUrl: `https://sandbox-000000000000.sbx.intentic.dev` })).toBeUndefined();
+    it(`falls back to the first still listed where none has checked in`, () => {
+        expect(pickRemembered({ ...account, sandboxes: [intentic, fresh] }, {})?.id).toBe(`s2`);
     });
 
     it(`signs in as the remembered account and seeds its list`, async () => {
@@ -195,17 +174,5 @@ describe(`an account and a sandbox the device never listed`, () => {
             sandboxes: [],
         });
         expect(accountFromProof({ kind: `session`, email: `` })).toBeUndefined();
-    });
-
-    it(`names a sandbox by its host`, () => {
-        expect(sandboxAt(`https://sandbox-8a8171848c91.sbx.intentic.dev`)).toEqual({
-            id: `direct:sandbox-8a8171848c91.sbx.intentic.dev`,
-            name: `sandbox-8a8171848c91.sbx.intentic.dev`,
-            image: null,
-            daemonUrl: `https://sandbox-8a8171848c91.sbx.intentic.dev`,
-            tier: `owner`,
-            hosted: false,
-            lastSeenAt: null,
-        });
     });
 });

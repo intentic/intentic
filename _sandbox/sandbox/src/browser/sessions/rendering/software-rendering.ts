@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 const GPU_ENV_EXACT = new Set(["LD_LIBRARY_PATH", "GALLIUM_DRIVER", "DRI_PRIME", "EGL_PLATFORM", "CUDA_VISIBLE_DEVICES"]);
 const GPU_ENV_PREFIXES = ["MESA_", "LIBGL_", "__EGL_", "__GLX_", "__NV_", "VK_", "NVIDIA_", "DXG_"];
 
-export const isGpuSelectingEnv = (key: string): boolean => GPU_ENV_EXACT.has(key) || GPU_ENV_PREFIXES.some((prefix) => key.startsWith(prefix));
+const isGpuSelectingEnv = (key: string): boolean => GPU_ENV_EXACT.has(key) || GPU_ENV_PREFIXES.some((prefix) => key.startsWith(prefix));
 
 // ANGLE on SwiftShader for WebGL. `--enable-unsafe-swiftshader` keeps WebGL on it at all: recent Chromium no longer
 // falls back to a software WebGL context unless asked (Playwright passes the same switch for the windows it launches).

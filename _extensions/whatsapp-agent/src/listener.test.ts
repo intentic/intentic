@@ -76,7 +76,6 @@ test("a file with no words says what it is, and its id is what download takes", 
     const doc = message({ type: "document", text: undefined, document: { id: "m-doc", filename: "invoice.pdf" } });
     expect(contentOf(doc)).toBe("[file: invoice.pdf]");
     expect(contentOf(message({ type: "image", text: undefined, image: { id: "m-img", caption: "look at this" } }))).toBe("look at this");
-    expect(contentOf(message({ type: "location", text: undefined }))).toBe("[location]");
 });
 
 test("the owner's message is dispatched addressed to us, on the card's channel, and the answer goes back whole in WhatsApp's marks", async () => {

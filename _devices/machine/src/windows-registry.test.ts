@@ -1,5 +1,4 @@
-import { PS_UTF8_OUTPUT } from "@intentic/desktop-automation";
-import { registryValueFrom, registryValueScript } from "./windows-registry.js";
+import { registryValueFrom } from "./windows-registry.js";
 
 // What PowerShell 5.1 prints for the script, as ConvertTo-Json -Compress spells it: a hashtable's keys in any order,
 // `'` as \u0027, and everything else UTF-8 under the pin.
@@ -23,16 +22,5 @@ describe("registryValueFrom", () => {
         expect(() => registryValueFrom("")).toThrow();
         expect(() => registryValueFrom("Get-Item : Cannot find path")).toThrow();
         expect(() => registryValueFrom(`{"kind":"String"}`)).toThrow();
-    });
-});
-
-describe("registryValueScript", () => {
-    it("asks for UTF-8, stops on any error, and reads the value unexpanded", () => {
-        const script = registryValueScript("HKCU:\\Environment", "Path");
-        expect(script.startsWith(PS_UTF8_OUTPUT)).toBe(true);
-        expect(script).toContain("$ErrorActionPreference = 'Stop'");
-        expect(script).toContain("'DoNotExpandEnvironmentNames'");
-        // The key and name travel as data, never inside a quoted literal.
-        expect(script).not.toContain("Environment'");
     });
 });

@@ -26,20 +26,9 @@ export const networkName = (network: WalletNetwork): string => NETWORK_NAMES[net
 /** Whether the network pays in test money, which a faucet hands out. */
 export const isTestNetwork = (network: WalletNetwork): boolean => network === `eip155:84532` || network === `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`;
 
-/** What the platform does by the owner's hand on this network: buy USDC into it (an onramp, or a faucet on test money),
- * and send it back out. Solana mainnet has no onramp yet; every wallet withdraws. */
-export interface WalletDoors {
-    readonly fund: boolean;
-    readonly withdraw: boolean;
-}
-export const walletDoors = (network: WalletNetwork): WalletDoors => {
-    const evm = walletUsdcOf(network)?.family === `evm`;
-    return { fund: evm || isTestNetwork(network), withdraw: true };
-};
-
-/** A transaction's page on the network's explorer (a Base hash, a Solana signature), or undefined where there is no
- * transaction (yet). */
-export const transactionUrl = (network: string, transaction: string | undefined): string | undefined => explorerTransactionUrl(network, transaction);
+/** Whether the platform can buy USDC into a wallet on this network (an onramp, or a faucet on test money). Solana mainnet
+ * has no onramp yet. */
+export const canFund = (network: WalletNetwork): boolean => walletUsdcOf(network)?.family === `evm` || isTestNetwork(network);
 
 /** How much of the day's cap is spent: the meter's fill and its tone, warning from four fifths on. */
 export interface SpentToday {
@@ -93,7 +82,7 @@ export const historyLines = (payments: readonly WalletPaymentRow[]): WalletHisto
         status: { variant: STATUS[payment.status].variant, label: STATUS[payment.status].label() },
         approved: { icon: APPROVED[payment.approved].icon, label: APPROVED[payment.approved].label() },
         at: Date.parse(payment.createdAt),
-        link: transactionUrl(payment.network, payment.transaction),
+        link: explorerTransactionUrl(payment.network, payment.transaction),
     }));
 
 const isSolana = (network: WalletNetwork): boolean => walletUsdcOf(network)?.family === `svm`;

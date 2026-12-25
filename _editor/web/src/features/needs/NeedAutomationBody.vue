@@ -22,8 +22,7 @@ import { useAccount } from "../../client/auth/useAccount";
 import { useAgents } from "../../models/fleet/useAgents";
 import { modelLabelFor } from "../../models/providers/providerCatalog";
 import ChatDecisionButton from "../../components/ChatDecisionButton.vue";
-import { useNeedAnswer } from "./needAnswer";
-import { useNeeds } from "../../models/needs/useNeeds";
+import { useNeedYes } from "./needAnswer";
 import { roleLabel } from "../../models/sandbox/roles/builtInRoles";
 import { readConnectedCatalogs, readLatestCatalogs, roleSources } from "../../models/providers/roleModel";
 import { useSandboxSettings } from "../../models/sandbox/useSandboxSettings";
@@ -32,7 +31,6 @@ const t = useT();
 
 const props = defineProps<{ need: Need; subject: AutomationNeed }>();
 
-const needs = useNeeds();
 const { agentById } = useAgents();
 const { user } = useAccount();
 const automation = computed<Automation>(() => props.subject.automation);
@@ -238,11 +236,7 @@ const firstCheck = computed(() => props.subject.firstCheck);
 const firesAtOnce = computed(() => firstCheck.value?.pass === true && automation.value.fireOn !== `change`);
 
 // The need's answer, wherever it is drawn (needAnswer.ts).
-const { busy, notice, answer } = useNeedAnswer(() => props.need);
-const approve = async (): Promise<void> => {
-    const id = props.need.id;
-    await answer({ failed: t(`needs.card.couldNotAnswer`), task: () => needs.answer.mutateAsync({ id, answer: { kind: `approve` } }) });
-};
+const { busy, notice, yes } = useNeedYes(() => props.need);
 </script>
 
 <template>
@@ -294,7 +288,7 @@ const approve = async (): Promise<void> => {
         <template v-if="need.status === `open`">
             <span class="text-2xs text-subtle">{{ t(`needs.automation.approveHint`) }}</span>
             <div class="flex flex-wrap items-center gap-2">
-                <ChatDecisionButton tone="primary" icon="check" :disabled="busy" @click="approve">{{
+                <ChatDecisionButton tone="primary" icon="check" :disabled="busy" @click="yes()">{{
                     t(`needs.automation.approve`)
                 }}</ChatDecisionButton>
                 <slot name="decline" />

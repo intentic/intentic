@@ -7,7 +7,7 @@ import { canonicalHarness, loopLabel, loopOf } from "@intentic/sandbox-contract/
 import { failureTraitsOf } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { Services } from "../../composition.js";
 import type { TurnInput } from "../../seams/turn-starter.js";
-import { opt } from "../../opt.js";
+import { opt, present } from "../../opt.js";
 import { RUNNER_PREP_FAILED } from "../../runners/runner-dispatch.js";
 import { turnStandingOf } from "../../conversations/actor/turn-standing.js";
 import type { ChildParent, ChildRecord, ChildSpawnSpec, DrivenTurn, PendingChildCard } from "./children.js";
@@ -208,7 +208,7 @@ export const wearingParent = (actors: Parameters<typeof turnStandingOf>[0], pare
 // accounts. No `runRole`: the parent's own provider and model pick decides, not a settings-row default.
 export const childProfile = (spec: ChildSpawnSpec): TurnProfile => {
     const { provider, harness, model } = childRouting(spec);
-    const profile: TurnProfile = {
+    return {
         agent: provider,
         harness,
         model,
@@ -216,48 +216,19 @@ export const childProfile = (spec: ChildSpawnSpec): TurnProfile => {
         unattended: true,
         ...opt("actsAs", spec.actsAs),
         ...opt("safeguardFallback", spec.safeguardFallback),
+        // Each knob only where one was named: an absent one is the model's own default.
+        ...opt("effort", spec.effort),
+        ...opt("thinking", spec.thinking),
+        ...opt("fast", spec.fast),
+        ...opt("account", spec.account),
     };
-    // Each knob only where one was named: an absent one is the model's own default.
-    if (spec.effort !== undefined) {
-        profile.effort = spec.effort;
-    }
-    if (spec.thinking !== undefined) {
-        profile.thinking = spec.thinking;
-    }
-    if (spec.fast !== undefined) {
-        profile.fast = spec.fast;
-    }
-    if (spec.account !== undefined) {
-        profile.account = spec.account;
-    }
-    return profile;
 };
 
-// A spec while it is being put together, before it is handed on as the readonly one.
-type SpecDraft = { -readonly [K in keyof ChildSpawnSpec]: ChildSpawnSpec[K] };
+// A spec without the knobs it was given for its model: an effort or an account named for one means nothing on another.
+const withoutKnobs = ({ harness: _harness, account: _account, effort: _effort, thinking: _thinking, fast: _fast, ...task }: ChildSpawnSpec): ChildSpawnSpec => task;
 
-// The spec the owner allowed, when they re-pointed the child on the card: their run replaces the agent's whole, so an
-// effort or an account the agent named for its own model never rides along onto another.
-export const withRun = (spec: ChildSpawnSpec, run: ChildRun): ChildSpawnSpec => {
-    const { harness: _harness, account: _account, effort: _effort, thinking: _thinking, fast: _fast, ...task } = spec;
-    const next: SpecDraft = { ...task, provider: run.provider, model: run.model };
-    if (run.harness !== undefined) {
-        next.harness = run.harness;
-    }
-    if (run.account !== undefined) {
-        next.account = run.account;
-    }
-    if (run.effort !== undefined) {
-        next.effort = run.effort;
-    }
-    if (run.thinking !== undefined) {
-        next.thinking = run.thinking;
-    }
-    if (run.fast !== undefined) {
-        next.fast = run.fast;
-    }
-    return next;
-};
+// The spec the owner allowed, when they re-pointed the child on the card: their run replaces the agent's whole.
+export const withRun = (spec: ChildSpawnSpec, run: ChildRun): ChildSpawnSpec => ({ ...withoutKnobs(spec), ...present(run), provider: run.provider, model: run.model });
 
 // A run in words for the parent's tool result: provider and model as the ids the agent spawns with, since that is its
 // vocabulary, and each knob only when one was named.
@@ -302,21 +273,10 @@ export const childOpening = (spec: ChildSpawnSpec, sandboxLimit: LimitPolicy): P
     ...opt("checkoutPaths", spec.paths),
 });
 
-// A child's spec on another provider and model: its task, description and placement kept, every knob of the old model
-// dropped, since an effort or an account named for one model means nothing on another.
-export const rehomedSpec = (spec: ChildSpawnSpec, to: ChildRehome, fallbacks?: readonly ChildRehome[]): ChildSpawnSpec => {
-    const { harness: _harness, account: _account, effort: _effort, thinking: _thinking, fast: _fast, fallbacks: _fallbacks, ...task } = spec;
-    const next: SpecDraft = { ...task, provider: to.provider, model: to.model };
-    if (to.harness !== undefined) {
-        next.harness = to.harness;
-    }
-    if (to.effort !== undefined) {
-        next.effort = to.effort;
-    }
-    if (fallbacks !== undefined && fallbacks.length > 0) {
-        next.fallbacks = fallbacks;
-    }
-    return next;
+// A child's spec on another provider and model: its task, description and placement kept.
+export const rehomedSpec = (spec: ChildSpawnSpec, to: ChildRehome, fallbacks: readonly ChildRehome[] = []): ChildSpawnSpec => {
+    const { fallbacks: _fallbacks, ...task } = withoutKnobs(spec);
+    return { ...task, provider: to.provider, model: to.model, ...opt("harness", to.harness), ...opt("effort", to.effort), ...opt("fallbacks", fallbacks.length === 0 ? undefined : fallbacks) };
 };
 
 /** Points a settled or paused child at another provider for its next turn. Its session stays with the provider that
@@ -344,9 +304,8 @@ export const runsAs = (agents: Pick<Services["agents"], "entry">, childId: strin
     if (profile === undefined) {
         return kid.spec;
     }
-    const { harness: _harness, effort: _effort, thinking: _thinking, fast: _fast, account: _account, ...task } = kid.spec;
     return {
-        ...task,
+        ...withoutKnobs(kid.spec),
         provider: profile.provider,
         model: profile.model ?? kid.spec.model,
         harness: profile.harness,

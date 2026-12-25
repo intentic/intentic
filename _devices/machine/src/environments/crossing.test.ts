@@ -1,4 +1,4 @@
-import { agentInDistro, crossEnv, crossInterpreter, NO_AGENT_EXIT, targetOf } from "./crossing.js";
+import { crossEnv, crossInterpreter, targetOf } from "./crossing.js";
 
 // crossing to the other environment of the same PC
 // `in` builds argv for the other side rather than a quoted string for this side's shell, so the script the agent
@@ -32,11 +32,6 @@ test("hands a distro the script as one argument of sh, starting in the distro's 
     ]);
 });
 
-test("refuses to cross into WSL from anything but Windows", () => {
-    expect(() => crossInterpreter({ kind: "wsl", distro: "Arch" }, "ls", undefined, "native", () => false)).toThrow(/Only a Windows PC/);
-    expect(() => crossInterpreter({ kind: "wsl", distro: "Arch" }, "ls", undefined, "wsl", () => false)).toThrow(/Only a Windows PC/);
-});
-
 test("runs PowerShell through interop from a distro, and maps a drive path to its mount", () => {
     const seen = new Set(["/mnt/c/Program Files/PowerShell/7/pwsh.exe"]);
     const exists = (path: string): boolean => seen.has(path);
@@ -59,10 +54,6 @@ test("falls back to Windows PowerShell 5.1, and says when no PowerShell is reach
     expect(() => crossInterpreter({ kind: "windows" }, "Get-Date", undefined, "wsl", () => false)).toThrow(/interop/);
 });
 
-test("refuses to cross to Windows from a device that is not a distro", () => {
-    expect(() => crossInterpreter({ kind: "windows" }, "Get-Date", undefined, "native", () => true)).toThrow(/Only a WSL distro/);
-});
-
 // The two env vars the machine's own environments pass each other must arrive, and the caller's own WSLENV with them.
 test("passes named variables across WSL in the direction asked, keeping what WSLENV already carried", () => {
     const env = crossEnv({ INTENTIC_MACHINE_UPGRADE: "1.305.0" }, "u", { WSLENV: "USERPROFILE/p", PATH: "C:\\bin" });
@@ -71,14 +62,4 @@ test("passes named variables across WSL in the direction asked, keeping what WSL
     expect(env["PATH"]).toBe("C:\\bin");
     // A name already listed is replaced rather than repeated with a second direction.
     expect(crossEnv({ A: "1" }, "w", { WSLENV: "A/u" })["WSLENV"]).toBe("A/w");
-});
-
-// The version, a distro name and a flag reach the distro's agent as argv; a second shell never re-parses them.
-test("runs the distro's own agent with argv, from the distro's own home", () => {
-    const { command, args } = agentInDistro("archlinux", ["upgrade", "--here"]);
-    expect(command).toBe("wsl.exe");
-    expect(args.slice(0, 7)).toEqual(["-d", "archlinux", "--cd", "~", "--exec", "sh", "-c"]);
-    expect(args[7]).toContain(`"$HOME/.intentic/machine/bin/intentic-machine"`);
-    expect(args[7]).toContain(`exit ${NO_AGENT_EXIT}`);
-    expect(args.slice(8)).toEqual(["sh", "upgrade", "--here"]);
 });

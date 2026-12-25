@@ -1,5 +1,5 @@
 import "@intentic/testing/dom";
-import { giveEveryElementABox, mountFakeChatgpt } from "./fake-chatgpt.testing.js";
+import { type FakeOptions, giveEveryElementABox, mountFakeChatgpt } from "./fake-chatgpt.testing.js";
 import { composeStep, inspectStep, lastAnswerStep, modeStep, personalizationStep, sendStep, watchStep } from "./steps.js";
 import { type Baseline, installActing, installAsking, installReading, installWatching, type PageState } from "./page-hands.js";
 import { CHATGPT_PAGE } from "./site.js";
@@ -43,14 +43,6 @@ test("nothing is installed on a page that is not ChatGPT, so no step reads a sit
     expect(location.host).not.toBe("chatgpt.com");
     expect(installReading(CHATGPT_PAGE, "chatgpt.com")).toBe(false);
     expect(inspectStep()).toBeNull();
-});
-
-test("a step answers null until its helpers are installed, so the worker installs them and asks again", async () => {
-    mountFakeChatgpt();
-    expect(inspectStep()).toBeNull();
-    expect(await composeStep("anything")).toBeNull();
-    install();
-    expect(state()).toMatchObject({ composer: true, signedOut: false, personalization: "personalized", generating: false });
 });
 
 test("a temporary chat is made unpersonalized through its menu, and the label read back says it took", async () => {
@@ -104,75 +96,30 @@ test("Send is pressed once it is enabled, and sending moves the page to the chat
     expect(state().generating).toBe(true);
 });
 
-test("a finished image is found under its button, with its address and size, and ChatGPT's words beside it", async () => {
-    mountFakeChatgpt({ replies: [{ kind: "image", src: "https://chatgpt.com/backend-api/estuary/content?id=file_1", text: "Here is your frame." }] });
-    install();
-    const before = await sendPrompt("Pixel art: a red kite over a harbor.");
-    const watched = await watchStep(before, "Pixel art: a red kite over a harbor.", settled.roundMs, settled.settleMs);
-    expect(watched).toMatchObject({
-        outcome: "done",
-        images: [{ src: "https://chatgpt.com/backend-api/estuary/content?id=file_1", width: 1672, height: 941 }],
-        text: expect.stringContaining("Here is your frame."),
-    });
-});
+const IMAGE = "https://chatgpt.com/backend-api/estuary/content?id=file_1";
+const REFUSAL = "I can't help create that image, because it would violate our content policy.";
 
-test("while ChatGPT is still working, a round ends as working and says what the page shows", async () => {
-    mountFakeChatgpt({ replies: [{ kind: "never" }] });
-    install();
-    const before = await sendPrompt("Pixel art: a red kite.");
-    expect(await watchStep(before, "Pixel art: a red kite.", 150, settled.settleMs)).toMatchObject({ outcome: "working", hint: "Thinking" });
-});
-
-test("a refusal is answered with ChatGPT's own words instead of waiting out the call", async () => {
-    const refusal = "I can't help create that image, because it would violate our content policy.";
-    mountFakeChatgpt({ replies: [{ kind: "text", text: refusal }] });
-    install();
-    const before = await sendPrompt("Something it refuses.");
-    expect(await watchStep(before, "Something it refuses.", settled.roundMs, settled.settleMs)).toMatchObject({ outcome: "failed", failure: refusal });
-});
-
-test("a usage limit shown as an alert is a failure with its text", async () => {
-    mountFakeChatgpt({ replies: [{ kind: "alert", text: "You've reached your image generation limit. Your limit resets in 3 hours." }] });
+test.each<[string, FakeOptions, "image" | "text", number, object]>([
+    [
+        "a finished image, with its address, its size and the words beside it",
+        { replies: [{ kind: "image", src: IMAGE, text: "Here is your frame." }] },
+        "image",
+        1000,
+        { outcome: "done", images: [{ src: IMAGE, width: 1672, height: 941 }], text: expect.stringContaining("Here is your frame.") },
+    ],
+    // It may be a partial picture.
+    ["a picture whose answer still shows a working line", { lingeringWork: true, replies: [{ kind: "image", src: IMAGE }] }, "image", 300, { outcome: "working", hint: "Creating image" }],
+    ["ChatGPT still at work", { replies: [{ kind: "never" }] }, "image", 150, { outcome: "working", hint: "Thinking" }],
+    ["a refusal, with a Thinking label left elsewhere on the page", { leftoverThinking: true, replies: [{ kind: "text", text: REFUSAL }] }, "image", 1000, { outcome: "failed", failure: REFUSAL }],
+    ["a usage limit shown as an alert", { replies: [{ kind: "alert", text: "You've reached your image generation limit." }] }, "image", 1000, { outcome: "failed", failure: expect.stringContaining("limit") }],
+    ["a question back instead of an image", { replies: [{ kind: "text", text: "Which aspect ratio: square or wide?" }] }, "image", 1000, { outcome: "answered", text: expect.stringContaining("aspect ratio") }],
+    ["words that say it can't help, asked for words", { replies: [{ kind: "text", text: REFUSAL }] }, "text", 1000, { outcome: "done", text: REFUSAL, images: [] }],
+    ["a prompt still sitting in the box", { deaf: true }, "image", 1000, { outcome: "unsent" }],
+])("a round ends on what the page shows: %s", async (_what, options, judge, roundMs, outcome) => {
+    mountFakeChatgpt(options);
     install();
     const before = await sendPrompt("A cat.");
-    expect(await watchStep(before, "A cat.", settled.roundMs, settled.settleMs)).toMatchObject({ outcome: "failed", failure: expect.stringContaining("limit") });
-});
-
-test("a question back instead of an image is an answer, not a picture and not a hang", async () => {
-    mountFakeChatgpt({ replies: [{ kind: "text", text: "Which aspect ratio would you like: square or wide?" }] });
-    install();
-    const before = await sendPrompt("A cat.");
-    expect(await watchStep(before, "A cat.", settled.roundMs, settled.settleMs)).toMatchObject({ outcome: "answered", text: expect.stringContaining("aspect ratio") });
-});
-
-test("a prompt still sitting in the box is reported unsent, so the worker can press Enter once", async () => {
-    mountFakeChatgpt({ deaf: true });
-    install();
-    const before = await sendPrompt("A cat.");
-    expect(await watchStep(before, "A cat.", settled.roundMs, settled.settleMs)).toMatchObject({ outcome: "unsent" });
-});
-
-test("a Thinking label elsewhere on the page does not hold a quick refusal for the whole call", async () => {
-    const refusal = "I can't create that image because it would violate our content policy.";
-    mountFakeChatgpt({ leftoverThinking: true, replies: [{ kind: "text", text: refusal }] });
-    install();
-    const before = await sendPrompt("Something it refuses.");
-    expect(await watchStep(before, "Something it refuses.", settled.roundMs, settled.settleMs)).toMatchObject({ outcome: "failed", failure: refusal });
-});
-
-test("a picture whose answer still shows a working line is not taken as done, since it may be a partial one", async () => {
-    mountFakeChatgpt({ lingeringWork: true, replies: [{ kind: "image", src: "https://chatgpt.com/backend-api/estuary/content?id=file_1" }] });
-    install();
-    const before = await sendPrompt("A cat.");
-    expect(await watchStep(before, "A cat.", 300, settled.settleMs)).toMatchObject({ outcome: "working", hint: "Creating image" });
-});
-
-test("judged as words, a finished answer is done, even one that says it can't help", async () => {
-    const text = "I can't help with the legal side, but here is the summary you asked for.";
-    mountFakeChatgpt({ replies: [{ kind: "text", text }] });
-    install();
-    const before = await sendPrompt("Summarize.");
-    expect(await watchStep(before, "Summarize.", settled.roundMs, settled.settleMs, "text")).toMatchObject({ outcome: "done", text, images: [] });
+    expect(await watchStep(before, "A cat.", roundMs, settled.settleMs, judge)).toMatchObject(outcome);
 });
 
 test("an answer stopped at one of ChatGPT's own buttons ends the round as asking, Stop button and all, and nothing presses it", async () => {

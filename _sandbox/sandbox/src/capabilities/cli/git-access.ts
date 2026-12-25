@@ -51,19 +51,22 @@ export const gitHostOf = (config: CliConfig): GitHost => {
     return { provider: "gitlab", host: parsed.host, scheme, apiBase: `${url.replace(/\/+$/, "")}/api/v4`, token, httpsUser: "oauth2" };
 };
 
+// The git host a github or gitlab connection names, undefined for any other connection.
+const forgeHostOf = (capability: Capability): GitHost | undefined => {
+    if (capability.kind !== "cli" || (capability.config.provider !== "github" && capability.config.provider !== "gitlab")) {
+        return undefined;
+    }
+    try {
+        return gitHostOf(capability.config);
+    } catch {
+        // allow(silent-catch): a gitlab capability with an unparseable instance url maps nothing; it fails its own status probe
+        return undefined;
+    }
+};
+
 /** Every connected github/gitlab account, as the REST calls address it: host, API base and token. */
 export const forgeAccounts = async (capabilities: CapabilitiesStore): Promise<GitHost[]> =>
-    (await capabilities.list()).flatMap((capability) => {
-        if (capability.kind !== "cli" || (capability.config.provider !== "github" && capability.config.provider !== "gitlab")) {
-            return [];
-        }
-        try {
-            return [gitHostOf(capability.config)];
-        } catch {
-            // allow(silent-catch): a gitlab capability with an unparseable instance url maps nothing; it fails its own status probe
-            return [];
-        }
-    });
+    (await capabilities.list()).flatMap((capability) => forgeHostOf(capability) ?? []);
 
 // Account calls are the only un-testable seam (network plus a live token), so they're injectable; keygen and git-config
 // run for real.
@@ -242,29 +245,19 @@ const sshRegistrationWarning = (host: GitHost, publicKey: string, err: unknown):
     ].join("\n");
 };
 
+const accountHeaders = (host: GitHost): Record<string, string> => (host.provider === "github" ? githubHeaders(host.token) : gitlabHeaders(host.token));
+
 const uploadKeyReal = async (host: GitHost, publicKey: string, title: string): Promise<void> => {
-    if (host.provider === "github") {
-        const response = await fetch(`${host.apiBase}/user/keys`, {
-            method: "POST",
-            headers: { ...githubHeaders(host.token), "Content-Type": "application/json" },
-            body: JSON.stringify({ title, key: publicKey }),
-        });
-        // 422 means the key is already registered; treated as success (idempotent).
-        if (!response.ok && response.status !== 422) {
-            // allow(silent-catch): The failed HTTP status is still thrown when its optional response body cannot be read.
-            throw new Error(`GitHub SSH key upload failed (${response.status}): ${await response.text().catch(() => "")}`);
-        }
-        return;
-    }
+    // How each says the key is on the account already, which is the success this wants (idempotent).
+    const { name, taken } = host.provider === "github" ? { name: "GitHub", taken: 422 } : { name: "GitLab", taken: 400 };
     const response = await fetch(`${host.apiBase}/user/keys`, {
         method: "POST",
-        headers: { ...gitlabHeaders(host.token), "Content-Type": "application/json" },
+        headers: { ...accountHeaders(host), "Content-Type": "application/json" },
         body: JSON.stringify({ title, key: publicKey }),
     });
-    // 400 means the fingerprint's already taken; GitLab's idempotent-success equivalent.
-    if (!response.ok && response.status !== 400) {
+    if (!response.ok && response.status !== taken) {
         // allow(silent-catch): The failed HTTP status is still thrown when its optional response body cannot be read.
-        throw new Error(`GitLab SSH key upload failed (${response.status}): ${await response.text().catch(() => "")}`);
+        throw new Error(`${name} SSH key upload failed (${response.status}): ${await response.text().catch(() => "")}`);
     }
 };
 
@@ -272,7 +265,7 @@ const uploadKeyReal = async (host: GitHost, publicKey: string, title: string): P
 // Matches keys by the fixed title; a user who renamed the key on the account keeps it, which is acceptable.
 const deleteKeyReal = async (host: GitHost, title: string): Promise<void> => {
     try {
-        const listHeaders = host.provider === "github" ? githubHeaders(host.token) : gitlabHeaders(host.token);
+        const listHeaders = accountHeaders(host);
         const response = await fetch(`${host.apiBase}/user/keys`, { headers: listHeaders });
         if (!response.ok) {
             return;
@@ -313,7 +306,7 @@ const text = (value: unknown): string | undefined => (typeof value === "string" 
 // Who the token belongs to, as a commit should name them: the account's display name (its login when it has none) and
 // its own commit address, or the provider's noreply address when the account keeps its email private.
 const accountIdentityReal = async (host: GitHost): Promise<GitIdentity | undefined> => {
-    const headers = host.provider === "github" ? githubHeaders(host.token) : gitlabHeaders(host.token);
+    const headers = accountHeaders(host);
     const response = await fetch(`${host.apiBase}/user`, { headers, signal: AbortSignal.timeout(15_000) });
     if (!response.ok) {
         return undefined;
@@ -331,7 +324,7 @@ const accountIdentityReal = async (host: GitHost): Promise<GitIdentity | undefin
 
 // GitHub answers a classic token's scopes on every API call (X-OAuth-Scopes); a fine-grained token and GitLab publish none.
 const tokenStatusReal = async (host: GitHost): Promise<TokenStatus> => {
-    const headers = host.provider === "github" ? githubHeaders(host.token) : gitlabHeaders(host.token);
+    const headers = accountHeaders(host);
     const response = await fetch(`${host.apiBase}/user`, { headers, signal: AbortSignal.timeout(15_000) });
     await response.body?.cancel();
     return { status: response.status, scopes: response.headers.get("x-oauth-scopes") ?? undefined };
@@ -374,11 +367,12 @@ export const connectedAccountIdentity = async (
     deps: Pick<GitAccessDeps, "accountIdentity"> = realDeps,
 ): Promise<GitIdentity | undefined> => {
     for (const capability of capabilities) {
-        if (capability.kind !== "cli" || (capability.config.provider !== "github" && capability.config.provider !== "gitlab") || capability.config["git"] !== "on") {
+        const host = capability.kind === "cli" && capability.config["git"] === "on" ? forgeHostOf(capability) : undefined;
+        if (host === undefined) {
             continue;
         }
         // allow(silent-catch): an account that cannot be asked suggests nothing; the next connection may.
-        const identity = await deps.accountIdentity?.(gitHostOf(capability.config)).catch(() => undefined);
+        const identity = await deps.accountIdentity?.(host).catch(() => undefined);
         if (identity !== undefined) {
             return identity;
         }

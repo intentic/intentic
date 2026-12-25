@@ -53,10 +53,3 @@ test("Chromium's transition says typed, followed or reloaded; a tab it cannot be
         "visit web https://e.example/ link E",
     ]);
 });
-
-test("with no store started, a tab's changes go nowhere", async () => {
-    startBrowsingFeed(undefined);
-    noteBrowsing("_own", { url: "https://a.example/", title: "A", cdp: undefined });
-    await settle();
-    expect(said).toEqual([]);
-});

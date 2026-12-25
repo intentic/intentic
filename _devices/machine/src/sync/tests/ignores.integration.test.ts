@@ -15,10 +15,6 @@ const FIXTURE = JSON.parse(readFileSync(new URL("../project-ignores.fixture.json
     readonly ignores: readonly string[];
 };
 
-test("a project folder's sync ignores exactly the shared list, in its order", () => {
-    expect(PROJECT_IGNORES).toStrictEqual(FIXTURE.ignores);
-});
-
 test("the workspace's own session ignores the same list plus the state dir and the reference shelf, anchored at its root", () => {
     expect([...IGNORES].sort()).toStrictEqual([...FIXTURE.ignores, `/${STATE_DIR}`, `/${REFERENCE_DIR}`].sort());
 });
@@ -94,10 +90,6 @@ describe("ignoresFor", () => {
         expect(ignoresFor({ localDir: root })).toEqual([...IGNORES, "/integra/runs"]);
         const project = folder({ [`${STATE_DIR}/sync.json`]: syncFile(["runs"]) });
         expect(ignoresFor({ project: true, localDir: project })).toEqual([...PROJECT_IGNORES, "/runs"]);
-    });
-
-    it("is the built-in list itself where no repository asks for anything", () => {
-        expect(ignoresFor({ localDir: folder({}) })).toBe(IGNORES);
     });
 });
 

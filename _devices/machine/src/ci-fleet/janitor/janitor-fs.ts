@@ -107,10 +107,10 @@ export const bytesOf = async (root: string): Promise<number> => {
 const olderThanDays = (stats: Stats, days: number, now: number): boolean => Math.floor((now - stats.mtimeMs) / DAY_MS) > days;
 
 /** The files under `root` older than `days` (`find -type f -mtime +days`), with their sizes; `match` narrows by name. */
-export const oldFiles = async (root: string, days: number, now: number, match: (name: string) => boolean = () => true): Promise<{ path: string; bytes: number }[]> => {
+export const oldFiles = async (root: string, days: number, now: number): Promise<{ path: string; bytes: number }[]> => {
     const found: { path: string; bytes: number }[] = [];
     await walk(root, (path, stats) => {
-        if (stats.isFile() && match(basename(path)) && olderThanDays(stats, days, now)) {
+        if (stats.isFile() && olderThanDays(stats, days, now)) {
             found.push({ path, bytes: stats.size });
         }
         return undefined;

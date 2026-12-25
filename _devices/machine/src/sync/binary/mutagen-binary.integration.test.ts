@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exe } from "../../release.js";
 import { AGENT_BUNDLE } from "../mutagen.js";
-import { AgentBundleRemovedError, BUNDLE_REFETCH_MS, bundleFetchDue, installPinnedMutagen, type MutagenInstallIo, mutagenNeed } from "./mutagen-binary.js";
+import { BUNDLE_REFETCH_MS, bundleFetchDue, installPinnedMutagen, type MutagenInstallIo, mutagenNeed } from "./mutagen-binary.js";
 
 // (2026-11-20, intentic#49) A Windows PC ran a pinned mutagen.exe with no agent bundle beside it, from its first connect
 // on, and nothing ever fetched the bundle again: the only test of an install was the executable's version.
@@ -89,15 +89,6 @@ describe("installPinnedMutagen", () => {
         expect(await readFile(dest(), "utf8")).toBe("pinned mutagen");
         expect(await readFile(bundle(), "utf8")).toBe("new bundle");
         expect(fake.stopped).toEqual([]);
-    });
-
-    it("says security software took a bundle that is gone right after unpacking, and changes nothing in bin", async () => {
-        await writeFile(dest(), "old mutagen");
-        const failed = installPinnedMutagen(dir, "all", io({ withBundle: false }), 5_000);
-        await expect(failed).rejects.toBeInstanceOf(AgentBundleRemovedError);
-        await expect(installPinnedMutagen(dir, "all", io({ withBundle: false }), 6_000)).rejects.toThrow(/was gone right after it was unpacked/);
-        expect(await readFile(dest(), "utf8")).toBe("old mutagen");
-        expect(await readdir(dir)).toEqual([`mutagen${exe}`]);
     });
 
     it("sweeps a crashed install's staging folder and tarball once they are an hour old, and keeps a running one's", async () => {

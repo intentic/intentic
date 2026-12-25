@@ -20,7 +20,7 @@ const base64url = (bytes: Uint8Array): string =>
         .replace(/=+$/u, ``);
 
 /** UTF-8 JSON as unpadded base64url: the exact wire format ic's encoder and the copy's decoder share. */
-export const encodeOwnCopyHandoff = (handoff: OwnCopyHandoff): string => base64url(new TextEncoder().encode(JSON.stringify(handoff)));
+const encodeOwnCopyHandoff = (handoff: OwnCopyHandoff): string => base64url(new TextEncoder().encode(JSON.stringify(handoff)));
 
 /** The one-sandbox editor on the daemon itself, opened with this browser's already-held session for that daemon. */
 export const ownCopyUrl = (entry: Pick<RememberedSandbox, `daemonUrl` | `id` | `name` | `tier`>, session: OwnCopyHandoff[`session`]): string => {

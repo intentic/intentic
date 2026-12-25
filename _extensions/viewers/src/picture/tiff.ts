@@ -25,7 +25,7 @@ export interface TiffPixels {
 export type TiffAnswer = { readonly type: `png`; readonly png: Blob } | ({ readonly type: `pixels` } & TiffPixels);
 
 // "II*\0" little-endian or "MM\0*" big-endian. BigTIFF (43) is not decoded by UTIF.js, so it is not a TIFF here.
-export const isTiff = (bytes: Uint8Array): boolean =>
+const isTiff = (bytes: Uint8Array): boolean =>
     (bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 42 && bytes[3] === 0) || (bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0 && bytes[3] === 42);
 
 const tag = (ifd: UTIF.IFD, id: number): number | undefined => {

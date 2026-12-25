@@ -1,3 +1,4 @@
+import { waitFor } from "@intentic/testing/bun";
 import http from "node:http";
 import { Readable } from "node:stream";
 import { signJwt } from "../jwt.js";
@@ -13,6 +14,7 @@ let port = 0;
 let documentServerPort: number | undefined;
 let fakeServer: http.Server;
 const saved: { path: string; url: string }[] = [];
+const writing: string[] = [];
 const logged: string[] = [];
 // What the fake write leaves on disk, and a gate a test can hold a write at.
 const written: FileStat = { size: 9, mtimeMs: 9000 };
@@ -74,6 +76,7 @@ beforeAll(async () => {
         },
         readDocument: async (document) => (document.path === `gone.docx` ? undefined : Readable.from([Buffer.from(`bytes of ${document.path}`)])),
         saveDocument: async (document, url) => {
+            writing.push(url);
             await holdWrite;
             if (document.path === `refused.docx`) {
                 throw new Error(`refused`);
@@ -102,14 +105,6 @@ afterAll(async () => {
 const call = (path: string, init?: RequestInit): Promise<Response> => fetch(`http://127.0.0.1:${port}${path}`, init);
 const open = (path: string, stat: FileStat = { size: 1, mtimeMs: 1 }): ReturnType<Sessions[`open`]> =>
     sessions.open({ path, agent: undefined, mode: `edit`, theme: `light`, stat });
-
-describe(`the browser engine's routes`, () => {
-    it(`are answered before anything is proxied to the document server`, async () => {
-        const probe = await call(`/bundle/probe`);
-        expect(await probe.text()).toBe(`browser engine`);
-        expect((await call(`/bundle/elsewhere`)).headers.get(`x-upstream-path`)).toBe(`/bundle/elsewhere`);
-    });
-});
 
 describe(`the editor page`, () => {
     it(`answers a live session token and ends politely for an unknown one`, async () => {
@@ -201,6 +196,22 @@ describe(`the save callback`, () => {
         expect((await post(`unknown`, { token: signJwt({ status: 2, url: `http://x/` }, secret) })).status).toBe(404);
     });
 
+    it(`writes a forced save still under way before the final one that follows it`, async () => {
+        const session = open(`busy.docx`);
+        const signed = (status: number, url: string): Record<string, unknown> => ({ status, url, token: signJwt({ status, url }, secret) });
+        let release = (): void => undefined;
+        holdWrite = new Promise((resolve) => {
+            release = resolve;
+        });
+        const forced = post(session.key, signed(6, `http://x/forced`));
+        await waitFor(() => expect(writing).toContain(`http://x/forced`));
+        holdWrite = undefined;
+        const final = post(session.key, signed(2, `http://x/final`));
+        release();
+        await Promise.all([forced, final]);
+        expect(saved.slice(-2).map((write) => write.url)).toEqual([`http://x/forced`, `http://x/final`]);
+    });
+
     it(`tells the server a failed write failed, so it keeps the document`, async () => {
         const session = open(`refused.docx`);
         const claims = { status: 2, url: `http://x/out.docx` };
@@ -239,53 +250,29 @@ describe(`a refresh`, () => {
         expect(sessions.session(session.token)?.key).toBe(fresh.document.key);
     });
 
-    it(`answers 404 for a session that ended and for a document that is gone`, async () => {
-        expect((await call(`/refresh?s=never-issued`)).status).toBe(404);
-        expect((await call(`/refresh?s=${open(`gone.docx`).token}`)).status).toBe(404);
-    });
 });
 
 describe(`the editors' sockets`, () => {
-    it(`are counted while they are open, so an editor nobody types in still holds the server up`, async () => {
-        expect(listener.editorsConnected()).toBe(0);
-        const socket = await new Promise<import("node:net").Socket>((resolve, reject) => {
-            const request = http.request({
-                host: `127.0.0.1`,
-                port,
-                path: `/doc/x/c/?EIO=4&transport=websocket`,
-                headers: { connection: `Upgrade`, upgrade: `websocket` },
-            });
+    const connected = async (path: string): Promise<import("node:net").Socket> =>
+        new Promise((resolve, reject) => {
+            const request = http.request({ host: `127.0.0.1`, port, path, headers: { connection: `Upgrade`, upgrade: `websocket` } });
             request.on(`upgrade`, (_answer, upgraded) => resolve(upgraded as import("node:net").Socket));
             request.on(`error`, reject);
             request.end();
         });
-        expect(listener.editorsConnected()).toBe(1);
-        const closed = new Promise((resolve) => socket.on(`close`, resolve));
-        socket.destroy();
-        await closed;
-        // The listener's side of the socket closes a tick after the client's.
-        for (let attempt = 0; attempt < 50 && listener.editorsConnected() > 0; attempt++) {
-            await new Promise((resolve) => setTimeout(resolve, 10));
-        }
-        expect(listener.editorsConnected()).toBe(0);
-    });
 
-    it(`are no longer counted once the document server ends them, without waiting for the browser`, async () => {
-        const socket = await new Promise<import("node:net").Socket>((resolve, reject) => {
-            const request = http.request({ host: `127.0.0.1`, port, path: `/server-ends`, headers: { connection: `Upgrade`, upgrade: `websocket` } });
-            request.on(`upgrade`, (_answer, upgraded) => resolve(upgraded as import("node:net").Socket));
-            request.on(`error`, reject);
-            request.end();
-        });
+    // An editor nobody types in still holds the server up; the document server closing first must not leave it counted
+    // until the browser ends its half.
+    it.each<[string, string, (socket: import("node:net").Socket) => void]>([
+        [`the browser leaves`, `/doc/x/c/?EIO=4&transport=websocket`, (socket) => socket.destroy()],
+        [`the document server ends it`, `/server-ends`, () => endServerSession()],
+    ])(`are counted while open, until %s`, async (_who, path, end) => {
+        const socket = await connected(path);
         socket.on(`error`, () => socket.destroy());
         try {
             expect(listener.editorsConnected()).toBe(1);
-            // The document server closes first; the browser has not ended its half of the socket.
-            endServerSession();
-            for (let attempt = 0; attempt < 50 && listener.editorsConnected() > 0; attempt++) {
-                await new Promise((resolve) => setTimeout(resolve, 10));
-            }
-            expect(listener.editorsConnected()).toBe(0);
+            end(socket);
+            await waitFor(() => expect(listener.editorsConnected()).toBe(0));
         } finally {
             socket.destroy();
         }
@@ -293,6 +280,11 @@ describe(`the editors' sockets`, () => {
 });
 
 describe(`everything else`, () => {
+    it(`answers an address that does not parse as a failure of that request alone`, async () => {
+        expect((await call(`/doc/%`)).status).toBe(500);
+        expect((await call(`/editor?s=nope`)).status).toBe(404);
+    });
+
     it(`is the document server's, proxied on this origin with the forwarded host the proxy in front named`, async () => {
         const response = await call(`/web-apps/apps/api/documents/api.js?x=1`, {
             headers: { "x-forwarded-host": `port-abc-def.localhost:30559`, "x-forwarded-proto": `http` },

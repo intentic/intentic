@@ -2,82 +2,41 @@ import { type CliIo, runVoiceCli } from "./cli.js";
 
 // What an agent sees from `discord-voice …`: stdout only (it drops stderr) and an exit code that never reads a failure as
 // an answer.
-const harness = (gateway: string | undefined, answer?: () => Promise<Response>, piped = "") => {
+const run = async (argv: readonly string[], over: Partial<CliIo> = {}) => {
     const out: string[] = [];
-    const paths: string[] = [];
-    const bodies: Array<string | undefined> = [];
-    const io: CliIo = {
-        gatewayUrl: async () => gateway,
+    const sent: [string, unknown][] = [];
+    const code = await runVoiceCli(argv, {
+        gatewayUrl: async () => "http://gw",
         fetch: async (url, init) => {
-            paths.push(url);
-            bodies.push(init.body === undefined || init.body === null ? undefined : String(init.body));
-            return answer === undefined ? new Response("joined General") : answer();
+            sent.push([url, init.body]);
+            return new Response("ok");
         },
         write: (text) => void out.push(text),
-        stdin: async () => piped,
-    };
-    return { io, out, paths, bodies };
+        stdin: async () => "It's \"done\",\nshipped.\n",
+        ...over,
+    });
+    return { code, out: out.join(""), sent };
 };
 
-test("join posts the channel to the gateway and prints its answer", async () => {
-    const h = harness("http://127.0.0.1:9");
-    expect(await runVoiceCli(["join", "123"], h.io)).toBe(0);
-    expect(h.paths).toEqual(["http://127.0.0.1:9/voice/join"]);
-    expect(h.out).toEqual(["joined General\n"]);
+test.each([
+    [["join", "123"], "/voice/join", { channelId: "123" }],
+    [["say", "Deploying", "now."], "/voice/say", { text: "Deploying now." }],
+    [["say", "-"], "/voice/say", { text: 'It\'s "done",\nshipped.' }],
+    [["stop"], "/voice/stop", undefined],
+])("%p reaches the gateway and prints its answer", async (argv, path, body) => {
+    expect(await run(argv)).toEqual({ code: 0, out: "ok\n", sent: [[`http://gw${path}`, body === undefined ? undefined : JSON.stringify(body)]] });
 });
 
-test("a usage error goes to stdout with exit 2, and reaches no gateway", async () => {
-    const h = harness("http://127.0.0.1:9");
-    expect(await runVoiceCli(["join"], h.io)).toBe(2);
-    expect(await runVoiceCli(["dance"], h.io)).toBe(2);
-    expect(await runVoiceCli(["say"], h.io)).toBe(2);
-    expect(await runVoiceCli(["say", "  "], h.io)).toBe(2);
-    expect(h.out).toEqual([
-        "usage: discord-voice join <channelId>\n",
-        "usage: discord-voice <join <channelId> | say <text> | stop | leave | status>\n",
-        "usage: discord-voice say <text>   (or `-` to read the text from stdin)\n",
-        "usage: discord-voice say <text>   (or `-` to read the text from stdin)\n",
-    ]);
-    expect(h.paths).toEqual([]);
-});
-
-test("say posts its words to the gateway, joining unquoted words back into one line", async () => {
-    const h = harness("http://127.0.0.1:9", async () => new Response("Speaking in #general."));
-    expect(await runVoiceCli(["say", "The build passed."], h.io)).toBe(0);
-    expect(await runVoiceCli(["say", "Deploying", "now."], h.io)).toBe(0);
-    expect(h.paths).toEqual(["http://127.0.0.1:9/voice/say", "http://127.0.0.1:9/voice/say"]);
-    expect(h.bodies).toEqual([JSON.stringify({ text: "The build passed." }), JSON.stringify({ text: "Deploying now." })]);
-    expect(h.out).toEqual(["Speaking in #general.\n", "Speaking in #general.\n"]);
-});
-
-test("say - reads the words from stdin, and says nothing when stdin held none", async () => {
-    const piped = harness("http://127.0.0.1:9", async () => new Response("Speaking in #general."), "It's \"done\",\nshipped.\n");
-    expect(await runVoiceCli(["say", "-"], piped.io)).toBe(0);
-    expect(piped.bodies).toEqual([JSON.stringify({ text: 'It\'s "done",\nshipped.' })]);
-
-    const empty = harness("http://127.0.0.1:9", undefined, "\n");
-    expect(await runVoiceCli(["say", "-"], empty.io)).toBe(2);
-    expect(empty.paths).toEqual([]);
-});
-
-test("stop posts to the gateway with no body", async () => {
-    const h = harness("http://127.0.0.1:9", async () => new Response("Stopped speaking in #general."));
-    expect(await runVoiceCli(["stop"], h.io)).toBe(0);
-    expect(h.paths).toEqual(["http://127.0.0.1:9/voice/stop"]);
-    expect(h.bodies).toEqual([undefined]);
-    expect(h.out).toEqual(["Stopped speaking in #general.\n"]);
+test("a usage error, words from an empty stdin included, is told on stdout with exit 2 and reaches no gateway", async () => {
+    for (const argv of [["join"], ["dance"], ["say", "  "], ["say", "-"]]) {
+        const ran = await run(argv, { stdin: async () => "\n" });
+        expect(ran).toMatchObject({ code: 2, sent: [] });
+        expect(ran.out).toContain("usage: discord-voice");
+    }
 });
 
 test("a missing, unreachable or refusing gateway is exit 2 with the reason on stdout", async () => {
-    const missing = harness(undefined);
-    expect(await runVoiceCli(["status"], missing.io)).toBe(2);
-    expect(missing.out.join("")).toContain("isn't running yet");
-
-    const down = harness("http://127.0.0.1:9", () => Promise.reject(new Error("ECONNREFUSED")));
-    expect(await runVoiceCli(["leave"], down.io)).toBe(2);
-    expect(down.out).toEqual(["discord-voice: couldn't reach the Discord gateway: ECONNREFUSED\n"]);
-
-    const refused = harness("http://127.0.0.1:9", async () => new Response("channelId required", { status: 400 }));
-    expect(await runVoiceCli(["join", "1"], refused.io)).toBe(2);
-    expect(refused.out).toEqual(["discord-voice: channelId required\n"]);
+    expect(await run(["status"], { gatewayUrl: async () => undefined })).toMatchObject({ code: 2, out: expect.stringContaining("isn't running yet") });
+    expect(await run(["leave"], { fetch: () => Promise.reject(new Error("ECONNREFUSED")) })).toMatchObject({ code: 2, out: expect.stringContaining("ECONNREFUSED") });
+    expect(await run(["join", "1"], { fetch: async () => new Response("channelId required", { status: 400 }) })).toMatchObject({ code: 2, out: "discord-voice: channelId required\n" });
 });

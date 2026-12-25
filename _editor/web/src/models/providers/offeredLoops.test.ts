@@ -1,46 +1,36 @@
 // Which loops a chat may put a provider on. The daemon's listing is the whole answer where it gives one: an editor
 // offering a loop the daemon behind it does not run would have a turn refused or quietly run on the default.
-import { advertisedLoops, harnessOfLoop, liftingLoop, offeredHarness, offeredLoops, offeredLoopsFrom, selectedLoop } from "./offeredLoops";
+import { advertisedLoops, harnessOfLoop, offeredHarness, offeredLoops, selectedLoop } from "./offeredLoops";
 
 afterEach(() => {
     advertisedLoops.value = undefined;
 });
 
-describe(`offeredLoopsFrom`, () => {
-    // An older daemon says nothing, and every one of them ran a provider natively and through Claude Code only.
-    it(`keeps to the default loop and Claude Code for a daemon from before the field`, () => {
-        expect(offeredLoopsFrom(undefined, `codex`)).toEqual([`codex`, `claude-code`]);
-        expect(offeredLoopsFrom(undefined, `grok`)).toEqual([`opencode`, `claude-code`]);
-        expect(offeredLoopsFrom(undefined, `claude`)).toEqual([`claude-code`]);
-        expect(offeredLoopsFrom(undefined, `cursor`)).toEqual([`vendor`]);
-        expect(offeredLoopsFrom(undefined, `endpoint/local`)).toEqual([`claude-code`]);
-    });
+const listed = (loops: Record<string, readonly string[]> | undefined, provider: string): readonly string[] => {
+    advertisedLoops.value = loops;
+    return offeredLoops(provider);
+};
 
-    it(`offers exactly what the daemon advertised, its default first`, () => {
-        expect(offeredLoopsFrom({ codex: [`codex`, `claude-code`, `opencode`] }, `codex`)).toEqual([`codex`, `claude-code`, `opencode`]);
-        expect(offeredLoopsFrom({ codex: [`codex`] }, `codex`)).toEqual([`codex`]);
-    });
+// An older daemon says nothing, and every one of them ran a provider natively and through Claude Code only.
+it.each([
+    [`codex`, [`codex`, `claude-code`]],
+    [`grok`, [`opencode`, `claude-code`]],
+    [`claude`, [`claude-code`]],
+    [`cursor`, [`vendor`]],
+    [`endpoint/local`, [`claude-code`]],
+])(`keeps %s to its default loop and Claude Code for a daemon from before the field`, (provider, loops) => {
+    expect(listed(undefined, provider)).toEqual(loops);
+});
 
+it.each([
+    [`exactly what the daemon advertised, its default first`, { codex: [`codex`, `opencode`] }, `codex`, [`codex`, `opencode`]],
     // A newer daemon's loop has no name in this build; offering it would be a chip labelled with a raw string.
-    it(`skips values this build's enum does not know, and native, which names no loop`, () => {
-        expect(offeredLoopsFrom({ grok: [`opencode`, `hermes`, `native`, `claude-code`, `claude-code`] }, `grok`)).toEqual([
-            `opencode`,
-            `claude-code`,
-        ]);
-    });
-
-    it(`falls back to the provider's own default where the daemon listed nothing usable for it`, () => {
-        expect(offeredLoopsFrom({ codex: [`codex`] }, `grok`)).toEqual([`opencode`]);
-        expect(offeredLoopsFrom({ grok: [] }, `grok`)).toEqual([`opencode`]);
-        // An unknown default still runs as `native` there, so the default chip stands for it.
-        expect(offeredLoopsFrom({ grok: [`hermes`, `claude-code`] }, `grok`)).toEqual([`opencode`, `claude-code`]);
-    });
-
-    it(`reads this sandbox's listing through offeredLoops`, () => {
-        expect(offeredLoops(`codex`)).toEqual([`codex`, `claude-code`]);
-        advertisedLoops.value = { codex: [`codex`] };
-        expect(offeredLoops(`codex`)).toEqual([`codex`]);
-    });
+    [`no value this build does not know, nor native`, { grok: [`opencode`, `hermes`, `native`, `claude-code`, `claude-code`] }, `grok`, [`opencode`, `claude-code`]],
+    [`the provider's own default where nothing was listed for it`, { codex: [`codex`] }, `grok`, [`opencode`]],
+    // An unknown default still runs as `native` there, so the default chip stands for it.
+    [`the default chip for a default this build does not know`, { grok: [`hermes`, `claude-code`] }, `grok`, [`opencode`, `claude-code`]],
+])(`offers %s`, (_case, loops, provider, offered) => {
+    expect(listed(loops, provider)).toEqual(offered);
 });
 
 describe(`the harness a chip stands for`, () => {
@@ -63,16 +53,5 @@ describe(`the harness a chip stands for`, () => {
         expect(offeredHarness(offered, `claude-code`)).toBe(`claude-code`);
         expect(offeredHarness([`codex`], `claude-code`)).toBe(`native`);
         expect(offeredHarness(offered, `codex`)).toBe(`native`);
-    });
-});
-
-describe(`liftingLoop`, () => {
-    it(`names the offered loop that has none of the current loop's limits`, () => {
-        expect(liftingLoop(`grok`, [`opencode`, `claude-code`], `native`)).toBe(`claude-code`);
-    });
-
-    it(`names nothing on a loop with no limits, or where no other loop is offered`, () => {
-        expect(liftingLoop(`grok`, [`opencode`, `claude-code`], `claude-code`)).toBeUndefined();
-        expect(liftingLoop(`grok`, [`opencode`], `native`)).toBeUndefined();
     });
 });

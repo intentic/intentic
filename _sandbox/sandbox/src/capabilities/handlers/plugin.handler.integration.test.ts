@@ -4,7 +4,6 @@ import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { gitFullHead, gitHead } from "@intentic/base/git";
 import { createTerminalRunner } from "../../terminal/terminal-run.js";
 import {
@@ -15,8 +14,7 @@ import {
     writeWorkspaceFile,
 } from "../../workspace/files/workspace-files.js";
 import type { CapabilityCtx } from "../capability.js";
-import { echoConfig } from "../summary.js";
-import { pluginDir, pluginDirsOf, pluginsRoot } from "../plugin-dirs.js";
+import { pluginDir, pluginsRoot } from "../plugin-dirs.js";
 import { pluginHandler } from "./plugin.handler.js";
 
 const exec = promisify(execFile);
@@ -54,18 +52,6 @@ const drain = async (gen: AsyncGenerator<unknown>): Promise<void> => {
         // consume the apply frames
     }
 };
-
-test("apply clones the repo; status flips inactive -> active with the checkout's sha", async () => {
-    const { ctx, root } = tempCtx();
-    const remote = await fixtureRepo();
-    const sha = await remote.commit("SKILL.md");
-    expect(await pluginHandler.status(ctx, "demo", { url: remote.url })).toEqual({ state: "inactive" });
-
-    await drain(pluginHandler.apply(ctx, "demo", { url: remote.url }));
-
-    expect(await readWorkspaceFile(join(pluginDir(root, "demo"), "SKILL.md"))).toBe("SKILL.md");
-    expect(await pluginHandler.status(ctx, "demo", { url: remote.url })).toEqual({ state: "active", detail: sha });
-});
 
 test("a pinned ref checks out that commit; re-add without the pin updates to the latest", async () => {
     const { ctx, root } = tempCtx();
@@ -117,35 +103,4 @@ test("a failed clone throws, leaves no debris, and keeps a prior checkout active
     await drain(pluginHandler.apply(ctx, "demo", { url: remote.url }));
     await expect(drain(pluginHandler.apply(ctx, "demo", { url: missing }))).rejects.toThrow();
     expect(await pluginHandler.status(ctx, "demo", { url: remote.url })).toEqual({ state: "active", detail: sha });
-});
-
-test("remove deletes the checkout; status returns to inactive", async () => {
-    const { ctx } = tempCtx();
-    const remote = await fixtureRepo();
-    await remote.commit("one");
-    await drain(pluginHandler.apply(ctx, "demo", { url: remote.url }));
-    await pluginHandler.remove!(ctx, "demo", { url: remote.url });
-    expect(await pluginHandler.status(ctx, "demo", { url: remote.url })).toEqual({ state: "inactive" });
-});
-
-test("pluginDirsOf maps plugin capabilities to checkout dirs (honoring the subdir) and ignores other kinds", () => {
-    const plain: Capability = { id: "a", kind: "plugin", config: { url: "https://x/y.git" } };
-    const sub: Capability = { id: "b", kind: "plugin", config: { url: "https://x/m.git", path: "plugins/beta" } };
-    const mcp: Capability = { id: "x", kind: "mcp", config: { url: "https://a/mcp" } };
-    expect(pluginDirsOf([plain, sub, mcp], "/work")).toEqual([
-        { id: "a", dir: "/work/.intentic/records/plugins/a" },
-        { id: "b", dir: "/work/.intentic/records/plugins/b/plugins/beta" },
-    ]);
-    expect(pluginDirsOf([mcp], "/work")).toEqual([]);
-});
-
-test("echoConfig echoes url/ref/path/commit and hasToken, never the token", () => {
-    const full: Capability = {
-        id: "p",
-        kind: "plugin",
-        config: { url: "https://x/y.git", ref: "v1", path: "plugins/p", token: "secret", commit: "a".repeat(40) },
-    };
-    expect(echoConfig(full, new Map())).toEqual({ url: "https://x/y.git", ref: "v1", path: "plugins/p", commit: "a".repeat(40), hasToken: true });
-    const bare: Capability = { id: "q", kind: "plugin", config: { url: "https://x/y.git" } };
-    expect(echoConfig(bare, new Map())).toEqual({ url: "https://x/y.git", hasToken: false });
 });

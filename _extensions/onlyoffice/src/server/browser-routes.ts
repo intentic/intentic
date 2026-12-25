@@ -1,5 +1,5 @@
 import type http from "node:http";
-import { Transform, type Readable } from "node:stream";
+import { pipeline, Transform, type Readable } from "node:stream";
 import type { Session, Sessions } from "./sessions.js";
 import { isSafeRelative } from "./bundle.js";
 import { filledLocale } from "./locale-fallback.js";
@@ -127,8 +127,8 @@ export const createBrowserRoutes = (deps: BrowserRouteDeps, limit = MAX_SAVE_BYT
             res.end();
             return;
         }
-        opened.stream.on("error", () => res.destroy());
-        opened.stream.pipe(res);
+        // Either end failing lets go of both: a reader who left must not keep the file open.
+        pipeline(opened.stream, res, () => undefined);
     };
 
     const writeFile = async (req: http.IncomingMessage, res: http.ServerResponse, url: URL, session: Session): Promise<void> => {

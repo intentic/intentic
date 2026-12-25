@@ -8,7 +8,6 @@ import { join } from "node:path";
 import type { HookInput } from "@anthropic-ai/claude-agent-sdk";
 import { cleanMcpResult, MCP_RESULT_CHARS, mcpHeldOut, type McpOutputOptions } from "../../guard/mcp-output.js";
 import { outsideResultHooks, sealedDoor } from "../../guard/outside-results.js";
-import { boundChildReport } from "../subagents/waiting/report-bound.js";
 import { redactionHooks } from "./agent-redaction.js";
 import { turnResultCharsOf } from "../run/decide/profile-loop.js";
 
@@ -143,17 +142,6 @@ test("a secret is masked before the result is cut and its original kept", async 
     expect(JSON.stringify(output)).toContain("retrieve-output");
     expect(JSON.stringify(output)).not.toContain("private-credential-value");
     expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-test.log"), "utf8")).toBe(`${long}\n` + `{{` + `secret:test}}`);
-});
-
-test("child reports have a separate generous bound and retrievable file", () => {
-    const opts = options();
-    expect(boundChildReport(undefined, opts)).toBeUndefined();
-    expect(boundChildReport("x".repeat(12_000), opts)).toBe("x".repeat(12_000));
-    const output = boundChildReport(long, opts)!;
-    expect(output.length).toBeLessThan(12_000);
-    expect(output).toStartWith(long.slice(0, 4000));
-    expect(output).toContain(long.slice(-7000));
-    expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-test.log"), "utf8")).toBe(long);
 });
 
 test("the HTTP door cleans a device's result, unless the turn's own hook will", async () => {

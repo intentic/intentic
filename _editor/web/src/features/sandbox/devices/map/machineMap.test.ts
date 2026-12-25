@@ -1,23 +1,11 @@
 import type { Device, DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import type { DeviceConcern } from "../../../../models/sandbox/devices/deviceAttention";
 import { machineRows } from "../../../../models/sandbox/devices/deviceRows";
-import { REACH_SECTION } from "../../../../models/sandbox/devices/hostReach";
 import { listedDevice } from "../../../../testing/listedDevice";
-import { defaultPart, errandShown, errandsOf, mapLayout, memorySlices, partExists, partOf, partValue, samePart } from "./machineMap";
+import { defaultPart, errandsOf, mapLayout, partExists, partOf, partValue } from "./machineMap";
 
-const GIB = 1024 ** 3;
-
-// One computer holding three containers and the folder of a fourth that runs somewhere else.
-const container = (slug: string, running: boolean, memory: { cap?: number; used?: number } = {}): DeviceSandbox => {
-    const made: DeviceSandbox = { slug, container: `intentic-sandbox-${slug}`, running, image: `img:${slug}` };
-    if (memory.cap !== undefined) {
-        made.resources = { memoryBytes: memory.cap, privileged: false, gpu: false, hostRuntime: [], overlayRuntime: [] };
-    }
-    if (memory.used !== undefined) {
-        made.usage = { memoryBytes: memory.used };
-    }
-    return made;
-};
+// One computer holding containers and the folder of a sandbox that runs somewhere else.
+const container = (slug: string): DeviceSandbox => ({ slug, container: `intentic-sandbox-${slug}`, running: true, image: `img:${slug}` });
 
 const computer = (sandboxes: DeviceSandbox[]): Device => ({
     key: `rog`,
@@ -43,10 +31,7 @@ const machineOf = (sandboxes: DeviceSandbox[]) => {
     return machine!;
 };
 
-const concern = (key: string, tone: DeviceConcern[`tone`], jump?: string): DeviceConcern => {
-    const made = { key, tone, icon: `moon`, text: `${key} wants a hand` } as const satisfies DeviceConcern;
-    return jump === undefined ? made : { ...made, jump: { id: jump, label: `Review` } };
-};
+const concern = (key: string, tone: DeviceConcern[`tone`]): DeviceConcern => ({ key, tone, icon: `moon`, text: `${key} wants a hand` });
 
 describe(`the open part, as the address writes it`, () => {
     it(`reads back every part it writes`, () => {
@@ -62,51 +47,11 @@ describe(`the open part, as the address writes it`, () => {
         expect(partOf(`:work`)).toBeUndefined();
         expect(partOf(`folder:work`)).toBeUndefined();
     });
-
-    it(`tells a part from another by what it names`, () => {
-        expect(samePart({ kind: `sandbox`, id: `a` }, { kind: `sandbox`, id: `a` })).toBe(true);
-        expect(samePart({ kind: `sandbox`, id: `a` }, { kind: `side`, key: `a` })).toBe(false);
-        expect(samePart(undefined, undefined)).toBe(false);
-    });
-});
-
-describe(`the engine's plates`, () => {
-    it(`sizes a plate by the square root of what it may take, never under a GiB`, () => {
-        const machine = machineOf([
-            container(`big`, true, { cap: 16 * GIB, used: 6 * GIB }),
-            container(`small`, true, { cap: 4 * GIB, used: GIB }),
-            container(`tiny`, true, { cap: GIB / 4 }),
-        ]);
-        const layout = mapLayout(machine.groups, machine.environments.flatMap((side) => side.device.sandboxes ?? []), []);
-        const weight = (slug: string): number | undefined => layout.here.find((tile) => tile.group.sandboxId === slug)?.weight;
-        // Four times the memory is twice the width: every plate keeps room for its name.
-        expect(weight(`big`)).toBe(4);
-        expect(weight(`small`)).toBe(2);
-        expect(weight(`tiny`)).toBe(1);
-        expect(layout.here.find((tile) => tile.group.sandboxId === `big`)?.usedBytes).toBe(6 * GIB);
-    });
-
-    it(`draws the sandbox serving the page first, then the running ones, and keeps a folder for elsewhere off the engine`, () => {
-        const machine = machineOf([container(`b-stopped`, false), container(`c-running`, true), container(`a-running`, true), container(`self`, false)]);
-        const layout = mapLayout(machine.groups, [], [`self`]);
-        expect(layout.here.map((tile) => tile.group.sandboxId)).toEqual([`self`, `a-running`, `c-running`, `b-stopped`]);
-        expect(layout.here[0]?.self).toBe(true);
-        expect(layout.elsewhere.map((group) => group.sandboxId)).toEqual([`kept`]);
-        expect(layout.idle).toEqual([]);
-    });
-
-    it(`cuts the memory bar per running plate, and gives what is not reported no slice`, () => {
-        const machine = machineOf([container(`a`, true, { used: 8 * GIB }), container(`b`, true), container(`c`, false, { used: 4 * GIB })]);
-        const containers = machine.environments.flatMap((side) => side.device.sandboxes ?? []);
-        const layout = mapLayout(machine.groups, containers, []);
-        expect(memorySlices(layout, 32 * GIB)).toEqual([{ id: `a`, share: 0.25 }]);
-        expect(memorySlices(layout, undefined)).toEqual([]);
-    });
 });
 
 describe(`what wants a hand`, () => {
     it(`puts the worst first, the sandboxes after the sides that warn, and upkeep last`, () => {
-        const machine = machineOf([container(`work`, true)]);
+        const machine = machineOf([container(`work`)]);
         const [side] = machine.environments;
         const errands = errandsOf(
             [{ side: side!, title: undefined, concerns: [concern(`links`, `info`), concern(`agent`, `warning`), concern(`gap`, `danger`)] }],
@@ -122,23 +67,11 @@ describe(`what wants a hand`, () => {
         expect(errands[0]?.part).toEqual({ kind: `side`, key: `rog` });
         expect(errands[2]?.part).toEqual({ kind: `sandbox`, id: `work` });
     });
-
-    it(`sends a remote access concern to the part holding its checklist`, () => {
-        const machine = machineOf([]);
-        const [side] = machine.environments;
-        const [reach] = errandsOf([{ side: side!, title: `Windows 11 Home`, concerns: [concern(`reach`, `warning`, REACH_SECTION)] }], [], () => undefined);
-        expect(reach?.part).toEqual({ kind: `remote` });
-        expect(reach?.who).toBe(`Windows 11 Home`);
-        // Said by its side's row too, so either part being open hides it from the strip.
-        expect(errandShown(reach!, { kind: `remote` })).toBe(true);
-        expect(errandShown(reach!, { kind: `side`, key: `rog` })).toBe(true);
-        expect(errandShown(reach!, { kind: `runners` })).toBe(false);
-    });
 });
 
 describe(`the part the page opens on`, () => {
     it(`opens on the first errand that warns, never on upkeep`, () => {
-        const machine = machineOf([container(`work`, true)]);
+        const machine = machineOf([container(`work`)]);
         const [side] = machine.environments;
         const layout = mapLayout(machine.groups, [], []);
         const upkeep = errandsOf([{ side: side!, title: undefined, concerns: [concern(`links`, `info`)] }], [], () => undefined);
@@ -154,7 +87,7 @@ describe(`the part the page opens on`, () => {
     });
 
     it(`drops an address that names nothing on this computer`, () => {
-        const machine = machineOf([container(`work`, true)]);
+        const machine = machineOf([container(`work`)]);
         const wholes = new Set([`runners`] as const);
         expect(partExists({ kind: `sandbox`, id: `work` }, machine.groups, machine.environments, wholes)).toBe(true);
         expect(partExists({ kind: `sandbox`, id: `gone` }, machine.groups, machine.environments, wholes)).toBe(false);

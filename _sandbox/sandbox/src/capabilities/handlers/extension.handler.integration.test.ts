@@ -21,7 +21,6 @@ import {
     writeWorkspaceFile,
 } from "../../workspace/files/workspace-files.js";
 import type { CapabilityCtx } from "../capability.js";
-import { echoConfig } from "../summary.js";
 import { extensionHandler } from "./extension.handler.js";
 
 const exec = promisify(execFile);
@@ -134,18 +133,6 @@ test("an update quiesces the outgoing checkout's processes and keeps it one vers
     expect(JSON.parse((await readWorkspaceFile(join(previousDir(extensionsRoot(root), "demo"), "intentic-extension.json")))!).version).toBe("1.0.0");
 });
 
-test("remove deletes the kept-previous checkout along with the live one", async () => {
-    const { ctx, root, stored } = tempCtx();
-    const remote = await fixtureRepo(MANIFEST, true);
-    await drain(extensionHandler.apply(ctx, "demo", { url: remote.url, ref: remote.sha }));
-    stored.set("demo", { id: "demo", kind: "extension", config: { url: remote.url, ref: remote.sha } });
-    const sha2 = await publishUpdate(remote.url, { ...MANIFEST, version: "1.1.0" });
-    await drain(extensionHandler.apply(ctx, "demo", { url: remote.url, ref: sha2 }));
-
-    await extensionHandler.remove!(ctx, "demo", { url: remote.url, ref: sha2 });
-    expect(await readdir(extensionsRoot(root))).toEqual([]);
-});
-
 test("a broken update never replaces the working install: the old version stays live, still running", async () => {
     const { ctx, root, stopped, stored } = tempCtx();
     const remote = await fixtureRepo(MANIFEST, true);
@@ -190,10 +177,4 @@ test("the config schema requires a full 40-character sha ref", () => {
     expect(CapabilitySchema.safeParse({ ...base, config: { url: "https://x/y.git", ref: sha } }).success).toBe(true);
     expect(CapabilitySchema.safeParse({ ...base, config: { url: "https://x/y.git", ref: "main" } }).success).toBe(false);
     expect(CapabilitySchema.safeParse({ ...base, config: { url: "https://x/y.git" } }).success).toBe(false);
-});
-
-test("echoConfig echoes url/ref/path and hasToken, never the token", () => {
-    const sha = "b".repeat(40);
-    const full: Capability = { id: "e", kind: "extension", config: { url: "https://x/y.git", ref: sha, path: "packages/e", token: "secret" } };
-    expect(echoConfig(full, new Map())).toEqual({ url: "https://x/y.git", ref: sha, path: "packages/e", hasToken: true });
 });

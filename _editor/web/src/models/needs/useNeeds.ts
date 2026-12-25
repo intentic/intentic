@@ -12,7 +12,7 @@ import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 
 // Asked with the calls a gate asks about, which are drawn as cards of their own in their chats (policy/guardrails/gate-card.ts).
 const QUERY = { asks: `true` } as const;
-export const needsKey = rpcKey(`needs.list`, QUERY);
+const needsKey = rpcKey(`needs.list`, QUERY);
 
 const drawnAsCard = (need: Need): boolean => need.subject.kind === `asked`;
 

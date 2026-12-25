@@ -4,10 +4,9 @@ import type { IntenticLine } from "@intentic/sandbox-contract/events/system-even
 import { wireguardDial, wireguardDrop, wireguardEndpoint, wireguardMissing, wireguardUp, writeWireguardConf } from "../tunnel/wireguard-tools.js";
 import { isCountryCode, rankCountries } from "./exit-countries.js";
 import type { ExitDriver, ExitProbe } from "./exit-driver.js";
-import { observeThroughAddress } from "./exit-observe.js";
 import { exitInterface, exitProxyPort, exitStateDir, wgConfPath } from "./exit-paths.js";
 import { readSelection, writeSelection } from "./exit-state.js";
-import { dropProxy, ensureProxy, proxyBound, tunnelAddress, tunnelResolver } from "./exit-tunnel.js";
+import { dropProxy, ensureProxy, observeTunnel, probeTunnel } from "./exit-tunnel.js";
 
 // One or more pasted WireGuard .conf files treated as a pool; Proton, Mullvad or a self-hosted box all arrive as text
 // and switch under one fixed proxy port.
@@ -160,20 +159,10 @@ export const wireguardExitDriver: ExitDriver = {
         await dropProxy(id);
     },
     probe: async (id): Promise<ExitProbe> => {
-        const name = exitInterface(id);
-        if (!(await wireguardUp(name))) {
+        if (!(await wireguardUp(exitInterface(id)))) {
             return (await wireguardMissing()) === undefined ? { state: "down" } : { state: "unavailable" };
         }
-        if ((await tunnelAddress(id)) === undefined) {
-            return { state: "starting", interface: name };
-        }
-        return proxyBound(id) ? { state: "up", interface: name } : { state: "starting", interface: name, detail: "re-publishing the proxy" };
+        return await probeTunnel(id);
     },
-    observe: async (id) => {
-        const address = await tunnelAddress(id);
-        if (address === undefined) {
-            throw new Error(`${id} has no tunnel address, so there is nothing to check.`);
-        }
-        return await observeThroughAddress(address, tunnelResolver(address));
-    },
+    observe: observeTunnel,
 };

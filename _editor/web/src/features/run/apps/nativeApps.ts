@@ -131,16 +131,22 @@ export interface Shelf {
     readonly listings: readonly AppListing[];
 }
 
-// Whether a listing answers a search: every word in its name, summary, publisher or id.
-const listingMatches = (listing: AppListing, query: string): boolean => {
-    const words = query.toLocaleLowerCase().split(/\s+/u).filter((word) => word !== ``);
-    const text = [listing.name, listing.summary, listing.publisher ?? ``, listing.id].join(` `).toLocaleLowerCase();
-    return words.every((word) => text.includes(word));
+// Whether what something says of itself holds every word of a search, in any order.
+export const matcher = (query: string): ((...said: readonly (string | undefined)[]) => boolean) => {
+    const words = query
+        .toLocaleLowerCase()
+        .split(/\s+/u)
+        .filter((word) => word !== ``);
+    return (...said) => {
+        const text = said.join(` `).toLocaleLowerCase();
+        return words.every((word) => text.includes(word));
+    };
 };
 
 // The catalog's shelves, in the contract's category order, each in the order its sources gave; empty ones dropped.
 export const shelvesOf = (listings: readonly AppListing[], query: string): Shelf[] => {
-    const found = listings.filter((listing) => listingMatches(listing, query));
+    const says = matcher(query);
+    const found = listings.filter(({ name, summary, publisher, id }) => says(name, summary, publisher, id));
     return AppCategorySchema.options
         .map((category): Shelf => ({ category, listings: found.filter((listing) => listing.category === category) }))
         .filter((shelf) => shelf.listings.length > 0);

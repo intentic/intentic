@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { Page } from "playwright";
 import { unstubbed } from "@intentic/testing";
-import { cardEntryLocked, liftAllCardLocks, lockCardEntry, lockedRefusal, lockShortEntry, maskLocked } from "./card-entry-lock.js";
+import { lockCardEntry, lockedRefusal, lockShortEntry, maskLocked } from "./card-entry-lock.js";
 
 // A page with the two events the lock listens for, and nothing else: anything more it touched would throw.
 const fakePage = () => {
@@ -23,8 +23,6 @@ const fakePage = () => {
 
 const answerOf = (text: string) => ({ jsonrpc: "2.0" as const, id: 1, result: { content: [{ type: "text", text }, { type: "image", data: "…" }] } });
 
-afterEach(() => liftAllCardLocks());
-
 test("a page a card was typed into is not read back by screenshot, script or a request's detail until it loads another document", () => {
     const { page, emit } = fakePage();
     expect(lockedRefusal("web", "browser_take_screenshot")).toBeUndefined();
@@ -37,7 +35,6 @@ test("a page a card was typed into is not read back by screenshot, script or a r
     expect(lockedRefusal("web", "browser_click")).toBeUndefined();
     expect(lockedRefusal("acct-1", "browser_take_screenshot")).toBeUndefined();
     emit("domcontentloaded");
-    expect(cardEntryLocked("web")).toBe(false);
     expect(lockedRefusal("web", "browser_take_screenshot")).toBeUndefined();
 });
 

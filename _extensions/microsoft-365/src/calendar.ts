@@ -47,15 +47,8 @@ const attendees = (event: Event): string =>
         .filter((address) => address !== "")
         .join(", ") || "nobody else";
 
-// The agent's request file, which must at least be one JSON object.
-const eventFile = async (ctx: CommandContext): Promise<Event & Json> => {
-    const value = await ctx.json();
-    if (value === null || Array.isArray(value) || Object(value) !== value) {
-        throw new Error("--file must hold one JSON object (a Graph event)");
-    }
-    // SAFETY: an object, checked above; every field read from it is optional and Graph validates the rest.
-    return value as Event & Json;
-};
+// The agent's request file. Every field read from it is optional, and Graph validates the rest.
+const eventFile = async (ctx: CommandContext): Promise<Event & Json> => await ctx.request("event");
 
 const existing = (ctx: CommandContext): Promise<Event> =>
     ctx.graph.call<Event>(`/me/events/${segment(ctx.id())}?$select=subject,start,end,attendees`);

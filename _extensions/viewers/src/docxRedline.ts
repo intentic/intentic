@@ -374,6 +374,3 @@ export const redline = (before: readonly DocxNode[], after: readonly DocxNode[],
     const children = mergeBlocks(beforeBlocks, afterBlocks, events, options);
     return { children, events: events.list, whole };
 };
-
-/** Plain text of a body, paragraph per line, the same reading the redline aligns on; for tests and the verdict. */
-export const textOfBody = (children: readonly DocxNode[]): string => blocksOf(children).map((block) => block.text).join(`\n`);

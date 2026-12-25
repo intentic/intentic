@@ -1,3 +1,4 @@
+import { clamp } from "@intentic/base/format";
 import type { BrowserContext, Page } from "playwright";
 
 // Where a page's viewport is on its X display: the rectangle a castd nobody watches crops to for an agent's screenshot or
@@ -33,7 +34,6 @@ export interface Screen {
 // Narrower than this and a page lays out as a phone.
 const MIN_VIEWPORT = 320;
 
-const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value));
 // libx264 refuses an odd width or height in yuv420p, so a region is always even, shrunk by a pixel where it isn't.
 const even = (value: number): number => value - (value % 2);
 

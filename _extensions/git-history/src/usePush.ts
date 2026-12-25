@@ -18,16 +18,6 @@ import { errorMessage } from "./useAsyncAction.js";
 // Between push-state reads: the extension hears no word from the daemon when the run moves, so it asks.
 const PUSH_POLL_MS = 700;
 
-/** A push in one repository, as the ledger holds it. */
-export interface RepoPush {
-    // The branch pressed; absent for a push a tab found already running (`attachPush`), whose branch pushState does
-    // not name.
-    readonly branch?: string | undefined;
-    readonly running: boolean;
-    // Why it did not go, in the tab's words, until a tab has shown it and closed.
-    readonly refusal?: string | undefined;
-}
-
 // Keyed by repository, not branch: the daemon runs one push per repository, and a second start while one runs joins
 // it rather than pushing the other branch, so a repository with a push running has no Push to offer for any branch.
 // The run answers the state the push settled in, or nothing once it was let go (`followers`). The branch is its tag.
@@ -83,15 +73,6 @@ const follow = async (repo: string, branch: string | undefined, begin: () => Pro
             return settled;
         },
     });
-};
-
-/** What a push in `repo` says now; reactive. A push that went says nothing. */
-export const pushOf = (repo: string): RepoPush | undefined => {
-    const run = host().operations.at(PUSH(repo));
-    if (run === undefined || run.state === `done`) {
-        return undefined;
-    }
-    return { branch: run.tag, running: run.state === `running`, refusal: run.state === `failed` ? run.failure?.title : undefined };
 };
 
 /**

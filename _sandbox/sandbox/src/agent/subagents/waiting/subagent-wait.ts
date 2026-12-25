@@ -232,10 +232,7 @@ const commandTools = (deps: SubagentWaitDeps): ServerTool[] => [
         STOP_WORDS,
         { target: z.string().min(1).describe("The background command's ID, as `wait` or the note about it named it") },
         async (args) => {
-            if (deps.conversationId === undefined) {
-                return answer({ ok: false, outcome: "unknown", message: STOP_ANSWERS.unknown });
-            }
-            const job = backgroundJobOf(deps.conversations, deps.conversationId, args.target);
+            const job = deps.conversationId === undefined ? undefined : backgroundJobOf(deps.conversations, deps.conversationId, args.target);
             if (job === undefined) {
                 return answer({ ok: false, outcome: "unknown", message: STOP_ANSWERS.unknown });
             }
@@ -254,16 +251,12 @@ const commandTools = (deps: SubagentWaitDeps): ServerTool[] => [
 ];
 
 // Starting children: what they could run on, and the spawn itself.
-const spawningTools = (deps: SubagentWaitDeps): ServerTool[] => [
+const spawningTools = (deps: SubagentWaitDeps, children: ChildSupervisor): ServerTool[] => [
     sdk().tool(
         "providers",
         "List connected providers, models, remaining allowances, active agents and recent exhaustion. Known exhausted models are omitted and cannot be spawned. Unmetered providers are identified. The budget reports how many children fit; excess starts wait until allowance is available. Unmeasured providers start one child before admitting more.",
         {},
         async () => {
-            const children = deps.children;
-            if (children === undefined) {
-                return answer({ ok: false, message: "This turn cannot spawn agents." });
-            }
             // The listing as the CLI prints it: what each model has left and in which pool, how many
             // agents already run on each provider, when each last ran out. Raw rows once went out
             // here instead, and every word added to the listing for a fan-out never reached the model.
@@ -275,23 +268,17 @@ const spawningTools = (deps: SubagentWaitDeps): ServerTool[] => [
         "spawn",
         spawnWords(deps.lane),
         SPAWN_FIELDS,
-        async (args) => {
-            const children = deps.children;
-            if (children === undefined) {
-                return answer({ ok: false, message: "This turn cannot spawn agents." });
-            }
-            return answer(await spawnAll(children, spawnArgsOf(args), deps.task));
-        },
+        async (args) => answer(await spawnAll(children, spawnArgsOf(args), deps.task)),
         // Commits a provider's allowance to a new agent, and nothing later gives it back.
         { annotations: toolAnnotations("destructive") },
     ),
-    delegateTool(deps),
+    delegateTool(children),
 ];
 
 // Handing a task to another sandbox as the person this conversation works for (links/linked-destinations.ts,
 // 2026-11-24): it need be no contact yet, so it lives here beside spawn. `to` names a contact first
 // (links/contact-children.ts), which also has its own `mcp__<contact>__delegate`.
-const delegateTool = (deps: SubagentWaitDeps): ServerTool =>
+const delegateTool = (children: ChildSupervisor): ServerTool =>
     sdk().tool(
         "delegate",
         "Send a task to another sandbox as the person this conversation serves, with their access. Work lands there under its rules. The first handoff requires a card: an `open` result means nothing was sent. Returns a subagent id accepted by wait, send, answer and cancel. Only the closing report comes back, as outside content. A named contact is resolved first and receives the task under its grant.",
@@ -301,13 +288,6 @@ const delegateTool = (deps: SubagentWaitDeps): ServerTool =>
             description: z.string().max(200).optional().describe("One line naming the task, for the board on both sides."),
         },
         async (args) => {
-            const children = deps.children;
-            if (children === undefined) {
-                return answer({
-                    ok: false,
-                    message: "This turn may not hand work on: it was started by outside content, or its role does not delegate.",
-                });
-            }
             const result = await children.delegate({ to: args.to, via: "person", task: args.task, description: args.description });
             if (result.ok) {
                 return answer({ ok: true, child: result.id, ...opt("note", result.note) });
@@ -345,9 +325,7 @@ const steeringTools = (children: ChildSupervisor): ServerTool[] => [
         "cancel",
         "Stop a subagent and its descendants, including running, pending and paused turns. `all` stops every child. Their work remains on their branches. They stay stopped until a message arrives; their background jobs and watches remain. This cannot withdraw an owner’s pending approval card.",
         { child: z.string().min(1).describe("The subagent's id (from spawn, wait or `agents list`), or `all` for every one of yours.") },
-        async (args) => {
-            return answer(await children.cancel(args.child));
-        },
+        async (args) => answer(await children.cancel(args.child)),
         // Ends work in flight, and nothing gives it back but a new message.
         { annotations: toolAnnotations("destructive") },
     ),
@@ -379,9 +357,7 @@ const steeringTools = (children: ChildSupervisor): ServerTool[] => [
         "merge",
         MERGE_WORDS,
         { child: z.string().min(1).describe("The subagent's id, from spawn.") },
-        async (args) => {
-            return answer(await children.merge(args.child));
-        },
+        async (args) => answer(await children.merge(args.child)),
         { annotations: toolAnnotations("write") },
     ),
     settleTool(children),
@@ -403,7 +379,7 @@ export type SubagentToolsWrap = (tools: ServerTool[], waitOn: (signal: AbortSign
 
 /** Every tool of the `subagents` server for this turn, as the server mounts them and the parent's runner door runs them. */
 export const subagentTools = (deps: SubagentWaitDeps): ServerTool[] => [
-    ...(deps.children === undefined ? [] : [...spawningTools(deps), ...steeringTools(deps.children)]),
+    ...(deps.children === undefined ? [] : [...spawningTools(deps, deps.children), ...steeringTools(deps.children)]),
     subagentWaitTool(deps),
     ...(deps.result === undefined ? [] : [resultTool(deps.result)]),
     ...(deps.extraTools ?? []),

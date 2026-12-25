@@ -8,7 +8,6 @@ import type {
 } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import {
-    bindingWindow,
     type FleetCapacity,
     fleetOf,
     judgedReading,
@@ -33,10 +32,9 @@ import { bindingPool, type PlanLimitPool, usagePools } from "./usagePools";
 
 // Where the door's facts come from (a held capacity, else the stores), served from here too, so a surface reads one door.
 export { type AccountFacts, accountFacts, routedAccountFacts };
-export { capacityOf, degradedOf, flappingOf, refusalsOf } from "../capacity/doorFacts";
+export { capacityOf, flappingOf, refusalsOf } from "../capacity/doorFacts";
 export {
     modelAllowance,
-    orderedWindows,
     type PlanLimitPool,
     poolGroupName,
     poolGroups,
@@ -55,16 +53,6 @@ export const refusalsAmong = (rows: readonly { readonly provider: AgentProvider 
 
 /** Whether a verdict lets a turn go to the account: room, or nothing measured or refused. */
 export const servesTurn = (state: AccountState | undefined): boolean => state?.kind === `ready` || state?.kind === `unknown`;
-
-// Re-exported so callers get the contract's binding-pool rule from this module too.
-export { bindingWindow };
-
-// The one-number summary for a chip or picker row: the model's pool when the surface names one, else the
-// account's tightest. Undefined when unmeasured or every window has reset.
-export const usagePercent = (usage: AccountUsage | undefined, model?: ModelRef): number | undefined => {
-    const window = bindingWindow(usage, model);
-    return window?.utilization;
-};
 
 // Severity shared by every surface that draws a percentage, so it means the same thing everywhere. Danger is the
 // contract's one spent line (SPENT_UTILIZATION), the same the daemon's pickers use; warning is only a tint on the way.
@@ -112,7 +100,7 @@ export interface PlanHeadroom {
 const modelName = (model: ModelRef): string => model.label ?? humanizeModelId(model.id);
 
 // An account's headroom, projected once: the ring's number and tone, plus the per-pool breakdown for the card
-// behind it. Undefined only with no reading at all; a reset account still reads 0%, unlike usagePercent's undefined.
+// behind it. Undefined only with no reading at all; a reset account still reads 0%.
 export const planHeadroom = (usage: AccountUsage | undefined, model?: ModelRef): PlanHeadroom | undefined => {
     if (usage === undefined) {
         return undefined;
@@ -535,7 +523,7 @@ export interface RefusalNote {
 }
 
 // Whether the refusal is over is the contract's call (refusalVerdict, the one the daemon judges by); this only says it.
-export const refusalNote = (refusal: ProviderRefusal | undefined, accounts: readonly ServiceFacts[], now: number = verdictNow()): RefusalNote | undefined => {
+const refusalNote = (refusal: ProviderRefusal | undefined, accounts: readonly ServiceFacts[], now: number = verdictNow()): RefusalNote | undefined => {
     if (refusal === undefined) {
         return undefined;
     }

@@ -182,16 +182,21 @@ export const createVoiceStreamRoute = (services: VoiceStreamDeps) =>
 
         return {
             onOpen: (_event, ws) => {
+                // Deaf at once: a caller that ignores the close frame keeps sending for a while, and is spoken to at the owner's cost.
+                const shut = (reason: string): void => {
+                    cleanup();
+                    ws.close(1008, reason);
+                };
                 try {
                     // Speaking costs this box's cores or the owner's provider credits: the collaborator's grant, as
                     // dictating is.
                     const caller = redeemTicket(services, new URL(c.req.url).searchParams, "collaborator");
                     if (caller !== undefined) {
-                        unregisterAccess = services.auth?.connections.register(caller, () => ws.close(1008, "authorization revoked"));
+                        unregisterAccess = services.auth?.connections.register(caller, () => shut("authorization revoked"));
                     }
                 } catch (error) {
                     services.logger.warn({ err: error }, "voice stream ticket rejected");
-                    ws.close(1008, "unauthorized");
+                    shut("unauthorized");
                 }
             },
             onMessage: (event, ws) => {

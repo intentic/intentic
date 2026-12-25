@@ -49,7 +49,7 @@ const SIGN_IN_TIMEOUT_MS = 10 * 60_000;
 const SIGN_IN_MINUTES = SIGN_IN_TIMEOUT_MS / 60_000;
 
 // What it dials, for display: Tailscale's own coordination server, or the login server set, as host[:port].
-export const tailscaleGateway = (raw: TailscaleVpnConfig): string => {
+const tailscaleGateway = (raw: TailscaleVpnConfig): string => {
     if (raw.loginServer === undefined) {
         return "login.tailscale.com";
     }
@@ -68,7 +68,7 @@ export const tailnetName = (id: string, raw: TailscaleVpnConfig): string =>
         .slice(0, 63)
         .replace(/-+$/u, "");
 
-export const tailscaledArgs = (id: string): string[] => [
+const tailscaledArgs = (id: string): string[] => [
     `--state=${join(tailscaleStateDir(id), "tailscaled.state")}`,
     `--statedir=${tailscaleStateDir(id)}`,
     `--socket=${TAILSCALE_SOCKET}`,
@@ -127,7 +127,7 @@ export const upLineReader = (): ((line: string) => UpLine | undefined) => {
 };
 
 // The sentence for a failed dial, read off `up`'s output or tailscaled's log; undefined when nothing is recognised.
-export const tailscaleFailureHint = (output: string): string | undefined => {
+const tailscaleFailureHint = (output: string): string | undefined => {
     // The control server says "invalid key: …" of an auth key it will not take, whatever the reason.
     if (/\b(?:auth ?key|api key|invalid key)\b/iu.test(output) && /invalid|expired|not valid|unauthori[sz]ed|revoked|not found|does not exist/iu.test(output)) {
         return "The tailnet refused the auth key: it has expired, was revoked, or was a single-use key already spent. Make a new one in the admin console and set it on this connection.";

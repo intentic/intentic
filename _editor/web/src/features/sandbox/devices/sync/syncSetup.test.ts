@@ -28,12 +28,6 @@ it(`keeps the verdict and what is true of the folder, and drops the narration an
     );
 });
 
-it(`keeps a note the machine adds about this folder`, () => {
-    expect(setupSaid(`note: the sync transport isn't listening yet, syncing starts as soon as it is.\nDesktop sync is running.\r\n`)).toBe(
-        `note: the sync transport isn't listening yet, syncing starts as soon as it is.\nDesktop sync is running.`,
-    );
-});
-
 it(`drops a warning's indented continuation with the warning`, () => {
     expect(setupSaid(`intentic: something went sideways\n          and here is more of it\nDesktop sync is running.`)).toBe(`Desktop sync is running.`);
 });

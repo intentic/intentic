@@ -56,7 +56,7 @@ const servingOf = (config: LocalModelConfig): Serving => ({ slot: isDecisionEntr
 
 // This handler's own ledgers, keyed by ENTRY, unlike the weights cache's, which are keyed by destination path: one
 // download can be what several entries are waiting on, while a job, a failure and a serving slot belong to an entry.
-const jobs = new Map<string, { readonly promise: Promise<void>; readonly abort: AbortController }>();
+const jobs = new Map<string, { readonly what: string; readonly abort: AbortController }>();
 const failures = new Map<string, string>();
 const selected = new Map<Slot, string>();
 let serverSwitch = Promise.resolve();
@@ -194,16 +194,21 @@ const stopWatching = (id: string): void => {
 };
 
 // Fetches, serves, then syncs the translator once actually serving: the route's sync ran too early to say so, and
-// nothing else re-checks. Never throws; a second Update joins the job already in flight.
+// nothing else re-checks. Never throws. A second Update of the same choice joins the job already in flight; another model
+// or window, or an entry removed and added again, replaces it, or that job would serve what the entry no longer names.
 const startInBackground = (ctx: CapabilityCtx, id: string, source: LocalModelSource, destination: string, serving: Serving): void => {
     // Most recently restored or updated entry owns its slot.
     selected.set(serving.slot, id);
-    if (jobs.has(id)) {
+    const what = `${destination} ${serving.slot} ${serving.window}`;
+    const running = jobs.get(id);
+    if (running?.what === what && !running.abort.signal.aborted) {
         return;
     }
+    running?.abort.abort();
     failures.delete(id);
     const abort = new AbortController();
-    const promise = (async () => {
+    jobs.set(id, { what, abort });
+    void (async () => {
         if (!(await weightsReady(destination))) {
             await ensureWeights(source, destination);
         }
@@ -215,7 +220,7 @@ const startInBackground = (ctx: CapabilityCtx, id: string, source: LocalModelSou
         }
         await serializeServerSwitch(async () => {
             // A newer selection while this download ran wins the serving slot; the bytes stay cached regardless.
-            if (selected.get(serving.slot) !== id) {
+            if (abort.signal.aborted || selected.get(serving.slot) !== id) {
                 return;
             }
             await admitModel(destination, serving);
@@ -234,9 +239,10 @@ const startInBackground = (ctx: CapabilityCtx, id: string, source: LocalModelSou
             ctx.logger.warn(`localmodel ${id}: ${message}`);
         })
         .finally(() => {
-            jobs.delete(id);
+            if (jobs.get(id)?.abort === abort) {
+                jobs.delete(id);
+            }
         });
-    jobs.set(id, { promise, abort });
 };
 
 // Not an error: a small window is a deliberate trade, but silence would hide that every full turn then fails in

@@ -126,7 +126,7 @@ const LID_WORDS = ["does nothing", "sleeps", "hibernates", "shuts down"];
 const CONNECTIVITY_WORDS = ["disabled", "enabled", "managed by Windows"];
 
 // One value of a setting as a person says it. Pure.
-export const valueWords = (setting: PowerSettingKey, value: number): string => {
+const valueWords = (setting: PowerSettingKey, value: number): string => {
     switch (setting) {
         case "standbyIdle":
         case "hibernateIdle":

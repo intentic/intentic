@@ -33,7 +33,7 @@ export const RELEASE_PUBLIC_KEY =
 export const SIGNED_SUMS_FROM = "1.338.0";
 
 /** Whether a release must carry SHA256SUMS.sig. */
-export const signatureRequired = (version: string): boolean => !isNewer(SIGNED_SUMS_FROM, version);
+const signatureRequired = (version: string): boolean => !isNewer(SIGNED_SUMS_FROM, version);
 
 /**
  * The post-quantum key the sums are checked against and the first release that must carry its signature, both null
@@ -45,10 +45,10 @@ export interface PqReleaseKey {
 }
 
 /** The key built into this agent. */
-export const RELEASE_PQ_KEY: PqReleaseKey = { publicKey: RELEASE_PQ_PUBLIC_KEY, requiredFrom: PQ_SIGNED_SUMS_FROM };
+const RELEASE_PQ_KEY: PqReleaseKey = { publicKey: RELEASE_PQ_PUBLIC_KEY, requiredFrom: PQ_SIGNED_SUMS_FROM };
 
 /** Whether a release must carry SHA256SUMS.slh.sig: only with a key built in, and from its cut-over on. */
-export const pqSignatureRequired = (version: string, pq: PqReleaseKey = RELEASE_PQ_KEY): boolean =>
+const pqSignatureRequired = (version: string, pq: PqReleaseKey): boolean =>
     pq.publicKey !== null && pq.requiredFrom !== null && !isNewer(pq.requiredFrom, version);
 
 /**

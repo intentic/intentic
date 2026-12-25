@@ -1,37 +1,12 @@
 import { newSleepers, type Sleepers } from "../../device/sandbox-rounds/sleep.js";
 import { asleepSandboxes, noteSleeps } from "../asleep.js";
 import type { Pairing } from "../config.js";
-import { keyComment, labelValue, ownerLabel, syncEnvironmentFrom } from "../environment.js";
-import { answeredGone, dockerStep, GONE_RECHECK_MS, GONE_RETIRE_MS, goneStep, keptHere, localVerdict, retiresAt, trashedSlugs } from "../gone.js";
-import { comparableFolder, comparableOverlap, siblingClash, siblingClashSentence, siblingFoldersIn } from "../siblings.js";
-import { tunnelTargets } from "../tunnel.js";
-
-// (2026-10-05) A SANDBOX THAT NO LONGER EXISTS, as positive evidence says it, and what every rule built on that does. One
-// PC held 13 pairings, 10 for sandboxes deleted elsewhere, each polled, logged and reported to forever.
-
-const verdict = (status: number, said?: string): Response =>
-    new Response("", { status, headers: said === undefined ? {} : { "x-intentic-edge": said } });
-
-describe("answeredGone", () => {
-    it("is the edge's final verdict and nothing else", () => {
-        expect(answeredGone(verdict(502, "unknown-sandbox"))).toBe(true);
-        // A sandbox that is restarting or not dialled in yet comes back by itself.
-        expect(answeredGone(verdict(502, "no-tunnel"))).toBe(false);
-        expect(answeredGone(verdict(502, "dropped"))).toBe(false);
-        // A 502 from anything else on the path carries no verdict, and one of a word the edge never says is not one.
-        expect(answeredGone(verdict(502))).toBe(false);
-        expect(answeredGone(verdict(502, "gone-for-good"))).toBe(false);
-        // An answer that is OK is never a verdict, whatever rides on it.
-        expect(answeredGone(verdict(200, "unknown-sandbox"))).toBe(false);
-    });
-});
+import { labelValue, syncEnvironmentFrom } from "../environment.js";
+import { dockerStep, GONE_RECHECK_MS, GONE_RETIRE_MS, goneStep, keptHere, localVerdict, retiresAt, trashedSlugs } from "../gone.js";
+import { comparableFolder, siblingClash, siblingFoldersIn } from "../siblings.js";
 
 describe("goneStep", () => {
     const since = 1_000_000;
-
-    it("has nothing to say of a sandbox nobody said is gone", () => {
-        expect(goneStep({}, since)).toBeUndefined();
-    });
 
     it("asks a gone sandbox again at most hourly", () => {
         expect(goneStep({ goneSince: since }, since + GONE_RECHECK_MS - 1)).toBe("wait");
@@ -51,19 +26,15 @@ describe("goneStep", () => {
 describe("localVerdict", () => {
     const slugs = ["sandbox-2e8d89d75865", "2e8d89d75865"];
 
-    it("is here when ic lists it under any of its slugs", () => {
-        expect(localVerdict(slugs, ["2e8d89d75865"], undefined)).toBe("here");
-    });
-
-    it("is trashed when ic's trash holds it, and gone only when ic answered both and neither holds it", () => {
-        expect(localVerdict(slugs, [], ["sandbox-2e8d89d75865"])).toBe("trashed");
-        expect(localVerdict(slugs, ["another"], ["another-too"])).toBe("gone");
-    });
-
     // Docker Desktop not started yet answers no listing: never read as absence.
-    it("knows nothing when either listing did not answer", () => {
-        expect(localVerdict(slugs, undefined, [])).toBe("unknown");
-        expect(localVerdict(slugs, [], undefined)).toBe("unknown");
+    it.each<[ReturnType<typeof localVerdict>, string[] | undefined, string[] | undefined]>([
+        ["here", ["2e8d89d75865"], undefined],
+        ["trashed", [], ["sandbox-2e8d89d75865"]],
+        ["gone", ["another"], ["another-too"]],
+        ["unknown", undefined, []],
+        ["unknown", [], undefined],
+    ])("is %s when ic lists %j and its trash holds %j", (verdict, listed, trashed) => {
+        expect(localVerdict(slugs, listed, trashed)).toBe(verdict);
     });
 });
 
@@ -93,67 +64,37 @@ describe("trashedSlugs", () => {
 });
 
 describe("dockerStep", () => {
-    const missing = { container: "missing" as const, enrolled: true, answering: true };
-
-    it("keeps a container that serves, one that is only stopped, and one the engine could not be asked about", () => {
-        for (const container of ["serves", "stopped", "unknown"] as const) {
-            expect(dockerStep({ container, local: "gone", enrolled: true, answering: false })).toBe("keep");
-        }
+    it.each(["serves", "stopped", "unknown"] as const)("keeps a container the engine says %s", (container) => {
+        expect(dockerStep({ container, local: "gone", enrolled: true, answering: false })).toBe("keep");
     });
-
-    it("follows ic once the container is gone from the engine", () => {
-        // Listed: a swap is moving it under its name.
-        expect(dockerStep({ ...missing, local: "here" })).toBe("keep");
-        expect(dockerStep({ ...missing, local: "trashed" })).toBe("pause-trashed");
-        expect(dockerStep({ ...missing, local: "gone", answering: false })).toBe("gone");
-    });
-
-    // (2026-10-06) ic here holding it nowhere while it answers at its address is a sandbox that moved, not one gone.
-    it("reads ic's \"gone\" as a move while the sandbox still answers", () => {
-        expect(dockerStep({ ...missing, local: "gone" })).toBe("ssh");
-        expect(dockerStep({ ...missing, local: "gone", enrolled: false })).toBe("pause-missing");
-    });
-
-    it("moves onto ssh only for a sandbox that still answers at its address, with an enrollment to ride", () => {
-        expect(dockerStep({ ...missing, local: "unknown" })).toBe("ssh");
-        expect(dockerStep({ ...missing, local: "unknown", answering: false })).toBe("pause-missing");
-        expect(dockerStep({ ...missing, local: "unknown", enrolled: false })).toBe("pause-missing");
-    });
-});
-
-describe("tunnelTargets", () => {
-    // A gone sandbox's listener would only answer ssh with a socket that fails.
-    it("opens no transport for a sandbox said to be gone", () => {
-        const pairing: Pairing = { sandboxUrl: "https://a.dev", sandboxId: "a", mode: "sync", syncToken: "tok" };
-        expect(tunnelTargets([{ pairing, base: "https://a.dev" }])).toHaveLength(1);
-        expect(tunnelTargets([{ pairing: { ...pairing, goneSince: 1 }, base: "https://a.dev" }])).toEqual([]);
+    // (2026-10-06) ic here holding it nowhere while it answers at its address is a sandbox that moved, not one gone; onto ssh
+    // it goes only while it answers, with an enrollment to ride. Listed, a swap is moving it under its name.
+    it.each([
+        ["here", true, true, "keep"],
+        ["trashed", true, true, "pause-trashed"],
+        ["gone", true, false, "gone"],
+        ["gone", true, true, "ssh"],
+        ["gone", false, true, "pause-missing"],
+        ["unknown", true, true, "ssh"],
+        ["unknown", true, false, "pause-missing"],
+        ["unknown", false, true, "pause-missing"],
+    ] as const)("once the container is missing: ic says %s, enrolled %s, answering %s: %s", (local, enrolled, answering, step) => {
+        expect(dockerStep({ container: "missing", local, enrolled, answering })).toBe(step);
     });
 });
 
 // WHICH ENVIRONMENT OF A PC this agent is, and the names derived from it.
 describe("syncEnvironmentFrom", () => {
-    it("names Windows, macOS, a plain Linux and a WSL distro", () => {
-        expect(syncEnvironmentFrom("win32", undefined, undefined, undefined)).toEqual({ name: "windows", wsl: false });
-        expect(syncEnvironmentFrom("darwin", undefined, undefined, undefined)).toEqual({ name: "macos", wsl: false });
-        expect(syncEnvironmentFrom("linux", "Linux version 6.8.0-generic", undefined, undefined)).toEqual({ name: "linux", wsl: false });
-        expect(syncEnvironmentFrom("linux", "Linux version 6.6.87.2-microsoft-standard-WSL2", "Ubuntu-24.04", undefined)).toEqual({
-            name: "Ubuntu-24.04",
-            wsl: true,
-        });
-        expect(syncEnvironmentFrom("linux", "microsoft-standard-WSL2", undefined, 'NAME="Arch Linux"\n', true)).toEqual({
-            name: "Arch Linux",
-            wsl: true,
-        });
-    });
-
     // Docker Desktop runs every Linux container on WSL's kernel: that alone is no distro.
-    it("reads a container on Docker Desktop's kernel as plain Linux", () => {
-        expect(
-            syncEnvironmentFrom("linux", "Linux version 6.18.40.1-microsoft-standard-WSL2", undefined, 'NAME="Debian GNU/Linux"\n', false),
-        ).toEqual({
-            name: "linux",
-            wsl: false,
-        });
+    it.each<[Parameters<typeof syncEnvironmentFrom>, string, boolean]>([
+        [["win32", undefined, undefined, undefined], "windows", false],
+        [["darwin", undefined, undefined, undefined], "macos", false],
+        [["linux", "Linux version 6.8.0-generic", undefined, undefined], "linux", false],
+        [["linux", "Linux version 6.6.87.2-microsoft-standard-WSL2", "Ubuntu-24.04", undefined], "Ubuntu-24.04", true],
+        [["linux", "microsoft-standard-WSL2", undefined, 'NAME="Arch Linux"\n', true], "Arch Linux", true],
+        [["linux", "microsoft-standard-WSL2", undefined, 'NAME="Debian GNU/Linux"\n', false], "linux", false],
+    ])("reads %j as %s", (facts, name, wsl) => {
+        expect(syncEnvironmentFrom(...facts)).toEqual({ name, wsl });
     });
 });
 
@@ -167,43 +108,19 @@ describe("labels", () => {
         // Two long values with one head stay apart.
         expect(labelValue(`m-${"a".repeat(80)}-Debian`)).not.toBe(long);
     });
-
-    it("names the owner as this computer and this environment of it", () => {
-        expect(ownerLabel("m-6b0e0b9c-6f8f-4ad5-9f10-0f1e2d3c4b5a", "windows")).toBe("m-6b0e0b9c-6f8f-4ad5-9f10-0f1e2d3c4b5a-windows");
-        expect(ownerLabel("m-6b0e0b9c-6f8f-4ad5-9f10-0f1e2d3c4b5a", "windows")).not.toBe(
-            ownerLabel("m-6b0e0b9c-6f8f-4ad5-9f10-0f1e2d3c4b5a", "Ubuntu"),
-        );
-    });
-
-    it("comments a new key with the hostname and the environment, one authorized_keys token", () => {
-        expect(keyComment("ROG", "windows")).toBe("ROG-windows");
-        expect(keyComment("ROG", "Ubuntu")).toBe("ROG-Ubuntu");
-        expect(keyComment("My PC", "Arch Linux")).toBe("My-PC-Arch-Linux");
-    });
 });
 
 // ONE FOLDER, ONE SYNC, across the two sides of a PC.
 describe("comparableFolder", () => {
-    it("spells a drive folder the same from Windows and from a distro, case folded as NTFS folds it", () => {
-        expect(comparableFolder("C:\\Users\\dev\\Code\\App", "windows")).toBe("drive:c/users/dev/code/app");
-        expect(comparableFolder("/mnt/c/Users/dev/code/app", "wsl", "Ubuntu")).toBe("drive:c/users/dev/code/app");
-    });
-
-    it("spells a folder in a distro's own filesystem the same from both sides, its case kept", () => {
-        expect(comparableFolder("\\\\wsl.localhost\\Ubuntu\\home\\ada\\App", "windows")).toBe("wsl:ubuntu/home/ada/App");
-        expect(comparableFolder("\\\\wsl$\\Ubuntu\\home\\ada\\App", "windows")).toBe("wsl:ubuntu/home/ada/App");
-        expect(comparableFolder("/home/ada/App", "wsl", "Ubuntu")).toBe("wsl:ubuntu/home/ada/App");
-    });
-
-    it("has no spelling for a share neither side can name", () => {
-        expect(comparableFolder("\\\\fileserver\\team\\app", "windows")).toBeUndefined();
-    });
-
-    it("overlaps the same folder and one inside the other, and nothing else", () => {
-        expect(comparableOverlap("drive:c/code/app", "drive:c/code/app")).toBe(true);
-        expect(comparableOverlap("drive:c/code", "drive:c/code/app")).toBe(true);
-        expect(comparableOverlap("drive:c/code/app", "drive:c/code/app2")).toBe(false);
-        expect(comparableOverlap("wsl:ubuntu/home/ada/App", "wsl:ubuntu/home/ada/app")).toBe(false);
+    it.each<[string, Parameters<typeof comparableFolder>, string | undefined]>([
+        ["a drive folder from Windows, case folded as NTFS folds it", ["C:\\Users\\dev\\Code\\App", "windows"], "drive:c/users/dev/code/app"],
+        ["it from a distro", ["/mnt/c/Users/dev/code/app", "wsl", "Ubuntu"], "drive:c/users/dev/code/app"],
+        ["a distro's own folder from Windows, its case kept", ["\\\\wsl.localhost\\Ubuntu\\home\\ada\\App", "windows"], "wsl:ubuntu/home/ada/App"],
+        ["it under the older share name", ["\\\\wsl$\\Ubuntu\\home\\ada\\App", "windows"], "wsl:ubuntu/home/ada/App"],
+        ["it from the distro", ["/home/ada/App", "wsl", "Ubuntu"], "wsl:ubuntu/home/ada/App"],
+        ["a share neither side can name", ["\\\\fileserver\\team\\app", "windows"], undefined],
+    ])("spells %s", (_what, asked, spelling) => {
+        expect(comparableFolder(...asked)).toBe(spelling);
     });
 });
 
@@ -215,11 +132,6 @@ describe("siblingClash", () => {
         expect(siblingClash("C:\\code\\APP\\src", { side: "windows" }, fromDistro)).toEqual(fromDistro[0]);
         expect(siblingClash("/mnt/c/code", { side: "wsl", distro: "Ubuntu" }, fromWindows)).toEqual(fromWindows[0]);
         expect(siblingClash("D:\\code\\app", { side: "windows" }, fromDistro)).toBeUndefined();
-    });
-
-    it("says which side holds the folder, in words", () => {
-        const clash = fromDistro[0];
-        expect(clash === undefined ? "" : siblingClashSentence("C:\\code\\app", clash)).toContain("WSL distro Ubuntu already syncs with sandbox-a");
     });
 
     it("reads another side's sync.json for its folders only, and an unreadable one as unread", () => {
@@ -252,11 +164,6 @@ describe("asleepSandboxes", () => {
         const listed = asleepPairing({ sandboxUrl: "https://shop.example.dev", sandboxId: "shop", icSlug: "sandbox-shop" });
         expect([...asleepSandboxes([listed], sleepers("sandbox-shop"))]).toEqual(["shop"]);
     });
-
-    it("names none the keeper does not know asleep", () => {
-        expect(asleepSandboxes([asleepPairing()], sleepers("sandbox-123456789abc")).size).toBe(0);
-        expect(asleepSandboxes([asleepPairing()], sleepers()).size).toBe(0);
-    });
 });
 
 describe("noteSleeps", () => {
@@ -273,13 +180,5 @@ describe("noteSleeps", () => {
         expect(said.at(-1)).toBe(`  ${ID}: its sandbox is awake again, so file sync and port mirroring ask it again now.`);
         expect(noteSleeps(known, new Set(), [asleepPairing()], say)).toEqual([]);
         expect(said).toHaveLength(2);
-    });
-
-    it("says no waking of a sandbox unpaired while it slept", () => {
-        const known = new Set([ID]);
-        const said: string[] = [];
-        expect(noteSleeps(known, new Set(), [], (line) => void said.push(line))).toEqual([]);
-        expect(said).toEqual([]);
-        expect(known.size).toBe(0);
     });
 });

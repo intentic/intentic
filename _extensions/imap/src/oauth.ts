@@ -39,7 +39,7 @@ const microsoftAuthority = (settings: OAuthSettings): string => {
     return `https://login.microsoftonline.com/${tenant}/oauth2/v2.0`;
 };
 
-export const tokenUrl = (settings: OAuthSettings): string =>
+const tokenUrl = (settings: OAuthSettings): string =>
     providerOf(settings) === "google" ? GOOGLE_TOKEN_URL : `${microsoftAuthority(settings)}/token`;
 
 // What the card held when its token was minted; the daemon refuses to store a token once any of these changed. A type

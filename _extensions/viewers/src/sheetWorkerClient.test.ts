@@ -12,7 +12,7 @@ const workbook = () =>
     });
 
 describe(`spreadsheet worker client`, () => {
-    it(`hands the workbook over rather than copying it, and reads sheets back from the worker that parsed it`, async () => {
+    it(`hands the workbook over rather than copying it, reads sheets back from the worker that parsed it, says what it could not do in its own words, and ends it when closed`, async () => {
         const worker = workbook();
         const client = createSheetWorkerClient(async () => worker);
         const buffer = new ArrayBuffer(8);
@@ -20,17 +20,7 @@ describe(`spreadsheet worker client`, () => {
         await expect(client.load(buffer)).resolves.toEqual([`Summary`, `Data`]);
         expect(worker.transferred[0]).toEqual([buffer]);
         await expect(client.render(`Summary`)).resolves.toEqual([[`summary`, 1]]);
-    });
-
-    it(`says what the worker could not do in its own words, with no second try on the page`, async () => {
-        const client = createSheetWorkerClient(async () => workbook());
         await expect(client.render(`Missing`)).rejects.toThrow(`Sheet "Missing" does not exist.`);
-    });
-
-    it(`ends the worker when closed`, async () => {
-        const worker = workbook();
-        const client = createSheetWorkerClient(async () => worker);
-        await client.load(new ArrayBuffer(8));
         client.close();
         await Promise.resolve();
         expect(worker.terminated).toBe(true);

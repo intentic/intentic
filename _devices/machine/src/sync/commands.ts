@@ -1,6 +1,6 @@
 import { mkdir, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import { pollUntil } from "@intentic/base/async";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import { plural } from "@intentic/base/format";
 import { WORKSPACE_ROOT } from "@intentic/constants";
@@ -11,6 +11,7 @@ import { sandboxIdFromUrl } from "@intentic/sandbox-contract/ids/hostnames";
 import { buildRouteMap, type CommandContext, type FlagParametersForType } from "@stricli/core";
 import { buildCommand, machineUi, type Narration, sandboxUrlOf } from "../cli-ui.js";
 import { addLink } from "../device/config.js";
+import { logSize } from "../device/tools/logs/agent-log.js";
 import { completeSetup, prepareSetup } from "../install.js";
 import { machineId } from "../machine-id.js";
 import { wslEnvironment } from "../environments/wsl.js";
@@ -40,7 +41,7 @@ import { projectCommands } from "./project/project-commands.js";
 import { existingSyncSessions, healDerivedConflicts, readAllSessions, retireOrphanSessions, sessionName, startMutagenDaemon } from "./mutagen.js";
 import { adoptOwnerPauses, HOLD_WORDS, holdSessions, syncHeld, syncHolds } from "./holds.js";
 import { ensureMutagen, mutagenProblem } from "./binary/mutagen-binary.js";
-import { logSince, logSizeNow, notStartedReason, prepareFailureIn, setupEnding } from "./setup/setup-verdict.js";
+import { logSince, notStartedReason, prepareFailureIn, setupEnding } from "./setup/setup-verdict.js";
 import { wakeWatcher } from "./wake.js";
 import { forget } from "./forget-command.js";
 import { revokeEnrollment, syncsAFolder, uninstallPairings } from "./uninstall.js";
@@ -81,11 +82,10 @@ export const selectPairings = (state: SyncState, selector: string | undefined): 
     if (selector === undefined) {
         return state.pairings;
     }
-    const ids = [...new Set(state.pairings.map((pairing) => pairing.sandboxId))];
+    const ids = state.pairings.map((pairing) => pairing.sandboxId);
     // The sandbox's address names it too, as setup derives its id from it: one spelling of --sandbox for every command.
     const wanted = sanitizeId(urlHost(selector) ?? selector);
-    const exact = ids.filter((id) => id === wanted);
-    const matched = exact.length === 1 ? exact : ids.filter((id) => id.includes(selector));
+    const matched = ids.includes(wanted) ? [wanted] : ids.filter((id) => id.includes(selector));
     if (matched.length === 0) {
         throw new Error(explain(`No paired sandbox matches ${selector}.`, `this device pairs ${ids.length === 0 ? "no sandbox" : ids.join(", ")}.`));
     }
@@ -388,7 +388,7 @@ const runSetup = async (ui: Ui, out: Log, flags: SetupFlags): Promise<void> => {
 
     ui.step("sync-starting", "starting the sync engine…");
     // Where the agent's log stands now: a failure it logs for this pairing from here on is this setup's to say.
-    const logFrom = await logSizeNow(runLogPath);
+    const logFrom = await logSize(runLogPath);
     // A Mutagen that is not whole (its agent bundle missing, security software in the way) is said before the wait.
     sayIfDefined(ui.warn, mutagenProblem());
     // What a late start adds to the ending's footnotes.
@@ -444,7 +444,7 @@ const proveTransport = async (out: Log, warn: Log, sandboxId: string, container:
     if (!(await tunnelReady(port, TUNNEL_READY_MS))) {
         warn(`The sync transport for ${sandboxId} isn't listening on 127.0.0.1:${port} yet; syncing starts as soon as it is.`);
     }
-    const ssh = mutagenSshPath(process.platform, process.env["MUTAGEN_SSH_PATH"]);
+    const ssh = mutagenSshPath();
     await assertSshConfigVisible(ssh, alias, port);
     await probeSshTransport(ssh, alias, out);
 };
@@ -458,8 +458,8 @@ const finishSetup = (
     sandboxUrl: string,
     pairing: Pairing,
     pairings: readonly Pairing[],
-    later: readonly Footnote[] = [],
-    notStarted?: string,
+    later: readonly Footnote[],
+    notStarted: string | undefined,
 ): void => {
     if (pairings.length > 1) {
         ui.note(`This device now syncs ${pairings.length} pairings:`);
@@ -490,7 +490,6 @@ const syncStartFailure = async (mutagen: string, pairing: Pairing, logFrom: numb
     return notStartedReason(prepareFailureIn(logged.text, pairingKey(pairing)), mutagenProblem(), late.said);
 };
 
-
 // How long `setup` waits for the watcher it just started to bind this pairing's port. Bounded by process
 // startup, not by any work the watcher does.
 const TUNNEL_READY_MS = 10_000;
@@ -501,18 +500,8 @@ const SESSION_READY_MS = 90_000;
 
 // Whether the agent has created this pairing's workspace session within `withinMs`. Blocking `sync list` is fine
 // here: this is the one-shot CLI, which serves no transport (exec.ts).
-const syncSessionAppears = async (mutagen: string, key: string, withinMs: number): Promise<boolean> => {
-    const deadline = Date.now() + withinMs;
-    // allow(product-polling): the one-shot `sync setup` command waiting, bounded, for the resident agent to create a
-    // Mutagen session; Mutagen offers no event for a session appearing
-    while ((existingSyncSessions(mutagen, [sessionName(key)]) ?? []).length === 0) {
-        if (Date.now() >= deadline) {
-            return false;
-        }
-        await sleep(1_000);
-    }
-    return true;
-};
+const syncSessionAppears = async (mutagen: string, key: string, withinMs: number): Promise<boolean> =>
+    await pollUntil(() => (existingSyncSessions(mutagen, [sessionName(key)]) ?? []).length > 0, { intervalMs: 1_000, timeoutMs: withinMs });
 
 // Said when that wait runs out. An agent older than this one prepares only the pairings it started with, and it is
 // still running here only if setup's own update failed. Otherwise the sandbox is just answering slowly.
@@ -625,17 +614,15 @@ const mirrorSwitch = (brief: string, off: boolean) =>
     pairingCommand<SandboxFlags>(brief, sandboxFlag, NONE_TO_MIRROR, async (selected, _flags, ui) => {
         ui.act(off ? "Turning port mirroring off" : "Turning port mirroring on");
         const mutagen = await ensureMutagen();
-        // The pairing carries the switch, and the forwards are the sandbox's, torn down once.
         for (const pairing of selected) {
             // state is a single file; serial keeps the writes ordered
             await setMirrorOff(pairingKey(pairing), off);
-        }
-        // OFF takes effect now, ON is the watcher's: creating a forward dials over the transport that agent holds.
-        if (off) {
-            for (const sandboxId of new Set(selected.map((pairing) => pairing.sandboxId))) {
-                // one sandbox's teardown at a time, as everywhere else here
-                await retirePairingMirror(mutagen, sandboxId);
+            // OFF takes effect now, ON is the watcher's: creating a forward dials over the transport that agent holds.
+            if (off) {
+                await retirePairingMirror(mutagen, pairing.sandboxId);
             }
+        }
+        if (off) {
             ui.note("Those ports are off this device's localhost. File syncing is untouched.");
             ui.done(`Turned port mirroring off for ${named(selected)}.`);
             return;

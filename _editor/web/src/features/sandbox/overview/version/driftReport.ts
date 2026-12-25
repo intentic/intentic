@@ -1,6 +1,4 @@
 import { t } from "@intentic/ui/i18n";
-import { computed } from "vue";
-import { additiveRoutes, driftedRoutes, missingRoutes, unknownDaemonRoutes } from "../../../../client/sandbox/useDaemonRoutes";
 import { namedArea, routeGroup } from "../../../../client/sandbox/daemon/routeAreas";
 
 // WHO IS FAILING TO TALK TO WHOM, IN WORDS SOMEONE WHO DID NOT WRITE THIS WOULD USE. The raw diff is three lists of
@@ -93,10 +91,6 @@ export const driftAreas = (lists: {
             .toSorted((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || b.count - a.count || a.label.localeCompare(b.label))
     );
 };
-
-export const driftedAreas = computed(() =>
-    driftAreas({ missing: missingRoutes.value, drifted: driftedRoutes.value, additive: additiveRoutes.value, extra: unknownDaemonRoutes.value }),
-);
 
 // What each kind COSTS, never what it is: the heading already says which disagreement this is, and a drawer that
 // restates it spends the one place there was room to say what actually goes wrong.

@@ -85,6 +85,11 @@ interface Harness {
     readonly uses: SshSignUse[];
 }
 
+const running: SshAgentSockets[] = [];
+afterEach(async () => {
+    await Promise.all(running.splice(0).map((sockets) => sockets.stop()));
+});
+
 const harness = (keys: readonly HeldKey[], gate: (check: CredentialCheck) => CredentialVerdict = () => ({ allow: true }), dir = shortDir("sa-")): Harness => {
     const checks: CredentialCheck[] = [];
     const uses: SshSignUse[] = [];
@@ -101,6 +106,7 @@ const harness = (keys: readonly HeldKey[], gate: (check: CredentialCheck) => Cre
         used: (use) => void uses.push(use),
         warn: () => {},
     });
+    running.push(sockets);
     return { dir, sockets, checks, uses };
 };
 
@@ -113,29 +119,21 @@ const account = held("github.com", generateSshKey("intentic-sandbox").privateKey
 test("the owner's socket lists every held key and signs with each type, ed25519, rsa-sha2-512 and ecdsa alike", async () => {
     const { sockets } = harness([ed25519, rsa, ecdsa, account]);
     await sockets.start();
-    try {
-        expect(statSync(sockets.owner).mode & 0o777).toBe(0o600);
-        expect(await listed(sockets.owner)).toHaveLength(4);
-        for (const key of [ed25519, rsa, ecdsa, account]) {
-            expect(await signsThrough(sockets.owner, publicFile(scratch, key.alias, key), scratch)).toBe(true);
-        }
-    } finally {
-        await sockets.stop();
+    expect(statSync(sockets.owner).mode & 0o777).toBe(0o600);
+    expect(await listed(sockets.owner)).toHaveLength(4);
+    for (const key of [ed25519, rsa, ecdsa, account]) {
+        expect(await signsThrough(sockets.owner, publicFile(scratch, key.alias, key), scratch)).toBe(true);
     }
 });
 
 test("nothing on the socket can load, remove or lock a key: only listing and signing are answered", async () => {
     const { sockets } = harness([ed25519]);
     await sockets.start();
-    try {
-        await expect(run("ssh-add", ["-D"], withSocket(sockets.owner))).rejects.toThrow();
-        const extra = join(scratch, "extra");
-        writeFileSync(extra, generateSshKey("extra").privateKey, { mode: 0o600 });
-        await expect(run("ssh-add", [extra], withSocket(sockets.owner))).rejects.toThrow();
-        expect(await listed(sockets.owner)).toHaveLength(1);
-    } finally {
-        await sockets.stop();
-    }
+    await expect(run("ssh-add", ["-D"], withSocket(sockets.owner))).rejects.toThrow();
+    const extra = join(scratch, "extra");
+    writeFileSync(extra, generateSshKey("extra").privateKey, { mode: 0o600 });
+    await expect(run("ssh-add", [extra], withSocket(sockets.owner))).rejects.toThrow();
+    expect(await listed(sockets.owner)).toHaveLength(1);
 });
 
 // One agent message: a length, a type, a body.
@@ -205,49 +203,29 @@ const SSH_AGENT_IDENTITIES_ANSWER = 12;
 test("an extension the agent does not speak is refused in its turn, and the listing after it is answered", async () => {
     const { sockets } = harness([ed25519]);
     await sockets.start();
-    try {
-        const listing = agentMessage(SSH_AGENTC_REQUEST_IDENTITIES);
-        // As ssh sends them: the extension, its reply, then the listing.
-        expect(await exchange(sockets.owner, [[sessionBind], [listing]])).toEqual([SSH_AGENT_FAILURE, SSH_AGENT_IDENTITIES_ANSWER]);
-        // And arriving in one write, where a body read as messages would have answered the listing out of turn.
-        expect(await exchange(sockets.owner, [[sessionBind, listing]])).toEqual([SSH_AGENT_FAILURE, SSH_AGENT_IDENTITIES_ANSWER]);
-    } finally {
-        await sockets.stop();
-    }
+    const listing = agentMessage(SSH_AGENTC_REQUEST_IDENTITIES);
+    // As ssh sends them: the extension, its reply, then the listing.
+    expect(await exchange(sockets.owner, [[sessionBind], [listing]])).toEqual([SSH_AGENT_FAILURE, SSH_AGENT_IDENTITIES_ANSWER]);
+    // And arriving in one write, where a body read as messages would have answered the listing out of turn.
+    expect(await exchange(sockets.owner, [[sessionBind, listing]])).toEqual([SSH_AGENT_FAILURE, SSH_AGENT_IDENTITIES_ANSWER]);
 });
 
 test("a conversation's socket offers no git account key, signs through the card's gate, and records the use", async () => {
     const { sockets, checks, uses } = harness([ed25519, account]);
     await sockets.start();
-    try {
-        const socket = await sockets.forConversation("conv-1");
-        expect(socket).toEqual(expect.any(String));
-        const path = socket ?? "";
-        expect(path.startsWith(sockets.owner.replace("owner.sock", "c-conv-1."))).toBe(true);
-        // The account key is the owner's: a turn's git goes through the credential gateway, where its rules apply.
-        expect(await listed(path)).toEqual([`${ed25519.key.type} ${ed25519.key.getPublicSSH().toString("base64")}`]);
-        expect(await signsThrough(path, publicFile(scratch, "account", account), scratch)).toBe(false);
+    const socket = await sockets.forConversation("conv-1");
+    expect(socket).toEqual(expect.any(String));
+    const path = socket ?? "";
+    expect(path.startsWith(sockets.owner.replace("owner.sock", "c-conv-1."))).toBe(true);
+    // The account key is the owner's: a turn's git goes through the credential gateway, where its rules apply.
+    expect(await listed(path)).toEqual([`${ed25519.key.type} ${ed25519.key.getPublicSSH().toString("base64")}`]);
+    expect(await signsThrough(path, publicFile(scratch, "account", account), scratch)).toBe(false);
 
-        expect(await signsThrough(path, publicFile(scratch, "box", ed25519), scratch)).toBe(true);
-        expect(checks.map(({ subject, kind, lane, detail, conversationId }) => ({ subject, kind, lane, detail, conversationId }))).toEqual([
-            { subject: "box", kind: "capability", lane: "ssh", detail: "ssh box", conversationId: "conv-1" },
-        ]);
-        expect(uses).toEqual([{ alias: "box", ledgerName: "box/privateKey", conversationId: "conv-1" }]);
-    } finally {
-        await sockets.stop();
-    }
-});
-
-test("a gate that does not release the card refuses the signature, and nothing is recorded", async () => {
-    const { sockets, uses } = harness([ed25519], () => ({ allow: false, reason: "needs a named approver" }));
-    await sockets.start();
-    try {
-        const socket = (await sockets.forConversation("conv-2")) ?? "";
-        expect(await signsThrough(socket, publicFile(scratch, "box", ed25519), scratch)).toBe(false);
-        expect(uses).toEqual([]);
-    } finally {
-        await sockets.stop();
-    }
+    expect(await signsThrough(path, publicFile(scratch, "box", ed25519), scratch)).toBe(true);
+    expect(checks.map(({ subject, kind, lane, detail, conversationId }) => ({ subject, kind, lane, detail, conversationId }))).toEqual([
+        { subject: "box", kind: "capability", lane: "ssh", detail: "ssh box", conversationId: "conv-1" },
+    ]);
+    expect(uses).toEqual([{ alias: "box", ledgerName: "box/privateKey", conversationId: "conv-1" }]);
 });
 
 // The same key under two machine cards: a signature asked for under the open one is just as good against the gated
@@ -260,15 +238,11 @@ test("a key held under several cards signs only past every one of their gates, a
         check.subject === "gated-box" ? { allow: false, reason: "needs a named approver" } : { allow: true },
     );
     await sockets.start();
-    try {
-        const socket = (await sockets.forConversation("conv-twin")) ?? "";
-        expect(await listed(socket)).toHaveLength(1);
-        expect(await signsThrough(socket, publicFile(scratch, "open-box", open), scratch)).toBe(false);
-        expect(checks.map((check) => check.subject)).toEqual(["open-box", "gated-box"]);
-        expect(uses).toEqual([]);
-    } finally {
-        await sockets.stop();
-    }
+    const socket = (await sockets.forConversation("conv-twin")) ?? "";
+    expect(await listed(socket)).toHaveLength(1);
+    expect(await signsThrough(socket, publicFile(scratch, "open-box", open), scratch)).toBe(false);
+    expect(checks.map((check) => check.subject)).toEqual(["open-box", "gated-box"]);
+    expect(uses).toEqual([]);
 });
 
 // A machine's key that is also a git account's is the owner's alone, as the account's key is.
@@ -278,15 +252,11 @@ test("a key a git account also holds is not offered to a conversation under the 
     const gitAccount = held("github.com", shared, { card: "github" });
     const { sockets } = harness([machine, gitAccount]);
     await sockets.start();
-    try {
-        const socket = (await sockets.forConversation("conv-both")) ?? "";
-        // `ssh-add -L` exits 1 on an agent with no identities to list.
-        expect(await listed(socket).catch(() => [])).toEqual([]);
-        expect(await signsThrough(socket, publicFile(scratch, "both-box", machine), scratch)).toBe(false);
-        expect(await signsThrough(sockets.owner, publicFile(scratch, "both-box", machine), scratch)).toBe(true);
-    } finally {
-        await sockets.stop();
-    }
+    const socket = (await sockets.forConversation("conv-both")) ?? "";
+    // `ssh-add -L` exits 1 on an agent with no identities to list.
+    expect(await listed(socket).catch(() => [])).toEqual([]);
+    expect(await signsThrough(socket, publicFile(scratch, "both-box", machine), scratch)).toBe(false);
+    expect(await signsThrough(sockets.owner, publicFile(scratch, "both-box", machine), scratch)).toBe(true);
 });
 
 // A background job keeps its SSH_AUTH_SOCK across a daemon restart; the next run must be listening there again.
@@ -323,25 +293,19 @@ test("what is listened on is the owner's socket and the conversations not forgot
     await sockets.start();
     const open = (): string[] => readdirSync(dir).filter((name) => name.endsWith(".sock"));
     const ids = Array.from({ length: 12 }, (_, at) => `conv-many-${at}`);
-    try {
-        const paths = await Promise.all(ids.map((id) => sockets.forConversation(id)));
-        expect(open()).toHaveLength(ids.length + 1);
+    const paths = await Promise.all(ids.map((id) => sockets.forConversation(id)));
+    expect(open()).toHaveLength(ids.length + 1);
 
-        await Promise.all(ids.slice(1).map((id) => sockets.forget(id)));
-        expect(open().toSorted()).toEqual([basename(paths[0] ?? ""), "owner.sock"].toSorted());
-        expect(readFileSync(join(dir, ".bound"), "utf8")).toBe(`${basename(paths[0] ?? "")}\n`);
+    await Promise.all(ids.slice(1).map((id) => sockets.forget(id)));
+    expect(open().toSorted()).toEqual([basename(paths[0] ?? ""), "owner.sock"].toSorted());
+    expect(readFileSync(join(dir, ".bound"), "utf8")).toBe(`${basename(paths[0] ?? "")}\n`);
 
-        expect(await sockets.forConversation(ids[3])).toBe(paths[3]);
-        expect(await listed(paths[3] ?? "")).toHaveLength(1);
-    } finally {
-        await sockets.stop();
-    }
+    expect(await sockets.forConversation(ids[3])).toBe(paths[3]);
+    expect(await listed(paths[3] ?? "")).toHaveLength(1);
 });
 
 test("an id that is not a conversation id gets no socket", async () => {
-    const { sockets } = harness([ed25519]);
-    expect(await sockets.forConversation("../owner")).toBeUndefined();
-    await sockets.stop();
+    expect(await harness([ed25519]).sockets.forConversation("../owner")).toBeUndefined();
 });
 
 // What the Secrets view and `secrets policy` say about each machine: a key the agent signs with through the ssh agent

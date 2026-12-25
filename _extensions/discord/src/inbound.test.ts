@@ -1,52 +1,37 @@
-import { type IncomingMessage, type OurSide, routeOf, threadNameOf } from "./inbound.js";
+import { type IncomingMessage, routeOf, threadNameOf } from "./inbound.js";
 
-const ours = (joined: readonly string[] = []): OurSide => ({ botIds: new Set(["111"]), joined: (id) => joined.includes(id) });
+const ours = { botIds: new Set(["111"]), joined: (id: string) => id === "joined" };
 
 const heard = (over: Partial<IncomingMessage>): IncomingMessage => ({
     id: "m1",
     channelId: "c1",
-    content: "<@111> the login redirect loops on Safari, can you fix it?",
+    content: "<@111> fix the login",
     authorName: "alice",
     mentionsUs: true,
     channel: { kind: "threadable" },
     ...over,
 });
 
-test("a mention in a channel opens a thread of its own, named after the message and carrying its id", () => {
-    expect(routeOf(heard({}), ours())).toEqual({
-        addressed: true,
-        channelId: "c1",
-        thread: "m1",
-        room: "c1",
-        opens: { parentId: "c1", messageId: "m1", name: "the login redirect loops on Safari, can you fix it?" },
-    });
-});
+const thread = (id: string, ownerId: string) => heard({ channelId: id, mentionsUs: false, channel: { kind: "thread", parentId: "c1", ownerId } });
 
-test("a message in a channel that does not mention us is not for us, and opens nothing", () => {
-    expect(routeOf(heard({ mentionsUs: false }), ours())).toEqual({ addressed: false, channelId: "c1", room: "c1" });
-});
-
-test("in a thread we opened or answered in, nobody has to mention us; the channel filter names the thread's channel", () => {
-    const inOurs = heard({ id: "m9", channelId: "t1", mentionsUs: false, channel: { kind: "thread", parentId: "c1", ownerId: "111" } });
-    expect(routeOf(inOurs, ours())).toEqual({ addressed: true, channelId: "c1", thread: "t1", room: "t1" });
-    const inJoined = heard({ id: "m9", channelId: "t2", mentionsUs: false, channel: { kind: "thread", parentId: "c1", ownerId: "someone" } });
-    expect(routeOf(inJoined, ours(["t2"])).addressed).toBe(true);
-    expect(routeOf(inJoined, ours()).addressed).toBe(false);
-});
-
-test("a direct message is always for us and stays in the conversation it is", () => {
-    expect(routeOf(heard({ channelId: "dm1", mentionsUs: false, channel: { kind: "dm" } }), ours())).toEqual({ addressed: true, channelId: "dm1", room: "dm1" });
-});
-
-test("a mention where no thread can be opened is answered where it was said", () => {
-    expect(routeOf(heard({ channel: { kind: "other" } }), ours())).toEqual({ addressed: true, channelId: "c1", room: "c1" });
+test.each([
+    [
+        "a mention in a channel opens a thread carrying the message's id",
+        heard({}),
+        { addressed: true, channelId: "c1", thread: "m1", room: "c1", opens: { parentId: "c1", messageId: "m1", name: "fix the login" } },
+    ],
+    ["a channel message that does not mention us is not for us", heard({ mentionsUs: false }), { addressed: false, channelId: "c1", room: "c1" }],
+    ["a thread we opened needs no mention, and filters by its channel", thread("t1", "111"), { addressed: true, channelId: "c1", thread: "t1", room: "t1" }],
+    ["so does one we answered in", thread("joined", "someone"), { addressed: true, channelId: "c1", thread: "joined", room: "joined" }],
+    ["but not anyone else's", thread("t2", "someone"), { addressed: false, channelId: "c1", thread: "t2", room: "t2" }],
+    ["a direct message is always for us", heard({ mentionsUs: false, channel: { kind: "dm" } }), { addressed: true, channelId: "c1", room: "c1" }],
+    ["a mention where no thread can open is answered where it was said", heard({ channel: { kind: "other" } }), { addressed: true, channelId: "c1", room: "c1" }],
+])("%s", (_, message, route) => {
+    expect(routeOf(message, ours)).toEqual(route);
 });
 
 test("a thread's name is the message's first readable line, cut at a word, or the asker when nothing readable is left", () => {
     expect(threadNameOf("<@123> **fix** the `build`\nmore detail", "alice")).toBe("fix the build");
     expect(threadNameOf("<@123> <:party:999>", "alice")).toBe("Request from alice");
-    const long = threadNameOf(`<@1> ${"word ".repeat(40)}`, "alice");
-    expect(long.length).toBeLessThanOrEqual(81);
-    expect(long.endsWith("…")).toBe(true);
-    expect(long).not.toContain("  ");
+    expect(threadNameOf(`<@1> ${"word ".repeat(40)}`, "alice")).toBe(`${"word ".repeat(16).trim()}…`);
 });

@@ -158,7 +158,7 @@ export interface OrderHold {
 }
 
 /** Whether WSL booted this VM with small-page backing: a boot order of SMALL_PAGE_BOOT_ORDER or lower. Pure. */
-export const smallPageBacked = (probe: Pick<GuestProbe, "bootOrder">): boolean => probe.bootOrder !== undefined && probe.bootOrder <= SMALL_PAGE_BOOT_ORDER;
+const smallPageBacked = (probe: Pick<GuestProbe, "bootOrder">): boolean => probe.bootOrder !== undefined && probe.bootOrder <= SMALL_PAGE_BOOT_ORDER;
 
 /** The hold for an order lowered from `from` on the guest `probe` read. Pure. */
 export const holdFor = (from: number, probe: Pick<GuestProbe, "bootOrder">): OrderHold => (smallPageBacked(probe) ? { from, keep: true } : { from });
@@ -231,7 +231,7 @@ export interface OrderFigures {
 const strandedText = (bytes: number | undefined): string => (bytes === undefined ? "an unread amount" : gib(bytes));
 
 /** The one line lowering the order leaves in the agent's log; `kept`: held until the agent stops (OrderHold `keep`). Pure. */
-export const loweredLine = (distro: string, from: number, before: OrderFigures, after: OrderFigures, afterMs: number, kept = false): string =>
+export const loweredLine = (distro: string, from: number, before: OrderFigures, after: OrderFigures, afterMs: number, kept: boolean): string =>
     `Windows had ${gib(before.windows.availableBytes)} of ${gib(before.windows.totalBytes)} available while the WSL VM had ${strandedText(before.strandedBytes)} free in blocks too small to give back (page_reporting_order ${from}): lowered it to ${LOWERED_ORDER} and compacted through ${distro}${kept ? ", to hold until the agent stops since the VM is backed by small pages" : ""}; ${strandedText(after.strandedBytes)} stranded and ${gib(after.windows.availableBytes)} available ${Math.round(afterMs / 1000)}s later.`;
 
 /** The one line putting the order back leaves: `why` is the agent stopping, or Windows having recovered. Pure. */

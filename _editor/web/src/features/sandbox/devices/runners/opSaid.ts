@@ -1,6 +1,7 @@
+import { noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { setupSaid } from "../sync/syncSetup";
-import type { SyncCommand } from "./deviceOps";
+import type { OpFailure, SyncCommand } from "./deviceOps";
 
 // WHAT A PRESS ON A MACHINE SAYS BACK, AS A LINE UNDER THE ROW. A machine answers with its CLI's whole plain stream:
 // `intentic: resuming file sync…` narration, whatever Mutagen printed about its sessions, and a verdict naming every
@@ -20,6 +21,22 @@ export interface OpSaid {
     /** The machine took the press and had nothing to do (no session to resume, a pairing that only mirrors ports). */
     readonly idle?: boolean;
 }
+
+/** The device's own sentence, whatever shape it arrived in. */
+export const refusalText = (error: unknown): string => (error instanceof Error ? error.message : t(`sandbox.deviceOps.didntSayWhy`));
+
+/** A run that ended in an answer the page files as a failure (a refusal the machine sent, a removal or a batch that half worked). */
+export class RunRefused extends Error {
+    constructor(readonly failure: OpFailure) {
+        super(failure.notice.title);
+    }
+}
+
+/** A run's failure under `key`: its own refusal when it shaped one, the app's sentence over whatever was thrown otherwise. */
+export const refusedAs =
+    (key: string, wrote: string, command?: string) =>
+    (error: unknown): OpFailure =>
+        error instanceof RunRefused ? error.failure : { key, notice: noticeFrom(error, wrote), ...(command === undefined ? {} : { command }) };
 
 // The machine's own sentences for a press that changed nothing (sync/commands.ts fileSyncSwitch, pairingCommand).
 const NOTHING_DONE = /\bnothing (?:was|to)\b|\bno file[- ]sync\b|\bonly mirrors? ports\b|\bno sandbox is paired\b/i;

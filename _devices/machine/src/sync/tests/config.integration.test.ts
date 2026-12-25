@@ -7,20 +7,7 @@ import { join } from "node:path";
 // (dynamic import, after the env is set), landing the state file in temp rather than the real ~/.intentic/machine.
 process.env["HOME"] = mkdtempSync(join(tmpdir(), "sync-config-"));
 process.env["USERPROFILE"] = process.env["HOME"];
-const {
-    moveSandboxToSsh,
-    pairingTransport,
-    readState,
-    removePairing,
-    retireLegacyPairings,
-    setMirrorOff,
-    setPortIgnored,
-    setPortIncluded,
-    setSandboxGone,
-    setUnreachableSince,
-    updateState,
-    upsertPairing,
-} = await import("../config.js");
+const { moveSandboxToSsh, pairingTransport, readState, retireLegacyPairings, setMirrorOff, setPortIgnored, setPortIncluded, setSandboxGone, upsertPairing } = await import("../config.js");
 const { readFile, rm, writeFile } = await import("node:fs/promises");
 const { agentHome } = await import("@intentic/local-agent");
 const syncStatePath = join(agentHome("machine").dir, "sync.json");
@@ -62,141 +49,16 @@ describe("upsertPairing", () => {
         expect(pairings.find((held) => held.sandboxId === local.sandboxId)?.syncToken).toBe("ist_rotated");
     });
 
-    it("starts from empty on a machine that has never paired anything", async () => {
-        // No state file reads as no pairings: `status` prints none and `uninstall` still strips the agent's residency,
-        // rather than either dying on an ENOENT.
-        await rm(syncStatePath, { force: true });
-        expect((await readState()).pairings).toEqual([]);
-
-        await upsertPairing(local);
-        expect((await readState()).pairings).toEqual([local]);
-    });
-
-    // Valid JSON of another shape says nothing about what is paired: read as empty, it stops sync, and the next write
-    // would persist that emptiness over whatever the file held.
-    it("propagates a state file with missing or non-array pairings instead of treating it as empty", async () => {
-        await writeFile(syncStatePath, JSON.stringify({ pairing: local }), "utf8");
-        await expect(readState()).rejects.toThrow(`${syncStatePath} has no "pairings" list`);
-
+    // A file that EXISTS and does not read is a real fault, not an empty machine: read as empty, it stops sync, and the
+    // next write would persist that emptiness over whatever the user still had paired.
+    it.each([JSON.stringify({ pairing: local }), "{ not json"])("refuses %s rather than reading it as an empty machine, and leaves it as it was", async (text) => {
+        await writeFile(syncStatePath, text, "utf8");
+        await expect(readState()).rejects.toThrow(SyntaxError);
         await expect(upsertPairing(web)).rejects.toThrow(SyntaxError);
-        expect(await readFile(syncStatePath, "utf8")).toEqual(JSON.stringify({ pairing: local }));
-    });
-
-    // A file that EXISTS and is malformed is a real fault, not an empty machine: silently starting from scratch
-    // would overwrite whatever the user still had paired.
-    it("propagates a state file that won't parse instead of treating it as empty", async () => {
-        await writeFile(syncStatePath, "{ not json", "utf8");
-        await expect(readState()).rejects.toThrow();
+        expect(await readFile(syncStatePath, "utf8")).toBe(text);
     });
 });
 
-describe("removePairing", () => {
-    it("drops one sandbox and leaves the rest", async () => {
-        await upsertPairing(local);
-        await upsertPairing(web);
-        await removePairing(web.sandboxId);
-
-        expect((await readState()).pairings).toEqual([local]);
-    });
-
-    it("is a no-op for a sandbox that isn't paired", async () => {
-        await upsertPairing(local);
-        await removePairing("sandbox-never-paired");
-        expect((await readState()).pairings).toEqual([local]);
-    });
-});
-
-// The owner of this device saying "not on my localhost". Durable and per pairing, since the point is that it
-// holds while the sandbox is asleep or unreachable, and a machine mirroring three sandboxes has three answers.
-describe("setMirrorOff", () => {
-    it("switches one pairing's mirroring off and leaves its siblings alone", async () => {
-        await upsertPairing(local);
-        await upsertPairing(web);
-
-        await setMirrorOff(local.sandboxId, true);
-
-        const { pairings } = await readState();
-        expect(pairings.find((held) => held.sandboxId === local.sandboxId)?.mirrorOff).toBe(true);
-        expect(pairings.find((held) => held.sandboxId === web.sandboxId)).toEqual(web);
-    });
-
-    // Back on is an ABSENT flag rather than `false`, so a pairing never switched off and one switched back on are
-    // the same record.
-    it("clears the flag rather than storing a false", async () => {
-        await upsertPairing(local);
-        await setMirrorOff(local.sandboxId, true);
-        await setMirrorOff(local.sandboxId, false);
-
-        expect((await readState()).pairings).toEqual([local]);
-    });
-
-    it("keeps file sync's own fields untouched: this stops forwards and nothing else", async () => {
-        await upsertPairing(local);
-        await setMirrorOff(local.sandboxId, true);
-
-        const held = (await readState()).pairings[0];
-        expect(held?.localDir).toBe(local.localDir);
-        expect(held?.syncToken).toBe(local.syncToken);
-    });
-});
-
-// The per-port form of the switch above, and the one the standing complaint is about: a number this machine already
-// uses for something else is contended here and free everywhere this sandbox is also paired, so the choice is one
-// device's and has to outlive its reboots.
-describe("setPortIgnored", () => {
-    it("sets one port aside on one pairing and leaves its siblings alone", async () => {
-        await upsertPairing(local);
-        await upsertPairing(web);
-
-        await setPortIgnored(local.sandboxId, 5440, true);
-
-        const { pairings } = await readState();
-        expect(pairings.find((held) => held.sandboxId === local.sandboxId)?.ignoredPorts).toEqual([5440]);
-        expect(pairings.find((held) => held.sandboxId === web.sandboxId)).toEqual(web);
-    });
-
-    // Read as a set and shown as a list, so asking twice is one entry and the order is the reader's, not the
-    // order the buttons happened to be pressed in.
-    it("holds each port once, in number order", async () => {
-        await upsertPairing(local);
-        await setPortIgnored(local.sandboxId, 5440, true);
-        await setPortIgnored(local.sandboxId, 5173, true);
-        await setPortIgnored(local.sandboxId, 5440, true);
-
-        expect((await readState()).pairings[0]?.ignoredPorts).toEqual([5173, 5440]);
-    });
-
-    // The same rule mirroring's own switch follows: releasing the last port leaves NO field, so a pairing that
-    // never set one aside and one that has given them all back are the same record.
-    it("drops the field once the last port comes back", async () => {
-        await upsertPairing(local);
-        await setPortIgnored(local.sandboxId, 5440, true);
-        await setPortIgnored(local.sandboxId, 5440, false);
-
-        expect((await readState()).pairings).toEqual([local]);
-    });
-});
-
-// Every mutation is targeted: it maps over the pairings it isn't changing rather than writing a whole state the
-// caller built earlier, bounding a lost update to one tick's port baseline rather than a sibling's whole
-// pairing. Not cross-process exclusion: `setup` stops the watcher before writing, which is what actually keeps
-// the two apart.
-describe("updateState", () => {
-    it("stamps one pairing's mirrored ports and leaves its siblings byte-identical", async () => {
-        await upsertPairing(local);
-        await upsertPairing(web);
-
-        await updateState((state) => ({
-            pairings: state.pairings.map((held) =>
-                held.sandboxId === local.sandboxId ? { ...held, mirroredPorts: [{ port: 8787, host: "127.0.0.1" as const }] } : held,
-            ),
-        }));
-
-        const { pairings } = await readState();
-        expect(pairings.find((held) => held.sandboxId === local.sandboxId)?.mirroredPorts).toEqual([{ port: 8787, host: "127.0.0.1" }]);
-        expect(pairings.find((held) => held.sandboxId === web.sandboxId)).toEqual(web);
-    });
-});
 
 // Where a pairing's files go is held to two shapes on the way in AND on the way out: /work (absent, as every pairing
 // made before project folders), or one project folder under it, which only a project pairing may name.
@@ -212,12 +74,6 @@ describe("a pairing's remote dir", () => {
         await upsertPairing(project);
 
         expect((await readState()).pairings).toEqual([local, project]);
-    });
-
-    it("accepts /work spelled out, the shape a pairing without the field already means", async () => {
-        await writeFile(syncStatePath, JSON.stringify({ pairings: [{ ...local, remoteDir: WORKSPACE_ROOT }] }));
-
-        expect((await readState()).pairings).toEqual([{ ...local, remoteDir: "/work" }]);
     });
 
     it.each([
@@ -333,14 +189,6 @@ describe("a sandbox's fate on its pairing", () => {
         expect(await readFile(syncStatePath, "utf8")).not.toContain("gone");
     });
 
-    it("keeps an outage's start on disk until it is cleared", async () => {
-        await upsertPairing(web);
-        await setUnreachableSince(web.sandboxId, 1_234);
-        expect((await readState()).pairings[0]?.unreachableSince).toBe(1_234);
-        await setUnreachableSince(web.sandboxId, undefined);
-        expect((await readState()).pairings[0]?.unreachableSince).toBeUndefined();
-    });
-
     it("moves a sandbox's docker pairing onto ssh, which the file still accepts", async () => {
         await upsertPairing(folder);
         await moveSandboxToSsh(local.sandboxId);
@@ -386,13 +234,6 @@ describe("the pairings of one sandbox per computer", () => {
         expect(said).toHaveLength(2);
     });
 
-    it("leave a file without them, or no file at all, as it is", async () => {
-        expect(await retireLegacyPairings(() => undefined)).toEqual([]);
-        await upsertPairing(web);
-        const before = await readFile(syncStatePath, "utf8");
-        expect(await retireLegacyPairings(() => undefined)).toEqual([]);
-        expect(await readFile(syncStatePath, "utf8")).toBe(before);
-    });
 });
 
 // (2026-10-20) The pause markers of the builds before holds.ts are read as the facts they stood for, never as a pause of

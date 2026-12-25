@@ -23,7 +23,7 @@ const MEMORY_LOG_KEEP = 1008;
 // Cut back to MEMORY_LOG_KEEP lines once the file passes this; a reading is under a kilobyte.
 const MEMORY_LOG_TRIM_BYTES = 1024 * 1024;
 // The most numerous kinds of object kept per reading: enough to see which one grows.
-export const MEMORY_TOP_TYPES = 12;
+const MEMORY_TOP_TYPES = 12;
 // The newest line is read from the file's end, so `status` (which the tray asks often) never reads the whole week.
 const TAIL_BYTES = 8192;
 
@@ -36,7 +36,7 @@ const JscHeapSchema = z.object({
     topTypes: z.record(z.string(), z.number()),
 });
 
-export const AgentMemorySchema = z.object({
+const AgentMemorySchema = z.object({
     at: z.string(),
     pid: z.number(),
     version: z.string(),
@@ -173,11 +173,7 @@ export interface MemoryLog {
 
 // A reading a minute after the start (the agent loaded and serving), then one every ten minutes. A failing write is
 // said once, and again only after one has gone through.
-export const startMemoryLog = (
-    path: string,
-    log: Log,
-    { firstMs = MEMORY_LOG_FIRST_MS, everyMs = MEMORY_LOG_EVERY_MS }: { readonly firstMs?: number; readonly everyMs?: number } = {},
-): MemoryLog => {
+export const startMemoryLog = (path: string, log: Log): MemoryLog => {
     let failing = false;
     const take = async (): Promise<void> => {
         try {
@@ -185,7 +181,7 @@ export const startMemoryLog = (
             failing = false;
         } catch (error) {
             if (!failing) {
-                log(`the agent's memory reading could not be written to ${path} (${errorMessage(error)}); trying again every ${everyMs / 60_000} min`);
+                log(`the agent's memory reading could not be written to ${path} (${errorMessage(error)}); trying again every ${MEMORY_LOG_EVERY_MS / 60_000} min`);
             }
             failing = true;
         }
@@ -195,9 +191,9 @@ export const startMemoryLog = (
         void take();
         // allow(product-polling): a sampled diagnostic: the agent's memory over time is a reading every ten minutes,
         // and the OS pushes no growth event
-        every = setInterval(() => void take(), everyMs);
+        every = setInterval(() => void take(), MEMORY_LOG_EVERY_MS);
         every.unref();
-    }, firstMs);
+    }, MEMORY_LOG_FIRST_MS);
     first.unref();
     return {
         stop: () => {

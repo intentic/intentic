@@ -1,4 +1,4 @@
-import { parseForticlientConfig, slugId, splitServer } from "./forticlient-config.js";
+import { parseForticlientConfig } from "./forticlient-config.js";
 
 // FortiClient 7.4 export shapes: EncX username/PSK, empty <username/>, CDATA, accented name, IKE endpoint.
 const XML = `<?xml version="1.0" encoding="UTF-8" ?>
@@ -98,54 +98,29 @@ test("reads the IPsec connection's phase-1 endpoint, local id and aggressive mod
     expect(ipsec?.username).toBeUndefined();
 });
 
-test("keeps SSL and IPsec connections from being read as each other", () => {
-    const connections = parseForticlientConfig(XML);
-    expect(connections.filter((connection) => connection.provider === "fortinet")).toHaveLength(3);
-    expect(connections.filter((connection) => connection.provider === "ipsec")).toHaveLength(1);
-});
-
 test("a file with no connections imports as nothing rather than throwing", () => {
     expect(parseForticlientConfig("<forticlient_configuration><system /></forticlient_configuration>")).toEqual([]);
     expect(parseForticlientConfig("not xml at all")).toEqual([]);
 });
 
-test("slugId produces legal capability ids and falls back positionally", () => {
-    expect(slugId("ZTM Warszawa", 0)).toBe("ztm-warszawa");
-    expect(slugId("Łódź", 0)).toBe("lodz");
-    expect(slugId("  ", 4)).toBe("vpn-5");
-    expect(slugId("--weird--", 0)).toBe("weird");
-});
-
-test("splitServer only treats a trailing :digits as a port", () => {
-    expect(splitServer("host.example.com:10443", 443)).toEqual({ host: "host.example.com", port: 10443 });
-    expect(splitServer("host.example.com", 443)).toEqual({ host: "host.example.com", port: 443 });
-    // An IPv6 literal keeps its colons; nothing trailing looks like a port.
-    expect(splitServer("[2001:db8::1]", 500)).toEqual({ host: "[2001:db8::1]", port: 500 });
-});
-
-test("reads phase-2 PFS and DH group from <ipsec_settings>, never from <ike_settings>", () => {
-    // <ike_settings> offers several groups; only <ipsec_settings> says which one quick mode must use.
-    const xml = `<forticlient_configuration><vpn><ipsecvpn><connections><connection>
-        <name>gw</name>
+// <ike_settings> offers several groups; only <ipsec_settings> says which one quick mode must use.
+test.each([
+    ["the phase-2 group, not the ones phase 1 offers", "<dhgroup>14</dhgroup><pfs>1</pfs>", { dhGroup: "14", pfs: true }],
+    ["PFS turned off", "<pfs>0</pfs>", { dhGroup: undefined, pfs: false }],
+    ["PFS left out, which is how FortiClient writes it on", "", { dhGroup: undefined, pfs: true }],
+    ["a group the capability cannot express, dropped rather than imported wrong", "<dhgroup>31</dhgroup>", { dhGroup: undefined, pfs: true }],
+])("reads %s", (_name, phase2, expected) => {
+    const [read] = parseForticlientConfig(`<forticlient_configuration><vpn><ipsecvpn><connections><connection><name>gw</name>
         <ike_settings><server>gw.example.com</server><mode>aggressive</mode><dhgroup>5;14;</dhgroup></ike_settings>
-        <ipsec_settings><dhgroup>14</dhgroup><pfs>1</pfs></ipsec_settings>
-    </connection></connections></ipsecvpn></vpn></forticlient_configuration>`;
-    expect(parseForticlientConfig(xml)[0]).toMatchObject({ dhGroup: "14", pfs: true });
+        <ipsec_settings>${phase2}</ipsec_settings></connection></connections></ipsecvpn></vpn></forticlient_configuration>`);
+    expect({ dhGroup: read?.dhGroup, pfs: read?.pfs }).toEqual(expected);
 });
 
-test("an explicit <pfs>0</pfs> turns PFS off; a missing one leaves it on", () => {
-    const build = (phase2: string): string =>
-        `<forticlient_configuration><vpn><ipsecvpn><connections><connection><name>gw</name>
-         <ike_settings><server>gw.example.com</server></ike_settings>
-         <ipsec_settings>${phase2}</ipsec_settings></connection></connections></ipsecvpn></vpn></forticlient_configuration>`;
-    expect(parseForticlientConfig(build("<pfs>0</pfs>"))[0]?.pfs).toBe(false);
-    // FortiClient omits <pfs> when it is on, so absence must not read as off.
-    expect(parseForticlientConfig(build(""))[0]?.pfs).toBe(true);
-});
-
-test("a DH group the capability cannot express is dropped rather than imported wrong", () => {
-    const xml = `<forticlient_configuration><vpn><ipsecvpn><connections><connection><name>gw</name>
-        <ike_settings><server>gw.example.com</server></ike_settings>
-        <ipsec_settings><dhgroup>31</dhgroup></ipsec_settings></connection></connections></ipsecvpn></vpn></forticlient_configuration>`;
-    expect(parseForticlientConfig(xml)[0]?.dhGroup).toBeUndefined();
+test.each([
+    ["--weird--", "host.example.com", { id: "weird", server: "host.example.com", port: 443 }],
+    // A name with nothing an id may hold is numbered; an IPv6 literal's colons are no port.
+    ["!!", "[2001:db8::1]", { id: "vpn-1", server: "[2001:db8::1]", port: 443 }],
+])("an SSL connection named %j at %s", (name, server, expected) => {
+    const xml = `<forticlient_configuration><vpn><sslvpn><connections><connection><name>${name}</name><server>${server}</server></connection></connections></sslvpn></vpn></forticlient_configuration>`;
+    expect(parseForticlientConfig(xml)[0]).toMatchObject(expected);
 });

@@ -20,7 +20,7 @@ const recordingCtx = (): {
             run: async (_session: string, command: string, options: { readonly env?: Readonly<Record<string, string>> }) => {
                 steps.push(`run ${command}`);
                 envs.push(options.env);
-                await new Promise((resolve) => setTimeout(resolve, 20));
+                await new Promise((resolve) => setImmediate(resolve));
                 return "";
             },
         },
@@ -54,7 +54,7 @@ test("a removal holding the checkout's lock makes a clone wait for it", async ()
         steps.push("removal ends");
     });
     const clone = checkoutInto(ctx, "job", "/x", "demo", { url: "https://example.com/demo.git" });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setImmediate(resolve));
     expect(steps).toEqual(["removal starts"]);
     release();
     await Promise.all([held, clone]);

@@ -75,7 +75,7 @@ export const elevatedScriptCommand = (script: string, platform: NodeJS.Platform 
  * Whether an elevated run's failure was the administrator's yes not given: UAC's "canceled by the user", pkexec's 126
  * (dialog dismissed) and 127 (not authorized). Pure.
  */
-export const approvalRefused = (exitCode: number | null, said: string, platform: NodeJS.Platform = process.platform): boolean =>
+const approvalRefused = (exitCode: number | null, said: string, platform: NodeJS.Platform): boolean =>
     platform === "win32" ? exitCode === 1223 || /canceled by the user/iu.test(said) : exitCode === 126 || exitCode === 127;
 
 /** How an elevated run ended: done, never shown (the prompt's own program would not start), declined, or failed. */

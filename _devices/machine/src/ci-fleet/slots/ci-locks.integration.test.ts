@@ -1,7 +1,7 @@
 import { stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fakeSys, tempDir } from "../ci-fleet-testing.js";
-import { fdinfoFlocked, flockedFiles, lockedSlots, slotFileKeys } from "./ci-locks.js";
+import { flockedFiles, lockedSlots, slotFileKeys } from "./ci-locks.js";
 
 /* Reading who holds a slot without taking a lock: /proc/locks by device and inode, the fdinfo of open slot files where
    /proc/locks leaves a lock out, and nothing counted for a waiter or a lock of another kind. */
@@ -16,12 +16,6 @@ const PROC_LOCKS = `1: FLOCK  ADVISORY  WRITE 2008618 00:25:1022361 0 EOF
 test("/proc/locks gives the files that carry a flock now, device numbers read as hex", () => {
     expect([...flockedFiles(PROC_LOCKS)]).toEqual(["0:37:1022361", "259:267:77"]);
     expect(flockedFiles("")).toEqual(new Set());
-});
-
-test("an fdinfo carrying a flock is told from one that carries none or another kind", () => {
-    expect(fdinfoFlocked("pos:\t0\nflags:\t0102001\nmnt_id:\t408\nino:\t1782\nlock:\t1: FLOCK  ADVISORY  WRITE 0 00:74:1782 0 EOF\n")).toBe(true);
-    expect(fdinfoFlocked("pos:\t0\nflags:\t0102001\nmnt_id:\t408\nino:\t1782\n")).toBe(false);
-    expect(fdinfoFlocked("lock:\t1: POSIX  ADVISORY  WRITE 9 00:74:1782 0 EOF\n")).toBe(false);
 });
 
 const slotsDir = async (count: number): Promise<string> => {

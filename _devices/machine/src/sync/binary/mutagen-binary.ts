@@ -62,7 +62,7 @@ export const ownMutagenPath = (): string => join(binDir, `mutagen${exe}`);
 
 // The other half of a Mutagen install (mutagen.ts AGENT_BUNDLE): the agents it copies into each sandbox it syncs with,
 // one per platform, in one archive Mutagen looks for beside its own executable (or in ../libexec) every time it installs one.
-const agentBundlePath = (mutagen: string = ownMutagenPath()): string => join(dirname(mutagen), AGENT_BUNDLE);
+const agentBundlePath = (mutagen: string): string => join(dirname(mutagen), AGENT_BUNDLE);
 
 /* A MUTAGEN WITHOUT ITS AGENT BUNDLE IS NOT INSTALLED (2026-11-20, intentic#49). On a Windows PC with Bitdefender the bin
    folder held mutagen.exe at the pinned version and no mutagen-agents.tar.gz, from the first connect on: every sync and
@@ -81,7 +81,7 @@ export const mutagenNeed = (version: string | undefined, bundlePresent: boolean)
 };
 
 /** A bundle that was in place and was gone again a moment later: something on the PC removed it. */
-export class AgentBundleRemovedError extends Error {}
+class AgentBundleRemovedError extends Error {}
 
 // The effects an install has beyond moving files inside its folder, behind one seam, so the staging is testable on a
 // temporary folder without a network, a `tar` or a daemon.

@@ -21,7 +21,7 @@ export const doorOf =
         if (head !== `hook` || given === undefined || extra !== undefined || request.method !== `POST`) {
             return undefined;
         }
-        if (!sameToken(decodeURIComponent(given), await hookToken())) {
+        if (!sameToken(given, await hookToken())) {
             return new Response(null, { status: 404 });
         }
         nudge();

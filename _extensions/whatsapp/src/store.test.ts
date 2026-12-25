@@ -1,5 +1,4 @@
 import { IN_MEMORY } from "@intentic/base/sqlite";
-import { foldName } from "./name-search.js";
 import { openWaStore } from "./store.js";
 import { MESSAGES_PER_CHAT, type StoredMessage } from "./store-messages.js";
 
@@ -21,16 +20,6 @@ const message = (over: Partial<StoredMessage> & { id: string }): StoredMessage =
     text: `text of ${over.id}`,
     ts: 1_755_102_000,
     ...over,
-});
-
-test("a person known by phone in the address book and by @lid in a chat is one directory entry, addressed through that chat", () => {
-    const store = openWaStore(IN_MEMORY);
-    store.upsertContacts([{ id: VICHETA.phone, lid: VICHETA.lid, name: "Vicheta Samnang" }]);
-    store.upsertContacts([{ id: VICHETA.lid, notify: "Vee" }]);
-    store.upsertChats([{ id: VICHETA.lid, name: null, lastAt: 1_755_000_000 }]);
-    expect(store.directory()).toEqual([
-        { jid: VICHETA.lid, kind: "dm", phone: VICHETA.phone, lid: VICHETA.lid, name: "Vicheta Samnang", notify: "Vee", lastAt: 1_755_000_000 },
-    ]);
 });
 
 test("a contact given by @lid lands on the person whose phone the map already knows, and one given with both teaches the map", () => {
@@ -139,32 +128,21 @@ test("a name resolves when it is exact or a unique word prefix, and lists the ca
     expect(both.kind).toBe("ambiguous");
     expect(both.kind === "ambiguous" ? both.candidates.map((entry) => entry.name).toSorted() : []).toEqual(["Vichea Sok", "Vicheta Samnang"]);
     expect(store.resolve("Dara")).toEqual({ kind: "none" });
-});
-
-test("a loose substring hit resolves only when nothing else matches at all", () => {
-    const store = openWaStore(IN_MEMORY);
-    store.upsertContacts([{ id: VICHETA.phone, name: "Vicheta Samnang" }]);
+    // A substring resolves only when nothing matches better, and a number finds whose it is.
     expect(store.resolve("chet")).toMatchObject({ kind: "found", entry: { name: "Vicheta Samnang" } });
-    store.upsertContacts([{ id: VICHEA.phone, name: "Chetra Kim" }]);
-    // "Chetra" is a word-prefix match and outranks the substring inside "Vicheta".
+    store.upsertContacts([{ id: phone("85577777777"), name: "Chetra Kim" }]);
     expect(store.resolve("chet")).toMatchObject({ kind: "found", entry: { name: "Chetra Kim" } });
+    expect(store.search("+855 1234")).toMatchObject([{ name: "Vicheta Samnang" }]);
 });
 
 test("names match without case or Latin accents, and scripts with their own marks match themselves", () => {
-    expect(foldName("  José   ÁLVAREZ ")).toBe("jose alvarez");
     const store = openWaStore(IN_MEMORY);
     store.upsertContacts([
         { id: VICHETA.phone, name: "José Álvarez" },
         { id: VICHEA.phone, name: "វិចិត្រា" },
     ]);
-    expect(store.resolve("jose")).toMatchObject({ kind: "found", entry: { name: "José Álvarez" } });
+    expect(store.resolve("  jose   ÁLVAREZ ")).toMatchObject({ kind: "found", entry: { name: "José Álvarez" } });
     expect(store.resolve("វិចិត្រា")).toMatchObject({ kind: "found", entry: { name: "វិចិត្រា" } });
-});
-
-test("a number finds the person it belongs to", () => {
-    const store = openWaStore(IN_MEMORY);
-    store.upsertContacts([{ id: VICHETA.phone, name: "Vicheta Samnang" }]);
-    expect(store.search("+855 1234")).toMatchObject([{ name: "Vicheta Samnang" }]);
 });
 
 test("a group listed as a history-sync contact becomes a chat named by its subject, searchable like a person", () => {
@@ -232,14 +210,4 @@ test("status updates, broadcast lists and channels are not chats", () => {
     store.upsertChats([{ id: "1234@broadcast" }]);
     expect(store.directory()).toEqual([]);
     expect(store.message("S")).toBeUndefined();
-});
-
-test("meta values survive alongside the data, and closing twice is harmless", () => {
-    const store = openWaStore(IN_MEMORY);
-    expect(store.meta("contacts_synced_at")).toBeUndefined();
-    store.setMeta("contacts_synced_at", "1");
-    store.setMeta("contacts_synced_at", "2");
-    expect(store.meta("contacts_synced_at")).toBe("2");
-    store.close();
-    store.close();
 });

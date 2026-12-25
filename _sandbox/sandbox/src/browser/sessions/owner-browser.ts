@@ -92,7 +92,7 @@ export const ownerBrowserArgs = (options: Omit<OwnerBrowserOptions, "executableP
 // in no log, and the one time a sign-in refused inside it was chased, learning that the site turned away a
 // Playwright-launched window (and not this one) took rebuilding the launch by hand. The proxy's address is a loopback
 // port, but it is reported only as present: the line says how the window left, not where to reach its exit.
-export const describeLaunch = (options: Omit<OwnerBrowserOptions, "executablePath" | "log">, pid: number | undefined): Record<string, unknown> => ({
+const describeLaunch = (options: Omit<OwnerBrowserOptions, "executablePath" | "log">, pid: number | undefined): Record<string, unknown> => ({
     launch: "spawn+cdp",
     pid,
     profile: options.userDataDir,
@@ -105,7 +105,7 @@ export const describeLaunch = (options: Omit<OwnerBrowserOptions, "executablePat
 });
 
 // Chromium on Linux takes its own locale (Intl's default) from LANGUAGE, ignoring --lang; glibc spells it de_DE.
-export const localeEnv = (locale: string): string => locale.replace("-", "_");
+const localeEnv = (locale: string): string => locale.replace("-", "_");
 
 // Preferences a person sets in Settings, written before each launch so the profile holds them whatever was clicked
 // since. A Preferences file this cannot read is left for Chromium, never written over.
@@ -317,8 +317,9 @@ export const launchOwnerBrowser = async (playwright: typeof import("playwright")
         closing ??= (async () => {
             failures.stop();
             // Browser.close is Chromium's own orderly shutdown, which writes cookies out; Playwright's close() on a
-            // connected browser only disconnects.
-            await attached
+            // connected browser only disconnects. Not waited for: a wedged Chromium never answers it, and every later close
+            // would wait with it instead of reaching the kill below.
+            void attached
                 .newBrowserCDPSession()
                 .then((cdp) => cdp.send("Browser.close"))
                 // allow(silent-catch): a browser already gone has nothing left to flush

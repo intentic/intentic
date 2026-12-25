@@ -21,8 +21,8 @@ const TRIM_IMAGE = "alpine:3";
 export const DOCKER_TRIM_ARGS: readonly string[] = ["run", "--rm", "--privileged", "--network", "none", "--volume", "/t", TRIM_IMAGE, "fstrim", "-v", "/t"];
 
 /** Whether this is a WSL distro, whose disks are files on Windows' drive. */
-export const onWindows = async (sys: Pick<FleetSys, "list">, distroEnv: string | undefined = process.env["WSL_DISTRO_NAME"]): Promise<boolean> =>
-    insideWsl(await sys.list(BINFMT_DIR), distroEnv);
+export const onWindows = async (sys: Pick<FleetSys, "list">): Promise<boolean> =>
+    insideWsl(await sys.list(BINFMT_DIR), process.env["WSL_DISTRO_NAME"]);
 
 /** Trims the distro's disk and Docker Desktop's: a line each, or a throw naming the one that did not. */
 export const trimDisks = async (sys: Pick<FleetSys, "run">): Promise<string[]> => {

@@ -81,7 +81,7 @@ export const collect = async (spawned: Spawned): Promise<Collected> => {
 // What ssh runs on the far side: node, the sandbox image's own, with the program and its input as base64. That is the
 // one spelling every remote shell (sh, bash, zsh) and every local ssh (OpenSSH, Git for Windows' build) passes through
 // untouched, whatever the program and the paths in it hold.
-export const remoteNodeCommand = (program: string, input: string): string =>
+const remoteNodeCommand = (program: string, input: string): string =>
     `node -e 'eval(Buffer.from("${Buffer.from(program).toString("base64")}","base64").toString())' ${Buffer.from(input).toString("base64")}`;
 
 // The sandbox's copy, walked by the same ignore expressions this device's walk prunes by (project-files.ts), and every
@@ -219,7 +219,7 @@ interface Receiving {
 
 // Reads the fetch's stream into `<staging>/<n>`, one file per header, and answers per path. Never a path from the
 // stream: files are named by their place in the request, so the sandbox cannot name where anything lands.
-export const receiveFiles = async (stdout: AsyncIterable<Buffer>, paths: readonly string[], staging: string): Promise<Map<string, Fetched | NotFetched>> => {
+const receiveFiles = async (stdout: AsyncIterable<Buffer>, paths: readonly string[], staging: string): Promise<Map<string, Fetched | NotFetched>> => {
     const answers = new Map<string, Fetched | NotFetched>();
     let pending = Buffer.alloc(0);
     let body: Receiving | undefined;

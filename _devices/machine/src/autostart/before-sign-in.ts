@@ -26,7 +26,7 @@ interface SwitchReading {
     readonly later: readonly Footnote[];
 }
 
-export const beforeSignInStatus = (state: BeforeSignInState): SwitchReading => {
+const beforeSignInStatus = (state: BeforeSignInState): SwitchReading => {
     if (state === "on") {
         return {
             item: { tone: "ok", name: "before sign-in", meta: "on" },

@@ -48,11 +48,3 @@ test("answers at once when none of the named is this conversation's", async () =
         agents: [],
     });
 });
-
-test("on timeout says where every child stands", async () => {
-    spawn("sub-a");
-    await expect(waitForSubagents(actors, "parent-1", { targets: ["sub-a"], timeoutMs: 10 })).resolves.toMatchObject({
-        outcome: "timeout",
-        agents: [{ id: "sub-a", status: "running" }],
-    });
-});

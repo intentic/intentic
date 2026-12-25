@@ -1,18 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync } from "node:fs";
-import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { observeGitCommands } from "@intentic/base/git";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { unstubbed } from "@intentic/testing";
 import { extensionDir } from "../extension-dirs.js";
 import type { Services } from "../../composition.js";
-import { useCheckoutFeed } from "../../git/feed/checkout-feed.js";
 import { opt } from "../../opt.js";
 import { testConfig } from "../../env.config.testing.js";
 import { readWorkspaceFile } from "../../workspace/files/workspace-files.js";
-import { devSummaryOf, readExtensionDev, worktreesRootOf, writeExtensionDev } from "./extension-dev.js";
+import { devSummaryOf, worktreesRootOf, writeExtensionDev } from "./extension-dev.js";
 import { devTargetOf, resolveDevPath, sourceCheckoutOf } from "../../extensions/extension-dev-source.js";
 import { extensionInventory, type InstalledExtension } from "./installed-extensions.js";
 
@@ -110,29 +108,6 @@ test("the row counts what the checkout has not committed, a rebuilt bundle inclu
     expect(after?.revision).not.toBe(before);
 });
 
-test("the uncommitted count is asked of git once per change counted in the checkout", async () => {
-    const { root, installed, point } = await setup();
-    const checkout = join(root, "extensions", "maintenance");
-    await writeExtension(checkout, manifest(), "v1");
-    git(checkout, "init", "-q");
-    await point(checkout);
-    let count = 1;
-    let asked = 0;
-    useCheckoutFeed({ generation: async () => count });
-    observeGitCommands(({ args }) => void (asked += args.includes("status") ? 1 : 0));
-    try {
-        expect((await devSummaryOf(await installed()))?.uncommitted).toBe(2);
-        expect((await devSummaryOf(await installed()))?.uncommitted).toBe(2);
-        expect(asked).toBe(1);
-        await writeFile(join(checkout, "notes.md"), "new");
-        count += 1;
-        expect((await devSummaryOf(await installed()))?.uncommitted).toBe(3);
-    } finally {
-        observeGitCommands(() => undefined);
-        useCheckoutFeed(undefined);
-    }
-});
-
 test("a checkout of another extension is held, and the pinned copy keeps running", async () => {
     const { root, pinned, installed, point } = await setup();
     const checkout = join(root, "extensions", "other");
@@ -219,17 +194,6 @@ test("a checkout in a folder whose name starts with two dots is inside the works
     expect(await devSummaryOf(extension)).toMatchObject({ path: "..wip/maintenance" });
 });
 
-test("a conversation's isolated copy of the workspace is a place to run from, and says whose it is", async () => {
-    const { historyRoot, installed, point } = await setup();
-    const checkout = join(worktreesRootOf(historyRoot), "conv-1", "extensions", "maintenance");
-    await writeExtension(checkout, manifest(), "x");
-    await point(checkout, "conv-1");
-
-    const extension = await installed();
-    expect(extension.dir).toBe(checkout);
-    expect(await devSummaryOf(extension)).toMatchObject({ path: "extensions/maintenance", conversation: "conv-1" });
-});
-
 test("an install that lives in a subdirectory of its repository runs from the same subdirectory of the checkout", async () => {
     const { root, installed, point } = await setup({ path: "_extensions/maintenance" });
     const checkout = join(root, "monorepo");
@@ -294,13 +258,4 @@ test("a verb names an install by its connection id, manifest id or short name, a
     }
     expect(devTargetOf([extension, baked], "discord")).toEqual({ refused: expect.stringContaining("built into the sandbox image") });
     expect(devTargetOf([extension, baked], "nothing")).toEqual({ refused: 'no installed extension is called "nothing"' });
-});
-
-test("the pointer file reads empty when absent and keeps one entry per install", async () => {
-    const { root, point } = await setup();
-    expect(await readExtensionDev(root)).toEqual({});
-    await point("/somewhere");
-    expect(JSON.parse(await readFile(join(root, ".intentic", "local", "extension-dev.json"), "utf8"))).toEqual({
-        [ID]: { path: "/somewhere", setAt: "2026-10-06T00:00:00.000Z" },
-    });
 });

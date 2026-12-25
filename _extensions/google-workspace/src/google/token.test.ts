@@ -39,10 +39,6 @@ describe("assertionFor", () => {
         });
     });
 
-    it("is an RS256 JWT", () => {
-        expect(decode(header as string)).toEqual({ alg: "RS256", typ: "JWT" });
-    });
-
     // Verified rather than merely present: a signature over the wrong bytes is a token endpoint's 400, and a
     // shape assertion would not tell them apart.
     it("signs the header and claims with the account's private key", () => {
@@ -52,33 +48,16 @@ describe("assertionFor", () => {
 });
 
 describe("tokenFailure", () => {
-    /* Token failures include Google's concrete cause. */
-    it("names the 7-day Testing trap on a rejected refresh token", () => {
-        const message = tokenFailure(connection, "user", "invalid_grant", "Bad Request");
-        expect(message).toMatch(/"Testing" issues refresh tokens that die after 7 days/);
-        expect(message).toMatch(/In production/);
-    });
-
-    it("points a rejected company grant at domain-wide delegation instead", () => {
-        expect(tokenFailure(connection, "domain", "invalid_grant", undefined)).toMatch(/domain-wide delegation/);
-        expect(tokenFailure(connection, "domain", "unauthorized_client", undefined)).toContain("admin.google.com");
-    });
-
-    it("sends a Connect Google card back to its Reconnect button, never to the Cloud console", () => {
-        const message = tokenFailure(connection, "platform", "invalid_grant", undefined);
-        expect(message).toMatch(/Reconnect on its card/);
-        expect(message).not.toMatch(/Testing/);
-    });
-
-    it("blames the client pair when Google rejects the client", () => {
-        expect(tokenFailure(connection, "user", "invalid_client", undefined)).toMatch(/client ID and secret came from the same credential/);
-    });
-
-    it("relays anything unrecognised with both what Google said and which account it was about", () => {
-        const message = tokenFailure(connection, "user", "some_new_error", "explained here");
-        expect(message).toContain("company (ana@company.com)");
-        expect(message).toContain("some_new_error");
-        expect(message).toContain("explained here");
+    // Each kind of card is sent to the place its own sign-in is mended, never to another's.
+    it.each([
+        ["user", "invalid_grant", /"Testing" issues refresh tokens that die after 7 days/],
+        ["domain", "invalid_grant", /domain-wide delegation/],
+        ["domain", "unauthorized_client", /admin\.google\.com/],
+        ["platform", "invalid_grant", /Reconnect on its card/],
+        ["user", "invalid_client", /client ID and secret came from the same credential/],
+        ["user", "some_new_error", /company \(ana@company\.com\).*some_new_error.*explained here/s],
+    ] as const)("a %s card refused with %s", (mode, error, said) => {
+        expect(tokenFailure(connection, mode, error, "explained here")).toMatch(said);
     });
 });
 

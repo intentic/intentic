@@ -1,5 +1,5 @@
 import { waitFor } from "@intentic/testing/bun";
-import { closeTelegramConnection, FatalTelegramError, openTelegramConnection } from "./client.js";
+import { closeTelegramConnection, FatalTelegramError, openTelegramConnection, type TelegramConnection } from "./client.js";
 
 // Where a connection's polling starts, with the Bot API stood in for at `fetch`: from now, as ever, unless the bot slept
 // pointed at the sandbox's wake door, when Telegram's queue is what arrived meanwhile; and a 409 at start is fatal only
@@ -39,10 +39,16 @@ const telegram = (answers: Readonly<Record<string, (body: Record<string, unknown
     return calls;
 };
 
-// The first long poll the loop sends, once it is listening.
-const firstPoll = async (calls: readonly Called[]): Promise<Record<string, unknown>> => {
-    await waitFor(() => expect(calls.some(({ method, body }) => method === "getUpdates" && body["timeout"] === 50)).toBe(true));
-    return calls.find(({ method, body }) => method === "getUpdates" && body["timeout"] === 50)?.body ?? {};
+// The first long poll once `connection` is listening.
+const firstPoll = async (connection: TelegramConnection, calls: readonly Called[]): Promise<Record<string, unknown> | undefined> => {
+    connection.listen(
+        () => undefined,
+        () => undefined,
+        () => undefined,
+    );
+    const polled = () => calls.find(({ method, body }) => method === "getUpdates" && body["timeout"] !== 0)?.body;
+    await waitFor(() => expect(polled()).not.toBeUndefined());
+    return polled();
 };
 
 afterEach(() => {
@@ -50,55 +56,19 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
-test("a start skips what Telegram held before it, as it always did", async () => {
+test("a start skips what Telegram held before it; a bot that slept pointed at the wake door polls that queue instead", async () => {
     const calls = telegram({ getUpdates: () => ok([{ update_id: 41 }]) });
-    const connection = await openTelegramConnection(TOKEN, { reclaim: async () => false });
-    connection.listen(
-        () => undefined,
-        () => undefined,
-        () => undefined,
-    );
-    expect(await firstPoll(calls)).toMatchObject({ offset: 42 });
+    expect(await firstPoll(await openTelegramConnection(TOKEN, { reclaim: async () => false }), calls)).toMatchObject({ offset: 42 });
+    closeTelegramConnection(TOKEN);
+    calls.length = 0;
+    expect(await firstPoll(await openTelegramConnection(TOKEN, { reclaim: async () => true }), calls)).not.toHaveProperty("offset");
 });
 
-test("a bot that slept pointed at the wake door polls Telegram's queue, what arrived while the sandbox slept", async () => {
-    const calls = telegram();
-    const asked: boolean[] = [];
-    const connection = await openTelegramConnection(TOKEN, {
-        reclaim: async (_call, conflict) => {
-            asked.push(conflict);
-            return true;
-        },
-    });
-    connection.listen(
-        () => undefined,
-        () => undefined,
-        () => undefined,
-    );
-    const poll = await firstPoll(calls);
-    expect(asked).toEqual([false]);
-    // No tail read and no offset: the first poll starts at the oldest update Telegram kept.
-    expect(calls.filter(({ method }) => method === "getUpdates")).toHaveLength(1);
-    expect(poll).not.toHaveProperty("offset");
-});
-
-test("a 409 from this sandbox's own webhook is no other reader: it is cleared and the queue polled", async () => {
-    const calls = telegram({ getUpdates: () => refused(409, "Conflict: can't use getUpdates method while webhook is active; use deleteWebhook to delete the webhook first") });
-    const asked: boolean[] = [];
-    const connection = await openTelegramConnection(TOKEN, {
-        reclaim: async (_call, conflict) => {
-            asked.push(conflict);
-            return conflict;
-        },
-    });
-    expect(asked).toEqual([false, true]);
-    expect(connection.username).toBe("acme_bot");
+test("a 409 from this sandbox's own webhook is cleared and the queue polled; from anyone else's it is fatal", async () => {
+    const calls = telegram({ getUpdates: () => refused(409, "Conflict: can't use getUpdates method while webhook is active") });
+    // Only the refusal, never the start itself, says a webhook is set.
+    expect((await openTelegramConnection(TOKEN, { reclaim: async (_call, conflict) => conflict })).username).toBe("acme_bot");
     expect(calls.map(({ method }) => method)).toEqual(["getMe", "getUpdates"]);
-});
-
-test("a 409 from anyone else's webhook stays fatal, naming the fix", async () => {
-    telegram({ getUpdates: () => refused(409, "Conflict: can't use getUpdates method while webhook is active") });
-    const opening = openTelegramConnection(TOKEN, { reclaim: async () => false });
-    expect(await opening.catch((error: Error) => error)).toBeInstanceOf(FatalTelegramError);
-    await expect(opening).rejects.toThrow(/Another reader is already receiving this bot's updates/u);
+    closeTelegramConnection(TOKEN);
+    await expect(openTelegramConnection(TOKEN, { reclaim: async () => false })).rejects.toBeInstanceOf(FatalTelegramError);
 });

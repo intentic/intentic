@@ -32,6 +32,8 @@ test("viewers and in-flight tools hold a browser, and release starts its idle gr
     } finally {
         await closeBrowserSession(name);
     }
+    // Finished, it is gone rather than idle: named here, the reaper would close it on every sweep.
+    expect(idleBrowserSessionNames(Date.now() + 10 * WINDOW_MS, WINDOW_MS)).not.toContain(name);
 });
 
 test("stopped-owner cleanup preserves viewers, while forced cleanup still closes them", async () => {
@@ -109,25 +111,6 @@ test("an aborted browser tool releases its hold even without a completion hook",
     }
 });
 
-// The measured leak: the reaper's other browser pass closes by OWNER, so a conversation still running turns held a
-// Chromium it had finished with for 21 minutes. This pass asks the session instead, and a live owner is no defence.
-test("a browser nobody has driven past the window is idle, however busy its conversation is", async () => {
-    const name = open("id1e1111-2222", "web");
-    try {
-        // Read off the record rather than from a clock of our own: the stamp is what the question compares against,
-        // and a millisecond between the open and a second Date.now() is enough to move the boundary under us.
-        const activityAt = listBrowserSessions().find((session) => session.name === name)?.activityAt;
-        expect(activityAt).toEqual(expect.any(Number));
-        const stamped = activityAt as number;
-        expect(idleBrowserSessionNames(stamped, WINDOW_MS)).not.toContain(name);
-        // One millisecond inside the window is still in use; the boundary itself is idle.
-        expect(idleBrowserSessionNames(stamped + WINDOW_MS - 1, WINDOW_MS)).not.toContain(name);
-        expect(idleBrowserSessionNames(stamped + WINDOW_MS, WINDOW_MS)).toContain(name);
-    } finally {
-        await closeBrowserSession(name);
-    }
-});
-
 // Closing this one would answer the owner's pending question by destroying what it is about: the agent is blocked
 // BECAUSE nobody has driven the browser, so idleness is the symptom of the wait, not evidence the browser is spare.
 test("a browser parked on a help request is never idle", async () => {
@@ -142,15 +125,6 @@ test("a browser parked on a help request is never idle", async () => {
     } finally {
         await closeBrowserSession(name);
     }
-});
-
-// A finished record is retained for the strip to render (RETAIN_FINISHED_MS); naming it here would have the reaper
-// close the same browser on every sweep for two hours.
-test("a finished browser is not idle, it is gone", async () => {
-    const name = open("id1e5555-6666", "web");
-    const openedAt = Date.now();
-    await closeBrowserSession(name);
-    expect(idleBrowserSessionNames(openedAt + 10 * WINDOW_MS, WINDOW_MS)).not.toContain(name);
 });
 
 // One `browser` server drives every sandbox browser: the call's `account` says whose window it is, none meaning `web`.

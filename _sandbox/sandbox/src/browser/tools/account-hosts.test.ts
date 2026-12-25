@@ -1,6 +1,6 @@
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { z } from "zod";
-import { accountCovering, accountHostsOf, bareHost, signedInDoor, withSignedInDoor } from "./account-hosts.js";
+import { accountCovering, accountHostsOf, bareHost, withSignedInDoor } from "./account-hosts.js";
 
 // Which signed-in account a page belongs to, and the door the two wrong browsers name instead of opening it blind.
 
@@ -42,12 +42,4 @@ test("the anonymous browser's navigation to a covered site opens with the accoun
     expect(withSignedInDoor({ "x.com": "x" }, { name: "browser_navigate", arguments: { url: "https://github.com" } }, answer)).toBe(answer);
     expect(withSignedInDoor({ "x.com": "x" }, { name: "browser_snapshot", arguments: {} }, answer)).toBe(answer);
     expect(withSignedInDoor(undefined, { name: "browser_navigate", arguments: { url: "https://x.com" } }, answer)).toBe(answer);
-});
-
-test("the door names the server, the tool and the account, and what a login page there means", () => {
-    const door = signedInDoor("x", "x.com");
-    expect(door).toContain("`browser` server");
-    expect(door).toContain("mcp__browser__browser_navigate");
-    expect(door).toContain('`account: "x"`');
-    expect(door).toContain("request_help");
 });

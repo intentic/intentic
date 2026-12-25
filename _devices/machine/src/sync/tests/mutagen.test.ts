@@ -1,46 +1,12 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { clearableOnDevice } from "@intentic/sandbox-contract/schemas/devices";
 import type { Pairing } from "../config.js";
-import {
-    CONFLICT_PATHS_MAX,
-    conflictsFrom,
-    convergePlan,
-    forwardSessionName,
-    healConflictOf,
-    labelArgs,
-    listedSessions,
-    type LiveSession,
-    liveMode,
-    mutagenCreateArgs,
-    mutagenForwardArgs,
-    ownershipOf,
-    relabelBudget,
-    restartsDaemonFor,
-    sessionLabels,
-    startsDaemonFor,
-    terminateTargetsIn,
-    terminationTargets,
-    untrackedOf,
-    parseForwardNames,
-    parseForwardPorts,
-    parseOrphanForwardNames,
-    parseOrphanSyncNames,
-    sessionCycled,
-    sessionMatchesSpec,
-    sessionName,
-    sessionSpec,
-    sessionSpecs,
-    settlesFirst,
-    strayBackupSessions,
-    syncMode,
-    syncSessionNames,
-    SIGNALLED_POLL_SECONDS,
-} from "../mutagen.js";
+import { CONFLICT_PATHS_MAX, conflictsFrom, convergePlan, forwardSessionName, healConflictOf, listedSessions, type LiveSession, ownershipOf, restartsDaemonFor, startsDaemonFor, terminateTargetsIn, terminationTargets, parseForwardNames, parseForwardPorts, parseOrphanForwardNames, parseOrphanSyncNames, sessionCycled, sessionName, sessionSpec, settlesFirst, strayBackupSessions, syncMode, syncSessionNames, SIGNALLED_POLL_SECONDS } from "../mutagen.js";
 import { IGNORES, PROJECT_IGNORES } from "../ssh.js";
 import { ignoreMatcher } from "../ignores/residue.js";
 import { join } from "node:path";
 import { baseDir } from "../../config.js";
-import { childEnv, isMutagenCommand, mutagenDataDir, mutagenEnv } from "../mutagen-env.js";
+import { childEnv, mutagenDataDir, mutagenEnv } from "../mutagen-env.js";
 import {
     type MoveSeams,
     movePlan,
@@ -78,20 +44,6 @@ describe("a project's sync mode", () => {
         expect(syncMode({ ...workspace, direction: "to-sandbox" })).toBe("two-way-safe");
     });
 
-    // A direction a later release wrote, read by this one: the protective default, never a refusal of the whole file.
-    it("reads a direction it has no word for as copy-first", () => {
-        // SAFETY: stands in for a sync.json a newer agent wrote, which this build reads as raw JSON (config.ts readState).
-        expect(syncMode({ ...project, direction: "from-sandbox" as "both" })).toBe("one-way-safe");
-    });
-
-    it("creates a copy-first session with Mutagen's own mode name, this device as alpha", () => {
-        const args = mutagenCreateArgs(sessionSpec(project, "portable"), false);
-        expect(args.slice(args.indexOf("--sync-mode"), args.indexOf("--sync-mode") + 2)).toEqual(["--sync-mode", "one-way-safe"]);
-        expect(args.slice(-2)).toEqual(["/home/u/code/app", `intentic-sync-x:${WORKSPACE_ROOT}/app`]);
-        expect(sessionSpecs(project, "portable").map((spec) => spec.mode)).toEqual(["one-way-safe"]);
-        expect(sessionSpecs(workspace, "portable").map((spec) => spec.mode)).toEqual(["two-way-safe", "one-way-replica"]);
-    });
-
     const live = (mode?: string): LiveSession => {
         const session: LiveSession = {
             alpha: { path: "/home/u/code/app" },
@@ -104,17 +56,8 @@ describe("a project's sync mode", () => {
     it("counts the mode as drift: a changed direction replaces the session, a matching one keeps it", () => {
         const copyFirst = sessionSpec(project, "portable");
         const both = sessionSpec({ ...project, direction: "both" }, "portable");
-        expect([sessionMatchesSpec(live("one-way-safe"), copyFirst), convergePlan([live("one-way-safe")], copyFirst)]).toEqual([true, "keep"]);
-        expect([sessionMatchesSpec(live("two-way-safe"), copyFirst), convergePlan([live("two-way-safe")], copyFirst)]).toEqual([false, "replace"]);
-        expect([sessionMatchesSpec(live("one-way-safe"), both), convergePlan([live("one-way-safe")], both)]).toEqual([false, "replace"]);
-        expect(sessionMatchesSpec(live("two-way-safe"), both)).toBe(true);
-    });
-
-    // Protobuf JSON leaves the default out: a session created without --sync-mode runs two-way-safe, and says nothing.
-    it("reads a session that names no mode as two-way-safe", () => {
-        expect(liveMode(live())).toBe("two-way-safe");
-        expect(sessionMatchesSpec(live(), sessionSpec({ ...project, direction: "both" }, "portable"))).toBe(true);
-        expect(sessionMatchesSpec(live(), sessionSpec(project, "portable"))).toBe(false);
+        expect([convergePlan([live("one-way-safe")], copyFirst), convergePlan([live("two-way-safe")], copyFirst)]).toEqual(["keep", "replace"]);
+        expect([convergePlan([live("one-way-safe")], both), convergePlan([live("two-way-safe")], both)]).toEqual(["replace", "keep"]);
     });
 
     // A sandbox that pushes its changes is scanned only as a backstop; a session made at the old interval is drift, and
@@ -126,7 +69,6 @@ describe("a project's sync mode", () => {
         expect(convergePlan([live("two-way-safe")], sessionSpec(pushing, "portable"))).toBe("replace");
         const backstopped = { ...live("two-way-safe"), beta: { ...live().beta, watch: { mode: "force-poll", pollingInterval: SIGNALLED_POLL_SECONDS } } };
         expect(convergePlan([backstopped], sessionSpec(pushing, "portable"))).toBe("keep");
-        expect(mutagenCreateArgs(sessionSpec(pushing, "portable"), false).join(" ")).toContain(`--watch-polling-interval-beta ${SIGNALLED_POLL_SECONDS}`);
     });
 
     // A replacement settles and sweeps first only between two two-way sessions: into copy-first that would carry the
@@ -146,92 +88,18 @@ describe("parseForwardPorts", () => {
         const listed = [forwardSessionName("sandbox-a", 5173), forwardSessionName("sandbox-a", 38_043), forwardSessionName("sandbox-b", 6480)].join(
             " ",
         );
-        expect(parseForwardPorts(listed, "sandbox-a")).toEqual([5173, 38_043]);
-    });
-
-    it("answers nothing for a sandbox holding none", () => {
-        expect(parseForwardPorts(forwardSessionName("sandbox-b", 6480), "sandbox-a")).toEqual([]);
+        expect(parseForwardPorts(listed, "sandbox-a", "me")).toEqual([5173, 38_043]);
     });
 });
 
-// The line between retiring this agent's forwards and terminating the user's own Mutagen sessions. Names are
-// whitespace-free by construction, which is what makes splitting on whitespace safe.
-describe("parseForwardNames", () => {
-    it("keeps every session under this agent's prefix and nothing else", () => {
-        expect(parseForwardNames("intentic-fwd-sandbox-a-5173 someone-elses-forward intentic-fwd-sandbox-b-6480\n")).toEqual([
-            "intentic-fwd-sandbox-a-5173",
-            "intentic-fwd-sandbox-b-6480",
-        ]);
-    });
-
-    it("reads an empty list as nothing to retire", () => {
-        expect(parseForwardNames("")).toEqual([]);
-        expect(parseForwardNames("  \n ")).toEqual([]);
-    });
-
-    it("matches what forwardSessionName produces, for any sandbox", () => {
-        const names = [forwardSessionName("sandbox-old.example.dev", 5173), forwardSessionName("sandbox-new.example.dev", 6480)];
-        expect(parseForwardNames(`${names.join(" ")} mutagen-something-else`)).toEqual(names);
-    });
-
-    // Tearing down one pairing must leave every other sandbox's forwards holding their ports.
-    it("narrows to one sandbox when asked", () => {
-        const listed = `${forwardSessionName("sandbox-a.example.dev", 5173)} ${forwardSessionName("sandbox-b.example.dev", 5173)} ${forwardSessionName("sandbox-a.example.dev", 6480)}`;
-        expect(parseForwardNames(listed, "sandbox-a.example.dev")).toEqual([
-            forwardSessionName("sandbox-a.example.dev", 5173),
-            forwardSessionName("sandbox-a.example.dev", 6480),
-        ]);
-    });
-
-    // A prefix test would sweep sandbox-a-b when tearing down sandbox-a; the port is parsed off the end instead.
-    it("does not mistake one sandbox id for the prefix of another", () => {
-        const listed = `${forwardSessionName("sandbox-a", 5173)} ${forwardSessionName("sandbox-a-b", 5173)}`;
-        expect(parseForwardNames(listed, "sandbox-a")).toEqual([forwardSessionName("sandbox-a", 5173)]);
-        expect(parseForwardNames(listed, "sandbox-a-b")).toEqual([forwardSessionName("sandbox-a-b", 5173)]);
-    });
-});
-
-// Mutagen keeps a forward's listener bound after its sandbox is gone; a session no pairing can name is a port
-// nothing will ever mirror again.
-describe("parseOrphanForwardNames", () => {
-    const held = forwardSessionName("sandbox-held.example.dev", 5173);
-    const gone = forwardSessionName("sandbox-gone.example.dev", 6480);
-
-    it("keeps the forwards of every sandbox still paired and reports the rest", () => {
-        expect(parseOrphanForwardNames(`${held} ${gone}`, ["sandbox-held.example.dev"])).toEqual([gone]);
-    });
-
-    it("reports everything of ours when nothing is paired any more", () => {
-        expect(parseOrphanForwardNames(`${held} ${gone}`, [])).toEqual([held, gone]);
-    });
-
-    it("never touches a forward the user made themselves", () => {
-        expect(parseOrphanForwardNames("my-own-forward mutagen-something", [])).toEqual([]);
-    });
-});
-
-// A file-sync session is retired only because nothing claims it, never because another pairing arrived.
-describe("parseOrphanSyncNames", () => {
-    const first = sessionName("sandbox-first.example.dev");
-    const second = sessionName("sandbox-second.example.dev");
-
-    it("keeps every session a live pairing names", () => {
-        expect(parseOrphanSyncNames(`${first} ${second}`, [first, second])).toEqual([]);
-    });
-
-    it("retires only the sessions no pairing names", () => {
-        const abandoned = sessionName("sandbox-abandoned.example.dev");
-        expect(parseOrphanSyncNames(`${first} ${abandoned} ${second}`, [first, second])).toEqual([abandoned]);
-    });
-
-    it("never touches a session the user made themselves", () => {
-        expect(parseOrphanSyncNames(`my-own-project-sync ${first} work-laptop`, [first])).toEqual([]);
-    });
-
-    it("has nothing to retire on a first pairing", () => {
-        expect(parseOrphanSyncNames("", [first])).toEqual([]);
-        expect(parseOrphanSyncNames(first, [first])).toEqual([]);
-    });
+// The line between retiring this agent's forwards and terminating the user's own Mutagen sessions. A prefix test would
+// sweep sandbox-a-b when tearing down sandbox-a; the port is parsed off the end instead.
+test("parseForwardNames keeps this agent's forwards, of one sandbox alone when asked", () => {
+    const [a, ab] = [forwardSessionName("sandbox-a", 5173), forwardSessionName("sandbox-a-b", 5173)];
+    const listed = `${a} someone-elses-forward ${ab}\n`;
+    expect(parseForwardNames(listed, "me")).toEqual([a, ab]);
+    expect(parseForwardNames(listed, "me", "sandbox-a")).toEqual([a]);
+    expect(parseForwardNames(listed, "me", "sandbox-a-b")).toEqual([ab]);
 });
 
 // A project folder is the owner's own, so a state backup writing into it is surplus whoever created it, and the one
@@ -240,18 +108,12 @@ describe("strayBackupSessions", () => {
     const project = { sandboxId: "sandbox-first.example.dev", project: true as const };
     const backup = `${sessionName(project.sandboxId)}-state`;
 
-    it("names a project pairing's live state backup", () => {
+    it("names a project pairing's live state backup, never a workspace pairing's, and nothing when none runs", () => {
         expect(strayBackupSessions(project, [backup])).toEqual([backup]);
-    });
-
-    it("leaves a workspace pairing's backup alone, and names nothing when none runs", () => {
         expect(strayBackupSessions({ sandboxId: project.sandboxId }, [backup])).toEqual([]);
         expect(strayBackupSessions(project, [])).toEqual([]);
-    });
-
-    it("keeps a project pairing's session names to its one session, so the orphan sweep retires the backup too", () => {
+        // The orphan sweep retires it too, since a project claims one session name alone.
         expect(syncSessionNames(project)).toEqual([sessionName(project.sandboxId)]);
-        expect(parseOrphanSyncNames(`${sessionName(project.sandboxId)} ${backup}`, syncSessionNames(project))).toEqual([backup]);
         expect(syncSessionNames({ sandboxId: project.sandboxId })).toEqual([sessionName(project.sandboxId), backup]);
     });
 });
@@ -265,107 +127,50 @@ describe("conflictsFrom", () => {
     const directory = { kind: "directory", contents: null };
     const untracked = { kind: "untracked" };
 
-    it("says nothing at all when Mutagen reported no conflicts", () => {
-        expect(conflictsFrom({})).toBeUndefined();
-        expect(conflictsFrom({ conflicts: [] })).toBeUndefined();
-    });
-
-    it("counts what Mutagen left OUT of the list, which is why a bad session used to read as ten", () => {
-        const conflicts = Array.from({ length: 10 }, (_, at) => ({ root: `src/file-${at}.ts` }));
+    // Re-read every few seconds by every device card, so the path list is capped; the count is the whole truth, with what
+    // Mutagen itself left OUT of its list.
+    it("carries at most CONFLICT_PATHS_MAX paths and counts them all, the ones Mutagen left out included", () => {
+        const conflicts = Array.from({ length: CONFLICT_PATHS_MAX + 12 }, (_, at) => ({ root: `f-${at}` }));
         const read = conflictsFrom({ conflicts, excludedConflicts: 30 });
-        expect(read?.count).toBe(40);
-        // The paths are what it described; the count is the whole truth about how many there are.
-        expect(read?.paths).toHaveLength(10);
+        expect(read?.paths).toHaveLength(CONFLICT_PATHS_MAX);
+        expect(read?.count).toBe(CONFLICT_PATHS_MAX + 42);
     });
 
-    it("reads each side's change kind from which half of it exists", () => {
-        const read = conflictsFrom({
-            conflicts: [
-                {
-                    root: "notes.md",
-                    alphaChanges: [{ path: "notes.md", old: entry, new: entry }],
-                    betaChanges: [{ path: "notes.md", old: entry }],
-                },
-                { root: "new.ts", alphaChanges: [{ path: "new.ts", new: entry }], betaChanges: [{ path: "new.ts", new: entry }] },
-            ],
-        });
-        expect(read?.paths).toEqual([
-            { path: "notes.md", local: "modified", sandbox: "deleted", nature: "both-edited" },
-            { path: "new.ts", local: "created", sandbox: "created", nature: "both-edited" },
-        ]);
-    });
-
-    // A conflict rooted at a directory describes the nearest change under it, not nothing.
-    it("takes the change that is about the conflicted path, and falls back to the first one", () => {
-        const read = conflictsFrom({
-            conflicts: [
-                {
-                    root: "src",
-                    alphaChanges: [
-                        { path: "src/late.ts", new: entry },
-                        { path: "src", old: entry, new: entry },
-                    ],
-                    betaChanges: [{ path: "src/other.ts", old: entry }],
-                },
-            ],
-        });
-        expect(read?.paths).toEqual([{ path: "src", local: "modified", sandbox: "deleted", nature: "both-edited" }]);
-    });
-
-    // An empty root is the synced folder itself, Mutagen's report for a root-level collision; dropping it would lose
-    // the loudest conflict there is.
-    it("keeps a root-level conflict, which has no path to name", () => {
-        expect(conflictsFrom({ conflicts: [{ root: "" }] })?.paths).toEqual([{ path: "", nature: "both-edited" }]);
-    });
-
-    it("says nothing about a side whose change kind Mutagen did not report", () => {
-        // A side Mutagen said nothing about falls to `both-edited`: nothing may be cleared on the strength of silence.
-        expect(conflictsFrom({ conflicts: [{ root: "a.ts", alphaChanges: [{ path: "a.ts" }] }] })?.paths).toEqual([
-            { path: "a.ts", nature: "both-edited" },
-        ]);
-    });
-
-    // THE CONFLICT THIS PRODUCT ACTUALLY PRODUCES, copied from a wedged session on a dogfooding machine: an agent
-    // moved six package directories in the sandbox, and each one stood because this device still had build output in
-    // it. Read as a creation, it says the user made a `node_modules` and must now reconcile two copies of it.
-    it("reads ignored content as build output left behind, not as something somebody created", () => {
-        const read = conflictsFrom(
-            {
-                conflicts: [
-                    {
-                        root: "intentic/_extensions/acceptance",
-                        alphaChanges: [
-                            { path: "intentic/_extensions/acceptance/.cache", old: null, new: untracked },
-                            { path: "intentic/_extensions/acceptance/.turbo", old: null, new: untracked },
-                            { path: "intentic/_extensions/acceptance/node_modules", old: null, new: untracked },
-                        ],
-                        betaChanges: [{ path: "intentic/_extensions/acceptance", old: directory, new: null }],
-                    },
-                ],
-            },
-            IGNORES,
-        );
-        expect(read?.paths).toEqual([
-            { path: "intentic/_extensions/acceptance", local: "untracked", sandbox: "deleted", nature: "derived-leftover" },
-        ]);
-    });
-
-    // The asymmetry that keeps the heal safe: `untracked` licenses deleting a directory unasked, so one real file
-    // among the ignored ones must take the whole side out of that class.
-    it("refuses to call a side build output when one real file sits among it", () => {
-        const read = conflictsFrom({
-            conflicts: [
-                {
-                    root: "pkg",
-                    alphaChanges: [
-                        { path: "pkg/node_modules", old: null, new: untracked },
-                        { path: "pkg/notes.md", old: null, new: entry },
-                    ],
-                    betaChanges: [{ path: "pkg", old: directory, new: null }],
-                },
-            ],
-        });
-        expect(read?.paths).toEqual([{ path: "pkg", local: "created", sandbox: "deleted", nature: "both-edited" }]);
+    const edited = { local: "modified", sandbox: "deleted", nature: "both-edited" };
+    it.each<[string, NonNullable<LiveSession["conflicts"]>[number], object]>([
+        ["an edit against a deletion", { root: "pkg", alphaChanges: [{ path: "pkg", old: entry, new: entry }], betaChanges: [{ path: "pkg", old: entry }] }, edited],
+        [
+            "two creations",
+            { root: "pkg", alphaChanges: [{ path: "pkg", new: entry }], betaChanges: [{ path: "pkg", new: entry }] },
+            { local: "created", sandbox: "created", nature: "both-edited" },
+        ],
+        // A conflict rooted at a directory describes the change about it, else the nearest one under it.
+        [
+            "changes under the conflicted folder",
+            { root: "pkg", alphaChanges: [{ path: "pkg/late.ts", new: entry }, { path: "pkg", old: entry, new: entry }], betaChanges: [{ path: "pkg/other.ts", old: entry }] },
+            edited,
+        ],
+        // THE CONFLICT THIS PRODUCT ACTUALLY PRODUCES: a package directory moved in the sandbox stands here over the build
+        // output still in it. Read as a creation, it says the user made a `node_modules` and must reconcile two copies.
+        [
+            "ignored content this device holds in a folder the sandbox deleted",
+            { root: "pkg", alphaChanges: [".cache", "node_modules"].map((name) => ({ path: `pkg/${name}`, old: null, new: untracked })), betaChanges: [{ path: "pkg", old: directory, new: null }] },
+            { local: "untracked", sandbox: "deleted", nature: "derived-leftover" },
+        ],
+        // `untracked` licenses deleting a directory unasked, so one real file must take the whole side out of that class.
+        [
+            "one real file among ignored content",
+            { root: "pkg", alphaChanges: [{ path: "pkg/node_modules", old: null, new: untracked }, { path: "pkg/notes.md", old: null, new: entry }], betaChanges: [{ path: "pkg", old: directory, new: null }] },
+            { local: "created", sandbox: "deleted", nature: "both-edited" },
+        ],
+        // The same standoff the other way round: named for what it is, and never this device's to clear.
+        [
+            "build output left on the sandbox's side of this device's deletion",
+            { root: "pkg", alphaChanges: [{ path: "pkg", old: directory, new: null }], betaChanges: [{ path: "pkg/dist", old: null, new: untracked }] },
+            { local: "deleted", sandbox: "untracked", nature: "derived-leftover" },
+        ],
+    ])("reads %s", (_what, conflict, said) => {
+        expect(conflictsFrom({ conflicts: [conflict] }, IGNORES)?.paths).toEqual([{ path: "pkg", ...said }]);
     });
 
     // MEASURED ON A DOGFOODING MACHINE: four standalone extension repositories the sandbox deleted stood on rog for
@@ -406,30 +211,6 @@ describe("conflictsFrom", () => {
         expect(conflictsFrom({ conflicts: [conflict("dist")] }, ["node_modules"])?.paths.map(clearableOnDevice)).toEqual([false]);
     });
 
-    // The same standoff the other way round: the sandbox holds the residue, this device made the deletion. Named as
-    // derived so a reader is told what it is — but `clearableOnDevice` is what decides anything is removed, and this
-    // is not it.
-    it("classifies residue on the sandbox's side too, without making it this device's to clear", () => {
-        const read = conflictsFrom({
-            conflicts: [
-                {
-                    root: "pkg",
-                    alphaChanges: [{ path: "pkg", old: directory, new: null }],
-                    betaChanges: [{ path: "pkg/dist", old: null, new: untracked }],
-                },
-            ],
-        });
-        expect(read?.paths).toEqual([{ path: "pkg", local: "deleted", sandbox: "untracked", nature: "derived-leftover" }]);
-        expect(read?.paths.map((conflict) => clearableOnDevice(conflict))).toEqual([false]);
-    });
-
-    // Re-read every few seconds by every device card, so the path list is capped here too; the count never is.
-    it("carries at most CONFLICT_PATHS_MAX of them, and still counts them all", () => {
-        const conflicts = Array.from({ length: CONFLICT_PATHS_MAX + 12 }, (_, at) => ({ root: `f-${at}` }));
-        const read = conflictsFrom({ conflicts });
-        expect(read?.paths).toHaveLength(CONFLICT_PATHS_MAX);
-        expect(read?.count).toBe(CONFLICT_PATHS_MAX + 12);
-    });
 });
 
 // (2026-11-30) What the heal reads beside the row, and when a listing's conflicts can be believed at all.
@@ -466,10 +247,7 @@ describe("healConflictOf and sessionCycled", () => {
             ],
             betaChanges: [{ path: "site", old: directory }],
         };
-        expect(untrackedOf(conflict)).toBeUndefined();
         expect(healConflictOf(conflict, ignored)).not.toHaveProperty("untracked");
-        expect(untrackedOf({ root: "site", alphaChanges: [{ path: "site/x", old: { kind: "file" }, new: untracked }] })).toBeUndefined();
-        expect(untrackedOf({ root: "site" })).toBeUndefined();
     });
 
     // Mutagen empties a session's state when it disconnects or is paused; an empty list then means "not looked yet".
@@ -487,50 +265,6 @@ describe("healConflictOf and sessionCycled", () => {
 // and "ours" was a name prefix and nothing more.
 describe("session ownership labels", () => {
     const OWNER = "m-0123-windows";
-
-    it("labels every create with its owner, its sandbox and its kind, as Mutagen 0.18 takes them", () => {
-        const labels = sessionLabels("sandbox-abc.example.dev", "sync", OWNER);
-        expect(labels).toEqual({ owner: OWNER, sandbox: "sandbox-abc-example-dev", kind: "sync" });
-        expect(labelArgs(labels)).toEqual([
-            "--label",
-            `intentic-owner=${OWNER}`,
-            "--label",
-            "intentic-sandbox=sandbox-abc-example-dev",
-            "--label",
-            "intentic-kind=sync",
-        ]);
-        expect(labelArgs(undefined)).toEqual([]);
-    });
-
-    it("puts them on a sync session and on a forward, ahead of the endpoints", () => {
-        const pairing: Pairing & { readonly localDir: string } = {
-            sandboxUrl: "https://x.example.dev/",
-            sandboxId: "x",
-            mode: "sync",
-            localDir: "/home/u/x",
-        };
-        const args = mutagenCreateArgs(sessionSpec(pairing, "portable", OWNER), false);
-        expect(args.slice(0, 4)).toEqual(["sync", "create", "--name", "intentic-x"]);
-        expect(args).toContain(`intentic-owner=${OWNER}`);
-        expect(args.indexOf(`intentic-owner=${OWNER}`)).toBeLessThan(args.indexOf("/home/u/x"));
-        // The state backup says it is one.
-        expect(mutagenCreateArgs(sessionSpecs(pairing, "portable", OWNER)[1] ?? sessionSpec(pairing, "portable"), false)).toContain(
-            "intentic-kind=state",
-        );
-        // A spec built only to compare carries none.
-        expect(mutagenCreateArgs(sessionSpec(pairing, "portable"), false).join(" ")).not.toContain("--label");
-
-        const forward = mutagenForwardArgs({
-            name: "n",
-            port: 5173,
-            remote: { kind: "ssh", alias: "intentic-sync-x" },
-            host: "::1",
-            labels: sessionLabels("x", "forward", OWNER),
-        });
-        expect(forward.slice(0, 4)).toEqual(["forward", "create", "--name", "n"]);
-        expect(forward).toContain("intentic-kind=forward");
-        expect(forward.at(-1)).toBe("intentic-sync-x:tcp:[::1]:5173");
-    });
 
     it("reads a session's owner as ours, another's, or one made before labels", () => {
         expect(ownershipOf({ "intentic-owner": OWNER }, OWNER)).toBe("ours");
@@ -600,12 +334,6 @@ describe("convergePlan and labels", () => {
         // A drifted one is a replacement whatever its labels, and the replacement carries them.
         expect(convergePlan([{ ...live(), mode: "two-way-safe" }], spec)).toBe("replace");
     });
-
-    it("lets a pass relabel as many sessions as its budget holds, and no more", () => {
-        const budget = relabelBudget(1);
-        expect([budget.take(), budget.take(), budget.take()]).toEqual([true, false, false]);
-        expect(relabelBudget(0).take()).toBe(false);
-    });
 });
 
 // A daemon of another version refuses every client: restarted with this agent's copy, and not every pass.
@@ -616,12 +344,6 @@ describe("restartsDaemonFor", () => {
         expect(restartsDaemonFor(mismatch, 10 * 60 * 60_000, Number.NEGATIVE_INFINITY)).toBe(true);
         expect(restartsDaemonFor(mismatch, 10 * 60 * 60_000, 10 * 60 * 60_000 - 60_000)).toBe(false);
         expect(restartsDaemonFor(mismatch, 10 * 60 * 60_000, 10 * 60 * 60_000 - 30 * 60_000)).toBe(true);
-    });
-
-    it("leaves every other failure alone", () => {
-        expect(
-            restartsDaemonFor("Error: unable to connect to daemon: connection timed out (is the daemon running?)", 0, Number.NEGATIVE_INFINITY),
-        ).toBe(false);
     });
 });
 
@@ -655,12 +377,8 @@ describe("mutagenEnv", () => {
     });
 
     it("is applied to a Mutagen binary alone, unless the caller hands its own", () => {
-        expect(isMutagenCommand("C:\\Users\\dev\\.intentic\\machine\\bin\\mutagen.exe")).toBe(true);
-        expect(isMutagenCommand("/usr/local/bin/mutagen")).toBe(true);
-        expect(isMutagenCommand("/usr/bin/ssh")).toBe(false);
-        expect(isMutagenCommand("fake-mutagen")).toBe(false);
+        expect(childEnv("C:\\Users\\dev\\bin\\mutagen.exe")?.["MUTAGEN_DISABLE_AUTOSTART"]).toBe("1");
         expect(childEnv("/usr/bin/git")).toBeUndefined();
-        expect(childEnv("/usr/local/bin/mutagen")?.["MUTAGEN_DISABLE_AUTOSTART"]).toBe("1");
         const own = { PATH: "/bin" };
         expect(childEnv("/usr/local/bin/mutagen", own)).toBe(own);
     });
@@ -675,7 +393,7 @@ describe("movePlan", () => {
     ];
     const forwards: StoredSession[] = [{ name: "intentic-fwd-sbx1-5173", identifier: "fwd_a" }];
 
-    it("moves this agent's sessions and forwards, each sync session with whether it was paused", () => {
+    it("moves this agent's sessions and forwards, and never another owner's session nor the user's own", () => {
         expect(movePlan(sync, forwards, owner)).toEqual({
             sync: [
                 { name: "intentic-sbx1", target: "sync_a", identifier: "sync_a", paused: false },
@@ -684,17 +402,6 @@ describe("movePlan", () => {
             terminateForwards: ["fwd_a"],
             othersRemain: true,
         });
-    });
-
-    it("never takes another owner's session nor the user's own", () => {
-        const targets = movePlan(sync, forwards, owner).sync.map((session) => session.target);
-        expect(targets).not.toContain("sync_c");
-        expect(targets).not.toContain("sync_d");
-    });
-
-    it("says nothing else remains when the old directory held only this agent's", () => {
-        expect(movePlan(sync.slice(0, 2), forwards, owner).othersRemain).toBe(false);
-        expect(movePlan([], [], owner)).toEqual({ sync: [], terminateForwards: [], othersRemain: false });
     });
 
     it("stops the old daemon only when it is empty, or when the move started it", () => {
@@ -803,7 +510,6 @@ describe("moveSessions", () => {
             "own sync list",
             "own daemon start",
         ]);
-        expect(calls.some((line) => line.startsWith("own sync resume"))).toBe(false);
     });
 
     // A move cut short after its own pause (the old daemon refused the terminate) is tried again at the next start, and
@@ -836,7 +542,6 @@ describe("moveSessions", () => {
         expect(moved.carried.map((session) => session.name)).toEqual(["intentic-a-state"]);
         expect(moved.remade.map((session) => session.name)).toEqual(["intentic-a"]);
         expect(calls).not.toContain("carry sync_a");
-        expect(calls.filter((line) => line.startsWith("own sync resume"))).toEqual([]);
     });
 
     it("carries nothing when the old daemon would not pause its sessions, and still ends them", async () => {

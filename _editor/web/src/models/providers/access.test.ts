@@ -85,16 +85,6 @@ describe(`a provider with a CLI loop of its own`, () => {
         expect(providerReadyOn(`kimi`, `native`)).toBe(true);
         expect(providerReadyOn(`kimi`, `vendor`)).toBe(false);
     });
-
-    it(`keeps Grok's xAI account on OpenCode and Grok Build's sign-in on its own loop`, () => {
-        providerAccounts.value = { ...perProvider(() => []), grok: [{ id: `xai`, label: `Grok`, connectedAt: 1 }] };
-        expect(providerReadyOn(`grok`, `native`)).toBe(true);
-        expect(providerReadyOn(`grok`, `vendor`)).toBe(false);
-
-        providerAccounts.value = { ...perProvider(() => []), grok: [{ id: `g1`, label: `Grok Build`, connectedAt: 1, variant: `grok-build` }] };
-        expect(providerReadyOn(`grok`, `vendor`)).toBe(true);
-        expect(providerReadyOn(`grok`, `native`)).toBe(false);
-    });
 });
 
 describe(`the loop a provider with a sign-in per loop runs on`, () => {

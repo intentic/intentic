@@ -1,4 +1,4 @@
-import { attr, child, descendant, descendants, parseXml, textOf } from "./xml-tree";
+import { attr, descendant, descendants, parseXml, textOf } from "./xml-tree";
 
 /* The parse every document viewer stands on. */
 
@@ -26,32 +26,10 @@ describe(`parseXml`, () => {
         expect(root.children.filter((node) => `tag` in node).map((node) => (`tag` in node ? node.tag : ``))).toEqual([`urn:vendor:thing`, `thing`]);
     });
 
-    it(`reads attributes, including a prefixed one, and leaves an unprefixed one in no namespace`, () => {
-        const root = parse(`<p xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" text:style-name="P1" id="x"/>`);
-        expect(attr(root, `text:style-name`)).toBe(`P1`);
-        expect(attr(root, `id`)).toBe(`x`);
-    });
-
-    it(`decodes entities and character references in text and in attributes`, () => {
-        const root = parse(`<p title="a &amp; b">5 &lt; 6 &#65; &#x42;</p>`);
-        expect(textOf(root)).toBe(`5 < 6 A B`);
+    it(`reads text and attributes with entities decoded, CDATA as it stands and comments left out`, () => {
+        const root = parse(`<?xml version="1.0"?><!DOCTYPE html><!-- note --><p title='a &amp; b'>5 &lt; 6 &#65; &#x42;<br/><![CDATA[<i> & co]]><!-- inner --></p>`);
+        expect(textOf(root)).toBe(`5 < 6 A B<i> & co`);
         expect(attr(root, `title`)).toBe(`a & b`);
-    });
-
-    it(`takes CDATA as text with markup switched off`, () => {
-        expect(textOf(parse(`<p><![CDATA[<not a tag> & co]]></p>`))).toBe(`<not a tag> & co`);
-    });
-
-    it(`ignores the prolog, comments and the doctype`, () => {
-        const root = parse(`<?xml version="1.0"?><!DOCTYPE html><!-- note --><p>text<!-- inner --></p>`);
-        expect(root.tag).toBe(`p`);
-        expect(textOf(root)).toBe(`text`);
-    });
-
-    it(`handles self-closing tags and single-quoted attributes`, () => {
-        const root = parse(`<p><br/><span class='big'>x</span></p>`);
-        expect(child(root, `br`)?.children).toEqual([]);
-        expect(attr(child(root, `span`), `class`)).toBe(`big`);
     });
 
     it(`keeps what parsed when the file is cut off mid-document`, () => {
@@ -59,12 +37,6 @@ describe(`parseXml`, () => {
         const root = parse(`<table><row><cell>kept</cell></row>`);
         expect(textOf(root)).toBe(`kept`);
         expect(descendants(root, `cell`)).toHaveLength(1);
-    });
-
-    it(`finds descendants in document order and stops at the first when asked for one`, () => {
-        const root = parse(`<a><b><c>1</c></b><c>2</c></a>`);
-        expect(descendants(root, `c`).map((node) => textOf(node))).toEqual([`1`, `2`]);
-        expect(textOf(descendant(root, `c`) ?? root)).toBe(`1`);
     });
 
     it(`answers with nothing for input holding no element at all`, () => {

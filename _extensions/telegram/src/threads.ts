@@ -9,12 +9,12 @@ import type { TelegramMessage } from "./client.js";
 // its topic, which the thread id carries so a reply between turns lands there too.
 
 // A thread as the daemon keys it: the chain's root message, and its forum topic when it has one ("<topic>/<root>").
-export interface ThreadPlace {
+interface ThreadPlace {
     readonly root: number;
     readonly topic?: number;
 }
 
-export const encodeThread = (place: ThreadPlace): string => (place.topic === undefined ? String(place.root) : `${place.topic}/${place.root}`);
+const encodeThread = (place: ThreadPlace): string => (place.topic === undefined ? String(place.root) : `${place.topic}/${place.root}`);
 
 export const decodeThread = (thread: string): ThreadPlace | undefined => {
     const match = /^(?:(\d+)\/)?(\d+)$/.exec(thread);
@@ -40,7 +40,7 @@ export const StoredThreadsSchema = z.record(z.string(), z.string());
 export type StoredThreads = z.infer<typeof StoredThreadsSchema>;
 
 // The slice of the extension api's JSON document the memory writes through (`ctx.api.document`).
-export interface ThreadsDocument {
+interface ThreadsDocument {
     readonly read: () => Promise<StoredThreads>;
     readonly update: (change: (current: StoredThreads) => StoredThreads) => Promise<StoredThreads>;
 }
@@ -99,14 +99,14 @@ export interface TelegramRoute {
     readonly anchor?: number;
 }
 
-export interface OurBots {
+interface OurBots {
     readonly usernames: ReadonlySet<string>;
     readonly selfIds: ReadonlySet<number>;
 }
 
 // Addressed to one of our bots: `@thebot` anywhere in text/caption (case-insensitive; `/cmd@thebot` counts too), or a
 // reply to one of our posts. Private chats are always addressed, decided by the caller.
-export const addressesUs = (message: TelegramMessage, usernames: ReadonlySet<string>, selfIds: ReadonlySet<number>): boolean => {
+const addressesUs = (message: TelegramMessage, usernames: ReadonlySet<string>, selfIds: ReadonlySet<number>): boolean => {
     const written = `${message.text ?? ""} ${message.caption ?? ""}`.toLowerCase();
     if ([...usernames].some((username) => written.includes(`@${username.toLowerCase()}`))) {
         return true;

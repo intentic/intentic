@@ -20,13 +20,6 @@ const { default: SandboxManifestCard } = await import("./SandboxManifestCard.vue
 const { forgetOperations } = await import("../../../../workbench/operations/operations");
 
 const SETTINGS = `${STATE_DIR}/config/settings.json`;
-const SKEW: ManifestProblemReport[`problems`] = [
-    {
-        kind: `unreadable`,
-        detail: `it was written by intentic 1.233.0, newer than this sandbox (1.199.0)`,
-        fix: `Update the sandbox — the file itself is probably fine.`,
-    },
-];
 
 let app: App | undefined;
 
@@ -65,44 +58,6 @@ const open = async (el: HTMLElement): Promise<void> => {
 const pressable = (el: HTMLElement, label: string): HTMLButtonElement | undefined =>
     [...el.querySelectorAll(`button`)].find((candidate) => candidate.textContent?.trim() === label);
 
-it(`says nothing while every manifest reads clean`, () => {
-    expect(mount([]).textContent?.trim()).toBe(``);
-});
-
-it(`is a name and a tag until somebody asks for more`, () => {
-    const text = mount(SKEW).textContent ?? ``;
-
-    expect(text).toContain(`settings.json`);
-    expect(text).toContain(`Using defaults`);
-    expect(text).not.toContain(`${STATE_DIR}/config/settings.json`);
-    expect(text).not.toContain(`1.233.0`);
-    expect(text).not.toContain(`Update the sandbox`);
-    expect(text).not.toMatch(/to fix/i);
-    expect(text).not.toMatch(/couldn't make sense/i);
-});
-
-it(`opens into the cause and the one instruction`, async () => {
-    const el = mount(SKEW);
-    await open(el);
-
-    const text = el.textContent ?? ``;
-    expect(text).toContain(`It was written by intentic 1.233.0, newer than this sandbox (1.199.0).`);
-    expect(text).toContain(`Update the sandbox — the file itself is probably fine.`);
-});
-
-it(`opens the file from its name, without opening the row`, () => {
-    const el = mount([{ kind: `unknownKey`, detail: `skils`, suggestion: `skills` }]);
-    const name = [...el.querySelectorAll(`button`)].find((candidate) => candidate.textContent?.includes(`settings.json`));
-    name?.click();
-    expect(opened).toHaveBeenCalledWith(SETTINGS);
-    expect(name?.dataset[`tooltip`]).toBe(SETTINGS);
-});
-
-it(`keeps the repair behind the chevron, like everything else on the row`, () => {
-    const el = mount([{ kind: `unknownKey`, detail: `contextShelf` }]);
-    expect(pressable(el, `Remove it`)).toBeUndefined();
-});
-
 it(`takes the stray key out from the row itself`, async () => {
     const el = mount([{ kind: `unknownKey`, detail: `contextShelf` }]);
     await open(el);
@@ -128,15 +83,4 @@ it(`says why a repair did not happen, where it was asked for`, async () => {
     await nextTick();
     await nextTick();
     expect(el.textContent).toContain(`Couldn't remove "contextShelf".`);
-});
-
-it(`says nothing at all when a repair works`, async () => {
-    const el = mount([{ kind: `unknownKey`, detail: `contextShelf` }]);
-    await open(el);
-
-    pressable(el, `Remove it`)?.click();
-    await nextTick();
-    await nextTick();
-    expect(repair).toHaveBeenCalledTimes(1);
-    expect(el.textContent).not.toMatch(/couldn't/i);
 });

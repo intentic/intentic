@@ -1,7 +1,4 @@
-import { EventEmitter } from "node:events";
-import type { BrowserFingerprint } from "./fingerprint.js";
-import { describeLaunch } from "./owner-browser.js";
-import { createFailureRing, watchWindowFailures } from "./window-failures.js";
+import { createFailureRing } from "./window-failures.js";
 
 // The owner window's own record: the launch line it writes, and what it keeps of the failures inside it until it
 // closes.
@@ -39,44 +36,11 @@ test("failed pages and API calls are kept with their query values masked; images
         status: 403,
     });
     expect(summary.recent[1]).toMatchObject({ kind: "requestfailed", url: "https://accounts.google.com/signin?code=***", error: "net::ERR_CONNECTION_RESET" });
-    expect(summary.recent[2]?.text).toBe("refresh failed: token=***");
-});
-
-test("only the newest twenty are kept, while the totals count all of them", () => {
-    const ring = createFailureRing();
+    // Only the newest twenty are kept, while the totals count all of them.
     for (let index = 0; index < 25; index += 1) {
         ring.response(response(`https://site.test/${String(index)}`, 500));
     }
-    const summary = ring.summary();
-    expect(summary.total).toBe(25);
-    expect(summary.recent).toHaveLength(20);
-    expect(summary.recent[0]?.url).toBe("https://site.test/5");
-});
-
-test("watching stops listening once stopped", () => {
-    const context = new EventEmitter();
-    const watch = watchWindowFailures(context);
-    context.emit("response", response("https://site.test/a", 502));
-    watch.stop();
-    context.emit("response", response("https://site.test/b", 502));
-    expect(watch.summary().total).toBe(1);
-    expect(context.listenerCount("response")).toBe(0);
-});
-
-const device: BrowserFingerprint = {
-    webglVendor: "Google Inc. (Intel)",
-    webglRenderer: "ANGLE (Intel)",
-    hardwareConcurrency: 8,
-    deviceMemory: 8,
-    locale: "de-DE",
-    timezoneId: "Europe/Berlin",
-    languages: ["de-DE", "de"],
-};
-
-test("the launch line says how the window started and with what, the exit's address left out", () => {
-    const line = describeLaunch({ userDataDir: "/state/p", display: ":7", fingerprint: device, proxy: "socks5://127.0.0.1:4100", windowArgs: ["--window-size=1,1"] }, 42);
-    expect(line).toMatchObject({ launch: "spawn+cdp", pid: 42, profile: "/state/p", display: ":7", proxy: true, locale: "de-DE", timezone: "Europe/Berlin" });
-    expect(line["args"]).toContain("--proxy-server=<exit>");
-    expect(line["args"]).toContain("--window-size=1,1");
-    expect(JSON.stringify(line)).not.toContain("4100");
+    expect(ring.summary()).toMatchObject({ total: 28, recent: expect.objectContaining({ length: 20 }) });
+    expect(ring.summary().recent[0]?.url).toBe("https://site.test/5");
+    expect(summary.recent[2]?.text).toBe("refresh failed: token=***");
 });

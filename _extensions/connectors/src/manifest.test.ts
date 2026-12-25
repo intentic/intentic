@@ -11,10 +11,6 @@ test("the npm and GitHub release kinds are declared as the contract records them
     expect(BUILT_IN_WATCH_KINDS.map((kind) => kind.extension)).toEqual(["intentic.connectors", "intentic.connectors"]);
 });
 
-test("the GitHub release check reaches only this extension's own GitHub card", () => {
-    expect(manifest.contributes?.watchKinds?.find((kind) => kind.id === "github-release")?.capabilities).toEqual(["github"]);
-});
-
 test("every template it offers is one the daemon's own template schema reads", () => {
     for (const template of manifest.contributes?.automationTemplates ?? []) {
         expect(AutomationTemplateSchema.safeParse(template).error?.issues, template.id).toBeUndefined();

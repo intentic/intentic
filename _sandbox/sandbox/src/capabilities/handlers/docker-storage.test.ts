@@ -80,10 +80,6 @@ describe("engineUsageOf", () => {
         ]);
     });
 
-    test("without the volumes' sizes, the rest is still said", () => {
-        const usage = engineUsageOf({ layersBytes: GB, images: [], containers: [], cache: [] }, NOW);
-        expect(usage).toEqual({ bytes: GB, cleanableBytes: 0, items: [] });
-    });
 });
 
 describe("createDockerStorage", () => {

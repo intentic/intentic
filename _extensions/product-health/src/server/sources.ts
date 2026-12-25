@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Finding, FindingAction, FindingLane, FindingSeverity, FindingSource, Impact } from "../wire.js";
-import type { Alert, ErrorIssue, ErrorIssueDetail, Experiment, HealthIssue, HealthIssueDetail, Recommendation, Report } from "./posthog.js";
-import { postHogPage } from "./posthog.js";
+import { type Alert, type ErrorIssue, type Experiment, type HealthIssue, postHogPage, type Recommendation, type Report } from "./posthog.js";
+import type { ErrorDetail, HealthDetail } from "./state.js";
 
 /* WHAT POSTHOG SAID, AS FINDINGS. Pure: every function here takes what one poll read and answers the rows the view,
    the badge and the agent's tool read, so the rules that decide a row's section and loudness are tested without a
@@ -32,7 +32,7 @@ export interface SourceContext {
 
 export const findingId = (connection: string, source: FindingSource, sourceId: string): string => `${connection}:${source}:${sourceId}`;
 
-const msOf = (iso: string | undefined): number | undefined => {
+export const msOf = (iso: string | undefined): number | undefined => {
     if (iso === undefined) {
         return undefined;
     }
@@ -58,22 +58,19 @@ interface Base {
     readonly actions: readonly FindingAction[];
 }
 
-const finding = (ctx: SourceContext, base: Base, extra: Partial<Finding> = {}): Finding => ({
+const finding = (ctx: SourceContext, { path, ...base }: Base, extra: Partial<Finding> = {}): Finding => ({
     id: findingId(ctx.connection, base.source, base.sourceId),
     connection: ctx.connection,
-    source: base.source,
-    sourceId: base.sourceId,
-    kind: base.kind,
-    lane: base.lane,
-    severity: base.severity,
-    title: base.title,
-    summary: base.summary,
-    link: postHogPage(ctx.host, ctx.projectId, base.path),
+    ...base,
+    link: postHogPage(ctx.host, ctx.projectId, path),
     code: [],
     untrusted: {},
     actions: [...base.actions],
     ...extra,
 });
+
+// The detail this backend holds of an issue, if it was read yet, under the key the state keeps it by.
+const heldFor = <T>(ctx: SourceContext, held: Readonly<Record<string, T>>, issueId: string): T | undefined => held[`${ctx.connection}:${issueId}`];
 
 // ---- health checks ---------------------------------------------------------------------------------------------------
 
@@ -82,13 +79,12 @@ const finding = (ctx: SourceContext, base: Base, extra: Partial<Finding> = {}): 
 const STEP_KINDS: ReadonlySet<string> = new Set([`authorized_urls`]);
 const STEP_KIND_WORDS = /warehouse|billing|quota|integration|permission|subscription/;
 
-export const healthLane = (kind: string, detail: HealthIssueDetail | undefined): FindingLane => {
+export const healthLane = (kind: string, detail: HealthDetail | undefined): FindingLane => {
     if (STEP_KINDS.has(kind) || STEP_KIND_WORDS.test(kind)) {
         return `step`;
     }
     // Guidance for a person and none for an agent: PostHog itself says this is done in its UI.
-    const remediation = detail?.remediation;
-    return remediation !== undefined && remediation.agent === undefined && remediation.human !== undefined ? `step` : `fix`;
+    return detail?.agent === undefined && detail?.human !== undefined ? `step` : `fix`;
 };
 
 const severityOf = (word: string): FindingSeverity => (word === `critical` ? `critical` : word === `warning` ? `warning` : `info`);
@@ -107,10 +103,8 @@ const reasonOf = (issue: HealthIssue): string | undefined => {
 };
 
 // Guidance for the reader of the row: a person's for a step, an agent's for a fix, whichever PostHog gave otherwise.
-const adviceFor = (lane: FindingLane, detail: HealthIssueDetail | undefined): string | undefined => {
-    const remediation = detail?.remediation;
-    return lane === `step` ? (remediation?.human ?? remediation?.agent) : (remediation?.agent ?? remediation?.human);
-};
+const adviceFor = (lane: FindingLane, detail: HealthDetail | undefined): string | undefined =>
+    lane === `step` ? (detail?.human ?? detail?.agent) : (detail?.agent ?? detail?.human);
 
 // Which check an issue is, across PostHog's issues for it: the kind, and the SDK or the warning a kind is raised per.
 const CheckPayloadSchema = z.looseObject({ sdk_name: z.string().optional(), warning_type: z.string().optional() });
@@ -136,7 +130,7 @@ const markedFixedAt = (ctx: SourceContext, issue: HealthIssue, resolvedIssues: r
     return latest;
 };
 
-const healthFinding = (ctx: SourceContext, issue: HealthIssue, detail: HealthIssueDetail | undefined, fixedAt: number | undefined): Finding => {
+const healthFinding = (ctx: SourceContext, issue: HealthIssue, detail: HealthDetail | undefined, fixedAt: number | undefined): Finding => {
     const asked = healthLane(issue.kind, detail);
     // Marked fixed, and found again while the check still reads traffic from before the fix: nothing is owed until it
     // has had the time to clear by itself. Found again after that: the fix did not hold.
@@ -170,12 +164,12 @@ const healthFinding = (ctx: SourceContext, issue: HealthIssue, detail: HealthIss
 export const healthFindings = (
     ctx: SourceContext,
     issues: readonly HealthIssue[],
-    details: ReadonlyMap<string, HealthIssueDetail>,
+    details: Readonly<Record<string, HealthDetail>>,
     resolvedIssues: readonly HealthIssue[] = [],
 ): Finding[] =>
     issues
         .filter((issue) => issue.status === `active` && issue.dismissed !== true)
-        .map((issue) => healthFinding(ctx, issue, details.get(issue.id), markedFixedAt(ctx, issue, resolvedIssues)));
+        .map((issue) => healthFinding(ctx, issue, heldFor(ctx, details, issue.id), markedFixedAt(ctx, issue, resolvedIssues)));
 
 // ---- error tracking --------------------------------------------------------------------------------------------------
 
@@ -184,17 +178,11 @@ const impactOf = (issue: ErrorIssue): Impact | undefined => {
     if (read === undefined) {
         return undefined;
     }
-    const impact: Record<string, number> = {};
-    for (const key of [`occurrences`, `users`, `sessions`] as const) {
-        const value = read[key];
-        if (value !== undefined) {
-            impact[key] = value;
-        }
-    }
-    return impact;
+    const { occurrences, users, sessions } = read;
+    return { occurrences, users, sessions };
 };
 
-export const errorSeverity = (issue: ErrorIssue, cameBack: boolean, now: number): FindingSeverity => {
+const errorSeverity = (issue: ErrorIssue, cameBack: boolean, now: number): FindingSeverity => {
     if (issue.severity === `critical` || cameBack) {
         return `critical`;
     }
@@ -209,23 +197,20 @@ export const errorsWorthShowing = (ctx: SourceContext, issues: readonly ErrorIss
         return rank < TOP_ERRORS || ctx.resolved[findingId(ctx.connection, `error`, issue.id)] !== undefined || (firstSeen !== undefined && ctx.now - firstSeen < NEW_FOR_MS);
     });
 
-const frameWords = (detail: ErrorIssueDetail | undefined): string | undefined => {
-    const frame = detail?.top_in_app_frame;
-    if (frame?.source === undefined) {
-        return undefined;
-    }
-    return `${frame.function ?? `(anonymous)`} at ${frame.source}${frame.line === undefined ? `` : `:${frame.line}`}`;
+const frameWords = (detail: ErrorDetail | undefined): string | undefined => {
+    const frame = detail?.frame;
+    return frame === undefined ? undefined : `${frame.function ?? `(anonymous)`} at ${frame.source}${frame.line === undefined ? `` : `:${frame.line}`}`;
 };
 
-export const errorFindings = (ctx: SourceContext, issues: readonly ErrorIssue[], details: ReadonlyMap<string, ErrorIssueDetail>): Finding[] =>
+export const errorFindings = (ctx: SourceContext, issues: readonly ErrorIssue[], details: Readonly<Record<string, ErrorDetail>>): Finding[] =>
     errorsWorthShowing(ctx, issues).map((issue) => {
         const id = findingId(ctx.connection, `error`, issue.id);
         const resolvedAt = ctx.resolved[id];
         const lastSeen = msOf(issue.last_seen);
         // Marked fixed here, and seen again since: the fix did not hold.
         const cameBack = resolvedAt !== undefined && (lastSeen === undefined || lastSeen > resolvedAt);
-        const detail = details.get(issue.id);
-        const release = detail?.latest_release;
+        const detail = heldFor(ctx, details, issue.id);
+        const release = detail?.release;
         return finding(
             ctx,
             {
@@ -247,7 +232,7 @@ export const errorFindings = (ctx: SourceContext, issues: readonly ErrorIssue[],
                 untrusted: evidence({
                     message: issue.description,
                     frame: frameWords(detail),
-                    release: release === undefined ? undefined : [release.version, release.commit_id, release.repo_name].filter(Boolean).join(` · `),
+                    release: release === undefined ? undefined : [release.version, release.commit, release.repo].filter(Boolean).join(` · `),
                 }),
             },
         );
@@ -292,7 +277,7 @@ export const alertFindings = (ctx: SourceContext, alerts: readonly Alert[]): Fin
 
 // ---- the Inbox: PostHog's own clustered reports ---------------------------------------------------------------------
 
-export const reportSeverity = (priority: string | undefined): FindingSeverity => {
+const reportSeverity = (priority: string | undefined): FindingSeverity => {
     const rank = /^p([0-4])$/i.exec(priority ?? ``)?.[1];
     if (rank === undefined) {
         return `warning`;

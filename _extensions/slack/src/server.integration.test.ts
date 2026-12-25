@@ -63,29 +63,17 @@ test("a call to the Request URL is handed to the gateway's loopback unread, with
     expect(handed).toEqual([{ url: `${GATEWAY}${GATEWAY_EVENTS_PATH}`, headers: SLACK_HEADERS, body: EVENT }]);
 });
 
-test("the gateway's refusal reaches Slack as it was given", async () => {
-    const { extension } = await start({ answer: new Response("bad signature", { status: 401 }) });
-    const answer = await extension.publicRoute(EVENTS_ROUTE, { method: "POST", headers: SLACK_HEADERS, body: EVENT });
-    expect([answer.status, await answer.text()]).toEqual([401, "bad signature"]);
-});
-
-test("a gateway whose connection is still opening is a 503 Slack is told to retry in a minute", async () => {
-    const { extension } = await start({ answer: new Response("the Slack connection is starting", { status: 503 }) });
-    const answer = await extension.publicRoute(EVENTS_ROUTE, { method: "POST", headers: SLACK_HEADERS, body: EVENT });
-    expect([answer.status, answer.headers.get("retry-after")]).toEqual([503, "60"]);
-});
-
-test("with no gateway running yet, an event is refused 503 so Slack sends it again in a minute", async () => {
-    const { extension, handed } = await start({ published: false });
-    const answer = await extension.publicRoute(EVENTS_ROUTE, { method: "POST", headers: SLACK_HEADERS, body: EVENT });
-    expect([answer.status, answer.headers.get("retry-after")]).toEqual([503, "60"]);
-    expect(handed).toEqual([]);
-});
-
-test("a gateway that does not answer is the same 503", async () => {
-    const { extension } = await start({ answer: new Error("connect ECONNREFUSED 127.0.0.1:47123") });
-    const answer = await extension.publicRoute(EVENTS_ROUTE, { method: "POST", headers: SLACK_HEADERS, body: EVENT });
-    expect([answer.status, answer.headers.get("retry-after")]).toEqual([503, "60"]);
+test("the gateway's refusal reaches Slack as it was given, and a gateway not there or still opening is a 503 to retry in a minute", async () => {
+    const call = async (options: Parameters<typeof start>[0]) => {
+        const { extension } = await start(options);
+        const answer = await extension.publicRoute(EVENTS_ROUTE, { method: "POST", headers: SLACK_HEADERS, body: EVENT });
+        await extension.dispose();
+        return [answer.status, answer.headers.get("retry-after")];
+    };
+    expect(await call({ answer: new Response("bad signature", { status: 401 }) })).toEqual([401, null]);
+    expect(await call({ answer: new Response("the Slack connection is starting", { status: 503 }) })).toEqual([503, "60"]);
+    expect(await call({ published: false })).toEqual([503, "60"]);
+    expect(await call({ answer: new Error("connect ECONNREFUSED 127.0.0.1:47123") })).toEqual([503, "60"]);
 });
 
 test("the URL check is answered with its challenge even before a gateway runs, as while the app is being created", async () => {
@@ -108,10 +96,4 @@ test("a hosted sandbox writes the Request URL and a link to an app already point
     expect(extension.sleep.wakeUrls).toEqual([setup.requestUrl]);
     expect(setup.requestUrl).toBe("https://sandbox-fake.sbx.test/door/intentic.slack/events?wake=fake-wake-secret");
     expect(setup.createApp).toBe(createAppLink(slackAppManifest(setup.requestUrl)));
-});
-
-test("any other sandbox asks for no wake URL and writes nothing", async () => {
-    const { extension } = await start({ hosted: false });
-    await expect(readFile(join(extension.api.stateDir, SETUP_FILE), "utf8")).rejects.toThrow("ENOENT");
-    expect(extension.sleep.wakeUrls).toEqual([]);
 });

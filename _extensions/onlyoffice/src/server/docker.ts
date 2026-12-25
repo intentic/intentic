@@ -7,7 +7,7 @@ import { isRecord } from "@intentic/base/escape";
 // The Docker Engine API over its unix socket, the handful of calls running one container needs. No `docker` CLI: the
 // sandbox's engine is a feature pack that may be absent, and its absence is an answer this reports, not a crash.
 
-export const DOCKER_SOCKET = "/var/run/docker.sock";
+const DOCKER_SOCKET = "/var/run/docker.sock";
 
 export interface EngineResponse {
     readonly status: number;

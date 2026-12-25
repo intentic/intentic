@@ -15,11 +15,11 @@ export interface Source {
     readonly group: "connections" | "direct";
     readonly label: string;
     // Live state for a source the daemon currently holds a connection for; absent for one known only from the log.
-    readonly gateway?: ActivityStatus["connections"][number]["gateway"];
-    readonly lastError?: string;
+    readonly gateway?: ActivityStatus["connections"][number]["gateway"] | undefined;
+    readonly lastError?: string | undefined;
     readonly episodes: number;
     readonly failed: number;
-    readonly lastAt?: number;
+    readonly lastAt?: number | undefined;
 }
 
 // One thing that happened; `events` keeps the raw rows so a row can expand to exactly what the daemon wrote.
@@ -31,21 +31,21 @@ export interface Episode {
     readonly kind: "turn" | "message" | "event";
     readonly label: string;
     // Whether the label is a real name or a clipped preview; only a real name makes `detail` worth showing too.
-    readonly titled?: boolean;
+    readonly titled: boolean;
     // Humanised event type; only on a single-event episode, where the label is its content instead.
-    readonly typeName?: string;
-    readonly detail?: string;
+    readonly typeName?: string | undefined;
+    readonly detail?: string | undefined;
     // The runtime that served a turn; a facet of the row, not a source of its own.
-    readonly runtime?: string;
-    readonly channelId?: string;
-    readonly author?: string;
+    readonly runtime?: string | undefined;
+    readonly channelId?: string | undefined;
+    readonly author?: string | undefined;
     // The transcript this opens, when there is one to open.
-    readonly sessionId?: string;
-    readonly automationIds?: readonly string[];
+    readonly sessionId?: string | undefined;
+    readonly automationIds?: readonly string[] | undefined;
     readonly failed: boolean;
-    readonly error?: string;
-    readonly durationMs?: number;
-    readonly costUsd?: number;
+    readonly error?: string | undefined;
+    readonly durationMs?: number | undefined;
+    readonly costUsd?: number | undefined;
     // Provider calls the turn made, folded into the wake's own row instead of their own.
     readonly outbound: number;
     readonly events: readonly ActivityEvent[];
@@ -143,32 +143,26 @@ const turnEpisode = (turnId: string, events: readonly ActivityEvent[]): Episode 
     const completed = lifecycle.find((event) => event.type === `turn.completed`);
     const failure = events.find((event) => event.outcome === `error`);
     const prompt = started?.content;
-    const durationMs = numberFrom(completed?.extra, `durationMs`);
+    const title = firstOf(events, (event) => event.title);
+    const spanMs = completed === undefined || started === undefined ? undefined : completed.at - started.at;
     return {
         key: turnId,
         sourceKey: sourceKeyOf(events[0] as ActivityEvent),
         at: (events[0] as ActivityEvent).at,
         kind: `turn`,
-        label: firstOf(events, (event) => event.title) ?? (prompt === undefined ? t(`episodes.turn`) : headline(prompt)),
-        // `titled` only when the label is a real name; a label clipped from the prompt itself is not a second fact.
-        ...(firstOf(events, (event) => event.title) !== undefined ? { titled: true } : {}),
-        ...(prompt !== undefined ? { detail: prompt } : {}),
-        ...(firstOf(lifecycle, (event) => event.provider) !== undefined ? { runtime: firstOf(lifecycle, (event) => event.provider) } : {}),
-        ...(firstOf(events, (event) => event.origin?.channelId) !== undefined
-            ? { channelId: firstOf(events, (event) => event.origin?.channelId) }
-            : {}),
-        ...(firstOf(events, whoAsked) !== undefined ? { author: firstOf(events, whoAsked) } : {}),
-        ...(firstOf(events, (event) => event.sessionId) !== undefined ? { sessionId: firstOf(events, (event) => event.sessionId) } : {}),
-        ...(firstOf(events, (event) => event.automationIds) !== undefined ? { automationIds: firstOf(events, (event) => event.automationIds) } : {}),
+        label: title ?? (prompt === undefined ? t(`episodes.turn`) : headline(prompt)),
+        titled: title !== undefined,
+        detail: prompt,
+        runtime: firstOf(lifecycle, (event) => event.provider),
+        channelId: firstOf(events, (event) => event.origin?.channelId),
+        author: firstOf(events, whoAsked),
+        sessionId: firstOf(events, (event) => event.sessionId),
+        automationIds: firstOf(events, (event) => event.automationIds),
         failed: failure !== undefined,
-        ...(failure?.error !== undefined ? { error: failure.error } : {}),
+        error: failure?.error,
         // Prefers the runtime's own measurement; falls back to the span between marks for an aborted turn.
-        ...(durationMs !== undefined
-            ? { durationMs }
-            : completed !== undefined && started !== undefined
-              ? { durationMs: completed.at - started.at }
-              : {}),
-        ...(numberFrom(completed?.extra, `costUsd`) !== undefined ? { costUsd: numberFrom(completed?.extra, `costUsd`) } : {}),
+        durationMs: numberFrom(completed?.extra, `durationMs`) ?? spanMs,
+        costUsd: numberFrom(completed?.extra, `costUsd`),
         outbound: outbound.length,
         // Already oldest-first: `toEpisodes` groups in write order.
         events,
@@ -183,16 +177,17 @@ const looseEpisode = (event: ActivityEvent): Episode => ({
     at: event.at,
     kind: event.direction === `in` ? `message` : `event`,
     label: event.content === undefined ? typeLabel(event.type) : headline(event.content),
-    ...(event.content !== undefined ? { typeName: typeLabel(event.type) } : {}),
-    ...(event.content !== undefined ? { detail: event.content } : {}),
+    titled: false,
+    typeName: event.content === undefined ? undefined : typeLabel(event.type),
+    detail: event.content,
     // Only shown for a turn event; on a channel event, `provider` just repeats the row's own source.
-    ...(isTurn(event) && event.provider !== undefined ? { runtime: event.provider } : {}),
-    ...(event.channelId !== undefined ? { channelId: event.channelId } : {}),
-    ...(whoAsked(event) !== undefined ? { author: whoAsked(event) } : {}),
-    ...(event.sessionId !== undefined ? { sessionId: event.sessionId } : {}),
-    ...(event.automationIds !== undefined ? { automationIds: event.automationIds } : {}),
+    runtime: isTurn(event) ? event.provider : undefined,
+    channelId: event.channelId,
+    author: whoAsked(event),
+    sessionId: event.sessionId,
+    automationIds: event.automationIds,
     failed: event.outcome === `error`,
-    ...(event.error !== undefined ? { error: event.error } : {}),
+    error: event.error,
     outbound: event.direction === `out` ? 1 : 0,
     events: [event],
 });
@@ -257,11 +252,11 @@ export const toSources = (
             key,
             group: key === DIRECT ? `direct` : `connections`,
             label: sourceLabel(key, names),
-            ...(state !== undefined ? { gateway: state.gateway } : {}),
-            ...(state?.lastError !== undefined ? { lastError: state.lastError } : {}),
+            gateway: state?.gateway,
+            lastError: state?.lastError,
             episodes: counts?.episodes ?? 0,
             failed: counts?.failed ?? 0,
-            ...(counts !== undefined ? { lastAt: counts.lastAt } : {}),
+            lastAt: counts?.lastAt,
         });
     }
     return sources.toSorted((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0) || a.label.localeCompare(b.label));

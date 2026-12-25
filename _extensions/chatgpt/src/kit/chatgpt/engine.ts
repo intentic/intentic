@@ -123,6 +123,17 @@ interface Opened {
     readonly afterword: string;
 }
 
+// Runs `work` on a page this call just opened and hands the page back when it fails: a page never handed back stays the
+// call's, and the extension refuses every later call into it as busy.
+const orHandBack = async <T>(host: ChatgptHost, page: number, work: () => Promise<T>): Promise<T> => {
+    try {
+        return await work();
+    } catch (error) {
+        await host.done(page, false);
+        throw error;
+    }
+};
+
 // A chat by id: its remembered page, else its address, which works for every chat but a temporary one. Opening an
 // account chat to send into it is refused unless `personalized`; reading one is not (`forSending` false).
 const reopen = async (host: ChatgptHost, id: string, personalized: boolean, forSending: boolean): Promise<Opened> => {
@@ -146,15 +157,16 @@ const reopen = async (host: ChatgptHost, id: string, personalized: boolean, forS
         throw gone(id);
     }
     const opened = await host.open(CHATGPT_SITE.chat(id));
-    const url = (await host.address(opened.page)) ?? "";
-    const sandboxProject = await rememberedProject(host);
-    const project = sandboxProject === undefined ? undefined : projectOf(sandboxProject.url);
-    const home = project !== undefined && url !== "" && projectOf(url) === project ? "project" : "account";
-    if (forSending && home === "account" && !personalized) {
-        await host.done(opened.page, false);
-        throw personal(id);
-    }
-    return { page: opened.page, known: undefined, home, byAddress: true, notes: [], afterword: opened.afterword };
+    return await orHandBack(host, opened.page, async () => {
+        const url = (await host.address(opened.page)) ?? "";
+        const sandboxProject = await rememberedProject(host);
+        const project = sandboxProject === undefined ? undefined : projectOf(sandboxProject.url);
+        const home = project !== undefined && url !== "" && projectOf(url) === project ? "project" : "account";
+        if (forSending && home === "account" && !personalized) {
+            throw personal(id);
+        }
+        return { page: opened.page, known: undefined, home, byAddress: true, notes: [], afterword: opened.afterword };
+    });
 };
 
 const fresh = (opened: OpenedPage, home: Chat["home"], notes: string[] = []): Opened => ({
@@ -176,6 +188,11 @@ const openNew = async (host: ChatgptHost, request: ChatRequest, timing: ChatTimi
         return fresh(await host.open(CHATGPT_SITE.home), "account");
     }
     const opened = await host.open(CHATGPT_SITE.home);
+    return await orHandBack(host, opened.page, async () => await inProject(host, opened, timing));
+};
+
+// A new chat in the sandbox's project, on the page just opened; a temporary one, saying why, when no project can be had.
+const inProject = async (host: ChatgptHost, opened: OpenedPage, timing: ChatTiming): Promise<Opened> => {
     const ready = await step(host, opened.page, readyStep, [timing.readyMs]);
     if (ready?.signedOut === true) {
         // prepare() says so with the words the person needs.

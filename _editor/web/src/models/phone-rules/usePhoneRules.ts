@@ -199,37 +199,42 @@ const PAGE = 50;
 export function usePhoneSignals(phone: MaybeRefOrGetter<string>) {
     const input = computed(() => ({ id: toValue(phone), limit: PAGE }));
     const { query, loaded } = useSandboxQuery(rpcQuery(`phoneRules.signals`, input, { unpersisted: true }));
-    const older = ref<PhoneSignalRow[]>([]);
-    const olderNext = ref<number>();
+    // The older pages read so far, and where the next one starts; none until one is asked for.
+    const older = shallowRef<{ readonly signals: readonly PhoneSignalRow[]; readonly next: number | undefined }>();
     const loadingOlder = ref(false);
     const failure = shallowRef<NoticeModel>();
     watch(
         () => toValue(phone),
         () => {
-            older.value = [];
-            olderNext.value = undefined;
+            older.value = undefined;
+            failure.value = undefined;
         },
     );
-    const next = computed(() => (older.value.length > 0 ? olderNext.value : query.data.value?.next));
+    const next = computed(() => (older.value === undefined ? query.data.value?.next : older.value.next));
     const signals = computed<readonly PhoneSignalRow[]>(() => {
         const newest = query.data.value?.signals ?? [];
         // A phone that reported since pushed its last lines onto the page after, which was read before it did.
         const shown = new Set(newest.map((signal) => signal.key));
-        return [...newest, ...older.value.filter((signal) => !shown.has(signal.key))];
+        return [...newest, ...(older.value?.signals ?? []).filter((signal) => !shown.has(signal.key))];
     });
     const loadOlder = async (): Promise<void> => {
         const before = next.value;
+        const asked = input.value;
         if (before === undefined || loadingOlder.value) {
             return;
         }
         loadingOlder.value = true;
         failure.value = undefined;
         try {
-            const page = await sandboxRpc.phoneRules.signals({ ...input.value, before });
-            older.value = [...older.value, ...page.signals];
-            olderNext.value = page.next;
+            const page = await sandboxRpc.phoneRules.signals({ ...asked, before });
+            // The page may have gone on to another phone meanwhile, whose history this is not.
+            if (asked.id === input.value.id) {
+                older.value = { signals: [...(older.value?.signals ?? []), ...page.signals], next: page.next };
+            }
         } catch (error) {
-            failure.value = noticeFrom(error, t(`phoneRules.timeline.olderFailed`));
+            if (asked.id === input.value.id) {
+                failure.value = noticeFrom(error, t(`phoneRules.timeline.olderFailed`));
+            }
         } finally {
             loadingOlder.value = false;
         }

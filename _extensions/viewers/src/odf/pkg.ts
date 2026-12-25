@@ -4,20 +4,6 @@ import { descendants, descendant, parseXml, textOf, type XmlElement } from "./xm
 /* An OpenDocument file is a zip of XML parts plus its pictures. This opens one and hands out the parts; the viewers
    above it never touch bytes. */
 
-export type OdfKind = "text" | "spreadsheet" | "presentation" | "drawing" | "unknown";
-
-const KINDS: Readonly<Record<string, OdfKind>> = {
-    "application/vnd.oasis.opendocument.text": `text`,
-    "application/vnd.oasis.opendocument.text-template": `text`,
-    "application/vnd.oasis.opendocument.text-master": `text`,
-    "application/vnd.oasis.opendocument.spreadsheet": `spreadsheet`,
-    "application/vnd.oasis.opendocument.spreadsheet-template": `spreadsheet`,
-    "application/vnd.oasis.opendocument.presentation": `presentation`,
-    "application/vnd.oasis.opendocument.presentation-template": `presentation`,
-    "application/vnd.oasis.opendocument.graphics": `drawing`,
-    "application/vnd.oasis.opendocument.graphics-template": `drawing`,
-};
-
 const PICTURE_TYPES: Readonly<Record<string, string>> = {
     png: `image/png`,
     jpg: `image/jpeg`,
@@ -32,7 +18,6 @@ const PICTURE_TYPES: Readonly<Record<string, string>> = {
 };
 
 export interface OdfPackage {
-    readonly kind: OdfKind;
     readonly content: XmlElement | undefined;
     readonly styles: XmlElement | undefined;
     readonly title: string | undefined;
@@ -79,7 +64,6 @@ export const openOdf = (zip: Unzipped): OdfPackage => {
     const urls = new Map<string, string>();
 
     return {
-        kind: KINDS[decoder.decode(zip[`mimetype`] ?? new Uint8Array()).trim()] ?? `unknown`,
         content: part(`content.xml`),
         styles: part(`styles.xml`),
         title: title === undefined || textOf(title).trim() === `` ? undefined : textOf(title).trim(),

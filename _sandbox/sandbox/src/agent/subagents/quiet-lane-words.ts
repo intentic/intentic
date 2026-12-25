@@ -29,7 +29,7 @@ const held = (run: LaneRun): string => `${run.label === undefined ? "" : `\`${ru
 const waitVerb = (count: number): string => (count === 1 ? "waits" : "wait");
 
 /** The spawn answer's line while the quiet lane is held or waited for; undefined while it is free. */
-export const quietLaneSpawnWords = (lane: QuietLane | undefined, reader: LaneReader): string | undefined => {
+const quietLaneSpawnWords = (lane: QuietLane | undefined, reader: LaneReader): string | undefined => {
     if (!laneInUse(lane)) {
         return undefined;
     }

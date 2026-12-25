@@ -88,8 +88,6 @@ export const clientIds = (line: string): readonly number[] | undefined => {
     return list === null ? undefined : (list[1]?.match(/0x[0-9a-f]+/gi) ?? []).map(Number);
 };
 
-export const clientCount = (line: string): number | undefined => clientIds(line)?.length;
-
 // The window with the keyboard, off the same read; 0 when none has it, undefined for a line about something else.
 export const activeWindow = (line: string): number | undefined => {
     const active = /^_NET_ACTIVE_WINDOW\(WINDOW\): window id # (0x[0-9a-f]+)/i.exec(line.trim());
@@ -129,16 +127,17 @@ const heardRoot = (display: Display, line: string): void => {
     }
 };
 
-// One read at a time, and one more for a change that came in during it, each for the watch that asked.
-let reading = false;
+// The watch a read is under way for, and whether a change came in during it: one read at a time per watch, and one more
+// after a burst. A read left over from a watch that ended does not stand in for the next watch's first one.
+let reading: (() => void) | undefined;
 let readAgain = false;
 
 const readRoot = async (display: Display, watch: () => void): Promise<void> => {
-    if (reading) {
+    if (reading === watch) {
         readAgain = true;
         return;
     }
-    reading = true;
+    reading = watch;
     try {
         do {
             readAgain = false;
@@ -156,7 +155,9 @@ const readRoot = async (display: Display, watch: () => void): Promise<void> => {
             }
         } while (readAgain);
     } finally {
-        reading = false;
+        if (reading === watch) {
+            reading = undefined;
+        }
     }
 };
 

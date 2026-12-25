@@ -15,7 +15,7 @@ export const STORAGE_SIDE_VIEW = `storage`;
 // A group's tile for its categories too small to name (diskMap.ts mapRegions): its page lists them.
 const SMALLER_KEY = { free: `smaller:free`, yours: `smaller:yours`, own: `smaller:own` } as const satisfies Record<DiskGroup, string>;
 
-export const StoragePageKeySchema = z.union([StorageCategoryIdSchema, z.enum(SMALLER_KEY)]);
+const StoragePageKeySchema = z.union([StorageCategoryIdSchema, z.enum(SMALLER_KEY)]);
 export type StoragePageKey = z.infer<typeof StoragePageKeySchema>;
 
 /** The group whose small categories a page lists; undefined for a category's own page. */

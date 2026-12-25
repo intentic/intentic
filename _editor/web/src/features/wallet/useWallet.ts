@@ -69,10 +69,10 @@ export const removeApprover = async (credentialId: string): Promise<void> => {
     await apiClient.wallet.unpinApprover({ credentialId });
 };
 
-/** Moves `amountUsd` to the owner's own address `to`: the owner's approval of exactly that first, then the move. */
 /** The one withdrawal running for the account (workbench/operations): it outlives the form that started it. */
 export const WITHDRAWAL = `account/wallet/withdraw`;
 
+/** Moves `amountUsd` to the owner's own address `to`: the owner's approval of exactly that first, then the move. */
 export const withdraw = async (network: WalletNetwork, to: string, amountUsd: string): Promise<WalletPaymentRow> => {
     const amount = normalizeUsd(amountUsd.trim().replace(/^\$/, ``));
     const address = to.trim();

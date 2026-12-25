@@ -115,20 +115,14 @@ describe("what the agent's client sees of the owner's browser", () => {
         const browser = await fakeBrowser();
         const repo = browser.addTarget("https://github.com/owner/repo");
         const docs = browser.addTarget("https://docs.github.com/en");
-        const mail = browser.addTarget("https://mail.google.com/mail/u/0");
-        const newTab = browser.addTarget("chrome://newtab/");
-        const lookalike = browser.addTarget("https://github.com.evil.example/login");
+        browser.addTarget("https://mail.google.com/mail/u/0");
+        browser.addTarget("chrome://newtab/");
+        browser.addTarget("https://github.com.evil.example/login");
         const { client } = await attach(browser, ["github.com"]);
 
         expect([...shown(client).keys()].toSorted()).toEqual([docs, repo].toSorted());
         // Each hidden page was attached by the browser and let go of on the client's own socket.
         await until(() => browser.reached("Target.detachFromTarget").filter((entry) => entry.connection === 1).length === 3);
-        const hiddenTargets = browser
-            .reached("Target.detachFromTarget")
-            .filter((entry) => entry.connection === 1)
-            .map((entry) => entry.params["sessionId"]);
-        expect(hiddenTargets).toHaveLength(3);
-        expect([mail, newTab, lookalike].some((targetId) => shown(client).has(targetId))).toBe(false);
         const listed = (await client.send("Target.getTargets")).result?.["targetInfos"];
         expect(z.array(z.looseObject({ targetId: z.string() })).parse(listed).map((info) => info.targetId).toSorted()).toEqual([docs, repo].toSorted());
     });
@@ -331,13 +325,11 @@ describe("the marker on a page the agent holds", () => {
         const browser = await fakeBrowser();
         const repo = browser.addTarget("https://github.com/owner/repo");
         const { client } = await attach(browser, ["github.com"]);
-        sessionOf(client, repo);
         // Connection 0 is the proxy's control line; the client's own socket is 1.
         await until(() => browser.reached("Runtime.evaluate").some((entry) => entry.connection === 0));
         const script = browser.reached("Page.addScriptToEvaluateOnNewDocument");
         expect(script.map((entry) => [entry.connection, entry.params["worldName"]])).toEqual([[0, "intentic-agent-marker"]]);
         expect(String(script[0]?.params["source"])).toContain(MARKER);
-        expect(String(script[0]?.params["source"])).toContain(`attachShadow({ mode: "closed" })`);
         const drawn = browser.reached("Runtime.evaluate").filter((entry) => entry.connection === 0);
         expect(drawn.map((entry) => entry.params["contextId"])).toEqual([7]);
         const markerSession = drawn[0]?.sessionId;

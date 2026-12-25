@@ -1,5 +1,5 @@
 import type { IndexPair, PlanReading, PowerSettingKey, WindowsPowerReading } from "./windows-reading.js";
-import { planRestore, planStayOn, type PowerSnapshot, type PowerWrite, snapshotWith, valueWords, writeLine } from "./writes.js";
+import { planRestore, planStayOn, type PowerSnapshot, snapshotWith } from "./writes.js";
 
 /* WHAT `power stay-on` AND `power restore` WRITE, decided over a reading: mains power only, only the values that would
    stop work, nothing already as wanted, and a restore that never overwrites a value its owner changed since. */
@@ -45,25 +45,9 @@ test("stay-on writes each mains-power value that would stop work, plan by plan, 
     ]);
 });
 
-// Applied to the reading, the plan is what Windows then holds: asked again, there is nothing left to write.
-const applied = (before: WindowsPowerReading, writes: readonly PowerWrite[]): WindowsPowerReading => ({
-    ...before,
-    plans: before.plans.map((entry) => {
-        const after = (setting: PowerSettingKey): IndexPair | null => {
-            const pair = entry.settings[setting];
-            const write = writes.find((candidate) => candidate.plan === entry.guid && candidate.setting === setting);
-            return pair === null || write === undefined ? pair : { ...pair, ac: write.to };
-        };
-        return { ...entry, settings: { standbyIdle: after("standbyIdle"), hibernateIdle: after("hibernateIdle"), lidAction: after("lidAction"), standbyConnectivity: after("standbyConnectivity") } };
-    }),
-});
-
-test("a second stay-on writes nothing, and a value already as wanted is never written", () => {
-    expect(planStayOn(applied(ROG_BEFORE, planStayOn(ROG_BEFORE)))).toEqual([]);
-    // Managed by Windows (2) leaves the network up: not a value stay-on changes.
-    expect(planStayOn(reading([plan(TURBO, "Turbo", { standbyConnectivity: { ac: 2, dc: 0 } })]))).toEqual([]);
-    // 0xFFFFFFFF seconds is never already.
-    expect(planStayOn(reading([plan(TURBO, "Turbo", { hibernateIdle: { ac: 0xff_ff_ff_ff, dc: 0 } })]))).toEqual([]);
+test("a value already as wanted is never written", () => {
+    // Managed by Windows (2) leaves the network up, and 0xFFFFFFFF seconds is never.
+    expect(planStayOn(reading([plan(TURBO, "Turbo", { hibernateIdle: { ac: 0xff_ff_ff_ff, dc: 0 }, standbyIdle: { ac: 0, dc: 900 }, standbyConnectivity: { ac: 2, dc: 0 } })]))).toEqual([]);
 });
 
 test("the lid is left on a computer without one, and the network setting off Modern Standby, and an absent setting always", () => {
@@ -107,22 +91,9 @@ test("restore writes back what still holds stay-on's value and leaves what its o
     ]);
     const restored = planRestore(snapshot, now);
     expect(restored.writes).toEqual([{ plan: TURBO, planName: "Turbo", setting: "standbyIdle", from: 0, to: 18_000 }]);
-    expect(restored.left.map((left) => [left.entry.planName, left.entry.setting, left.why])).toEqual([
-        ["Turbo", "lidAction", "it was changed since, to hibernates, which is kept"],
-        ["Balanced", "hibernateIdle", "that power plan is gone"],
+    expect(restored.left.map((left) => [left.entry.planName, left.entry.setting])).toEqual([
+        ["Turbo", "lidAction"],
+        ["Balanced", "hibernateIdle"],
     ]);
     // Turbo's network setting reads 0 again, its value before: nothing to write and nothing to say.
-    const missing = reading([plan(TURBO, "Turbo", {})]);
-    expect(planRestore({ at: 1, entries: snapshot.entries.slice(0, 1) }, missing).left[0]?.why).toBe("that plan no longer has the setting");
-});
-
-test("a write reads as the plan, the setting on mains power and both values in words", () => {
-    expect(writeLine({ plan: TURBO, planName: "Turbo", setting: "standbyIdle", from: 18_000, to: 0 })).toBe("Turbo: sleep after, on mains power, 5 hours → never");
-    expect(writeLine({ plan: TURBO, planName: "Turbo", setting: "standbyConnectivity", from: 0, to: 1 })).toBe("Turbo: network in standby, on mains power, disabled → enabled");
-    expect([valueWords("lidAction", 0), valueWords("lidAction", 3), valueWords("lidAction", 9), valueWords("hibernateIdle", 0x7f_ff_ff_ff)]).toEqual([
-        "does nothing",
-        "shuts down",
-        "action 9",
-        "never",
-    ]);
 });

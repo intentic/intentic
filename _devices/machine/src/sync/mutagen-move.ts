@@ -327,7 +327,7 @@ const retireOldRegistrations = async (seams: MoveSeams, log: Log): Promise<void>
 
 // Moves this environment's Mutagen state off the shared directory, once; a no-op after that and wherever there is no
 // such directory. Touches only this agent's own sessions there, and leaves every synced folder's files where they are.
-export const moveOffSharedMutagen = async (mutagen: string, log: Log, seams?: MoveSeams): Promise<void> => {
+export const moveOffSharedMutagen = async (mutagen: string, log: Log): Promise<void> => {
     if (await movedAlready()) {
         return;
     }
@@ -336,7 +336,7 @@ export const moveOffSharedMutagen = async (mutagen: string, log: Log, seams?: Mo
         await recordMove();
         return;
     }
-    const acts = seams ?? realSeams(mutagen, from);
+    const acts = realSeams(mutagen, from);
     const opened = openShared(acts);
     if (opened === undefined) {
         log(`the Mutagen state this agent kept in ${from} could not be read, so its sessions there are left until its next start.`);

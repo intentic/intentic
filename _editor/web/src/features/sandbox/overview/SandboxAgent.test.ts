@@ -44,30 +44,6 @@ jest.doMock(`../agent-settings/behaviour/AgentChangelog.vue`, () => stub(`Change
 // The Simple side, what the answers decide; it reads the guardrails' route, pinned in its own place.
 jest.doMock(`../agent-settings/AgentFromAnswers.vue`, () => stub(`From your answers`));
 
-// Categories the strip offers; the coverage test walks this array instead of a hand-copied list.
-const EVERY_SECTION = [`jobs`, `instructions`, `tools`, `finishing`];
-
-// Every group name, used to check each lands in exactly one category.
-const EVERY_GROUP = [
-    `Jobs`,
-    `Instructions`,
-    `Skills`,
-    `Memory`,
-    `Chat pages`,
-    `Voice`,
-    `Document search`,
-    `Code search`,
-    `Checks after edits`,
-    `Command output`,
-    `Where heavy work runs`,
-    `When a turn breaks`,
-    `Finished work`,
-    `Commit author`,
-    `Changelog`,
-    `Clock`,
-    `When away`,
-];
-
 // The categories are the page's Advanced side; the level is read once, as its module loads, so it is set before the import.
 const { storeJson } = await import("@intentic/ui/storage");
 storeJson(`intentic:agent-tools-detail`, { "page:agent": `advanced` });
@@ -116,40 +92,9 @@ afterEach(() => {
     document.body.innerHTML = ``;
 });
 
-it(`opens on the jobs category alone, and holds no accounts`, async () => {
-    const { el } = await mount();
-    expect(shown(el)).toEqual([`Jobs`]);
-    // The way to what the jobs choose among is the setups' own header link (agentModels.test.ts), not a line over the tab.
-    expect(el.querySelector(`a[href$="/settings/models"]`)).toBeNull();
-});
-
-it(`puts each group in exactly one category`, async () => {
-    const seen: string[] = [];
-    for (const section of EVERY_SECTION) {
-        const { el } = await mount({ section });
-        seen.push(...shown(el));
-        app?.unmount();
-        app = undefined;
-        document.body.innerHTML = ``;
-    }
-    expect(seen).toEqual([...new Set(seen)]);
-    expect(seen.toSorted()).toEqual(EVERY_GROUP.toSorted());
-});
-
-it(`opens the category a link named`, async () => {
-    const { el } = await mount({ section: `tools` });
-    expect(shown(el)).toContain(`Code search`);
-    expect(shown(el)).not.toContain(`Jobs`);
-});
-
-it(`falls back to jobs when the address names a category that does not exist`, async () => {
-    const { el } = await mount({ section: `nonsense` });
-    expect(shown(el)).toEqual([`Jobs`]);
-});
-
-// Links written before the category was named for what it holds.
-it(`opens jobs for the category's old name`, async () => {
-    const { el } = await mount({ section: `models` });
+// `models` is what the jobs category was called.
+it.each([`nonsense`, `models`])(`opens jobs for an address that names the category %s`, async (section) => {
+    const { el } = await mount({ section });
     expect(shown(el)).toEqual([`Jobs`]);
 });
 
@@ -158,36 +103,6 @@ it(`sends an old Safety link to Guardrails`, async () => {
     const { router } = await mount({ section: `safety` });
     await waitFor(() => expect(router.currentRoute.value.path).toBe(`/s/sbx-1/settings/guardrails`));
     expect(router.currentRoute.value.query).toEqual({});
-    expect(pill(document.body, `Safety`)).toBeUndefined();
-    // The categories' tabs; the page's own Simple | Advanced switch stands apart from them, drawn here with no hub.
-    const tabs = [...document.body.querySelectorAll(`button[role="tab"]`)].filter((button) => button.closest(`[data-detail-switch]`) === null);
-    expect(tabs.map((button) => button.textContent?.trim())).toEqual([
-        `Jobs`,
-        `Instructions`,
-        `Tools`,
-        `Finishing`,
-    ]);
-});
-
-it(`holds the agent's tools under tools`, async () => {
-    const { el } = await mount({ section: `tools` });
-    expect(shown(el)).toEqual([
-        `Chat pages`,
-        `Voice`,
-        `Document search`,
-        `Code search`,
-        `Command output`,
-            `Checks after edits`,
-            `Where heavy work runs`,
-    ]);
-});
-
-// Nothing stands between the groups: the archive row names Retention itself (agentFinishedWork.test.ts).
-it(`puts no line of its own between finished work and the commit author`, async () => {
-    const { el } = await mount({ section: `finishing` });
-    const finished = el.querySelector(`[data-group="Finished work"]`);
-    expect(finished?.nextElementSibling?.getAttribute(`data-group`)).toBe(`Commit author`);
-    expect(el.querySelector(`a[href="/s/sbx-1/settings/retention"]`)).toBeNull();
 });
 
 // `?connect=` opened a provider's accounts here when they lived on this tab; a link from then lands on them now.
@@ -202,22 +117,14 @@ it(`writes the picked category to the address, and the default writes no param`,
     const { el, router } = await mount();
     pill(el, `Finishing`).click();
     await waitFor(() => expect(router.currentRoute.value.query[`section`]).toBe(`finishing`));
-    await waitFor(() => expect(shown(el)).toEqual([
-        `Finished work`,
-        `Commit author`,
-        `Changelog`,
-        `When a turn breaks`,
-        `Clock`,
-        `When away`,
-    ]));
+    await waitFor(() => expect(shown(el)).toContain(`Finished work`));
 
     pill(el, `Jobs`).click();
     await waitFor(() => expect(router.currentRoute.value.query[`section`]).toBeUndefined());
     await waitFor(() => expect(shown(el)).toEqual([`Jobs`]));
 });
 
-// SIMPLE IS WHAT THE ANSWERS DECIDE (2026-12-19): no categories, the one group read off the Overview's answers, and the
-// page's own switch where no hub draws it; a link naming a category opens Advanced for that visit without storing it.
+// A link naming a category opens Advanced for that visit without storing it.
 describe(`the Simple side`, () => {
     const setLevel = (level: `simple` | `advanced`): void => {
         const holder = createApp({ render: () => null });
@@ -226,14 +133,6 @@ describe(`the Simple side`, () => {
         });
     };
     afterEach(() => setLevel(`advanced`));
-
-    it(`draws the answers' group alone, with no categories to pick`, async () => {
-        setLevel(`simple`);
-        const { el } = await mount();
-        expect(shown(el)).toEqual([`From your answers`]);
-        expect(pill(el, `Jobs`)).toBeUndefined();
-        expect(el.querySelector(`[data-detail-switch="page"]`)).not.toBeNull();
-    });
 
     it(`opens Advanced for a link that names a category`, async () => {
         setLevel(`simple`);

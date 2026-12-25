@@ -101,7 +101,6 @@ export const streamWindow = <W extends { readonly seq?: number | undefined }>(
     name: string,
     read: () => W | undefined,
     send: (window: W) => void,
-    everyMs: number = STATE_EVERY_MS,
 ): (() => void) => {
     let sentSeq: number | undefined;
     let sentAt = 0;
@@ -121,7 +120,7 @@ export const streamWindow = <W extends { readonly seq?: number | undefined }>(
         if (timer !== undefined || stopped) {
             return;
         }
-        const wait = sentAt + everyMs - Date.now();
+        const wait = sentAt + STATE_EVERY_MS - Date.now();
         if (wait <= 0) {
             flush();
             return;

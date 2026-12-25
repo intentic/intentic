@@ -14,7 +14,7 @@ import {
     toWhatsAppText,
     typingHeartbeat,
 } from "@intentic/connector-runtime";
-import type { InboundMedia, InboundMessage, MediaKind, UpdatesPage } from "./api.js";
+import { type InboundMedia, type InboundMessage, MEDIA_KINDS, type MediaKind, type UpdatesPage } from "./api.js";
 import type { AgentConnection } from "./client.js";
 
 // Inbound half of the gateway: every message the owner writes in an agent's chat becomes a dispatch, always addressed
@@ -39,7 +39,7 @@ export const NO_CREATOR =
 
 // The media object a message carries, under the field its type names.
 const mediaOf = (message: InboundMessage): { readonly kind: MediaKind; readonly media: InboundMedia } | undefined => {
-    for (const kind of ["image", "audio", "video", "document", "sticker"] as const) {
+    for (const kind of MEDIA_KINDS) {
         const media = message[kind];
         if (media !== undefined) {
             return { kind, media };

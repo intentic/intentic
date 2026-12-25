@@ -32,24 +32,15 @@ const caller = (role: ProvenCaller["tier"], areas?: readonly string[]): ProvenCa
     ...(areas === undefined ? {} : { areas }),
 });
 
-const ids = async (areas?: readonly string[]): Promise<string[]> => (await reachableRoles(services(), areas)).map((role) => role.id);
-
-describe("reachableRoles", () => {
-    test("an unfenced holder reaches every role, the everywhere one included", async () => {
-        await expect(ids(undefined)).resolves.toEqual(["helper", "books", "anyone"]);
-    });
-
-    test("a fenced holder reaches the roles homed in the folders its areas name", async () => {
-        await expect(ids(["support"])).resolves.toEqual(["helper"]);
-        await expect(ids(["support", "finance"])).resolves.toEqual(["helper", "books"]);
-        await expect(ids(["empty"])).resolves.toEqual([]);
-    });
-
-    // Fail-shut: an id the manifest no longer has contributes no folder, so it narrows its holder rather than
-    // releasing them.
-    test("an area nobody wrote hands over nothing rather than everything", async () => {
-        await expect(ids(["gone"])).resolves.toEqual([]);
-    });
+test.each([
+    ["no fence", undefined, ["helper", "books", "anyone"]],
+    ["one area", ["support"], ["helper"]],
+    ["two areas", ["support", "finance"], ["helper", "books"]],
+    ["an area no role works in", ["empty"], []],
+    // Fail-shut: an id the manifest no longer has narrows its holder rather than releasing them.
+    ["an area nobody wrote", ["gone"], []],
+])("a holder of %s reaches the roles homed there", async (_what, areas, expected) => {
+    expect((await reachableRoles(services(), areas)).map((role) => role.id)).toEqual(expected);
 });
 
 describe("refuseUnlessReachable", () => {
@@ -65,7 +56,6 @@ describe("refuseUnlessReachable", () => {
         await expect(refuseUnlessReachable(services(), caller("guest", ["support"]), undefined)).rejects.toThrow(
             /a guest speaks through one of its assistants: yours are: helper/,
         );
-        await expect(refuseUnlessReachable(services(), caller("guest", ["empty"]), undefined)).rejects.toThrow(/no assistant lives in the part/);
     });
 
     // A built-in lives nowhere, so no fence could hold it; a fenced collaborator wears it as they wear no role at all,

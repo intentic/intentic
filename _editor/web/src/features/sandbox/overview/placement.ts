@@ -119,7 +119,7 @@ const worded = (evidence: PlacementEvidence, kind: SandboxPlacementKind): { labe
     }
 };
 
-export const sandboxPlacement = (evidence: PlacementEvidence): SandboxPlacement => {
+const sandboxPlacement = (evidence: PlacementEvidence): SandboxPlacement => {
     const kind = placementKind(evidence);
     return { kind, icon: PLACEMENT_ICON[kind], ...worded(evidence, kind) };
 };

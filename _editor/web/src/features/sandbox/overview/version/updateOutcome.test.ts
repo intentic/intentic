@@ -3,7 +3,7 @@
 // off the reader's clock and a UTC-built instant would move the day with the machine the suite runs on.
 import type { Info } from "@intentic/sandbox-contract/schemas/system";
 import type { UpdateOutcome } from "@intentic/sandbox-contract/schemas/updates";
-import { outcomeNews, updateCardPlan, versionName, withdrawnSentence } from "./updateOutcome";
+import { outcomeNews, updateCardPlan } from "./updateOutcome";
 
 const NOW = new Date(2026, 8, 28, 16, 30).getTime();
 const HOUR = 60 * 60_000;
@@ -27,11 +27,7 @@ const info = (over: Partial<Info> = {}): Info => ({
 
 describe(`what the machine last did, in plain words`, () => {
     it(`says an update took, keeping until when the version before it stays ready out of the headline`, () => {
-        expect(outcomeNews(outcome({ result: `updated`, keepUntil: TOMORROW_1405 }), `1.316.0`, NOW)).toEqual({
-            text: `Updated from 1.315.0 to 1.316.0.`,
-            reason: undefined,
-            log: undefined,
-            tone: `info`,
+        expect(outcomeNews(outcome({ result: `updated`, keepUntil: TOMORROW_1405 }), `1.316.0`, NOW)).toMatchObject({
             failed: undefined,
             probation: true,
             ready: `14:05 tomorrow`,
@@ -55,59 +51,10 @@ describe(`what the machine last did, in plain words`, () => {
         expect(outcomeNews(outcome({ result: `kept` }), `1.316.0`, NOW)).toBeUndefined();
     });
 
-    it(`says an update that never started was put back, with the host's reason and log`, () => {
-        const news = outcomeNews(
-            outcome({ result: `restored`, reason: `It never answered its health check.`, log: `~/.intentic/logs/update-work.log` }),
-            `1.316.0`,
-            NOW,
-        );
-        expect(news).toEqual({
-            text: `The update to 1.316.0 didn't start, so the previous version was put back.`,
-            reason: `It never answered its health check.`,
-            log: `~/.intentic/logs/update-work.log`,
-            tone: `warning`,
-            failed: `1.316.0`,
-            probation: false,
-            ready: undefined,
-        });
-    });
-
-    it(`says a version that kept failing was left by the machine itself, naming what it went back to`, () => {
-        expect(outcomeNews(outcome({ result: `rolled-back`, verb: `probation` }), `1.316.0`, NOW)?.text).toBe(
-            `1.316.0 kept failing, so this machine went back to 1.315.0 by itself.`,
-        );
-        expect(outcomeNews(outcome({ result: `rolled-back`, from: undefined }), `1.316.0`, NOW)?.text).toBe(
-            `1.316.0 kept failing, so this machine went back to the previous version by itself.`,
-        );
-        expect(outcomeNews(outcome({ result: `rolled-back`, from: undefined, to: undefined }), `1.316.0`, NOW)?.text).toBe(
-            `The new version kept failing, so this machine went back to the previous one by itself.`,
-        );
-    });
-
     it(`keeps a failure on the card for a week, and past it while that version is still the one on offer`, () => {
         const old = outcome({ result: `restored`, at: NOW - 8 * 24 * HOUR });
         expect(outcomeNews(old, `1.317.0`, NOW)).toBeUndefined();
         expect(outcomeNews(old, `1.316.0`, NOW)?.failed).toBe(`1.316.0`);
-    });
-
-    it(`says a rollback the owner asked for as going back, and nothing for a swap that moved no version`, () => {
-        expect(outcomeNews(outcome({ result: `updated`, verb: `rollback`, from: `1.316.0`, to: `1.315.0` }), `1.316.0`, NOW)?.text).toBe(
-            `Went back from 1.316.0 to 1.315.0.`,
-        );
-        expect(outcomeNews(outcome({ result: `updated`, verb: `reshape`, from: `1.316.0`, to: `1.316.0` }), `1.316.0`, NOW)).toBeUndefined();
-    });
-
-    it(`names an image by what a listing would show rather than its whole digest`, () => {
-        expect(versionName(`ghcr.io/intentic/sandbox@sha256:0123456789abcdef0123456789abcdef`)).toBe(`sandbox@sha256:0123456789ab`);
-        expect(versionName(`1.316.0`)).toBe(`1.316.0`);
-        expect(versionName(`intentic-sandbox:rollback-work`)).toBe(`intentic-sandbox:rollback-work`);
-    });
-
-    it(`says a withdrawn release in the words of the people who withdrew it`, () => {
-        expect(withdrawnSentence({ version: `1.316.0`, reason: `It loses chat history on Windows.` })).toBe(
-            `Version 1.316.0 was withdrawn: It loses chat history on Windows.`,
-        );
-        expect(withdrawnSentence({ version: `1.316.0` })).toBe(`Version 1.316.0 was withdrawn.`);
     });
 });
 

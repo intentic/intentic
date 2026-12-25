@@ -4,10 +4,10 @@ import { t } from "@intentic/ui/i18n";
 // PROVIDER_SPECS says what each provider needs and what it runs in English, for the daemon and the agents as much as
 // for the screen. These are the screen's words for the phrases that are not a vendor's own name, filed under the
 // contract's phrase: a phrase with no entry ("Z.ai GLM Coding Plan", "Claude Code", one the contract gains later) is
-// shown as the contract spells it. providerWords.test.ts holds the English of each entry to its phrase.
+// shown as the contract spells it.
 
 /** How a sentence uses the requirement: on its own (a chip), as what is needed, or as what gets connected. */
-export type RequirementForm = `name` | `needed` | `object`;
+type RequirementForm = `name` | `needed` | `object`;
 
 type Forms = Readonly<Record<RequirementForm, () => string>>;
 

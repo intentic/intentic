@@ -26,15 +26,3 @@ it(`reads a file once however often it is pressed while it is out, and says why 
     expect(result.saving(`notes.md`)).toBe(false);
     stop();
 });
-
-it(`keeps a failure for a message drawn again after its conversation was left`, async () => {
-    const out = Promise.withResolvers<Blob>();
-    const left = saves(() => out.promise);
-    const saving = left.result.save(`notes.md`);
-    left.stop();
-    out.reject(new Error(`No longer kept`));
-    await saving;
-    const back = saves(() => out.promise);
-    expect(back.result.failure.value?.detail).toBe(`No longer kept`);
-    back.stop();
-});

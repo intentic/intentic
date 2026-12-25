@@ -49,12 +49,8 @@ const FENCE_INTRO = `Evidence from your users' browsers and devices, and values 
 
 // The evidence block, each field on its own line, fenced by a mark nothing in it can know (@intentic/base's fence,
 // which Issues & PRs writes too).
-export const fenced = (untrusted: Readonly<Record<string, string>>, mark: string = evidenceMark()): string | undefined => {
-    const entries = Object.entries(untrusted);
-    if (entries.length === 0) {
-        return undefined;
-    }
-    return fenceEvidence(FENCE_INTRO, entries.map(([key, value]) => `${key}: ${value}`).join(`\n`), mark);
+const fenced = (untrusted: Readonly<Record<string, string>>): string => {
+    return fenceEvidence(FENCE_INTRO, Object.entries(untrusted).map(([key, value]) => `${key}: ${value}`).join(`\n`), evidenceMark());
 };
 
 const measured = (finding: Finding): string | undefined => {

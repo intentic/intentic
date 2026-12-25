@@ -27,8 +27,11 @@ export const exitProxyPort = (id: string): number =>
 export const exitControlPort = (id: string): number => exitProxyPort(id) + PORT_SPAN;
 
 // Never table 254 (main): a route written there would swallow the sandbox's own uplink. Offset from the port so it's
-// derivable and per-exit, clear of the reserved 253-255.
-export const exitRouteTable = (id: string): number => 100 + (exitProxyPort(id) - PORT_BASE);
+// derivable and per-exit; an id that lands on the reserved 253-255 moves one span up, past every other exit's.
+export const exitRouteTable = (id: string): number => {
+    const table = 100 + (exitProxyPort(id) - PORT_BASE);
+    return table >= 253 && table <= 255 ? table + PORT_SPAN : table;
+};
 
 export const torrcPath = (id: string): string => join(exitStateDir(id), "torrc");
 export const torDataDir = (id: string): string => join(exitStateDir(id), "data");

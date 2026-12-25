@@ -21,30 +21,23 @@ const finding = (overrides: Partial<Finding> = {}): Finding => ({
 const agent = (stance: FindingAgent[`stance`], ownerStep?: string): FindingAgent => ({ conversationId: `health-x`, attempt: 1, stance, label: stance, hint: ``, ownerStep });
 
 describe(`what a finding owes the reader`, () => {
-    test(`a fix nobody is on, or whose agent gave up, is owed; an agent at work or waiting on its allowance needs nobody`, () => {
-        expect(owedOf(finding(), NOW)).toBe(`unowned`);
-        expect(owedOf(finding({ agent: agent(`ended`) }), NOW)).toBe(`handed-back`);
-        expect(owedOf(finding({ agent: agent(`working`) }), NOW)).toBeUndefined();
-        expect(owedOf(finding({ agent: agent(`waiting`) }), NOW)).toBeUndefined();
-    });
-
-    test(`an agent waiting on the reader is owed by what it waits for`, () => {
-        expect(owedOf(finding({ agent: agent(`needs-you`) }), NOW)).toBe(`answer`);
-        expect(owedOf(finding({ agent: agent(`ready`) }), NOW)).toBe(`review`);
-        expect(owedOf(finding({ agent: agent(`landed`) }), NOW)).toBe(`landed`);
-    });
-
-    test(`a step is the owner's whether PostHog or the agent said so`, () => {
-        expect(owedOf(finding({ lane: `step` }), NOW)).toBe(`step`);
-        expect(owedOf(finding({ agent: agent(`ended`, `Add the URL in PostHog's settings.`) }), NOW)).toBe(`step`);
-    });
-
-    test(`decisions, setup advice and quiet alerts are shown, never owed; a snoozed finding owes nothing until it wakes`, () => {
-        expect(owedOf(finding({ lane: `decide` }), NOW)).toBeUndefined();
-        expect(owedOf(finding({ lane: `setup` }), NOW)).toBeUndefined();
-        expect(owedOf(finding({ lane: `watch` }), NOW)).toBeUndefined();
-        expect(owedOf(finding({ snoozedUntil: NOW + 1 }), NOW)).toBeUndefined();
-        expect(owedOf(finding({ snoozedUntil: NOW - 1 }), NOW)).toBe(`unowned`);
+    test.each([
+        [`a fix nobody is on`, {}, `unowned`],
+        [`one whose agent gave up`, { agent: agent(`ended`) }, `handed-back`],
+        [`one an agent works on`, { agent: agent(`working`) }, undefined],
+        [`one whose agent waits on its allowance`, { agent: agent(`waiting`) }, undefined],
+        [`an agent's question`, { agent: agent(`needs-you`) }, `answer`],
+        [`a fix to review`, { agent: agent(`ready`) }, `review`],
+        [`a fix that landed`, { agent: agent(`landed`) }, `landed`],
+        [`the owner's step by PostHog's word`, { lane: `step` }, `step`],
+        [`the owner's step by its agent's word`, { agent: agent(`ended`, `Add the URL in PostHog's settings.`) }, `step`],
+        [`a decision`, { lane: `decide` }, undefined],
+        [`setup advice`, { lane: `setup` }, undefined],
+        [`a quiet alert`, { lane: `watch` }, undefined],
+        [`one snoozed`, { snoozedUntil: NOW + 1 }, undefined],
+        [`one whose snooze is over`, { snoozedUntil: NOW - 1 }, `unowned`],
+    ] as const)(`%s`, (_what, overrides, owes) => {
+        expect(owedOf(finding(overrides), NOW)).toBe(owes);
     });
 });
 

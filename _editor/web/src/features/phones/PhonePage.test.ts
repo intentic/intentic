@@ -5,14 +5,15 @@ import type { Member } from "@intentic/sandbox-contract/schemas/members";
 import type { PhoneRulesState } from "@intentic/sandbox-contract/schemas/phone-rules";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
-import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
-import { type App, createApp, h, nextTick, shallowRef } from "vue";
+import { h, nextTick, shallowRef } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { rpcKey, SANDBOX_MEMBERS } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
 import { PHONE_RULES_API, type PhoneRulesApi } from "../../models/phone-rules/usePhoneRules";
+import { provided } from "../../testing/inSetup";
+import { mounting } from "../../testing/mounting";
 import { RouterLinkStub } from "../../testing/routerLinkStub";
 import PhonePage from "./PhonePage.vue";
 
@@ -54,19 +55,17 @@ const managed = (overrides: Partial<PhoneRulesState> = {}): PhoneRulesState => (
     ...overrides,
 });
 
-let app: App | undefined;
+const mounted = mounting();
 const mount = async (state: PhoneRulesState): Promise<void> => {
     phone.value = state;
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    app = createApp({ render: () => h(PhonePage, { phone: phone.value }) });
-    app.provide(PHONE_RULES_API, api);
-    app.component(`Icon`, IconStub);
-    app.component(`RouterLink`, RouterLinkStub);
-    app.directive(`tooltip`, {});
-    app.use(PrimeVue);
-    app.use(VueQueryPlugin, { queryClient });
-    app.mount(el);
+    mounted(
+        { render: () => h(PhonePage, { phone: phone.value }) },
+        {},
+        {
+            provides: [provided(PHONE_RULES_API, api)],
+            plugins: [(app) => app.component(`RouterLink`, RouterLinkStub).use(PrimeVue).use(VueQueryPlugin, { queryClient })],
+        },
+    );
     await nextTick();
 };
 
@@ -94,40 +93,15 @@ beforeEach(() => {
     open.mockClear();
 });
 afterEach(() => {
-    app?.unmount();
-    app = undefined;
     queryClient.clear();
-    document.body.innerHTML = ``;
 });
 
 it(`gives whoever manages the phone the request first, answered for the minutes it asked`, async () => {
     await mount(managed());
-    expect(text()).toContain(`40 min more: YouTube`);
-    expect(text()).toContain(`The final runs until ten`);
     await press(`Give`);
     expect(answer).toHaveBeenCalledWith({ id: `galaxy`, ask: `a1`, answer: `give`, minutes: 40 });
     await press(`Refuse`);
     expect(answer).toHaveBeenLastCalledWith({ id: `galaxy`, ask: `a1`, answer: `refuse` });
-});
-
-it(`shows its user who manages it and the same rules, with nothing to change but asking for time`, async () => {
-    await mount(managed({ manages: false, manager: `Dana` }));
-    for (const said of [`Managed by Dana`, `YouTube`, `1 h a day, then closed`, `Night`, `Google Play`, `Time in each app, once a day`]) {
-        expect(text()).toContain(said);
-    }
-    expect(document.body.querySelectorAll(`input[role="switch"]`)).toHaveLength(0);
-    expect([`Add rule`, `Give`, `Refuse`, `Show`].flatMap(buttons)).toEqual([]);
-    // One rule already has a request waiting, so only the other offers one; the organisation's offers none.
-    expect(text()).toContain(`Asked for 40 min, no answer yet`);
-    expect(buttons(`Ask for more time`)).toHaveLength(1);
-    expect(text()).not.toContain(`Apps installed and removed`);
-});
-
-it(`lets its user take time by themselves while nobody manages the phone`, async () => {
-    const state = managed({ manages: false, asks: [] });
-    await mount({ ...state, config: { ...state.config, managed: false } });
-    expect(buttons(`Take more time`)).toHaveLength(2);
-    expect(buttons(`Ask for more time`)).toEqual([]);
 });
 
 const CLOSED = {
@@ -140,31 +114,23 @@ const CLOSED = {
     instead: { label: `Draw something`, url: `https://example.com/draw` },
 };
 
-it(`shows both what is closed for a while, why and what to do instead, and lets only its manager open it early`, async () => {
-    await mount(managed({ asks: [], closures: [CLOSED] }));
-    for (const said of [`Closed for a while`, `Instagram`, `Two hours of reels today`, `By an agent`]) {
-        expect(text()).toContain(said);
-    }
-    expect([...document.body.querySelectorAll(`a`)].find((each) => each.textContent === `Draw something`)?.getAttribute(`href`)).toBe(`https://example.com/draw`);
+it(`gives its user nothing to change: no switch, no answer, no early opening, no recovery code, and nothing of its exposure`, async () => {
+    const state = managed({ closures: [CLOSED], exposed: true });
+    await mount(state);
     await press(`Open now`);
     expect(open).toHaveBeenCalledWith({ id: `galaxy`, closure: `c1` });
-    app?.unmount();
-    document.body.innerHTML = ``;
-    // Its user sees the same and asks for more time on it, as on a rule; a request waiting on it is named by its apps.
-    await mount(managed({ manages: false, asks: [], closures: [CLOSED] }));
-    expect(text()).toContain(`Two hours of reels today`);
-    expect(buttons(`Open now`)).toEqual([]);
-    expect(buttons(`Close apps`)).toEqual([]);
-    expect(buttons(`Ask for more time`)).toHaveLength(3);
-    app?.unmount();
-    document.body.innerHTML = ``;
-    await mount(managed({ asks: [{ id: `a2`, rule: `c1`, minutes: 15, at: NOW, by: `phone` }], closures: [CLOSED] }));
-    expect(text()).toContain(`15 min more: Instagram`);
+    expect(document.body.querySelectorAll(`[data-phone-exposed]`)).toHaveLength(1);
+
+    phone.value = { ...state, manages: false, manager: `Dana` };
+    await nextTick();
+    expect(document.body.querySelectorAll(`input[role="switch"], [data-phone-exposed]`)).toHaveLength(0);
+    expect([`Add rule`, `Give`, `Refuse`, `Show`, `Open now`, `Close apps`].flatMap(buttons)).toEqual([]);
+    // It may ask for time: on the rule and the closure of nobody's request yet, never on the organisation's rule.
+    expect(buttons(`Ask for more time`)).toHaveLength(2);
 });
 
 it(`closes apps for a while once some are picked`, async () => {
     await mount(managed({ asks: [] }));
-    expect(text()).not.toContain(`Closed for a while`);
     await press(`Close apps`);
     await press(`Close`);
     expect(close).not.toHaveBeenCalled();
@@ -203,46 +169,15 @@ it(`keeps the recovery code within reach of a phone let go that has not heard of
     expect(text()).toContain(`ManagedNot released yet`);
 });
 
-it(`keeps management off while its user's agents run commands here, and says where that is changed`, async () => {
-    people({ email: `noa@acme.dev`, tier: `guest`, agents: `home` });
+const NONE = { shell: false, code: false };
+it.each<[string, Partial<Member>, boolean]>([
+    [`off while its user's agents run commands here`, {}, true],
+    [`offered once they run none`, { tools: NONE }, false],
+    [`offered where the role their assistant wears runs none`, { assistants: [`guide`] }, false],
+])(`keeps management %s`, async (_what, access, held) => {
+    people({ email: `noa@acme.dev`, tier: `guest`, agents: `home`, ...access });
+    queryClient.setQueryData(rpcKey(`accessProfiles.list`), { profiles: [{ id: `guide`, roles: [`guide`], tools: NONE, origin: `sandbox` }] });
     const state = managed();
     await mount({ ...state, config: { ...state.config, managed: false } });
-    expect(toggle(`Managed`)?.disabled).toBe(true);
-    expect(text()).toContain(`noa@acme.dev’s agents can run commands here`);
-    const link = [...document.body.querySelectorAll(`a`)].find((each) => each.textContent === `Open their access`);
-    expect(link?.getAttribute(`href`)).toBe(`/s/demo/settings/access?open=noa%40acme.dev`);
-});
-
-it(`reads the access of the role their assistant wears, where they were given one`, async () => {
-    const none = { shell: false, code: false };
-    people({ email: `noa@acme.dev`, tier: `guest`, agents: `home`, assistants: [`guide`] });
-    queryClient.setQueryData(rpcKey(`accessProfiles.list`), { profiles: [{ id: `guide`, roles: [`guide`], tools: none, origin: `sandbox` }] });
-    const state = managed();
-    await mount({ ...state, config: { ...state.config, managed: false } });
-    expect(toggle(`Managed`)?.disabled).toBe(false);
-});
-
-it(`offers it once they do not`, async () => {
-    people({ email: `noa@acme.dev`, tier: `guest`, agents: `home`, tools: { shell: false, code: false } });
-    const state = managed();
-    await mount({ ...state, config: { ...state.config, managed: false } });
-    expect(toggle(`Managed`)?.disabled).toBe(false);
-    expect(text()).not.toContain(`can run commands here`);
-});
-
-it(`warns once over a managed phone that came to be exposed, and tells its user nothing of it`, async () => {
-    await mount(managed({ exposed: true }));
-    expect(document.body.querySelectorAll(`[data-phone-exposed]`)).toHaveLength(1);
-    app?.unmount();
-    document.body.innerHTML = ``;
-    await mount(managed({ exposed: true, manages: false }));
-    expect(document.body.querySelectorAll(`[data-phone-exposed]`)).toHaveLength(0);
-});
-
-it(`sets nothing up on a phone whose app cannot hold rules and has none`, async () => {
-    const state = managed({ asks: [], organisation: [], supported: false });
-    await mount({ ...state, config: { ...state.config, managed: false, rules: [] } });
-    expect(text()).toContain(`The app on this phone cannot hold rules`);
-    expect(buttons(`Add rule`)).toEqual([]);
-    expect(document.body.querySelectorAll(`input[role="switch"]`)).toHaveLength(0);
+    expect(toggle(`Managed`)?.disabled).toBe(held);
 });

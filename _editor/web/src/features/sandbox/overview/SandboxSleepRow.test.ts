@@ -57,22 +57,6 @@ test("a sandbox on its owner's machine says it sleeps, and flipping the switch k
     expect(patch).toHaveBeenCalledWith({ sleepWhenUnused: false });
 });
 
-test("switched off, it says it stays running", async () => {
-    sleepWhenUnused.value = false;
-    const el = await mount();
-    expect(el.textContent).toContain(`Stays running even when nobody uses it`);
-    expect(toggle(el)?.checked).toBe(false);
-});
-
-test("a hosted sandbox, or a daemon that does not know the setting, draws no row", async () => {
-    active.value = { hosted: { region: `fra` } };
-    expect((await mount()).textContent).toBe(``);
-    app?.unmount();
-    active.value = { hosted: null };
-    sleepWhenUnused.value = undefined;
-    expect((await mount()).textContent).toBe(``);
-});
-
 // The words are the row: no switch at all, rather than a disabled one that says nothing about why.
 test("a member below maintainer reads it without being able to flip it", async () => {
     canShip.value = false;

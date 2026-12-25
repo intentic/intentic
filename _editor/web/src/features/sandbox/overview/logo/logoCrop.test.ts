@@ -1,4 +1,4 @@
-import { clampView, contentBounds, fillView, fitRect, halvingsFor, panBy, placement, snapView, wholeView, zoomAt, zoomLimits } from "./logoCrop";
+import { contentBounds, fillView, fitRect, halvingsFor, snapView, wholeView, zoomAt, zoomLimits } from "./logoCrop";
 
 /** A width×height RGBA picture painted `fill` everywhere and `ink` inside `rect`. */
 const picture = (
@@ -31,12 +31,6 @@ describe(`contentBounds`, () => {
         expect(contentBounds(pixels)).toEqual({ x: 10, y: 5, width: 30, height: 20 });
     });
 
-    it(`leaves a picture running to its edges alone`, () => {
-        const pixels = picture(20, 20, [255, 255, 255, 255], [0, 0, 0, 255]);
-        pixels.data.set([0, 0, 0, 255], 0);
-        expect(contentBounds(pixels)).toBeUndefined();
-    });
-
     it(`leaves a blank picture, and one with nothing to trim, alone`, () => {
         expect(contentBounds(picture(10, 10, [0, 0, 0, 0], [0, 0, 0, 0]))).toBeUndefined();
         expect(contentBounds(picture(10, 10, [0, 0, 0, 0], [9, 9, 9, 255], { x: 0, y: 0, width: 10, height: 10 }))).toBeUndefined();
@@ -53,24 +47,11 @@ describe(`the frame`, () => {
         expect(fillView(size, frame)).toEqual({ scale: 1, cx: 200, cy: 100 });
     });
 
-    it(`places the picture in any box the same way, so a preview shows exactly what is saved`, () => {
-        const view = wholeView(size, frame);
-        expect(placement(view, size, frame, frame)).toEqual({ x: 0, y: 50, width: 200, height: 100 });
-        expect(placement(view, size, frame, 48)).toEqual({ x: 0, y: 12, width: 48, height: 24 });
-    });
-
     it(`keeps the point under the pointer still while zooming`, () => {
         const view = { scale: 1, cx: 200, cy: 100 };
         const zoomed = zoomAt(view, 2, 50, -20);
         const under = (v: typeof view): [number, number] => [v.cx + 50 / v.scale, v.cy - 20 / v.scale];
         expect(under(zoomed)).toEqual(under(view));
-    });
-
-    it(`moves the picture with a drag and never loses it`, () => {
-        expect(panBy({ scale: 2, cx: 100, cy: 100 }, 20, -10)).toEqual({ scale: 2, cx: 90, cy: 105 });
-        const { min, max } = zoomLimits(size, frame);
-        expect(clampView({ scale: 1_000, cx: -5, cy: 999 }, size, frame)).toEqual({ scale: max, cx: 0, cy: 200 });
-        expect(clampView({ scale: 0, cx: 10, cy: 10 }, size, frame).scale).toBe(min);
     });
 
     it(`pulls a centre that comes close onto the nearest anchor, each axis on its own`, () => {

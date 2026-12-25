@@ -1,11 +1,4 @@
-import {
-    CANARY_PATIENCE_MS,
-    createFanOutGovernor,
-    type HeldStart,
-    type Lane,
-    PROVEN_FOR_MS,
-    siblingNewsWords,
-} from "../fan-out-governor.js";
+import { CANARY_PATIENCE_MS, createFanOutGovernor, type HeldStart, type Lane, PROVEN_FOR_MS } from "../fan-out-governor.js";
 
 /* 2026-10-17: three children went onto a Cursor nothing had proven that day and all three were refused, the parent
    hearing of the first only after its whole fan-out was out. One goes first now; the rest wait on its answer. */
@@ -186,34 +179,6 @@ test("a held start withdrawn by a cancel never starts", async () => {
     governor.answered("sub-1");
     await settle();
     expect(fate).toEqual(["seat given back"]);
-    governor.reset();
-});
-
-test("a spawn result names what its siblings just ran into", () => {
-    const words = siblingNewsWords(
-        [{ childId: "sub-1", lane: OPUS, at: clock - 120_000, failure: "[role_forbidden] Cloud Agent is not available." }],
-        clock,
-    );
-    expect(words).toContain("`sub-1` on cursor/claude-opus-5-5, 2 min ago");
-    expect(siblingNewsWords([], clock)).toBeUndefined();
-});
-
-test("a lane a canary's patience let go is suspect again once a start on it is refused before answering", () => {
-    const governor = createFanOutGovernor(now);
-    governor.admit("sub-1", OPUS);
-    governor.answered("sub-1");
-    governor.admit("sub-2", OPUS);
-    governor.ended("sub-2", { answered: false, failure: "out of usage" });
-    governor.admit("sub-3", OPUS);
-    expect(governor.admit("sub-4", OPUS)).toMatchObject({ go: false });
-    governor.reset();
-});
-
-test("a lane any turn was just answered on needs no canary", () => {
-    const governor = createFanOutGovernor(now);
-    governor.served(OPUS);
-    expect(governor.admit("sub-1", OPUS)).toEqual({ go: true });
-    expect(governor.admit("sub-2", OPUS)).toEqual({ go: true });
     governor.reset();
 });
 

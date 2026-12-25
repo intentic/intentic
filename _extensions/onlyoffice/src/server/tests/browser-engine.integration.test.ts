@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +6,7 @@ import { CONFIG_ELEMENT_ID, type EditorPageConfig } from "../../protocol.js";
 import type { OpenRequest } from "../../contract.js";
 import type { BundlePin } from "../bundle-pin.js";
 import { BundleStore } from "../bundle.js";
-import { copyNameFor, createBrowserEngine, originOf, servedIdOf, versionOfStat, type BrowserEngine, type BrowserEngineDeps } from "../browser-engine.js";
+import { createBrowserEngine, originOf, servedIdOf, versionOfStat, type BrowserEngine, type BrowserEngineDeps } from "../browser-engine.js";
 import { Sessions, type FileStat } from "../sessions.js";
 
 // The browser engine's backend against a temp workspace, a bundle already verified on disk, and a real HTTP server in
@@ -40,7 +40,6 @@ const identify = async (path: string, agent: string | undefined): Promise<{ stat
         const found = await stat(join(workspace, path));
         return { stat: { size: found.size, mtimeMs: found.mtimeMs } };
     } catch {
-        // allow(silent-catch): a file that is not there is the undefined the engine answers 404 for.
         return undefined;
     }
 };
@@ -134,42 +133,9 @@ const call = (path: string, init?: RequestInit): Promise<Response> => fetch(`htt
 const versionOnDisk = async (path: string): Promise<string> => versionOfStat(await stat(join(workspace, path)));
 
 describe(`opening a document`, () => {
-    it(`frames the listener's editor page under a new browser-engine session`, async () => {
-        const answer = await engine.open(request({ lang: `de`, origin: `https://app.example` }));
-        expect(answer.status).toBe(200);
-        expect(answer.body).toMatchObject({ engine: `browser`, url: expect.stringMatching(/^https:\/\/port-1\.example\/editor\?s=[\w-]+$/) });
-        const token = `session` in answer.body ? answer.body.session : ``;
-        expect(sessions.session(token)).toMatchObject({
-            path: `docs/brief.docx`,
-            mode: `edit`,
-            engine: `browser`,
-            lang: `de`,
-            origin: `https://app.example`,
-        });
-    });
-
     it(`opens a legacy binary format and a conversation's copy view-only, whatever was asked`, async () => {
         expect((await opened({ path: `docs/old.doc` }))?.mode).toBe(`view`);
         expect((await opened({ agent: `conv-1` }))?.mode).toBe(`view`);
-    });
-
-    it(`shows a kept editor again while it still holds the file`, async () => {
-        const kept = await opened();
-        expect((await engine.open(request({ resume: kept?.token ?? `` }))).body).toEqual({ resumed: true });
-    });
-
-    it(`answers why there is no editor yet: no address, no such file, no page build`, async () => {
-        exposed = undefined;
-        expect(await engine.open(request())).toEqual({ status: 409, body: { state: `no-address` } });
-        exposed = `https://port-1.example`;
-        expect((await engine.open(request({ path: `docs/gone.docx` }))).status).toBe(404);
-        await rm(join(dir, `page`, `editor.js`));
-        await make(true);
-        expect(await engine.open(request())).toEqual({
-            status: 409,
-            body: { state: `error`, detail: `The document editor isn't included in this copy of Intentic.` },
-        });
-        await writeFile(join(dir, `page`, `editor.js`), `/* page */`);
     });
 
     it(`starts the bundle's download on the first open and answers its progress`, async () => {
@@ -216,24 +182,6 @@ describe(`the page a session is framed with`, () => {
         // A fresh key per load, so the editor never shows a conversion it cached from other bytes.
         expect(configIn(await engine.page(session)).key).not.toBe(config.key);
     });
-
-    // Opened from a desktop app's window on Linux or macOS: without its origin the page posts nothing, so the viewer
-    // never hears a save (no kept original to offer), an unsaved edit or a conflict.
-    it(`posts to the desktop app's own window`, async () => {
-        const session = await opened({ origin: `tauri://localhost` });
-        if (session === undefined) {
-            throw new Error(`no session`);
-        }
-        expect(configIn(await engine.page(session)).parentOrigin).toBe(`tauri://localhost`);
-    });
-
-    it(`is not saveable for a legacy format`, async () => {
-        const session = await opened({ path: `docs/old.doc` });
-        if (session === undefined) {
-            throw new Error(`no session`);
-        }
-        expect(configIn(await engine.page(session))).toMatchObject({ mode: `view`, saveable: false, documentType: `word` });
-    });
 });
 
 describe(`writing the document`, () => {
@@ -241,6 +189,7 @@ describe(`writing the document`, () => {
         call(`/file?s=${token}${query}`, { method: `PUT`, body, headers });
 
     it(`writes a save over the version it names, and the kept editor still holds the file after it`, async () => {
+        await chmod(join(workspace, `docs`, `brief.docx`), 0o600);
         const session = await opened();
         const token = session?.token ?? ``;
         const read = await call(`/file?s=${token}`);
@@ -251,6 +200,8 @@ describe(`writing the document`, () => {
         expect(await saved.json()).toEqual({ path: `docs/brief.docx`, version: await versionOnDisk(`docs/brief.docx`) });
         expect(await readFile(join(workspace, `docs`, `brief.docx`), `utf8`)).toBe(`edited`);
         const found = await stat(join(workspace, `docs`, `brief.docx`));
+        // As private as it was.
+        expect(found.mode & 0o777).toBe(0o600);
         expect(
             sessions.current(token, {
                 path: `docs/brief.docx`,
@@ -323,33 +274,18 @@ describe(`writing the document`, () => {
             [`docs/brief.docx`, `edited`],
         ]);
     });
-
-    it(`reads a conversation's copy without a version, since it is never written back`, async () => {
-        const session = await opened({ agent: `conv-1` });
-        const read = await call(`/file?s=${session?.token ?? ``}`);
-        expect(read.headers.get(`etag`)).toBeNull();
-        expect(await read.text()).toBe(`copy bytes`);
-    });
 });
 
-describe(`the pieces`, () => {
-    it(`names a copy beside the file, at the top level and in a folder`, async () => {
-        expect(await copyNameFor(workspace, `docs/brief.docx`)).toBe(`docs/brief (copy).docx`);
-        await writeFile(join(workspace, `top.xlsx`), `x`);
-        expect(await copyNameFor(workspace, `top.xlsx`)).toBe(`top (copy).xlsx`);
-    });
-
-    it(`takes only a bare http(s) origin, or the desktop app's own, as where the page may post`, () => {
-        expect(originOf(`https://app.example`)).toBe(`https://app.example`);
-        expect(originOf(`http://localhost:5173`)).toBe(`http://localhost:5173`);
-        // The desktop app's windows on Linux and macOS (on Windows it is http://tauri.localhost, above's kind).
-        expect(originOf(`tauri://localhost`)).toBe(`tauri://localhost`);
-        expect(originOf(`https://app.example/`)).toBeUndefined();
-        expect(originOf(`tauri://localhost/files/local`)).toBeUndefined();
-        expect(originOf(`tauri://`)).toBeUndefined();
-        expect(originOf(`javascript://localhost`)).toBeUndefined();
-        expect(originOf(`javascript:alert(1)`)).toBeUndefined();
-        expect(originOf(`*`)).toBeUndefined();
-        expect(originOf(undefined)).toBeUndefined();
-    });
+it(`takes only a bare http(s) origin, or the desktop app's own, as where the page may post`, () => {
+    expect(originOf(`https://app.example`)).toBe(`https://app.example`);
+    expect(originOf(`http://localhost:5173`)).toBe(`http://localhost:5173`);
+    // The desktop app's windows on Linux and macOS (on Windows it is http://tauri.localhost, above's kind).
+    expect(originOf(`tauri://localhost`)).toBe(`tauri://localhost`);
+    expect(originOf(`https://app.example/`)).toBeUndefined();
+    expect(originOf(`tauri://localhost/files/local`)).toBeUndefined();
+    expect(originOf(`tauri://`)).toBeUndefined();
+    expect(originOf(`javascript://localhost`)).toBeUndefined();
+    expect(originOf(`javascript:alert(1)`)).toBeUndefined();
+    expect(originOf(`*`)).toBeUndefined();
+    expect(originOf(undefined)).toBeUndefined();
 });

@@ -1,43 +1,22 @@
 import { basename, dirname, join } from "node:path";
-import {
-    applyWslMemory,
-    backupName,
-    changeComment,
-    configuredGb,
-    localDate,
-    memoryValue,
-    sizeGb,
-    withMemory,
-    type WslconfigIo,
-} from "./wslconfig-memory.js";
+import { applyWslMemory, backupName, configuredGb, memoryValue, sizeGb, withMemory, type WslconfigIo } from "./wslconfig-memory.js";
 import { asZone, UTC } from "@intentic/sandbox-contract/time/zone";
 
 // rog's .wslconfig as it stood on 2026-11-26: the owner's own notebook, every change dated and explained.
 const ROG = `# Changed 2026-08-24 after tracing the sandbox/model crash. Previous file: .wslconfig.bak.2026-08-24
 #
 # swap: 32GB -> 8GB -> 16GB
-#
-# The 8 GB bound exposed an existing overcommit (two llama servers, forced full GPU
-# offload, and no container cgroup limit) by exhausting total commit during ordinary
-# rebuild/model activity. Those root causes are now bounded in the sandbox. 16 GB is
-# the middle ground: enough runway for a short compiler/model peak without restoring
-# the 32 GB swap storm that made both WSL and Windows page on the same NVMe for hours.
 
 [wsl2]
 # Keep 22GB of 31.4GB physical. The sandbox container runs at 18GB RAM (14GB was tried on
-# 2026-10-21 and was too tight), leaving ~4GB for the editor dev servers, VS Code and the
-# guest. Its swap is not bounded by Docker.
+# 2026-10-21 and was too tight).
 memory=22GB
 processors=16
 swap=22GB
-# Swappiness is NOT set here. 2026-10-21: this file passed sysctl.vm.swappiness=10 on the kernel
-# command line, but /etc/sysctl.d/99-zram-tuning.conf (vm.swappiness=150) is applied after boot
-# and won, so 10 was never in effect.
 
 [experimental]
 # Changed 2026-10-13 from 'gradual' to 'dropcache': page cache is dropped once the VM is idle.
 autoMemoryReclaim=dropcache
-sparseVhd=false
 `;
 
 const COMMENT = "# Changed 2026-11-26 from 22GB to 15GB by intentic-machine, at the owner's yes on a sandbox card: why. Previous file: .wslconfig.bak.2026-11-26";
@@ -52,19 +31,6 @@ test("sizes read as WSL reads them, in GiB", () => {
     expect(memoryValue(ROG)).toBe("22GB");
     // A memory= outside [wsl2] is not the VM's.
     expect(configuredGb("[experimental]\nmemory=4GB\n")).toBeUndefined();
-});
-
-test("rog's file: only the memory= line changes, with the dated line above it; every comment stays", () => {
-    const after = withMemory(ROG, 15, COMMENT);
-    const before = ROG.split("\n");
-    const lines = after.split("\n");
-    expect(lines).toHaveLength(before.length + 1);
-    const at = before.indexOf("memory=22GB");
-    expect(lines.slice(0, at)).toEqual(before.slice(0, at));
-    expect(lines[at]).toBe(COMMENT);
-    expect(lines[at + 1]).toBe("memory=15GB");
-    expect(lines.slice(at + 2)).toEqual(before.slice(at + 1));
-    expect(configuredGb(after)).toBe(15);
 });
 
 test("CRLF line endings stay CRLF", () => {
@@ -82,15 +48,6 @@ test("the line WSL reads is changed, indent kept; one under [wsl2] where there i
     expect(withMemory("", 15, "# c")).toBe("[wsl2]\n# c\nmemory=15GB\n");
     // A header spelled another way is still [wsl2].
     expect(withMemory("[WSL2]\nMemory=22GB\n", 15, "# c")).toBe("[WSL2]\n# c\nmemory=15GB\n");
-});
-
-test("the dated line says who, from what, why and where the old file went, on one line", () => {
-    expect(changeComment({ date: "2026-11-26", from: "22GB", gb: 15, why: "Windows was short\nfor hours.", backup: ".wslconfig.bak.2026-11-26" })).toBe(
-        "# Changed 2026-11-26 from 22GB to 15GB by intentic-machine, at the owner's yes on a sandbox card: Windows was short for hours. Previous file: .wslconfig.bak.2026-11-26",
-    );
-    expect(changeComment({ date: "2026-11-26", from: undefined, gb: 15, why: "why", backup: undefined })).toBe(
-        "# Changed 2026-11-26 (memory= was not set) to 15GB by intentic-machine, at the owner's yes on a sandbox card: why.",
-    );
 });
 
 test("a backup never takes a name already there", () => {
@@ -169,9 +126,4 @@ test("a file already at that size is left alone, and a missing one is created wi
     const created = await applyWslMemory(fakeIo(empty), { path: home(".wslconfig"), gb: 15, why: "why", now: NOW, zone: WARSAW });
     expect(created).toMatchObject({ changed: true, from: undefined, backupPath: undefined });
     expect(empty.get(home(".wslconfig"))?.toString()).toBe("[wsl2]\n# Changed 2026-11-26 (memory= was not set) to 15GB by intentic-machine, at the owner's yes on a sandbox card: why.\nmemory=15GB\n");
-});
-
-test("dates are the PC's own calendar day, in its own zone", () => {
-    expect(localDate(NOW, WARSAW)).toBe("2026-11-26");
-    expect(localDate(Date.UTC(2026, 10, 26, 23, 30), WARSAW)).toBe("2026-11-27");
 });

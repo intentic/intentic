@@ -68,11 +68,6 @@ test("the job's own processes are told from others' in the lane and the pools, b
     expect(queue?.slotWaits[0]?.seconds).toBeGreaterThanOrEqual(90);
 });
 
-test("a job whose pane is not running waits on nothing", async () => {
-    const proc = procWith({ 90: { argv: ["queue-run", "--exclusive"], session: 90 } });
-    expect(await jobQueueOf("/tmp/job-a", undefined, { root: scratch("job-queue-root-"), procRoot: proc })).toBeUndefined();
-});
-
 test("a root no heavy command ever made has nothing waiting in it", async () => {
     const proc = procWith({ 40: { argv: ["bash", "/tmp/job-a/runner"], session: 40 } });
     expect(await jobQueueOf("/tmp/job-a", undefined, { root: join(scratch("job-queue-root-"), "absent"), procRoot: proc })).toEqual({

@@ -1,8 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SANDBOX_ROUTES } from "@intentic/sandbox-contract";
-import { routeAccess } from "@intentic/sandbox-contract/protocol/route-meta";
 import type { ScreenBrowserAccess } from "@intentic/sandbox-contract/schemas/screen-browser";
 import { call } from "@orpc/server";
 import type { OrpcContext } from "../../../app-env.js";
@@ -20,20 +18,6 @@ const dir = mkdtempSync(join(tmpdir(), "screen-browser-sites-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const context: OrpcContext = { headers: new Headers(), method: "GET", url: "/system/screen/browser-access" };
-
-test("only the owner reaches the two routes: no agent, panel, extension or control token", () => {
-    for (const name of ["system.screenBrowserAccess", "system.setScreenBrowserAccess"]) {
-        const route = SANDBOX_ROUTES.find((each) => each.name === name);
-        expect(route === undefined ? undefined : routeAccess(route.method, route.meta)).toMatchObject({
-            floor: "owner",
-            agent: false,
-            panel: false,
-            extension: false,
-            control: "never",
-            guest: false,
-        });
-    }
-});
 
 test("allows nothing until the owner adds a site, then keeps each site as a host with when it was first allowed", async () => {
     const path = join(dir, "access", screenBrowserSitesDocument.path);

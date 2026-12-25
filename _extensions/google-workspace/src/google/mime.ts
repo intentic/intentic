@@ -29,18 +29,23 @@ export const encodeHeader = (value: string): string =>
 
 const wrap = (base64: string): string => (base64.match(/.{1,76}/g) ?? []).join("\r\n");
 
-const headerLines = (draft: Draft, boundary: string | undefined): string[] => [
-    ...(draft.from === undefined ? [] : [`From: ${draft.from}`]),
-    `To: ${draft.to.join(", ")}`,
-    ...(draft.cc === undefined || draft.cc.length === 0 ? [] : [`Cc: ${draft.cc.join(", ")}`]),
-    ...(draft.bcc === undefined || draft.bcc.length === 0 ? [] : [`Bcc: ${draft.bcc.join(", ")}`]),
-    `Subject: ${encodeHeader(draft.subject)}`,
-    ...Object.entries(draft.headers ?? {}).map(([name, value]) => `${name}: ${value}`),
-    "MIME-Version: 1.0",
-    ...(boundary === undefined
-        ? ["Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64"]
-        : [`Content-Type: multipart/mixed; boundary="${boundary}"`]),
-];
+// A header parameter's quoted value, which a quote in the file's own name must not end.
+const quoted = (value: string): string => `"${encodeHeader(value).replaceAll(/["\\]/g, "\\$&")}"`;
+
+// Unfolded, so a line break inside an address or a quoted Message-ID can never start a header of its own.
+const headerLines = (draft: Draft, boundary: string | undefined): string[] =>
+    [
+        ...(draft.from === undefined ? [] : [`From: ${draft.from}`]),
+        `To: ${draft.to.join(", ")}`,
+        ...(draft.cc === undefined || draft.cc.length === 0 ? [] : [`Cc: ${draft.cc.join(", ")}`]),
+        ...(draft.bcc === undefined || draft.bcc.length === 0 ? [] : [`Bcc: ${draft.bcc.join(", ")}`]),
+        `Subject: ${encodeHeader(draft.subject)}`,
+        ...Object.entries(draft.headers ?? {}).map(([name, value]) => `${name}: ${value}`),
+        "MIME-Version: 1.0",
+        ...(boundary === undefined
+            ? ["Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64"]
+            : [`Content-Type: multipart/mixed; boundary="${boundary}"`]),
+    ].map((line) => line.replaceAll(/[\r\n]+\s*/g, " "));
 
 export const buildMessage = (draft: Draft, boundarySeed: string): string => {
     const attachments = draft.attachments ?? [];
@@ -59,9 +64,9 @@ export const buildMessage = (draft: Draft, boundarySeed: string): string => {
         ...attachments.map((attachment) =>
             [
                 `--${boundary}`,
-                `Content-Type: ${attachment.contentType}; name="${encodeHeader(basename(attachment.filename))}"`,
+                `Content-Type: ${attachment.contentType}; name=${quoted(basename(attachment.filename))}`,
                 "Content-Transfer-Encoding: base64",
-                `Content-Disposition: attachment; filename="${encodeHeader(basename(attachment.filename))}"`,
+                `Content-Disposition: attachment; filename=${quoted(basename(attachment.filename))}`,
                 "",
                 wrap(attachment.data.toString("base64")),
             ].join("\r\n"),

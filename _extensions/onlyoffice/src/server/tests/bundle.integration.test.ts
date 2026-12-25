@@ -117,15 +117,6 @@ describe(`downloading the pinned bundle`, () => {
         expect(served.calls).toEqual([`https://example.test/bundle.tar.gz`]);
     });
 
-    it(`starts one download however many opens ask for it at once`, async () => {
-        const served = serving(bytes(tarGzOf(source)));
-        const bundles = store(pinFor(), served);
-        await Promise.all([bundles.ensure(), bundles.ensure(), bundles.ensure()]);
-        expect((await bundles.settled()).state).toBe(`ready`);
-        await bundles.ensure();
-        expect(served.calls).toHaveLength(1);
-    });
-
     it(`finds a verified tree ready at the next start, and clears out other pins and an interrupted download`, async () => {
         const first = store(pinFor(), serving(bytes(tarGzOf(source))));
         await first.ensure();

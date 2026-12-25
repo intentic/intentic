@@ -64,7 +64,7 @@ export const answeringUi = (process: UiProcess, json: boolean): Ui => {
  * stderr line on a pipe (the desktop app shows what follows `error: `), and exit 1. Done here rather than in stricli's
  * `exceptionWhileRunningCommand`, which can only return a string that stricli then prints on a line of its own.
  */
-export const failRun = (context: CommandContext, error: unknown): void => {
+const failRun = (context: CommandContext, error: unknown): void => {
     machineUi(context.process).fail(agentException(error));
     markFailed(context);
 };

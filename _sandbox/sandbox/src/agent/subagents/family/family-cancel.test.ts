@@ -43,22 +43,18 @@ describe("what stopping one child takes", () => {
         ...over,
     });
 
-    it("cancels a supervised child that runs, waits to start, or waits on a booked re-run, as its parent would", () => {
-        expect(cancelMoveFor(tracked({ running: true }))).toEqual({ kind: "cancel" });
-        expect(cancelMoveFor(tracked({ paused: true }))).toEqual({ kind: "cancel" });
-    });
-
-    it("leaves a finished child, and one waiting on the owner's card, which is theirs to decline", () => {
-        expect(cancelMoveFor(tracked())).toEqual({ kind: "none" });
-        expect(cancelMoveFor(tracked({ running: true, heldForOwner: true }))).toEqual({ kind: "none" });
-    });
-
-    it("stops the sandbox's turn and drops its booking on a child the daemon lost track of across a restart", () => {
-        expect(cancelMoveFor(untracked({ sandboxRun: true }))).toEqual({ kind: "halt", stop: true, drop: false });
-        expect(cancelMoveFor(untracked({ bookedRerun: true }))).toEqual({ kind: "halt", stop: false, drop: true });
-        expect(cancelMoveFor(untracked({ sandboxRun: true, bookedRerun: true }))).toEqual({ kind: "halt", stop: true, drop: true });
-        // Nothing of the sandbox's runs or is booked: a person's own turn in its chat, or nothing at all.
-        expect(cancelMoveFor(untracked())).toEqual({ kind: "none" });
+    it.each([
+        ["runs", tracked({ running: true }), { kind: "cancel" }],
+        ["waits on a booked re-run", tracked({ paused: true }), { kind: "cancel" }],
+        ["has finished", tracked(), { kind: "none" }],
+        // The owner's card is theirs to decline.
+        ["waits on the owner's card", tracked({ running: true, heldForOwner: true }), { kind: "none" }],
+        // Lost track of across a restart: the sandbox's turn stops and its booking drops, a person's own turn does not.
+        ["runs a lost turn of the sandbox's", untracked({ sandboxRun: true, bookedRerun: true }), { kind: "halt", stop: true, drop: true }],
+        ["has only a lost booking", untracked({ bookedRerun: true }), { kind: "halt", stop: false, drop: true }],
+        ["runs nothing of the sandbox's", untracked(), { kind: "none" }],
+    ] as const)("decides for a child that %s", (_what, standing, move) => {
+        expect(cancelMoveFor(standing)).toEqual(move);
     });
 
     it("lists only the members with something to stop, nearer generations first", () => {
@@ -86,12 +82,5 @@ describe("the mark that keeps stopped endings from waking a child with children"
         expect(familyEnded(conversations, "a", 1_000 + 60_000)).toBe(true);
         expect(familyEnded(conversations, "b", 1_000)).toBe(false);
         expect(familyEnded(conversations, "a", 1_000 + 2 * 60_000)).toBe(false);
-    });
-
-    it("goes with the conversation it marks", async () => {
-        const { conversations } = memoryFleet();
-        markFamilyEnded(conversations, "a", 1_000);
-        await conversations.dispose(["a"]);
-        expect(familyEnded(conversations, "a", 1_000)).toBe(false);
     });
 });

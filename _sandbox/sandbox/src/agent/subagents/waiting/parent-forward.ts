@@ -14,6 +14,7 @@ import { fitWaitAnswer, reportBoundOf } from "./report-bound.js";
 import { childNamed } from "./wait-targets.js";
 import { RECEIPTED_TOOLS } from "../retries/call-receipts.js";
 import { payloadHash, toJson } from "../retries/mutation-receipts.js";
+import { WAIT_MAX_S, waitSeconds } from "./wait-tool.js";
 import { WORDS_SAID, wordsSaid } from "./work-wait.js";
 import { opt } from "../../../opt.js";
 
@@ -44,20 +45,18 @@ export const PARENT_RUN_TOOLS: ReadonlySet<string> = new Set([
 const ANSWER_MARGIN_MS = 60_000;
 // A call that does not wait (a spawn's placement and admission, a send that moves a child) is answered well within this.
 const PLAIN_CALL_MS = 300_000;
-// The wait tool's own default and ceiling (wait-tool.ts), and fanout_status's ceiling (script-run-tools.ts).
-const WAIT_DEFAULT_S = 600;
-const WAIT_MAX_S = 1800;
 
-const NumberField = z.object({ timeoutSeconds: z.number().optional(), waitSeconds: z.number().optional() }).partial();
+const NumberField = z.object({ timeoutSeconds: z.number().optional(), waitSeconds: z.number().optional() });
 
 /** How long the parent is given to answer this call: the call's own wait, clamped as the tool clamps it, and a margin. */
 export const callDeadlineMs = (tool: string, args: ToolArgs): number => {
     const asked = NumberField.safeParse(args);
     const fields = asked.success ? asked.data : {};
     if (tool === "wait") {
-        return Math.min(Math.max(5, fields.timeoutSeconds ?? WAIT_DEFAULT_S), WAIT_MAX_S) * 1000 + ANSWER_MARGIN_MS;
+        return waitSeconds(fields.timeoutSeconds) * 1000 + ANSWER_MARGIN_MS;
     }
     if (tool === "fanout_status") {
+        // Its ceiling is the wait's (script-run-tools.ts).
         return Math.min(Math.max(0, fields.waitSeconds ?? 0), WAIT_MAX_S) * 1000 + ANSWER_MARGIN_MS;
     }
     return PLAIN_CALL_MS;
@@ -146,11 +145,16 @@ const noteCutOff = (deps: ParentSubagentsDeps, call: ForwardedCall, cut: boolean
 
 const WaitArgsSchema = z.object({ target: z.string().optional(), targets: z.array(z.string()).optional() });
 
-// A wait's answer, for the outcome it names; its reports are bounded on its text (report-bound.ts fitWaitAnswer).
+// A wait's answer: its JSON, and the outcome it names (undefined where it names none).
 const ReportedSchema = z.looseObject({ outcome: z.string().optional() });
 const TextBlockSchema = z.object({ type: z.literal("text"), text: z.string() });
+const saidIn = (block: RunnerSubagentResult["content"][number] | undefined): { readonly json: string; readonly outcome: string | undefined } | undefined => {
+    const read = TextBlockSchema.safeParse(block);
+    const said = read.success ? parseJsonWith(read.data.text, ReportedSchema) : undefined;
+    return read.success && said !== undefined ? { json: read.data.text, outcome: said.outcome } : undefined;
+};
 
-// The wait's answer as relayed, with the outcome it names (undefined where it names none).
+// A wait's answer as relayed, with the outcome it names.
 interface Bounded {
     readonly result: ToolResult;
     readonly outcome: string | undefined;
@@ -160,13 +164,11 @@ interface Bounded {
 const boundedHere = (deps: ParentSubagentsDeps, result: RunnerSubagentResult): Bounded => {
     // SAFETY: the door relays the parent's tool result, content blocks the SDK's own tools produced.
     const relayed = result as ToolResult;
-    const first = TextBlockSchema.safeParse(result.content[0]);
-    const json = first.success ? first.data.text : undefined;
-    const said = json === undefined ? undefined : parseJsonWith(json, ReportedSchema);
-    if (json === undefined || said === undefined) {
+    const said = saidIn(result.content[0]);
+    if (said === undefined) {
         return { result: relayed, outcome: undefined };
     }
-    const fitted = fitWaitAnswer(json, { logsDir: deps.logsDir }, reportBoundOf(deps.conversationId));
+    const fitted = fitWaitAnswer(said.json, { logsDir: deps.logsDir }, reportBoundOf(deps.conversationId));
     return { result: { ...relayed, content: [{ type: "text", text: fitted }, ...relayed.content.slice(1)] }, outcome: said.outcome };
 };
 
@@ -301,13 +303,6 @@ const liveHere = (deps: ParentSubagentsDeps, name: "any" | "all"): readonly stri
     ...(name === "any" ? runningJobsOf(deps.conversations, deps.conversationId).map((job) => job.id) : []),
 ];
 
-// The outcome a wait served here answers with.
-const OutcomeSchema = z.looseObject({ outcome: z.string().optional() });
-const outcomeOf = (result: ToolResult): string | undefined => {
-    const first = TextBlockSchema.safeParse(result.content[0]);
-    return first.success ? parseJsonWith(first.data.text, OutcomeSchema)?.outcome : undefined;
-};
-
 const PARENT_SILENT =
     "The sandbox this conversation runs for did not answer, so its subagents were not waited on: this answer is about the work running here only.";
 
@@ -325,18 +320,14 @@ const raceWait = async (
     const stop = new AbortController();
     const signal = AbortSignal.any([deps.signal, stop.signal]);
     const waits = (Array.isArray(local) ? local : [local]).map((args: ToolArgs) => waitOn(signal).handler(args, extra));
-    const here = Promise.race(waits).then((result) => ({ side: "here" as const, result, outcome: outcomeOf(result) }));
+    const here = Promise.race(waits).then((result) => ({ side: "here" as const, result, outcome: saidIn(result.content[0])?.outcome }));
     const there = askParent(deps, "wait", remote, signal).then((reply) => ({ side: "parent" as const, reply }));
     const first = await Promise.race([here, there]);
     if (first.side === "here" && first.outcome !== "unknown-target") {
         stop.abort();
         return first.result;
     }
-    if (first.side === "parent" && first.reply.kind === "result" && first.reply.outcome !== "unknown-target") {
-        stop.abort();
-        return first.reply.result;
-    }
-    if (first.side === "parent" && first.reply.kind === "said" && first.reply.unreachable !== true) {
+    if (first.side === "parent" && ((first.reply.kind === "result" && first.reply.outcome !== "unknown-target") || (first.reply.kind === "said" && first.reply.unreachable !== true))) {
         stop.abort();
         return first.reply.result;
     }

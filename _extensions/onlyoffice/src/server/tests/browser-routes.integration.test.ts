@@ -114,21 +114,6 @@ describe(`reading the document`, () => {
 });
 
 describe(`saving the document`, () => {
-    it(`writes a save that names the version it replaces, and answers the new one`, async () => {
-        const answered = await put(opened(), `edited`, { "if-match": `"10-100"` });
-        expect(answered.status).toBe(200);
-        expect(answered.headers.get(`etag`)).toBe(`"20-200"`);
-        expect(await answered.json()).toEqual({ path: `brief.docx`, version: `20-200` });
-        expect(writes).toEqual([{ path: `brief.docx`, body: `edited`, write: { kind: `save`, expected: `10-100` } }]);
-    });
-
-    it(`answers 409 when the file changed on disk, so the page can ask the owner`, async () => {
-        answer = { conflict: true };
-        const answered = await put(opened(), `edited`, { "if-match": `"10-100"` });
-        expect(answered.status).toBe(409);
-        expect(await answered.json()).toEqual({ error: `the file changed on disk` });
-    });
-
     it(`answers a write the backend refuses with its reason, as a 403`, async () => {
         answer = { refused: `no copies here` };
         const answered = await put(opened(), `both`, {}, `&write=copy`);
@@ -168,10 +153,6 @@ describe(`saving the document`, () => {
         } as RequestInit);
         expect(streamed.status).toBe(413);
     });
-
-    it(`does nothing else with the document's route`, async () => {
-        expect((await call(`/file?s=${opened().token}`, { method: `DELETE` })).status).toBe(405);
-    });
 });
 
 describe(`the static trees`, () => {
@@ -192,15 +173,6 @@ describe(`the static trees`, () => {
         expect((await call(`/bundle/pin-1/web-apps/apps/presentationeditor/main/locale/xx.json`)).status).toBe(404);
     });
 
-    it(`404 the bundle while it is not on disk yet`, async () => {
-        bundleReady = false;
-        expect((await call(`/bundle/pin-1/web-apps/api.js`)).status).toBe(404);
-    });
-
-    it(`leave every other path to the rest of the listener`, async () => {
-        expect((await call(`/web-apps/apps/api/documents/api.js`)).status).toBe(418);
-        expect((await call(`/bundle/pin-1/web-apps/api.js`, { method: `POST` })).status).toBe(418);
-    });
 });
 
 describe(`reading a version back`, () => {

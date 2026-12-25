@@ -150,11 +150,11 @@ export const createSlotHolder = (context: FleetContext, takeOne: TakeLock = take
 };
 
 // The round: a look every SLOTS_LOOK_MS, and on stop every slot handed back, so no slot outlives the service.
-export const startSlots = (context: FleetContext, takeOne: TakeLock = takeLock): Rounds => {
+export const startSlots = (context: FleetContext): Rounds => {
     if (!context.config.slots.enabled) {
         return { stop: () => undefined, running: () => false };
     }
-    const holder = createSlotHolder(context, takeOne);
+    const holder = createSlotHolder(context, takeLock);
     const rounds = startRounds("ci-fleet slots", context.log, FIRST_LOOK_MS, () => SLOTS_LOOK_MS, holder.look);
     return {
         stop: () => {

@@ -37,12 +37,21 @@ const TYPES: Readonly<Record<string, string>> = {
     woff2: `font/woff2`,
 };
 
+// A stray `%` is the entry's own name (`50% off.png`), not a reason to refuse the book.
+const decoded = (href: string): string => {
+    try {
+        return decodeURIComponent(href);
+    } catch {
+        return href;
+    }
+};
+
 /**
  * A zip path for `href` as written inside `base`'s file. Hrefs are URL-encoded and may climb out of their own
  * directory; zip entries are neither encoded nor relative, so both have to be undone before a lookup.
  */
 export const resolveHref = (base: string, href: string): string => {
-    const clean = decodeURIComponent(href.split(`#`)[0] ?? ``);
+    const clean = decoded(href.split(`#`)[0] ?? ``);
     if (clean === ``) {
         return ``;
     }

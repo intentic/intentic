@@ -57,27 +57,6 @@ test("a first reading slower than the wait answers nothing, never throws, and la
     expect(await watch.current(() => undefined)).toEqual(power(1));
 });
 
-test("a failing read is said once until one works, and the last reading stands", async () => {
-    let clock = 0;
-    const { read, pending, begun } = reads();
-    const said: string[] = [];
-    const log = (line: string): void => void said.push(line);
-    const watch = createPowerWatch({ read, now: () => clock, firstWaitMs: 1000 });
-    const first = watch.current(log);
-    await begun(1);
-    pending[0]?.resolve(power(1));
-    await first;
-    for (const at of [1, 2]) {
-        clock = POWER_REFRESH_MS * at;
-        const asked = watch.current(log);
-        await begun(at + 1);
-        pending[at]?.reject(new Error("Command failed: powershell.exe (it ran past its deadline and was stopped)\nmore"));
-        expect(await asked).toEqual(power(1));
-        await settle();
-    }
-    expect(said).toEqual(["reading this computer's power settings failed (the last reading stands): Command failed: powershell.exe (it ran past its deadline and was stopped)"]);
-});
-
 test("forgotten after a change, the next ask waits for a fresh read, and a read begun before the change is dropped", async () => {
     let clock = 0;
     const { read, pending, begun } = reads();

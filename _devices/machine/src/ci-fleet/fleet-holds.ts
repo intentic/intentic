@@ -18,7 +18,7 @@ const HoldEntrySchema = z.object({
     after: z.enum(["stay", "start"]).default("stay"),
 });
 
-export const HoldsSchema = z.record(z.string(), HoldEntrySchema);
+const HoldsSchema = z.record(z.string(), HoldEntrySchema);
 export type Holds = z.infer<typeof HoldsSchema>;
 
 const holdsPath = (stateDir: string): string => join(stateDir, "holds.json");

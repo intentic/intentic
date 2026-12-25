@@ -294,12 +294,7 @@ export interface SyncState {
 // The state as written. A missing file is an EMPTY pairing list, not an error: every caller has a real answer
 // for "nothing has ever been paired here". A file that EXISTS and won't parse is a genuine fault and propagates.
 export const readState = async (): Promise<SyncState> => {
-    const raw = await readFile(configPath, "utf8").catch((error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") {
-            return undefined;
-        }
-        throw error;
-    });
+    const raw = await readFile(configPath, "utf8").catch(undefinedIfMissing);
     if (raw === undefined) {
         return { pairings: [] };
     }
@@ -442,10 +437,6 @@ const withPairing = (pairings: readonly Pairing[], pairing: Pairing): Pairing[] 
 export const removePairing = async (key: string): Promise<void> =>
     await updateState((state) => ({ pairings: state.pairings.filter((held) => pairingKey(held) !== key) }));
 
-// Every pairing of one sandbox, which share its enrollment: what a revoked enrollment takes with it.
-export const removeSandboxPairings = async (sandboxId: string): Promise<void> =>
-    await updateState((state) => ({ pairings: state.pairings.filter((held) => held.sandboxId !== sandboxId) }));
-
 // One pairing's record rewritten, by its key; every other pairing as it is.
 const updatePairing = async (key: string, change: (held: Pairing) => Pairing): Promise<void> =>
     await updateState((state) => ({ pairings: state.pairings.map((held) => (pairingKey(held) === key ? change(held) : held)) }));
@@ -457,36 +448,28 @@ const updatePairing = async (key: string, change: (held: Pairing) => Pairing): P
 export const setMirrorOff = async (key: string, off: boolean): Promise<void> =>
     await updatePairing(key, (held) => ({ ...held, mirrorOff: off ? true : undefined }));
 
-// A pairing with its two per-port answers: a list is absent rather than empty, so a pairing carrying the resting state
-// carries no field for it.
-const withPortChoices = (rest: Omit<Pairing, "ignoredPorts" | "includedPorts">, ignoredPorts: readonly number[], includedPorts: readonly number[]): Pairing =>
-    Object.assign({ ...rest }, ignoredPorts.length > 0 ? { ignoredPorts } : undefined, includedPorts.length > 0 ? { includedPorts } : undefined);
+// One port put on one of a pairing's two per-port lists, or taken off it; putting it on one takes it off the other, so
+// the two never both hold a number. Stored sorted and deduped, since each is read as a set and shown as a list, and a
+// list is absent rather than empty: a pairing in the resting state carries no field for it.
+const setPortChoice = async (key: string, list: "ignoredPorts" | "includedPorts", port: number, on: boolean): Promise<void> =>
+    await updatePairing(key, (held) => {
+        const { ignoredPorts = [], includedPorts = [], ...rest } = held;
+        const next = { ignoredPorts, includedPorts };
+        const other = list === "ignoredPorts" ? "includedPorts" : "ignoredPorts";
+        const without = (ports: readonly number[]): number[] => ports.filter((held_port) => held_port !== port);
+        next[list] = on ? [...without(next[list]), port].toSorted((a, b) => a - b) : without(next[list]);
+        next[other] = on ? without(next[other]) : next[other];
+        return Object.assign({ ...rest }, next.ignoredPorts.length > 0 ? { ignoredPorts: next.ignoredPorts } : undefined, next.includedPorts.length > 0 ? { includedPorts: next.includedPorts } : undefined);
+    });
 
 // One port this device is not to take, the per-port form of the switch above. Machine-side because the conflict is
 // the device's: a number is contended on THIS localhost and free on the next one, so the same sandbox mirrors it
-// everywhere else. Stored sorted and deduped, since it is read as a set and shown as a list.
-export const setPortIgnored = async (key: string, port: number, ignored: boolean): Promise<void> =>
-    await updatePairing(key, (held) => {
-        // Destructured away rather than set to undefined: the key is absent when nothing is ignored, so a
-        // pairing carrying the resting state carries no field for it either.
-        const { ignoredPorts = [], includedPorts = [], ...rest } = held;
-        const kept = ignoredPorts.filter((held_port) => held_port !== port);
-        const next = ignored ? [...kept, port].toSorted((a, b) => a - b) : kept;
-        const including = ignored ? includedPorts.filter((held_port) => held_port !== port) : includedPorts;
-        return withPortChoices(rest, next, including);
-    });
+// everywhere else.
+export const setPortIgnored = async (key: string, port: number, ignored: boolean): Promise<void> => await setPortChoice(key, "ignoredPorts", port, ignored);
 
 // One port an agent's own job holds, mirrored here all the same: the opposite answer to the default (mirror.ts
-// mirrorsByDefault), kept the way an ignored port is. Including a port also stops ignoring it, and ignoring one stops
-// including it, so the two lists never both hold a number.
-export const setPortIncluded = async (key: string, port: number, included: boolean): Promise<void> =>
-    await updatePairing(key, (held) => {
-        const { includedPorts = [], ignoredPorts = [], ...rest } = held;
-        const kept = includedPorts.filter((held_port) => held_port !== port);
-        const next = included ? [...kept, port].toSorted((a, b) => a - b) : kept;
-        const ignoring = included ? ignoredPorts.filter((held_port) => held_port !== port) : ignoredPorts;
-        return withPortChoices(rest, ignoring, next);
-    });
+// mirrorsByDefault).
+export const setPortIncluded = async (key: string, port: number, included: boolean): Promise<void> => await setPortChoice(key, "includedPorts", port, included);
 
 // Clearing derived residue, off. Local and durable for the same reason mirroring's switch is: it decides what this
 // agent may delete on THIS device, so it has to hold through a restart and while the sandbox is unreachable.
@@ -529,31 +512,23 @@ export const pruneBridgeHolds = async (key: string, repos: readonly string[]): P
         return next.length === 0 ? rest : { ...rest, bridgeHolds: next };
     });
 
-// The sandbox's pairing rewritten: what is true of the SANDBOX (that it is gone, since when it has not answered, which
-// slug ic keeps it under), by its id.
-const updateSandboxPairings = async (sandboxId: string, change: (held: Pairing) => Pairing): Promise<void> =>
-    await updateState((state) => ({ pairings: state.pairings.map((held) => (held.sandboxId === sandboxId ? change(held) : held)) }));
-
-// Whether the sandbox pushes its changes, on all of its pairings at once. Answers the keys of the pairings whose record
-// moved, which are the ones whose sessions are no longer what this build would make.
-export const setChangeSignal = async (sandboxId: string, pushes: boolean, now: number = Date.now()): Promise<string[]> => {
-    const moved: string[] = [];
-    await updateSandboxPairings(sandboxId, (held) => {
-        if ((held.changeSignalSince !== undefined) === pushes) {
-            return held;
-        }
-        moved.push(pairingKey(held));
-        return { ...held, changeSignalSince: pushes ? now : undefined };
+// Whether the sandbox pushes its changes. Answers whether the record moved: the pairing's session is then no longer what
+// this build would make.
+export const setChangeSignal = async (sandboxId: string, pushes: boolean): Promise<boolean> => {
+    let moved = false;
+    await updatePairing(sandboxId, (held) => {
+        moved = (held.changeSignalSince !== undefined) !== pushes;
+        return moved ? { ...held, changeSignalSince: pushes ? Date.now() : undefined } : held;
     });
     return moved;
 };
 
-// The sandbox's fate on all of its pairings at once; undefined clears it (the sandbox answered again).
+// The sandbox's fate; undefined clears it (the sandbox answered again).
 export const setSandboxGone = async (
     sandboxId: string,
     gone: { readonly since: number; readonly checkedAt: number; readonly by: GoneWitness } | undefined,
 ): Promise<void> =>
-    await updateSandboxPairings(sandboxId, (held) => ({
+    await updatePairing(sandboxId, (held) => ({
         ...held,
         goneSince: gone?.since,
         goneCheckedAt: gone?.checkedAt,
@@ -561,19 +536,19 @@ export const setSandboxGone = async (
     }));
 
 export const setUnreachableSince = async (sandboxId: string, since: number | undefined): Promise<void> =>
-    await updateSandboxPairings(sandboxId, (held) => ({ ...held, unreachableSince: since }));
+    await updatePairing(sandboxId, (held) => ({ ...held, unreachableSince: since }));
 
-// The container a docker sandbox's pairings reach, away or back (gone-watch.ts `checkContainers`).
+// The container a docker pairing reaches, away or back (gone-watch.ts `checkContainers`).
 export const setContainerAway = async (sandboxId: string, away: ContainerAway | undefined): Promise<void> =>
-    await updateSandboxPairings(sandboxId, (held) => ({ ...held, containerAway: away }));
+    await updatePairing(sandboxId, (held) => ({ ...held, containerAway: away }));
 
 export const setIcSlug = async (sandboxId: string, slug: string): Promise<void> =>
-    await updateSandboxPairings(sandboxId, (held) => ({ ...held, icSlug: slug }));
+    await updatePairing(sandboxId, (held) => ({ ...held, icSlug: slug }));
 
 // A docker pairing moved onto ssh: the sandbox no longer runs in this machine's engine but still answers at its address
-// (gone.ts `dockerStep`). Every pairing of the sandbox moves, since they share one way of reaching it.
+// (gone.ts `dockerStep`).
 export const moveSandboxToSsh = async (sandboxId: string): Promise<void> =>
-    await updateSandboxPairings(sandboxId, (held) => {
+    await updatePairing(sandboxId, (held) => {
         const { transport: _transport, container: _container, ...rest } = held;
         return rest;
     });

@@ -34,17 +34,21 @@ describe("handoverAsked", () => {
 describe("askHandover", () => {
     it("waits for the holder to leave by itself, and stops nothing", async () => {
         const path = fresh();
-        let polls = 0;
+        let asked = false;
         const stopped: number[] = [];
         const ended = await askHandover(7, {
             path,
             pollMs: 5,
             waitMs: 1_000,
             // The boot agent reads the request at its next tick and releases the pidfile.
-            holderNow: async () => await Promise.resolve((polls += 1) < 3 ? 7 : undefined),
+            holderNow: async () => {
+                asked = await handoverAsked({ path });
+                return asked ? undefined : 7;
+            },
             stop: async (pid) => void stopped.push(await Promise.resolve(pid)),
         });
         expect(ended).toBe("left");
+        expect(asked).toBe(true);
         expect(stopped).toEqual([]);
         expect(existsSync(path)).toBe(false);
     });
@@ -62,21 +66,5 @@ describe("askHandover", () => {
         expect(ended).toBe("stopped");
         expect(stopped).toEqual([7]);
         expect(existsSync(path)).toBe(false);
-    });
-
-    it("writes a request the boot agent reads as asked while it waits", async () => {
-        const path = fresh();
-        let seen = false;
-        await askHandover(7, {
-            path,
-            pollMs: 5,
-            waitMs: 1_000,
-            holderNow: async () => {
-                seen = await handoverAsked({ path });
-                return seen ? undefined : 7;
-            },
-            stop: async () => await Promise.resolve(),
-        });
-        expect(seen).toBe(true);
     });
 });

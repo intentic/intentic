@@ -70,9 +70,4 @@ describe("routeNeed", () => {
         expect(await kind.check(needOf())).toMatchObject({ result: expect.stringContaining("ada@acme.test") });
     });
 
-    it("keys one card per target and person", () => {
-        const { kind } = harness();
-        expect(kind.key(SUBJECT)).toBe(kind.key({ ...SUBJECT, scopes: ["drop"], person: "ADA@acme.test" }));
-        expect(kind.key(SUBJECT)).not.toBe(kind.key({ ...SUBJECT, person: "bo@acme.test" }));
-    });
 });

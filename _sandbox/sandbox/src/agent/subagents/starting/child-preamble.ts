@@ -137,10 +137,10 @@ const toolLines = ({ tools }: ChildPreambleFacts): string[] => {
 const EVIDENCE = /\b(?:screenshots?|screen captures?|recordings?|videos?|artifacts?|evidence)\b/iu;
 
 /** Whether the parent's brief asks for evidence, the one case the note names a folder for it. */
-export const asksForEvidence = (brief: string): boolean => EVIDENCE.test(brief);
+const asksForEvidence = (brief: string): boolean => EVIDENCE.test(brief);
 
 /** The note's text, from facts already read. */
-export const childPreambleText = (facts: ChildPreambleFacts): string =>
+const childPreambleText = (facts: ChildPreambleFacts): string =>
     [
         CHILD_NOTE_HEADER,
         "",

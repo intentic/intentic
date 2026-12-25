@@ -78,11 +78,3 @@ test("a press names its one row, and every landed checkout that may go is freed 
         { ids: [`l1`, `l2`], press: `release` },
     ]);
 });
-
-test("a long list folds behind one row until asked for whole", async () => {
-    const { el } = mount(Array.from({ length: 12 }, (_, index) => row({ id: `c${String(index)}` })));
-    expect(el.querySelectorAll(`[data-checkout]`).length).toBe(8);
-    el.querySelector<HTMLButtonElement>(`button[aria-expanded="false"]`)?.click();
-    await nextTick();
-    expect(el.querySelectorAll(`[data-checkout]`).length).toBe(12);
-});

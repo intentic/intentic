@@ -1,3 +1,4 @@
+import { clamp } from "@intentic/base/format";
 import type { BrowserViewServerMessage, InspectedElement, PictureRect, PictureSize } from "@intentic/sandbox-contract/browser-wire";
 import type { BrowserContext, CDPSession, Page } from "playwright";
 import { z } from "zod";
@@ -115,8 +116,6 @@ const readViewport = async (session: CDPSession): Promise<{ readonly viewport: P
     const parsed = ViewportSchema.safeParse(read?.result.value);
     return parsed.success ? { viewport: { width: parsed.data[0], height: parsed.data[1] }, title: parsed.data[2], url: parsed.data[3] } : undefined;
 };
-
-const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value));
 
 // The page's own rectangle for a part of the picture: the picture is the viewport, so it is the same share of it.
 const pageRectOf = (rect: PictureRect, picture: PictureSize, viewport: PictureSize): PictureRect => {

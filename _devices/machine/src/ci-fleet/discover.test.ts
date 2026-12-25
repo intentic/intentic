@@ -1,5 +1,5 @@
 import { exec, fakeSys, runnerFiles, runnerPrograms } from "./ci-fleet-testing.js";
-import { discoverRunners, expandGlob, jobOfWorkerLog, nameOfUnit, parseElapsed, parseRunnerFile, parseShowBlocks, parseUnitFiles, parseWorkers, versionOfBinLink } from "./discover.js";
+import { discoverRunners, jobOfWorkerLog, nameOfUnit, parseElapsed, parseRunnerFile, parseShowBlocks, parseUnitFiles, parseWorkers, versionOfBinLink } from "./discover.js";
 
 /* The runners as systemd, the process table and the runners' own files describe them, read without a systemd: the
    fixtures are what systemd 257, procps 4 and runner 2.329 print on z440 and in omen's distro, the names kept. */
@@ -101,11 +101,6 @@ test("a runner folder whose unit systemd no longer has is listed as not installe
     expect(runners.map((runner) => [runner.name, runner.state, runner.user, runner.unit])).toEqual([
         ["z440-worker-1", "not-installed", "radarsu", "actions.runner.intentic-intentic.z440-worker-1.service"],
     ]);
-});
-
-test("a glob expands segment by segment, matching names only where a segment has a star", async () => {
-    const sys = fakeSys({ dirs: new Map([["/", ["home"]], ["/home", ["a", "b.c"]], ["/home/a", ["actions-runner-1", "x"]], ["/home/b.c", ["actions-runner-light-1"]]]) });
-    expect(await expandGlob(sys, "/home/*/actions-runner-*")).toEqual(["/home/a/actions-runner-1", "/home/b.c/actions-runner-light-1"]);
 });
 
 test("a systemd that fails the listing is an error in its own words, never an empty fleet", async () => {

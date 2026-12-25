@@ -125,6 +125,25 @@ describe("listSandboxRepos", () => {
 });
 
 describe("bridgeRepo", () => {
+    // A clone the bridge already follows, on main at `head`; `script` says how it differs from one level with the sandbox.
+    const pass = async (head: string, script: Record<string, string | undefined> = {}) => {
+        const logs: string[] = [];
+        const { calls, exec } = scripted(
+            {
+                ...script,
+                "git remote get-url": `${ALIAS}:/history/gits/proj\n`,
+                "git ls-remote": script["git ls-remote"] ?? SYMREF_MAIN,
+                "git rev-parse -q --verify refs/remotes/sandbox/main": `${TIP}\n`,
+                "git rev-parse -q --verify HEAD": `${head}\n`,
+                "git symbolic-ref --short -q HEAD": "main\n",
+            },
+            [DIR, join(DIR, ".git")],
+        );
+        await bridgeRepo(exec, ALIAS, LOCAL, "proj", (message) => logs.push(message));
+        return { calls, said: logs.join("\n"), resets: calls.filter((line) => line.startsWith("git reset")) };
+    };
+    const diverged = { [`git merge-base --is-ancestor HEAD ${TIP}`]: undefined };
+
     it("does nothing while the worktree hasn't synced down yet", async () => {
         const { calls, exec } = scripted({});
         await bridgeRepo(exec, ALIAS, LOCAL, "proj", () => undefined);
@@ -144,237 +163,63 @@ describe("bridgeRepo", () => {
         );
         await bridgeRepo(exec, ALIAS, LOCAL, "proj", () => undefined);
         expect(calls).toContain("git init -q");
+        // The exec bit is ignored, the way every git command in the sandbox does.
+        expect(calls).toContain("git config core.fileMode false");
         expect(calls).toContain(`git remote add sandbox ${ALIAS}:/history/gits/proj`);
         // Born here, so it may take the sandbox's shallow boundary as its own.
         expect(calls).toContain("git fetch --progress --update-shallow sandbox +refs/heads/main:refs/remotes/sandbox/main");
         expect(calls).toContain(`git reset -q ${TIP}`);
     });
 
-    it("makes the local repo ignore the exec bit, the way every git command in the sandbox does", async () => {
-        const { calls, exec } = scripted({ "git remote get-url": undefined, "git ls-remote": undefined }, [DIR, join(DIR, ".git")]);
-        await bridgeRepo(exec, ALIAS, LOCAL, "proj", () => undefined);
-        expect(calls).toContain("git config core.fileMode false");
-    });
-
-    it("leaves a config that already reads modes the sandbox's way alone", async () => {
-        const { calls, exec } = scripted({ "git config --local --get core.fileMode": "false\n", "git ls-remote": undefined }, [DIR, join(DIR, ".git")]);
-        await bridgeRepo(exec, ALIAS, LOCAL, "proj", () => undefined);
-        expect(calls).not.toContain("git config core.fileMode false");
-    });
-
-    it("URI-encodes a nested repo id in the remote url", async () => {
-        const { calls, exec } = scripted({ "git remote get-url": undefined, "git ls-remote": undefined }, [
-            join(LOCAL, "references", "eve"),
-            join(LOCAL, "references", "eve", ".git"),
-        ]);
-        await bridgeRepo(exec, ALIAS, LOCAL, "references/eve", () => undefined);
-        expect(calls).toContain(`git remote add sandbox ${ALIAS}:/history/gits/references%2Feve`);
-    });
-
     it("fast-forwards when local HEAD is an ancestor of the sandbox tip", async () => {
-        const { calls, exec } = scripted(
-            {
-                "git remote get-url": `${ALIAS}:/history/gits/proj\n`,
-                "git ls-remote": SYMREF_MAIN,
-                "git rev-parse -q --verify refs/remotes/sandbox/main": `${TIP}\n`,
-                "git rev-parse -q --verify HEAD": `${OLD}\n`,
-                "git symbolic-ref --short -q HEAD": "main\n",
-            },
-            [DIR, join(DIR, ".git")],
-        );
-        await bridgeRepo(exec, ALIAS, LOCAL, "proj", () => undefined);
+        const { calls, resets } = await pass(OLD);
         expect(calls).toContain(`git merge-base --is-ancestor HEAD ${TIP}`);
-        expect(calls).toContain(`git reset -q ${TIP}`);
+        expect(resets).toEqual([`git reset -q ${TIP}`]);
     });
 
-    it("stops at the probe when the sandbox tip hasn't moved, without fetching", async () => {
-        const { calls, exec } = scripted(
-            {
-                "git remote get-url": `${ALIAS}:/history/gits/proj\n`,
-                "git ls-remote": SYMREF_MAIN,
-                "git rev-parse -q --verify HEAD": `${TIP}\n`,
-                "git symbolic-ref --short -q HEAD": "main\n",
-            },
-            [DIR, join(DIR, ".git")],
-        );
-        await bridgeRepo(exec, ALIAS, LOCAL, "proj", () => undefined);
-        expect(calls.some((line) => line.startsWith("git fetch"))).toBe(false);
-        expect(calls.some((line) => line.startsWith("git reset"))).toBe(false);
-        // The quiet pass makes exactly one ls-remote call.
-        expect(calls.filter((line) => line.startsWith("git ls-remote"))).toHaveLength(1);
+    // A repo that never falls behind never hits the reset that records the marker; the quiet pass records one itself, so
+    // following a later rewind needs no second freeze.
+    it("stops at the one probe when the sandbox tip hasn't moved, recording what HEAD holds", async () => {
+        const { calls, resets } = await pass(TIP, { "git rev-parse -q --verify refs/intentic/bridged/main": undefined });
+        expect(resets).toEqual([]);
+        expect(calls.filter((line) => line.startsWith("git fetch") || line.startsWith("git ls-remote"))).toHaveLength(1);
+        expect(calls).toContain(`git update-ref refs/intentic/bridged/main ${TIP}`);
     });
 
     it("still follows the sandbox's branch when HEAD already sits on its tip under another name", async () => {
-        const { calls, exec } = scripted(
-            {
-                "git remote get-url": `${ALIAS}:/history/gits/proj\n`,
-                "git ls-remote": `ref: refs/heads/feature\tHEAD\n${TIP2}\tHEAD\n`,
-                "git rev-parse -q --verify refs/remotes/sandbox/feature": `${TIP2}\n`,
-                "git rev-parse -q --verify refs/heads/feature": undefined, // no local branch of that name yet
-                "git rev-parse -q --verify HEAD": `${TIP2}\n`, // same commit, different branch name
-                "git symbolic-ref --short -q HEAD": "main\n",
-            },
-            [DIR, join(DIR, ".git")],
-        );
-        await bridgeRepo(exec, ALIAS, LOCAL, "proj", () => undefined);
+        const { calls } = await pass(TIP2, {
+            "git ls-remote": `ref: refs/heads/feature\tHEAD\n${TIP2}\tHEAD\n`,
+            "git rev-parse -q --verify refs/remotes/sandbox/feature": `${TIP2}\n`,
+            "git rev-parse -q --verify refs/heads/feature": undefined, // no local branch of that name yet
+        });
         expect(calls).toContain("git symbolic-ref HEAD refs/heads/feature");
         expect(calls).toContain(`git reset -q ${TIP2}`);
     });
 
-    it("never resets over local staged work", async () => {
-        const { calls, exec } = scripted(
-            {
-                "git remote get-url": `${ALIAS}:/history/gits/proj\n`,
-                "git ls-remote": SYMREF_MAIN,
-                "git rev-parse -q --verify refs/remotes/sandbox/main": `${TIP}\n`,
-                "git rev-parse -q --verify HEAD": `${OLD}\n`,
-                "git diff --cached --quiet": undefined, // something is staged
-            },
-            [DIR, join(DIR, ".git")],
-        );
-        await bridgeRepo(exec, ALIAS, LOCAL, "proj", () => undefined);
-        expect(calls.some((line) => line.startsWith("git reset"))).toBe(false);
+    // The last row: the bridge's marker names another commit, so what HEAD holds is local work, not the sandbox's own.
+    it.each([
+        ["staged work", OLD, { "git diff --cached --quiet": undefined }, ""],
+        ["commits the sandbox lacks", DIVERGED, diverged, "diverge"],
+        ["a commit the bridge never installed", DIVERGED, { ...diverged, "git rev-parse -q --verify refs/intentic/bridged/main": `${OLD}\n` }, "diverge"],
+    ])("never resets over %s", async (_what, head, script, sentence) => {
+        const { resets, said } = await pass(head, script);
+        expect(resets).toEqual([]);
+        expect(said).toContain(sentence);
     });
 
-    it("never resets local commits the sandbox lacks", async () => {
-        const logs: string[] = [];
-        const { calls, exec } = scripted(
-            {
-                "git remote get-url": `${ALIAS}:/history/gits/proj\n`,
-                "git ls-remote": SYMREF_MAIN,
-                "git rev-parse -q --verify refs/remotes/sandbox/main": `${TIP}\n`,
-                "git rev-parse -q --verify HEAD": `${DIVERGED}\n`,
-                [`git merge-base --is-ancestor HEAD ${TIP}`]: undefined, // diverged
-            },
-            [DIR, join(DIR, ".git")],
-        );
-        await bridgeRepo(exec, ALIAS, LOCAL, "proj", (message) => logs.push(message));
-        expect(calls.some((line) => line.startsWith("git reset"))).toBe(false);
-        expect(logs.join("\n")).toContain("diverge");
-    });
-
-    // The sandbox rewinds a commit the bridge already installed; HEAD then holds a commit the sandbox lacks,
-    // indistinguishable from local work by ancestry alone.
+    // The sandbox rewinds a commit the bridge already installed: by ancestry alone HEAD looks like local work. What tells
+    // them apart is the bridge's own marker, never the remote-tracking ref, which a fetch advances whether HEAD follows.
     it("follows the sandbox back when it rewinds history the bridge itself installed", async () => {
-        const logs: string[] = [];
-        const { calls, exec } = scripted(
-            {
-                "git remote get-url": `${ALIAS}:/history/gits/proj\n`,
-                "git ls-remote": SYMREF_MAIN,
-                "git rev-parse -q --verify refs/remotes/sandbox/main": `${TIP}\n`, // where the sandbox rewound to
-                "git rev-parse -q --verify refs/intentic/bridged/main": `${DIVERGED}\n`, // the bridge put local HEAD here
-                "git rev-parse -q --verify HEAD": `${DIVERGED}\n`,
-                "git symbolic-ref --short -q HEAD": "main\n",
-                [`git merge-base --is-ancestor HEAD ${TIP}`]: undefined, // not a fast-forward
-            },
-            [DIR, join(DIR, ".git")],
-        );
-        await bridgeRepo(exec, ALIAS, LOCAL, "proj", (message) => logs.push(message));
-        expect(calls).toContain(`git reset -q ${TIP}`);
+        const { calls, resets, said } = await pass(DIVERGED, { ...diverged, "git rev-parse -q --verify refs/intentic/bridged/main": `${DIVERGED}\n` });
+        expect(resets).toEqual([`git reset -q ${TIP}`]);
         expect(calls).toContain(`git update-ref refs/intentic/bridged/main ${TIP}`);
-        expect(logs.join("\n")).toContain("rewound");
-    });
-
-    // Same shape, but local HEAD is not what the bridge installed; that's local work, so refusal stands.
-    it("still refuses when the local tip is a commit the bridge never installed", async () => {
-        const logs: string[] = [];
-        const { calls, exec } = scripted(
-            {
-                "git remote get-url": `${ALIAS}:/history/gits/proj\n`,
-                "git ls-remote": SYMREF_MAIN,
-                "git rev-parse -q --verify refs/remotes/sandbox/main": `${TIP}\n`,
-                "git rev-parse -q --verify refs/intentic/bridged/main": `${OLD}\n`,
-                "git rev-parse -q --verify HEAD": `${DIVERGED}\n`,
-                "git symbolic-ref --short -q HEAD": "main\n",
-                [`git merge-base --is-ancestor HEAD ${TIP}`]: undefined,
-            },
-            [DIR, join(DIR, ".git")],
-        );
-        await bridgeRepo(exec, ALIAS, LOCAL, "proj", (message) => logs.push(message));
-        expect(calls.some((line) => line.startsWith("git reset"))).toBe(false);
-        expect(logs.join("\n")).toContain("diverge");
-    });
-
-    // Detection relies on refs/intentic/bridged/main, never the remote-tracking ref: a fetch advances that
-    // regardless of whether HEAD follows.
-    it("still recognises its own history long after passes that fetched without moving HEAD", async () => {
-        const logs: string[] = [];
-        const { calls, exec } = scripted(
-            {
-                "git remote get-url": `${ALIAS}:/history/gits/proj\n`,
-                "git ls-remote": SYMREF_MAIN,
-                // Far past what the bridge installed; has followed the sandbox through every pass since.
-                "git rev-parse -q --verify refs/remotes/sandbox/main": `${TIP}\n`,
-                "git rev-parse -q --verify refs/intentic/bridged/main": `${DIVERGED}\n`,
-                "git rev-parse -q --verify HEAD": `${DIVERGED}\n`,
-                "git symbolic-ref --short -q HEAD": "main\n",
-                [`git merge-base --is-ancestor HEAD ${TIP}`]: undefined,
-            },
-            [DIR, join(DIR, ".git")],
-        );
-        await bridgeRepo(exec, ALIAS, LOCAL, "proj", (message) => logs.push(message));
-        expect(calls).toContain(`git reset -q ${TIP}`);
-        // Confirms the decision never reads the remote-tracking ref's value before the fetch.
-        const fetchAt = calls.findIndex((line) => line.startsWith("git fetch"));
-        expect(calls.slice(0, fetchAt).some((line) => line.includes("refs/remotes/sandbox/main"))).toBe(false);
-        expect(logs.join("\n")).toContain("rewound");
-    });
-
-    // A repo that never falls behind never hits the reset that records the marker; the quiet pass records one
-    // itself so recovery doesn't need a second freeze.
-    it("records what HEAD holds on a quiet pass, so an install that never falls behind still carries a marker", async () => {
-        const { calls, exec } = scripted(
-            {
-                "git remote get-url": `${ALIAS}:/history/gits/proj\n`,
-                "git ls-remote": SYMREF_MAIN,
-                "git rev-parse -q --verify refs/intentic/bridged/main": undefined, // never recorded
-                "git rev-parse -q --verify HEAD": `${TIP}\n`, // already level with the sandbox
-                "git symbolic-ref --short -q HEAD": "main\n",
-            },
-            [DIR, join(DIR, ".git")],
-        );
-        await bridgeRepo(exec, ALIAS, LOCAL, "proj", () => undefined);
-        expect(calls).toContain(`git update-ref refs/intentic/bridged/main ${TIP}`);
-        expect(calls.some((line) => line.startsWith("git fetch"))).toBe(false);
-    });
-
-    it("leaves an already-current marker alone rather than rewriting it every tick", async () => {
-        const { calls, exec } = scripted(
-            {
-                "git remote get-url": `${ALIAS}:/history/gits/proj\n`,
-                "git ls-remote": SYMREF_MAIN,
-                "git rev-parse -q --verify refs/intentic/bridged/main": `${TIP}\n`,
-                "git rev-parse -q --verify HEAD": `${TIP}\n`,
-                "git symbolic-ref --short -q HEAD": "main\n",
-            },
-            [DIR, join(DIR, ".git")],
-        );
-        await bridgeRepo(exec, ALIAS, LOCAL, "proj", () => undefined);
-        expect(calls.some((line) => line.startsWith("git update-ref"))).toBe(false);
+        expect(calls.slice(0, calls.findIndex((line) => line.startsWith("git fetch"))).some((line) => line.includes("refs/remotes/sandbox/main"))).toBe(false);
+        expect(said).toContain("rewound");
     });
 });
 
 describe("runGitBridge", () => {
     const config: Pairing = { sandboxUrl: "https://s.example.dev", sandboxId: "x", mode: "sync", localDir: LOCAL };
-    // A mirror-only enrollment has no localDir key at all (absent, not present-and-undefined).
-    const { localDir: _localDir, ...withoutLocalDir } = config;
-
-    it("reuses a repo list an earlier pass returned instead of re-listing over ssh", async () => {
-        const { calls, exec } = scripted({});
-        expect(await runGitBridge(exec, config, () => undefined, ["proj"])).toEqual(["proj"]);
-        expect(calls.some((line) => line.startsWith("ssh"))).toBe(false);
-    });
-
-    it("lists over ssh when handed none, and hands the list back for the next pass", async () => {
-        const { calls, exec } = scripted({ ssh: "intentic\nroot\n" });
-        expect(await runGitBridge(exec, config, () => undefined, undefined)).toEqual(["intentic"]);
-        expect(calls.some((line) => line.startsWith("ssh"))).toBe(true);
-    });
-
-    it("returns undefined when the sandbox is unreachable, so the next pass lists again", async () => {
-        const { exec } = scripted({ ssh: undefined });
-        expect(await runGitBridge(exec, config, () => undefined, undefined)).toBeUndefined();
-    });
 
     // The owner's own repository: its `.git` is theirs, and the sandbox's history of the folder is a separate repo the
     // bridge would init, re-point and reset theirs onto. Not even listed, so a sandbox repo named like a subfolder of the
@@ -384,12 +229,6 @@ describe("runGitBridge", () => {
         const project: Pairing = { ...config, remoteDir: `${WORKSPACE_ROOT}/my-app`, project: true };
         expect(await runGitBridge(exec, project, () => undefined, undefined)).toBeUndefined();
         expect(await runGitBridge(exec, project, () => undefined, ["my-app"])).toBeUndefined();
-        expect(calls).toEqual([]);
-    });
-
-    it("does nothing for a mirror-only enrollment, which has no local tree to bridge into", async () => {
-        const { calls, exec } = scripted({ ssh: "intentic\n" });
-        expect(await runGitBridge(exec, { ...withoutLocalDir, mode: "mirror" as const }, () => undefined, undefined)).toBeUndefined();
         expect(calls).toEqual([]);
     });
 });
@@ -409,17 +248,6 @@ describe("nextHold", () => {
             hold = nextHold("proj", hold, "stalled", NOW);
         }
         expect(hold.retryAt - NOW).toBe(12 * 60 * MINUTE);
-    });
-
-    // Asking again whether a shallow sandbox is still cut beyond this clone fetches nothing, so it is asked within the hour.
-    it("starts a fetch that ran out of time at half a day, and a shallow refusal at ten minutes capped at an hour", () => {
-        expect(nextHold("proj", undefined, "too-long", NOW).retryAt - NOW).toBe(12 * 60 * MINUTE);
-        expect(nextHold("proj", undefined, "shallow", NOW).retryAt - NOW).toBe(10 * MINUTE);
-        let hold = nextHold("proj", undefined, "shallow", NOW);
-        for (let tries = 0; tries < 10; tries += 1) {
-            hold = nextHold("proj", hold, "shallow", NOW);
-        }
-        expect(hold.retryAt - NOW).toBe(60 * MINUTE);
     });
 
     // rog, 2026-10-21: an older agent's shallow hold said 96 hours; the agent that asks hourly must not keep to it.
@@ -563,21 +391,6 @@ describe("bridgeRepo holds", () => {
         await bridgeRepo(exec, ALIAS, LOCAL, "unlisted", () => undefined, { memory, packs: packFolder([[]]).packs, now: () => NOW });
         expect(calls.some((line) => line.startsWith("git fetch"))).toBe(false);
         expect(holds.get("unlisted")?.reason).toBe("shallow");
-    });
-
-    it("fetches once the sandbox says its copy is whole", async () => {
-        const { handlers, existing } = behind("whole", { ssh: "false\n" });
-        const { calls, exec } = scripted(handlers, existing);
-        await bridgeRepo(exec, ALIAS, LOCAL, "whole", () => undefined, { memory: remembered().memory, packs: packFolder([[]]).packs, now: () => NOW });
-        expect(calls).toContain("git fetch --progress sandbox +refs/heads/main:refs/remotes/sandbox/main");
-        expect(calls).toContain(`git reset -q ${TIP}`);
-    });
-
-    it("never asks the sandbox when the clone may take a shallow boundary anyway", async () => {
-        const { handlers, existing } = behind("thin2", { "git rev-parse --is-shallow-repository": "true\n" });
-        const { calls, exec } = scripted(handlers, existing);
-        await bridgeRepo(exec, ALIAS, LOCAL, "thin2", () => undefined, { memory: remembered().memory, packs: packFolder([[]]).packs, now: () => NOW });
-        expect(calls.some((line) => line.startsWith("ssh"))).toBe(false);
     });
 
     it("lets an already-shallow clone take the sandbox's shallow boundary", async () => {

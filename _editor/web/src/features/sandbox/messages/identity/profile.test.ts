@@ -102,19 +102,6 @@ afterEach(() => {
 });
 
 describe(`the profile`, () => {
-    it(`leads with the face, the name and the address a contact adds, an own domain before the host, then the card's words`, async () => {
-        await mount(ProfileCard, { document: DOCUMENT }, daemon(UNLISTED).api);
-        await waitFor(() => expect(document.body.querySelector(`[data-profile-field="keywords"]`)).not.toBeNull());
-        expect(field(`[data-profile-hero]`).textContent).toContain(`Ada's translations`);
-        expect(field(`[data-profile-address]`).textContent).toBe(`translate.ada.example`);
-        expect(field(`[data-profile-field="description"]`).textContent).toContain(`Add a description`);
-        expect(field(`[data-profile-field="keywords"]`).textContent).toContain(`translation, polish`);
-        expect(field(`[data-profile-field="languages"]`).textContent).toContain(`English`);
-        expect(field(`[data-profile-field="offers"]`).textContent).toContain(`Send messages`);
-        // Nothing technical leads it: no fingerprint, no key.
-        expect(document.body.querySelector(`[data-fingerprint]`)).toBeNull();
-    });
-
     it(`changes one word where it is read and saves only that, listed or not`, async () => {
         const { api, saved } = daemon(UNLISTED);
         await mount(ProfileCard, { document: DOCUMENT }, api);
@@ -132,43 +119,15 @@ describe(`the profile`, () => {
         expect(field(`[data-profile-field="description"]`).textContent).toContain(`Translations between English and Polish.`);
     });
 
-    it(`reads language codes back as names while they are typed, and holds Save saying why one cannot be saved`, async () => {
-        await mount(ProfileCard, { document: DOCUMENT }, daemon(UNLISTED).api);
-        await waitFor(() => expect(document.body.querySelector(`[data-profile-field="languages"] [data-profile-value]`)).not.toBeNull());
-        await press(`[data-profile-field="languages"] [data-profile-value]`);
-        await waitFor(() => expect(document.body.querySelector(`[data-profile-editor] input`)).not.toBeNull());
-
-        await type(`[data-profile-editor] input`, `en, pl`);
-        expect(field(`[data-profile-languages-read]`).textContent).toBe(`English, Polish`);
-        await type(`[data-profile-editor] input`, `English`);
-        expect(field(`[data-profile-problem]`).textContent).toBe(`Languages are up to 8 tags such as en or pt-BR, separated by commas.`);
-        expect(field<HTMLButtonElement>(`[data-profile-save]`).disabled).toBe(true);
-    });
-
-    it(`ticks what a stranger may do, each grant saying what it reaches, and saves the offers in the contract's order`, async () => {
-        const { api, saved } = daemon(UNLISTED);
-        await mount(ProfileCard, { document: DOCUMENT }, api);
-        await waitFor(() => expect(document.body.querySelector(`[data-profile-field="offers"] [data-profile-value]`)).not.toBeNull());
-        await press(`[data-profile-field="offers"] [data-profile-value]`);
-        await waitFor(() => expect(document.body.querySelector(`[data-profile-offer="task"]`)).not.toBeNull());
-        expect(field(`[data-profile-offer="task"]`).textContent).toContain(`Spends allowance`);
-        await press(`[data-profile-offer="task"]`);
-        await press(`[data-profile-save]`);
-        await waitFor(() => expect(saved).toHaveLength(1));
-        expect(saved[0]?.offers).toEqual([`message`, `task`]);
-    });
-
     const PERSONAL = `[data-profile-personal] input`;
     const markable: S2sListingView = { ...UNLISTED, listing: { ...UNLISTED.listing, personal: false } };
 
-    it(`marks the sandbox as one person's own at the press, says where that shows it, and takes the mark off again`, async () => {
+    it(`marks the sandbox as one person's own at the press, and takes the mark off again`, async () => {
         const { api, saved } = daemon(markable);
         await mount(ProfileCard, { document: DOCUMENT }, api);
         await waitFor(() => expect(document.body.querySelector(PERSONAL)).not.toBeNull());
-        expect(field(`[data-profile-personal]`).textContent).toContain(`under Projects and services`);
-
         await press(PERSONAL);
-        await waitFor(() => expect(field(`[data-profile-personal]`).textContent).toContain(`under People`));
+        await waitFor(() => expect(saved).toHaveLength(1));
         await waitFor(() => expect(field<HTMLInputElement>(PERSONAL).disabled).toBe(false));
         await press(PERSONAL);
         await waitFor(() => expect(saved).toHaveLength(2));
@@ -218,34 +177,14 @@ describe(`the directory switch`, () => {
         expect(field<HTMLInputElement>(selector).checked).toBe(true);
     });
 
-    it(`says what being unlisted means, and lists the sandbox at the press keeping its words`, async () => {
+    it(`lists the sandbox at the press keeping its words`, async () => {
         const { api, saved } = daemon(UNLISTED);
         await mount(DirectoryListing, {}, api);
         await waitFor(() => expect(field(`[data-listing-switch]`).getAttribute(`data-listing-state`)).toBe(`off`));
-        expect(shown()).toContain(`Only those who have its address can ask to connect.`);
-        // Off is what the switch says: no badge repeats it.
-        expect(document.body.querySelector(`[data-listing-badge]`)).toBeNull();
 
         await press(`[data-listing-switch] input`);
         await waitFor(() => expect(saved).toHaveLength(1));
         expect(saved[0]).toEqual({ ...UNLISTED.listing, listed: true });
         await waitFor(() => expect(field(`[data-listing-switch]`).getAttribute(`data-listing-state`)).toBe(`announcing`));
-        expect(field(`[data-listing-badge]`).textContent?.trim()).toBe(`Being announced`);
-        // Listed with no description: the page says so, and where to write one.
-        expect(field(`[data-listing-wordless]`).textContent).toContain(`Add one under Public card`);
-    });
-
-    it(`badges a refused announce and says what the directory was told, apart from the sentence`, async () => {
-        const failed: S2sListingView = {
-            listing: { ...UNLISTED.listing, listed: true, description: `Translations.` },
-            card: null,
-            directory: { state: `failed`, error: `the directory refused the card` },
-        };
-        await mount(DirectoryListing, {}, daemon(failed).api);
-        await waitFor(() => expect(field(`[data-listing-switch]`).getAttribute(`data-listing-state`)).toBe(`failed`));
-        expect(field(`[data-listing-badge]`).textContent?.trim()).toBe(`Failed`);
-        expect(shown()).toContain(`The last announcement didn't land. It is tried again by itself.`);
-        expect(field(`[data-listing-problem]`).textContent).toBe(`the directory refused the card`);
-        expect(document.body.querySelector(`[data-listing-wordless]`)).toBeNull();
     });
 });

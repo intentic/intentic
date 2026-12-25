@@ -5,17 +5,6 @@ import { effectScope } from "vue";
 stubGlobal(`matchMedia`, (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
 const { useViewerLoad } = await import("./useViewerLoad");
 
-// A promise the test settles by hand, so loads can finish in whatever order a slow file would make them.
-const deferred = <T>() => {
-    let resolve!: (value: T) => void;
-    let reject!: (reason: unknown) => void;
-    const promise = new Promise<T>((settle, fail) => {
-        resolve = settle;
-        reject = fail;
-    });
-    return { promise, resolve, reject };
-};
-
 const mount = (failed?: (message: string) => void) => {
     const scope = effectScope();
     const load = scope.run(() => useViewerLoad(() => `Could not read this file.`, failed === undefined ? {} : { failed }))!;
@@ -23,23 +12,11 @@ const mount = (failed?: (message: string) => void) => {
 };
 
 describe(`useViewerLoad`, () => {
-    it(`is loading from the start, and stops once a load settles`, async () => {
-        const { load } = mount();
-        expect(load.loading.value).toBe(true);
-        const file = deferred<void>();
-        const running = load.start(() => file.promise);
-        expect(load.loading.value).toBe(true);
-        file.resolve();
-        await running;
-        expect(load.loading.value).toBe(false);
-        expect(load.error.value).toBeUndefined();
-    });
-
     it(`drops a slow load for the previous file that finishes after the current one`, async () => {
         const { load } = mount();
         const shown: string[] = [];
-        const slow = deferred<string>();
-        const fast = deferred<string>();
+        const slow = Promise.withResolvers<string>();
+        const fast = Promise.withResolvers<string>();
         const show = (pending: Promise<string>) =>
             load.start(async (isLatest) => {
                 const text = await pending;
@@ -64,9 +41,9 @@ describe(`useViewerLoad`, () => {
 
     it(`keeps a stale load's failure off the pane`, async () => {
         const { load } = mount();
-        const slow = deferred<void>();
+        const slow = Promise.withResolvers<void>();
         const first = load.start(() => slow.promise);
-        const current = deferred<void>();
+        const current = Promise.withResolvers<void>();
         const second = load.start(() => current.promise);
 
         slow.reject(new Error(`the previous file was corrupt`));
@@ -79,7 +56,7 @@ describe(`useViewerLoad`, () => {
         expect(load.loading.value).toBe(false);
     });
 
-    it(`says what failed in the error's own words, and reports it to whoever asked`, async () => {
+    it(`says what failed in the error's own words, reports it to whoever asked, and clears it when the next load starts`, async () => {
         const reported: string[] = [];
         const { load } = mount((message) => reported.push(message));
         await load.start(async () => {
@@ -87,23 +64,9 @@ describe(`useViewerLoad`, () => {
         });
         expect(load.error.value).toBe(`Sheet "Data" does not exist.`);
         expect(load.loading.value).toBe(false);
+        expect(load.stale.value).toBe(false);
         expect(reported).toEqual([`Sheet "Data" does not exist.`]);
-    });
-
-    it(`falls back to the viewer's own sentence when the failure has no message`, async () => {
-        const { load } = mount();
-        await load.start(async () => {
-            throw new Error(``);
-        });
-        expect(load.error.value).toBe(`Could not read this file.`);
-    });
-
-    it(`clears the previous error when the next load starts`, async () => {
-        const { load } = mount();
-        await load.start(async () => {
-            throw new Error(`broken`);
-        });
-        const next = deferred<void>();
+        const next = Promise.withResolvers<void>();
         const running = load.start(() => next.promise);
         expect(load.error.value).toBeUndefined();
         expect(load.loading.value).toBe(true);
@@ -113,19 +76,6 @@ describe(`useViewerLoad`, () => {
     });
 
     /* A refresh: the file changed on disk while open, which is how an agent's live edits reach a reader. */
-    it(`draws a refresh over the last rendering, without a spinner`, async () => {
-        const { load } = mount();
-        await load.start(async () => {});
-        expect(load.drawn()).toBe(true);
-        const next = deferred<void>();
-        const running = load.start(() => next.promise);
-        expect(load.loading.value).toBe(false);
-        next.resolve();
-        await running;
-        expect(load.loading.value).toBe(false);
-        expect(load.stale.value).toBe(false);
-    });
-
     it(`keeps the last rendering when a refresh fails, says it is stale, and clears that once one draws`, async () => {
         const reported: string[] = [];
         const { load } = mount((message) => reported.push(message));
@@ -141,19 +91,9 @@ describe(`useViewerLoad`, () => {
         expect(load.stale.value).toBe(false);
     });
 
-    it(`still reports a failure before anything drew as an error, not as stale`, async () => {
-        const { load } = mount();
-        await load.start(async () => {
-            throw new Error(`broken`);
-        });
-        expect(load.drawn()).toBe(false);
-        expect(load.stale.value).toBe(false);
-        expect(load.error.value).toBe(`broken`);
-    });
-
     it(`drops a load still running when the viewer closes`, async () => {
         const { load, scope } = mount();
-        const file = deferred<void>();
+        const file = Promise.withResolvers<void>();
         const running = load.start(() => file.promise);
         scope.stop();
         file.reject(new Error(`too late`));

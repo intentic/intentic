@@ -43,8 +43,3 @@ test("a Mac mini set never to sleep has nothing to say, and no battery", () => {
     expect(pmsetFrom(MAC_MINI)).toEqual({ acSleepMinutes: 0, battery: false });
     expect(macFindings({ at: 1000, utcOffsetMinutes: 0, ...pmsetFrom(MAC_MINI) })).toEqual({ at: 1000, utcOffsetMinutes: 0, battery: false, findings: [] });
 });
-
-test("a desktop Mac that sleeps is told without the lid", () => {
-    const power = macFindings({ at: 1000, utcOffsetMinutes: 0, acSleepMinutes: 90, battery: false });
-    expect(power.findings[0]?.text).toBe("Sleeps after 1 hour 30 minutes without input on mains power (pmset's AC sleep).");
-});

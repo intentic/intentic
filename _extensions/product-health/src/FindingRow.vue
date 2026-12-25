@@ -18,6 +18,7 @@ import { computed } from "vue";
 import FindingEvidence from "./FindingEvidence.vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
+import { fixFree } from "./owed";
 import { descriptionOf, type SectionId, titleOf } from "./sections";
 import type { Finding } from "./wire";
 
@@ -73,10 +74,7 @@ const agentChip = computed(() => {
     return { ...look, link, label: agent.label };
 });
 
-// The press shows while nothing is in play: no agent yet, or the last one ended or landed without the finding clearing.
-const showFix = computed(
-    () => finding.actions.includes(`fix`) && finding.agent?.ownerStep === undefined && (finding.agent === undefined || finding.agent.stance === `ended` || finding.agent.stance === `landed`),
-);
+const showFix = computed(() => fixFree(finding));
 const fixLabel = computed(() => (finding.lane === `decide` ? t(`row.decide`) : finding.lane === `setup` ? t(`row.setupFix`) : t(`row.fix`)));
 // The accent goes to what owes the reader most: a fix nobody is on that is not merely informational.
 const loud = computed(() => section === `fix` && finding.severity !== `info`);

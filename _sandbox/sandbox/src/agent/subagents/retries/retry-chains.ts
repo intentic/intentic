@@ -1,7 +1,7 @@
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import { ROSTER } from "../../../conversations/actor/subagent-roster.js";
 import { opt } from "../../../opt.js";
-import { childOf, childrenOf } from "../child-records.js";
+import { childOf, childrenOf, childStatusOf } from "../child-records.js";
 import { taskLine } from "../child-spec.js";
 import type { ChildRecord, ChildSpawnSpec } from "../children.js";
 
@@ -16,7 +16,7 @@ import type { ChildRecord, ChildSpawnSpec } from "../children.js";
    coordinator stops a task's retries the same way (coordinator/escalation/coordinator-escalation-triage.ts). */
 
 /** How many failures in a row break a chain. */
-export const CHAIN_FAILURES_MOST = 3;
+const CHAIN_FAILURES_MOST = 3;
 
 // Where the records and their roster rows are held.
 type Actors = Pick<ConversationActors, "holdings">;
@@ -36,20 +36,13 @@ const membersOf = (actors: Actors, parent: string, task: string): readonly Membe
         .map(([id, kid]) => ({ id, kid }))
         .toSorted((left, right) => right.kid.startedAt - left.kid.startedAt);
 
-// The failures that end a chain, latest first: each failed child until one that completed or is still under way.
-const failedStreak = (actors: Actors, members: readonly Member[]): readonly Member[] => {
-    const failed: Member[] = [];
-    for (const member of members) {
-        const status = actors.holdings(ROSTER).get(member.id)?.status;
-        if (status === "killed") {
-            continue;
-        }
-        if (status !== "failed") {
-            break;
-        }
-        failed.push(member);
-    }
-    return failed;
+// The failures in a row that break a chain, latest first: each failed child until one that completed or is still under
+// way; undefined where they do not reach CHAIN_FAILURES_MOST.
+const brokenBy = (actors: Actors, members: readonly Member[]): readonly Member[] | undefined => {
+    const counted = members.filter((member) => childStatusOf(actors, member.id) !== "killed");
+    const cleared = counted.findIndex((member) => childStatusOf(actors, member.id) !== "failed");
+    const failed = cleared === -1 ? counted : counted.slice(0, cleared);
+    return failed.length >= CHAIN_FAILURES_MOST ? failed : undefined;
 };
 
 const failureWords = (actors: Actors, failed: readonly Member[]): string =>
@@ -60,15 +53,6 @@ const failureWords = (actors: Actors, failed: readonly Member[]): string =>
             return error === undefined ? `\`${member.id}\`` : `\`${member.id}\` (${error.replaceAll(/\s+/gu, " ").trim().slice(0, 160)})`;
         })
         .join(", ");
-
-const brokenWords = (actors: Actors, failed: readonly Member[]): string =>
-    `This task has failed ${failed.length} times in a row: ${failureWords(actors, failed)}. So this retry was refused and nothing was started.`;
-
-/** Whether a chain is broken: its failures in a row, latest first, where they reach CHAIN_FAILURES_MOST. */
-export const brokenChain = (actors: Actors, parent: string, task: string): readonly string[] | undefined => {
-    const failed = failedStreak(actors, membersOf(actors, parent, task));
-    return failed.length >= CHAIN_FAILURES_MOST ? failed.map((member) => member.id) : undefined;
-};
 
 /** What a spawn becomes once its retry link is read: the spec it starts with and a note for its parent, or a refusal. */
 export type RetryLink = { readonly spec: ChildSpawnSpec; readonly note?: string } | { readonly refused: string };
@@ -82,8 +66,8 @@ const lookalike = (actors: Actors, parent: string, spec: ChildSpawnSpec): string
             .map(([id, kid]) => chainOf(id, kid)),
     );
     for (const task of chains) {
-        const failed = failedStreak(actors, membersOf(actors, parent, task));
-        if (failed.length >= CHAIN_FAILURES_MOST) {
+        const failed = brokenBy(actors, membersOf(actors, parent, task));
+        if (failed !== undefined) {
             return (
                 `Warning: this task reads like one that has already failed ${failed.length} times in a row (${failureWords(actors, failed)}), ` +
                 "which a retry would be refused for."
@@ -107,7 +91,7 @@ export const retryLink = (actors: Actors, parent: string, spec: ChildSpawnSpec):
     if (retried === undefined) {
         return { refused: `\`retryOf\` names \`${retryOf}\`, which is no subagent of yours on record, so nothing was started. Name the failed child this spawn replaces, or leave it out.` };
     }
-    const status = actors.holdings(ROSTER).get(retryOf)?.status;
+    const status = childStatusOf(actors, retryOf);
     if (status !== "failed" && status !== "completed" && status !== "killed") {
         return {
             refused: `\`${retryOf}\` is still ${status ?? "starting"}, so a retry of it was refused and nothing was started. Wait for it, or cancel it first if you mean to replace it.`,
@@ -115,13 +99,12 @@ export const retryLink = (actors: Actors, parent: string, spec: ChildSpawnSpec):
     }
     const task = chainOf(retryOf, retried);
     const members = membersOf(actors, parent, task);
-    const failed = failedStreak(actors, members);
-    if (failed.length >= CHAIN_FAILURES_MOST) {
-        return { refused: brokenWords(actors, failed) };
+    const failed = brokenBy(actors, members);
+    if (failed !== undefined) {
+        return { refused: `This task has failed ${failed.length} times in a row: ${failureWords(actors, failed)}. So this retry was refused and nothing was started.` };
     }
-    const tried = members.length + 1;
     return {
         spec: { ...rest, retryOf, taskId: task },
-        note: `It retries \`${retryOf}\`: try ${tried} of the task \`${task}\` began, which is refused further retries once ${CHAIN_FAILURES_MOST} in a row have failed.`,
+        note: `It retries \`${retryOf}\`: try ${members.length + 1} of the task \`${task}\` began, which is refused further retries once ${CHAIN_FAILURES_MOST} in a row have failed.`,
     };
 };

@@ -41,9 +41,9 @@ export interface MoveAsk {
     readonly to: MoveEnd;
 }
 
-export type PlanRead =
+export type PlanRead<Answer = SandboxMovePlanAnswer> =
     | { readonly state: `reading` }
-    | { readonly state: `ready`; readonly answer: SandboxMovePlanAnswer }
+    | { readonly state: `ready`; readonly answer: Answer }
     | { readonly state: `failed`; readonly message: string };
 
 /** How a move that did not fail ended: it landed, or the sandbox serving this page never came back from it in its time. */
@@ -302,43 +302,45 @@ export interface SandboxMove {
     readonly busy: ComputedRef<boolean>;
 }
 
-export function useSandboxMove(): SandboxMove {
-    const runs = useMoveRuns();
-    const staged = shallowRef<MoveAsk | undefined>(undefined);
-    const plan = shallowRef<PlanRead | undefined>(undefined);
-    const whenIdle = ref(true);
+/** One ask waiting for its press, and its plan, read as it is staged. */
+export const useStaged = <Ask, Answer>(read: (ask: Ask) => Promise<Answer>) => {
+    const staged = shallowRef<Ask | undefined>(undefined);
+    const plan = shallowRef<PlanRead<Answer> | undefined>(undefined);
     // A newer stage or a cancel outdates the plan an older one asked for.
     let asked = 0;
 
-    const readPlan = async (ask: MoveAsk, mine: number): Promise<void> => {
+    const stage = async (ask: Ask): Promise<void> => {
+        asked += 1;
+        const mine = asked;
+        staged.value = ask;
+        plan.value = { state: `reading` };
+        let now: PlanRead<Answer>;
         try {
-            const answer = await sandboxRpc.sandboxMoves.plan({ slug: ask.slug, to: ask.to.hostId });
-            if (mine === asked) {
-                plan.value = { state: `ready`, answer };
-            }
+            now = { state: `ready`, answer: await read(ask) };
         } catch (error) {
-            if (mine === asked) {
-                plan.value = { state: `failed`, message: messageOr(error, t(`sandbox.placement.planFailed`)) };
-            }
+            now = { state: `failed`, message: messageOr(error, t(`sandbox.placement.planFailed`)) };
+        }
+        if (mine === asked) {
+            plan.value = now;
         }
     };
-
-    const stage = (ask: MoveAsk): void => {
-        asked += 1;
-        staged.value = ask;
-        whenIdle.value = true;
-        plan.value = { state: `reading` };
-        void readPlan(ask, asked);
-    };
-
     const cancel = (): void => {
         asked += 1;
         staged.value = undefined;
         plan.value = undefined;
     };
+    return { staged, plan, stage, cancel };
+};
 
-    const start = (ask: MoveAsk, planned: PlanOk, idle: boolean): void =>
-        startMoveRun(runs, ask, (report) => runMove(ask, planned, idle, report));
+export function useSandboxMove(): SandboxMove {
+    const runs = useMoveRuns();
+    const whenIdle = ref(true);
+    const { staged, plan, stage: stagePlan, cancel } = useStaged((ask: MoveAsk) => sandboxRpc.sandboxMoves.plan({ slug: ask.slug, to: ask.to.hostId }));
+
+    const stage = (ask: MoveAsk): void => {
+        whenIdle.value = true;
+        void stagePlan(ask);
+    };
 
     const confirm = (): void => {
         const ask = staged.value;
@@ -346,9 +348,10 @@ export function useSandboxMove(): SandboxMove {
         if (ask === undefined || read?.state !== `ready` || !read.answer.ok) {
             return;
         }
-        const idle = whenIdle.value && read.answer.warm && read.answer.running;
+        const planned = read.answer;
+        const idle = whenIdle.value && planned.warm && planned.running;
         cancel();
-        start(ask, read.answer, idle);
+        startMoveRun(runs, ask, (report) => runMove(ask, planned, idle, report));
     };
 
     return { staged, plan, whenIdle, stage, cancel, confirm, runOf: (slug) => runs.at(slug), dismiss: (slug) => runs.dismiss(slug), busy: runs.busy };

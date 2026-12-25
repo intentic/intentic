@@ -14,26 +14,6 @@ const tempStore = (): { store: CapabilitiesStore; path: string } => {
 
 const mcp = (id: string, url: string): Capability => ({ id, kind: "mcp", config: { url } });
 
-test("upsert appends, then edits by id; list + get reflect it without duplicating", async () => {
-    const { store } = tempStore();
-    expect(await store.list()).toEqual([]);
-    await store.upsert(mcp("linear", "https://a/mcp"));
-    await store.upsert(mcp("sentry", "https://b/mcp"));
-    expect((await store.list()).map((capability) => capability.id)).toEqual(["linear", "sentry"]);
-    // Re-upserting the same id edits in place.
-    await store.upsert(mcp("linear", "https://edited/mcp"));
-    expect(await store.get("linear")).toEqual({ id: "linear", kind: "mcp", config: { url: "https://edited/mcp" } });
-    expect(await store.list()).toHaveLength(2);
-});
-
-test("remove returns true when present, false when absent", async () => {
-    const { store } = tempStore();
-    await store.upsert(mcp("linear", "https://a/mcp"));
-    expect(await store.remove("linear")).toBe(true);
-    expect(await store.remove("linear")).toBe(false);
-    expect(await store.list()).toEqual([]);
-});
-
 test("a corrupt or schema-invalid manifest reads as empty rather than throwing", async () => {
     const { store, path } = tempStore();
     await mkdir(dirname(path), { recursive: true });

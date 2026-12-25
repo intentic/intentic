@@ -1,12 +1,12 @@
 import {
     type CardView,
     type ChatReply,
-    type ChatReplyDeps,
     type ChatSurface,
     createChatReply,
     declaredMessageLimit,
     type Logger,
     type ProgressDetail,
+    REPLY_TIMING,
     type ReplyMark,
     type ReplyRegistry,
     type ReplyTiming,
@@ -26,7 +26,7 @@ import { streamChunks, type StreamShown, streamShown } from "./stream.js";
 const SLACK_MAX = declaredMessageLimit(new URL("../intentic-extension.json", import.meta.url), "slack");
 
 // Slack's reactions API takes a shortcode, not the emoji.
-export const REACTIONS = {
+const REACTIONS = {
     heard: "eyes",
     done: "white_check_mark",
     failed: "x",
@@ -36,7 +36,7 @@ export const REACTIONS = {
 } as const satisfies Record<ReplyMark, string>;
 
 // What the thread's status line says while the agent works ("intentic is working on it…").
-export const WORKING_STATUS = "is working on it…";
+const WORKING_STATUS = "is working on it…";
 // Slack clears the status after two minutes, and whenever the app posts; it is set again on this cadence.
 const STATUS_EVERY_MS = 30_000;
 
@@ -44,13 +44,13 @@ const STATUS_EVERY_MS = 30_000;
 const STATUS_REFUSALS = new Set(["not_allowed", "not_allowed_token_type", "missing_scope", "unknown_method", "method_deprecated", "feature_not_enabled"]);
 
 // An agent quoting `<!channel>` from a log must not page a whole channel: broadcasts and group pings become their words.
-export const withoutBroadcasts = (text: string): string =>
+const withoutBroadcasts = (text: string): string =>
     text
         .replaceAll(/<!(channel|here|everyone)(?:\|[^>]*)?>/g, "@$1")
         .replaceAll(/<!subteam\^[A-Z0-9]+(?:\|([^>]*))?>/g, (_, label: string | undefined) => label ?? "@group");
 
 // A switch Slack can refuse once and for good, remembered per app so it is not asked again for each reply.
-export interface Refusable {
+interface Refusable {
     readonly refused: () => boolean;
     readonly refuse: () => void;
 }
@@ -60,7 +60,7 @@ export type StatusStyle = "card" | "native";
 
 export const statusStyleOf = (value: string | undefined): StatusStyle => (value === "native" ? "native" : "card");
 
-export interface SlackReplyDeps {
+interface SlackReplyDeps {
     readonly connection: SlackConnection;
     readonly log: Logger;
     readonly detail: ProgressDetail;
@@ -73,7 +73,7 @@ export interface SlackReplyDeps {
     readonly timing?: ReplyTiming;
 }
 
-export interface SlackReplyTarget {
+interface SlackReplyTarget {
     readonly channel: string;
     // The message being answered, and the thread its conversation lives in (its own ts, for a top-level mention).
     readonly messageTs: string;
@@ -259,10 +259,8 @@ export const createSlackReply = (deps: SlackReplyDeps, target: SlackReplyTarget)
             },
         },
     };
-    const replyDeps: ChatReplyDeps<Shown> = { provider: "slack", surface, log: deps.log, detail: deps.detail, registry: deps.registry };
-    return createChatReply(deps.timing === undefined ? replyDeps : { ...replyDeps, timing: deps.timing }, {
-        message: { channelId: channel, id: target.messageTs },
-        place: target.place,
-        onTaken: target.onTaken,
-    });
+    return createChatReply(
+        { provider: "slack", surface, log: deps.log, detail: deps.detail, registry: deps.registry, timing: deps.timing ?? REPLY_TIMING },
+        { message: { channelId: channel, id: target.messageTs }, place: target.place, onTaken: target.onTaken },
+    );
 };

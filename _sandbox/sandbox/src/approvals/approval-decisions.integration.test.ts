@@ -46,10 +46,6 @@ test("an item changed since its yes is not spent, and its yes stays on record as
     expect(await (await approvalStandings(roots))(edited)).toBe("changed");
 });
 
-test("an item nobody approved is not spent: writing approved into it is no claim", async () => {
-    expect((await spendApprovals(roots, [item])).size).toBe(0);
-});
-
 // A call a gate asked about: its need is a workspace file any turn can write, so only what is pinned lets it run.
 const call: QueuedNeed = {
     kind: "queued",

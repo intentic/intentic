@@ -63,7 +63,7 @@ const readHere = async (): Promise<ReadHere> => {
 const yesNo = (value: boolean | undefined): string => (value === undefined ? "could not be read" : value ? "yes" : "no");
 
 // What the reading rests on, as a report's fields. Pure.
-export const aboutFields = (here: ReadHere): Footnote[] => {
+const aboutFields = (here: ReadHere): Footnote[] => {
     switch (here.kind) {
         case "windows": {
             const { reading } = here;
@@ -86,10 +86,10 @@ export const aboutFields = (here: ReadHere): Footnote[] => {
 };
 
 // One finding as a report's row: what stay-on would change is a warning, what it leaves is dim. Pure.
-export const findingItem = (finding: HostPowerFinding): Item => ({ tone: finding.fixable ? "warn" : "skip", name: finding.id, meta: finding.text });
+const findingItem = (finding: HostPowerFinding): Item => ({ tone: finding.fixable ? "warn" : "skip", name: finding.id, meta: finding.text });
 
 // The commands a reader of the status wants next. Pure.
-export const statusLater = (power: HostPower, restorable: boolean): Footnote[] => [
+const statusLater = (power: HostPower, restorable: boolean): Footnote[] => [
     ...(fixablePowerFindings(power).length > 0 ? [["keep it on while plugged in", STAY_ON] as const] : []),
     ...power.findings.flatMap((finding) => (finding.command === undefined ? [] : [["stop it (needs root)", finding.command] as const])),
     ...(restorable ? [["put back what stay-on changed", RESTORE] as const] : []),
@@ -141,7 +141,7 @@ const FIXED = new Map<string, string>([
 ]);
 
 // Each finding before stay-on, as what became of it. Pure.
-export const outcomeItems = (before: HostPower, after: HostPower): Item[] =>
+const outcomeItems = (before: HostPower, after: HostPower): Item[] =>
     before.findings.map((finding): Item => {
         const still = after.findings.find((candidate) => candidate.id === finding.id);
         // Not stay-on's to change: its own sentence, under the dim mark.

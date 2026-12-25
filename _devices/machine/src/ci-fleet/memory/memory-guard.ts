@@ -52,7 +52,7 @@ export const ceilingBytesFor = (engineBytes: number, config: MemoryConfig): numb
     return Math.max(0, Math.floor((engineBytes - headroom) / MIB) * MIB);
 };
 
-export const swapBytesFor = (config: MemoryConfig): number => Math.floor((config.swapGb * GIB) / MIB) * MIB;
+const swapBytesFor = (config: MemoryConfig): number => Math.floor((config.swapGb * GIB) / MIB) * MIB;
 
 /* The guard itself, busybox sh. Each pass: the ceiling written where it differs; the containers' full pressure read;
    past the limit for HOLD seconds straight, one container killed and one line printed,

@@ -9,7 +9,7 @@ export const MIN_UTTERANCE_BYTES = 48_000;
 
 // 48kHz stereo to 16kHz mono: averages each group of 6 samples into one. Naive decimation, no low-pass; fine for
 // speech, swap in a real resampler if quality suffers.
-export const to16kMonoPcm = (stereo48k: Buffer): Buffer => {
+const to16kMonoPcm = (stereo48k: Buffer): Buffer => {
     const outFrames = Math.floor(stereo48k.length / 12);
     const out = Buffer.alloc(outFrames * 2);
     for (let i = 0; i < outFrames; i += 1) {
@@ -23,7 +23,7 @@ export const to16kMonoPcm = (stereo48k: Buffer): Buffer => {
 };
 
 // Minimal RIFF/WAVE header for 16kHz mono s16le, what the daemon's /speech/transcribe reads.
-export const wavOf = (pcm16kMono: Buffer): Buffer => {
+const wavOf = (pcm16kMono: Buffer): Buffer => {
     const header = Buffer.alloc(44);
     header.write("RIFF", 0);
     header.writeUInt32LE(36 + pcm16kMono.length, 4);

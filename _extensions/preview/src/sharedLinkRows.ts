@@ -2,8 +2,7 @@ import { formatDayMonth, timeAgo } from "@intentic/extension-ui/format";
 import { t } from "./i18n.js";
 import type { ShareLink, ShareLinksList } from "./useShareLinks";
 
-// What a shared link's row in the Shared list says, and what the list says about making links at all. Pure, so the
-// states are tested without a mount (sharedLinkRows.test.ts).
+// What a shared link's row in the Shared list says, and what the list says about making links at all.
 
 // The glyphs the editor's Share dialog marks each answer with (models/share-links/shareLinkWords.ts): one vocabulary,
 // copied here since an extension imports nothing from the app.
@@ -25,21 +24,21 @@ export const accessWords = (link: ShareLink): string => {
     return access.emails.length > 1 ? t(`sharedLinks.invitedMore`, { first, n: access.emails.length - 1 }) : first;
 };
 
-export const expiryWords = (link: ShareLink, now = Date.now()): string => {
+export const expiryWords = (link: ShareLink): string => {
     if (link.expiresAt === null) {
         return t(`sharedLinks.neverExpires`);
     }
-    return link.state === `expired` || link.expiresAt <= now
+    return link.state === `expired` || link.expiresAt <= Date.now()
         ? t(`sharedLinks.expiredOn`, { date: formatDayMonth(link.expiresAt) })
         : t(`sharedLinks.expires`, { date: formatDayMonth(link.expiresAt) });
 };
 
-export const viewWords = (link: ShareLink, now = Date.now()): string =>
+export const viewWords = (link: ShareLink): string =>
     link.lastViewedAt === null
         ? t(`sharedLinks.notOpened`)
-        : t(`sharedLinks.views`, { n: link.views, when: timeAgo(link.lastViewedAt, { now, days: true }) }, link.views);
+        : t(`sharedLinks.views`, { n: link.views, when: timeAgo(link.lastViewedAt, { days: true }) }, link.views);
 
-export interface StateBadge {
+interface StateBadge {
     readonly variant: `info` | `neutral` | `warning` | `danger`;
     readonly label: string;
 }
@@ -60,7 +59,7 @@ export const badgeOf = (link: ShareLink): StateBadge | undefined => {
     }
 };
 
-export interface ListNote {
+interface ListNote {
     readonly text: string;
     readonly tone: `default` | `warning`;
 }

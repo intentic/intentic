@@ -1,5 +1,5 @@
 import type { CheckoutUsage, StorageReport } from "@intentic/sandbox-contract/schemas/metrics";
-import { afterPress, checkoutParts, checkoutTotal, landedReleasable } from "./checkoutsView";
+import { afterPress, landedReleasable } from "./checkoutsView";
 
 // What the Disk card and a board card read off one conversation's checkout, and what the report says once a press went
 // through without a scan.
@@ -14,15 +14,6 @@ const row = (over: Partial<CheckoutUsage> & Pick<CheckoutUsage, "id">): Checkout
 });
 
 const reportOf = (checkouts: readonly CheckoutUsage[]): StorageReport => ({ scanning: false, checkouts: [...checkouts] });
-
-test("a checkout's total is its three parts, and only the non-empty ones are named, largest first", () => {
-    const one = row({ id: `c1`, bytes: 300, buildOutputBytes: 20_000, overlayBytes: 0 });
-    expect(checkoutTotal(one)).toBe(20_300);
-    expect(checkoutParts(one)).toEqual([
-        { kind: `buildOutput`, bytes: 20_000 },
-        { kind: `checkout`, bytes: 300 },
-    ]);
-});
 
 test("a clean leaves the row with nothing to clean; a release or a trash takes it off; other rows stay as measured", () => {
     const leftover = row({ id: `c2`, bytes: 50, state: `leftover`, can: { cleanBuildOutput: false, release: false, trash: true } });

@@ -24,8 +24,11 @@ import {
 
 // Long enough for a real run, short enough to return if forgotten; a longer wait means calling again. Out-of-range
 // timeouts are clamped in the handler, never refused by the schema: a refused call costs the model a retry.
-const DEFAULT_TIMEOUT_S = 600;
-const MAX_TIMEOUT_S = 1800;
+export const WAIT_DEFAULT_S = 600;
+export const WAIT_MAX_S = 1800;
+
+/** The seconds a wait parks for: what it asks, clamped, or the default. */
+export const waitSeconds = (asked: number | undefined): number => Math.min(Math.max(5, asked ?? WAIT_DEFAULT_S), WAIT_MAX_S);
 
 // The tool's whole answer as one JSON text block, so the model can branch on `outcome` without parsing prose.
 const asText = (json: string) => ({ content: [{ type: "text" as const, text: json }] });
@@ -169,7 +172,7 @@ export const waitTool = (deps: WaitToolDeps) =>
                 ),
             targets: z.array(z.string().min(1)).min(1).optional().describe("Several subagent or background command ids, waited on as one."),
             until: UntilSchema.describe(UNTIL_WORDS),
-            timeoutSeconds: z.number().optional().describe(`Default ${DEFAULT_TIMEOUT_S}; clamped to 5..${MAX_TIMEOUT_S} seconds`),
+            timeoutSeconds: z.number().optional().describe(`Default ${WAIT_DEFAULT_S}; clamped to 5..${WAIT_MAX_S} seconds`),
         },
         async (args) => {
             const told = (json: string) => asText(deps.answerText?.(json) ?? json);
@@ -182,7 +185,7 @@ export const waitTool = (deps: WaitToolDeps) =>
             if ("refused" in asked) {
                 return asText(JSON.stringify({ outcome: "refused", note: asked.refused }));
             }
-            const timeoutMs = Math.round(Math.min(Math.max(5, args.timeoutSeconds ?? DEFAULT_TIMEOUT_S), MAX_TIMEOUT_S) * 1000);
+            const timeoutMs = Math.round(waitSeconds(args.timeoutSeconds) * 1000);
             if (args.targets === undefined && args.target !== "all") {
                 return told(JSON.stringify(await waitOnOne(deps, deps.conversationId, args.target, asked, timeoutMs)));
             }

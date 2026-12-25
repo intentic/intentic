@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { keyedLock } from "@intentic/base/async";
 import { z } from "zod";
 import { AgentHarnessSchema, AgentProviderSchema } from "@intentic/sandbox-contract/schemas/agent";
 import type { Services } from "../../../composition.js";
@@ -84,20 +85,18 @@ export const runFiles = (services: Pick<Services, "config">): ReturnType<typeof 
 
 // Every write of one run in the order it was made; a failed one is said and the run goes on. Its parent's card hears of
 // it in the same breath (live-runs.ts), since every move a run makes is written here.
-const WRITES = new Map<string, Promise<void>>();
+const inOrder = keyedLock<string>();
 export const keepRun = (services: Pick<Services, "config" | "logger" | "conversations" | "agents">, live: LiveRun): void => {
     showRunsOf(services, live.record.parent);
     live.record.at = Date.now();
     const snapshot: ScriptRun = structuredClone(live.record);
-    const before = WRITES.get(live.id) ?? Promise.resolve();
-    const next = before.then(async () => {
+    void inOrder(live.id, async () => {
         try {
             await runFiles(services).write(live.id, snapshot);
         } catch (error) {
             services.logger.warn({ err: error, run: live.id }, "workflow run: could not be written down, a restart forgets what it did since");
         }
     });
-    WRITES.set(live.id, next);
 };
 
 // A finished call from an earlier run (or this one, before a restart), handed back for the same asking.
@@ -105,14 +104,14 @@ export type Cache = Map<string, ScriptCall>;
 export const cacheOf = (calls: readonly ScriptCall[]): Cache => new Map(calls.filter((call) => call.state === "done").map((call) => [`${call.key}#${call.occurrence}`, call]));
 
 // A run as its file holds it; undefined for none, and for one this build cannot read, which is said.
-export const runOnFile = async (services: Pick<Services, "config" | "logger">, run: string): Promise<ScriptRun | undefined> => {
+export const runOnFile = (services: Pick<Services, "config" | "logger">, run: string): Promise<ScriptRun | undefined> =>
     // A run that just ended is read as its last write left it, not as the one before.
-    await WRITES.get(run);
-    try {
-        return await runFiles(services).read(run);
-    } catch (error) {
-        services.logger.warn({ err: error, run }, "workflow run: its file could not be read");
-        return undefined;
-    }
-};
+    inOrder(run, async () => {
+        try {
+            return await runFiles(services).read(run);
+        } catch (error) {
+            services.logger.warn({ err: error, run }, "workflow run: its file could not be read");
+            return undefined;
+        }
+    });
 

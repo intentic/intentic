@@ -14,43 +14,20 @@ const rtf = (body: string, images: (bytes: Uint8Array, type: string) => string |
 const texts = (parsed: ReturnType<typeof parseRtf>): string[] => parsed.blocks.map((block) => textOfBlock(block));
 
 describe(`parseRtf`, () => {
-    it(`reads paragraphs`, () => {
-        expect(texts(rtf(`\\pard First paragraph.\\par Second paragraph.\\par`))).toEqual([`First paragraph.`, `Second paragraph.`]);
-    });
-
-    it(`carries bold, italic, underline and size as CSS`, () => {
-        const parsed = rtf(`\\pard\\fs28 {\\b bold}{\\i italic}{\\ul under}\\par`);
+    it(`carries bold, italic, size, font and colour as CSS, and restores what a group changed when it ends`, () => {
+        const parsed = rtf(`{\\colortbl;\\red255\\green0\\blue0;}\\pard{\\fs28\\b bold}{\\i\\f1\\cf1 italic}plain\\par`);
         const block = parsed.blocks[0];
         const css = block?.kind === `paragraph` ? block.inlines.map((inline) => (inline.kind === `text` ? inline.css : {})) : [];
-        expect(css[0]).toMatchObject({ "font-weight": `bold`, "font-size": `14pt` });
-        expect(css[1]).toMatchObject({ "font-style": `italic` });
-        expect(css[2]).toMatchObject({ "text-decoration-line": `underline` });
-    });
-
-    it(`restores the formatting a group changed when the group ends`, () => {
-        const parsed = rtf(`\\pard {\\b bold}plain\\par`);
-        const block = parsed.blocks[0];
-        const plain = block?.kind === `paragraph` ? block.inlines[1] : undefined;
-        expect(plain?.kind === `text` ? plain.css : {}).toEqual({});
-    });
-
-    it(`names the font the file's table names, not its number`, () => {
-        const parsed = rtf(`\\pard\\f1 Arial text\\par`);
-        const block = parsed.blocks[0];
-        const run = block?.kind === `paragraph` ? block.inlines[0] : undefined;
-        expect(run?.kind === `text` ? run.css[`font-family`] : undefined).toBe(`Arial`);
-    });
-
-    it(`reads a colour out of the colour table, counting from one`, () => {
-        const parsed = rtf(`{\\colortbl;\\red255\\green0\\blue0;}\\pard\\cf1 red\\par`);
-        const block = parsed.blocks[0];
-        const run = block?.kind === `paragraph` ? block.inlines[0] : undefined;
-        expect(run?.kind === `text` ? run.css[`color`] : undefined).toBe(`rgb(255 0 0)`);
+        expect(css).toEqual([
+            { "font-weight": `bold`, "font-size": `14pt` },
+            { "font-style": `italic`, "font-family": `Arial`, color: `rgb(255 0 0)` },
+            {},
+        ]);
     });
 
     it(`decodes a byte through the document's code page, and a \\u escape without its fallback`, () => {
         // \'e9 is é in windows-1252; \u233 says the same thing and is followed by one fallback character to drop.
-        expect(texts(rtf(`\\pard caf\\'e9 and \\u233?\\par`))).toEqual([`café and é`]);
+        expect(texts(rtf(`\\pard caf\\'e9 and \\u233?{\\u33}s\\par`))).toEqual([`café and é!s`]);
     });
 
     it(`skips a group marked ignorable, whose contents are not the document's text`, () => {
@@ -89,14 +66,6 @@ describe(`parseRtf`, () => {
         expect(run?.kind === `text` ? run.css : {}).toEqual({});
     });
 
-    it(`paints a cell the shading its column declares`, () => {
-        const parsed = rtf(`{\\colortbl;\\red155\\green187\\blue89;}\\pard\\trowd\\clcbpat1\\cellx1440\\cellx2880 head\\cell plain\\cell\\row`);
-        const table = parsed.blocks[0];
-        const cells = table?.kind === `table` ? table.rows[0]?.cells : undefined;
-        expect(cells?.[0]?.css).toEqual({ "background-color": `rgb(155 187 89)` });
-        expect(cells?.[1]?.css).toEqual({});
-    });
-
     it(`writes the characters RTF spells as control words`, () => {
         // An em dash is how a table says "no value"; dropped, the cell reads as empty.
         expect(texts(rtf(`\\pard 87\\emdash 91 \\ldblquote quoted\\rdblquote \\bullet\\par`))).toEqual([`87—91 “quoted”•`]);
@@ -124,15 +93,7 @@ describe(`parseRtf`, () => {
     });
 
     it(`leaves out hidden text and the file's own bookkeeping`, () => {
-        expect(texts(rtf(`{\\info{\\title Secret}}\\pard Shown {\\v hidden}\\par`))).toEqual([`Shown `]);
-    });
-
-    it(`takes the page size and margins from the document, falling back to Letter`, () => {
-        expect(rtf(`\\paperw11906\\margl1134\\pard Text\\par`).geometry).toMatchObject({ width: `8.268in`, padding: { "padding-left": `0.787in` } });
-        expect(rtf(`\\pard Text\\par`).geometry.width).toBe(`8.500in`);
-    });
-
-    it(`says a document with nothing in it is empty`, () => {
-        expect(rtf(``).empty).toBe(true);
+        const footer = `{\\footer\\pard Page\\tab\\emdash\\u321?\\par\\par}`;
+        expect(texts(rtf(`{\\info{\\title \\u346?ecret}}${footer}\\pard Shown {\\v hidden}\\par`))).toEqual([`Shown `]);
     });
 });

@@ -171,7 +171,7 @@ button {
     height: 0.65rem;
     margin: -0.1rem -0.1rem 0 0;
     border-radius: 999px;
-    background: var(--surface);
+    background: var(--card);
     box-shadow: 0 0 0 2px var(--accent);
 }
 .unread[hidden] { display: none; }

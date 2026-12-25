@@ -1,6 +1,7 @@
 import { access, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
+import { oneLine } from "@intentic/base/one-line";
 import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import { DEVICES_SERVER } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import { z } from "zod";
@@ -137,9 +138,8 @@ const formatToolLine = (tool: ListedTool): string => {
         const type = Array.isArray(schema.type) ? schema.type.join("|") : (schema.type ?? (schema.enum !== undefined ? "enum" : "any"));
         return `${name}${required.has(name) ? "" : "?"}: ${type}`;
     });
-    const firstSentence = (tool.description ?? "").split(/\n+/u)[0]?.trim() ?? "";
-    const clipped = firstSentence.length > 160 ? `${firstSentence.slice(0, 157)}…` : firstSentence;
-    return `- ${tool.name}(${params.join(", ")})${clipped === "" ? "" : ` — ${clipped}`}`;
+    const about = oneLine((tool.description ?? "").trim().split("\n")[0] ?? "", 160);
+    return `- ${tool.name}(${params.join(", ")})${about === "" ? "" : ` — ${about}`}`;
 };
 
 const reachLines = (reach: HostDeviceReach | undefined): string[] =>

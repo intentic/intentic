@@ -17,7 +17,7 @@ import {
     type Recommendation,
     type Report,
 } from "./posthog.js";
-import { alertFindings, errorFindings, errorsWorthShowing, experimentFindings, healthFindings, reportFindings, type SourceContext, setupFindings } from "./sources.js";
+import { alertFindings, errorFindings, errorsWorthShowing, experimentFindings, healthFindings, msOf, reportFindings, type SourceContext, setupFindings } from "./sources.js";
 import { DETAIL_TTL_MS, type ErrorDetail, type HealthDetail, pruned, type State, type StateDocument } from "./state.js";
 
 /* ONE ROUND OF READING POSTHOG, per connection: every list once, then the details this backend has not read yet (a health
@@ -34,7 +34,7 @@ const DETAILS_PER_ROUND = 5;
 // What changed in a round that an automation may want to hear, by the listener's event types (the manifest's).
 export type Transition = `error_new` | `error_back` | `alert_firing` | `health_problem` | `report_ready`;
 
-export interface PollDeps {
+interface PollDeps {
     readonly daemon: Pick<HealthDaemon, `connection`>;
     readonly clientOf: (connection: PostHogConnection) => PostHogClient;
     readonly workspace: Workspace;
@@ -68,8 +68,6 @@ const staleKeys = <T extends { readonly at: number }>(keys: readonly { readonly 
         .slice(0, DETAILS_PER_ROUND)
         .map(({ key }) => key);
 
-const msOf = (iso: string | undefined): number | undefined => (iso === undefined ? undefined : Date.parse(iso) || undefined);
-
 const healthDetailOf = (detail: HealthIssueDetail, now: number): HealthDetail => ({
     at: now,
     title: detail.title,
@@ -88,25 +86,6 @@ const errorDetailOf = (detail: ErrorIssueDetail, now: number): ErrorDetail => {
         release: release === undefined ? undefined : { version: release.version, commit: release.commit_id, repo: release.repo_name },
     };
 };
-
-// A held detail, back in the shape sources.ts reads it in.
-const asHealthDetail = (issue: HealthIssue, held: HealthDetail | undefined): HealthIssueDetail | undefined =>
-    held === undefined
-        ? undefined
-        : { ...issue, title: held.title, summary: held.summary, link: held.link, remediation: held.human === undefined && held.agent === undefined ? undefined : { human: held.human, agent: held.agent } };
-
-const asErrorDetail = (issue: ErrorIssue, held: ErrorDetail | undefined): ErrorIssueDetail | undefined =>
-    held === undefined
-        ? undefined
-        : {
-              ...issue,
-              function: held.frame?.function,
-              top_in_app_frame: held.frame === undefined ? undefined : { function: held.frame.function, source: held.frame.source, line: held.frame.line, in_app: true },
-              latest_release:
-                  held.release === undefined
-                      ? undefined
-                      : { version: held.release.version, commit_id: held.release.commit, repo_name: held.release.repo, branch: undefined, project: undefined },
-          };
 
 // Whether one of PostHog's alert destinations posts this lifecycle event to this sandbox's door: enabled, and its address
 // carrying this backend's token.
@@ -147,8 +126,8 @@ export const transitionsOf = (previous: readonly Finding[] | undefined, current:
 };
 
 interface Lists {
-    readonly health: Read<readonly HealthIssue[]>;
-    readonly resolvedHealth: Read<readonly HealthIssue[]>;
+    // Read together: without the resolved ones a check marked fixed and settling would read as a new problem.
+    readonly health: Read<{ readonly active: readonly HealthIssue[]; readonly resolved: readonly HealthIssue[] }>;
     readonly errors: Read<readonly ErrorIssue[]>;
     readonly alerts: Read<readonly Alert[]>;
     readonly reports: Read<readonly Report[]>;
@@ -158,9 +137,11 @@ interface Lists {
 }
 
 const readLists = async (client: PostHogClient): Promise<Lists> => {
-    const [health, resolvedHealth, errors, alerts, reports, recommendations, experiments, destinations] = await Promise.all([
-        settle(`health`, [], () => client.healthIssues()),
-        settle(`health`, [], () => client.resolvedHealthIssues()),
+    const [health, errors, alerts, reports, recommendations, experiments, destinations] = await Promise.all([
+        settle(`health`, { active: [], resolved: [] }, async () => {
+            const [active, resolved] = await Promise.all([client.healthIssues(), client.resolvedHealthIssues()]);
+            return { active, resolved };
+        }),
         settle(`error`, [], () => client.errorIssues(ERRORS_READ)),
         settle(`alert`, [], () => client.alerts()),
         settle(`report`, [], () => client.reports()),
@@ -168,13 +149,13 @@ const readLists = async (client: PostHogClient): Promise<Lists> => {
         settle(`experiment`, [], () => client.experiments()),
         settle(`setup`, [], () => client.alertDestinations()),
     ]);
-    return { health, resolvedHealth, errors, alerts, reports, recommendations, experiments, destinations };
+    return { health, errors, alerts, reports, recommendations, experiments, destinations };
 };
 
 // Reads the details not held yet, each kept with when it was read; one that fails waits for the next round.
 const readDetails = async (client: PostHogClient, connection: string, lists: Lists, state: State, ctx: SourceContext) => {
     const healthKeys = staleKeys(
-        lists.health.value.map((issue) => ({ key: `${connection}:${issue.id}`, changed: msOf(issue.updated_at) })),
+        lists.health.value.active.map((issue) => ({ key: `${connection}:${issue.id}`, changed: msOf(issue.updated_at) })),
         state.healthDetails,
         ctx.now,
     );
@@ -227,23 +208,6 @@ const linksOf = async (workspace: Workspace, finding: Finding, health: HealthIss
     return links;
 };
 
-// The details held for this round's lists, keyed by PostHog's issue id, as sources.ts reads them.
-const heldHealth = (connection: string, issues: readonly HealthIssue[], held: Readonly<Record<string, HealthDetail>>): Map<string, HealthIssueDetail> =>
-    new Map(
-        issues.flatMap((issue) => {
-            const detail = asHealthDetail(issue, held[`${connection}:${issue.id}`]);
-            return detail === undefined ? [] : [[issue.id, detail] as const];
-        }),
-    );
-
-const heldErrors = (connection: string, issues: readonly ErrorIssue[], held: Readonly<Record<string, ErrorDetail>>): Map<string, ErrorIssueDetail> =>
-    new Map(
-        issues.flatMap((issue) => {
-            const detail = asErrorDetail(issue, held[`${connection}:${issue.id}`]);
-            return detail === undefined ? [] : [[issue.id, detail] as const];
-        }),
-    );
-
 // Each finding with where it points; a join that fails is logged and leaves the finding without links.
 const withLinks = async (deps: PollDeps, findings: readonly Finding[], health: ReadonlyMap<string, HealthIssue>, errors: Readonly<Record<string, ErrorDetail>>): Promise<Finding[]> =>
     Promise.all(
@@ -286,18 +250,24 @@ export const pollConnection = async (deps: PollDeps, connectionId: string): Prom
     const details = await readDetails(client, connectionId, lists, held, ctx);
     const wired = wiredHere(lists.destinations.value, held.hookToken);
     const raw = [
-        ...healthFindings(ctx, lists.health.value, heldHealth(connectionId, lists.health.value, details.healthDetails), lists.resolvedHealth.value),
-        ...errorFindings(ctx, lists.errors.value, heldErrors(connectionId, lists.errors.value, details.errorDetails)),
+        ...healthFindings(ctx, lists.health.value.active, details.healthDetails, lists.health.value.resolved),
+        ...errorFindings(ctx, lists.errors.value, details.errorDetails),
         ...alertFindings(ctx, lists.alerts.value),
         ...reportFindings(ctx, lists.reports.value, held.claims),
         ...setupFindings(ctx, lists.recommendations.value, wired),
         ...experimentFindings(ctx, lists.experiments.value),
     ];
-    const findings = await withLinks(deps, raw, new Map(lists.health.value.map((issue) => [issue.id, issue])), details.errorDetails);
-    const problems = [project, ...Object.values(lists)].flatMap((read) => (read.problem === undefined ? [] : [read.problem]));
+    const read = await withLinks(deps, raw, new Map(lists.health.value.active.map((issue) => [issue.id, issue])), details.errorDetails);
+    const problems = [project, ...Object.values(lists)].flatMap(({ problem }) => (problem === undefined ? [] : [problem]));
+    // A source whose list could not be read keeps its last findings: dropped, they would leave the board for the round and
+    // wake an agent on each again when PostHog answered.
+    const unread = new Set([lists.health, lists.errors, lists.alerts, lists.reports, lists.recommendations, lists.experiments].flatMap(({ problem }) => (problem === undefined ? [] : [problem.source])));
     const connectionState: ConnectionState = { id: connectionId, host: connection.host, project: project.value.name, projectId: project.value.id, polledAt: now, problems, wired };
     let turned: [Finding, Transition][] = [];
     await deps.state.update((state) => {
+        const kept = (state.findings[connectionId] ?? []).filter((finding) => unread.has(finding.source));
+        // Marked fixed while this round was reading: what it read of it is out of date.
+        const findings = [...read, ...kept].filter((finding) => (state.resolved[finding.id] ?? 0) < now);
         turned = transitionsOf(state.connections[connectionId]?.polledAt === undefined ? undefined : state.findings[connectionId], findings, state.seen);
         const seen = { ...state.seen };
         for (const finding of findings) {

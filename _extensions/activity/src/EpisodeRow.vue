@@ -28,7 +28,7 @@ const cost = computed(() => (episode.costUsd === undefined ? undefined : episode
 
 // Preview only when the headline didn't come from this same content: an untitled turn's headline already is its detail,
 // so showing it again would repeat one sentence twice.
-const preview = computed(() => (episode.titled === true ? episode.detail : undefined));
+const preview = computed(() => (episode.titled ? episode.detail : undefined));
 
 // This row's identity, in reading order, omitting anything absent.
 const facts = computed(() =>

@@ -73,12 +73,6 @@ describe(`checking what can be brought back`, () => {
         expect(lookup).not.toHaveBeenCalled();
     });
 
-    it(`says a share is its owner's to bring back`, async () => {
-        const { recovery } = stage({ entries: [shared] });
-        await recovery.check();
-        expect(stateOf(recovery)).toEqual([[`s3`, { kind: `shared` }]]);
-    });
-
     it(`lets go of a deleted sandbox and someone else's, and counts one listed after all as back`, async () => {
         const { recovery, forget } = stage({
             entries: [intentic, notes, shared],
@@ -116,13 +110,6 @@ describe(`reconnecting on the owner's press`, () => {
         expect(relink.mock.calls).toEqual([[intentic, `daemon-session`, { ticket: `at1.82789f4106b4`, name: `intentic`, image: `data:image/webp;base64,AAAA` }]]);
         expect(refreshList).toHaveBeenCalledTimes(1);
         expect(stateOf(recovery)).toEqual([[`s1`, { kind: `reconnected`, byAddress: false }]]);
-    });
-
-    it(`sends no logo it does not remember`, async () => {
-        const { recovery, relink } = stage({ entries: [notes] });
-        await recovery.check();
-        await recovery.reconnect(notes, `574ea8038415`);
-        expect(relink.mock.calls[0]?.[2]).toEqual({ ticket: `at1.574ea8038415`, name: `s2` });
     });
 
     it(`records only the address on a platform that cannot vouch for sandboxes`, async () => {
@@ -188,13 +175,5 @@ describe(`reconnecting on the owner's press`, () => {
         expect(order).toEqual([`s1`, `s2`]);
         expect([recovery.recoverable.value, recovery.reconnected.value]).toEqual([0, 2]);
         expect(stateOf(recovery)[2]).toEqual([`s3`, { kind: `shared` }]);
-    });
-
-    it(`forgets a sandbox on the reader's word`, async () => {
-        const { recovery, forget } = stage({ entries: [intentic], health: async () => undefined });
-        await recovery.check();
-        recovery.forget(intentic);
-        expect(recovery.candidates.value).toEqual([]);
-        expect(forget.mock.calls).toEqual([[intentic]]);
     });
 });

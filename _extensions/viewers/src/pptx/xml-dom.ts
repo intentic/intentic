@@ -25,10 +25,6 @@ export const kid = (node: Element | undefined, name: string): Element | undefine
 export const find = (node: Element | undefined, name: string): Element | undefined =>
     node === undefined ? undefined : [...node.getElementsByTagName("*")].find((element) => element.localName === name);
 
-/** Every descendant with this local name, in document order. */
-export const findAll = (node: Element | undefined, name: string): Element[] =>
-    node === undefined ? [] : [...node.getElementsByTagName("*")].filter((element) => element.localName === name);
-
 export const attr = (node: Element | undefined, name: string): string | undefined => node?.getAttribute(name) ?? undefined;
 
 /** A number-valued attribute; absent and unparseable are the same answer, since both mean "inherit". */

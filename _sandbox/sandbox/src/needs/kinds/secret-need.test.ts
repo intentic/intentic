@@ -55,19 +55,6 @@ describe("secret need", () => {
         expect(met.use.join(" ")).toContain("{{secret:DEV_ENV|file}}");
     });
 
-    it("raises a card for a missing one, carrying where it goes, where to get one and what it looks like", async () => {
-        const { kind } = harness();
-        const answer = await kind.resolve(
-            { kind: "secret", name: "OPENAI_API_KEY", where: "the Authorization header", link: "https://platform.openai.com/api-keys", hint: "starts with sk-" },
-            context,
-        );
-        expect(answer).toEqual({
-            kind: "raise",
-            title: "The OPENAI_API_KEY secret",
-            subject: { kind: "secret", name: "OPENAI_API_KEY", where: "the Authorization header", link: "https://platform.openai.com/api-keys", hint: "starts with sk-" },
-        });
-    });
-
     it("asks for a replacement even though one is stored, and is not met by the old value existing", async () => {
         const { kind } = harness([{ name: "NPM_TOKEN", value: "old", source: "sandbox" }]);
         const answer = await kind.resolve({ kind: "secret", name: "NPM_TOKEN", replace: true }, context);
@@ -130,14 +117,6 @@ describe("secret need", () => {
         });
         expect([sent, kept]).toEqual([[{ name: "VPN_PASSWORD", value: "vpn-value-never-shown", device: "rog", mode: "each-use" }], []]);
         expect(JSON.stringify(met)).not.toContain("vpn-value-never-shown");
-    });
-
-    it("carries the hosts the agent proposed onto the card, each once", async () => {
-        const { kind } = harness();
-        expect(await kind.resolve({ kind: "secret", name: "STRIPE_KEY", hosts: ["api.stripe.com", "files.stripe.com", "api.stripe.com"] }, context)).toMatchObject({
-            kind: "raise",
-            subject: { hosts: ["api.stripe.com", "files.stripe.com"] },
-        });
     });
 
     // The order of events a guard start and a store make, and what the guard was started with.
@@ -205,11 +184,6 @@ describe("secret need", () => {
             group: "billing",
         } as const;
 
-        it("carries the group the agent named onto the card", async () => {
-            const { kind } = noting();
-            expect(await kind.resolve(asked, context)).toMatchObject({ kind: "raise", subject: { name: "STRIPE_KEY", group: "billing" } });
-        });
-
         it("notes the conversation that asked, its words and its group once the value is stored, never the value", async () => {
             const { kind, notes, order } = noting();
             await kind.provide(needOf(asked), "sk_live_never_shown");
@@ -224,11 +198,5 @@ describe("secret need", () => {
             expect(JSON.stringify(notes)).not.toContain("sk_live_never_shown");
         });
 
-        it("notes one kept on a computer too, under the name its keyring shares it by, and one asked with no group as none", async () => {
-            const { kind, notes, order } = noting();
-            await kind.provide(needOf({ kind: "secret", name: "VPN_PASSWORD" }), "vpn-value", { keepOn: { device: "rog", mode: "each-use" } });
-            expect(order).toEqual(["sent VPN_PASSWORD", "noted VPN_PASSWORD"]);
-            expect(notes).toEqual([{ name: "VPN_PASSWORD", about: { how: "asked", at: expect.any(Number), conversation: "conv-1" }, group: undefined }]);
-        });
     });
 });

@@ -13,7 +13,7 @@ interface HeldWakes {
 // A held automation wake (requireApproval or holdForSeconds, parked on the sandbox's history volume, off the workspace),
 // a separate store from agent approvals since it's daemon-minted and consumed on release. No `staleTime`: the daemon's
 // `approvals` push reaches this read through the host's table of pushed reads the moment a wake is held, approved or
-// rejected. The entry holds the procedure's whole answer; the view takes the list out in `select`.
+// rejected.
 export const heldWakesQuery = (): HostQuery<HeldWakes> => {
     const api = host();
     return {
@@ -29,10 +29,7 @@ export function useHeldWakes() {
     const api = host();
     const queryClient = useQueryClient();
     const spec = heldWakesQuery();
-    const { query, error } = api.sandbox.query({
-        ...spec,
-        select: (list: HeldWakes): HeldWakes => list,
-    });
+    const { query, error } = api.sandbox.query(spec);
     // Releasing a wake also shows up on the Automations page, so that read is invalidated by its procedure, not owned,
     // since this module only knows it went stale.
     const invalidate = (): Promise<void> => {
@@ -53,7 +50,6 @@ export function useHeldWakes() {
         held: computed<AutomationApproval[]>(() => query.data.value?.approvals ?? []),
         unreadable: computed<string[]>(() => query.data.value?.unreadable ?? []),
         error,
-        isLoading: query.isLoading,
         approve,
         reject,
     };

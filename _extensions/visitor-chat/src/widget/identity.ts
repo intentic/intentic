@@ -1,4 +1,5 @@
 import { readStored, storedId, writeStored } from "@intentic/sandbox-contract/embed";
+import { pageScript } from "./challenge.js";
 
 // Visitor identity is a thread key (ephemeral, minted here) or, after sign-in, a Google ID token the daemon verifies. A
 // typed display name is not identity; it rides as unverified `displayName`.
@@ -46,60 +47,9 @@ interface GoogleIdentityServices {
     };
 }
 
-const GIS_SRC = "https://accounts.google.com/gsi/client";
+const loadGis = pageScript<GoogleIdentityServices>("https://accounts.google.com/gsi/client", "google", "Google sign-in failed to load");
 
-// One <script> tag per page and one load promise, however many Visitor chats or sign-in opens. A failed load is not
-// kept, so the next sign-in tries again instead of failing for the rest of the page's life.
-let gisLoad: Promise<GoogleIdentityServices> | undefined;
-
-// Adds Google's script tag, or waits on the page's own, and resolves with its global once it has run.
-const injectGis = (): Promise<GoogleIdentityServices> =>
-    new Promise<GoogleIdentityServices>((resolve, reject) => {
-        const existing = document.querySelector<HTMLScriptElement>(`script[src="${GIS_SRC}"]`);
-        const script = existing ?? document.createElement("script");
-        const fail = (): void => {
-            // Ours goes, so the retry adds a fresh tag rather than wait on one that has already had its chance.
-            if (existing === null) {
-                script.remove();
-            }
-            reject(new Error("Google sign-in failed to load"));
-        };
-        const settle = (): void => {
-            const gis = (window as unknown as { google?: GoogleIdentityServices }).google;
-            if (gis === undefined) {
-                fail();
-                return;
-            }
-            resolve(gis);
-        };
-        script.addEventListener("load", settle);
-        script.addEventListener("error", fail);
-        if (existing === null) {
-            script.src = GIS_SRC;
-            script.async = true;
-            document.head.append(script);
-            return;
-        }
-        // Script already on the page may have already loaded; a `load` listener added now would never fire.
-        if ((window as unknown as { google?: GoogleIdentityServices }).google !== undefined) {
-            settle();
-        }
-    });
-
-const loadGis = async (): Promise<GoogleIdentityServices> => {
-    gisLoad ??= injectGis();
-    const load = gisLoad;
-    try {
-        return await load;
-    } catch (error) {
-        if (gisLoad === load) {
-            gisLoad = undefined;
-        }
-        throw error;
-    }
-};
-
-export interface GoogleSignIn {
+interface GoogleSignIn {
     readonly idToken: string;
 }
 

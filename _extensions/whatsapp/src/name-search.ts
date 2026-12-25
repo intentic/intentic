@@ -10,7 +10,7 @@ export type Resolution =
 
 // Case- and accent-insensitive form for matching names; only Latin combining accents are dropped, since the marks of
 // scripts like Khmer or Devanagari are letters, not decoration.
-export const foldName = (text: string): string =>
+const foldName = (text: string): string =>
     text
         .normalize("NFKD")
         .replaceAll(/[\u0300-\u036f]/g, "")

@@ -46,7 +46,7 @@ export const noteEngagement = (record: InviteRecord, facts: InviteFacts, now: nu
  * Whether the menu may ask: not answered yet, and either a long-standing sandbox or a later day than the one the work
  * first landed on. The day the loop is learned is left alone; the checklist's own finish covers that day.
  */
-export const menuMayAsk = (record: InviteRecord, facts: InviteFacts, now: number): boolean => {
+const menuMayAsk = (record: InviteRecord, facts: InviteFacts, now: number): boolean => {
     if (record.closed !== undefined || !facts.canShip) {
         return false;
     }

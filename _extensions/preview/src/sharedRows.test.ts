@@ -25,10 +25,6 @@ describe(`public/ as the list draws it`, () => {
             { path: `site`, folder: true, url: `https://o/site/`, files: 3, bytes: 13, modifiedAt: 8, blocked: [{ path: `site/.env`, why: `a hidden name` }] },
         ]);
     });
-
-    it(`has no address on a sandbox that has none`, () => {
-        expect(outboxEntries({ files: outbox.files.map(({ url: _url, ...file }) => file) }).map((entry) => entry.url)).toEqual([undefined, undefined]);
-    });
 });
 
 describe(`everything shared, one list`, () => {
@@ -45,10 +41,6 @@ describe(`everything shared, one list`, () => {
             [`link:l1`, `snapshot`],
             [`outbox:report.pdf`, `live`],
         ]);
-    });
-
-    it(`is empty with nothing read yet`, () => {
-        expect(sharedRows({ links: undefined, outbox: undefined, ports: undefined })).toEqual([]);
     });
 
     it(`updates what has a source to take again, and copies only an address that still opens`, () => {

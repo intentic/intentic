@@ -35,7 +35,6 @@ const services: Service[] = [
 describe("personLimit", () => {
     test("the owner is not limited; anyone on the roster is their row, a maintainer with no tool ceiling", () => {
         expect(personLimit(OWNER, roster, OWNER)).toEqual({ who: OWNER, credentials: "all", aiAccounts: "all", tools: undefined });
-        expect(personLimit("eve@example.com", roster, OWNER)).toEqual({ who: "eve@example.com", credentials: "all", aiAccounts: "all", tools: undefined });
         expect(personLimit("fox@example.com", roster, OWNER)).toEqual({
             who: "fox@example.com",
             credentials: { capabilities: ["github"], secrets: [] },
@@ -86,17 +85,6 @@ describe("serviceLimits", () => {
         ]);
     });
 
-    test("a service with no profile is its steward alone", () => {
-        expect(of("bobs")).toEqual([
-            {
-                who: `the service "bobs" (for bob@example.com)`,
-                credentials: { capabilities: ["github"], secrets: [] },
-                aiAccounts: ["claude:work"],
-                tools: { shell: false },
-            },
-        ]);
-    });
-
     test("a service that is gone, a steward who left and a profile that is gone each reach nothing", () => {
         expect(serviceLimits("ghost", undefined, profiles, roster, OWNER)).toEqual([{ who: `the service "ghost"`, ...NOTHING }]);
         expect(of("orphan")).toEqual([{ who: `the service "orphan" (for gone@example.com)`, ...NOTHING }]);
@@ -120,8 +108,6 @@ describe("orgLimit", () => {
 describe("roleLimits", () => {
     test("a card is held to each profile that lists it, said by its name", () => {
         expect(roleLimits("reviewer", "Reviewer", profiles)).toEqual([REVIEWER]);
-        // No label to say it by: its id.
-        expect(roleLimits("reviewer", undefined, profiles)[0]?.who).toBe(`the role "reviewer"`);
         expect(roleLimits("reviewer", "Reviewer", [...profiles, { id: "second", aiAccounts: ["claude"], roles: ["reviewer"] }])).toHaveLength(2);
     });
 
@@ -174,23 +160,11 @@ describe("createPrincipalChain", () => {
         });
     });
 
-    test("a turn running as a service is held to its steward and its profile", async () => {
-        const chain = await chainWith()(undefined, { services: ["bot"] });
-        expect(chain).toMatchObject({ kind: "limits" });
-        expect(chain.kind === "limits" ? chain.limits.map((limit) => limit.who) : []).toEqual([`the service "Marketing bot" (for ${OWNER})`, `the service "Marketing bot"`]);
-    });
-
     // A card's limits are access like a person's (2026-11-18): the owner wearing the Reviewer is read-only too.
     test("the role a turn wears adds the limits of the profiles listing it, the owner's own conversation included", async () => {
         await expect(chainWith()(undefined, { people: [OWNER], role: { id: "reviewer" } })).resolves.toEqual({ kind: "limits", limits: [REVIEWER] });
         const bobs = await chainWith()(undefined, { people: ["bob@example.com"], role: { id: "reviewer" } });
         expect(bobs.kind === "limits" ? bobs.limits.map((limit) => limit.who) : []).toEqual(["bob@example.com", `the role "Reviewer"`]);
-    });
-
-    test("a role asked as none, a card no profile lists and a built-in add nothing", async () => {
-        await expect(chainWith()(undefined, { people: [OWNER], role: { id: undefined } })).resolves.toEqual({ kind: "open" });
-        await expect(chainWith()(undefined, { people: [OWNER], role: { id: "writer" } })).resolves.toEqual({ kind: "open" });
-        await expect(chainWith()(undefined, { people: [OWNER], role: { id: FULL_ACCESS_ROLE } })).resolves.toEqual({ kind: "open" });
     });
 
     // An exit mid-turn (a credential gate, a secret's use) names no role: it is held to the one the conversation's

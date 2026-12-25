@@ -76,6 +76,8 @@ export const startVpnKeepAlive = (
     const backoffs = new Map<string, Backoff>();
     let flight: Promise<void> | undefined;
     let stopped = false;
+    // A tunnel dialled or taken down since the running pass began, which that pass may have looked at before it was.
+    let moved = false;
 
     // Whether the tunnel is wanted up (marked), whatever its switch: an owner turning auto-connect on says nothing here.
     const tend = async (entry: VpnEntry): Promise<boolean> => {
@@ -133,8 +135,10 @@ export const startVpnKeepAlive = (
     const pace = (wanted: boolean): void => beat((wanted || deps.intent === undefined) && !stopped);
 
     const guarded = async (): Promise<void> => {
+        moved = false;
         try {
-            pace(await pass());
+            const wanted = await pass();
+            pace(wanted || moved);
         } catch (error) {
             // The manifest could not be read: kept watching, so the next beat reads it again.
             pace(true);
@@ -149,7 +153,10 @@ export const startVpnKeepAlive = (
         return flight;
     };
 
-    const unhear = deps.intent?.(() => void check());
+    const unhear = deps.intent?.(() => {
+        moved = true;
+        void check();
+    });
     // Beating from boot, its first pass a beat on as before (the boot restore dials first); that pass ends it if no
     // tunnel is wanted up.
     pace(true);

@@ -14,7 +14,7 @@ export type SlackBlock = Extract<ChatUpdateArguments, { blocks: unknown }>["bloc
 export const STATUS_BLOCK_ID = "intentic-status";
 
 // Slack's mrkdwn treats these three as markup; anything quoted from the agent's work is escaped.
-export const escapeMrkdwn = (text: string): string => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const escapeMrkdwn = (text: string): string => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 // Inline code that cannot be closed early by a backtick in what it quotes.
 const code = (text: string): string => `\`${escapeMrkdwn(text.replaceAll("`", "ˋ"))}\``;
@@ -115,7 +115,7 @@ const buttonsOf = (card: StatusCard): SlackButton[] => {
 const mrkdwn = (text: string) => ({ type: "mrkdwn" as const, text });
 
 // A message body Slack's chat.postMessage and chat.update both take.
-export interface SlackCardBody {
+interface SlackCardBody {
     readonly text: string;
     readonly blocks: SlackBlock[];
 }

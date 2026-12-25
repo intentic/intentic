@@ -16,7 +16,7 @@ export const HOLD = (reason: string, autoRunAfterS?: number): GuardVerdict => ({
 });
 
 export interface GuardedActionSpec<I> {
-    // Dotted action name, e.g. "session.start"; the catalog key, refused on duplicates.
+    // Dotted action name, e.g. "session.start"; refused on duplicates.
     readonly action: string;
     // The action's whole decision, run on every consult; pure, policy arrives in the input.
     readonly decide: (input: I) => GuardVerdict;
@@ -27,32 +27,22 @@ declare const guardedActionBrand: unique symbol;
 // typecheck and the runtime backstop.
 export type GuardedAction<I> = Readonly<GuardedActionSpec<I>> & { readonly [guardedActionBrand]: true };
 
-const defined = new Map<string, GuardedAction<never>>();
+const defined = new Set<string>();
 const minted = new WeakSet<object>();
 
 export function defineGuardedAction<I>(spec: GuardedActionSpec<I>): GuardedAction<I> {
     if (defined.has(spec.action)) {
-        throw new Error(`guarded action "${spec.action}" is already defined: action names are the catalog key`);
+        throw new Error(`guarded action "${spec.action}" is already defined`);
     }
     const def = Object.freeze({ ...spec }) as GuardedAction<I>;
     minted.add(def);
-    defined.set(spec.action, def as GuardedAction<never>);
+    defined.add(spec.action);
     return def;
 }
 
-// Runtime backstop for callers outside the type system; only minted values pass.
-export function isGuardedAction(value: unknown): value is GuardedAction<unknown> {
-    return typeof value === "object" && value !== null && minted.has(value);
-}
-
-// The catalog for the conformance test: every defined action name, sorted.
-export function listGuardedActions(): string[] {
-    return [...defined.keys()].toSorted((a, b) => a.localeCompare(b));
-}
-
 export function guard<I>(action: GuardedAction<I>, input: I): GuardVerdict {
-    if (!isGuardedAction(action)) {
-        // The branded type already forbids this; a hand-rolled decide fn was never vetted at definition.
+    if (!minted.has(action)) {
+        // Backstop for a caller outside the type system; a hand-rolled decide fn was never vetted at definition.
         return DENY("guard consulted with an undefined action (failing closed)");
     }
     try {

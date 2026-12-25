@@ -206,6 +206,9 @@ watch(openSha, async (sha) => {
     files.value = [];
     filesError.value = undefined;
     collapsedDirs.value = new Set();
+    // Every row opened or closed drops the read before it, or a slow commit's files would land under the row open now.
+    const token = (detailToken += 1);
+    filesLoading.value = false;
     if (sha === undefined) {
         return;
     }
@@ -214,7 +217,6 @@ watch(openSha, async (sha) => {
         files.value = working.changes.value;
         return;
     }
-    const token = (detailToken += 1);
     filesLoading.value = true;
     const stash = stashBySha.value.get(sha);
     try {
@@ -240,21 +242,10 @@ const toggle = (sha: string): void => {
 };
 
 // Binary image bytes, fetched per side from /diff/raw since the text-diff route can only flag one (`binary: true`).
-// Which sides exist comes from git's status letter, not the response.
-const rawSides = (sha: string, change: GitChange): { beforeRaw?: string; afterRaw?: string } => {
-    const side = (which: "before" | "after"): string =>
-        `/diff/raw?${new URLSearchParams({ source: `commit`, repo: repoRef.value, sha, path: change.path, which }).toString()}`;
-    return {
-        ...(change.status === `added` || change.status === `renamed` ? {} : { beforeRaw: side(`before`) }),
-        ...(change.status === `deleted` ? {} : { afterRaw: side(`after`) }),
-    };
-};
-
-// Row zero's equivalent: the same route with a `working` source and the side the row came from, distinguishing a
-// partially staged file's two halves.
-const workingRawSides = (change: GitChange, side: GitDiffSide): { beforeRaw?: string; afterRaw?: string } => {
-    const url = (which: "before" | "after"): string =>
-        `/diff/raw?${new URLSearchParams({ source: `working`, repo: repoRef.value, side, path: change.path, which }).toString()}`;
+// Which sides exist comes from git's status letter, not the response. `from` says whose bytes: a commit's (`sha`), or
+// the working tree's (`side`, distinguishing a partially staged file's two halves).
+const rawSides = (from: { source: "commit"; sha: string } | { source: "working"; side: GitDiffSide }, change: GitChange): { beforeRaw?: string; afterRaw?: string } => {
+    const url = (which: "before" | "after"): string => `/diff/raw?${new URLSearchParams({ ...from, repo: repoRef.value, path: change.path, which }).toString()}`;
     return {
         ...(change.status === `added` || change.status === `renamed` ? {} : { beforeRaw: url(`before`) }),
         ...(change.status === `deleted` ? {} : { afterRaw: url(`after`) }),
@@ -264,38 +255,23 @@ const workingRawSides = (change: GitChange, side: GitDiffSide): { beforeRaw?: st
 // Opens a diff beside the graph; click peeks (transient), double-click keeps the tab, same grammar as Changes. Row zero
 // opens a working-tree diff for its side, keyed `working:<repo>` to match Changes' own tab.
 const openFileDiff = (commit: GitCommit, change: GitChange, mode: "peek" | "keep" = `peek`): void => {
-    const preview = mode === `peek`;
     showing.value = { sha: commit.sha, path: change.path };
-    if (commit.sha === WORKING) {
-        const side = working.sideOf(change);
-        const tab = {
-            key: `working:${repoRef.value}`,
-            scope: repoRef.value,
-            label: change.path,
-            status: change.status,
-            path: change.path,
-            additions: change.additions,
-            deletions: change.deletions,
-            preview,
-            ...workingRawSides(change, side),
-        };
-        host().workspace.openDiff({ ...tab, pending: true });
-        void workingFileDiff(change.path, side).then((body) => host().workspace.fillDiff({ ...tab, ...body }));
-        return;
-    }
+    const side = commit.sha === WORKING ? working.sideOf(change) : undefined;
     const tab = {
-        key: `commit:${repoRef.value}:${commit.sha}`,
+        key: side === undefined ? `commit:${repoRef.value}:${commit.sha}` : `working:${repoRef.value}`,
         scope: repoRef.value,
-        label: `${change.path} @ ${commit.short}`,
+        label: side === undefined ? `${change.path} @ ${commit.short}` : change.path,
         status: change.status,
         path: change.path,
         additions: change.additions,
         deletions: change.deletions,
-        preview,
-        ...rawSides(commit.sha, change),
+        preview: mode === `peek`,
+        ...rawSides(side === undefined ? { source: `commit`, sha: commit.sha } : { source: `working`, side }, change),
     };
     host().workspace.openDiff({ ...tab, pending: true });
-    void commitFileDiff(commit.sha, change.path).then((body) => host().workspace.fillDiff({ ...tab, ...body }));
+    void (side === undefined ? commitFileDiff(commit.sha, change.path) : workingFileDiff(change.path, side)).then((body) =>
+        host().workspace.fillDiff({ ...tab, ...body }),
+    );
 };
 
 // Reached through this tab's root, not the module's `navigator`: a popped-out panel's document isn't focused, so a bare

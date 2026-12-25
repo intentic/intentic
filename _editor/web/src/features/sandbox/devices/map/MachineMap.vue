@@ -202,26 +202,17 @@ const wholeOpen = (kind: `remote` | `sound` | `camera` | `backups` | `runners`):
                         </Button>
                     </div>
                 </div>
-                <div v-if="layout.here.length > 0" class="flex min-w-0 flex-wrap gap-2" @keydown="walk">
+                <p v-if="layout.here.length === 0" class="px-1 text-xs text-subtle">{{ t(`sandbox.machineMap.noSandboxes`) }}</p>
+                <!-- People's sandboxes, then the runners under them. -->
+                <div
+                    v-for="row in [layout.here, layout.runners].filter((tiles) => tiles.length > 0)"
+                    :key="row === layout.runners ? `runners` : `here`"
+                    class="flex min-w-0 flex-wrap"
+                    :class="row === layout.runners ? `gap-1.5` : `gap-2`"
+                    @keydown="walk"
+                >
                     <MapTile
-                        v-for="tile in layout.here"
-                        :key="tile.group.sandboxId"
-                        :tile="tile"
-                        :image="logoOf(tile.group)"
-                        :open="tileOpen(tile.group)"
-                        :picking="picking"
-                        :picked="picked.has(tile.group.sandboxId)"
-                        :refusal="unpickable(tile.group)"
-                        :busy="busy.includes(tile.group.sandboxId)"
-                        :lit="lit === tile.group.sandboxId"
-                        @press="(event) => press(tile.group, event)"
-                        @hover="(on) => (lit = on ? tile.group.sandboxId : undefined)"
-                    />
-                </div>
-                <p v-else class="px-1 text-xs text-subtle">{{ t(`sandbox.machineMap.noSandboxes`) }}</p>
-                <div v-if="layout.runners.length > 0" class="flex min-w-0 flex-wrap gap-1.5" @keydown="walk">
-                    <MapTile
-                        v-for="tile in layout.runners"
+                        v-for="tile in row"
                         :key="tile.group.sandboxId"
                         :tile="tile"
                         :image="logoOf(tile.group)"

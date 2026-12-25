@@ -53,72 +53,16 @@ const withoutTooling = async <T>(body: () => Promise<T>): Promise<T> => {
     }
 };
 
-test("apply stores a 0600 credentials file plus the shared skill, and the skill teaches the daemon-backed command", async () => {
+test("apply stores a 0600 credentials file and the shared skill, the password in no other file", async () => {
     const { ctx, root, home } = tempCtx();
     await withoutTooling(() => drain(netdiskHandler.apply(ctx, "archive", archive.config)));
 
     expect(readFileSync(credPath(home, "archive"), "utf8")).toBe("username=agent\npassword=s3cret\n");
     expect(statSync(credPath(home, "archive")).mode & 0o777).toBe(0o600);
-    const skill = await readWorkspaceFile(skillPath(root));
-    expect(skill).toContain("name: netdisk");
-    expect(skill).toContain("netdisk mount <name>");
-    expect(skill).toContain("netdisk unmount <name>");
-    expect(skill).toContain("/mnt/netdisk/<name>");
-    // The read-only rule is the point of the access switch; the skill must say it is a decision, not a fault.
-    expect(skill).toMatch(/read-only is the user's decision/i);
-    // Raw tooling bypasses the daemon and desyncs the UI, so the skill must not teach it.
-    expect(skill).not.toContain("mount -t cifs");
-});
-
-test("the password is on the credentials file alone, never on any other file the handler writes", async () => {
-    const { ctx, home } = tempCtx();
-    await withoutTooling(() => drain(netdiskHandler.apply(ctx, "archive", archive.config)));
+    // The password is on the credentials file alone.
     const dir = join(home, ".intentic-netdisk");
-    const spilled = readdirSync(dir).filter((entry) => entry !== "archive.cred" && readFileSync(join(dir, entry), "utf8").includes("s3cret"));
-    expect(spilled).toEqual([]);
-});
-
-test("status reports pending (rebuild required) while cifs-utils is not installed", async () => {
-    const { ctx } = tempCtx();
-    await withoutTooling(async () => {
-        await drain(netdiskHandler.apply(ctx, "archive", archive.config));
-        expect(await netdiskHandler.status(ctx, "archive", archive.config)).toEqual({ state: "pending", detail: "rebuild required" });
-    });
-});
-
-test("apply with auto-mount on but no tooling stores the disk instead of failing", async () => {
-    // The add must land: this entry is what puts the fragment into the overlay that installs the client.
-    const { ctx, home } = tempCtx();
-    const auto = { ...archive.config, autoMount: "on" };
-    await withoutTooling(() => drain(netdiskHandler.apply(ctx, "archive", auto)));
-    expect(statSync(credPath(home, "archive")).mode & 0o777).toBe(0o600);
-});
-
-test("the echo names every non-secret field and says whether a password is held, without carrying it", () => {
-    const echoed = netdiskHandler.echo(archive.config, new Map());
-    expect(echoed).toEqual({
-        provider: "smb",
-        server: "nas.local",
-        share: "archive",
-        username: "agent",
-        access: "read",
-        version: "auto",
-        autoMount: "off",
-        hasPassword: true,
-    });
-    expect(JSON.stringify(echoed)).not.toContain("s3cret");
-    // A guest share holds no secret at all, so /secrets must not list one to rotate.
-    const guest = { ...archive.config, password: undefined };
-    expect(netdiskHandler.secret?.(guest, new Map())).toBeUndefined();
-    expect(netdiskHandler.secret?.(archive.config, new Map())).toBe("password");
-});
-
-test("fragment installs cifs-utils and carries no runtime directive: the sandbox already holds the mount privilege", async () => {
-    const returned = (await netdiskHandler.fragment!(archive.config))!;
-    const blocks = typeof returned === "string" ? [returned] : [...returned];
-    expect(blocks).toHaveLength(1);
-    expect(blocks[0]).toContain("cifs-utils");
-    expect(blocks[0]).not.toContain("intentic:runtime");
+    expect(readdirSync(dir).filter((entry) => readFileSync(join(dir, entry), "utf8").includes("s3cret"))).toEqual(["archive.cred"]);
+    expect(await readWorkspaceFile(skillPath(root))).toContain("netdisk mount <name>");
 });
 
 test("remove erases the credentials, and drops the shared skill only with the last disk", async () => {

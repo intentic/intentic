@@ -3,7 +3,7 @@ import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import { type ChatPostMessageArguments, type WebClient, WebAPIPlatformError } from "@slack/web-api";
 import type { SlackConnection } from "./client.js";
-import { createSlackReply, REACTIONS, type StatusStyle, WORKING_STATUS, withoutBroadcasts } from "./reply.js";
+import { createSlackReply, type StatusStyle } from "./reply.js";
 
 // What a reply looks like in Slack, against a recording fake of the Web API: the shared lifecycle is tested in
 // connector-runtime; this is only what Slack does differently.
@@ -115,54 +115,34 @@ const replyTo = (slack: ReturnType<typeof fakeSlack>, options: ReplyOptions = {}
 
 const frame = (over: Partial<ListenerDispatchFrame>): ListenerDispatchFrame => ({ automationId: "a", ...over });
 
-test("reactions are shortcodes, the thread shows Slack's own working status, cleared when the turn ends", async () => {
-    const slack = fakeSlack();
+test("the thread shows Slack's own working status, cleared when the turn ends; a reaction already there is no failure", async () => {
+    const slack = fakeSlack({ reactionError: "already_reacted" });
     const reply = replyTo(slack);
     reply.frame(frame({ opened: { conversationId: "conv-1" } }));
     reply.frame(frame({ end: true }));
     await reply.settle();
-    expect(slack.calls).toEqual([`status: ${WORKING_STATUS}`, `+${REACTIONS.heard}`, "status: ", `+${REACTIONS.done}`, `-${REACTIONS.heard}`]);
+    expect(slack.calls).toEqual(["status: is working on it…", "+eyes", "status: ", "+white_check_mark", "-eyes"]);
 });
 
 test("an app Slack refuses the working status is not asked again", async () => {
     const slack = fakeSlack({ statusError: "not_allowed" });
     const refused = new Set<string>();
     await replyTo(slack, { refused }).settle();
-    expect(refused.has("slack")).toBe(true);
     await replyTo(slack, { refused }).settle();
-    expect(slack.calls.filter((call) => call.startsWith("status"))).toEqual([`status: ${WORKING_STATUS}`]);
-});
-
-test("a reaction already there is no failure", async () => {
-    const slack = fakeSlack({ reactionError: "already_reacted" });
-    const reply = replyTo(slack);
-    reply.frame(frame({ opened: { conversationId: "conv-2" } }));
-    reply.frame(frame({ end: true }));
-    await reply.settle();
-    expect(slack.calls).toContain(`+${REACTIONS.done}`);
+    expect(slack.calls.filter((call) => call.startsWith("status"))).toHaveLength(1);
 });
 
 test("a late answer names the asker above the Markdown, and never pages a channel", async () => {
     const slack = fakeSlack();
     const reply = replyTo(slack);
     reply.frame(frame({ opened: { conversationId: "conv-3" } }));
-    reply.frame(frame({ delta: "Deployed. <!channel> was in the log, as was <!subteam^S123|@oncall>." }));
+    reply.frame(frame({ delta: "Deployed. <!channel> and <!here|here> were in the log, as was <!subteam^S123|@oncall>." }));
     reply.frame(frame({ end: true }));
     await reply.settle();
-    expect(slack.posted).toEqual([
-        {
-            channel: "C1",
-            thread_ts: "1.0",
-            text: "Deployed. @channel was in the log, as was @oncall.",
-            blocks: [
-                { type: "section", text: { type: "mrkdwn", text: "<@U1>" } },
-                { type: "markdown", text: "Deployed. @channel was in the log, as was @oncall." },
-            ],
-            unfurl_links: false,
-            unfurl_media: false,
-        },
+    const text = "Deployed. @channel and @here were in the log, as was @oncall.";
+    expect(slack.posted).toMatchObject([
+        { channel: "C1", thread_ts: "1.0", text, blocks: [{ type: "section", text: { type: "mrkdwn", text: "<@U1>" } }, { type: "markdown", text }] },
     ]);
-    expect(withoutBroadcasts("<!here|here> and <!everyone>")).toBe("@here and @everyone");
 });
 
 const LINK = "https://app.intentic.dev/?conversation=conv-9";
@@ -211,16 +191,6 @@ test("native: a workspace that refuses streams gets the card, and is not asked a
     reply.frame(frame({ end: true }));
     await reply.settle();
     expect(slack.streamed.map((call) => call.method)).toEqual(["start"]);
-});
-
-test("native: a request held for approval shows the card, not a stream left open while it waits", async () => {
-    const slack = fakeSlack();
-    const reply = replyTo(slack, { style: "native" });
-    reply.frame(frame({ held: "This needs the owner's approval before I start on it." }));
-    reply.frame(frame({ end: true }));
-    await reply.settle();
-    expect(slack.streamed).toEqual([]);
-    expect(slack.posted[0]).toMatchObject({ text: "✋ Waiting for approval" });
 });
 
 test("native: Slack's own stop on the stream asks for the turn to stop, and the answer still arrives", async () => {

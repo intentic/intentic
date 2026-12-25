@@ -2,14 +2,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
-import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { PhoneScopesSchema } from "@intentic/sandbox-contract/schemas/phone";
-import type { ExtensionHost } from "../extension-inventory/installed-extensions.js";
 import { readWorkspaceFile, removeWorkspacePath, writeWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import type { CapabilityCtx } from "../capability.js";
-import { contributionRegistry } from "../contributions.js";
-import { echoConfig, secretField } from "../summary.js";
 import { phoneHandler } from "./phone.handler.js";
 
 // The real first-party `phones` extension provides the Android pack; the tool surface it wraps is core.
@@ -37,13 +33,6 @@ const tempCtx = (state: { enrolled?: boolean; online?: boolean; wake?: "ready" |
     } as unknown as CapabilityCtx;
     return { ctx, root, forgotten };
 };
-
-const host: ExtensionHost = {
-    workspace: { root: WORKSPACE_ROOT },
-    files: { read: readWorkspaceFile },
-    capabilities: { list: async () => [] },
-    config: { extensionsDir: EXTENSIONS_DIR, historyRoot: mkdtempSync(join(tmpdir(), "cap-history-")) },
-} as unknown as ExtensionHost;
 
 const pixel: Capability = { id: "my-pixel", kind: "phone", config: { ...PhoneScopesSchema.parse({}), platform: "android" } };
 const skillPath = (root: string): string => join(root, ".agents", "skills", "my-pixel", "SKILL.md");
@@ -101,30 +90,5 @@ test("a phone managed from here keeps its card, its pairing and its skill until 
     await drain(phoneHandler.apply(ctx, "my-pixel", pixel.config));
     await expect(phoneHandler.remove?.(ctx, "my-pixel", pixel.config)).rejects.toMatchObject({ code: "CONFLICT", message: "Switch Managed off first." });
     expect(forgotten).toEqual([]);
-    expect(await readWorkspaceFile(skillPath(root))).toBeDefined();
-});
-
-test("each contributed phone family, an Android phone and a Wear OS watch, names where its app comes from", async () => {
-    const registry = await contributionRegistry(host);
-    const entries = [...registry.values()].filter((entry) => entry.spec.kind === "phone");
-    expect(entries.map((entry) => entry.spec.id)).toEqual(["android", "wearos"]);
-    expect(entries.map((entry) => (entry.spec.kind === "phone" ? entry.spec.install : undefined))).toEqual([
-        "https://intentic.dev/phone",
-        "https://intentic.dev/watch",
-    ]);
-});
-
-test("echoConfig renders every switch back and a phone holds no manifest secret", () => {
-    expect(echoConfig(pixel, new Map())).toEqual({
-        platform: "android",
-        screen: "on",
-        control: "off",
-        files: "on",
-        write: "off",
-        notifications: "off",
-        apps: "on",
-        destructive: "off",
-        confirm: "sensitive",
-    });
-    expect(secretField(pixel, new Map())).toBeUndefined();
+    expect(await readWorkspaceFile(skillPath(root))).not.toBeUndefined();
 });

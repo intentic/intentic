@@ -43,7 +43,7 @@ export const approvalsAttention = sandboxPoll<QueueSnapshot | undefined>({
 });
 
 // Below maintainer the queue is read-only (the daemon floors every press), so nothing here is that reader's to answer.
-export const queueBadge = (): ViewBadge | undefined =>
+const queueBadge = (): ViewBadge | undefined =>
     tierAtLeast(host().sandbox.role(), `maintainer`) ? owedBadge(approvalsAttention.state.value) : undefined;
 
 // The board's presses, as an ask makes them from the Asks page: the same writes, then the badge poll re-read, since the

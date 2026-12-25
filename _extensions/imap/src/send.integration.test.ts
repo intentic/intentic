@@ -2,7 +2,7 @@ import { simpleParser } from "mailparser";
 import { readFile, stat } from "node:fs/promises";
 import { cardFromConfig } from "./card.js";
 import { runRequest } from "./request.js";
-import { buildMessage, curlLogin, deliver, DeliveryError, mailDetails, withCurlLogin } from "./send.js";
+import { buildMessage, curlLogin, deliver, mailDetails, type SmtpConfig, withCurlLogin } from "./send.js";
 
 const base64 = (text: string): string => Buffer.from(text).toString("base64");
 
@@ -38,24 +38,6 @@ test("what the owner reads names every recipient, both bodies and each attachmen
     );
 });
 
-test("delivery hands the composed message to TLS SMTP with the login beside the arguments, never in them", async () => {
-    const calls: string[][] = [];
-    const chunks: Buffer[] = [];
-    const secrets: string[] = [];
-    const transport = async (args: string[], mime: Buffer, credentials: string): Promise<void> => {
-        calls.push(args);
-        chunks.push(mime);
-        secrets.push(credentials);
-    };
-    await deliver({ host: "smtp.example.org", port: 465, security: "tls", username: "sender@example.org", credential: { password: "secret" } }, "sender@example.org", { to: ["reader@example.org"], subject: "Hello", text: "Body" }, transport);
-    expect(calls[0]).toContain("smtps://smtp.example.org:465");
-    expect(calls[0]).toContain("--ssl-reqd");
-    // The password travels beside the arguments, never in them, so the process list cannot show it.
-    expect(calls[0]!.join(" ")).not.toContain("secret");
-    expect(secrets[0]).toBe('user = "sender@example.org:secret"\n');
-    expect(Buffer.concat(chunks).toString()).toContain("To: reader@example.org\r\n");
-});
-
 test("HTML mail includes plain text and HTML alternatives, including under mixed attachments", async () => {
     const draft = { to: ["reader@example.org"], subject: "Wniosek", text: "Plain office reply", html: "<p>Office reply</p>" };
     for (const attachments of [[], [{ name: "report.txt", data: base64("report") }]]) {
@@ -66,22 +48,28 @@ test("HTML mail includes plain text and HTML alternatives, including under mixed
     }
 });
 
-test("an OAuth2 send logs in with XOAUTH2 from the curl config, never the command line", async () => {
-    const argsSeen: string[][] = [];
-    const logins: string[] = [];
-    await deliver(
-        { host: "smtp.office365.com", port: 587, security: "starttls", username: "office@example.org", credential: { accessToken: "smtp-oauth-secret" } },
-        "office@example.org",
-        { to: ["reader@example.org"], subject: "Reply", text: "Body" },
-        async (args, _mime, login) => {
-            argsSeen.push(args);
-            logins.push(login);
-        },
-    );
-    expect(argsSeen[0]!.join(" ")).not.toContain("smtp-oauth-secret");
-    expect(logins[0]).toBe('user = "office@example.org:"\noauth2-bearer = "smtp-oauth-secret"\nlogin-options = "AUTH=XOAUTH2"\n');
-    const incomplete = deliver({ host: "smtp.office365.com", port: 587, security: "starttls", username: "u@example.org", credential: { accessToken: "" } }, "u@example.org", { to: ["r@example.org"], subject: "s", text: "t" });
-    await expect(incomplete).rejects.toThrow(new DeliveryError("SMTP connection is incomplete: set the SMTP host on the IMAP card", false));
+test.each<[string, SmtpConfig, string, string]>([
+    ["a password", { host: "smtp.example.org", port: 465, security: "tls", username: "sender@example.org", credential: { password: "secret" } }, "smtps://smtp.example.org:465", 'user = "sender@example.org:secret"\n'],
+    [
+        "an OAuth2 token",
+        { host: "smtp.office365.com", port: 587, security: "starttls", username: "sender@example.org", credential: { accessToken: "secret" } },
+        "smtp://smtp.office365.com:587",
+        'user = "sender@example.org:"\noauth2-bearer = "secret"\nlogin-options = "AUTH=XOAUTH2"\n',
+    ],
+])("a send with %s requires TLS and carries the login beside curl's arguments, never in them", async (_what, config, url, login) => {
+    const seen: { args: string[]; mime: string; login: string }[] = [];
+    await deliver(config, "sender@example.org", { to: ["reader@example.org"], subject: "Hello", text: "Body" }, async (args, mime, given) => {
+        seen.push({ args, mime: mime.toString(), login: given });
+    });
+    expect(seen).toMatchObject([{ args: expect.arrayContaining([url, "--ssl-reqd"]), mime: expect.stringContaining("To: reader@example.org\r\n"), login }]);
+    // The process list shows every argument.
+    expect(seen[0]?.args.join(" ")).not.toContain("secret");
+});
+
+test("curl gone before it read the whole mail is a failed delivery, not a crash of the backend", async () => {
+    const config: SmtpConfig = { host: "127.0.0.1", port: 1, security: "tls", username: "me@example.org", credential: { password: "pw" } };
+    const attachments = [{ name: "big.bin", data: Buffer.alloc(4 * 1024 * 1024).toString("base64") }];
+    await expect(deliver(config, "me@example.org", { to: ["reader@example.org"], subject: "s", text: "t", attachments })).rejects.toMatchObject({ maybeSent: false });
 });
 
 test("the curl login file is 0600 and gone once curl is done", async () => {

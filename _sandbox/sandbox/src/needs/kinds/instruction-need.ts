@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { MEMORY_FILE, MEMORY_MAX_CHARS } from "@intentic/constants";
 import type { InstructionNeed, Need, NeedAsk, NeedSubject } from "@intentic/sandbox-contract/schemas/needs";
-import type { AskContext, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
+import type { Answered, AskContext, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
 import { opt } from "../../opt.js";
 
 // A standing rule an agent proposes keeping: the owner said it once ("from now on…",
@@ -176,6 +176,31 @@ export const instructionNeed = (deps: InstructionNeedDeps): NeedKindHandler => {
         return { kind: "raise", subject, title: `Remember in ${file}: ${clipped(text)}` };
     };
 
+    // One approval at a time: two approved together would each be added to the file as it read before the other, and the
+    // later write would drop the earlier rule after its card said it was kept.
+    let last: Promise<unknown> = Promise.resolve();
+    const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+        const run = last.then(work, work);
+        last = run;
+        return run;
+    };
+
+    const keep = async (subject: InstructionNeed): Promise<Answered> => {
+        // Read again: the file may have moved since the card was drawn. The addition is the same either way.
+        const current = await deps.read(subject.file);
+        if (holds(current, subject.text)) {
+            return { status: "met", ...metFor(subject, "already") };
+        }
+        const next = withRule(current, subject.text);
+        // Read again too: other rules approved since the card was drawn may have used up the room it had.
+        const tooLong = await overCeiling(deps, subject.file, next);
+        if (tooLong !== undefined) {
+            return { refused: `Not written: ${tooLong}.` };
+        }
+        const committed = await deps.write(subject.file, next, ruleCommitSubject(subject.file, subject.text));
+        return { status: "met", ...metFor(subject, committed ? "committed" : "uncommitted") };
+    };
+
     return {
         resolve,
         // Met once the file says it, whoever wrote it there: the owner pasting it in by hand closes the card too.
@@ -188,19 +213,7 @@ export const instructionNeed = (deps: InstructionNeedDeps): NeedKindHandler => {
             if (subject === undefined || answer.kind !== "approve") {
                 return { refused: "A rule is answered by approving it, or declined." };
             }
-            // Read again: the file may have moved since the card was drawn. The addition is the same either way.
-            const current = await deps.read(subject.file);
-            if (holds(current, subject.text)) {
-                return { status: "met", ...metFor(subject, "already") };
-            }
-            const next = withRule(current, subject.text);
-            // Read again too: other rules approved since the card was drawn may have used up the room it had.
-            const tooLong = await overCeiling(deps, subject.file, next);
-            if (tooLong !== undefined) {
-                return { refused: `Not written: ${tooLong}.` };
-            }
-            const committed = await deps.write(subject.file, next, ruleCommitSubject(subject.file, subject.text));
-            return { status: "met", ...metFor(subject, committed ? "committed" : "uncommitted") };
+            return inTurn(() => keep(subject));
         },
         nextTurn: () => false,
         key: (subject: NeedSubject) => (subject.kind === "instruction" ? `${subject.file}\n${subject.text.replace(/\s+/g, " ")}` : ""),

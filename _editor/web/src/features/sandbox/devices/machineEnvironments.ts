@@ -2,12 +2,27 @@ import { deviceDistro } from "@intentic/sandbox-contract/schemas/devices";
 import { userDistrosOf } from "@intentic/sandbox-contract/schemas/hosts";
 import { t } from "@intentic/ui/i18n";
 import type { RouteLocationRaw } from "vue-router";
-import { deviceDoors, osLabel } from "../../../models/sandbox/devices/deviceFacts";
+import { deviceDoors, hostEntry, osLabel } from "../../../models/sandbox/devices/deviceFacts";
 import { capabilityRoute } from "../../../models/sandbox/devices/deviceLinks";
 import type { DeviceRow, MachineRow } from "../../../models/sandbox/devices/deviceRows";
 
 // One environment of a many-sided machine as its row states it: the door its tools are named after, the shell
 // behind it, its home, and how this sandbox reaches it. Nothing here is a verdict; those come from deviceRows.
+
+/** The names the sandbox knows a computer by: its connections, and its card. */
+export const machineNames = (machine: MachineRow): Set<string> =>
+    new Set(machine.environments.flatMap(({ device }) => [device.hostId, device.card].filter((name) => name !== undefined)));
+
+/** The card a computer's permissions live on, by its id; undefined where it has none. */
+export const machineCard = (machine: MachineRow): string | undefined =>
+    machine.environments.find((environment) => environment.device.card !== undefined)?.device.card;
+
+/** That card's form, where the permissions are switched; undefined where the computer has none. */
+export const machineCardForm = (machine: MachineRow): string | undefined => {
+    const device = machine.environments.find((environment) => environment.device.card !== undefined)?.device;
+    const entry = hostEntry(device?.platform);
+    return device?.card === undefined || entry === undefined ? undefined : capabilityRoute(entry, { edit: device.card });
+};
 
 export const environmentTitle = (row: DeviceRow): string => osLabel(row.device) ?? row.device.label;
 

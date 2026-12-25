@@ -26,7 +26,7 @@ const REG_KINDS = new Map([
 
 // `Stop`, so a key that cannot be opened fails the read: an absent value and an unreadable one must not look alike when
 // the caller writes the value back. A value name is matched case-insensitively, as Windows does. Pure.
-export const registryValueScript = (key: string, name: string): string =>
+const registryValueScript = (key: string, name: string): string =>
     `${PS_UTF8_OUTPUT}$ErrorActionPreference = 'Stop';
 $k = Get-Item -LiteralPath ${psText(key)};
 $v = $k.GetValue(${psText(name)}, $null, 'DoNotExpandEnvironmentNames');

@@ -218,14 +218,19 @@ const confirmingRestore = ref(false);
 const restoring = ref(false);
 const restore = async (): Promise<void> => {
     restoring.value = true;
+    const asked = path;
     try {
-        await restoreOriginal(path);
+        await restoreOriginal(asked);
     } catch (error) {
         note.value = { kind: `restore-failed`, detail: errorMessage(error) };
         return;
     } finally {
         restoring.value = false;
         confirmingRestore.value = false;
+    }
+    // Another document took the view meanwhile: its editor, and what was typed in it, stay.
+    if (asked !== path) {
+        return;
     }
     // The editor held the version just replaced: a new one opens on the original (what the old one held goes with it),
     // and the next save keeps it again.

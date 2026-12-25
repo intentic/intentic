@@ -18,9 +18,8 @@ import { useCapabilities } from "../../../../models/capabilities/useCapabilities
 import { useCameras } from "../../../../models/sandbox/camera/cameraList";
 import { camerasOf, readersOn, refNames, sessionsOf, watchingRunning } from "../../../../models/sandbox/camera/seeing";
 import { useWatching } from "../../../../models/sandbox/camera/watchingWatch";
-import { hostEntry } from "../../../../models/sandbox/devices/deviceFacts";
-import { capabilityRoute } from "../../../../models/sandbox/devices/deviceLinks";
 import type { MachineRow } from "../../../../models/sandbox/devices/deviceRows";
+import { machineCard, machineCardForm, machineNames } from "../machineEnvironments";
 import CameraExplainer from "./CameraExplainer.vue";
 import CameraRow from "./CameraRow.vue";
 import WatchingSessions from "./WatchingSessions.vue";
@@ -30,13 +29,7 @@ const { machine } = defineProps<{ machine: MachineRow }>();
 const t = useT();
 const { canShip, isGuest } = useTier();
 
-// The names the sandbox sees this computer by: its connections, and its card.
-const names = computed(
-    () =>
-        new Set(
-            machine.environments.flatMap((environment) => [environment.device.hostId, environment.device.card].filter((name) => name !== undefined)),
-        ),
-);
+const names = computed(() => machineNames(machine));
 const served = computed(() => !isGuest.value && supportsRoute(`camera.cameras`) && names.value.size > 0);
 const query = useCameras(served);
 const all = computed(() => query.data.value?.cameras ?? []);
@@ -50,17 +43,12 @@ const runningOn = (camera: Camera): WatchingSession[] =>
 
 // The computer's card form, where its camera switch lives: a maintainer's link only, since below that the form is
 // read-only and each camera already says what is off.
-const cardDevice = computed(() => machine.environments.find((environment) => environment.device.card !== undefined)?.device);
-const card = computed(() => {
-    const device = cardDevice.value;
-    const entry = hostEntry(device?.platform);
-    return canShip.value && device?.card !== undefined && entry !== undefined ? capabilityRoute(entry, { edit: device.card }) : undefined;
-});
+const card = computed(() => (canShip.value ? machineCardForm(machine) : undefined));
 
 // Read again when a camera opens or closes, a session starts or stops (the watch's frame, less the frames a session
 // keeps, which change nothing listed), or the camera switch flips on the card, rather than at the next slow read.
 const { capabilities } = useCapabilities();
-const switched = computed(() => String(capabilities.value.find((entry) => entry.id === cardDevice.value?.card)?.config?.[`seeCamera`]));
+const switched = computed(() => String(capabilities.value.find((entry) => entry.id === machineCard(machine))?.config?.[`seeCamera`]));
 const opened = computed(() => {
     const live = (frame.value?.live ?? []).map((entry) => `${entry.ref}=${String(entry.readers)}`);
     const running = (frame.value?.sessions ?? []).filter((session) => watchingRunning(session)).map((session) => session.id);

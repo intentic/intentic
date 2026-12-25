@@ -163,7 +163,7 @@ const toggleLock = async (): Promise<void> => {
     try {
         await (ready.value?.locked === true ? unlockNow() : port.lock());
     } catch (failure) {
-        lockError.value = failure instanceof Error ? failure.message : t(`app.error.act`);
+        lockError.value = messageOr(failure, t(`app.error.act`));
     } finally {
         try {
             await state.load();
@@ -247,7 +247,7 @@ const rememberAll = async (): Promise<void> => {
             await port.setUpSource(source.source);
         }
     } catch (failure) {
-        lockError.value = failure instanceof Error ? failure.message : t(`app.error.act`);
+        lockError.value = messageOr(failure, t(`app.error.act`));
     } finally {
         await state.load();
     }

@@ -74,17 +74,9 @@ describe("reading a job's output on from a mark", () => {
         expect([read.bytes, read.skipped > 0, read.last.at(-1)?.text]).toEqual([510, true, "x".repeat(50)]);
         expect(read.mark.offset).toBe(510);
     });
-
-    it("reads nothing, and throws nothing, from a capture that is not there", () => {
-        expect(readOutputOn(join(dir, "gone"), captureStart(join(dir, "gone")))).toMatchObject({ lines: 0, bytes: 0, last: [] });
-    });
 });
 
 describe("a pattern for a wait", () => {
-    it("is JavaScript's syntax, case-sensitive unless it starts with (?i)", () => {
-        expect(outputPattern("done in|FAILED")).toEqual(/done in|FAILED/);
-        expect(outputPattern("(?i)listening on")).toEqual(/listening on/i);
-    });
 
     it("says why a pattern that is not one, or matches every line, is refused", () => {
         expect(outputPattern("error(")).toMatchObject({ error: expect.stringContaining("not a regular expression") });

@@ -1,4 +1,4 @@
-import { bindingOf, deviceLogin, MICROSOFT_SCOPES, mintAccessToken, OAuthRefusedError, tokenUrl } from "./oauth.js";
+import { deviceLogin, MICROSOFT_SCOPES, mintAccessToken, OAuthRefusedError } from "./oauth.js";
 
 const microsoft = {
     username: "sekretariat@urzad.example.org",
@@ -39,7 +39,6 @@ test("Gmail: Google's token endpoint with the client secret, and no scope (the c
     expect(calls[0]!.url).toBe("https://oauth2.googleapis.com/token");
     expect(calls[0]!.form.get("client_secret")).toBe("cs");
     expect(calls[0]!.form.get("scope")).toBeNull();
-    expect(tokenUrl(google)).toBe("https://oauth2.googleapis.com/token");
 });
 
 test("a ready access token is used as it is; a refusal is fatal and never quotes the authority's body", async () => {
@@ -62,24 +61,14 @@ test("the card's own sign-in asks for what the CLI refreshes with, and for who s
     expect(manifest.contributes.capabilities[0]!.refreshToken.deviceCode.scope).toBe(`${MICROSOFT_SCOPES} openid profile`);
 });
 
-// What Microsoft's device endpoint answers today (read off login.microsoftonline.com on 2026-11-11).
-test("Exchange Online device sign-in prints the page Microsoft answers with today", async () => {
-    const { http } = answering([
-        { body: { device_code: "dc", user_code: "L2ACH3MRV", verification_uri: "https://login.microsoft.com/device", expires_in: 60, interval: 1 } },
-        { body: { access_token: "at", refresh_token: "rt" } },
-    ]);
-    const lines: string[] = [];
-    await deviceLogin({ ...microsoft, oauthRefreshToken: "" }, async () => {}, (line) => lines.push(line), { http, pause: async () => {} });
-    expect(lines[0]).toBe("Open https://login.microsoft.com/device in your own browser, enter the code L2ACH3MRV and sign in as sekretariat@urzad.example.org.");
-});
-
+// The page is the one Microsoft's device endpoint answers with today (read off login.microsoftonline.com on 2026-11-11).
 test("Exchange Online device sign-in prints only Microsoft's page and code and stores the token on the card", async () => {
     const { http } = answering([
         {
             body: {
                 device_code: "dc",
                 user_code: "WXYZ",
-                verification_uri: "https://microsoft.com/devicelogin",
+                verification_uri: "https://login.microsoft.com/device",
                 expires_in: 60,
                 interval: 1,
                 message: "do something else",
@@ -105,21 +94,8 @@ test("Exchange Online device sign-in prints only Microsoft's page and code and s
     );
     expect(saved).toEqual([["rt-secret", "", true]]);
     const printed = lines.join("\n");
-    expect(printed).toContain("WXYZ");
+    expect(printed).toContain("Open https://login.microsoft.com/device in your own browser, enter the code WXYZ");
     for (const secret of ["rt-secret", "at-secret", "dc", "do something else"]) {
         expect(printed).not.toContain(secret);
     }
-    await expect(
-        deviceLogin(
-            { ...microsoft, oauthProvider: "google" },
-            async () => {},
-            () => {},
-        ),
-    ).rejects.toThrow("Gmail");
-    expect(bindingOf(microsoft)).toEqual({
-        oauthProvider: "microsoft",
-        oauthTenant: "tenant",
-        oauthClientId: "client",
-        username: "sekretariat@urzad.example.org",
-    });
 });

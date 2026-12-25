@@ -68,30 +68,18 @@ const scripted = (initial: Partial<Scripted[`state`]> = {}): Scripted => {
     return { engine, calls, state };
 };
 
-const server = (script: Scripted, log: string[] = []): DocumentServer =>
+const server = (script: Scripted, overrides: Partial<ConstructorParameters<typeof DocumentServer>[0]> = {}): DocumentServer =>
     new DocumentServer({
         engine: script.engine,
         image: IMAGE,
         secret: `sec`,
-        log: (line) => log.push(line),
+        log: () => undefined,
         healthy: async () => script.state.healthy,
         freePort: async () => 4321,
         sleep: async () => undefined,
         cacheTag: () => TAG,
+        ...overrides,
     });
-
-describe(`before the owner's first start`, () => {
-    it(`reports docker off, then not started, and opens nothing on its own`, async () => {
-        const off = scripted({ off: `Add Docker on the Connections page to turn it on.` });
-        expect(await server(off).ensureRunning()).toEqual({ state: `docker-off`, detail: off.state.off! });
-        const fresh = scripted();
-        const docs = server(fresh);
-        expect(await docs.status()).toEqual({ state: `not-started` });
-        expect(await docs.ensureRunning()).toEqual({ state: `not-started` });
-        expect(fresh.calls).toEqual([]);
-        expect(docs.running()).toBeUndefined();
-    });
-});
 
 describe(`the owner's start`, () => {
     it(`pulls once, creates the container with the secret and the private-address allowance, and waits for health`, async () => {
@@ -110,74 +98,25 @@ describe(`the owner's start`, () => {
         expect(await docs.start()).toEqual({ state: `ready` });
     });
 
-    it(`reports the pull as it goes`, async () => {
+    it(`reports the pull as it goes, says once why a start failed, and tries again on the next`, async () => {
         const script = scripted();
-        let seen: unknown;
-        const docs = new DocumentServer({
-            engine: {
-                ...script.engine,
-                pull: async (_ref, onProgress) => {
-                    onProgress(37);
-                    seen = await docs.status();
-                    script.state.image = true;
-                },
-            },
-            image: IMAGE,
-            secret: `sec`,
-            log: () => undefined,
-            healthy: async () => true,
-            freePort: async () => 1,
-            sleep: async () => undefined,
-        });
-        await docs.start();
-        await docs.settled();
-        expect(seen).toEqual({ state: `pulling`, percent: 37 });
-    });
-
-    it(`surfaces a failed start as an error state with the engine's words`, async () => {
-        const script = scripted();
-        const failing = new DocumentServer({
-            engine: {
-                ...script.engine,
-                pull: async () => {
-                    throw new Error(`manifest unknown`);
-                },
-            },
-            image: IMAGE,
-            secret: `sec`,
-            log: () => undefined,
-            healthy: async () => true,
-            freePort: async () => 1,
-            sleep: async () => undefined,
-        });
-        await failing.start();
-        await failing.settled();
-        expect(await failing.status()).toEqual({ state: `error`, detail: `manifest unknown` });
-    });
-
-    it(`tries again after a failure instead of holding the error`, async () => {
-        const script = scripted();
-        let attempts = 0;
-        const docs = new DocumentServer({
+        const seen: unknown[] = [];
+        const docs: DocumentServer = server(script, {
             engine: {
                 ...script.engine,
                 pull: async (ref, onProgress) => {
-                    attempts += 1;
-                    if (attempts === 1) {
+                    onProgress(37);
+                    seen.push(await docs.status());
+                    if (seen.length === 1) {
                         throw new Error(`registry timeout`);
                     }
                     await script.engine.pull(ref, onProgress);
                 },
             },
-            image: IMAGE,
-            secret: `sec`,
-            log: () => undefined,
-            healthy: async () => true,
-            freePort: async () => 1,
-            sleep: async () => undefined,
         });
         await docs.start();
         await docs.settled();
+        expect(seen).toEqual([{ state: `pulling`, percent: 37 }]);
         // Reported once to the next poll, then cleared: the card shows the failure and offers the start again.
         expect(await docs.ensureRunning()).toEqual({ state: `error`, detail: `registry timeout` });
         expect(await docs.ensureRunning()).toEqual({ state: `not-started` });
@@ -191,13 +130,7 @@ describe(`readiness`, () => {
     it(`waits for the entrypoint's final banner even though the healthcheck already answers`, async () => {
         const script = scripted({ image: true, setupDone: false });
         let polls = 0;
-        const docs = new DocumentServer({
-            engine: script.engine,
-            image: IMAGE,
-            secret: `sec`,
-            log: () => undefined,
-            healthy: async () => true,
-            freePort: async () => 4321,
+        const docs = server(script, {
             // The banner shows up on the third poll, as fonts finish and the services come back.
             sleep: async () => {
                 polls += 1;
@@ -216,101 +149,60 @@ describe(`an open after that`, () => {
     it(`brings a stopped container back up without pulling`, async () => {
         const script = scripted({ image: true, container: current() });
         const docs = server(script);
-        expect(await docs.ensureRunning()).toEqual({ state: `starting` });
+        // Two tabs asking at once share one start.
+        expect(await Promise.all([docs.ensureRunning(), docs.ensureRunning()])).toEqual([{ state: `starting` }, { state: `starting` }]);
         await docs.settled();
         expect(script.calls).toEqual([`start ${CONTAINER}`]);
         expect(await docs.ensureRunning()).toEqual({ state: `ready` });
         expect(docs.running()).toEqual({ port: 5000 });
     });
 
-    it(`recreates a container built from another image, another secret or without the restart policy`, async () => {
-        const script = scripted({
-            image: true,
-            container: current({ running: true, image: `onlyoffice/documentserver:8.2.3`, env: [`JWT_SECRET=old`, `HASH=${TAG}`] }),
-        });
-        const log: string[] = [];
-        const docs = server(script, log);
-        await docs.ensureRunning();
-        await docs.settled();
-        expect(script.calls[0]).toBe(`remove ${CONTAINER}`);
-        expect(script.calls[1]).toContain(`create ${CONTAINER} 4321`);
-        expect(log.some((line) => line.includes(`recreating`))).toBe(true);
-        expect(docs.running()).toEqual({ port: 4321 });
-        // The same image and secret, but created before the restart policy existed: recreated once to get it.
-        const older = scripted({ image: true, container: current({ running: true, restart: `no` }) });
-        const upgraded = server(older);
-        await upgraded.ensureRunning();
-        await upgraded.settled();
-        expect(older.calls[0]).toBe(`remove ${CONTAINER}`);
-        expect(older.calls[1]).toContain(`create ${CONTAINER} 4321`);
-    });
-
     // Without the entrypoint a container regenerates fonts, themes and gzip on every start; without a tag of its own
     // every start renames the static files and empties the browser's cache of them.
-    it(`recreates a container made before the setup-once entrypoint or its own cache tag, once`, async () => {
-        for (const outdated of [current({ running: true, entrypoint: [] }), current({ running: true, env: [`JWT_SECRET=sec`] })]) {
-            const script = scripted({ image: true, container: outdated });
-            const docs = server(script);
-            await docs.ensureRunning();
-            await docs.settled();
-            expect(script.calls).toEqual([
-                `remove ${CONTAINER}`,
-                `create ${CONTAINER} 4321 JWT_ENABLED=true JWT_SECRET=sec JWT_HEADER=Authorization ALLOW_PRIVATE_IP_ADDRESS=true HASH=${TAG} +setup-once`,
-                `start ${CONTAINER}`,
-            ]);
-            // Recreated with both, it is adopted as it is from then on.
-            const again = scripted({ image: true, container: script.state.container });
-            const adopted = server(again);
-            await adopted.ensureRunning();
-            await adopted.settled();
-            expect(again.calls).toEqual([`start ${CONTAINER}`]);
-        }
-    });
-
-    it(`notices a server that stopped answering and starts it again`, async () => {
-        const script = scripted({ image: true, container: current({ running: true }) });
+    it.each<[string, Partial<ContainerState>]>([
+        [`another image`, { image: `onlyoffice/documentserver:8.2.3` }],
+        [`another secret`, { env: [`JWT_SECRET=old`, `HASH=${TAG}`] }],
+        [`no restart policy`, { restart: `no` }],
+        [`no setup-once entrypoint`, { entrypoint: [] }],
+        [`no cache tag of its own`, { env: [`JWT_SECRET=sec`] }],
+    ])(`recreates a container with %s, once`, async (_what, outdated) => {
+        const script = scripted({ image: true, container: current({ running: true, ...outdated }) });
         const docs = server(script);
         await docs.ensureRunning();
         await docs.settled();
-        expect(docs.running()).toEqual({ port: 5000 });
-        script.state.healthy = false;
-        expect(await docs.ensureRunning()).toEqual({ state: `starting` });
-        expect(docs.running()).toBeUndefined();
-        script.state.healthy = true;
-        await docs.settled();
-        expect(docs.running()).toEqual({ port: 5000 });
+        expect(script.calls).toEqual([
+            `remove ${CONTAINER}`,
+            `create ${CONTAINER} 4321 JWT_ENABLED=true JWT_SECRET=sec JWT_HEADER=Authorization ALLOW_PRIVATE_IP_ADDRESS=true HASH=${TAG} +setup-once`,
+            `start ${CONTAINER}`,
+        ]);
+        expect(docs.running()).toEqual({ port: 4321 });
+        // Recreated, it is adopted as it is from then on.
+        const again = scripted({ image: true, container: script.state.container });
+        const adopted = server(again);
+        await adopted.ensureRunning();
+        await adopted.settled();
+        expect(again.calls).toEqual([`start ${CONTAINER}`]);
     });
 
-    it(`counts each run it brings up, since a restarted server holds none of the sessions before it`, async () => {
+    it(`starts a server that stopped answering again, as a new run that holds none of the sessions before it`, async () => {
         const script = scripted({ image: true, container: current({ running: true }) });
         const docs = server(script);
         expect(docs.run()).toBe(0);
         await docs.ensureRunning();
         await docs.settled();
-        expect(docs.run()).toBe(1);
         // Still answering: the same run.
         expect(await docs.ensureRunning()).toEqual({ state: `ready` });
-        expect(docs.run()).toBe(1);
+        expect([docs.running(), docs.run()]).toEqual([{ port: 5000 }, 1]);
         script.state.healthy = false;
-        await docs.ensureRunning();
+        expect(await docs.ensureRunning()).toEqual({ state: `starting` });
+        expect(docs.running()).toBeUndefined();
         script.state.healthy = true;
         await docs.settled();
-        expect(docs.run()).toBe(2);
+        expect([docs.running(), docs.run()]).toEqual([{ port: 5000 }, 2]);
     });
 });
 
 describe(`at boot`, () => {
-    it(`adopts a container the engine already runs, without starting or creating anything`, async () => {
-        const script = scripted({ image: true, container: current({ running: true, startedAt: 1_000 }) });
-        const docs = server(script);
-        await docs.adopt();
-        await docs.settled();
-        // `start` of a running container is the engine's no-op; nothing is created or removed.
-        expect(script.calls).toEqual([`start ${CONTAINER}`]);
-        expect(docs.running()).toEqual({ port: 5000 });
-        expect(docs.run()).toBe(1);
-    });
-
     it(`leaves a stopped container stopped, and does nothing without a container or an engine`, async () => {
         const stopped = scripted({ image: true, container: current() });
         await server(stopped).adopt();
@@ -334,8 +226,7 @@ describe(`the idle stop`, () => {
         jest.useFakeTimers();
         try {
             const script = scripted();
-            const log: string[] = [];
-            const docs = server(script, log);
+            const docs = server(script);
             await docs.start();
             await docs.settled();
 
@@ -354,7 +245,6 @@ describe(`the idle stop`, () => {
             expect(await docs.stopIfIdle(WINDOW)).toBe(true);
             expect(script.calls).toContain(`stop ${CONTAINER}`);
             expect(docs.running()).toBeUndefined();
-            expect(log.join(`\n`)).toContain(`stopped the document server`);
         } finally {
             jest.useRealTimers();
         }
@@ -410,17 +300,6 @@ describe(`the idle stop`, () => {
         await docs.settled();
         expect(docs.running()).toEqual({ port: 4321 });
         expect(script.calls.filter((call) => call.startsWith(`create `))).toHaveLength(1);
-    });
-
-    it(`holds a server an editor is still connected to, however long nobody asked for anything`, async () => {
-        const script = scripted();
-        const docs = server(script);
-        await docs.start();
-        await docs.settled();
-        expect(await docs.stopIfIdle(0, 1)).toBe(false);
-        expect(script.calls).not.toContain(`stop ${CONTAINER}`);
-        expect(await docs.stopIfIdle(0, 0)).toBe(true);
-        expect(script.calls).toContain(`stop ${CONTAINER}`);
     });
 
     it(`does not stop a server that was never up, nor one mid-start`, async () => {

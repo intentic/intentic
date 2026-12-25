@@ -8,7 +8,7 @@ export const toCell = (value: unknown): SheetCell => {
     if (value === null || value === undefined) {
         return null;
     }
-    if (value instanceof Date) {
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
         // A date cell with no time is the overwhelmingly common case and reads worse with a midnight stamp
         // welded on, so the time half appears only when the cell actually carries one.
         const iso = value.toISOString();

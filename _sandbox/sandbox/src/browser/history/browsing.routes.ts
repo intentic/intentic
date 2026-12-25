@@ -13,7 +13,7 @@ import { type Suggest, searchSuggester } from "./search-suggest.js";
 
 /* The `system.*Browsing*` procedures and `system.searchSuggestions`, beside the history they serve; merged into the
    system router by router.ts, as the device procedures are. */
-export const browsingRoutes = (deps: { readonly store: BrowsingStore; readonly suggest: Suggest }) => {
+const browsingRoutes = (deps: { readonly store: BrowsingStore; readonly suggest: Suggest }) => {
     const i = implement(systemContract).$context<OrpcContext>();
     return {
         browsingHistory: i.browsingHistory.handler(({ input }) => deps.store.read(input.profile, input.since)),

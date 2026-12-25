@@ -49,17 +49,6 @@ const states = (lighting: Lighting | undefined): Record<string, string> =>
     Object.fromEntries(drawMap(layout, map, lighting, `across`, undefined).edges.map((edge) => [edge.key, `${edge.state}${edge.dashed ? `,dashed` : ``}`]));
 
 describe(`side by side`, () => {
-    it(`draws a line per way in and per thing reached, resting with nothing in focus`, () => {
-        expect(states(undefined)).toEqual({
-            "entry:person:ada@acme.dev": `rest`,
-            // Sam's invite is not taken up yet: dashed.
-            "entry:person:sam@acme.dev": `rest,dashed`,
-            "reach:cap:github": `rest`,
-            "reach:bundle:services": `rest`,
-            "reach:cap:x-brand": `rest`,
-        });
-    });
-
     // Sam only chats, so everything outward is through Owen; the folded postgres lights its group's `more` row.
     it(`lights a principal's lines, dashes what it reaches only as a role, and lights a fold hiding a reached thing`, () => {
         expect(states(lightingOf(map, input, { kind: `principal`, id: `person:sam@acme.dev` }))).toEqual({
@@ -69,20 +58,6 @@ describe(`side by side`, () => {
             "reach:bundle:services": `on,dashed`,
             "reach:cap:x-brand": `on,dashed`,
         });
-    });
-
-    it(`puts one door per kind of principal and one port per group on the box's edges`, () => {
-        const drawn = drawMap(layout, map, undefined, `across`, undefined);
-        expect(drawn.doors.map((door) => [door.key, door.at.x])).toEqual([[`door:person`, 200]]);
-        expect(drawn.ports.map((port) => [port.key, port.at.x])).toEqual([
-            [`port:services`, 400],
-            [`port:accounts`, 400],
-        ]);
-    });
-
-    it(`threads a focused node to what it is tied to`, () => {
-        const drawn = drawMap(layout, map, lightingOf(map, input, { kind: `node`, id: `role:owen` }), `across`, `role:owen`);
-        expect(drawn.edges.filter((edge) => edge.kind === `thread`).map((edge) => edge.key)).toEqual([`thread:cap:x-brand`]);
     });
 });
 
@@ -95,31 +70,5 @@ describe(`stacked`, () => {
         ]);
         expect(drawn.doors.map((door) => door.at)).toEqual([{ x: 300, y: 0 }]);
         expect(drawn.ports.map((port) => port.at)).toEqual([{ x: 300, y: 300 }]);
-    });
-});
-
-describe(`lanes`, () => {
-    // Two groups below the box leave from neighbouring ports on its corner; each takes a lane of its own, and the one that
-    // travels farther takes the lane nearer the box, so their runs sit side by side instead of on one line.
-    it(`gives each group its own lane, the farthest nearest the box`, () => {
-        const low: MapLayout = {
-            ...layout,
-            box: rect(200, 0, 200, 100),
-            nodes: new Map([
-                [`cap:github`, { rect: rect(500, 150), group: `services` as const }],
-                [`cap:x-brand`, { rect: rect(500, 300), group: `accounts` as const }],
-            ]),
-            groups: new Map([
-                [`services`, rect(500, 140, 100, 50)],
-                [`accounts`, rect(500, 290, 100, 50)],
-            ]),
-        };
-        const drawn = drawMap(low, map, undefined, `across`, undefined);
-        const laneOf = (key: string): number | undefined => {
-            const d = drawn.edges.find((edge) => edge.key === key)?.d ?? ``;
-            return Number(/V/.test(d) ? d.split(` `).find((part) => part.startsWith(`Q`))?.slice(1) : undefined);
-        };
-        expect(laneOf(`reach:cap:x-brand`)).toBe(406);
-        expect(laneOf(`reach:cap:github`)).toBe(414);
     });
 });

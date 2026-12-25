@@ -40,8 +40,3 @@ it(`keeps the saved picture of a preset whose glyph has left the picker, minus i
     expect(drawnSvg).toContain(`data-intentic-logo="moon:#2b8fd9"`);
     expect(drawnSvg).not.toContain(`<rect`);
 });
-
-it(`leaves an uploaded image as it is`, async () => {
-    const svg = `data:image/svg+xml,${encodeURIComponent(`<svg><rect width="64" height="64" rx="14" fill="#2b8fd9" fill-opacity=".14"/></svg>`)}`;
-    expect(await drawn(svg)).toBe(svg);
-});

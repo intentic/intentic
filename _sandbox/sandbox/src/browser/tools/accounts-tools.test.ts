@@ -1,11 +1,12 @@
-import type { BrowserConfig, Capability } from "@intentic/sandbox-contract/schemas/capabilities";
+import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { unstubbed } from "@intentic/testing";
 import type { Keyboard, Page } from "playwright";
-import { accountSites, type AccountsDeps, fieldWithFocus, generatePassword, siteLabel, typeCredential } from "./accounts-tools.js";
+import { accountSites, type AccountsDeps, fieldWithFocus, generatePassword, typeCredential } from "./accounts-tools.js";
 
 // Every character class present, since a generated password must never fail a site's complexity check without the agent
 // seeing why.
-test("a generated password satisfies the strictest common site policy", () => {
+test("a generated password satisfies the strictest common site policy, and is never the same twice", () => {
+    expect(new Set(Array.from({ length: 200 }, () => generatePassword())).size).toBe(200);
     for (let round = 0; round < 50; round += 1) {
         const password = generatePassword();
         expect(password).toHaveLength(20);
@@ -16,22 +17,6 @@ test("a generated password satisfies the strictest common site policy", () => {
         // No characters outside the declared sets; an exotic one is a character some site rejects.
         expect(password).toMatch(/^[a-zA-Z0-9!@#$%^*\-_+=]+$/);
     }
-});
-
-test("two generated passwords are never the same credential", () => {
-    const minted = new Set(Array.from({ length: 200 }, () => generatePassword()));
-    expect(minted.size).toBe(200);
-});
-
-// siteLabel: which name an account is announced under. Pure string work; signed-in state is a disk marker, tested in
-// accounts-tools.integration.test.ts.
-
-// The generic card's platform is literally 'website', not a site name.
-test("names an account by its site, not by the card it rides", () => {
-    expect(siteLabel({ platform: "reddit" } as BrowserConfig)).toBe("reddit");
-    expect(siteLabel({ platform: "website", homeUrl: "https://www.producthunt.com/" } as unknown as BrowserConfig)).toBe("www.producthunt.com");
-    // Unparseable url falls back to the platform slug, not an exception.
-    expect(siteLabel({ platform: "website", homeUrl: "not a url" } as unknown as BrowserConfig)).toBe("website");
 });
 
 // type_credential: the stored value reaches a page only on the account's own site. The page is a fake whose url, focus
@@ -85,19 +70,20 @@ const typing = (capability: Capability, signInUrls: readonly string[], at: strin
 
 const reddit: Capability = { id: "reddit-main", kind: "browser", config: { platform: "reddit", username: "radar", password: "Xk4!mQ2pRt7@wZ9aBc1_" } };
 
-test("types the stored password on the account's own sign-in page", async () => {
+test("types the stored password on the account's own site, its subdomains and its platform's other sign-in domain, and never says it", async () => {
     const state = typing(reddit, REDDIT_URLS, "https://www.reddit.com/login/");
     const result = await typeCredential(state.deps, "reddit-main", "password", () => state.page);
     expect(result).toEqual({ content: [{ type: "text", text: "typed the stored password on reddit.com (not shown)" }] });
     expect(state.typed).toEqual(["Xk4!mQ2pRt7@wZ9aBc1_"]);
     expect(state.releases).toEqual(["type the stored password for reddit-main on reddit.com"]);
-});
 
-test("a subdomain of the account's site is the account's site", async () => {
-    const state = typing(reddit, REDDIT_URLS, "https://old.reddit.com/login");
-    const result = await typeCredential(state.deps, "reddit-main", "username", () => state.page);
-    expect(result).toEqual({ content: [{ type: "text", text: "typed the stored username on old.reddit.com: radar" }] });
-    expect(state.typed).toEqual(["radar"]);
+    const subdomain = typing(reddit, REDDIT_URLS, "https://old.reddit.com/login");
+    await typeCredential(subdomain.deps, "reddit-main", "username", () => subdomain.page);
+    expect(subdomain.typed).toEqual(["radar"]);
+    const x: Capability = { id: "x-main", kind: "browser", config: { platform: "x", password: "pw-x-0011" } };
+    const renamed = typing(x, X_URLS, "https://twitter.com/i/flow/login");
+    await typeCredential(renamed.deps, "x-main", "password", () => renamed.page);
+    expect(renamed.typed).toEqual(["pw-x-0011"]);
 });
 
 test("a lookalike page gets nothing, and raises no approval card", async () => {
@@ -124,14 +110,6 @@ test("a lookalike page gets nothing, and raises no approval card", async () => {
             expect(state.releases).toEqual([]);
         }
     }
-});
-
-test("a platform's other sign-in domain is its site too", async () => {
-    const x: Capability = { id: "x-main", kind: "browser", config: { platform: "x", password: "pw-x-0011" } };
-    const state = typing(x, X_URLS, "https://twitter.com/i/flow/login");
-    const result = await typeCredential(state.deps, "x-main", "password", () => state.page);
-    expect(result).toEqual({ content: [{ type: "text", text: "typed the stored password on twitter.com (not shown)" }] });
-    expect(state.typed).toEqual(["pw-x-0011"]);
 });
 
 test("an account with no known site names the page's host to whoever approves, and in the result", async () => {

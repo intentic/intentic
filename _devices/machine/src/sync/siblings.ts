@@ -77,7 +77,7 @@ const windowsFolders = async (): Promise<SiblingFolder[] | undefined> => {
     return raw === undefined ? [] : siblingFoldersIn(raw, "windows");
 };
 
-export const readSiblings = async (): Promise<Siblings> => {
+const readSiblings = async (): Promise<Siblings> => {
     if (WINDOWS_SIDE) {
         const distros = await heldDistros();
         const read = await Promise.all(distros.map(async (distro) => ({ environment: `wsl:${distro}`, folders: await distroFolders(distro) })));
@@ -118,7 +118,7 @@ export const comparableFolder = (folder: string, side: "windows" | "wsl", distro
 };
 
 // Whether two comparable folders are one, or one holds the other.
-export const comparableOverlap = (first: string, second: string): boolean =>
+const comparableOverlap = (first: string, second: string): boolean =>
     first === second || first.startsWith(`${second}/`) || second.startsWith(`${first}/`);
 
 // The first folder another environment syncs that `folder` (this environment's, spelled as this side spells it) is,
@@ -142,12 +142,12 @@ export const siblingClash = (
 };
 
 // The sentence a refusal says, naming the other side by what a person calls it.
-export const siblingClashSentence = (folder: string, clash: SiblingFolder): string =>
+const siblingClashSentence = (folder: string, clash: SiblingFolder): string =>
     `${folder} overlaps ${clash.localDir}, which ${clash.environment === "windows" ? "this PC's Windows side" : `this PC's WSL distro ${clash.environment.slice("wsl:".length)}`} already syncs with ${clash.sandboxId}: two syncs over one folder overwrite each other's files, from whichever side of the PC they run. Choose a folder neither side syncs, or unpair that one there first.`;
 
 // Where this agent stands on its PC, for `siblingClash`: Windows, a distro (by its registered name), or undefined for a
 // computer with no other side.
-export const hereOnThisPc = async (): Promise<{ readonly side: "windows" | "wsl"; readonly distro?: string } | undefined> => {
+const hereOnThisPc = async (): Promise<{ readonly side: "windows" | "wsl"; readonly distro?: string } | undefined> => {
     if (WINDOWS_SIDE) {
         return { side: "windows" };
     }
@@ -157,15 +157,12 @@ export const hereOnThisPc = async (): Promise<{ readonly side: "windows" | "wsl"
 
 // Every refusal and note the other sides of this PC add to a folder about to be synced: a sentence to throw, or the
 // environments that could not be asked (a note, since that check was not made).
-export const refuseAcrossPc = async (
-    folder: string,
-    read: () => Promise<Siblings> = readSiblings,
-): Promise<{ readonly refusal?: string; readonly unread: readonly string[] }> => {
+export const refuseAcrossPc = async (folder: string): Promise<{ readonly refusal?: string; readonly unread: readonly string[] }> => {
     const here = await hereOnThisPc();
     if (here === undefined) {
         return { unread: [] };
     }
-    const siblings = await read();
+    const siblings = await readSiblings();
     const clash = siblingClash(folder, here, siblings.folders);
     return clash === undefined ? { unread: siblings.unread } : { refusal: siblingClashSentence(folder, clash), unread: siblings.unread };
 };

@@ -55,10 +55,6 @@ export interface TurnGate {
     readonly release: () => void;
 }
 
-// Whether anything could refuse this turn; always true, since the standing hard rule applies to every turn regardless
-// of policy. Runtimes read this at turn start to decide whether to enable their approval channel.
-export const turnIsGated = (): boolean => true;
-
 // Gate shape derives from the runtime's declared rulebook, never passed in separately:
 // none: blind, taint born set and never clears (no consult seam to act on it).
 // refuse-only: a hold can't park (the vendor's own inactivity clock), so it refuses instead.

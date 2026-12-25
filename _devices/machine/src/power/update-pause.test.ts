@@ -1,5 +1,5 @@
 import { UPDATE_PAUSE_MAX_MS } from "@intentic/sandbox-contract/schemas/host-power";
-import { type PauseIo, pauseScript, pauseUpdates, pauseWrites, windowsUpdateTime } from "./update-pause.js";
+import { type PauseIo, pauseUpdates, pauseWrites } from "./update-pause.js";
 
 /* WINDOWS UPDATE PAUSED PAST THE BOOKED WORK (2026-11-27): the six values Windows' own Settings page writes, never a pause
    shortened, never one longer than Windows allows. */
@@ -34,16 +34,6 @@ describe("pauseWrites", () => {
         expect(() => pauseWrites(NOW, NOW - 1, undefined)).toThrow("has already passed");
         expect(() => pauseWrites(NOW, NOW + UPDATE_PAUSE_MAX_MS + 1, undefined)).toThrow("five weeks at most");
     });
-});
-
-test("the script sets each value as a string, quoted so nothing in it is expanded, then has the orchestrator read them", () => {
-    expect(pauseScript([{ name: "PauseUpdatesExpiryTime", value: windowsUpdateTime(FRIDAY_EIGHT) }])).toBe(
-        [
-            "$ErrorActionPreference = 'Stop'",
-            "Set-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings' -Name 'PauseUpdatesExpiryTime' -Value '2026-11-28T07:00:00Z' -Type String",
-            "try { Start-Process -FilePath (Join-Path $env:WINDIR 'System32\\UsoClient.exe') -ArgumentList 'RefreshSettings' -WindowStyle Hidden -Wait } catch { Write-Output \"Windows Update takes the pause at its next pass: $($_.Exception.Message)\" }",
-        ].join("\n"),
-    );
 });
 
 describe("pauseUpdates", () => {

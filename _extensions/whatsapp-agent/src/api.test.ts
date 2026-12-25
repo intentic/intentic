@@ -66,32 +66,16 @@ test("a poll sends the key as a bearer, and a page reads as its messages, names,
     expect(page?.unreadable).toBe(1);
 });
 
-test("a poll that timed out with nothing new is a 204 with no body: nothing, and the same offset next time", async () => {
-    const { api } = harness([() => new Response(null, { status: 204 })]);
-    expect(await api.updates({ offset: "7", timeout: 25 })).toBeUndefined();
-});
-
-test("a send names the owner exactly as they came, in the shape WhatsApp asks for, and answers the wamid", async () => {
-    const { api, sent } = harness([() => Response.json({ messaging_product: "whatsapp", contacts: [], messages: [{ id: "wamid.SENT" }] })]);
+test("a send names the owner exactly as they came, its payload under the field its type names, and answers the wamid", async () => {
+    const { api, sent } = harness([
+        () => Response.json({ messaging_product: "whatsapp", contacts: [], messages: [{ id: "wamid.SENT" }] }),
+        () => Response.json({ messages: [{ id: "wamid.DOC" }] }),
+    ]);
     expect(await api.sendText("user:509", "Hi!")).toBe("wamid.SENT");
     expect(sent[0]?.body).toEqual({ messaging_product: "whatsapp", to: "user:509", type: "text", text: { body: "Hi!" } });
     expect(sent[0]?.headers.get("content-type")).toBe("application/json");
-});
-
-test("a media send carries its handle under the field its type names", async () => {
-    const { api, sent } = harness([() => Response.json({ messages: [{ id: "wamid.DOC" }] })]);
     await api.sendMedia("user:509", "document", "m-1", { caption: "Q3", filename: "report.pdf" });
-    expect(sent[0]?.body).toEqual({ messaging_product: "whatsapp", to: "user:509", type: "document", document: { id: "m-1", caption: "Q3", filename: "report.pdf" } });
-});
-
-test("typing… is a read receipt with an indicator; without it, only the receipt", async () => {
-    const { api, sent } = harness([() => Response.json({ success: true }), () => Response.json({ success: true })]);
-    await api.markRead("wamid.A", true);
-    await api.markRead("wamid.A", false);
-    expect(sent.map(({ body }) => body)).toEqual([
-        { messaging_product: "whatsapp", status: "read", message_id: "wamid.A", typing_indicator: { type: "text" } },
-        { messaging_product: "whatsapp", status: "read", message_id: "wamid.A" },
-    ]);
+    expect(sent[1]?.body).toEqual({ messaging_product: "whatsapp", to: "user:509", type: "document", document: { id: "m-1", caption: "Q3", filename: "report.pdf" } });
 });
 
 test("too many requests, or a send not accepted for delivery, is waited out and sent again", async () => {

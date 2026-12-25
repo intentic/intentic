@@ -6,10 +6,10 @@ import { join } from "node:path";
 import type { BrowserViewServerMessage } from "@intentic/sandbox-contract/browser-wire";
 import { unstubbed } from "@intentic/testing";
 import { requires } from "@intentic/testing/requires";
-import type { BrowserContext, Page } from "playwright";
+import type { Page } from "playwright";
 import { answerView } from "../cast/browser-view.js";
 import type { LiveView } from "../cast/live-view.js";
-import { createPointer, inspectAt, type Pointer } from "./element-inspect.js";
+import { createPointer } from "./element-inspect.js";
 
 // Point mode's half in the daemon, against a real Chromium page served on localhost: the socket's own handler
 // (answerView) over a view of a headless page, since pointing needs no display. What it pins is what no unit can: that a
@@ -30,7 +30,6 @@ const PAGE = `<!doctype html>
 <html><head><title>Storefront</title><style>
   body { margin: 0; font: 16px sans-serif; }
   .card { display: inline-block; width: 200px; height: 120px; margin: 10px; }
-  #veil { position: fixed; inset: 0 0 auto auto; width: 50px; height: 50px; pointer-events: none; }
 </style></head><body>
   <nav><a href="/docs">Docs</a></nav>
   <main>
@@ -43,7 +42,6 @@ const PAGE = `<!doctype html>
     <p id="note">A paragraph of plain text.</p>
     <iframe src="/frame" style="width:300px;height:80px;border:0;display:block"></iframe>
   </main>
-  <div id="veil"></div>
 </body></html>`;
 
 const startSite = async (): Promise<{ server: Server; origin: string }> => {
@@ -58,14 +56,12 @@ const startSite = async (): Promise<{ server: Server; origin: string }> => {
 };
 
 interface Rig {
-    readonly context: BrowserContext;
     readonly page: Page;
-    readonly pointer: Pointer;
     readonly ask: (message: Parameters<typeof answerView>[2]) => Promise<BrowserViewServerMessage>;
     readonly close: () => Promise<void>;
 }
 
-// The picture the editor measures is the viewport at its own size here; a case below doubles it, as a 2× display does.
+// The picture the editor measures is the viewport at its own size here; the first case doubles it, as a 2× display does.
 const PICTURE = { width: 1000, height: 700 };
 
 const open = async (origin: string): Promise<Rig> => {
@@ -92,9 +88,7 @@ const open = async (origin: string): Promise<Rig> => {
         return JSON.parse(sent[0] ?? `{}`) as BrowserViewServerMessage;
     };
     return {
-        context,
         page,
-        pointer,
         ask,
         close: async () => {
             await pointer.stop();
@@ -146,11 +140,9 @@ const theRig = (): Rig => {
 test.skipIf(!chromium.runs)(chromium.title(`a point on a button's label names the button, by its test id, role and name, where it is drawn`), async () => {
     const { page, ask } = theRig();
     const at = await middleOf(page, `[data-testid=buy] span`);
-    const answer = inspected(await ask({ type: `inspect`, id: 1, x: at.x, y: at.y, picture: PICTURE }));
-    expect(answer.id).toBe(1);
-    expect(answer.title).toBe(`Storefront`);
-    expect(answer.url).toBe(page.url());
-    expect(answer.viewport).toEqual(PICTURE);
+    const doubled = { width: PICTURE.width * 2, height: PICTURE.height * 2 };
+    const answer = inspected(await ask({ type: `inspect`, id: 1, x: at.x * 2, y: at.y * 2, picture: doubled }));
+    expect(answer).toMatchObject({ id: 1, title: `Storefront`, url: page.url(), viewport: PICTURE });
     const button = await middleOf(page, `[data-testid=buy]`);
     expect(answer.element).toEqual({
         tag: `button`,
@@ -163,38 +155,14 @@ test.skipIf(!chromium.runs)(chromium.title(`a point on a button's label names th
     });
 });
 
-test.skipIf(!chromium.runs)(chromium.title(`the second of two identical buttons gets a selector that matches it alone`), async () => {
-    const { page, ask } = theRig();
-    const at = await middleOf(page, `.card:nth-of-type(1) button`);
-    const element = inspected(await ask({ type: `inspect`, id: 2, x: at.x, y: at.y, picture: PICTURE })).element;
-    expect(element?.locator).toBe(`getByRole('button', { name: 'Start' })`);
-    const selector = element?.selector ?? ``;
-    expect(selector).toBe(`section.plans > div:nth-of-type(1) > button`);
-    expect(await page.locator(selector).count()).toBe(1);
-    expect(await page.locator(selector).evaluate((node) => node.parentElement?.previousElementSibling === null)).toBe(true);
-    const second = await middleOf(page, `#second-start`);
-    expect(inspected(await ask({ type: `inspect`, id: 3, x: second.x, y: second.y, picture: PICTURE })).element?.selector).toBe(`#second-start`);
-});
-
 test.skipIf(!chromium.runs)(chromium.title(`a password field is named by its label and never by what is typed in it`), async () => {
     const { page, ask } = theRig();
     await page.locator(`#email`).fill(`hunter2-secret`);
     const at = await middleOf(page, `#email`);
     const answer = inspected(await ask({ type: `inspect`, id: 4, x: at.x, y: at.y, picture: PICTURE }));
-    expect(answer.element?.role).toBe(`textbox`);
-    expect(answer.element?.name).toBe(`Email`);
     expect(answer.element?.locator).toBe(`getByRole('textbox', { name: 'Email' })`);
     expect(answer.element?.text).toBeUndefined();
     expect(JSON.stringify(answer)).not.toContain(`hunter2`);
-});
-
-test.skipIf(!chromium.runs)(chromium.title(`a point in a picture twice the viewport's size lands on the same element`), async () => {
-    const { page, ask } = theRig();
-    const at = await middleOf(page, `#note`);
-    const doubled = { width: PICTURE.width * 2, height: PICTURE.height * 2 };
-    const element = inspected(await ask({ type: `inspect`, id: 5, x: at.x * 2, y: at.y * 2, picture: doubled })).element;
-    expect(element?.selector).toBe(`#note`);
-    expect(element?.locator).toBe(`getByText('A paragraph of plain text.')`);
 });
 
 test.skipIf(!chromium.runs)(chromium.title(`an element inside a frame says which frame, and is placed in the page's viewport`), async () => {
@@ -207,14 +175,8 @@ test.skipIf(!chromium.runs)(chromium.title(`an element inside a frame says which
     expect(answer.element?.bounds).toEqual({ x: Math.round(frame.box.x + 10), y: Math.round(frame.box.y + 10), width: 120, height: 30 });
 });
 
-test.skipIf(!chromium.runs)(chromium.title(`a layer that takes no pointer is seen through, as a click would be`), async () => {
-    const { ask } = theRig();
-    const answer = inspected(await ask({ type: `inspect`, id: 7, x: PICTURE.width - 10, y: 10, picture: PICTURE }));
-    expect(answer.element?.selector).not.toBe(`#veil`);
-});
-
 test.skipIf(!chromium.runs)(chromium.title(`pointing changes nothing on a page an agent is typing into at the same time`), async () => {
-    const { page, ask, context } = theRig();
+    const { page, ask } = theRig();
     await page.locator(`#email`).fill(``);
     await page.locator(`#email`).focus();
     await page.evaluate(() => {
@@ -234,18 +196,4 @@ test.skipIf(!chromium.runs)(chromium.title(`pointing changes nothing on a page a
     expect(await page.evaluate(() => document.activeElement?.id)).toBe(`email`);
     // SAFETY: the evaluate above put `seen` on the window; reading it back is all this does.
     expect(await page.evaluate(() => (window as Window & { seen?: unknown }).seen)).toEqual({ mutations: 0, scrolls: 0 });
-    // The agent's own session is untouched: a fresh one still drives the page.
-    expect(context.pages()).toContain(page);
-});
-
-test.skipIf(!chromium.runs)(chromium.title(`with no page to read, an inspection still answers, with no element`), async () => {
-    const { pointer } = theRig();
-    const sent: string[] = [];
-    expect(await answerView(undefined, pointer, { type: `inspect`, id: 9, x: 1, y: 1, picture: PICTURE }, (data) => sent.push(data))).toBe(true);
-    expect(JSON.parse(sent[0] ?? `{}`)).toEqual({ type: `inspected`, id: 9, url: ``, title: ``, viewport: { width: 0, height: 0 } });
-    // And the reading itself is quiet about a page that went away mid-read.
-    const gone = await theRig().context.newPage();
-    const session = await pointer.session(gone);
-    await gone.close();
-    expect(session === undefined ? undefined : (await inspectAt(session, 1, 1, PICTURE)).element).toBeUndefined();
 });

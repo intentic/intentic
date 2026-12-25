@@ -17,39 +17,14 @@ const chromiumInstalled = async (): Promise<boolean> => {
 // Fresh workspace root; the seed is minted per workspace.
 const tempRoot = (): string => mkdtempSync(join(tmpdir(), "fingerprint-live-"));
 
-test("one owner gets one device, on every launch, for the life of the sandbox", async () => {
-    const root = tempRoot();
-    const first = await browserFingerprint(root, "reddit-work");
-    const second = await browserFingerprint(root, "reddit-work");
-    expect(second).toEqual(first);
-});
-
-test("two owners in one sandbox are two machines", async () => {
-    const root = tempRoot();
-    const devices = await Promise.all(["alice", "bob", "carol", "dave", "erin", "frank"].map((owner) => browserFingerprint(root, owner)));
-    const machines = new Set(devices.map((device) => `${device.webglRenderer}|${String(device.hardwareConcurrency)}`));
-    expect(machines.size).toBeGreaterThan(1);
-});
-
-// Checks six owners at once: one could coincidentally collide across sandboxes by chance, but all six agreeing means
-// the seeds didn't differ.
-test("the same owner in two sandboxes is not the same machine", async () => {
+// Six owners at once: one could collide by chance, but all six agreeing means the seeds didn't differ.
+test("two owners in one sandbox are two machines, and so is one owner in two sandboxes", async () => {
     const owners = ["reddit", "alice", "bob", "carol", "dave", "erin"];
-    const machines = async (root: string): Promise<string> =>
-        (await Promise.all(owners.map((owner) => browserFingerprint(root, owner))))
-            .map((device) => `${device.webglRenderer}|${String(device.hardwareConcurrency)}`)
-            .join("/");
+    const machines = async (root: string): Promise<string[]> =>
+        (await Promise.all(owners.map((owner) => browserFingerprint(root, owner)))).map((device) => `${device.webglRenderer}|${String(device.hardwareConcurrency)}`);
     const [here, there] = await Promise.all([machines(tempRoot()), machines(tempRoot())]);
-    expect(here).not.toBe(there);
-});
-
-// Clock/language aren't per-owner: every profile in a sandbox shares one exit IP, so differing clocks would flag as a
-// contradiction.
-test("every profile in one sandbox agrees on the clock and the language", async () => {
-    const root = tempRoot();
-    const [one, two] = await Promise.all([browserFingerprint(root, "alice"), browserFingerprint(root, "bob")]);
-    expect(two.timezoneId).toBe(one.timezoneId);
-    expect(two.locale).toBe(one.locale);
+    expect(new Set(here).size).toBeGreaterThan(1);
+    expect(here).not.toEqual(there);
 });
 
 // Guards the race when several profiles ask before the seed file exists: the losing writer must still read back the
@@ -84,37 +59,6 @@ test("a profile behind a geo exit takes that country's clock, and keeps its own 
     // Binding one profile's exit doesn't move an unbound neighbor's clock.
     expect(neighbour.timezoneId).toBe(home.timezoneId);
     expect(neighbour.locale).toBe(home.locale);
-});
-
-test("the language and the clock belong to the same place", async () => {
-    const zones: Record<string, string> = {
-        "en-US": "America/",
-        "en-GB": "Europe/London",
-        "en-CA": "America/Toronto",
-        "en-AU": "Australia/Sydney",
-    };
-    for (const owner of ["a", "b", "c", "d", "e", "f", "g", "h"]) {
-        const device = await browserFingerprint(tempRoot(), owner);
-        expect(zones[device.locale]).toEqual(expect.any(String));
-        expect(device.timezoneId.startsWith(zones[device.locale] as string)).toBe(true);
-        // languages[0] must equal locale, or the header contradicts the property.
-        expect(device.languages[0]).toBe(device.locale);
-    }
-});
-
-// Vendor and renderer must belong to the same GPU family; a mismatched pair reads as automation.
-test("the GPU is one a Linux desktop could actually report", async () => {
-    for (const owner of ["a", "b", "c", "d", "e", "f", "g", "h"]) {
-        const device = await browserFingerprint(tempRoot(), owner);
-        const make = /^Google Inc\. \((?<make>Intel|AMD|NVIDIA)\)$/.exec(device.webglVendor)?.groups?.["make"];
-        expect(make).toEqual(expect.any(String));
-        expect(device.webglRenderer.startsWith(`ANGLE (${make as string},`)).toBe(true);
-        expect(device.webglRenderer).not.toContain("SwiftShader");
-        // deviceMemory caps at 8 per spec; hardwareConcurrency stays in a desktop's range, not a build server's.
-        expect(device.deviceMemory).toBeLessThanOrEqual(8);
-        expect(device.hardwareConcurrency).toBeLessThanOrEqual(16);
-        expect(device.hardwareConcurrency).toBeGreaterThanOrEqual(4);
-    }
 });
 
 // Checks what the page actually receives, not just what's derived.

@@ -19,7 +19,7 @@ const { before, after } = defineProps<{ before: Blob; after: Blob; path: string 
 const emit = defineEmits<{ failed: [message: string] }>();
 
 const host = ref<HTMLElement>();
-const { loading, start } = useViewerLoad(() => t(`docxCompare.couldNotCompare`), { failed: (message) => emit(`failed`, message) });
+const { loading, stale, start } = useViewerLoad(() => t(`docxCompare.couldNotCompare`), { failed: (message) => emit(`failed`, message) });
 const events = ref<readonly RedlineEvent[]>([]);
 const whole = ref(false);
 // Marked paragraphs by event, read off the rendered document; and where each event sits, as a share of the scroll.
@@ -52,14 +52,14 @@ const render = async (): Promise<void> => {
         return;
     }
     await start(async (isLatest) => {
-        current.value = -1;
-        events.value = [];
-        ticks.value = [];
-        surface.replaceChildren();
-        const compared = await compareDocx(before, after, surface, { removedPicture: t(`docxCompare.removedPicture`) });
+        // Drawn aside, so a slower comparison of an older pair never lands over the newer one.
+        const staging = document.createElement(`div`);
+        const compared = await compareDocx(before, after, staging, { removedPicture: t(`docxCompare.removedPicture`) });
         if (!isLatest()) {
             return;
         }
+        surface.replaceChildren(...staging.childNodes);
+        current.value = -1;
         events.value = compared.events;
         whole.value = compared.whole;
         anchors = anchorsOf(surface);
@@ -101,20 +101,10 @@ const go = (index: number): void => {
     lit[0]?.scrollIntoView({ block: `center`, behavior: `smooth` });
 };
 
-const counts = computed(() => ({
-    changed: events.value.filter((event) => event.kind === `changed`).length,
-    added: events.value.filter((event) => event.kind === `added`).length,
-    removed: events.value.filter((event) => event.kind === `removed`).length,
-}));
 // "3 changed · 1 added · 2 removed", only the kinds that happened.
 const kinds = computed(() =>
-    (
-        [
-            [`changed`, counts.value.changed],
-            [`added`, counts.value.added],
-            [`removed`, counts.value.removed],
-        ] as const
-    )
+    ([`changed`, `added`, `removed`] as const)
+        .map((kind) => [kind, events.value.filter((event) => event.kind === kind).length] as const)
         .filter(([, count]) => count > 0)
         .map(([kind, count]) => t(`docxCompare.${kind}`, { count }, count))
         .join(` · `),
@@ -174,7 +164,7 @@ const TICK_CLASS: Record<RedlineEvent["kind"], string> = { changed: `bg-warning`
                 @click="go(index)"
             ></button>
             <!-- No error state: a pair that fails is reported to the host, which offers the other readings instead. -->
-            <ViewerStatus overlay :loading="loading" />
+            <ViewerStatus overlay :loading="loading" :stale="stale" />
         </div>
     </div>
 </template>

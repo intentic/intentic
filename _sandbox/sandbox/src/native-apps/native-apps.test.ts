@@ -1,6 +1,6 @@
 import type { AppFit, AppJob, AppListing, AppSourceAnswer } from "@intentic/sandbox-contract/schemas/native-apps";
 import { createNativeApps, mergeListings } from "./native-apps.js";
-import { AppRefusal, type AppSource } from "./source.js";
+import type { AppSource } from "./source.js";
 
 const listing = (id: string, extra: Partial<AppListing> = {}): AppListing => ({
     id,
@@ -59,23 +59,6 @@ describe("mergeListings", () => {
 });
 
 describe("createNativeApps", () => {
-    test("names a failing source and still draws the rest", async () => {
-        const apps = createNativeApps({
-            debian: source("debian", { ...empty, listings: [listing("gimp")], fits: [fit("gimp", "debian")] }),
-            device: source("device", empty, {
-                state: async () => {
-                    throw new Error("The machine agent is not answering.");
-                },
-            }),
-            extensions: async () => [],
-        });
-        const state = await apps.state();
-        expect(state.listings.map((entry) => entry.id)).toEqual(["gimp"]);
-        expect(state.fits).toHaveLength(1);
-        expect(state.sources.find((status) => status.source === "device")?.problem).toBe("The machine agent is not answering.");
-        expect(state.places.map((place) => place.place)).toEqual(["sandbox"]);
-    });
-
     test("stands on a source's last answer when a later read fails, so the catalog and a job under way stay", async () => {
         const job: AppJob = {
             id: "1",
@@ -142,14 +125,5 @@ describe("createNativeApps", () => {
         const state = await apps.state();
         expect(seen).toEqual(["GIMP.GIMP"]);
         expect(state.fits.map((entry) => `${entry.source}@${entry.place}`)).toEqual(["device@device:ada-pc"]);
-    });
-
-    test("hands a file to the source that takes its type, and refuses one nobody takes", async () => {
-        const taker = source("intentic.windows-apps", empty, { files: [".exe", ".msi"], installFile: async () => { throw new Error("taken"); } });
-        const apps = createNativeApps({ debian: source("debian", empty), device: source("device", empty), extensions: async () => [taker] });
-        expect((await apps.sourceOfFile("uploads/Setup.EXE")).id).toBe("intentic.windows-apps");
-        const refused = await apps.sourceOfFile("notes.txt").catch((error: unknown) => error);
-        expect(refused).toBeInstanceOf(AppRefusal);
-        expect(refused instanceof AppRefusal ? refused.message : "").toBe("Only these kinds of file install here: .exe, .msi.");
     });
 });

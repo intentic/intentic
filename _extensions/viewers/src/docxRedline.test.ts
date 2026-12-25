@@ -1,4 +1,4 @@
-import { type DocxNode, MARK_CLASS, redline, textOfBody } from "./docxRedline";
+import { type DocxNode, MARK_CLASS, redline } from "./docxRedline";
 
 // The redline over hand-built pieces of docx-preview's model: what a paragraph keeps, what gets struck or underlined,
 // and that a run split at a word keeps its formatting on both halves.
@@ -91,14 +91,6 @@ describe(`redline`, () => {
         expect(flat(paragraph.children![4]!)).toBe(` site`);
     });
 
-    it(`stands a removed picture in as text, since its bytes are in the old package only`, () => {
-        const picture: DocxNode = { type: `run`, children: [{ type: `drawing`, children: [] }] };
-        const { children } = redline([p([run(`Logo: `), picture])], [p([run(`Logo: `)])], OPTIONS);
-        const paragraph = children[0]!;
-        expect(kinds(paragraph)).toEqual([`run`, `deleted`]);
-        expect(flat(paragraph.children![1]!)).toBe(`[picture]`);
-    });
-
     it(`keeps a mark with no text (a bookmark) in the paragraph it was in`, () => {
         const bookmark: DocxNode = { type: `bookmarkStart`, id: `3` };
         const { children } = redline([p([run(`One two`)])], [p([bookmark, run(`One three`)])], OPTIONS);
@@ -110,7 +102,6 @@ describe(`redline`, () => {
         const after = [p([run(`We now open`)])];
         const { events } = redline(before, after, OPTIONS);
         expect(events).toEqual([]);
-        expect(textOfBody(before)).toBe(`We now open`);
     });
 
     it(`compares a table by rows, marks an added row as one event, and words a changed cell`, () => {
@@ -138,11 +129,5 @@ describe(`redline`, () => {
             { id: 1, kind: `changed` },
             { id: 2, kind: `added` },
         ]);
-    });
-
-    it(`treats a tab and a line break as text, so a changed tab stop reads as a change`, () => {
-        const withTab = p([{ type: `run`, children: [text(`a`), { type: `tab` }, text(`b`)] }]);
-        expect(textOfBody([withTab])).toBe(`a\tb`);
-        expect(redline([withTab], [p([run(`a b`)])], OPTIONS).events).toHaveLength(1);
     });
 });

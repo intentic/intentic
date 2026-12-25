@@ -15,7 +15,7 @@ import { crossEnv } from "./crossing.js";
 // Set by the Windows side on the agent it runs in a distro: that process has a supervisor, so it registers none.
 export const SUPERVISOR_ENV = "INTENTIC_MACHINE_SUPERVISOR";
 export const WINDOWS_SUPERVISOR = "windows";
-export const supervisedByWindows = (env: NodeJS.ProcessEnv = process.env): boolean => env[SUPERVISOR_ENV] === WINDOWS_SUPERVISOR;
+export const supervisedByWindows = (): boolean => process.env[SUPERVISOR_ENV] === WINDOWS_SUPERVISOR;
 
 // Absent switches are on, but for `sandboxBackups`, which is on only where written `true` (`dailyBackupsOn`); `children` names distros by WSL registration name; `upgradeFailure` paces retries of one target.
 // `sandboxKeeper` is this environment's own (`intentic-machine sandbox keeper`), not the PC's: it acts on the sandboxes
@@ -147,12 +147,8 @@ const WINDOWS_HANDOFF_TIMEOUT_MS = 30 * 60_000;
 
 // Asks the Windows side's agent from a distro and reads its answer; `vars` cross by WSLENV. Not blocking, and the
 // deadline ends what the interop started with it, so a Windows agent that never answers costs this side a minute.
-export const runOnWindows = async (
-    agent: string,
-    args: readonly string[],
-    { vars = {} }: { readonly vars?: Readonly<Record<string, string>> } = {},
-): Promise<{ readonly status: number; readonly output: string }> => {
-    const result = await runBounded(agent, args, { cwd: interopCwd(), env: crossEnv(vars, "w"), timeoutMs: WINDOWS_ASK_TIMEOUT_MS });
+export const runOnWindows = async (agent: string, args: readonly string[]): Promise<{ readonly status: number; readonly output: string }> => {
+    const result = await runBounded(agent, args, { cwd: interopCwd(), env: crossEnv({}, "w"), timeoutMs: WINDOWS_ASK_TIMEOUT_MS });
     return { status: result.exitCode ?? 1, output: `${result.stdout.text}${result.stderr.text}`.trim() };
 };
 
@@ -163,7 +159,7 @@ export const handToWindows = (agent: string, args: readonly string[]): number =>
     spawnSync(agent, [...args], { cwd: interopCwd(), env: crossEnv({}, "w"), stdio: "inherit", windowsHide: true, timeout: WINDOWS_HANDOFF_TIMEOUT_MS })
         .status ?? 1;
 
-export const attachArgs = (distro: string): readonly string[] => ["environment", "attach", distro];
+const attachArgs = (distro: string): readonly string[] => ["environment", "attach", distro];
 
 // Hands this distro to the Windows side's supervisor. False where there is no Windows agent, or one too old to take it.
 export const attachToWindows = async (log: (message: string) => void): Promise<boolean> => {

@@ -12,7 +12,7 @@ const CLASS_IN = 1;
 
 // Hostname as DNS wants it: each label length-prefixed, zero-terminated. Labels over 63 bytes are illegal and rejected
 // here, not silently truncated.
-export const encodeName = (host: string): Buffer => {
+const encodeName = (host: string): Buffer => {
     const labels = host.replace(/\.$/, "").split(".");
     const parts: Buffer[] = [];
     for (const label of labels) {
@@ -40,7 +40,7 @@ export const encodeQuery = (id: number, host: string, type: number): Buffer => {
 
 // Steps over a name at `offset`, honouring compression pointers, and returns where the record continues. Only the
 // length matters, names in answers are never decoded.
-export const skipName = (message: Buffer, offset: number): number => {
+const skipName = (message: Buffer, offset: number): number => {
     let at = offset;
     for (;;) {
         if (at >= message.length) {

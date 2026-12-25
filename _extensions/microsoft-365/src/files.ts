@@ -22,6 +22,13 @@ export interface CommandIo {
     readonly download: (path: string, url: string) => Promise<string>;
 }
 
+/** `--attach a.pdf,b.docx`: the workspace paths it names. */
+export const attachPaths = (flag: string | undefined): string[] =>
+    (flag ?? "")
+        .split(",")
+        .map((path) => path.trim())
+        .filter((path) => path !== "");
+
 export const workspaceFile = async (root: string, name: string, writing: boolean): Promise<string> => {
     const base = await realpath(root);
     const target = resolve(base, name);
@@ -51,6 +58,7 @@ export const workspaceFile = async (root: string, name: string, writing: boolean
     }
     return target;
 };
+
 export const saveBytes = async (root: string, name: string, bytes: Uint8Array): Promise<string> => {
     const target = await workspaceFile(root, name, true);
     const file = await open(target, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
@@ -61,6 +69,7 @@ export const saveBytes = async (root: string, name: string, bytes: Uint8Array): 
     }
     return target;
 };
+
 interface Attachment {
     id: string;
     name?: string;

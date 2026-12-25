@@ -29,7 +29,7 @@ export const sessionDir = (root: string, owner: string): string => statePath(roo
 const SINGLETON_LINKS = ["SingletonLock", "SingletonSocket", "SingletonCookie"] as const;
 
 // The hostname a SingletonLock target names; undefined when the target isn't `<hostname>-<pid>`.
-export const singletonHost = (target: string): string | undefined => {
+const singletonHost = (target: string): string | undefined => {
     const dash = target.lastIndexOf("-");
     return dash > 0 && /^\d+$/.test(target.slice(dash + 1)) ? target.slice(0, dash) : undefined;
 };

@@ -80,8 +80,6 @@ export interface DownloadTracker {
     readonly remove: (id: string) => DownloadRecord | undefined;
     // Newest first; one profile's, or every profile's.
     readonly list: (profile?: string) => DownloadRecord[];
-    // Says a profile's list changed, now: for a removal or a finish, which the windows show at once.
-    readonly touch: (profile: string) => void;
 }
 
 // `changed` hears which profile's list moved. Progress arrives many times a second on a fast link; it is told at most
@@ -140,6 +138,5 @@ export const createDownloadTracker = (changed: (profile: string) => void, thrott
         },
         list: (profile) =>
             [...records.values()].filter((record) => profile === undefined || record.profile === profile).toSorted((left, right) => right.startedAt - left.startedAt),
-        touch: tellNow,
     };
 };

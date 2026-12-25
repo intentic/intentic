@@ -1,7 +1,7 @@
 import { IN_MEMORY } from "@intentic/base/sqlite";
 import { PROTOCOL_EDIT, PROTOCOL_REVOKE } from "./content.js";
 import { openWaStore } from "./store.js";
-import { createStoreSync, recentOf, resolveChatIn, senderOf } from "./sync.js";
+import { createStoreSync, resolveChatIn, senderOf } from "./sync.js";
 import type { WaMessageContent, WaRawMessage } from "./types.js";
 
 /* Baileys' account events, replayed into a real store: what WhatsApp hands a linked device has to come out the other
@@ -49,14 +49,17 @@ test("a history set lands its LID pairs, contacts, chats with Long timestamps an
 
 test("an edit and a delete change the message they name instead of becoming messages of their own", () => {
     const { store, sync } = setup();
-    sync.messages([raw("M1", { conversation: "see you at 7" }), raw("M2", { conversation: "oops" })]);
+    sync.messages([raw("M1", { conversation: "see you at 7" }), raw("M2", { conversation: "oops" }), raw("M3", { imageMessage: { caption: "sunset" } })]);
     sync.messages([
+        // Wrapped in a disappearing chat's envelope, itself and its new words.
+        raw("E3", { ephemeralMessage: { message: { protocolMessage: { type: PROTOCOL_EDIT, key: { id: "M3" }, editedMessage: { ephemeralMessage: { message: { imageMessage: { caption: "sunrise" } } } } } } } }),
         raw("E1", { protocolMessage: { type: PROTOCOL_EDIT, key: { id: "M1" }, editedMessage: { conversation: "see you at 8" } } }),
         raw("R1", { protocolMessage: { type: PROTOCOL_REVOKE, key: { id: "M2" } } }),
     ]);
     expect(store.recent(VICHETA.lid, 10).map((row) => [row.id, row.text])).toEqual([
         ["M1", "see you at 8 [edited]"],
         ["M2", "[deleted]"],
+        ["M3", "sunrise [edited]"],
     ]);
 });
 
@@ -64,17 +67,12 @@ test("a reaction is kept as a line of the chat, and an empty one as its removal;
     const { store, sync } = setup();
     sync.messages([
         raw("X1", { reactionMessage: { key: { id: "M1" }, text: "❤️" } }),
-        raw("X2", { reactionMessage: { key: { id: "M1" }, text: "" } }),
+        raw("X2", { reactionMessage: { key: { id: "M1" }, text: null } }),
+        raw("X5", { reactionMessage: { text: "👍" } }),
         raw("X3", { protocolMessage: {} }),
         raw("X4", {}),
     ]);
-    expect(store.recent(VICHETA.lid, 10).map((row) => row.text)).toEqual(["[reacted ❤️ to M1]", "[removed a reaction from M1]"]);
-});
-
-test("a reaction says so even when WhatsApp left out its emoji or the message it is on", () => {
-    const { store, sync } = setup();
-    sync.messages([raw("X1", { reactionMessage: { text: "👍" } }), raw("X2", { reactionMessage: { key: { id: "M1" }, text: null } }), raw("X3", { reactionMessage: { key: { id: null } } })]);
-    expect(store.recent(VICHETA.lid, 10).map((row) => row.text)).toEqual(["[reacted 👍 to a message]", "[removed a reaction from M1]", "[removed a reaction from a message]"]);
+    expect(store.recent(VICHETA.lid, 10).map((row) => row.text)).toEqual(["[reacted ❤️ to M1]", "[removed a reaction from M1]", "[reacted 👍 to a message]"]);
 });
 
 test("bookkeeping that names no message, brings no words or is of another kind changes nothing, and still teaches its addresses", () => {
@@ -88,15 +86,6 @@ test("bookkeeping that names no message, brings no words or is of another kind c
     ]);
     expect(store.recent(VICHETA.lid, 10).map((row) => [row.id, row.text])).toEqual([["M1", "see you at 7"]]);
     expect(store.phoneForLid(VICHETA.lid)).toBe(VICHETA.phone);
-});
-
-test("an edit wrapped in an envelope, of a message that carried a photo, takes the new words", () => {
-    const { store, sync } = setup();
-    sync.messages([raw("M1", { imageMessage: { caption: "sunset" } })]);
-    sync.messages([
-        raw("E1", { ephemeralMessage: { message: { protocolMessage: { type: PROTOCOL_EDIT, key: { id: "M1" }, editedMessage: { ephemeralMessage: { message: { imageMessage: { caption: "sunrise" } } } } } } } }),
-    ]);
-    expect(store.message("M1")?.text).toBe("sunrise [edited]");
 });
 
 test("a message with no chat or no id, and a status update, is not kept and teaches nothing", () => {
@@ -118,7 +107,10 @@ test("a message is kept without the author or the name WhatsApp left out, and an
         raw("G2", { conversation: "hm" }, { remoteJid: GROUP, participant: "" }),
         { ...raw("G3", { conversation: "me" }, { remoteJid: GROUP, participant: "987654321:7@lid" }), pushName: "" },
         { ...raw("D1", { conversation: "unnamed" }), pushName: null },
+        raw("OWN", { conversation: "hi" }, { fromMe: true }),
     ]);
+    expect(store.message("OWN")).toMatchObject({ fromMe: true, raw: `{"own":true,"id":"OWN"}` });
+    expect(store.message("OWN")?.author).toBeUndefined();
     const stored = (id: string) => {
         const { author, authorName } = store.message(id) ?? {};
         return { author, authorName };
@@ -127,14 +119,6 @@ test("a message is kept without the author or the name WhatsApp left out, and an
     expect(stored("G2")).toEqual({ author: undefined, authorName: "Vee" });
     expect(stored("G3")).toEqual({ author: VICHETA.lid, authorName: undefined });
     expect(stored("D1")).toEqual({ author: VICHETA.lid, authorName: undefined });
-});
-
-test("our own sends are kept whole and have no author; a group message's author is its participant", () => {
-    const { store, sync } = setup();
-    sync.messages([raw("OWN", { conversation: "hi" }, { fromMe: true }), raw("G1", { conversation: "hello all" }, { remoteJid: GROUP, participant: `${VICHETA.lid}` })]);
-    expect(store.message("OWN")).toMatchObject({ fromMe: true, raw: `{"own":true,"id":"OWN"}` });
-    expect(store.message("OWN")?.author).toBeUndefined();
-    expect(store.message("G1")).toMatchObject({ chat: GROUP, author: VICHETA.lid });
 });
 
 test("the address pair a v7 message carries teaches the LID map, from a DM and from a group", () => {
@@ -168,13 +152,6 @@ test("a sender is named by the owner's saved name first, and an unpaired @lid as
     expect(await senderOf(store, message, lookup)).toEqual({ phone: VICHETA.phone, lid: VICHETA.lid, name: "Vicheta Samnang" });
     // Known now, so the key files are not read again.
     expect(asked).toEqual([VICHETA.lid]);
-});
-
-test("recent leaves out the message being dispatched and still returns `limit` others", () => {
-    const { store, sync } = setup();
-    sync.messages([raw("A", { conversation: "a" }, {}, 1), raw("B", { conversation: "b" }, {}, 2), raw("C", { conversation: "c" }, {}, 3)]);
-    expect(recentOf(store, VICHETA.lid, 2, "C").map((row) => row.id)).toEqual(["A", "B"]);
-    expect(recentOf(store, VICHETA.lid, 2).map((row) => row.id)).toEqual(["B", "C"]);
 });
 
 test("a chat given as a number, a JID in either spelling, or a name settles on the chat to send to", async () => {

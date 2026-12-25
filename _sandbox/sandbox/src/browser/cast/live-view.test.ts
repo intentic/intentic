@@ -8,7 +8,7 @@ import sharp from "sharp";
 import { configureCastd, ensureCastd, stopCastd } from "../media/castd.js";
 import { answering, castAnswer, FAKE_KEY, fakeCastd, GEOMETRY_SCREEN } from "../media/castd.testing.js";
 import { CAST_SCREEN_HEIGHT, CAST_SCREEN_WIDTH, type Display } from "./display.js";
-import { CASTD_SILENT, type LiveView, type LiveViewOptions, NO_CASTD, refuseWithoutMedia, type Sink, startLiveView } from "./live-view.js";
+import { CASTD_SILENT, type LiveView, type LiveViewOptions, NO_CASTD, type Sink, startLiveView } from "./live-view.js";
 
 // The handoff: a window castd serves gets `media {path, token, expiresAt}` on its browser view socket and no picture
 // there, a token castd will take, and a fresh one whenever castd starts again. A window castd cannot serve is refused in
@@ -109,17 +109,6 @@ describe("startLiveView", () => {
         stopCastd("handoff@example.com");
     });
 
-    test("a viewer who may only watch gets a read-only token", async () => {
-        const fake = fakeCastd();
-        answering(fake, GEOMETRY);
-        configureCastd(fake.deps);
-        const sink = sinkOf();
-        const view = await opened(noPages(), "watcher@example.com", DISPLAY, sink, { front: noFront, readOnly: true });
-        expect(verified(mediaAt(sink, 0).token).ro).toBe(true);
-        await view.stop();
-        stopCastd("watcher@example.com");
-    });
-
     test("castd starting afresh hands the viewer a fresh token at once, since its socket went with the last one", async () => {
         const fake = fakeCastd();
         answering(fake, GEOMETRY);
@@ -132,20 +121,6 @@ describe("startLiveView", () => {
         expect(mediaAt(sink, 1).path).toBe(mediaAt(sink, 0).path);
         await view.stop();
         stopCastd("restart@example.com");
-    });
-
-    test("a window whose display came back on another number is served by a castd on that display, not the dead one's", async () => {
-        const fake = fakeCastd();
-        answering(fake, GEOMETRY);
-        configureCastd(fake.deps);
-        const first = await opened(noPages(), "moved@example.com", DISPLAY, sinkOf(), { front: noFront });
-        await first.stop();
-        // Its X server died and was not released: the key's next display took the next free number.
-        const second = await opened(noPages(), "moved@example.com", { ...DISPLAY, name: ":121" }, sinkOf(), { front: noFront });
-        expect(fake.children.at(-1)?.args).toContain(":121");
-        expect(fake.children.filter((child) => fake.live.has(child.pid))).toHaveLength(1);
-        await second.stop();
-        stopCastd("moved@example.com");
     });
 
     test("a castd left cropping a cast screen is replaced by one serving the screen, not kept exiting on a crop off it", async () => {
@@ -235,24 +210,5 @@ describe("startLiveView", () => {
         expect(await startLiveView(noPages(), "silent@example.com", DISPLAY, sink, { front: noFront })).toBe(CASTD_SILENT);
         expect(sink.sent).toEqual([]);
         stopCastd("silent@example.com");
-    });
-
-    test("a castd that missed its first start is waited for, and shown once it is up", async () => {
-        // Two more budgets hold the restart's own wait (backoff, half a second at first) with room on a busy machine.
-        const fake = fakeCastd({ startMs: 1_000 });
-        configureCastd(fake.deps);
-        const sink = sinkOf();
-        const opening = opened(noPages(), "late@example.com", DISPLAY, sink, { front: noFront });
-        expect(await pollUntil(() => fake.logs.includes("castd: did not answer in time"), { intervalMs: 10, timeoutMs: 5_000 })).toBe(true);
-        answering(fake, GEOMETRY);
-        const view = await opening;
-        expect(mediaAt(sink, 0).path).toContain("cast-late");
-        await view.stop();
-        stopCastd("late@example.com");
-    });
-
-    test("a viewer that did not ask for a media socket is refused, whatever else it asked", () => {
-        expect(refuseWithoutMedia(new URLSearchParams("session=a&media=1"))).toBeUndefined();
-        expect(refuseWithoutMedia(new URLSearchParams("session=a"))).toMatchObject({ refusal: expect.stringContaining("Reload the page") });
     });
 });

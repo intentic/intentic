@@ -21,13 +21,11 @@ import type { Route } from "./inbound.js";
 // thread opened from the message only once something answers (so a message no automation takes leaves no empty
 // thread), the card as an embed, and, where no thread can be opened, a first reply that quotes the message it answers.
 
-export { isNarration, LOST_NOTICE, REPLY_TIMING, type ReplyRegistry, type ReplyTiming, type RunControl } from "@intentic/connector-runtime";
-
 const DISCORD_MAX = declaredMessageLimit(new URL("../intentic-extension.json", import.meta.url), "discord");
 
-export const EMOJI = { heard: "👀", done: "✅", failed: "❌", held: "✋", queued: "⏳", stopped: "⏹️" } as const satisfies Record<ReplyMark, string>;
+const EMOJI = { heard: "👀", done: "✅", failed: "❌", held: "✋", queued: "⏳", stopped: "⏹️" } as const satisfies Record<ReplyMark, string>;
 
-export interface ReplyDeps {
+interface ReplyDeps {
     readonly rest: DiscordRest;
     readonly log: Logger;
     readonly detail: ProgressDetail;
@@ -37,7 +35,7 @@ export interface ReplyDeps {
     readonly timing?: ReplyTiming;
 }
 
-export interface ReplyTarget {
+interface ReplyTarget {
     // The message being answered, and the room it was posted in.
     readonly messageId: string;
     readonly channelId: string;
@@ -45,15 +43,13 @@ export interface ReplyTarget {
     readonly route: Route;
 }
 
-export type MessageReply = ChatReply;
-
 // A card lives in the room it was posted in, whatever the reply's room becomes after it.
 interface PostedCard {
     readonly room: string;
     readonly id: string;
 }
 
-export const createMessageReply = (deps: ReplyDeps, target: ReplyTarget): MessageReply => {
+export const createMessageReply = (deps: ReplyDeps, target: ReplyTarget): ChatReply => {
     const timing = deps.timing ?? REPLY_TIMING;
     const { rest, log } = deps;
     const { route } = target;

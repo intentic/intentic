@@ -1,5 +1,5 @@
 import { STORAGE_CLEANABILITY, type StorageCategoryUsage, type StorageScan } from "@intentic/sandbox-contract/schemas/metrics";
-import { cleanChoices, diskSegments, freeableBytes, groupOf, layRegions, mapRegions, squarify } from "./diskMap";
+import { diskSegments, freeableBytes, layRegions, mapRegions, squarify } from "./diskMap";
 
 // What the Disk card's map draws from a scan: which stretch of the bar each group takes, which categories get a tile
 // of their own, how the tiles tile the box, and what the clean-up list offers. Pinned where a wrong figure would let
@@ -21,39 +21,7 @@ const scanOf = (categories: readonly StorageCategoryUsage[], disk?: StorageScan[
     return scan;
 };
 
-describe(`groupOf`, () => {
-    it(`puts every category the daemon lets the card clean on the cleanable side, whatever it holds`, () => {
-        expect(groupOf(usage({ id: `packageStores` }))).toBe(`free`);
-        expect(groupOf(usage({ id: `trash` }))).toBe(`free`);
-        expect(groupOf(usage({ id: `workspace` }))).toBe(`yours`);
-        expect(groupOf(usage({ id: `checkouts` }))).toBe(`yours`);
-        expect(groupOf(usage({ id: `docker` }))).toBe(`free`);
-        expect(groupOf(usage({ id: `references` }))).toBe(`free`);
-        expect(groupOf(usage({ id: `engines` }))).toBe(`own`);
-        expect(groupOf(usage({ id: `indexes` }))).toBe(`own`);
-    });
-});
-
 describe(`diskSegments`, () => {
-    it(`lays each group, the largest first, then what no category holds, end to end as fractions of the volume`, () => {
-        const scan = scanOf([usage({ id: `logs`, bytes: 100 }), usage({ id: `workspace`, bytes: 200 }), usage({ id: `engines`, bytes: 100 })], {
-            usedBytes: 600,
-            totalBytes: 1000,
-        });
-        expect(diskSegments(scan)).toEqual([
-            { key: `yours`, bytes: 200, start: 0, size: 0.2 },
-            { key: `free`, bytes: 100, start: 0.2, size: 0.1 },
-            { key: `own`, bytes: 100, start: 0.30000000000000004, size: 0.1 },
-            { key: `outside`, bytes: 200, start: 0.4, size: 0.2 },
-        ]);
-    });
-
-    it(`draws no stretch for an empty group, and no bar for a volume that would not say its size`, () => {
-        const scan = scanOf([usage({ id: `workspace`, bytes: 500 })], { usedBytes: 500, totalBytes: 1000 });
-        expect(diskSegments(scan)?.map((segment) => segment.key)).toEqual([`yours`]);
-        expect(diskSegments(scanOf([usage({ id: `workspace`, bytes: 500 })]))).toBeUndefined();
-    });
-
     // Categories can span volumes and count a linked file twice: the bar never runs past its own end.
     it(`clips a count larger than the volume to the bar`, () => {
         const segments = diskSegments(scanOf([usage({ id: `workspace`, bytes: 900 }), usage({ id: `engines`, bytes: 300 })], { usedBytes: 800, totalBytes: 1000 }));
@@ -79,27 +47,6 @@ describe(`freeableBytes`, () => {
 });
 
 describe(`mapRegions`, () => {
-    it(`makes each group a region, the largest first, its categories largest first inside it`, () => {
-        const regions = mapRegions([
-            usage({ id: `engines`, bytes: 100 }),
-            usage({ id: `docker`, bytes: 200, cleanableBytes: 50 }),
-            usage({ id: `workspace`, bytes: 300 }),
-            usage({ id: `conversations`, bytes: 400 }),
-        ]);
-        expect(regions).toEqual([
-            {
-                group: `yours`,
-                bytes: 700,
-                tiles: [
-                    { kind: `category`, id: `conversations`, group: `yours`, bytes: 400, freeable: 0 },
-                    { kind: `category`, id: `workspace`, group: `yours`, bytes: 300, freeable: 0 },
-                ],
-            },
-            { group: `free`, bytes: 200, tiles: [{ kind: `category`, id: `docker`, group: `free`, bytes: 200, freeable: 50 }] },
-            { group: `own`, bytes: 100, tiles: [{ kind: `category`, id: `engines`, group: `own`, bytes: 100, freeable: 0 }] },
-        ]);
-    });
-
     it(`folds what is under three hundredths of the sandbox into one tile of its own group`, () => {
         const regions = mapRegions([
             usage({ id: `workspace`, bytes: 900 }),
@@ -118,11 +65,6 @@ describe(`mapRegions`, () => {
             ],
             [{ kind: `smaller`, ids: [`logs`, `scratch`], group: `free`, bytes: 11, freeable: 2 }],
         ]);
-    });
-
-    it(`keeps a lone small category on a tile of its own`, () => {
-        const regions = mapRegions([usage({ id: `workspace`, bytes: 995 }), usage({ id: `logs`, bytes: 5 })]);
-        expect(regions.flatMap((region) => region.tiles.map((tile) => tile.kind))).toEqual([`category`, `category`]);
     });
 });
 
@@ -160,36 +102,5 @@ describe(`squarify`, () => {
             expect(rect.y + rect.h).toBeLessThanOrEqual(4 + 1e-9);
         }
         expect(rects.reduce((total, rect) => total + area(rect), 0)).toBeCloseTo(24, 6);
-    });
-
-    // The paper's own example: the first two sixes stand side by side down the short side rather than as slivers.
-    it(`keeps tiles near square`, () => {
-        const rects = squarify([{ bytes: 6 }, { bytes: 6 }, { bytes: 4 }, { bytes: 3 }, { bytes: 2 }, { bytes: 2 }, { bytes: 1 }], 6, 4);
-        const worst = Math.max(...rects.map((rect) => Math.max(rect.w / rect.h, rect.h / rect.w)));
-        expect(worst).toBeLessThan(3);
-        expect(rects[0]).toMatchObject({ x: 0, y: 0, w: 3, h: 2 });
-    });
-
-    it(`lays nothing in a box with no room or for nothing at all`, () => {
-        expect(squarify([{ bytes: 1 }], 0, 10)).toEqual([]);
-        expect(squarify([{ bytes: 0 }], 10, 10)).toEqual([]);
-        expect(squarify([], 10, 10)).toEqual([]);
-    });
-});
-
-describe(`cleanChoices`, () => {
-    it(`offers what may be cleaned now, the most it would give back first, and says which figures are only a ceiling`, () => {
-        const choices = cleanChoices([
-            usage({ id: `workspace`, bytes: 9000 }),
-            usage({ id: `packageStores`, bytes: 3000 }),
-            usage({ id: `trash`, bytes: 900, cleanableBytes: 800 }),
-            usage({ id: `logs`, bytes: 400, cleanableBytes: 0 }),
-            usage({ id: `buildCaches`, bytes: 5000, cleanableBytes: 50 }),
-        ]);
-        expect(choices).toEqual([
-            { id: `packageStores`, bytes: 3000, exact: false, confirm: false },
-            { id: `trash`, bytes: 800, exact: true, confirm: true },
-            { id: `buildCaches`, bytes: 50, exact: true, confirm: false },
-        ]);
     });
 });

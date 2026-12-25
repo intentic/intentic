@@ -12,7 +12,7 @@ import { LOG_ROTATE_BYTES, type Log } from "@intentic/local-agent";
    afford. */
 
 // How often the size is looked at: cheap (one stat), and 8 MB takes far longer than this to write.
-export const LOG_ROLL_EVERY_MS = 10 * 60_000;
+const LOG_ROLL_EVERY_MS = 10 * 60_000;
 
 // Whether it rolled. A log that is not there is not too big.
 export const rollOpenLog = async (path: string, limit: number = LOG_ROTATE_BYTES): Promise<boolean> => {
@@ -34,20 +34,20 @@ export interface LogRoll {
 }
 
 // One look, said only when it rolled or could not.
-const rollAndSay = async (path: string, log: Log, everyMs: number): Promise<void> => {
+const rollAndSay = async (path: string, log: Log): Promise<void> => {
     try {
         if (await rollOpenLog(path)) {
             log(`${basename(path)} reached ${LOG_ROTATE_BYTES / 1024 / 1024} MB; what it held is now ${basename(path)}.1`);
         }
     } catch (error) {
-        log(`${basename(path)} could not be rolled (${errorMessage(error)}); trying again in ${everyMs / 60_000} min`);
+        log(`${basename(path)} could not be rolled (${errorMessage(error)}); trying again in ${LOG_ROLL_EVERY_MS / 60_000} min`);
     }
 };
 
-export const startLogRoll = (path: string, log: Log, everyMs: number = LOG_ROLL_EVERY_MS): LogRoll => {
+export const startLogRoll = (path: string, log: Log): LogRoll => {
     // allow(product-polling): the log is written by the supervisor's redirect, not by code that could count it, and a
     // watch on it would wake on every line; a size look every ten minutes is the cheaper of the two
-    const timer = setInterval(() => void rollAndSay(path, log, everyMs), everyMs);
+    const timer = setInterval(() => void rollAndSay(path, log), LOG_ROLL_EVERY_MS);
     timer.unref();
     return { stop: () => clearInterval(timer) };
 };

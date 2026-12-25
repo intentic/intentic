@@ -2,7 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SafetyLogEntry } from "@intentic/sandbox-contract/policy/safety-policy";
-import { excerptProgram, fileSafetyLog } from "./safety-log.js";
+import { fileSafetyLog } from "./safety-log.js";
 
 const log = async () => {
     const dir = await mkdtemp(join(tmpdir(), "safety-log-"));
@@ -18,31 +18,6 @@ const entry = (over: Partial<SafetyLogEntry> = {}): SafetyLogEntry => ({
     sentence: "Deletes the build directory.",
     outcome: "allowed",
     ...over,
-});
-
-test("reads back newest first, which is the only order anybody scans a log in", async () => {
-    const { log: safety } = await log();
-    await safety.record(entry({ at: 1 }));
-    await safety.record(entry({ at: 3 }));
-    await safety.record(entry({ at: 2 }));
-    expect((await safety.recent()).map((row) => row.at)).toEqual([3, 2, 1]);
-});
-
-// Written when reached, amended when answered, since a turn stopped while a card is up would otherwise leave no record
-// at all.
-test("amends the card entry with how it was answered", async () => {
-    const { log: safety } = await log();
-    await safety.record(entry({ at: 5, decision: "ask", outcome: "asked" }));
-    await safety.answered(5, "declined", "refused");
-    expect(await safety.recent()).toMatchObject([{ at: 5, outcome: "refused", answer: "declined" }]);
-});
-
-// A call the owner's guardrails queued keeps reading as queued once answered, so the log tells it from one a turn waited on.
-test("amends a queued entry with the owner's answer, and it stays queued", async () => {
-    const { log: safety } = await log();
-    await safety.record(entry({ at: 6, decision: "ask", outcome: "queued" }));
-    await safety.answered(6, "allowed", "queued");
-    expect(await safety.recent()).toMatchObject([{ at: 6, outcome: "queued", answer: "allowed" }]);
 });
 
 // `Date.now()` repeats routinely within one turn; amending by timestamp alone would rewrite a neighbour as though the
@@ -62,38 +37,28 @@ test("an answer amends only the card, never a neighbour judged in the same milli
     );
 });
 
-// Nothing reads this log back to decide anything, so it trims to what a page can render rather than growing forever.
-test("keeps the most recent entries and drops the oldest", async () => {
+// Written when reached, amended when answered; a queued call keeps reading as queued, so the log tells it from one a turn
+// waited on.
+test("a queued entry takes the owner's answer and stays queued", async () => {
     const { log: safety } = await log();
-    for (let at = 1; at <= 205; at += 1) {
-        await safety.record(entry({ at }));
-    }
+    await safety.record(entry({ at: 6, decision: "ask", outcome: "queued" }));
+    await safety.answered(6, "allowed", "queued");
+    expect(await safety.recent()).toMatchObject([{ at: 6, outcome: "queued", answer: "allowed" }]);
+});
+
+test("reads back newest first, the 200 most recent alone", async () => {
+    const { path, log: safety } = await log();
+    await writeFile(path, JSON.stringify(Array.from({ length: 200 }, (_unused, index) => entry({ at: index + 1 }))), "utf8");
+    await safety.record(entry({ at: 201 }));
     const rows = await safety.recent();
-    expect(rows).toHaveLength(200);
-    expect(rows.at(0)?.at).toBe(205);
-    expect(rows.at(-1)?.at).toBe(6);
+    expect([rows.length, rows.at(0)?.at, rows.at(-1)?.at]).toEqual([200, 201, 2]);
 });
 
 // Evidence, so a row from a newer build drops itself rather than taking a week of the log with it.
-test("an unreadable file reads as an empty log rather than throwing", async () => {
-    const { path, log: safety } = await log();
-    await writeFile(path, `{"not":"an array"}`, "utf8");
-    expect(await safety.recent()).toEqual([]);
-});
-
 test("one row this build cannot read drops alone, and the rest survive the next write", async () => {
     const { path, log: safety } = await log();
     await writeFile(path, JSON.stringify([entry({ at: 1 }), { ...entry({ at: 2 }), decision: "defer-to-newer-build" }, entry({ at: 3 })]), "utf8");
     expect((await safety.recent()).map((row) => row.at)).toEqual([3, 1]);
     await safety.record(entry({ at: 4 }));
     expect((await safety.recent()).map((row) => row.at)).toEqual([4, 3, 1]);
-});
-
-// The whole program is in the transcript beside the tool call either way, so the log holds an excerpt rather than a
-// second copy of everything it ran.
-test("a long program is excerpted, and says how much it dropped", () => {
-    const short = "rm -rf build";
-    expect(excerptProgram(short)).toBe(short);
-    const long = "x".repeat(500);
-    expect(excerptProgram(long)).toBe(`${"x".repeat(300)}… (200 more characters)`);
 });

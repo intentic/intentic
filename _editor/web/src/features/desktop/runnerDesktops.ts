@@ -1,4 +1,3 @@
-import type { RunnerOpenViewInput } from "@intentic/sandbox-contract/schemas/runner-views";
 import type { DesktopState, DesktopWindow, SystemDesktop } from "@intentic/sandbox-contract/schemas/terminal";
 import { socketUrl } from "../../client/sandbox/streams/wsTicket";
 import { runnerSocketUrl } from "../../models/runners/runnerViews";
@@ -15,34 +14,21 @@ export interface DesktopAt {
     readonly runner?: string | undefined;
 }
 
-/** What a desktop socket dials through; a test's to replace. */
-export interface DesktopSocketSeams {
-    readonly local: (path: string, extra?: Record<string, string>) => Promise<string | undefined>;
-    readonly runnerUrl: (input: RunnerOpenViewInput) => Promise<string | undefined>;
-    readonly conversationOn: (runner: string) => string | undefined;
-}
-
-const SEAMS: DesktopSocketSeams = { local: socketUrl, runnerUrl: (input) => runnerSocketUrl(input), conversationOn: rosterConversationOn };
-
 const VIEW = `/system/desktop-view`;
 
 /**
  * Where a desktop view's socket dials, asked at every dial. A runner's with no conversation placed on it to ask through
  * has nowhere to dial (undefined), as an unreachable sandbox has not.
  */
-export const desktopSocketUrl = async (at: DesktopAt, seams: DesktopSocketSeams = SEAMS): Promise<string | undefined> => {
+export const desktopSocketUrl = async (at: DesktopAt): Promise<string | undefined> => {
     if (at.runner === undefined) {
-        return at.window === undefined ? seams.local(VIEW) : seams.local(VIEW, { window: at.window });
+        return socketUrl(VIEW, at.window === undefined ? undefined : { window: at.window });
     }
-    const conversationId = seams.conversationOn(at.runner);
+    const conversationId = rosterConversationOn(at.runner);
     if (conversationId === undefined) {
         return undefined;
     }
-    const input: RunnerOpenViewInput = { conversationId, kind: `desktop-view` };
-    if (at.window !== undefined) {
-        input.session = at.window;
-    }
-    return seams.runnerUrl(input);
+    return runnerSocketUrl({ conversationId, kind: `desktop-view`, ...(at.window === undefined ? {} : { session: at.window }) });
 };
 
 /** The state of the desktop a view is of: this sandbox's own, or the runner's as this sandbox last heard it. */

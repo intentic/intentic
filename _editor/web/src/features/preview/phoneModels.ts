@@ -27,7 +27,7 @@ export interface PhoneModel {
     readonly chin?: number;
 }
 
-export const phoneModels = (): readonly PhoneModel[] => [
+const phoneModels = (): readonly PhoneModel[] => [
     {
         id: `iphone-se`,
         label: t(`preview.phoneModels.iphoneSe`),
@@ -85,7 +85,7 @@ export const phoneModels = (): readonly PhoneModel[] => [
 ];
 
 // Mid-range current iPhone: the size most phone traffic is within a few px of.
-export const DEFAULT_PHONE_ID = `iphone-15`;
+const DEFAULT_PHONE_ID = `iphone-15`;
 
 const fallback = (): PhoneModel => phoneModels().find((phone) => phone.id === DEFAULT_PHONE_ID) ?? phoneModels()[0]!;
 

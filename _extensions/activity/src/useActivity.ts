@@ -57,11 +57,12 @@ export function useActivity(window: Ref<TimeWindow>) {
     });
 
     // Widens by pulling one page per pass; narrowing is free since pages stay cached. Re-entrant: fetchNextPage no-ops
-    // mid-flight.
+    // mid-flight. A page that failed stops the pull until the feed is read again: its own settling would otherwise start the
+    // next try at once, for as long as the sandbox kept refusing.
     watch(
         [covered, pages, () => feed.isFetching.value],
         () => {
-            if (!covered.value && pages.value < MAX_PAGES && !feed.isFetching.value) {
+            if (!covered.value && pages.value < MAX_PAGES && !feed.isFetching.value && !feed.isFetchNextPageError.value) {
                 void feed.fetchNextPage();
             }
         },
@@ -76,6 +77,5 @@ export function useActivity(window: Ref<TimeWindow>) {
         loaded,
         // True when the window needs more than the page bound allows; the feed is a prefix, and says so.
         truncated: computed(() => !covered.value && pages.value >= MAX_PAGES),
-        oldestAt: computed(() => events.value.at(-1)?.at),
     };
 }

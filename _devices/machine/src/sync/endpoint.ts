@@ -70,7 +70,7 @@ const INSPECT_TIMEOUT_MS = 15_000;
 
 // The real inspection: undefined for a container this engine does not have, an engine that is down, or no `docker` on
 // PATH, all of which mean the same thing here (the sandbox is not reachable through Docker from this machine).
-export const inspectContainer: InspectContainer = async (container) => {
+const inspectContainer: InspectContainer = async (container) => {
     const result = await runProcess("docker", ["inspect", "--format", INSPECT_FORMAT, container], { timeoutMs: INSPECT_TIMEOUT_MS });
     if (result.status !== 0) {
         return undefined;

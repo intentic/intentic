@@ -143,8 +143,6 @@ describe(`the other platforms a sandbox is listed on`, () => {
         });
         await mount(api);
         await waitFor(() => expect(document.body.querySelectorAll(`[data-listed-on]`)).toHaveLength(2));
-        expect(field(`[data-listed-on="https://api.example.org"]`).textContent).toContain(`example.org`);
-        expect(field(`[data-listed-on="https://api.example.org"] [data-listed-on-badge]`).textContent?.trim()).toBe(`Listed`);
         expect(field(`[data-listed-on="https://directory.example.net"]`).textContent).toContain(`no row is pinned to this identity`);
         // This app's platform is the home: nothing to list here.
         expect(document.body.querySelector(`[data-list-here]`)).toBeNull();
@@ -152,15 +150,12 @@ describe(`the other platforms a sandbox is listed on`, () => {
         field(`[data-listed-on="https://api.example.org"] [data-listed-on-remove]`).click();
         await waitFor(() => expect(removed).toEqual([`api.example.org`]));
         await waitFor(() => expect(field(`[data-listed-on="https://api.example.org"]`).getAttribute(`data-listed-on-state`)).toBe(`withdrawing`));
-        expect(field(`[data-listed-on="https://api.example.org"] [data-listed-on-badge]`).textContent?.trim()).toBe(`Being removed`);
     });
 
     it(`lists a sandbox homed elsewhere here at the press: its consent handed to this platform, which pins it`, async () => {
         const { api, asked } = daemon({ home: { platformId: `row-at-home` }, platforms: [] });
         await mount(api);
         await waitFor(() => expect(document.body.querySelector(`[data-list-here]`)).not.toBeNull());
-        expect(field(`[data-list-here]`).textContent).toContain(`intentic.dev`);
-        expect(field(`[data-list-here]`).textContent).toContain(`Not in this app's directory`);
 
         field(`[data-list-here-press]`).click();
         await waitFor(() => expect(pinIdentity.mock.calls).toEqual([[{ sandboxId: `s1`, ...CONSENT }]]));

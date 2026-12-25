@@ -10,14 +10,13 @@ import {
     type ListenerMessage,
     progressDetailOf,
     recentKeys,
-    type ReplyTiming,
     runRegistry,
     stopFromChat,
     stopTarget,
 } from "@intentic/connector-runtime";
 import { STATUS_BLOCK_ID } from "./card.js";
 import type { SlackConnection } from "./client.js";
-import { createSlackReply, type SlackReplyDeps, statusStyleOf } from "./reply.js";
+import { createSlackReply, statusStyleOf } from "./reply.js";
 
 // Inbound half of the gateway: every Slack envelope (Socket Mode's, or a call to the app's Request URL made into one by
 // http.ts, 2026-11-27) becomes a normalized message posted to the daemon's dispatch route. A message addressed to us
@@ -52,7 +51,7 @@ export interface SlackMessage {
     readonly blocks?: ReadonlyArray<{ readonly block_id?: string }>;
 }
 
-export interface SlackReaction {
+interface SlackReaction {
     readonly type: "reaction_added";
     readonly user: string;
     readonly reaction: string;
@@ -61,7 +60,7 @@ export interface SlackReaction {
 }
 
 // Someone joined a channel; when it is one of our apps, it was just invited there.
-export interface SlackMemberJoined {
+interface SlackMemberJoined {
     readonly type: "member_joined_channel";
     readonly user: string;
     readonly channel: string;
@@ -96,11 +95,11 @@ export interface SlackEnvelope {
 }
 
 // A Slack `ts` ("1755102030.001900") is epoch seconds with a microsecond fraction.
-export const tsToIso = (ts: string): string => new Date(Number(ts) * 1000).toISOString();
+const tsToIso = (ts: string): string => new Date(Number(ts) * 1000).toISOString();
 
 // Chronological history entries, flagging our own apps' posts so the model recognizes its prior replies. `order` says
 // which way the source API delivered them (history: newest-first, replies: oldest-first).
-export const toHistory = (
+const toHistory = (
     messages: readonly SlackMessage[],
     order: "newest-first" | "oldest-first",
     selfIds: ReadonlySet<string>,
@@ -134,12 +133,12 @@ export const deliverToChannel = async (connections: ReadonlyMap<string, SlackCon
 
 // The thread a message's conversation lives in: the one it was posted in, or, for a message addressed to us at the top
 // level, the thread our reply opens under it. A top-level message not for us belongs to the channel.
-export const threadOf = (message: Pick<SlackMessage, "ts" | "thread_ts">, mentioned: boolean): string | undefined =>
+const threadOf = (message: Pick<SlackMessage, "ts" | "thread_ts">, mentioned: boolean): string | undefined =>
     message.thread_ts ?? (mentioned ? message.ts : undefined);
 
 // How a message was heard: whether it is addressed to us, the thread its conversation lives in, and what was said
 // before it (empty when it is not for us).
-export interface Heard {
+interface Heard {
     readonly mentioned: boolean;
     readonly thread: string | undefined;
     readonly history: readonly ListenerHistoryEntry[];
@@ -149,7 +148,7 @@ export interface Heard {
 type SlackExtra = { threadTs: string; teamId?: string; attachments?: Array<{ readonly name: string | undefined; readonly url: string | undefined }> };
 
 // The normalized message the daemon dispatches on.
-export const payloadOf = (
+const payloadOf = (
     message: SlackMessage & { readonly channel: string },
     heard: Heard,
     author: ListenerMessage["author"] | undefined,
@@ -163,7 +162,7 @@ export const payloadOf = (
     if (message.files !== undefined && message.files.length > 0) {
         extra.attachments = message.files.map(({ name, url_private }) => ({ name, url: url_private }));
     }
-    let payload: ListenerMessage = {
+    return {
         provider: "slack",
         type: "message",
         id: message.ts,
@@ -172,31 +171,24 @@ export const payloadOf = (
         content: message.text ?? "",
         timestamp: tsToIso(message.ts),
         extra,
+        ...(heard.thread === undefined ? {} : { thread: heard.thread }),
+        ...(heard.mentioned ? { mentioned: true } : {}),
+        ...(heard.history.length > 0 ? { history: [...heard.history] } : {}),
     };
-    if (heard.thread !== undefined) {
-        payload = { ...payload, thread: heard.thread };
-    }
-    if (heard.mentioned) {
-        payload = { ...payload, mentioned: true };
-    }
-    if (heard.history.length > 0) {
-        payload = { ...payload, history: [...heard.history] };
-    }
-    return payload;
 };
 
 // Reactions that stop the turn working on the request they are put on.
-export const STOP_REACTIONS = new Set(["black_square_for_stop", "octagonal_sign", "stop_sign"]);
+const STOP_REACTIONS = new Set(["black_square_for_stop", "octagonal_sign", "stop_sign"]);
 // How many answered requests a ⏹️ reaction can still find.
 const REQUESTS_KEPT = 2_000;
 
 // Where a conversation lives, as the gateway's memory keys it: a thread's ts is unique only within its channel.
-export const placeOf = (channel: string, thread: string): string => `${channel}/${thread}`;
+const placeOf = (channel: string, thread: string): string => `${channel}/${thread}`;
 
 // A status card is the agent's status, not something it said, so the history the model reads leaves it out.
 const isStatusCard = (message: SlackMessage): boolean => message.blocks?.[0]?.block_id === STATUS_BLOCK_ID;
 
-export const welcomeText = (botId: string): string =>
+const welcomeText = (botId: string): string =>
     [
         "👋 Hi! I'm the agent from this team's Intentic sandbox.",
         `Mention <@${botId}> with a question or a task: I answer in its thread, show what I'm doing while I work, and anyone in the thread can steer me by replying, no mention needed.`,
@@ -207,11 +199,10 @@ export interface SlackListener {
 }
 
 // What the listener reads of an app's connector: how much of the agent's work its threads show.
-export interface SlackListenerOptions {
+interface SlackListenerOptions {
     readonly progressOf: (connection: SlackConnection) => string | undefined;
     // How the work shows in a thread: the status card (the default) or Slack's own streamed task list.
     readonly styleOf?: (connection: SlackConnection) => string | undefined;
-    readonly timing?: ReplyTiming;
 }
 
 // What was said before a message: the entries the model reads, and whether one of our apps spoke there.
@@ -298,9 +289,11 @@ export const createSlackListener = (
             ctx.log.warn({ err: error, userId }, "slack users.info failed");
             return undefined;
         });
-        const name = info?.user?.profile?.display_name || info?.user?.real_name || info?.user?.name || userId;
-        names.set(userId, name);
-        return name;
+        const name = info?.user?.profile?.display_name || info?.user?.real_name || info?.user?.name;
+        if (name) {
+            names.set(userId, name);
+        }
+        return name || userId;
     };
 
     // Whatever we can call the author without a round trip, bots have no user record to look up.
@@ -362,8 +355,6 @@ export const createSlackListener = (
         return { mentioned, thread: threadOf(message, mentioned), history: context?.history ?? [] };
     };
 
-    // The answer to a message addressed to us, made the moment it is heard so 👀 lands before the (debounced) turn
-    // spins up.
     // A person stopping the turn working in a place, from somewhere that names the place rather than the conversation;
     // the daemon decides whether they may, and only they are told how it went.
     const stopAt = async (connection: SlackConnection, place: string, userId: string, told: { readonly channel: string; readonly thread: string }): Promise<boolean> => {
@@ -377,10 +368,12 @@ export const createSlackListener = (
         return true;
     };
 
+    // The answer to a message addressed to us, made the moment it is heard so 👀 lands before the (debounced) turn
+    // spins up.
     const replyFor = (connection: SlackConnection, message: SlackMessage, channel: string, thread: string, teamId: string | undefined): ChatReply => {
         const place = placeOf(channel, thread);
         rememberRequest(channel, message.ts, place);
-        const deps: SlackReplyDeps = {
+        const deps = {
             connection,
             log: ctx.log,
             detail: progressDetailOf(options.progressOf(connection)),
@@ -390,7 +383,7 @@ export const createSlackListener = (
             streaming: refusable(streamRefused, connection),
         };
         const asker = message.user;
-        return createSlackReply(options.timing === undefined ? deps : { ...deps, timing: options.timing }, {
+        return createSlackReply(deps, {
             channel,
             messageTs: message.ts,
             thread,

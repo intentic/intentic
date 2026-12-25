@@ -58,10 +58,10 @@ export interface RunningCommand {
 // A job's completion is bin/tmux-run's status file appearing; polled at this cadence, in ms, only where unwatchable.
 const JOB_POLL_MS = 500;
 
-// The first of these jobs to finish, or to sit at a prompt (when the wait counts `blocked`), or the timeout, or the abort.
 // Where a conversation's children and commands are held: each conversation's actor.
 type Actors = Pick<ConversationActors, "holdings">;
 
+// The first of these jobs to finish, or to sit at a prompt (when the wait counts `blocked`), or the timeout, or the abort.
 // A command at a prompt is blocked the way a child parked on a question is: it moves only once something answers it, and
 // nothing in the waiting turn can type into its pane (input-wait.ts). On 2026-10-04 an agent waited 45 minutes, four
 // times over, on an `npx` asking "Ok to proceed? (y)", each wait ending in a timeout with the same unchanged tail.
@@ -248,26 +248,25 @@ const waitedOn = (actors: Actors, conversationId: string, options: SubagentWaitO
     return job === undefined ? { jobs: [], children: [options.target] } : { jobs: [job], children: [] };
 };
 
-// A timeout says what moved on everything it waited on; any other answer about a child files it as the last look.
-const described = async (actors: Actors, conversationId: string, options: SubagentWaitOptions, result: WorkWaitOutcome): Promise<WorkWaitOutcome> => {
+// A wait's answer with what moved on each thing it waited on, said when it timed out (wait-progress.ts).
+type WithProgress<T> = T & { readonly progress?: readonly string[] };
+
+const withProgress = async <T extends { readonly outcome: string }>(actors: Actors, conversationId: string, waited: () => WaitedOn, result: T): Promise<WithProgress<T>> => {
     if (result.outcome !== "timeout") {
-        if (result.agent !== undefined) {
-            noteChildLook(actors, result.agent);
-        }
         return result;
     }
-    const progress = await progressOf(actors, conversationId, waitedOn(actors, conversationId, options));
+    const progress = await progressOf(actors, conversationId, waited());
     return progress.length === 0 ? result : { ...result, progress };
 };
 
 const fromSubagent = async (actors: Actors, conversationId: string, options: SubagentWaitOptions): Promise<WorkWaitOutcome> => {
     const result = await waitForSubagent(actors, conversationId, options);
-    return { outcome: result.outcome, ...(result.matched === undefined ? {} : { agent: result.matched }) };
+    return { outcome: result.outcome, ...opt("agent", result.matched) };
 };
 
 // How long a wait lets words said into its turn travel to the runtime before it hands the turn back, so they arrive with
 // its answer rather than after the next tool call.
-const HEARD_GRACE_MS = 1_500;
+export const HEARD_GRACE_MS = 1_500;
 
 // Settles `message` once words are said into the waiting conversation's live turn; never, until then. The signal ends the
 // listening with the wait.
@@ -297,7 +296,14 @@ export const waitForWork = async (
     actors: Pick<ConversationActors, "holdings" | "queued" | "send">,
     conversationId: string,
     options: WorkWaitOptions,
-): Promise<WorkWaitOutcome> => described(actors, conversationId, options, await awaitWork(actors, conversationId, options));
+): Promise<WorkWaitOutcome> => {
+    const result = await awaitWork(actors, conversationId, options);
+    // A timeout says what moved on everything it waited on; any other answer about a child files it as the last look.
+    if (result.outcome !== "timeout" && result.agent !== undefined) {
+        noteChildLook(actors, result.agent);
+    }
+    return withProgress(actors, conversationId, () => waitedOn(actors, conversationId, options), result);
+};
 
 // The same, answered without the progress a timeout says: a wait on several says it once, for all of them.
 const awaitWork = async (
@@ -322,18 +328,6 @@ const awaitWork = async (
     } finally {
         heard.abort();
     }
-};
-
-// A wait's answer with what moved on each thing it waited on, said when it timed out (wait-progress.ts).
-type WithProgress<T> = T & { readonly progress?: readonly string[] };
-
-// The progress a timed-out wait on several says, once for all of them.
-const withProgress = async <T extends { readonly outcome: string }>(actors: Actors, conversationId: string, waited: WaitedOn, result: T): Promise<WithProgress<T>> => {
-    if (result.outcome !== "timeout") {
-        return result;
-    }
-    const progress = await progressOf(actors, conversationId, waited);
-    return progress.length === 0 ? result : { ...result, progress };
 };
 
 /** A wait on several children as one (subagent-waits.ts waitForSubagents), handed back early for words said into the turn. */
@@ -363,7 +357,7 @@ export const waitForChildren = async (
                 noteChildLook(actors, agent);
             }
         }
-        return await withProgress(actors, conversationId, { jobs: [], children: targets }, result);
+        return await withProgress(actors, conversationId, () => ({ jobs: [], children: targets }), result);
     } finally {
         heard.abort();
     }
@@ -379,6 +373,10 @@ export interface NamedWorkOutcome {
     readonly progress?: readonly string[];
 }
 
+// Whether what a wait on one name answered is a failure: its child failed or was stopped, or its command exited non-zero.
+const endedBadly = ({ agent, job }: WorkWaitOutcome): boolean =>
+    agent?.status === "failed" || agent?.status === "killed" || (job?.exitCode !== undefined && job.exitCode !== 0);
+
 export const waitForNamedWork = async (
     actors: Pick<ConversationActors, "holdings" | "queued" | "send">,
     conversationId: string,
@@ -390,34 +388,30 @@ export const waitForNamedWork = async (
     }
     const ended = new AbortController();
     const signal = anySignal(ended.signal, options.signal);
-    const jobs = targets.flatMap((id) => backgroundJobOf(actors, conversationId, id) ?? []);
+    const jobs = [...new Set(targets.flatMap((id) => backgroundJobOf(actors, conversationId, id) ?? []))];
     const children = targets.filter((id) => backgroundJobOf(actors, conversationId, id) === undefined);
     try {
+        // The first to bring the wait back early, or the last to finish.
         const result = await new Promise<WorkWaitOutcome>((resolve, reject) => {
             let remaining = targets.length;
             for (const target of targets) {
                 void awaitWork(actors, conversationId, { ...options, target, signal }).then((answer) => {
                     remaining -= 1;
-                    const failed = answer.agent?.status === "failed" || answer.agent?.status === "killed" ||
-                        (answer.job?.exitCode !== undefined && answer.job.exitCode !== 0);
-                    const paused = answer.agent?.status === "paused";
-                    if (answer.outcome !== "finished" || failed || paused || remaining === 0) {
+                    if (answer.outcome !== "finished" || endedBadly(answer) || answer.agent?.status === "paused" || remaining === 0) {
                         resolve(answer);
                     }
                 }, reject);
             }
         });
-        const failed = result.agent?.status === "failed" || result.agent?.status === "killed" ||
-            (result.job?.exitCode !== undefined && result.job.exitCode !== 0);
         if (result.agent !== undefined) {
             noteChildLook(actors, result.agent);
         }
-        const outcome = failed ? "failed" : result.agent?.status === "paused" ? "blocked" : result.outcome === "matched" ? "finished" : result.outcome;
-        return await withProgress(actors, conversationId, { jobs, children }, {
+        const outcome = endedBadly(result) ? "failed" : result.agent?.status === "paused" ? "blocked" : result.outcome === "matched" ? "finished" : result.outcome;
+        return await withProgress(actors, conversationId, () => ({ jobs, children }), {
             outcome,
             agents: listSubagentSessions(actors).filter((agent) => agent.conversationId === conversationId &&
                 children.some((id) => id === agent.id || actors.holdings(ROSTER).get(agent.id)?.agentId === id)),
-            jobs: await Promise.all([...new Set(jobs)].map((job) => jobReport(actors, job))),
+            jobs: await Promise.all(jobs.map((job) => jobReport(actors, job))),
             ...opt("matched", result.agent),
             ...opt("job", result.job),
         });
@@ -575,21 +569,21 @@ export const untailed = (job: JobReport): Omit<JobReport, "outputTail"> => {
 export const workWaitAnswer = (result: WorkWaitOutcome, lookups: ChildLookups): Record<string, unknown> => {
     const agent = result.agent;
     const question = result.outcome === "blocked" && agent !== undefined ? lookups.pendingQuestion(agent.id) : undefined;
-    const whole = agent !== undefined && ENDED.has(agent.status) ? lookups.report(agent.id) : undefined;
+    const ended = agent !== undefined && ENDED.has(agent.status) ? agent.id : undefined;
+    const whole = ended === undefined ? undefined : lookups.report(ended);
     // Only where it says more than the row's summary, which is its head.
     const report = whole !== undefined && whole.trim().length > (agent?.summary?.length ?? 0) ? whole : undefined;
-    const landing = agent !== undefined && ENDED.has(agent.status) ? lookups.landing(agent.id) : undefined;
     return {
         outcome: result.outcome,
-        ...(agent === undefined ? {} : { agent }),
+        ...opt("agent", agent),
         ...resultFields(lookups, agent),
         ...(result.job === undefined ? {} : { job: result.progress === undefined ? result.job : untailed(result.job) }),
         ...opt("match", result.match === undefined ? undefined : matchShown(result.match)),
         ...opt("progress", result.progress),
         ...opt("running", commandsLeft(result)),
-        ...(question === undefined ? {} : { question }),
+        ...opt("question", question),
         ...opt("report", report),
-        ...opt("landing", landing),
+        ...opt("landing", ended === undefined ? undefined : lookups.landing(ended)),
         ...opt("machine", agent === undefined ? undefined : lookups.machine?.(agent.id)),
         ...opt("note", answerNote(result)),
     };

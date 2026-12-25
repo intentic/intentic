@@ -1,4 +1,5 @@
 import { upgradeWebSocket } from "@hono/node-server";
+import { clamp } from "@intentic/base/format";
 import { errorMessage } from "@intentic/base/errors";
 import type { WSContext } from "hono/ws";
 import { z } from "zod";
@@ -28,7 +29,7 @@ import { type DesktopMedia, startDesktopMedia } from "./desktop-media.js";
 type Socket = WSContext;
 
 // Every message the view sends, read at the socket: a frame of any other shape is dropped.
-export const DesktopViewMessageSchema = z.discriminatedUnion("type", [
+const DesktopViewMessageSchema = z.discriminatedUnion("type", [
     z.object({ type: z.literal("ping") }),
     z.object({ type: z.literal("pause") }),
     z.object({ type: z.literal("resume") }),
@@ -47,7 +48,6 @@ const messageIn = (data: string): DesktopViewMessage | undefined => {
 /* One window's picture. The encoder wants an even width and height (libx264 in yuv420p), and castd can only crop to what
    is on the screen, so a window hanging off an edge is shown as the part of it that is not. */
 
-const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value));
 const even = (value: number): number => value - (value % 2);
 
 export interface Place {
@@ -262,7 +262,12 @@ export const createDesktopViewRoute = (services: Services) =>
         return {
             onOpen: async (_event, ws) => {
                 const params = new URL(c.req.url).searchParams;
-                unregisterAccess = admitWindow(services, params, ws, "desktop-view");
+                // Refused, or revoked later: deaf at once, since a caller that ignores the close frame keeps sending for a while.
+                const shut = (code: number, reason: string): void => {
+                    cleanup();
+                    ws.close(code, reason);
+                };
+                unregisterAccess = admitWindow(services, params, { close: shut }, "desktop-view");
                 if (unregisterAccess === undefined) {
                     return;
                 }

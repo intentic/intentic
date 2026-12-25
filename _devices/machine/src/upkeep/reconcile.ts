@@ -17,10 +17,10 @@ import { MANIFEST } from "./manifest.js";
    brought old machines to the current shape is read, not assumed. */
 
 // A minute after start: after the claim, the keeper's first sweep and the first links, which a start is for.
-export const UPKEEP_FIRST_MS = 60_000;
-export const UPKEEP_EVERY_MS = 6 * 60 * 60_000;
+const UPKEEP_FIRST_MS = 60_000;
+const UPKEEP_EVERY_MS = 6 * 60 * 60_000;
 
-export const upkeepPathOf = (base: string): string => join(base, "upkeep.json");
+const upkeepPathOf = (base: string): string => join(base, "upkeep.json");
 const markerOf = (base: string, entry: UpkeepEntry): string => join(base, "upkeep", entry.id);
 // One pass that changes things at a time per environment, the resident's or a person's `doctor --fix`.
 const lockOf = (base: string): string => join(base, "upkeep.pid");
@@ -53,7 +53,7 @@ const count = (items: readonly UpkeepItem[]): Record<string, number> => {
 };
 
 // Pure over the pass's items.
-export const reportOf = (items: readonly UpkeepItem[], at: number, version: string): UpkeepReport => ({
+const reportOf = (items: readonly UpkeepItem[], at: number, version: string): UpkeepReport => ({
     at,
     version,
     found: count(items),

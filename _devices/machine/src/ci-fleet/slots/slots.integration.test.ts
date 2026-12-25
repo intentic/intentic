@@ -1,3 +1,4 @@
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import { tempDir, testConfig, testContext } from "../ci-fleet-testing.js";
@@ -75,21 +76,6 @@ test("what the holder holds a job cannot take, and what it hands back the job ca
     }
 });
 
-test("the gate band is never taken, however much the sandboxes use", async () => {
-    const { pool, open, gate, holder } = await setUp({ value: 64 });
-    try {
-        await holder.look();
-        expect(holder.held()).toEqual([16, 15, 14, 13, 12, 11, 10, 9, 8, 7]);
-        expect((await pool.acquireSlots(open, 100)).slots).toBe(0);
-        // A gate run tries 1..16 and finds the six of its band free: three quarters of them, rounded up.
-        const gated = await pool.acquireSlots(gate, 100);
-        expect(gated.slots).toBe(5);
-        gated.release();
-    } finally {
-        await holder.stop();
-    }
-});
-
 test("a slot a job holds is skipped, then taken when the job lets go", async () => {
     const gib = { value: 0 };
     const { pool, open, holder } = await setUp(gib);
@@ -101,9 +87,11 @@ test("a slot a job holds is skipped, then taken when the job lets go", async () 
         await holder.look();
         expect(holder.held()).toEqual([16, 15]);
         job.release();
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        await holder.look();
-        expect(holder.held()).toEqual([16, 15, 14, 13]);
+        // The kernel drops a dead child's lock in its own time, so the next looks are waited out rather than timed.
+        await waitFor(async () => {
+            await holder.look();
+            expect(holder.held()).toEqual([16, 15, 14, 13]);
+        }, SETTLES);
     } finally {
         await holder.stop();
     }
@@ -116,10 +104,11 @@ test("a holder child that is killed loses its lock, and the next look takes the 
         const pid = holder.pidOf(16);
         expect(pid).toEqual(expect.any(Number));
         process.kill(pid ?? 0, "SIGKILL");
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        await holder.look();
-        expect(holder.held()).toEqual([16]);
-        expect(holder.pidOf(16)).not.toBe(pid);
+        await waitFor(async () => {
+            await holder.look();
+            expect(holder.held()).toEqual([16]);
+            expect(holder.pidOf(16)).not.toBe(pid);
+        }, SETTLES);
     } finally {
         await holder.stop();
     }

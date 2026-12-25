@@ -10,18 +10,16 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import ChatDecisionButton from "../../../components/ChatDecisionButton.vue";
 import { useTier } from "../../../client/sandbox/useTier";
-import { useNeeds } from "../../../models/needs/useNeeds";
 import Fingerprint from "../../../parts/messages/Fingerprint.vue";
 import { grantsLine } from "../../../models/messages/grantWords";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
 import { contactsChanged, useContacts } from "../../../models/messages/useMessages";
-import { useNeedAnswer } from "../needAnswer";
+import { useNeedYes } from "../needAnswer";
 
 const t = useT();
 
 const props = defineProps<{ need: Need; subject: ContactNeed }>();
 
-const needs = useNeeds();
 const api = useMessagesApi();
 const { canShip } = useTier();
 
@@ -35,21 +33,17 @@ const lead = computed(() => {
         : t(`needs.contact.leadAccept`, { address: known.value?.name ?? props.subject.address, grants });
 });
 
-const { busy, notice, answer } = useNeedAnswer(() => props.need);
+const { busy, notice, yes } = useNeedYes(() => props.need);
 const perform = async (): Promise<void> => {
     const { action, address, contactId, grants, note } = props.subject;
-    const id = props.need.id;
-    await answer({
-        failed: t(`needs.card.couldNotAnswer`),
-        task: async () => {
-            if (action === `accept`) {
-                await api.acceptContact(contactId ?? known.value?.id ?? ``, grants);
-            } else if (known.value === undefined) {
-                await api.addContact(note === undefined ? { address, grants } : { address, note, grants });
-            }
-            await contactsChanged();
-            await needs.answer.mutateAsync({ id, answer: { kind: `approve` } });
-        },
+    await yes(async () => {
+        if (action === `accept`) {
+            await api.acceptContact(contactId ?? known.value?.id ?? ``, grants);
+        } else if (known.value === undefined) {
+            await api.addContact(note === undefined ? { address, grants } : { address, note, grants });
+        }
+        await contactsChanged();
+        return { kind: `approve` };
     });
 };
 </script>

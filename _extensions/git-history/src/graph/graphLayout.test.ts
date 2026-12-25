@@ -41,6 +41,7 @@ describe(`computeGraphLayout`, () => {
         // C absorbs both lanes: lane 0 flows straight in, lane 1 bends in keeping its own colour, not lane 0's.
         expect(bySha.get(`c`)?.col).toBe(0);
         expect(bySha.get(`c`)?.up).toContainEqual({ from: 1, to: 0, color: 1 });
+        expect(bySha.get(`c`)?.color).toBe(bySha.get(`a`)?.color);
     });
 
     it(`reuses a freed column instead of growing wider`, () => {
@@ -55,37 +56,11 @@ describe(`computeGraphLayout`, () => {
         ]);
         // Two branch events, but never more than two lanes wide: `e` reused a hole.
         expect(layout.laneCount).toBe(2);
-        expect(layout.rows.find((row) => row.sha === `e`)?.col).toBe(0);
+        // Its colour is the lowest one no live branch holds, whatever the column it took wore before.
+        expect(layout.rows.find((row) => row.sha === `e`)).toMatchObject({ col: 0, color: 0 });
     });
 
     // Colour belongs to the branch, not the column; a structural `col`-only assertion can't catch a colour mistake.
-    it(`keeps one branch's colour constant even where it changes column`, () => {
-        // `b` opens lane 1 as the second parent; once lane 0 frees and reuses, colour tracks the branch, not the
-        // column.
-        const layout = computeGraphLayout([commit(`m`, [`a`, `b`]), commit(`a`, [`c`]), commit(`b`, [`c`]), commit(`c`, [])]);
-        const bySha = new Map(layout.rows.map((row) => [row.sha, row]));
-        // `b` sits in lane 1 with its own colour; `c`, which lane 0's branch flows into, keeps lane 0's.
-        expect(bySha.get(`b`)?.color).not.toBe(bySha.get(`a`)?.color);
-        expect(bySha.get(`c`)?.color).toBe(bySha.get(`a`)?.color);
-    });
-
-    it(`gives a later, unrelated branch a different colour from the one whose column it reuses`, () => {
-        // Keep reused graph columns independent of branch color.
-        const layout = computeGraphLayout([
-            commit(`d`, [`a`, `b`]),
-            commit(`b`, [`c`]),
-            commit(`a`, []),
-            commit(`c`, []),
-            commit(`e`, [`x`]),
-            commit(`x`, []),
-        ]);
-        const bySha = new Map(layout.rows.map((row) => [row.sha, row]));
-        expect(bySha.get(`e`)?.col).toBe(0);
-        // Its colour is the lowest one no live branch currently holds.
-        expect(bySha.get(`e`)?.color).toBe(0);
-        expect(bySha.get(`b`)?.color).not.toBe(bySha.get(`d`)?.color);
-    });
-
     it(`releases a colour once its branch has ended, so a long history stays inside a small palette`, () => {
         // Three disconnected tips, each starting after the last ends; all three land on colour 0, not climbing to 1, 2.
         const layout = computeGraphLayout([commit(`a`, []), commit(`b`, []), commit(`c`, [])]);

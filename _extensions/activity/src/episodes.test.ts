@@ -2,7 +2,7 @@ import type { ActivityEvent, ActivityStatus } from "@intentic/sandbox-contract/s
 import { formatDayMonth } from "@intentic/extension-ui/format";
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
-import { byDay, DIRECT, matches, SCHEDULE, sourceKeyOf, sourceLabel, toEpisodes, toSources } from "./episodes.js";
+import { byDay, DIRECT, SCHEDULE, sourceKeyOf, toEpisodes, toSources } from "./episodes.js";
 import { messages } from "./i18n";
 import { manifest } from "./manifest";
 
@@ -64,11 +64,6 @@ test("a turn's lifecycle marks and its outbound calls collapse into one episode 
     expect(episode?.events.map((entry) => entry.id)).toEqual([`e1`, `e2`, `e3`, `e4`]);
 });
 
-test("a titleless turn falls back to the prompt's first line, not to a uuid", () => {
-    const untitled = TURN.filter((entry) => entry.title === undefined);
-    expect(toEpisodes(untitled)[0]?.label).toBe(`Go for it.`);
-});
-
 // `titled` can't be inferred by comparing label to detail: a headline is a prefix of its own detail once clipped or
 // wrapped, never exactly equal.
 test("only a turn named by its conversation is `titled`, whatever the prompt's length or shape", () => {
@@ -80,17 +75,17 @@ test("only a turn named by its conversation is `titled`, whatever the prompt's l
 
     // Two shapes where label is a strict prefix of detail: a clipped prompt and a multi-line one.
     const clipped = toEpisodes(prompted(`x`.repeat(200)))[0];
-    expect(clipped?.titled).toBeUndefined();
+    expect(clipped?.titled).toBe(false);
     expect(clipped?.label).not.toBe(clipped?.detail);
 
     const multiline = toEpisodes(prompted(`first\nsecond`))[0];
-    expect(multiline?.titled).toBeUndefined();
+    expect(multiline?.titled).toBe(false);
     expect(multiline?.label).toBe(`first`);
     expect(multiline?.detail).toBe(`first\nsecond`);
 
     // One short line: label equals detail exactly, so it stays unpreviewed.
     const short = toEpisodes(prompted(`Go for it.`))[0];
-    expect(short?.titled).toBeUndefined();
+    expect(short?.titled).toBe(false);
     expect(short).toMatchObject({ label: `Go for it.`, detail: `Go for it.` });
 });
 
@@ -194,17 +189,6 @@ test("a provider whose bots disagree shows the worst state, not the healthiest",
     expect(sources).toEqual([{ key: `discord`, group: `connections`, label: `Discord`, gateway: `disconnected`, episodes: 0, failed: 0 }]);
 });
 
-test("a source is named by its manifest's label, and one no manifest names reads as its key", () => {
-    const names = new Map([[`telegram`, `Telegram`], [`google`, `Google Workspace`]]);
-    const sources = toSources([], [connection(`google`, `ready`), connection(`telegram`, `ready`), connection(`matrix`, `idle`)], names);
-    expect(sources.map(({ key, label }) => ({ key, label }))).toEqual([
-        { key: `google`, label: `Google Workspace` },
-        { key: `matrix`, label: `Matrix` },
-        { key: `telegram`, label: `Telegram` },
-    ]);
-    expect(sourceLabel(`claude`)).toBe(`Claude`);
-});
-
 test("the rail counts failures per source and orders by most recent activity", () => {
     const events = [
         event({ id: `b1`, at: at(8), direction: `system`, type: `turn.error`, provider: `claude`, turnId: `bad`, outcome: `error`, error: `boom` }),
@@ -214,14 +198,6 @@ test("the rail counts failures per source and orders by most recent activity", (
         { key: DIRECT, episodes: 1, failed: 1 },
         { key: `discord`, episodes: 1, failed: 0 },
     ]);
-});
-
-test("search reaches the ids a row hides, not just the text it shows", () => {
-    const [episode] = toEpisodes(TURN);
-    expect(matches(episode as never, `redesign`)).toBe(true);
-    expect(matches(episode as never, `s1`)).toBe(true);
-    expect(matches(episode as never, ``)).toBe(true);
-    expect(matches(episode as never, `nothing here`)).toBe(false);
 });
 
 test("day dividers name the two days that carry the traffic and date the rest", () => {

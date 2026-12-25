@@ -13,9 +13,8 @@ import { useSandbox } from "../../../client/sandbox/useSandbox";
 import ChatDecisionButton from "../../../components/ChatDecisionButton.vue";
 import { here, page } from "../../../lib/routes/links";
 import { useCaseTitle } from "../../../models/sandbox/guardrails/guardrailWords";
-import { useNeeds } from "../../../models/needs/useNeeds";
 import NeedQueuedCall from "./NeedQueuedCall.vue";
-import { useNeedAnswer } from "../needAnswer";
+import { useNeedYes } from "../needAnswer";
 import { queuedAmount } from "./queuedCall";
 import { purchaseAmount } from "../../wallet/cards/cardPurchase";
 import { approvalRefusal, cardSubject, paymentSubject, useWalletApproval } from "../../wallet/walletApproval";
@@ -41,9 +40,8 @@ const approveLabel = computed(() => {
 // (a delete is a device command, a send a secret's), since that row is what answered queue and where it changes.
 const guardrail = computed(() => useCaseTitle(props.subject.source === `outside` ? `outside.risky` : props.subject.useCase));
 
-const needs = useNeeds();
 // The need's answer, wherever it is drawn (needAnswer.ts).
-const { busy, notice, answer } = useNeedAnswer(() => props.need);
+const { busy, notice, yes } = useNeedYes(() => props.need);
 
 // A payment's or a card purchase's yes is the owner's approval of exactly that on the platform first, as its chat card's
 // is (walletApproval.ts), its id carried with the answer; a passkey cancelled or a refusal leaves the need open, saying why.
@@ -63,12 +61,9 @@ const approvalOf = async (id: string): Promise<{ approvalId?: string }> => {
         throw new Error(approvalRefusal(caught instanceof Error ? caught : new Error(String(caught))), { cause: caught });
     }
 };
-const approve = async (): Promise<void> => {
-    const id = props.need.id;
-    await answer({
-        failed: t(`needs.card.couldNotAnswer`),
-        task: async () => needs.answer.mutateAsync({ id, answer: { kind: `approve`, ...(await approvalOf(id)) } }),
-    });
+const approve = (): Promise<void> => {
+    const { id } = props.need;
+    return yes(async () => ({ kind: `approve`, ...(await approvalOf(id)) }));
 };
 </script>
 

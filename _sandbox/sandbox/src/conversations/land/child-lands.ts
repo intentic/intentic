@@ -40,32 +40,32 @@ const supervisorOf = (deps: ChildNewsDeps, childId: string): { readonly parent: 
     return { parent, who: { child: childId, title: entry === undefined ? undefined : sharedTitleOf(entry) } };
 };
 
-// Says it into the parent's turn: whether the parent has it now (said into its turn, or a turn of its own), not merely
-// queued behind a turn that takes no words. Never throws: it runs off a land, which must not fail with it.
-const tell = async (deps: ChildNewsDeps, parent: string, prompt: string): Promise<boolean> => {
+/**
+ * Says news to a parent, live turn or not: `said` into its turn or as a turn of its own, `queued` behind a turn that takes
+ * no words, `none` where it took nothing (archived, gone, refused). Never throws: it runs off the child's own turn, a land
+ * or a reading, none of which may fail with it.
+ */
+export const wakeParent = async (deps: Omit<ChildNewsDeps, "conversations">, parent: string, prompt: string, source: string = SOURCE): Promise<"said" | "queued" | "none"> => {
     const entry = deps.agents.entry(parent);
     if (entry === undefined || entry.archivedAt !== undefined) {
-        return false;
+        return "none";
     }
     try {
-        const receipt = await deliverWake(
-            { turns: deps.turns },
-            { conversationId: parent, prompt, voice: "sandbox", source: SOURCE, profile: conversationProfile(entry) },
-        );
+        const receipt = await deliverWake({ turns: deps.turns }, { conversationId: parent, prompt, voice: "sandbox", source, profile: conversationProfile(entry) });
         if ("invalid" in receipt || "why" in receipt) {
             deps.logger.info({ parent, receipt }, "child news: the parent took nothing");
-            return false;
+            return "none";
         }
-        return receipt.delivered !== "queued";
+        return receipt.delivered === "queued" ? "queued" : "said";
     } catch (error) {
         deps.logger.warn({ err: error, parent }, "child news: could not be said to the parent");
-        return false;
+        return "none";
     }
 };
 
 /** Says news about one of its children into a parent's live turn; nothing when it has none. Whether the parent has it. */
 export const sayToParent = async (deps: ChildNewsDeps, parent: string, prompt: string): Promise<boolean> =>
-    deps.conversations.running(parent) ? tell(deps, parent, prompt) : false;
+    deps.conversations.running(parent) && (await wakeParent(deps, parent, prompt)) === "said";
 
 /**
  * What a child's failure tells its parent when the sandbox booked a re-run of that same turn, so the parent neither
@@ -168,7 +168,7 @@ export const reportChildLanded = async (deps: ChildNewsDeps, event: WorkspaceEve
         return;
     }
     const repos = event.repos.map(({ repo }) => repo);
-    await tell(deps, supervisor.parent, landedWords(supervisor.who, repos));
+    await wakeParent(deps, supervisor.parent, landedWords(supervisor.who, repos));
 };
 
 /** A press of Land on a child hit a conflict: nothing reached the main tree, and its parent may be sequencing on it. */
@@ -177,5 +177,5 @@ export const reportChildConflict = async (deps: ChildNewsDeps, childId: string, 
     if (supervisor === undefined) {
         return;
     }
-    await tell(deps, supervisor.parent, landConflictWords(supervisor.who, paths));
+    await wakeParent(deps, supervisor.parent, landConflictWords(supervisor.who, paths));
 };

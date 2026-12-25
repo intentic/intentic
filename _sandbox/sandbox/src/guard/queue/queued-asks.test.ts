@@ -3,7 +3,7 @@ import { QUEUED_TEXT_MAX, QUEUED_WHERE_MAX } from "@intentic/sandbox-contract/sc
 import { waitFor } from "@intentic/testing/bun";
 import { callWords } from "../ask-words.js";
 import { type AskedCall, type GateNeedsDeps, type GateRaise, raiseNeed, reattachNeed } from "./queued-asks.js";
-import { ASKED_IN, askHarness } from "../person-gate.testing.js";
+import { ASKED_IN, askHarness, OWNER } from "../person-gate.testing.js";
 
 // The need behind every ask, on calls the owner's guardrails queue: what the gates' own suites, which run the shared cases
 // against each gate (guard/person-gate.testing.ts), cannot make happen from a gate.
@@ -87,12 +87,26 @@ test("a guardrail that lets the call through by now runs it once, and its need c
     expect(await reattach()).toBeUndefined();
 });
 
-test("a no holds while the guardrails still hold the call, and no longer than that", async () => {
+test("a no with a note wakes the conversation with it, and holds while the guardrails still hold the call, and no longer than that", async () => {
     await queue();
     const [need] = await h.all();
     await h.decline(need?.id ?? "", "not tonight");
-    expect(await reattach()).toMatchObject({ yes: false, why: "declined", text: expect.stringContaining("Their note: not tonight") });
+    expect(h.woken).toEqual([{ conversationId: ASKED_IN, prompt: expect.stringContaining("Their note: not tonight") }]);
+    for (const again of [await reattach(), await reattach()]) {
+        expect(again).toMatchObject({ yes: false, why: "declined", text: expect.stringContaining("Their note: not tonight") });
+    }
     allowed = true;
+    expect(await reattach()).toBeUndefined();
+});
+
+// Every turn can write the needs file, and anybody signed in can reach the needs door.
+test("only the owner's yes lets a queued call through: not one marked in its file, nor one from somebody without the floor", async () => {
+    await queue();
+    const id = (await h.all())[0]?.id ?? "";
+    await expect(h.approve(id, { email: "panel@corp.com" })).rejects.toThrow(/Only the owner/);
+    await h.turnStopped();
+    expect(await h.all()).toEqual([expect.objectContaining({ status: "open" })]);
+    await h.tamper(id, (need) => ({ ...need, status: "met", answeredBy: OWNER }));
     expect(await reattach()).toBeUndefined();
 });
 
@@ -164,17 +178,13 @@ test("a restart between the owner's answer and its wake: the boot says it then, 
 test("a call longer than a need holds is clipped for the card, and still found again by its whole text", async () => {
     const long = `echo ${"x".repeat(QUEUED_TEXT_MAX)}`;
     await queue(callOf(long), raise(long));
-    const [need] = await h.all();
-    expect(need?.subject).toMatchObject({ kind: "queued", clipped: true });
-    expect(need?.subject.kind === "queued" && need.subject.call.gate === "device-command" ? need.subject.call.program.length : 0).toBe(QUEUED_TEXT_MAX);
+    expect((await h.all())[0]?.subject).toMatchObject({ clipped: true, call: { program: expect.stringMatching(new RegExp(`^.{${QUEUED_TEXT_MAX}}$`)) } });
     expect(await queue(callOf(long), raise(long))).toEqual(QUEUED);
     expect(await h.all()).toHaveLength(1);
 });
 
 test("a folder longer than a need holds is clipped for the card, which says so", async () => {
-    const deep = `/${"d".repeat(QUEUED_WHERE_MAX)}`;
-    await queue(callOf(), { ...raise(), subject: { ...raise().subject, call: { gate: "device-command", device: "rog", program: COMMAND, how: "command", cwd: deep } } });
-    const [need] = await h.all();
-    expect(need?.subject).toMatchObject({ kind: "queued", clipped: true });
-    expect(need?.subject.kind === "queued" && need.subject.call.gate === "device-command" ? need.subject.call.cwd?.length : 0).toBe(QUEUED_WHERE_MAX);
+    const cwd = `/${"d".repeat(QUEUED_WHERE_MAX)}`;
+    await queue(callOf(), { ...raise(), subject: { ...raise().subject, call: { gate: "device-command", device: "rog", program: COMMAND, how: "command", cwd } } });
+    expect((await h.all())[0]?.subject).toMatchObject({ clipped: true, call: { cwd: expect.stringMatching(new RegExp(`^.{${QUEUED_WHERE_MAX}}$`)) } });
 });

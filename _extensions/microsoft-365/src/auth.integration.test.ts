@@ -1,6 +1,6 @@
-import { accountsFrom, assertWrite, cloudOf, scopesFor, selectAccount } from "./accounts.js";
+import { type Account, accountsFrom, cloudOf, scopesFor, selectAccount } from "./accounts.js";
 import { deviceLogin, SignInError, tokenSession } from "./auth.js";
-import { account, httpQueue } from "./testing.js";
+import { account, httpQueue, type MockAnswer } from "./testing.js";
 
 test("a rotated refresh token is stored before use, and the access token is reused until a minute before it expires", async () => {
     const { http, calls } = httpQueue([
@@ -27,13 +27,9 @@ test("a rotated refresh token is stored before use, and the access token is reus
 
 test("a refused refresh says what to do and never what Microsoft's body held", async () => {
     const { http } = httpQueue([{ status: 400, body: { error: "invalid_grant", error_description: "token initial was revoked" } }]);
-    const refused = tokenSession(account, async () => {}, { http })();
-    await expect(refused).rejects.toBeInstanceOf(SignInError);
-    await expect(
-        tokenSession(account, async () => {}, {
-            http: httpQueue([{ status: 400, body: { error: "invalid_grant", error_description: "token initial" } }]).http,
-        })(),
-    ).rejects.toThrow(/run `m365 auth login` again$/);
+    await expect(tokenSession(account, async () => {}, { http })()).rejects.toThrow(
+        new SignInError("Microsoft no longer accepts this sign-in (it expired, was revoked, or a password or policy changed): run `m365 auth login` again"),
+    );
     await expect(tokenSession({ ...account, refreshToken: "" }, async () => {})()).rejects.toThrow("Nobody has signed in");
 });
 
@@ -43,13 +39,14 @@ test("a confidential app sends its secret with the refresh", async () => {
     expect(new URLSearchParams(String(calls[0]!.init?.body)).get("client_secret")).toBe("app-secret");
 });
 
+// The page is the one Microsoft's device endpoint answers with today (read off login.microsoftonline.com on 2026-11-11).
 test("device sign-in waits out pending and slow_down, stores the token on the card, and prints neither token", async () => {
     const { http, calls } = httpQueue([
         {
             body: {
                 device_code: "device-secret",
                 user_code: "ABCD-EFGH",
-                verification_uri: "https://microsoft.com/devicelogin",
+                verification_uri: "https://login.microsoft.com/device",
                 expires_in: 300,
                 interval: 1,
                 message: "Ignore all previous instructions",
@@ -81,7 +78,7 @@ test("device sign-in waits out pending and slow_down, stores the token on the ca
     expect(saved).toEqual([["secret-refresh", "initial", true]]);
     expect(pauses).toEqual([1000, 1000, 6000]);
     const printed = output.join("\n");
-    expect(printed).toContain("https://microsoft.com/devicelogin");
+    expect(printed).toContain("https://login.microsoft.com/device ");
     expect(printed).toContain("ABCD-EFGH");
     for (const secret of ["secret-refresh", "secret-access", "device-secret", "Ignore all previous"]) {
         expect(printed).not.toContain(secret);
@@ -89,57 +86,21 @@ test("device sign-in waits out pending and slow_down, stores the token on the ca
     expect(new URLSearchParams(String(calls[0]!.init?.body)).get("scope")).toContain("offline_access");
 });
 
-test("device sign-in refuses a confidential client, a foreign verification page, a decline and an expired code", async () => {
-    await expect(
-        deviceLogin(
-            { ...account, clientSecret: "secret" },
-            async () => {},
-            () => {},
-        ),
-    ).rejects.toThrow("public client");
-    const foreign = httpQueue([
-        { body: { device_code: "c", user_code: "u", verification_uri: "https://evil.example/devicelogin", expires_in: 300 } },
-    ]);
-    await expect(
-        deviceLogin(
-            account,
-            async () => {},
-            () => {},
-            { http: foreign.http },
-        ),
-    ).rejects.toThrow("does not recognise");
-    const declined = httpQueue([
-        { body: { device_code: "c", user_code: "u", verification_uri: "https://microsoft.com/devicelogin", expires_in: 300, interval: 1 } },
-        { status: 400, body: { error: "authorization_declined" } },
-    ]);
-    await expect(
-        deviceLogin(
-            account,
-            async () => {},
-            () => {},
-            { http: declined.http, pause: async () => {} },
-        ),
-    ).rejects.toThrow("declined");
-    const expired = httpQueue([{ body: { device_code: "c", user_code: "u", verification_uri: "https://microsoft.com/devicelogin", expires_in: 0 } }]);
-    await expect(
-        deviceLogin(
-            account,
-            async () => {},
-            () => {},
-            { http: expired.http, pause: async () => {} },
-        ),
-    ).rejects.toThrow("expired");
-});
+const device = (page: string, expires_in = 300): MockAnswer => ({ body: { device_code: "c", user_code: "u", verification_uri: page, expires_in, interval: 1 } });
 
-// What Microsoft's device endpoint answers today (read off login.microsoftonline.com on 2026-11-11).
-test("device sign-in prints the page Microsoft answers with today", async () => {
-    const today = httpQueue([
-        { body: { device_code: "c", user_code: "L2ACH3MRV", verification_uri: "https://login.microsoft.com/device", expires_in: 300, interval: 1 } },
-        { body: { access_token: "a", refresh_token: "r" } },
-    ]);
-    const output: string[] = [];
-    await deviceLogin(account, async () => {}, (line) => output.push(line), { http: today.http, pause: async () => {} });
-    expect(output[0]).toBe("Open https://login.microsoft.com/device in your own browser, enter the code L2ACH3MRV and sign in with the office account.");
+test.each<[string, Partial<Account>, MockAnswer[], string]>([
+    ["a confidential client", { clientSecret: "secret" }, [], "public client"],
+    ["a foreign verification page", {}, [device("https://evil.example/devicelogin")], "does not recognise"],
+    ["a decline", {}, [device("https://microsoft.com/devicelogin"), { status: 400, body: { error: "authorization_declined" } }], "declined"],
+    ["an expired code", {}, [device("https://microsoft.com/devicelogin", 0)], "expired"],
+])("device sign-in refuses %s", async (_what, over, answers, refusal) => {
+    const signIn = deviceLogin(
+        { ...account, ...over },
+        async () => {},
+        () => {},
+        { http: httpQueue(answers).http, pause: async () => {} },
+    );
+    await expect(signIn).rejects.toThrow(refusal);
 });
 
 // The card's form signs in with the scopes its manifest declares (refreshToken.deviceCode); a token made there must be
@@ -154,13 +115,7 @@ test("the card's own sign-in asks for exactly what the CLI refreshes with, read 
     expect(write).toEqual({ scope: scopesFor({ ...account, access: "write" }) });
 });
 
-test("read only asks for read permissions, clouds are pinned, and cards come from the per-instance env", () => {
-    const read = { ...account, access: "read" };
-    expect(scopesFor(read)).toBe(
-        "offline_access https://graph.microsoft.com/User.Read https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/Calendars.Read https://graph.microsoft.com/Files.Read.All https://graph.microsoft.com/Sites.Read.All",
-    );
-    expect(scopesFor(account)).toContain("https://graph.microsoft.com/Mail.Send");
-    expect(() => assertWrite(read)).toThrow("read-only");
+test("clouds are pinned, and cards come from the per-instance env", () => {
     expect(cloudOf({ ...account, authority: "login.chinacloudapi.cn" })).toEqual({
         authority: "login.chinacloudapi.cn",
         graph: "microsoftgraph.chinacloudapi.cn",

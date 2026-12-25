@@ -39,9 +39,9 @@ const unitInstalled = async (sys: FleetSys): Promise<boolean> => {
     return shown.status === 0 && shown.stdout.includes("LoadState=loaded");
 };
 
-const serviceStatus = async (sys: FleetSys, ask: typeof askFleet): Promise<{ service: CiFleetService; status?: FleetStatus }> => {
+const serviceStatus = async (sys: FleetSys): Promise<{ service: CiFleetService; status?: FleetStatus }> => {
     try {
-        const answer = await ask({ verb: "hello", version: MACHINE_VERSION }, ASK_MS);
+        const answer = await askFleet({ verb: "hello", version: MACHINE_VERSION }, ASK_MS);
         return answer.status === undefined
             ? { service: { running: true, installed: true } }
             : { service: { running: true, installed: true, version: answer.status.version }, status: answer.status };
@@ -54,11 +54,11 @@ const serviceStatus = async (sys: FleetSys, ask: typeof askFleet): Promise<{ ser
     }
 };
 
-export const readFleet = async (sys: FleetSys = machineSys, ask: typeof askFleet = askFleet): Promise<CiFleet> => {
+export const readFleet = async (sys: FleetSys = machineSys): Promise<CiFleet> => {
     const where = await settings(sys);
     const [{ runners }, { service, status }] = await Promise.all([
         (async () => await discoverRunners(sys, await readHolds(where.stateDir), where.runnersGlob))(),
-        serviceStatus(sys, ask),
+        serviceStatus(sys),
     ]);
     const fleet: CiFleet = { service, runners: [...runners], cacheRoot: where.cacheRoot, caches: status?.caches ?? [] };
     if (status?.slots !== undefined) {

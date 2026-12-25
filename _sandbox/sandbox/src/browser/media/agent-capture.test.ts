@@ -50,18 +50,16 @@ const seamsOf = async (framing: "crop" | "screen", taken: Taken, region: Region 
 
 const params = (args: Record<string, unknown>) => ({ name: "browser_take_screenshot", arguments: args });
 
-describe("viewportShotOf", () => {
-    test("a viewport shot is castd's, in the format the call or its file name asks, at CSS pixels unless it says device", () => {
-        expect(viewportShotOf(params({}))).toEqual({ type: "png", filename: undefined, scale: "css" });
-        expect(viewportShotOf(params({ filename: "/out/after.jpg", scale: "device" }))).toEqual({ type: "jpeg", filename: "/out/after.jpg", scale: "device" });
-        expect(viewportShotOf(params({ type: "webp", filename: "/out/after.png" }))).toEqual({ type: "webp", filename: "/out/after.png", scale: "css" });
-    });
-
-    test("an element's or the full page's is on no screen, and stays @playwright/mcp's", () => {
-        expect(viewportShotOf(params({ fullPage: true }))).toBeUndefined();
-        expect(viewportShotOf(params({ element: "Submit button", ref: "e12" }))).toBeUndefined();
-        expect(viewportShotOf(params({ target: { ref: "e12" } }))).toBeUndefined();
-    });
+test.each<[Record<string, unknown>, ReturnType<typeof viewportShotOf>]>([
+    [{}, { type: "png", filename: undefined, scale: "css" }],
+    [{ filename: "/out/after.jpg", scale: "device" }, { type: "jpeg", filename: "/out/after.jpg", scale: "device" }],
+    [{ type: "webp", filename: "/out/after.png" }, { type: "webp", filename: "/out/after.png", scale: "css" }],
+    // An element's or the full page's is on no screen, and stays @playwright/mcp's.
+    [{ fullPage: true }, undefined],
+    [{ element: "Submit button", ref: "e12" }, undefined],
+    [{ target: { ref: "e12" } }, undefined],
+])("a screenshot asked as %j is castd's to take as %j", (args, shot) => {
+    expect(viewportShotOf(params(args))).toEqual(shot);
 });
 
 describe("castdScreenshot", () => {

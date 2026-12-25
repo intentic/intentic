@@ -2,7 +2,6 @@ import { type FSWatcher, watch } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { errorMessage } from "@intentic/base/errors";
 import { baseDir } from "../config.js";
 
 // WAKING THE WATCHER AT ONCE (2026-10-21). The resident watcher (mirror.ts) re-reads the pairings every pass and sleeps
@@ -15,11 +14,11 @@ const wakePath = join(baseDir, "mirror.wake");
 const WAKE_FILE = "mirror.wake";
 
 // Tells a running watcher to take its next pass now. Best effort: a failed write leaves it to its own poll, and says so.
-export const wakeWatcher = async (log?: (line: string) => void): Promise<void> => {
+export const wakeWatcher = async (): Promise<void> => {
     try {
         await writeFile(wakePath, `${Date.now()}\n`);
-    } catch (error) {
-        log?.(`the watcher was not woken (${errorMessage(error)}); it picks the change up at its next pass`);
+    } catch {
+        // a watcher that was not woken picks the change up at its next pass
     }
 };
 

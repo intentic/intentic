@@ -3,7 +3,6 @@ import type { LocationQuery, LocationQueryRaw, RouteLocationRaw, RouteParamsGene
 import { useRoute } from "vue-router";
 import { desktopApp } from "../../app/environments/desktop";
 import { useSandbox } from "../../client/sandbox/useSandbox";
-import { HOME_PATH } from "../../lib/routes/firstScreens";
 import { toHome } from "../../lib/routes/links";
 import { processAskedBy } from "../../models/processes/processAddress";
 import { switchableSandboxes } from "../../models/sandbox/live/roster";
@@ -23,10 +22,8 @@ import { newSandbox, newSandboxPageShown } from "./newSandbox/newSandbox";
 // sandbox pressed (2026-12-07, the owner: switching "should keep me on that view"; models/sandbox/sandboxScreen.ts
 // `sameViewIn`). Only on that screen: in a browser, or in the app anywhere else, the address is Home's as it always was.
 
+// The app's shell/spaces.rs `DESKTOP_PATH` writes this address too: `/home?desktop=1`.
 const OS_DESKTOP_QUERY = `desktop`;
-
-/** The desktop's address, as the app's shell/spaces.rs `DESKTOP_PATH` writes it too. */
-export const OS_DESKTOP_PATH = `${HOME_PATH}?${OS_DESKTOP_QUERY}=1`;
 
 interface HomeRoute {
     readonly name?: unknown;
@@ -35,7 +32,7 @@ interface HomeRoute {
 }
 
 /** What Home is read from. */
-export interface DesktopReading {
+interface DesktopReading {
     /** This page is Intentic OS's screen. */
     readonly os: boolean;
     readonly route: HomeRoute;
@@ -63,9 +60,6 @@ export const osHomeShown = ({ os, route, noSandbox, elsewhere }: DesktopReading)
     }
     return (route.params[`sandbox`]?.length ?? 0) > 0 ? `space` : `desktop`;
 };
-
-/** Whether Home is the desktop, the wallpaper with no rail. Pure. */
-export const osDesktopShown = (reading: DesktopReading): boolean => osHomeShown(reading) === `desktop`;
 
 /** A sandbox's Space with nothing opened in it, by the sandbox's id: Home of it, marked as the desktop. */
 export const osSpacePath = (sandbox: string) => ({

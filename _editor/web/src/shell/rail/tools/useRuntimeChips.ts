@@ -15,7 +15,6 @@ import { usePorts } from "../../../models/sandbox/environment/usePorts";
 import { useTerminalActivity } from "../../../features/terminal/useTerminalActivity";
 import { useTerminalPanel } from "../../../models/terminal/useTerminalPanel";
 import { quietRunRows } from "../../../models/terminal/quietRuns";
-import { usePublicOutbox } from "../../../models/workspace/push/usePublicOutbox";
 import { commandShortcut } from "../../../workbench/commands/useCommands";
 import { sectionReachable } from "../../../workbench/views/registry";
 import { browsersPinned } from "../../../workbench/browsers/browsersSurface";
@@ -51,7 +50,6 @@ export function useRuntimeChips(): RuntimeChips {
     const desktops = computed(() => desktopsSummary(desk.state.value));
     const { panels } = usePanels();
     const { forwarded } = usePorts();
-    const { files: publicFiles } = usePublicOutbox();
     const { links: vpnLinks } = useLiveLinks(`vpn`);
 
     const chips = computed<readonly RuntimeChip[]>(() =>
@@ -69,13 +67,8 @@ export function useRuntimeChips(): RuntimeChips {
                 : undefined,
             browsersChip({
                 sessions: browsers.value,
-                apps: previewHealthyCount(panels.value, forwarded.value, publicFiles.value),
-                appsOpen: previewOpenCount(
-                    panels.value,
-                    forwarded.value,
-                    publicFiles.value,
-                    browsersPinned.value.flatMap((tab) => (tab.kind === `preview` ? [tab.id] : [])),
-                ),
+                apps: previewHealthyCount(panels.value, forwarded.value),
+                appsOpen: previewOpenCount(panels.value, forwarded.value, browsersPinned.value.flatMap((tab) => (tab.kind === `preview` ? [tab.id] : []))),
                 // The daemon lets nobody below maintainer drive the desktop.
                 desktopWindows: canShip.value ? (desktops.value.windows ?? 0) : undefined,
                 desktopTab: desktops.value.tab,

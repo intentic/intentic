@@ -76,12 +76,12 @@ const save = async (): Promise<void> => {
             origins: origins.value,
             note: undefined,
         });
+        value.value = ``;
         emit(`saved`, added.name);
     } catch (failure) {
         error.value = messageOr(failure, t(`app.error.act`));
     } finally {
         saving.value = false;
-        value.value = ``;
     }
 };
 </script>

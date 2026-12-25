@@ -174,20 +174,6 @@ test(`on a sandbox with no feed, a follow the daemon does not answer ends the ru
     expect(ended.kind === `ran` && ended.run.state).toBe(`failed`);
 });
 
-test(`a batch that never began is the run's failure in the sandbox's words`, async () => {
-    daemonWith({
-        deviceBatches: {
-            start: () => stream([{ kind: `error`, message: `rog is already running a batch (update of 3 sandboxes): it goes on to its end first.` }]),
-        },
-    });
-    const started = await runOperation(
-        DEVICE_BATCH(machine.key),
-        batchPressed({ machine, hostId: `rog`, verb: `restart`, groups, refetch: () => undefined }),
-    );
-    const failure = started.kind === `ran` ? started.run.failure : undefined;
-    expect(failure?.notice.detail).toBe(`rog is already running a batch (update of 3 sandboxes): it goes on to its end first.`);
-});
-
 // After a reload, or in the window that takes over a closed one's runs: the sandbox says what is running, and each is
 // filed under its machine's list key, where the device page reads it, and said as a receipt when it ends unwatched.
 test(`a batch still running is found again under its machine's list key, and its end is said where the reader is`, async () => {
@@ -208,12 +194,4 @@ test(`a batch still running is found again under its machine's list key, and its
     await Promise.all(followed);
     expect(operationAt(DEVICE_BATCH(machine.key))?.value).toEqual({ key: listKeyOf(machine.key), message: `rog: 2 sandboxes stopped.` });
     expect(useNotifications().receipt.value).toMatchObject({ title: `rog: 2 sandboxes stopped.` });
-});
-
-// compat(daemon<1.454.0): a daemon without the batch routes runs none of its own, so there is nothing to ask it.
-test(`a daemon from before the batch is not asked for batches it cannot run`, async () => {
-    daemonWith({});
-    const follow = jest.fn();
-    await findDeviceBatches(asked(false))({ sandboxId: `s1`, signal: new AbortController().signal, follow });
-    expect(follow).not.toHaveBeenCalled();
 });

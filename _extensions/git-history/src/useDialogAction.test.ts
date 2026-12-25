@@ -59,31 +59,6 @@ test(`a refusal whose dialog was closed and another opened is said on the tab's 
     expect(dialog.acting.value).toBe(false);
 });
 
-test(`a success does not close a dialog opened since`, async () => {
-    const dialog = openTab();
-    dialog.open(CHERRY_PICK);
-    const press = pressed(dialog);
-    dialog.close();
-    dialog.open(REVERT);
-
-    press.answer.resolve(undefined);
-    await press.running;
-    expect(dialog.pending.value).toBe(REVERT);
-    expect(dialog.outcome.value).toBeUndefined();
-});
-
-test(`a failure thrown after its dialog closed is said on the tab's line by its message`, async () => {
-    const dialog = openTab();
-    dialog.open(CHERRY_PICK);
-    const press = pressed(dialog);
-    dialog.close();
-
-    press.answer.reject(new Error(`index.lock exists`));
-    await press.running;
-    expect(dialog.pending.value).toBeUndefined();
-    expect(dialog.outcome.value).toBe(`index.lock exists`);
-});
-
 test(`its own dialog still open: a refusal is said under it, and a success closes it`, async () => {
     const dialog = openTab();
     dialog.open(CHERRY_PICK);

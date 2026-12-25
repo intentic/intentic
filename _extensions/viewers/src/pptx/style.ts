@@ -44,10 +44,11 @@ const hexOf = (rgb: Rgb): string => rgb.map((part) => Math.round(clamp(part, 0, 
 // blends and stay in RGB, which is what every renderer does with them in practice.
 const lightness = (rgb: Rgb): number => (Math.max(...rgb) + Math.min(...rgb)) / 510;
 
-const withLightness = (rgb: Rgb, target: number): Rgb => {
+const withLightness = (rgb: Rgb, wanted: number): Rgb => {
     const current = lightness(rgb);
+    const target = clamp(wanted, 0, 1);
     if (current === 0) {
-        const level = clamp(target, 0, 1) * 255;
+        const level = target * 255;
         return [level, level, level];
     }
     // Scaling toward white above the midpoint and toward black below it keeps the hue, which a flat multiply loses.

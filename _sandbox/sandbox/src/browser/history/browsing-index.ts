@@ -85,7 +85,7 @@ export const frecencyOf = (entry: Pick<IndexEntry, "visits" | "recent">, now: nu
 };
 
 // Only pages a person could go back to: the web, and nothing mid-navigation (Chromium's error and blank pages).
-export const rememberable = (url: string): boolean => url.length <= URL_MAX && /^https?:\/\/[^/]/i.test(url);
+const rememberable = (url: string): boolean => url.length <= URL_MAX && /^https?:\/\/[^/]/i.test(url);
 
 // The search a results page of one of the address bar's engines stands for, or undefined for any other page.
 export const searchTermOf = (url: string): string | undefined => {

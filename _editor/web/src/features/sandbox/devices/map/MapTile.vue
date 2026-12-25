@@ -3,7 +3,7 @@
      news, as the kit's own glyphs (groupChips: a warning in words, ports and a synced folder as glyphs). Pressing it opens
      it in the inspector beside the picture; while sandboxes are being picked for a batch, it is picked instead. -->
 <script setup lang="ts">
-import { cardStatus, groupChips, Icon, isUntitled, SandboxLogo, type Tip, toneInk, type StatusVariant } from "@intentic/ui";
+import { cardStatus, groupChips, Icon, isUntitled, SandboxLogo, type Tip, toneDot, toneInk } from "@intentic/ui";
 import { formatBinaryBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -38,14 +38,6 @@ const {
 const emit = defineEmits<{ press: [event: MouseEvent]; hover: [on: boolean] }>();
 
 const status = computed(() => cardStatus(tile.group, busy));
-const DOT = {
-    success: `bg-success`,
-    warning: `bg-warning`,
-    danger: `bg-danger`,
-    info: `bg-info`,
-    neutral: `bg-subtle`,
-    primary: `bg-primary`,
-} as const satisfies Record<StatusVariant, string>;
 const name = computed(() => (isUntitled(tile.group) ? t(`ui.deviceDetail.unnamed`) : tile.group.title));
 // What it takes of its share, while it runs: "6.2 of 16 GiB", or what it takes alone where it was given no ceiling.
 const memory = computed(() => {
@@ -90,7 +82,7 @@ const chips = computed(() => groupChips(tile.group));
         <!-- Where it stands, in a dot; a word only where the dot is not enough (stopped, asleep, an interrupted update). -->
         <span class="flex min-w-0 items-center gap-1.5 text-2xs" :class="status.variant === `warning` ? `text-warning` : `text-subtle`">
             <Icon v-if="busy" name="spinner" spin class="shrink-0 text-2xs text-info" aria-hidden="true" />
-            <span v-else class="size-1.5 shrink-0 rounded-full" :class="DOT[status.variant]" aria-hidden="true" />
+            <span v-else :class="toneDot(status.variant, `size-1.5 shrink-0 rounded-full`)" aria-hidden="true" />
             <span v-if="busy || !tile.running || memory === undefined" class="shrink-0">{{ status.label }}</span>
             <span v-if="(busy || !tile.running) && memory" aria-hidden="true">·</span>
             <span v-if="memory" class="min-w-0 truncate tabular-nums" v-tooltip.top="status.hint">{{ memory }}</span>

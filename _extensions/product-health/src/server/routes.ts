@@ -84,8 +84,8 @@ export const routesOf = (service: Service, callerOf: (request: Request) => Exten
 
     return async (request: Request): Promise<Response | undefined> => {
         const { pathname } = new URL(request.url);
-        const [, head, id, verb, extra] = pathname.split(`/`).map((segment) => decodeURIComponent(segment));
         try {
+            const [, head, id, verb, extra] = pathname.split(`/`).map((segment) => decodeURIComponent(segment));
             if (head === `snapshot` && id === undefined && request.method === `GET`) {
                 return json(await service.snapshot());
             }

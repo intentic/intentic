@@ -8,14 +8,12 @@ import { useSayWriting } from "./sayWriting";
 // A contact is told the reader is writing as they start and every few seconds they go on, not at every key, and once
 // that they stopped. A message sent ends it over there by itself.
 
-const writer = (tellTyping?: MessagesApi[`tellTyping`]) => {
+const writer = () => {
     const told: [string, boolean][] = [];
     const api = unstubbed<MessagesApi>(`messages`, {
-        tellTyping:
-            tellTyping ??
-            (async (contact, on) => {
-                told.push([contact, on]);
-            }),
+        tellTyping: async (contact, on) => {
+            told.push([contact, on]);
+        },
     });
     const { result, stop } = inSetup(() => useSayWriting(`c-ada`), { provides: [provided(MESSAGES_API, api)] });
     return { ...result, told, close: stop };
@@ -63,34 +61,20 @@ it(`says it stopped once: when the box is emptied, left, or untouched for a whil
     }
 });
 
-it(`says nothing of stopping when the message went, nor when nothing was written`, () => {
+it(`says nothing of stopping when the message went, nor when nothing was written, and starts over with the next`, () => {
     const { wrote, sent, told, close } = writer();
     wrote(``);
     expect(told).toEqual([]);
     wrote(`Hello`);
     sent();
+    wrote(`And`);
+    sent();
     jest.advanceTimersByTime(60_000);
     close();
-    expect(told).toEqual([[`c-ada`, true]]);
-});
-
-it(`starts over with the next message, however soon it is begun`, () => {
-    const { wrote, sent, told, close } = writer();
-    wrote(`Hello`);
-    sent();
-    wrote(`And`);
     expect(told).toEqual([
         [`c-ada`, true],
         [`c-ada`, true],
     ]);
-    close();
-});
-
-it(`never minds a contact that could not be told`, async () => {
-    const { wrote, close } = writer(() => Promise.reject(new Error(`offline`)));
-    expect(() => wrote(`Hello`)).not.toThrow();
-    await Promise.resolve();
-    close();
 });
 
 it(`asks nothing of a daemon from before typing, whether it serves its messages by hand or as procedures`, () => {

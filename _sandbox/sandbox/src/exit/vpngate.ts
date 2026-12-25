@@ -1,15 +1,15 @@
 import { spawn } from "node:child_process";
 import { mkdir, open, rm, writeFile } from "node:fs/promises";
+import { VPNGATE_EXIT_COUNTRIES } from "@intentic/sandbox-contract/schemas/exit";
 import type { IntenticLine } from "@intentic/sandbox-contract/events/system-events";
 import { z } from "zod";
 import { halt as haltClient, livePid as livePidOf, logTail, toolMissing } from "../tunnel/net-probe.js";
 import { providerCatalog } from "./exit-catalog.js";
-import { rankCountries, VPNGATE_FALLBACK } from "./exit-countries.js";
+import { rankCountries } from "./exit-countries.js";
 import type { ExitDriver, ExitProbe } from "./exit-driver.js";
-import { observeThroughAddress } from "./exit-observe.js";
 import { exitInterface, exitProxyPort, exitStateDir, logPath, ovpnPath, pidPath } from "./exit-paths.js";
 import { readSelection, writeSelection } from "./exit-state.js";
-import { dropProxy, ensureProxy, proxyBound, tunnelAddress, tunnelResolver } from "./exit-tunnel.js";
+import { dropProxy, ensureProxy, observeTunnel, probeTunnel } from "./exit-tunnel.js";
 
 // VPN Gate, University of Tsukuba's volunteer pool: the only free VPN with a machine-readable server list and no
 // account, letting this provider auto-fill completely.
@@ -141,7 +141,7 @@ export const vpngateDriver: ExitDriver = {
     catalog: async () => {
         const { servers, live } = await cachedServers();
         if (servers.length === 0) {
-            return { countries: VPNGATE_FALLBACK, live: false };
+            return { countries: VPNGATE_EXIT_COUNTRIES, live: false };
         }
         const counts = new Map<string, number>();
         for (const server of servers) {
@@ -192,7 +192,6 @@ export const vpngateDriver: ExitDriver = {
         await dropProxy(id);
     },
     probe: async (id): Promise<ExitProbe> => {
-        const name = exitInterface(id);
         if ((await livePid(id)) === undefined) {
             if (await toolMissing("openvpn", ["--version"])) {
                 return { state: "unavailable" };
@@ -200,18 +199,7 @@ export const vpngateDriver: ExitDriver = {
             const log = await logTail(logPath(id), 3);
             return log === "" ? { state: "down" } : { state: "failed", detail: log.split("\n").at(-1) };
         }
-        if ((await tunnelAddress(id)) === undefined) {
-            return { state: "starting", interface: name };
-        }
-        // Client up and addressed but no proxy bound means a restart happened under a live tunnel; reported as starting
-        // until the boot restore's ensureProxy closes the gap.
-        return proxyBound(id) ? { state: "up", interface: name } : { state: "starting", interface: name, detail: "re-publishing the proxy" };
+        return await probeTunnel(id);
     },
-    observe: async (id) => {
-        const address = await tunnelAddress(id);
-        if (address === undefined) {
-            throw new Error(`${id} has no tunnel address, so there is nothing to check.`);
-        }
-        return await observeThroughAddress(address, tunnelResolver(address));
-    },
+    observe: observeTunnel,
 };

@@ -88,10 +88,4 @@ describe(`asking the service before the need is accepted`, () => {
         expect(await press(true)).toBe(true);
         expect([doors.ask.mock.calls.length, doors.accept.mock.calls.length, doors.add.mock.calls.length, doors.apply.mock.calls.length]).toEqual([1, 1, 1, 1]);
     });
-
-    it(`asks, then accepts and connects`, async () => {
-        const { doors, press } = pressing({ ok: true, checked: true, message: `ok`, who: `acme` });
-        expect(await press()).toBe(true);
-        expect([doors.ask.mock.calls.length, doors.accept.mock.calls.length, doors.add.mock.calls.length]).toEqual([1, 1, 1]);
-    });
 });

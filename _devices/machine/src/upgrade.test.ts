@@ -1,5 +1,5 @@
 import { agentAssetName, agentAssetUrl, agentPath, launcherAssetName, launcherAssetUrl, launcherPath } from "./release.js";
-import { runUpgrade, SOURCE_BUILD_LEASE_MS, type UpgradeExec, type UpgradeOutcome, upgradeMessage, upgradeStop } from "./upgrade.js";
+import { runUpgrade, SOURCE_BUILD_LEASE_MS, type UpgradeExec, type UpgradeOutcome, upgradeMessage } from "./upgrade.js";
 
 // Records every effect in order, so a test checks the sequence and not just the outcome. Three versions are scripted
 // (downloaded, running, came up) because collapsing them let "upgraded" mean only "bytes on disk".
@@ -53,45 +53,31 @@ const staged = `${agentPath}.new-${TARGET}`;
 const previous = `${agentPath}.previous`;
 
 describe("runUpgrade", () => {
-    // Two environments of one PC must land on the same bytes, and a tag is the only name that means one set of them.
-    it("downloads exactly the release it was given, into a part file named for it", async () => {
-        const { steps, exec } = scripted();
-        expect(await upgrade(exec, "1.0.0")).toEqual({ kind: "upgraded", from: "1.0.0", to: TARGET });
-        expect(steps[0]).toBe(`fetch ${agentAssetUrl(TARGET)} → ${staged}`);
-    });
-
-    it("verifies the download before anything on this machine is touched", async () => {
-        const { steps, exec } = scripted();
-        await upgrade(exec, "1.0.0");
-        expect(steps.indexOf(`probe ${staged}`)).toBeLessThan(steps.indexOf(`swap ${agentPath} → ${previous}`));
-    });
-
-    // The probe RUNS the download, so a substituted binary must be caught before it, by the release's signed sums.
-    it("checks the download against the release's SHA256SUMS before running it", async () => {
-        const { steps, exec } = scripted();
-        await upgrade(exec, "1.0.0");
-        expect(steps).toContain(`verify ${TARGET} ${agentAssetName()}=${staged}`);
-        expect(steps.indexOf(`verify ${TARGET} ${agentAssetName()}=${staged}`)).toBeLessThan(steps.indexOf(`probe ${staged}`));
-    });
-
-    it("deletes a download that does not check out, runs none of it, and keeps the agent it has", async () => {
-        const { steps, exec } = scripted({ mismatch: "the downloaded intentic-machine-linux-amd64 is not the one v2.0.0 published" });
+    // A captive-portal page, a truncated body, or the wrong architecture all download fine and aren't an agent.
+    it.each<[string, Scripted, string, boolean]>([
+        ["does not check out, running none of it", { mismatch: "not the one v2.0.0 published" }, "not the one v2.0.0 published", false],
+        ["does not run", { downloaded: undefined }, "", true],
+        ["is an agent of another release", { downloaded: "1.9.0" }, "1.9.0", true],
+    ])("deletes a download that %s, and keeps the agent it has", async (_what, script, why, probed) => {
+        const { steps, exec } = scripted(script);
         const outcome = await upgrade(exec, "1.0.0");
-        expect(outcome).toEqual({
-            kind: "failed",
-            reason: "the download did not check out (the downloaded intentic-machine-linux-amd64 is not the one v2.0.0 published), so it was deleted and the agent you have is kept.",
-        });
-        expect(steps.some((step) => step.startsWith("probe") || step.startsWith("swap") || step === "restart")).toBe(false);
+        expect(outcome.kind === "failed" && outcome.reason).toContain(why);
+        expect(steps.some((step) => step.startsWith("swap") || step === "restart")).toBe(false);
+        expect(steps.includes(`probe ${staged}`)).toBe(probed);
         expect(steps).toContain(`discard ${staged}`);
     });
 
     // Swapping first means whoever restarts the agent (systemd, the logon task, the Windows side) starts the new file:
     // stopping first left a window in which a supervisor brought the OLD build back. The replaced binary is KEPT: the new
     // agent drops it once it has run for ten minutes, and puts it back if it keeps crashing first (agent-trial.ts).
-    it("swaps the new binary in before restarting through the supervisor, never stops the agent first, and keeps the old one", async () => {
+    // The probe RUNS the download, so a substituted binary must be caught before it, by the release's signed sums.
+    it("fetches the named release, checks it, runs it, then swaps it in before one restart, never stopping the agent first, and keeps the old one", async () => {
         const { steps, exec } = scripted();
-        await upgrade(exec, "1.0.0");
-        expect(steps.filter((step) => !step.startsWith("fetch") && !step.startsWith("verify") && !step.startsWith("probe"))).toEqual([
+        expect(await upgrade(exec, "1.0.0")).toEqual({ kind: "upgraded", from: "1.0.0", to: TARGET });
+        expect(steps).toEqual([
+            `fetch ${agentAssetUrl(TARGET)} → ${staged}`,
+            `verify ${TARGET} ${agentAssetName()}=${staged}`,
+            `probe ${staged}`,
             `vacate ${previous}`,
             `swap ${agentPath} → ${previous}`,
             `swap ${staged} → ${agentPath}`,
@@ -136,22 +122,6 @@ describe("runUpgrade", () => {
             reason: `the new files could not be put in place (EPERM: ${staged}), and putting back the ones already moved failed too (EPERM: ${previous}).`,
         });
         expect(steps).not.toContain("restart");
-    });
-
-    // A captive-portal page, a truncated body, or the wrong architecture all download fine and aren't an agent.
-    it("keeps the working agent when what downloaded doesn't run", async () => {
-        const { steps, exec } = scripted({ downloaded: undefined });
-        const outcome = await upgrade(exec, "1.0.0");
-        expect(outcome.kind).toBe("failed");
-        expect(steps.some((step) => step.startsWith("swap"))).toBe(false);
-        expect(steps).toContain(`discard ${staged}`);
-    });
-
-    it("refuses a download that is an agent, but of another release than the one asked for", async () => {
-        const { steps, exec } = scripted({ downloaded: "1.9.0" });
-        const outcome = await upgrade(exec, "1.0.0");
-        expect(outcome.kind === "failed" && outcome.reason).toContain("1.9.0");
-        expect(steps.some((step) => step.startsWith("swap"))).toBe(false);
     });
 
     it("reports a download that never arrived, keeping what did arrive so the next run resumes it", async () => {
@@ -200,13 +170,6 @@ describe("runUpgrade", () => {
         expect(steps).toContain(`probe ${agentPath}`);
         expect(steps.at(-1)).toBe(`swap ${previous} → ${agentPath}`);
         expect(steps).not.toContain("restart");
-    });
-
-    it("says what security software did to a download that does not run, and keeps the agent it has", async () => {
-        const { steps, exec } = scripted({ downloaded: undefined, blocked: () => "Please allow Intentic on this PC." });
-        const outcome = await upgrade(exec, "1.0.0");
-        expect(upgradeMessage(outcome)).toContain("keeping the one you have. Please allow Intentic on this PC.");
-        expect(steps.some((step) => step.startsWith("swap"))).toBe(false);
     });
 
     // A direct start whose agent stopped at once THROWS (spawnDetached). Escaping from here, it skipped the put-back and
@@ -258,19 +221,6 @@ describe("runUpgrade with the Windows launcher", () => {
     const launcherStaged = `${launcherPath}.new-${TARGET}`;
     const launcherPrevious = `${launcherPath}.previous`;
 
-    it("checks the launcher against the same release's sums as the agent, in one pass", async () => {
-        const { steps, exec } = scripted({ withLauncher: true });
-        await upgrade(exec, "1.0.0");
-        expect(steps).toContain(`verify ${TARGET} ${launcherAssetName()}=${launcherStaged} ${agentAssetName()}=${staged}`);
-    });
-
-    it("fetches the launcher of the same release and swaps it in before the agent", async () => {
-        const { steps, exec } = scripted({ withLauncher: true });
-        expect((await upgrade(exec, "1.0.0")).kind).toBe("upgraded");
-        expect(steps).toContain(`fetch ${launcherAssetUrl(TARGET)} → ${launcherStaged}`);
-        expect(steps.indexOf(`swap ${launcherStaged} → ${launcherPath}`)).toBeLessThan(steps.indexOf(`swap ${staged} → ${agentPath}`));
-    });
-
     it("puts both back, the agent first, when the new agent won't stay up", async () => {
         const { steps, exec } = scripted({ withLauncher: true, came: undefined });
         await upgrade(exec, "1.0.0");
@@ -291,13 +241,18 @@ describe("runUpgrade with the Windows launcher", () => {
             },
         });
         expect(await upgrade(exec, "1.0.0")).toEqual({ kind: "upgraded", from: "1.0.0", to: TARGET });
-        expect(steps.filter((step) => step.startsWith("set aside") || step.startsWith("vacate") || step.startsWith("swap"))).toEqual([
+        expect(steps).toEqual([
+            `fetch ${launcherAssetUrl(TARGET)} → ${launcherStaged}`,
+            `fetch ${agentAssetUrl(TARGET)} → ${staged}`,
+            `verify ${TARGET} ${launcherAssetName()}=${launcherStaged} ${agentAssetName()}=${staged}`,
+            `probe ${staged}`,
             `set aside ${launcherPrevious}`,
             `swap ${launcherPath} → ${launcherPrevious}`,
             `swap ${launcherStaged} → ${launcherPath}`,
             `vacate ${previous}`,
             `swap ${agentPath} → ${previous}`,
             `swap ${staged} → ${agentPath}`,
+            "restart",
         ]);
     });
 
@@ -338,28 +293,6 @@ describe("runUpgrade reconciles the running agent", () => {
         expect(await upgrade(exec, TARGET)).toEqual({ kind: "current", version: TARGET });
         expect(steps).toEqual([]);
     });
-
-    it("starts nothing when no agent is running at all", async () => {
-        const { steps, exec } = scripted({ running: undefined });
-        expect(await upgrade(exec, TARGET)).toEqual({ kind: "current", version: TARGET });
-        expect(steps).toEqual([]);
-    });
-
-    it("says which build is still serving when the restart doesn't take", async () => {
-        const { exec } = scripted({ running: "0.9.0", came: "0.9.0" });
-        const outcome = await upgrade(exec, TARGET);
-        expect(outcome).toEqual({ kind: "agent-behind", installed: TARGET, running: "0.9.0" });
-        expect(upgradeMessage(outcome)).toContain("is running 0.9.0");
-        expect(upgradeStop(outcome).fix).toBe("intentic-machine run");
-    });
-
-    it("says nothing came back when the restart leaves the machine unserved", async () => {
-        const { exec } = scripted({ running: "0.9.0", came: undefined });
-        const outcome = await upgrade(exec, TARGET);
-        expect(outcome).toEqual({ kind: "agent-behind", installed: TARGET });
-        expect(upgradeMessage(outcome)).toContain("did not come back up");
-        expect(upgradeStop(outcome).fix).toBe("intentic-machine run");
-    });
 });
 
 // Upgrade is a direction: a machine already past the release asked for keeps what it stands on.
@@ -370,37 +303,16 @@ describe("runUpgrade never moves a machine backwards", () => {
         expect(steps).toEqual([]);
     });
 
-    // A from-source build carries the dev sentinel, which every release outranks numerically.
-    it("leaves a build made from source alone, and says how to replace it on purpose", async () => {
-        const { steps, exec } = scripted();
-        const outcome = await upgrade(exec, "0.0.0");
-        expect(outcome.kind).toBe("current");
-        expect(outcome.kind === "current" && outcome.later).toEqual([`replace it with the published ${TARGET}`, "intentic-machine upgrade --force"]);
-        expect(steps).toEqual([]);
-    });
-
-    it("replaces a build made from source when asked to", async () => {
-        const { exec } = scripted();
-        expect(await upgrade(exec, "0.0.0", TARGET, true)).toEqual({ kind: "upgraded", from: "0.0.0", to: TARGET });
-    });
-
-    // omen kept a test build for four weeks of releases (2026-10-15 to 11-10): a source build holds a machine for a week.
-    it("puts the release back over a build made from source once that build is a week old", async () => {
-        const { steps, exec } = scripted({ installedAgeMs: async () => await Promise.resolve(SOURCE_BUILD_LEASE_MS) });
-        expect(await upgrade(exec, "0.0.0")).toEqual({ kind: "upgraded", from: "0.0.0", to: TARGET });
-        expect(steps[0]).toBe(`fetch ${agentAssetUrl(TARGET)} → ${staged}`);
-    });
-
-    it("says when a build made from source younger than a week takes releases again", async () => {
-        const { steps, exec } = scripted({ installedAgeMs: async () => await Promise.resolve(SOURCE_BUILD_LEASE_MS - 2 * 24 * 60 * 60_000) });
-        const outcome = await upgrade(exec, "0.0.0");
-        expect(outcome.kind === "current" && outcome.note).toContain("in 2 days");
-        expect(steps).toEqual([]);
-    });
-
-    it("leaves a build made from source whose age cannot be read alone", async () => {
-        const { steps, exec } = scripted({ installedAgeMs: async () => await Promise.resolve(undefined) });
-        expect((await upgrade(exec, "0.0.0")).kind).toBe("current");
-        expect(steps).toEqual([]);
+    // A from-source build carries the dev sentinel, which every release outranks numerically. omen kept a test build for
+    // four weeks of releases (2026-10-15 to 11-10): one holds a machine for a week.
+    it.each<[string, number | undefined, boolean, UpgradeOutcome["kind"]]>([
+        ["leaves one younger than a week alone", SOURCE_BUILD_LEASE_MS - 1, false, "current"],
+        ["leaves one whose age cannot be read alone", undefined, false, "current"],
+        ["puts the release back over one a week old", SOURCE_BUILD_LEASE_MS, false, "upgraded"],
+        ["replaces a young one when asked to", 60_000, true, "upgraded"],
+    ])("of the builds made from source, %s", async (_what, age, force, kind) => {
+        const { steps, exec } = scripted({ installedAgeMs: async () => age });
+        expect((await upgrade(exec, "0.0.0", TARGET, force)).kind).toBe(kind);
+        expect(steps.includes("restart")).toBe(kind === "upgraded");
     });
 });

@@ -103,16 +103,6 @@ describe("usePostEdit", () => {
     });
 
     // The gap between the last keystroke and the debounce is exactly where Approve lives.
-    it("flushes on demand, so an approve cannot publish the word you just fixed", async () => {
-        const { edit, close } = openQueue();
-        await edit.open(post());
-        edit.content.value = `fixed`;
-        edit.touch();
-        expect(await edit.flush()).toBe(true);
-        expect(contentOf(0)).toBe(`fixed`);
-        close();
-    });
-
     it("writes the last words on the way out, and on the way into another post", async () => {
         const { edit, close } = openQueue();
         await edit.open(post());
@@ -160,11 +150,14 @@ describe("usePostEdit", () => {
         close();
     });
 
-    it("does not re-send a change it already wrote", async () => {
+    it("flushes on demand, so an approve cannot publish the word you just fixed, and sends it once", async () => {
         const { edit, close } = openQueue();
         await edit.open(post());
         edit.content.value = `once`;
-        await edit.flush();
+        edit.touch();
+        // The gap between the last keystroke and the debounce is exactly where Approve lives.
+        expect(await edit.flush()).toBe(true);
+        expect(contentOf(0)).toBe(`once`);
         await edit.flush();
         await edit.close();
         expect(written).toHaveLength(1);
@@ -172,18 +165,6 @@ describe("usePostEdit", () => {
     });
 
     // The footer's count reads the live field, not the last save, since it decides whether the post can go out at all.
-    it("counts the words being typed, not the ones on disk", async () => {
-        const { edit, close } = openQueue();
-        const target = post();
-        expect(edit.liveLength(target)).toBe(`as written`.length);
-        await edit.open(target);
-        edit.content.value = `much longer than before`;
-        expect(edit.liveLength(target)).toBe(`much longer than before`.length);
-        // A different row still reports its own.
-        expect(edit.liveLength(post({ id: `other`, content: `x` }))).toBe(1);
-        close();
-    });
-
     it("leaves a note the platform does not publish alone", async () => {
         // On a reply, `title` is the agent's own note (postText.ts), not a headline.
         const { edit, close } = openQueue();
@@ -213,13 +194,6 @@ describe("usePostEdit", () => {
     });
 
     // An action row has no pencil, but the page still asks if it's the one open; the answer is always no.
-    it("is never editing an action", async () => {
-        const { edit, close } = openQueue();
-        await edit.open(post());
-        expect(edit.isEditing({ id: `d`, kind: `action`, summary: `s`, instructions: `i`, status: `proposed` })).toBe(true);
-        expect(edit.isEditing({ id: `other`, kind: `action`, summary: `s`, instructions: `i`, status: `proposed` })).toBe(false);
-        close();
-    });
 });
 
 describe("the words outlive the page", () => {

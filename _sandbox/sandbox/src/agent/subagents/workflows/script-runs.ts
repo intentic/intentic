@@ -8,13 +8,11 @@ import { errorMessage } from "@intentic/base/errors";
 import type { Services } from "../../../composition.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import { WORDS_SAID, wordsSaid } from "../waiting/work-wait.js";
-import { conversationProfile } from "../../../conversations/registry/agents-store.js";
-import { deliverWake } from "../../../seams/wake-delivery.js";
+import { wakeParent } from "../../../conversations/land/child-lands.js";
 import { opt } from "../../../opt.js";
 import type { ResultValue } from "../child-result.js";
 import type { ChildParent } from "../children.js";
-import { cancelChild } from "../family/child-cancel.js";
-import { agentCall, forgetWorker, placesFor, resetCallsForTest, type RunContext } from "./script-run-calls.js";
+import { agentCall, cancelWorker, forgetWorker, placesFor, resetCallsForTest, type RunContext } from "./script-run-calls.js";
 import { type Cache, cacheOf, keepRun, type LiveRun, runFiles, runOnFile, type ScriptCall, type ScriptDefaults, type ScriptRun } from "./script-run-store.js";
 import { ScriptMetaSchema, splitScript } from "./script-source.js";
 import { readLiteral, runScript } from "./script-vm.js";
@@ -82,31 +80,11 @@ const endingWords = (run: string, record: ScriptRun): string => {
 // A run a person stopped wakes nobody: a turn it opened would read the ending as news and might start the run again,
 // the very thing the press stopped. Its record says who stopped it, for the next turn that asks fanout_status.
 const tellParent = async (services: Services, run: string, record: ScriptRun, stoppedBy?: RunStop): Promise<void> => {
-    const entry = services.agents.entry(record.parent);
-    if (entry === undefined || entry.archivedAt !== undefined) {
-        return;
-    }
     if (stoppedBy === "owner") {
         services.logger.info({ run, parent: record.parent }, "workflow run: a person stopped it, so its ending wakes nobody");
         return;
     }
-    try {
-        await deliverWake(
-            { turns: services.turns },
-            { conversationId: record.parent, prompt: endingWords(run, record), voice: "sandbox", source: "workflows", profile: conversationProfile(entry) },
-        );
-    } catch (error) {
-        services.logger.warn({ err: error, run }, "workflow run: its ending could not be said to its parent");
-    }
-};
-
-// Stops a worker nobody will read; one that could not be stopped is said, and its run ends regardless.
-const cancelWorker = async (services: Services, parent: ChildParent, child: string): Promise<void> => {
-    try {
-        await cancelChild(services, parent, child);
-    } catch (error) {
-        services.logger.warn({ err: error, child }, "workflow run: a worker the run no longer reads could not be stopped");
-    }
+    await wakeParent(services, record.parent, endingWords(run, record), "workflows");
 };
 
 // Runs a run's script to its end, then settles it: its calls still open stopped, its file written, its parent told.

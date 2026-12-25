@@ -18,57 +18,25 @@ import { runWatched } from "../exec.js";
 // moving (exec.ts `runWatched`, which the git bridge's fetch runs under), and the floor kept free on the drive a synced
 // folder is on (low-disk.ts).
 
-// A JavaScript one-liner run by this very runtime, so the test needs nothing installed.
-const script = (source: string): [string, string[]] => [process.execPath, ["-e", source]];
-
 describe("runWatched", () => {
-    it("lets a command that ends by itself end, with its output", async () => {
-        const [command, args] = script("console.log('done')");
-        const result = await runWatched(command, args, { quietMs: 5_000, ceilingMs: 20_000 });
-        expect(result.ending).toBe("exited");
-        expect(result.status).toBe(0);
-        expect(result.stdout.trim()).toBe("done");
-    });
-
-    it("stops a command that goes quiet past its allowance", async () => {
-        const [command, args] = script("console.log('started'); setTimeout(() => {}, 30000)");
-        const started = Date.now();
-        const result = await runWatched(command, args, { quietMs: 400, ceilingMs: 20_000 });
-        expect(result.ending).toBe("stalled");
-        expect(Date.now() - started).toBeLessThan(10_000);
-    });
-
-    it("lets a command that keeps talking run past the quiet allowance, up to its ceiling", async () => {
-        const [command, args] = script("setInterval(() => console.log('.'), 50)");
-        const result = await runWatched(command, args, { quietMs: 400, ceilingMs: 1_500 });
-        expect(result.ending).toBe("ceiling");
-        expect(result.stdout.length).toBeGreaterThan(10);
-    });
-
-    it("allows a longer silence once the command has said it reached a stretch it spends without a word", async () => {
-        // Says the marker, split across two writes, then goes quiet for longer than the first allowance.
-        const [command, args] = script("process.stderr.write('Resolving del'); process.stderr.write('tas: 100%\\n'); setTimeout(() => console.log('done'), 1200)");
-        const result = await runWatched(command, args, {
-            quietMs: 400,
-            quietAfter: { said: /Resolving deltas: 100%/, quietMs: 5_000 },
-            ceilingMs: 20_000,
-        });
-        expect(result.ending).toBe("exited");
-        expect(result.stdout.trim()).toBe("done");
-    });
-
-    it("keeps the first allowance while the marker has not been said", async () => {
-        const [command, args] = script("process.stderr.write('Receiving objects: 40%'); setTimeout(() => console.log('done'), 3000)");
-        const result = await runWatched(command, args, { quietMs: 400, quietAfter: { said: /Resolving deltas: 100%/, quietMs: 5_000 }, ceilingMs: 20_000 });
-        expect(result.ending).toBe("stalled");
-    });
-
-    it("stops when the caller's signal says so, and calls that its own ending", async () => {
-        const [command, args] = script("setInterval(() => console.log('.'), 50)");
-        const stop = new AbortController();
-        setTimeout(() => stop.abort(), 300);
-        const result = await runWatched(command, args, { quietMs: 5_000, ceilingMs: 20_000, signal: stop.signal });
-        expect(result.ending).toBe("stopped");
+    // The allowances are far apart, so which one ended the command is told by the ending and never by how fast this
+    // machine starts a process.
+    it.each<[string, string, Partial<Parameters<typeof runWatched>[2]>, string]>([
+        ["ends by itself", "console.log('done')", {}, "exited"],
+        ["goes quiet past its allowance", "setTimeout(() => {}, 60000)", { quietMs: 300 }, "stalled"],
+        // The marker comes split across two writes, and the allowance it brings is the one that runs out.
+        [
+            "goes quiet past the allowance of the stretch it said it reached",
+            "process.stderr.write('Resolving del'); setTimeout(() => process.stderr.write('tas: 100%\\n'), 20); setTimeout(() => {}, 60000)",
+            { quietAfter: { said: /Resolving deltas: 100%/, quietMs: 300 } },
+            "stalled",
+        ],
+        ["keeps talking up to its ceiling", "setInterval(() => console.log('.'), 50)", { ceilingMs: 300 }, "ceiling"],
+        ["is stopped by the caller", "setInterval(() => console.log('.'), 50)", { signal: AbortSignal.timeout(300) }, "stopped"],
+    ])("a command that %s", async (_what, source, limits, ending) => {
+        const result = await runWatched(process.execPath, ["-e", source], { quietMs: 30_000, ceilingMs: 15_000, ...limits });
+        expect<string>(result.ending).toBe(ending);
+        expect(result.stdout.trim() === "done").toBe(ending === "exited");
     });
 });
 

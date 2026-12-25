@@ -9,7 +9,7 @@ import type { ShareLink, ShareLinksList } from "./useShareLinks";
 // - an app's forwarded port (ports), which has no date and is live now, so it leads.
 // Pure, so the merge is tested without a mount (sharedRows.test.ts).
 
-export type SharedHow = `live` | `snapshot`;
+type SharedHow = `live` | `snapshot`;
 
 /** One entry at the top of `public/`: a file, or a folder and everything under it. */
 export interface OutboxEntry {
@@ -49,12 +49,12 @@ export const outboxEntries = (outbox: PublicList): OutboxEntry[] => {
         url: folder ? (outbox.url === undefined ? undefined : `${outbox.url}/${encodePath(path)}/`) : files[0]?.url,
         files: files.length,
         bytes: files.reduce((sum, file) => sum + file.size, 0),
-        modifiedAt: Math.max(...files.map((file) => file.modifiedAt)),
+        modifiedAt: files.reduce((latest, file) => Math.max(latest, file.modifiedAt), 0),
         blocked: files.flatMap((file) => (file.blocked === undefined ? [] : [{ path: file.path, why: file.blocked }])),
     }));
 };
 
-export interface SharedReads {
+interface SharedReads {
     readonly links: ShareLinksList | undefined;
     readonly outbox: PublicList | undefined;
     readonly ports: readonly PortSummary[] | undefined;

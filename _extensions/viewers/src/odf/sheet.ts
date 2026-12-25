@@ -19,7 +19,7 @@ const decoder = new TextDecoder();
  * The package mimetype from the zip's first entry, which OpenDocument requires to be stored uncompressed and first.
  * Reading it costs 30 bytes, so an xlsx is recognised as "not ODF" without being decompressed at all.
  */
-export const odfMimetype = (bytes: Uint8Array): string | undefined => {
+const odfMimetype = (bytes: Uint8Array): string | undefined => {
     const header = new DataView(bytes.buffer, bytes.byteOffset, Math.min(bytes.byteLength, 128));
     if (bytes.byteLength < 38 || header.getUint32(0, true) !== 0x04034b50) {
         return undefined;
@@ -64,7 +64,9 @@ const CELL: Readonly<Record<string, (cell: XmlElement, shown: string) => unknown
     currency: (cell, shown) => (shown === `` ? (numberOf(attr(cell, `office:value`)) ?? null) : shown),
     boolean: (cell) => attr(cell, `office:boolean-value`) === `true`,
     date: (cell, shown) => {
-        const date = new Date(attr(cell, `office:date-value`) ?? ``);
+        const raw = attr(cell, `office:date-value`) ?? ``;
+        // A time in the file is the time on the clock, in no zone: read as this computer's, it would shift when formatted.
+        const date = new Date(/T[\d:.]+$/.test(raw) ? `${raw}Z` : raw);
         return Number.isNaN(date.getTime()) ? textOrNull(shown) : date;
     },
     time: (cell, shown) => durationText(attr(cell, `office:time-value`) ?? shown),
@@ -78,6 +80,14 @@ const valueOf = (cell: XmlElement): unknown => {
 const repeatOf = (element: XmlElement, name: string, limit: number): number => {
     const value = Number.parseInt(attr(element, name) ?? `1`, 10);
     return Number.isFinite(value) && value > 0 ? Math.min(value, limit) : 1;
+};
+
+// `count` more of `value`, up to `limit` in all.
+const fill = <T,>(into: T[], value: T, count: number, limit: number): void => {
+    const end = Math.min(into.length + count, limit);
+    while (into.length < end) {
+        into.push(value);
+    }
 };
 
 // Trailing padding: ODF fills every sheet out to its maximum width and height with repeated empty cells, so an empty
@@ -95,13 +105,9 @@ const cellsOf = (row: XmlElement): unknown[] => {
             pending += repeat;
             continue;
         }
-        for (let index = 0; index < Math.min(pending, MAX_COLUMNS - cells.length); index += 1) {
-            cells.push(null);
-        }
+        fill(cells, null, pending, MAX_COLUMNS);
         pending = 0;
-        for (let index = 0; index < Math.min(repeat, MAX_COLUMNS - cells.length); index += 1) {
-            cells.push(value);
-        }
+        fill(cells, value, repeat, MAX_COLUMNS);
     }
     return cells;
 };
@@ -132,13 +138,9 @@ const rowsOf = (table: XmlElement): unknown[][] => {
             pending += repeat;
             continue;
         }
-        for (let index = 0; index < Math.min(pending, MAX_ROWS - rows.length); index += 1) {
-            rows.push([]);
-        }
+        fill(rows, [], pending, MAX_ROWS);
         pending = 0;
-        for (let index = 0; index < Math.min(repeat, MAX_ROWS - rows.length); index += 1) {
-            rows.push(cells);
-        }
+        fill(rows, cells, repeat, MAX_ROWS);
     }
     return rows;
 };

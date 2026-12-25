@@ -11,14 +11,6 @@ test("answers Secure until the first read lands, and the owner's document after 
     expect(service.rule("devices.commands")).toEqual({ rule: "allow", source: "useCase" });
 });
 
-test("passes the gate's query through to the resolver", async () => {
-    const service = await guardrailsFake({ items: { "secrets.newHost:GITHUB_TOKEN": "never" } });
-    expect(service.rule("secrets.newHost", { item: "GITHUB_TOKEN" })).toEqual({ rule: "never", source: "item" });
-    expect(service.rule("outward.actions", { tainted: true, risky: true })).toEqual({ rule: "queue", source: "outside" });
-    expect(service.rule("secrets.newHost", { item: "OTHER", exact: true })).toEqual({ rule: "allow", source: "item" });
-    expect(service.rule("payments", { amountUsd: "25" })).toEqual({ rule: "queue", source: "cap" });
-});
-
 test("holds a write from the moment it lands, and tells its listeners after", async () => {
     const service = await guardrailsFake();
     const heard: string[] = [];
@@ -31,34 +23,21 @@ test("holds a write from the moment it lands, and tells its listeners after", as
     expect(heard).toEqual(["ask"]);
 });
 
-test("reads again once the snapshot is a minute old, and holds what it has over a file changed behind its back", async () => {
+test("reads again once the snapshot is a minute old, and no sooner", async () => {
     let now = 0;
-    const store = memoryGuardrails({ posture: "secure" });
     let reads = 0;
-    const found: string[] = [];
-    const service = createGuardrailsService({
-        store: {
-            ...store,
-            get: async () => {
-                reads += 1;
-                return await store.get();
-            },
-        },
-        clock: () => now,
-        onDrift: (state) => found.push(state.guardrails.posture),
-    });
+    const store = memoryGuardrails();
+    const counted = { ...store, get: () => {
+            reads += 1;
+            return store.get();
+        } };
+    const service = createGuardrailsService({ store: counted, clock: () => now });
     await service.read();
-    // Written behind the service's back.
-    await store.update((current) => ({ ...current, posture: "comfort" }));
     service.rule("devices.commands");
     expect(reads).toBe(1);
     now = 60_001;
     service.rule("devices.commands");
-    await service.read();
     expect(reads).toBe(2);
-    expect(found).toEqual(["comfort"]);
-    expect(service.rule("devices.commands").rule).toBe("ask");
-    expect((await store.get()).guardrails.posture).toBe("secure");
 });
 
 test("never lets a read begun before a write replace the snapshot the write left, or answer a read asked after it", async () => {

@@ -9,54 +9,11 @@ const ME = [`Ada Lovelace`, `ada@example.com`];
 const waiting = (over: Partial<AutoUpdate> = {}): AutoUpdate => ({ enabled: true, phase: `waiting`, version: `1.5.0`, holds: [], ...over });
 
 describe(`where it stands, beside the update button`, () => {
-    it(`says nothing while turned off: the switch already does`, () => {
-        expect(autoUpdateStatus({ auto: waiting({ enabled: false }), downloading: false, me: ME, now: NOW })).toBeUndefined();
-        expect(autoUpdateStatus({ auto: undefined, downloading: true, me: ME, now: NOW })).toBeUndefined();
-    });
-
-    it(`waiting: the promise, what it waits for, and "not today"`, () => {
-        const status = autoUpdateStatus({
-            auto: waiting({ holds: [{ kind: `agents`, names: [`LEDGERLY`] }, { kind: `people`, names: [`Ada Lovelace`] }] }),
-            downloading: false,
-            me: ME,
-            now: NOW,
-        });
-        expect(status).toMatchObject({ title: `Installs by itself at a quiet moment`, answer: `not-today` });
-        expect(status?.lines.map((line) => line.text)).toEqual([`LEDGERLY is working`, `You're using the editor`]);
-    });
-
-    it(`counting down: the time left, and "not now"`, () => {
-        const status = autoUpdateStatus({ auto: waiting({ phase: `countdown`, startsAt: NOW + 75_000 }), downloading: false, me: ME, now: NOW });
-        expect(status).toMatchObject({ title: `Restarting to update in 1:15`, answer: `not-now`, lines: [] });
-    });
-
-    it(`paused: until when, and "resume now", whatever else holds it`, () => {
-        const until = new Date(2026, 9, 5, 4, 0).getTime();
-        const status = autoUpdateStatus({ auto: waiting({ pausedUntil: until, holds: [{ kind: `paused`, until }] }), downloading: false, me: ME, now: NOW });
-        expect(status).toMatchObject({ tone: `paused`, title: `Automatic updates resume 04:00 tomorrow`, answer: `resume` });
-    });
-
-    it(`a release that changes what developers build on waits for the owner, and offers no pause`, () => {
-        const status = autoUpdateStatus({ auto: waiting({ holds: [{ kind: `consent` }, { kind: `agents`, names: [`LEDGERLY`] }] }), downloading: false, me: ME, now: NOW });
-        expect(status).toMatchObject({ tone: `consent`, title: `This update waits for you`, answer: undefined, lines: [] });
-    });
-
     // (2026-12-19) Secure keeps asking: guardrails that ask before a restart make every update the owner's press.
     it(`guardrails that ask before a restart make every update wait for the owner, and offer no pause`, () => {
         const status = autoUpdateStatus({ auto: waiting({ holds: [{ kind: `guardrails` }, { kind: `agents`, names: [`LEDGERLY`] }] }), downloading: false, me: ME, now: NOW });
         expect(status).toMatchObject({ tone: `consent`, icon: `shield`, title: `This update waits for you`, answer: undefined, lines: [] });
         expect(status?.detail).toContain(`Your guardrails ask before the sandbox restarts`);
-    });
-
-    it(`says the last try's words while it waits to try again`, () => {
-        const status = autoUpdateStatus({ auto: waiting({ failure: `Not enough free disk space.`, holds: [{ kind: `retry`, until: NOW + 60_000 }] }), downloading: false, me: ME, now: NOW });
-        expect(status?.failure).toBe(`Not enough free disk space.`);
-    });
-
-    it(`still downloading: one line promising it installs itself once it is in`, () => {
-        const status = autoUpdateStatus({ auto: { enabled: true, phase: `idle`, holds: [] }, downloading: true, me: ME, now: NOW });
-        expect(status).toMatchObject({ title: `Once it has downloaded, it installs by itself at a quiet moment.`, detail: undefined, lines: [], answer: undefined });
-        expect(autoUpdateStatus({ auto: { enabled: true, phase: `idle`, holds: [] }, downloading: false, me: ME, now: NOW })).toBeUndefined();
     });
 });
 

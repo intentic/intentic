@@ -31,7 +31,7 @@ export const mergeMemory = (existing: string, imported: string): string => {
     if (start === -1) {
         return existing.trim() === `` ? `${block}\n` : `${existing.trimEnd()}\n\n${block}\n`;
     }
-    const endIdx = existing.indexOf(END);
+    const endIdx = existing.indexOf(END, start);
     // Tolerate a corrupted (unterminated) block: replace from the start marker to end of file.
     const end = endIdx === -1 ? existing.length : endIdx + END.length;
     return `${existing.slice(0, start)}${block}${existing.slice(end)}`;

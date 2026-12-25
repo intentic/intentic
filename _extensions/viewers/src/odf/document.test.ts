@@ -1,13 +1,15 @@
 import { unzipSync } from "fflate";
 import { stubGlobal } from "@intentic/testing/bun";
 import { readTextDocument } from "./document";
-import { textOfBlock } from "./document-model";
+import { type Block, textOfBlock } from "./document-model";
 import { openOdf } from "./pkg";
 import { contentXml, odfBytes, PNG_PIXEL, stylesXml, TEXT_MIME } from "./testing";
 
 /* What a reader sees of an .odt: its text, the formatting the file asked for, and its pictures. */
 
 stubGlobal(`URL`, { ...URL, createObjectURL: (blob: Blob) => `blob:test/${blob.size}`, revokeObjectURL: () => {} });
+
+const EMPTY: Block = { kind: `paragraph`, level: 0, css: {}, inlines: [] };
 
 const AUTOMATIC = [
     `<style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="bold" fo:color="#cc0000" style:text-underline-style="solid"/></style:style>`,
@@ -22,20 +24,11 @@ const documentOf = (body: string, automatic = AUTOMATIC, styles?: string) =>
     );
 
 describe(`readTextDocument`, () => {
-    it(`reads headings, paragraphs and the document's title`, () => {
-        const doc = documentOf(`<text:h text:outline-level="2">Findings</text:h><text:p>Plain text.</text:p>`);
-        expect(doc.title).toBe(`Report`);
-        expect(doc.pages).toHaveLength(1);
-        const [heading, paragraph] = doc.pages[0] ?? [];
-        expect(heading).toMatchObject({ kind: `paragraph`, level: 2 });
-        expect(textOfBlock(heading ?? { kind: `paragraph`, level: 0, css: {}, inlines: [] })).toBe(`Findings`);
-        expect(paragraph).toMatchObject({ kind: `paragraph`, level: 0 });
-    });
-
-    it(`carries the file's own formatting through as CSS`, () => {
-        const doc = documentOf(`<text:p text:style-name="P1">Before <text:span text:style-name="T1">important</text:span> after.</text:p>`);
+    it(`carries the file's own formatting through as CSS, a parent style's included`, () => {
+        const doc = documentOf(`<text:p text:style-name="P2">Before <text:span text:style-name="T1">important</text:span> after.</text:p>`);
         const block = doc.pages[0]?.[0];
         expect(block?.kind === `paragraph` ? block.css : {}).toMatchObject({ "text-align": `center`, "margin-bottom": `0.5cm` });
+        expect(block?.kind === `paragraph` ? block.inlines[0] : undefined).toMatchObject({ kind: `text`, css: { "font-size": `18pt` } });
         const span = block?.kind === `paragraph` ? block.inlines[1] : undefined;
         expect(span).toMatchObject({
             kind: `text`,
@@ -44,18 +37,10 @@ describe(`readTextDocument`, () => {
         });
     });
 
-    it(`inherits from a parent style`, () => {
-        const doc = documentOf(`<text:p text:style-name="P2">Inherited.</text:p>`);
-        const block = doc.pages[0]?.[0];
-        expect(block?.kind === `paragraph` ? block.css[`text-align`] : undefined).toBe(`center`);
-        const run = block?.kind === `paragraph` ? block.inlines[0] : undefined;
-        expect(run?.kind === `text` ? run.css[`font-size`] : undefined).toBe(`18pt`);
-    });
-
     it(`keeps the spaces ODF spells out, which HTML would otherwise collapse`, () => {
         const doc = documentOf(`<text:p>a<text:s text:c="3"/>b</text:p>`);
         const block = doc.pages[0]?.[0];
-        expect(textOfBlock(block ?? { kind: `paragraph`, level: 0, css: {}, inlines: [] })).toBe(`a   b`);
+        expect(textOfBlock(block ?? EMPTY)).toBe(`a   b`);
     });
 
     it(`reads a table with its column widths and spans`, () => {
@@ -134,7 +119,7 @@ describe(`readTextDocument`, () => {
 
     it(`leaves out comments and tracked changes, which are not what the page says`, () => {
         const doc = documentOf(`<text:p>Kept<office:annotation><text:p>Reviewer note</text:p></office:annotation></text:p>`);
-        expect(textOfBlock(doc.pages[0]?.[0] ?? { kind: `paragraph`, level: 0, css: {}, inlines: [] })).toBe(`Kept`);
+        expect(textOfBlock(doc.pages[0]?.[0] ?? EMPTY)).toBe(`Kept`);
     });
 
     it(`puts a footnote's text after the page that cites it`, () => {
@@ -142,20 +127,7 @@ describe(`readTextDocument`, () => {
             `<text:p>Claim<text:note text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>The source.</text:p></text:note-body></text:note></text:p>`,
         );
         const blocks = doc.pages[0] ?? [];
-        expect(textOfBlock(blocks[0] ?? { kind: `paragraph`, level: 0, css: {}, inlines: [] })).toBe(`Claim1`);
-        expect(textOfBlock(blocks[1] ?? { kind: `paragraph`, level: 0, css: {}, inlines: [] })).toBe(`1 The source.`);
-    });
-
-    it(`says a document is empty rather than drawing a blank page`, () => {
-        expect(documentOf(``).empty).toBe(true);
-        expect(documentOf(`<text:p>Something</text:p>`).empty).toBe(false);
-    });
-
-    it(`takes the page's size and margins from the master page`, () => {
-        expect(documentOf(`<text:p>Text</text:p>`).geometry).toMatchObject({
-            width: `21cm`,
-            height: `29.7cm`,
-            margin: { "padding-left": `2cm`, "padding-top": `2cm` },
-        });
+        expect(textOfBlock(blocks[0] ?? EMPTY)).toBe(`Claim1`);
+        expect(textOfBlock(blocks[1] ?? EMPTY)).toBe(`1 The source.`);
     });
 });

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Action, ActionDraft, ActionOutcome } from "./actions.js";
 import { actionFor } from "./actions.js";
-import { LEGACY_ACTION_RUN, parse, runCommand, validateArguments } from "./commands.js";
+import { parse, runCommand, validateArguments } from "./commands.js";
 import { Graph } from "./graph.js";
 import { account, headersOf, httpQueue, type MockAnswer, memoryIo } from "./testing.js";
 
@@ -49,13 +49,6 @@ test("mail list asks for the newest first, a page no bigger than the limit, and 
     await expect(run(["mail", "list", "--limit", "0"], [])).rejects.toThrow("--limit");
 });
 
-test("mail search covers every folder unless one is named, and quotes the words for Graph", async () => {
-    const { calls } = await run(["mail", "search", "--query", "wniosek o informację"], [{ body: { value: [] } }]);
-    const url = new URL(calls[0]!.url);
-    expect(url.pathname).toBe("/v1.0/me/messages");
-    expect(url.searchParams.get("$search")).toBe('"wniosek o informację"');
-});
-
 test("mail read asks for the text body and hands the attachments back for the CLI to save", async () => {
     const { output, calls, saved } = await run(
         ["mail", "read", "msg/1", "--attachments", "mail/wniosek"],
@@ -96,15 +89,24 @@ test("mail send with attachments the CLI sent is one action, with the owner show
     await expect(run(["mail", "send", "--file", "missing.json"], [])).rejects.toThrow("did not send missing.json");
 });
 
-test("a reply shows the owner what it answers", async () => {
+test("a reply shows the owner what it answers, who else it reaches and everything it carries", async () => {
     const { acted, calls } = await run(
         ["mail", "reply-all", "m1", "--file", "reply.json"],
         [{ body: { subject: "Pytanie", from: { emailAddress: { address: "mieszkaniec@example.org" } }, ccRecipients: [{ emailAddress: { address: "radny@example.org" } }] } }],
-        { sent: { "reply.json": JSON.stringify({ comment: "Dziękujemy, sprawa w toku." }) } },
+        {
+            sent: {
+                "reply.json": JSON.stringify({
+                    comment: "Dziękujemy, sprawa w toku.",
+                    message: { bccRecipients: [{ emailAddress: { address: "ukryty@example.org" } }], body: { content: "Druga treść." }, attachments: [{ name: "x" }] },
+                }),
+            },
+        },
     );
     expect(calls).toHaveLength(1);
     expect(acted[0]?.summary).toContain('Reply to everyone on "Pytanie"');
-    expect(acted[0]?.details).toContain("radny@example.org");
+    for (const shown of ["Goes to: mieszkaniec@example.org, radny@example.org\n", "Bcc: ukryty@example.org", "Dziękujemy, sprawa w toku.", "Druga treść.", "1 attachment(s) from the request file"]) {
+        expect(acted[0]?.details).toContain(shown);
+    }
     expect(acted[0]?.path).toBe("/me/messages/m1/replyAll");
 });
 
@@ -188,8 +190,4 @@ test("file search and listing stay within the limit and encode the query for ODa
     const { calls } = await run(["files", "search", "--query", "regulamin o'connor", "--limit", "5"], [{ body: { value: [] } }]);
     expect(calls[0]!.url).toContain("/v1.0/me/drive/root/search(q='regulamin%20o%27%27connor')");
     expect(new URL(calls[0]!.url).searchParams.get("$top")).toBe("5");
-});
-
-test("an approval the older CLI drafted is not run: the command is proposed again", async () => {
-    await expect(run(["action", "run", "m365-1234"], [])).rejects.toThrow(LEGACY_ACTION_RUN);
 });

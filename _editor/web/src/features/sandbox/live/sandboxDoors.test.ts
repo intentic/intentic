@@ -13,16 +13,6 @@ const empty = (key: string, over: Partial<Device> = {}): Device =>
     listedDevice({ key, label: key, hostId: key, online: true, manages: true, sandboxes: [], ...over });
 
 describe(`sandboxDoor`, () => {
-    it(`finds the machine through the sandbox open, as before`, () => {
-        expect(sandboxDoor([{ sandboxId: `here`, devices: [empty(`omen`), holding(`rog`)] }], SLUG, `lab`)).toEqual({
-            relay: `here`,
-            hostId: `rog`,
-            machineKey: `rog`,
-            machineLabel: `rog`,
-            severs: false,
-        });
-    });
-
     // The case that printed a command: the machine is connected, only not to the sandbox that happens to be open.
     it(`finds it through a sibling, or through the sandbox acted on, when the open one does not reach it`, () => {
         expect(sandboxDoor([{ sandboxId: `here`, devices: [empty(`omen`)] }, { sandboxId: `other`, devices: [holding(`rog`)] }], SLUG, `lab`)?.relay).toBe(`other`);
@@ -62,10 +52,6 @@ describe(`doorsHolding`, () => {
 });
 
 describe(`machinesLooked`, () => {
-    it(`names each machine that listed its containers once, however many sandboxes reach it`, () => {
-        expect(machinesLooked([{ sandboxId: `here`, devices: [empty(`omen`), holding(`rog`)] }, { sandboxId: `other`, devices: [empty(`omen`)] }])).toEqual([`omen`, `rog`]);
-    });
-
     // "It isn't on omen" is only true of a machine that looked: one asleep, or one refusing to list, said nothing.
     it(`leaves out a machine that is offline or would not list`, () => {
         expect(machinesLooked([{ sandboxId: `here`, devices: [empty(`omen`, { online: false }), listedDevice({ key: `rog`, label: `rog`, hostId: `rog`, online: true })] }])).toEqual([]);

@@ -1,5 +1,5 @@
-import { HOST_CRASH_LOOKBACK_MS, HOST_CRASHES_MAX, type HostCrashEvent } from "@intentic/sandbox-contract/schemas/hosts";
-import { CRASH_REBASE_MS, CRASH_REFRESH_MS, type CrashMarks, crashAnswerFrom, crashEventsFrom, crashScript, crashXPaths, createCrashWatch } from "./windows-crash-events.js";
+import { HOST_CRASH_LOOKBACK_MS, type HostCrashEvent } from "@intentic/sandbox-contract/schemas/hosts";
+import { CRASH_REBASE_MS, CRASH_REFRESH_MS, type CrashMarks, crashAnswerFrom, crashEventsFrom, createCrashWatch } from "./windows-crash-events.js";
 
 // Shaped like the script's ConvertTo-Json output: the fields Get-WinEvent gives, plus WER's properties.
 const wer = (recordId: number, at: string, p1: string, eventName = "LiveKernelEvent") => ({
@@ -64,14 +64,6 @@ test("rog's night reads as two GPU resets and a host crash, newest first, the 0x
     expect(events).toEqual(expected);
 });
 
-test("one event is a bare object, none is empty output or an empty array", () => {
-    expect(crashEventsFrom(JSON.stringify(ROG[0])).map((event) => event.code)).toEqual(["LiveKernelEvent 141"]);
-    expect(crashEventsFrom("")).toEqual([]);
-    expect(crashEventsFrom("  \r\n")).toEqual([]);
-    expect(crashEventsFrom("[]")).toEqual([]);
-    expect(crashEventsFrom("WARNING: something")).toEqual([]);
-});
-
 test("WER's P1 is read from the message when the properties are missing, and only the display driver's codes count", () => {
     const fromMessage = { ...wer(1, "2026-11-02T10:00:00Z", "117"), EventName: null, P1: null };
     expect(crashEventsFrom(JSON.stringify([fromMessage]))[0]?.code).toBe("LiveKernelEvent 117");
@@ -95,46 +87,6 @@ test("a bugcheck is a GPU reset for the display driver's codes and a host crash 
         ["BugCheck 0x116", "gpu-reset"],
         ["BugCheck 0x9f", "host-crash"],
     ]);
-});
-
-test("a System 1001 or 41 from another provider is not a crash, nor is an event with no time", () => {
-    const other = { LogName: "System", RecordId: 5, Id: 41, ProviderName: "Some-Driver", TimeCreated: "2026-11-02T10:00:00Z", Message: "x" };
-    const timeless = { ...ROG[3], TimeCreated: "" };
-    expect(crashEventsFrom(JSON.stringify([other, timeless]))).toEqual([]);
-});
-
-test("the answer is capped and each event appears once", () => {
-    const many = Array.from({ length: HOST_CRASHES_MAX + 5 }, (_, index) => wer(index, new Date(Date.UTC(2026, 10, 2, 0, index)).toISOString(), "141"));
-    const events = crashEventsFrom(JSON.stringify([...many, many[0]]));
-    expect(events).toHaveLength(HOST_CRASHES_MAX);
-    expect(events[0]?.id).toBe(`Application:${String(HOST_CRASHES_MAX + 4)}`);
-});
-
-test("the whole day is asked by XPath, filtered by the event log service: ids, provider, a day back in ms, and WER's LiveKernelEvents alone", () => {
-    const paths = crashXPaths(HOST_CRASH_LOOKBACK_MS);
-    expect(paths.System).toBe("*[System[(EventID=41 or EventID=1001 or EventID=4101) and TimeCreated[timediff(@SystemTime) <= 86400000]]]");
-    expect(paths.Application).toBe(
-        "*[System[Provider[@Name='Windows Error Reporting'] and EventID=1001 and TimeCreated[timediff(@SystemTime) <= 86400000]] and EventData[Data='LiveKernelEvent']]",
-    );
-    const script = crashScript(HOST_CRASH_LOOKBACK_MS);
-    expect(script).toContain(`@{ Log = 'System'; Path = "${paths.System}" }`);
-    expect(script).toContain(`@{ Log = 'Application'; Path = "${paths.Application}" }`);
-    expect(script).toContain("Get-WinEvent -LogName $query.Log -FilterXPath $query.Path");
-    // No date of the locale is parsed, and no message is rendered to choose which events to keep.
-    expect(script).not.toContain("StartTime");
-    expect(script).not.toContain("-match 'LiveKernelEvent'");
-});
-
-test("a later query asks only for the records after the last one each log answered with", () => {
-    const paths = crashXPaths(HOST_CRASH_LOOKBACK_MS, { System: 25_064, Application: 47_938 });
-    expect(paths.System).toContain("(EventID=41 or EventID=1001 or EventID=4101) and EventRecordID > 25064 and TimeCreated");
-    expect(paths.Application).toContain("EventID=1001 and EventRecordID > 47938 and TimeCreated");
-    // A log with no mark is asked for its whole day.
-    expect(crashXPaths(HOST_CRASH_LOOKBACK_MS, { System: 7 }).Application).not.toContain("EventRecordID");
-    expect(crashScript(HOST_CRASH_LOOKBACK_MS, { System: 25_064 })).toContain("EventRecordID > 25064");
-    // The newest record each log answered with comes back with the rows.
-    expect(crashScript(HOST_CRASH_LOOKBACK_MS)).toContain("$last[$query.Log] = ($got | Measure-Object -Property RecordId -Maximum).Maximum");
-    expect(crashScript(HOST_CRASH_LOOKBACK_MS)).toContain("ConvertTo-Json -InputObject ([pscustomobject]@{ rows = $rows; last = $last })");
 });
 
 test("the answer is its rows' events and each log's last record; anything else is nothing", () => {

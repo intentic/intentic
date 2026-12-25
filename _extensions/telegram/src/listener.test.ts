@@ -1,10 +1,9 @@
 import { WORKSPACE_ROOT } from "@intentic/sandbox-contract";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
-import type { TelegramConnection, TelegramMessage } from "./client.js";
-import type { GatewayCtx } from "@intentic/connector-runtime";
-import { addressesUs, attachmentsOf, authorNameOf, contentOf, createTelegramListener, welcomeText } from "./listener.js";
-import { REACTIONS } from "./reply.js";
+import { TelegramApiError, type TelegramConnection, type TelegramMessage } from "./client.js";
+import { type GatewayCtx, REPLY_TIMING } from "@intentic/connector-runtime";
+import { createTelegramListener } from "./listener.js";
 
 const SELF_ID = 777;
 const SELF_NAME = "acme_intentic_bot";
@@ -62,223 +61,145 @@ const bare = (over: Partial<TelegramMessage> = {}): TelegramMessage => ({
 const message = (over: Partial<TelegramMessage> = {}): TelegramMessage =>
     bare({ from: { id: 42, first_name: "Ada", last_name: "Lovelace" }, text: "deploy is failing again", ...over });
 
-test("a media-only message says what it is instead of arriving empty", () => {
-    expect(contentOf(bare({ voice: { file_id: "v1", duration: 12 } }))).toBe("[voice note, 12s]");
-    expect(contentOf(bare({ document: { file_id: "d1", file_name: "trace.log" } }))).toBe("[file: trace.log]");
-    expect(contentOf(bare({ caption: "look at this", photo: [{ file_id: "p1" }] }))).toBe("look at this");
-});
+// A listener over one bot (`connection`), and everything it called.
+const listening = (options: Parameters<typeof createTelegramListener>[2] = {}, daemon: Partial<GatewayCtx["daemon"]> = {}) => {
+    const calls: { method: string; body: object }[] = [];
+    const { ctx, dispatched, streamed } = fakeCtx();
+    const connection = fakeConnection(calls);
+    const listener = createTelegramListener({ ...ctx, daemon: { ...ctx.daemon, ...daemon } }, () => new Map([["token", connection]]), options);
+    const hear = (over: Partial<TelegramMessage>) => listener.onUpdate(connection, { update_id: 1, message: message(over) });
+    return { listener, connection, calls, dispatched, streamed, hear, sent: () => calls.filter((call) => call.method === "sendMessage") };
+};
 
-test("the biggest photo size is the one worth fetching", () => {
+test("an unaddressed group message dispatches with no turn stream, reply or typing; our own post and a redelivery wake nothing", async () => {
+    const { calls, dispatched, streamed, hear } = listening();
+    hear({ from: { id: SELF_ID, is_bot: true }, message_id: 10 });
     const sizes = [
-        { file_id: "thumb", file_size: 900 },
         { file_id: "full", file_size: 90_000 },
+        { file_id: "thumb", file_size: 900 },
     ];
-    expect(attachmentsOf(message({ photo: sizes }))).toEqual([{ name: "photo", fileId: "full" }]);
+    hear({ photo: sizes });
+    hear({ photo: sizes });
+    // An anonymous channel post, with no words and no sender: it says what it is, in the channel's name.
+    hear({ message_id: 12, from: undefined, text: undefined, voice: { file_id: "v1", duration: 12 } } as object);
+    await waitFor(() => expect(dispatched).toHaveLength(2));
+    expect(dispatched).toEqual([
+        {
+            provider: "telegram",
+            type: "message",
+            id: "11",
+            channelId: "-100123",
+            author: { id: "42", name: "Ada Lovelace" },
+            content: "deploy is failing again",
+            timestamp: "2025-08-13T16:20:30.000Z",
+            extra: { chatType: "supergroup", messageId: 11, chatTitle: "eng", attachments: [{ name: "photo", fileId: "full" }] },
+        },
+        expect.objectContaining({ author: { id: "-100123", name: "eng" }, content: "[voice note, 12s]" }),
+    ]);
+    expect([calls, streamed]).toEqual([[], []]);
 });
 
-test("the author is whatever Telegram gave us to call them", () => {
-    expect(authorNameOf(message())).toBe("Ada Lovelace");
-    expect(authorNameOf(message({ from: { id: 42, username: "ada" } }))).toBe("ada");
-    // Anonymous channel post: no `from` at all.
-    expect(authorNameOf(bare({ chat: { id: -1, type: "channel", title: "releases" } }))).toBe("releases");
-});
-
-test("a message addresses us when it names the bot or replies to it, and not otherwise", () => {
-    const usernames = new Set([SELF_NAME]);
-    const selfIds = new Set([SELF_ID]);
-    expect(addressesUs(message(), usernames, selfIds)).toBe(false);
-    expect(addressesUs(message({ text: `hey @${SELF_NAME} look` }), usernames, selfIds)).toBe(true);
-    // Telegram preserves typed case; matching must be case-insensitive.
-    expect(addressesUs(message({ text: "hey @ACME_Intentic_Bot" }), usernames, selfIds)).toBe(true);
-    // `/status@bot` is the command form of a mention, used to disambiguate two bots in a group.
-    expect(addressesUs(message({ text: `/status@${SELF_NAME}` }), usernames, selfIds)).toBe(true);
-    expect(addressesUs(message({ reply_to_message: message({ from: { id: SELF_ID, is_bot: true } }) }), usernames, selfIds)).toBe(true);
-    expect(addressesUs(message({ reply_to_message: message({ from: { id: 9, first_name: "Bo" } }) }), usernames, selfIds)).toBe(false);
-});
-
-test("an unaddressed group message dispatches without holding a turn stream", async () => {
-    const calls: { method: string; body: object }[] = [];
-    const fake = fakeCtx();
-    const listener = createTelegramListener(fake.ctx, () => new Map([["token", fakeConnection(calls)]]));
-    listener.onUpdate(fakeConnection(calls), { update_id: 1, message: message() });
-    await waitFor(() => expect(fake.dispatched).toHaveLength(1));
-    expect(fake.streamed).toHaveLength(0);
-    expect(fake.dispatched[0]).toMatchObject({ provider: "telegram", type: "message", channelId: "-100123", content: "deploy is failing again" });
-    expect(fake.dispatched[0]?.["mentioned"]).toBeUndefined();
-    // No reply painted, so no typing indicator either.
-    expect(calls).toEqual([]);
-});
-
-test("a private message is always addressed to us: typing, 👀, the answer, then 👌", async () => {
-    const calls: { method: string; body: object }[] = [];
-    const fake = fakeCtx();
-    const connection = fakeConnection(calls);
-    const listener = createTelegramListener(fake.ctx, () => new Map([["token", connection]]));
-    listener.onUpdate(connection, { update_id: 1, message: message({ chat: { id: 42, type: "private" }, text: "hello?" }) });
+test("a private message is always addressed to us: typing, 👀, the answer with nothing to point at, then 👌", async () => {
+    const { calls, streamed, hear } = listening();
+    hear({ chat: { id: 42, type: "private" }, text: "hello?" });
     await waitFor(() => expect(calls.map((call) => call.method)).toEqual(["sendChatAction", "setMessageReaction", "sendMessage", "setMessageReaction"]));
-    expect(fake.streamed[0]).toMatchObject({ mentioned: true, channelId: "42" });
-    // A private chat is one conversation: no thread.
-    expect(fake.streamed[0]).not.toHaveProperty("thread");
-    expect(calls[2]?.body).toMatchObject({ chat_id: 42, text: "on it", parse_mode: "HTML" });
-    // Private chat has nothing to disambiguate, so no `reply_parameters`.
-    expect(calls[2]?.body).not.toHaveProperty("reply_parameters");
-    expect(calls.filter((call) => call.method === "setMessageReaction").map((call) => call.body)).toEqual([
-        { chat_id: 42, message_id: 11, reaction: [{ type: "emoji", emoji: REACTIONS.heard }] },
-        { chat_id: 42, message_id: 11, reaction: [{ type: "emoji", emoji: REACTIONS.done }] },
+    expect(streamed[0]).toMatchObject({ mentioned: true, channelId: "42" });
+    expect(streamed[0]).not.toHaveProperty("thread");
+    expect(calls.slice(1).map((call) => call.body)).toEqual([
+        { chat_id: 42, message_id: 11, reaction: [{ type: "emoji", emoji: "👀" }] },
+        { chat_id: 42, text: "on it", parse_mode: "HTML", link_preview_options: { is_disabled: true } },
+        { chat_id: 42, message_id: 11, reaction: [{ type: "emoji", emoji: "👌" }] },
     ]);
 });
 
-test("a group reply points at the message it answers, and stays in its forum topic", async () => {
-    const calls: { method: string; body: object }[] = [];
-    const fake = fakeCtx();
-    const connection = fakeConnection(calls);
-    const listener = createTelegramListener(fake.ctx, () => new Map([["token", connection]]));
-    listener.onUpdate(connection, { update_id: 1, message: message({ text: `@${SELF_NAME} status?`, message_thread_id: 5, is_topic_message: true }) });
-    await waitFor(() => expect(calls.some((call) => call.method === "sendMessage")).toBe(true));
-    const sent = calls.find((call) => call.method === "sendMessage");
-    expect(sent?.body).toMatchObject({ chat_id: -100123, message_thread_id: 5, reply_parameters: { message_id: 11 } });
-    // The request's reply chain is its conversation, kept in its topic.
-    expect(fake.streamed[0]).toMatchObject({ mentioned: true, thread: "5/11" });
-});
-
-test("the same message reaching two of our bots wakes an agent once", async () => {
-    const calls: { method: string; body: object }[] = [];
-    const fake = fakeCtx();
-    const first = fakeConnection(calls);
-    const second = fakeConnection(calls);
-    const listener = createTelegramListener(fake.ctx, () => new Map([["a", first]]));
-    listener.onUpdate(first, { update_id: 1, message: message() });
-    listener.onUpdate(second, { update_id: 2, message: message() });
-    await waitFor(() => expect(fake.dispatched).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(fake.dispatched).toHaveLength(1);
-});
-
-test("our own message never wakes us", async () => {
-    const calls: { method: string; body: object }[] = [];
-    const fake = fakeCtx();
-    const connection = fakeConnection(calls);
-    const listener = createTelegramListener(fake.ctx, () => new Map([["token", connection]]));
-    listener.onUpdate(connection, { update_id: 1, message: message({ from: { id: SELF_ID, is_bot: true }, text: "on it" }) });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(fake.dispatched).toHaveLength(0);
-    expect(fake.streamed).toHaveLength(0);
-});
-
-test("what the gateway watched go by becomes the history a later mention carries", async () => {
-    const calls: { method: string; body: object }[] = [];
-    const fake = fakeCtx();
-    const connection = fakeConnection(calls);
-    const listener = createTelegramListener(fake.ctx, () => new Map([["token", connection]]));
-    listener.onUpdate(connection, { update_id: 1, message: message({ message_id: 1, text: "the deploy went out at four" }) });
-    await waitFor(() => expect(fake.dispatched).toHaveLength(1));
-    listener.onUpdate(connection, { update_id: 2, message: message({ message_id: 2, text: `@${SELF_NAME} what happened?` }) });
-    await waitFor(() => expect(fake.streamed).toHaveLength(1));
-    // History is only what the gateway saw before; a bot can't read the past, and it excludes this message itself.
-    expect(fake.streamed[0]?.["history"]).toEqual([
-        { author: { id: "42", name: "Ada Lovelace" }, content: "the deploy went out at four", timestamp: "2025-08-13T16:20:30.000Z" },
-    ]);
-});
-
-// Telegram never hands a bot its own messages as updates, so the ring would otherwise hold only the other side of the
-// conversation; Discord's and Slack's history APIs and WhatsApp's store all carry our replies, marked `self`.
-test("our painted reply is in the history the next mention carries, marked as ours", async () => {
-    const calls: { method: string; body: object }[] = [];
-    const fake = fakeCtx();
-    const connection = fakeConnection(calls);
-    const listener = createTelegramListener(fake.ctx, () => new Map([["token", connection]]));
-    listener.onUpdate(connection, { update_id: 1, message: message({ message_id: 1, text: `@${SELF_NAME} status?` }) });
-    await waitFor(() => expect(calls.some((call) => call.method === "sendMessage")).toBe(true));
-    listener.onUpdate(connection, { update_id: 2, message: message({ message_id: 2, text: `@${SELF_NAME} and now?` }) });
-    await waitFor(() => expect(fake.streamed).toHaveLength(2));
-    expect(fake.streamed[1]?.["history"]).toEqual([
-        { author: { id: "42", name: "Ada Lovelace" }, content: `@${SELF_NAME} status?`, timestamp: "2025-08-13T16:20:30.000Z" },
-        { author: { id: String(SELF_ID), name: SELF_NAME }, content: "on it", timestamp: expect.any(String), self: true },
-    ]);
-});
-
-test("a message the daemon delivers between turns is history too, one entry per message it took", async () => {
-    const calls: { method: string; body: object }[] = [];
-    const fake = fakeCtx();
-    const connection = fakeConnection(calls);
-    const listener = createTelegramListener(fake.ctx, () => new Map([["token", connection]]));
-    await listener.deliver("-100123", `${"x".repeat(4_096)  }tail`);
-    const html = { parse_mode: "HTML", link_preview_options: { is_disabled: true } };
-    expect(calls.map((call) => call.body)).toEqual([
-        { chat_id: "-100123", text: "x".repeat(4_096), ...html },
-        { chat_id: "-100123", text: "tail", ...html },
-    ]);
-    listener.onUpdate(connection, { update_id: 1, message: message({ message_id: 3, text: `@${SELF_NAME} did that land?` }) });
-    await waitFor(() => expect(fake.streamed).toHaveLength(1));
-    const ours = { author: { id: String(SELF_ID), name: SELF_NAME }, timestamp: expect.any(String), self: true };
-    expect(fake.streamed[0]?.["history"]).toEqual([
-        { ...ours, content: "x".repeat(4_096) },
-        { ...ours, content: "tail" },
-    ]);
-});
-
-test("with no bot connected a delivery is refused in words the owner can act on", async () => {
-    const listener = createTelegramListener(fakeCtx().ctx, () => new Map());
-    await expect(listener.deliver("1", "hi")).rejects.toThrow("no Telegram bot is connected");
-});
-
-test("a reply in a request's chain is heard without a mention, and continues its conversation", async () => {
-    const calls: { method: string; body: object }[] = [];
-    const fake = fakeCtx();
-    const connection = fakeConnection(calls);
-    const listener = createTelegramListener(fake.ctx, () => new Map([["token", connection]]));
-    listener.onUpdate(connection, { update_id: 1, message: message({ message_id: 20, text: `@${SELF_NAME} fix the login redirect` }) });
-    await waitFor(() => expect(fake.streamed).toHaveLength(1));
-    expect(fake.streamed[0]).toMatchObject({ thread: "20" });
-    // A teammate replies to the asker's message, with no mention.
-    listener.onUpdate(connection, {
-        update_id: 2,
-        message: message({ message_id: 21, from: { id: 43, first_name: "Bo" }, text: "also the docs", reply_to_message: bare({ message_id: 20 }) }),
-    });
-    await waitFor(() => expect(fake.streamed).toHaveLength(2));
-    expect(fake.streamed[1]).toMatchObject({ mentioned: true, thread: "20" });
-    // A reply to the bot's own answer lands in the same chain too.
-    // The fake answers each call with its position as the message id.
-    await waitFor(() => expect(calls.some((call) => call.method === "sendMessage")).toBe(true));
+test("a group reply points at the message it answers in its forum topic, and a reply in that chain continues it unmentioned", async () => {
+    const { calls, streamed, hear, sent } = listening();
+    hear({ message_id: 20, text: `@${SELF_NAME} fix the login`, message_thread_id: 5, is_topic_message: true });
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]?.body).toMatchObject({ chat_id: -100123, message_thread_id: 5, reply_parameters: { message_id: 20 } });
+    // A teammate replies to the asker's message, then to the bot's own answer (whose id is its place among the calls).
     const answerId = calls.findIndex((call) => call.method === "sendMessage") + 1;
-    listener.onUpdate(connection, {
-        update_id: 3,
-        message: message({ message_id: 22, text: "thanks!", reply_to_message: bare({ message_id: answerId, from: { id: SELF_ID, is_bot: true } }) }),
-    });
-    await waitFor(() => expect(fake.streamed).toHaveLength(3));
-    expect(fake.streamed[2]).toMatchObject({ thread: "20" });
+    hear({ message_id: 21, from: { id: 43, first_name: "Bo" }, text: "also the docs", reply_to_message: bare({ message_id: 20 }) });
+    hear({ message_id: 22, text: "thanks!", reply_to_message: bare({ message_id: answerId }) });
+    await waitFor(() => expect(streamed).toHaveLength(3));
+    expect(streamed.map(({ thread, mentioned }) => [thread, mentioned])).toEqual([
+        ["5/20", true],
+        ["5/20", true],
+        ["5/20", true],
+    ]);
 });
 
-test("a Stop press asks the daemon as the person who pressed it, and answers only them", async () => {
-    const calls: { method: string; body: object }[] = [];
-    const stops: object[] = [];
-    const fake = fakeCtx();
-    const stop = async (asked: object) => {
-        stops.push(asked);
-        return { stopped: true };
+// Telegram never hands a bot its own messages as updates nor lets it read the past, so history is what the gateway saw and posted.
+test("what the gateway watched and what we posted, answers and deliveries alike, is the history a later mention carries", async () => {
+    const { listener, dispatched, streamed, hear, sent } = listening();
+    hear({ message_id: 1, text: "the deploy went out at four" });
+    await waitFor(() => expect(dispatched).toHaveLength(1));
+    hear({ message_id: 2, text: `@${SELF_NAME} what happened?` });
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    // One entry per message a delivery took, into the thread it names.
+    await listener.deliver("-100123", `${"x".repeat(4_096)}tail`, "5/2");
+    expect(sent().slice(1).map((call) => call.body)).toMatchObject([
+        { chat_id: "-100123", message_thread_id: 5, reply_parameters: { message_id: 2 }, text: "x".repeat(4_096) },
+        { text: "tail" },
+    ]);
+    hear({ message_id: 3, text: `@${SELF_NAME} and now?` });
+    await waitFor(() => expect(streamed).toHaveLength(2));
+    const theirs = { author: { id: "42", name: "Ada Lovelace" }, timestamp: "2025-08-13T16:20:30.000Z" };
+    const ours = { author: { id: String(SELF_ID), name: SELF_NAME }, timestamp: expect.any(String), self: true };
+    expect(streamed.map(({ history }) => history)).toEqual([
+        [{ ...theirs, content: "the deploy went out at four" }],
+        [
+            { ...theirs, content: "the deploy went out at four" },
+            { ...theirs, content: `@${SELF_NAME} what happened?` },
+            { ...ours, content: "on it" },
+            { ...ours, content: "x".repeat(4_096) },
+            { ...ours, content: "tail" },
+        ],
+    ]);
+});
+
+test("an answer whose markup Telegram cannot read goes out as the words it was written in", async () => {
+    const { connection, calls } = listening();
+    const refusing: TelegramConnection = {
+        ...connection,
+        call: async (method, body) => {
+            if (body !== undefined && "parse_mode" in body) {
+                throw new TelegramApiError(400, "Bad Request: can't parse entities: unclosed tag");
+            }
+            return connection.call(method, body);
+        },
     };
-    const ctx = { ...fake.ctx, daemon: { ...fake.ctx.daemon, stop } };
-    const connection = fakeConnection(calls);
-    const listener = createTelegramListener(ctx, () => new Map([["token", connection]]));
-    listener.onUpdate(connection, { update_id: 1, callback_query: { id: "q1", from: { id: 42, first_name: "Ada" }, data: "stop:zz" } });
-    await waitFor(() => expect(calls.map((call) => call.method)).toEqual(["answerCallbackQuery"]));
-    // A token this process never handed out: that card's work is long over.
-    expect(calls[0]?.body).toEqual({ callback_query_id: "q1", text: "That one has already finished." });
-    expect(stops).toEqual([]);
+    await createTelegramListener(fakeCtx().ctx, () => new Map([["token", refusing]])).deliver("1", "**hi**");
+    expect(calls).toEqual([{ method: "sendMessage", body: { chat_id: "1", text: "**hi**" } }]);
+    await expect(createTelegramListener(fakeCtx().ctx, () => new Map()).deliver("1", "hi")).rejects.toThrow("no Telegram bot is connected");
 });
 
-test("added to a group, the bot says hello there; a private chat or someone else joining is no news", async () => {
-    const calls: { method: string; body: object }[] = [];
-    const fake = fakeCtx();
-    const connection = fakeConnection(calls);
-    const listener = createTelegramListener(fake.ctx, () => new Map([["token", connection]]));
-    const added = (chat: { id: number; type: string }, userId: number) => ({
-        update_id: 1,
-        my_chat_member: { chat, old_chat_member: { status: "left" }, new_chat_member: { status: "member", user: { id: userId } } },
-    });
-    listener.onUpdate(connection, added({ id: 5, type: "private" }, SELF_ID));
-    listener.onUpdate(connection, added({ id: -100999, type: "supergroup" }, 9));
-    listener.onUpdate(connection, added({ id: -100123, type: "supergroup" }, SELF_ID));
-    await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0]).toEqual({ method: "sendMessage", body: { chat_id: -100123, text: welcomeText(SELF_NAME) } });
+test("a card's Stop asks the daemon as the person who pressed it, and answers only them; an old card's has nothing to stop", async () => {
+    const stops: object[] = [];
+    const running = Promise.withResolvers<void>();
+    const { listener, connection, calls, hear } = listening(
+        { timing: { ...REPLY_TIMING, cardAfterMs: 0 } },
+        {
+            dispatchStreaming: async (_message, onFrame) => {
+                onFrame({ automationId: "a1", opened: { conversationId: "conv-1", link: "https://app.intentic.dev/?conversation=conv-1" } });
+                onFrame({ automationId: "a1", step: { id: "1", tool: "Read", kind: "read", target: "src/a<b>.ts", status: "running" } });
+                await running.promise;
+            },
+            stop: async (asked) => {
+                stops.push(asked);
+                return { stopped: true };
+            },
+        },
+    );
+    hear({ text: `@${SELF_NAME} rebuild the docs` });
+    const card = () => calls.find((call) => call.method === "sendMessage")?.body as { text: string; reply_markup: { inline_keyboard: { callback_data?: string }[][] } } | undefined;
+    await waitFor(() => expect(card()?.text).toContain("<code>src/a&lt;b&gt;.ts</code>"));
+    const press = (data: string) => listener.onUpdate(connection, { update_id: 1, callback_query: { id: "q1", from: { id: 43, first_name: "Bo" }, data } });
+    press(card()?.reply_markup.inline_keyboard[0]?.[0]?.callback_data ?? "");
+    press("stop:zz");
+    const answers = () => calls.filter((call) => call.method === "answerCallbackQuery").map((call) => call.body);
+    await waitFor(() => expect(answers()).toHaveLength(2));
+    expect(stops).toEqual([{ conversationId: "conv-1", author: { id: "43", name: "Bo" } }]);
+    expect(answers()).toContainEqual({ callback_query_id: "q1", text: "That one has already finished." });
+    running.resolve();
 });

@@ -14,43 +14,29 @@ const weekly = (percent: number, resetsIn: number, extra: Record<string, unknown
     ...extra,
 });
 
-describe(`poolPace`, () => {
-    it(`marks the share of the window still to run`, () => {
-        // Two days into a seven-day week: an even spend leaves 5/7.
-        expect(poolPace(weekly(10, 5 * 24 * HOUR), NOW)?.mark).toBeCloseTo((100 * 5) / 7);
-    });
+it.each([
+    // Two days into a seven-day week: an even spend leaves 5/7.
+    [`two days into a week`, weekly(10, 5 * 24 * HOUR), (100 * 5) / 7],
+    [`two hours into five`, { periodSeconds: 5 * HOUR, percent: 20, resetsAt: at(3 * HOUR) }, 60],
+    [`no reset`, { periodSeconds: WEEK, percent: 30, resetsAt: undefined }, undefined],
+    [`no length`, { periodSeconds: undefined, percent: 30, resetsAt: at(HOUR) }, undefined],
+    [`a spent pool`, weekly(100, 3 * 24 * HOUR), undefined],
+    [`a lapsed reading`, weekly(30, 3 * 24 * HOUR, { lapsedAt: at(-HOUR) }), undefined],
+    [`a pool no longer reported`, weekly(30, 3 * 24 * HOUR, { missingSince: at(-HOUR) }), undefined],
+    [`a reset further off than one window, a misread length`, weekly(30, WEEK + HOUR), undefined],
+    [`a window a minute old`, weekly(1, WEEK - 60), undefined],
+])(`marks the share of the window still to run, and nothing where there is no clock to read it against: %s`, (_case, pool, mark) => {
+    const drawn = poolPace(pool, NOW)?.mark;
+    if (mark === undefined) {
+        expect(drawn).toBeUndefined();
+    } else {
+        expect(drawn).toBeCloseTo(mark);
+    }
+});
 
-    it(`says when the sandbox has the pool running out, and nothing once that instant has gone by`, () => {
-        expect(poolPace(weekly(50, 6 * 24 * HOUR, { runsOutAt: at(24 * HOUR) }), NOW)?.runsOutAt).toBe(at(24 * HOUR));
-        expect(poolPace(weekly(50, 6 * 24 * HOUR, { runsOutAt: at(-60) }), NOW)?.runsOutAt).toBeUndefined();
-        // Spending ahead of the clock is the tick's to show; without an instant of the sandbox's there are no words.
-        expect(poolPace(weekly(50, 6 * 24 * HOUR), NOW)?.runsOutAt).toBeUndefined();
-    });
-
-    it(`reads a stated period`, () => {
-        // A five-hour window: two hours in, three to run.
-        expect(poolPace({ periodSeconds: 5 * HOUR, percent: 20, resetsAt: at(3 * HOUR) }, NOW)?.mark).toBeCloseTo(60);
-    });
-
-    it(`draws nothing when there is no clock to read it against`, () => {
-        expect(poolPace({ periodSeconds: WEEK, percent: 30, resetsAt: undefined }, NOW)).toBeUndefined();
-        expect(poolPace({ periodSeconds: undefined, percent: 30, resetsAt: at(HOUR) }, NOW)).toBeUndefined();
-    });
-
-    it(`draws nothing for a spent, lapsed or unreported pool`, () => {
-        expect(poolPace(weekly(100, 3 * 24 * HOUR, { runsOutAt: at(HOUR) }), NOW)).toBeUndefined();
-        expect(poolPace(weekly(30, 3 * 24 * HOUR, { lapsedAt: at(-HOUR) }), NOW)).toBeUndefined();
-        expect(poolPace(weekly(30, 3 * 24 * HOUR, { missingSince: at(-HOUR) }), NOW)).toBeUndefined();
-    });
-
-    it(`draws nothing for a reset further off than one window, which means a misread length`, () => {
-        expect(poolPace(weekly(30, WEEK + HOUR), NOW)).toBeUndefined();
-    });
-
-    it(`leaves the tick off a window minutes old, where it would sit on the bar's end`, () => {
-        expect(poolPace(weekly(20, WEEK - 6 * HOUR), NOW)?.mark).toBeGreaterThan(95);
-        expect(poolPace(weekly(1, WEEK - 60), NOW)).toBeUndefined();
-    });
+it(`says when the sandbox has the pool running out, and nothing once that instant has gone by`, () => {
+    expect(poolPace(weekly(50, 6 * 24 * HOUR, { runsOutAt: at(24 * HOUR) }), NOW)?.runsOutAt).toBe(at(24 * HOUR));
+    expect(poolPace(weekly(50, 6 * 24 * HOUR, { runsOutAt: at(-60) }), NOW)?.runsOutAt).toBeUndefined();
 });
 
 describe(`formatRunOut`, () => {

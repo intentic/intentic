@@ -62,7 +62,7 @@ export const standingOf = (id: string, facts: HarnessFacts): HarnessStanding => 
 };
 
 /** Every harness the listing names, the ones that can run now first, each in the listing's own order. */
-export const harnessesFrom = (facts: HarnessFacts): ComputerHarness[] => {
+const harnessesFrom = (facts: HarnessFacts): ComputerHarness[] => {
     const ids = [...new Set([...facts.native, ...facts.agents.map((agent) => agent.id), ...Object.keys(facts.loops ?? {})])];
     const all = ids.map((id) => ({
         id,

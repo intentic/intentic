@@ -4,7 +4,6 @@ import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
-import type { McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
 import { errorMessage } from "@intentic/base/errors";
 import { freePort as bindEphemeral } from "@intentic/base/fs";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -80,8 +79,8 @@ export const WEBMCP_LAUNCH_ARG = "--enable-blink-features=WebMCP";
 // that renders a game in software: a SwiftShader frame takes 1-3s, and a screenshot waits for one (82 "Timeout 5000ms
 // exceeded" screenshots, 52 clicks, types and waits in one sandbox's audit, 2026-11-03). 30s still ends a click on an
 // element that will never be there inside one call.
-export const ACTION_TIMEOUT_MS = 30_000;
-export const NAVIGATION_TIMEOUT_MS = 60_000;
+const ACTION_TIMEOUT_MS = 30_000;
+const NAVIGATION_TIMEOUT_MS = 60_000;
 
 // A key or wheel scroll lands before the tool answers, rather than animating for most of a second after it: read at
 // once, `End` on a long page still said scrollY 0 and 800ms later 8713 of 8803, which a benchmark took for keys never
@@ -150,7 +149,7 @@ export const writeBrowserConfig = async (
 // no snapshot names: a canvas or WebGL game, a map, a chart. Before them, a click there meant writing Playwright into
 // browser_run_code_unsafe (2026-11-30). The probe and its cache key carry the same list (browserToolSchemas), so a
 // list cached before a capability was added is never served.
-export const BROWSER_CAPS = ["vision"] as const;
+const BROWSER_CAPS = ["vision"] as const;
 const CAPS_ARGS = ["--caps", BROWSER_CAPS.join(",")];
 
 // Playwright keeps the last ten thousand requests a browser made and drops the rest, and V8 by default lets what is dropped
@@ -159,81 +158,41 @@ const CAPS_ARGS = ["--caps", BROWSER_CAPS.join(",")];
 // 480 MB, not 971, for 3 s more CPU on 26. A ceiling on the heap would do that too, and end the browser when it is met.
 const HEAP_ARGS = ["--heap-growing-percent=50"];
 
-// Points @playwright/mcp at our own installed Chromium via --executable-path, not a pinned dependency version.
-// Headed on Xvfb so it isn't fingerprinted as headless; --no-sandbox since the container is the isolation boundary.
-// --output-dir as the credential-free browser has it: without one, every auto-named screenshot, snapshot and console log
-// went to `.playwright-mcp/` under the daemon's cwd, the owner's main tree (1,870 files there by 2026-10-26).
-export const browserServerSpec = (
-    cli: string,
-    executablePath: string,
-    userDataDir: string,
-    stealthPath: string,
-    display: Display,
-    configPath: string,
-    outputDir: string,
-): McpServerConfig => ({
-    type: "stdio",
-    command: process.execPath,
-    args: [
-        ...HEAP_ARGS,
-        cli,
-        "--config",
-        configPath,
-        "--browser",
-        "chromium",
-        "--executable-path",
-        executablePath,
-        "--no-sandbox",
-        "--user-data-dir",
-        userDataDir,
-        "--init-script",
-        stealthPath,
-        "--output-dir",
-        outputDir,
-        ...CAPS_ARGS,
-    ],
-    env: { ...softwareRenderingEnv(process.env, executablePath), DISPLAY: display.name },
-    timeout: BROWSER_CALL_TIMEOUT_MS,
-});
-
-// --isolated keeps it credential-free and lets concurrent turns each have one, unlike a shared profile directory.
-// Headed like the logged-in browsers when there is a display; headless only with none.
-// No init script: this browser carries no identity, so there is nothing to disguise, and what it is mostly pointed at is
-// the agent's own localhost. The stealth script it used to get reported a seeded desktop GPU ("ANGLE (NVIDIA GeForce
-// GTX 1650 ...)") over SwiftShader, and agents benchmarking a game took that for the hardware it ran on (2026-11-03).
-export const isolatedBrowserSpec = (
-    cli: string,
-    executablePath: string,
-    outputDir: string,
-    display: Display | undefined,
-    configPath: string,
-): McpServerConfig => ({
-    type: "stdio",
-    command: process.execPath,
-    args: [
-        ...HEAP_ARGS,
-        cli,
-        "--config",
-        configPath,
-        "--browser",
-        "chromium",
-        "--executable-path",
-        executablePath,
-        "--no-sandbox",
-        "--isolated",
-        ...(display === undefined ? ["--headless"] : []),
-        "--output-dir",
-        outputDir,
-        ...CAPS_ARGS,
-    ],
-    // DISPLAY is stripped, not left unset, so a headless Chromium can't inherit one pointing at the wrong X server.
-    env:
-        display === undefined
-            ? Object.fromEntries(Object.entries(softwareRenderingEnv(process.env, executablePath)).filter(([key]) => key !== "DISPLAY"))
-            : { ...softwareRenderingEnv(process.env, executablePath), DISPLAY: display.name },
-    timeout: BROWSER_CALL_TIMEOUT_MS,
-    // Not alwaysLoad: tools stay out of the prompt until ToolSearch pulls them in; system append names the server.
-});
+/**
+ * One launched browser's @playwright/mcp. Points it at our own installed Chromium via --executable-path, not a pinned
+ * dependency version; --no-sandbox since the container is the isolation boundary. Headed on Xvfb where there is a
+ * display, so it isn't fingerprinted as headless. --output-dir: without one, every auto-named screenshot, snapshot and
+ * console log went to `.playwright-mcp/` under the daemon's cwd, the owner's main tree (1,870 files there by 2026-10-26).
+ */
+export const launchedBrowserSpec = (
+    { cli, executablePath }: BrowserRuntime,
+    at: { readonly configPath: string; readonly outputDir: string; readonly display: Display | undefined },
+    // Whose browser it is: its profile and disguise, or none of either.
+    own: readonly string[],
+): BrowserBackendSpec => {
+    // DISPLAY is stripped, not left as it is, so a headless Chromium can't inherit one pointing at the wrong X server.
+    const { DISPLAY: _inherited, ...env } = softwareRenderingEnv(process.env, executablePath);
+    return {
+        command: process.execPath,
+        args: [
+            ...HEAP_ARGS,
+            cli,
+            "--config",
+            at.configPath,
+            "--browser",
+            "chromium",
+            "--executable-path",
+            executablePath,
+            "--no-sandbox",
+            ...own,
+            ...(at.display === undefined ? ["--headless"] : []),
+            "--output-dir",
+            at.outputDir,
+            ...CAPS_ARGS,
+        ],
+        env: { ...env, ...opt("DISPLAY", at.display?.name) },
+    };
+};
 
 // The socket already answered apps/app-attach.ts's probe, so a slow attach is a busy app, not a closed port.
 const APP_ATTACH_TIMEOUT_MS = 15_000;
@@ -314,17 +273,12 @@ const holdFor = ({ key, profile }: BackendHolds, browser: AgentBrowser): (() => 
     };
 };
 
-const backendOf = (spec: McpServerConfig, holds?: BackendHolds): BrowserBackendSpec | { readonly refusal: string } =>
-    spec.type === "stdio"
-        ? {
-              command: spec.command,
-              args: spec.args ?? [],
-              env: spec.env ?? {},
-              ...opt("support", holds === undefined ? undefined : { hold: (browser: AgentBrowser) => holdFor(holds, browser), standing: () => displayAnswers(holds.display) }),
-          }
-        : { refusal: "the browser server came back with a transport nothing here can spawn" };
+const held = (spec: BrowserBackendSpec, holds: BackendHolds): BrowserBackendSpec => ({
+    ...spec,
+    support: { hold: (browser) => holdFor(holds, browser), standing: () => displayAnswers(holds.display) },
+});
 
-export const NO_BROWSER_TOOLS: BrowserTurnTools = { servers: [], accounts: {}, ports: {}, passkeys: {} };
+const NO_BROWSER_TOOLS: BrowserTurnTools = { servers: [], accounts: {}, ports: {}, passkeys: {} };
 
 const schemaCache = createSchemaCache();
 
@@ -368,16 +322,20 @@ export const prepareBrowserOwner = async (
         // WebGPU on SwiftShader here and not on the signed-in profiles: this is the browser an agent tests its own game
         // in, and a signed-in profile presents desktop Linux Chrome, where WebGPU is off and a SwiftShader adapter beside
         // its disguised WebGL renderer would contradict it.
-        return backendOf(
-            isolatedBrowserSpec(
-                runtime.cli,
-                runtime.executablePath,
-                browserOutputDir(root),
-                webDisplay,
-                await writeBrowserConfig(ANONYMOUS_BROWSER_SERVER, port, undefined, webDisplay, undefined, [WEBMCP_LAUNCH_ARG, ...SOFTWARE_WEBGPU_ARGS]),
-            ),
-            webDisplay === undefined ? undefined : { key: ANONYMOUS_BROWSER_SERVER, display: webDisplay, profile: false },
+        // --isolated keeps it credential-free and lets concurrent turns each have one, unlike a shared profile directory. No
+        // init script: with no identity there is nothing to disguise, and what it is mostly pointed at is the agent's own
+        // localhost. The stealth script it used to get reported a seeded desktop GPU over SwiftShader, and agents
+        // benchmarking a game took that for the hardware it ran on (2026-11-03).
+        const spec = launchedBrowserSpec(
+            runtime,
+            {
+                configPath: await writeBrowserConfig(ANONYMOUS_BROWSER_SERVER, port, undefined, webDisplay, undefined, [WEBMCP_LAUNCH_ARG, ...SOFTWARE_WEBGPU_ARGS]),
+                outputDir: browserOutputDir(root),
+                display: webDisplay,
+            },
+            ["--isolated"],
         );
+        return webDisplay === undefined ? spec : held(spec, { key: ANONYMOUS_BROWSER_SERVER, display: webDisplay, profile: false });
     }
     // One agent at a time: another's browser on this account is waited for, or named.
     const userDataDir = await launchSessionDir(root, owner);
@@ -406,18 +364,12 @@ export const prepareBrowserOwner = async (
     const exit = bound?.exit;
     // One device per owner (fingerprint.ts); a bound profile's clock matches its exit's country, not the sandbox's.
     const fingerprint = await browserFingerprint(root, owner, exit?.place);
-    return backendOf(
-        browserServerSpec(
-            runtime.cli,
-            runtime.executablePath,
-            userDataDir,
-            await ensureStealthScript(root, owner, fingerprint),
-            display,
-            await writeBrowserConfig(owner, port, fingerprint, display, exit),
-            browserOutputDir(root),
-        ),
-        { key: owner, display, profile: true },
+    const spec = launchedBrowserSpec(
+        runtime,
+        { configPath: await writeBrowserConfig(owner, port, fingerprint, display, exit), outputDir: browserOutputDir(root), display },
+        ["--user-data-dir", userDataDir, "--init-script", await ensureStealthScript(root, owner, fingerprint)],
     );
+    return held(spec, { key: owner, display, profile: true });
 };
 
 // One router, and one backend per profile owner behind it: identities share one with born accounts; two standalone get

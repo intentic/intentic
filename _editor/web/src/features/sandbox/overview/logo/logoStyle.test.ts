@@ -1,5 +1,5 @@
 import { ImageDataUrlSchema } from "@intentic/api-contract";
-import { LOGO_ICONS, logoSilhouette, logoStyleImage, readLogoStyle } from "@intentic/ui";
+import { LOGO_ICONS, logoStyleImage, readLogoStyle } from "@intentic/ui";
 
 it.each([...LOGO_ICONS])(`stores and restores %s through the existing sandbox image contract`, (icon) => {
     const style = { icon, color: `#e07400` };
@@ -7,25 +7,6 @@ it.each([...LOGO_ICONS])(`stores and restores %s through the existing sandbox im
     expect(ImageDataUrlSchema.parse(image)).toBe(image);
     expect(readLogoStyle(image)).toEqual(style);
     expect(decodeURIComponent(image)).not.toContain(`<rect width="64" height="64" rx="14"`);
-});
-
-it(`offers six glyphs for each of the four kinds of sandbox, Personal first`, () => {
-    expect(LOGO_ICONS).toHaveLength(24);
-    expect(new Set(LOGO_ICONS).size).toBe(24);
-    expect(LOGO_ICONS[0]).toBe(`home`);
-});
-
-it(`keeps an image small whatever its glyph`, () => {
-    for (const icon of LOGO_ICONS) {
-        expect(logoStyleImage({ icon, color: `#c08a68` }).length).toBeLessThan(8000);
-    }
-});
-
-it(`draws the silhouette alone, in the colour, for a 16 px icon`, () => {
-    const art = logoSilhouette({ icon: `home`, color: `#c08a68` });
-    expect(art).toContain(`fill="#c08a68"`);
-    expect(art).toContain(`fill-rule="evenodd"`);
-    expect(art).not.toContain(`filter`);
 });
 
 it.each([

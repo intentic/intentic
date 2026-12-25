@@ -70,12 +70,14 @@ const extensionOf = (mimetype: string | null | undefined): string => {
     return subtype === undefined || subtype === "" ? "bin" : subtype.replace("jpeg", "jpg");
 };
 
-// Filename a raw message's media should be saved as; a document keeps its own name, others use kind plus extension.
+// Filename a raw message's media should be saved as; a document keeps its own name, others use kind plus extension. The
+// sender chose that name, so only its last part counts: one with directories in it would be written outside the media dir.
 export const mediaNameOf = (raw: WaRawMessage): string | undefined => {
     const inner = unwrap(raw.message);
     const document = inner?.documentMessage;
     if (document !== undefined && document !== null) {
-        return document.fileName ?? `document.${extensionOf(document.mimetype)}`;
+        const own = basename((document.fileName ?? "").replaceAll("\\", "/"));
+        return own === "" || own === ".." ? `document.${extensionOf(document.mimetype)}` : own;
     }
     const slots = [
         ["photo", inner?.imageMessage],

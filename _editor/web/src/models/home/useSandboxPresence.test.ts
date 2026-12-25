@@ -33,24 +33,16 @@ afterEach(() => {
     delete window.__INTENTIC_LOCAL_HOST__;
 });
 
-it(`draws what the workspace told the app, and follows it as it changes`, () => {
-    const told = ref<readonly DesktopPresence[]>([{ id: `up`, presence: `working`, needsYou: 2, working: 1 }]);
+it(`draws what the workspace told the app as it changes, and goes by the platform's list for what it has not read`, () => {
+    const told = ref<readonly DesktopPresence[]>([{ id: `up`, presence: `working`, needsYou: 2, working: 1 }, { id: `down`, presence: `unknown` }]);
     const presence = inLocalWindow(told);
-
     expect(presence.value.get(`up`)).toEqual({ id: `up`, presence: `working`, needsYou: 2, working: 1 });
+    expect(presence.value.get(`down`)?.presence).toBe(`asleep`);
 
     told.value = [{ id: `up`, presence: `asleep` }];
-
     expect(presence.value.get(`up`)).toEqual({ id: `up`, presence: `asleep` });
 });
 
-it(`goes by the platform's list for a sandbox the workspace has not read, and in an app that carries no word of it`, () => {
-    // Not in the told list, or told as not known yet.
-    const presence = inLocalWindow(ref<readonly DesktopPresence[]>([{ id: `down`, presence: `unknown` }]));
-    const words = () => [...presence.value.values()].map((box) => [box.id, box.presence]);
-    expect(words()).toEqual([[`up`, `unknown`], [`down`, `asleep`]]);
-    stop();
-
-    const bare = inLocalWindow();
-    expect([...bare.value.values()].map((box) => [box.id, box.presence])).toEqual([[`up`, `unknown`], [`down`, `asleep`]]);
+it(`goes by the platform's list in an app that carries no word of the workspace's`, () => {
+    expect([...inLocalWindow().value.values()].map((box) => [box.id, box.presence])).toEqual([[`up`, `unknown`], [`down`, `asleep`]]);
 });

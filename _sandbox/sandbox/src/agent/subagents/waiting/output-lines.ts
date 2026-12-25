@@ -102,8 +102,8 @@ const lastLines = (data: Buffer, end: number, lastNumber: number, count: number)
     return lines;
 };
 
-// Counts newline bytes in data[0, end).
-const newlines = (data: Buffer, end: number): number => {
+/** Counts newline bytes in data[0, end). */
+export const newlines = (data: Buffer, end: number): number => {
     let count = 0;
     for (let at = data.indexOf(NEWLINE); at !== -1 && at < end; at = data.indexOf(NEWLINE, at + 1)) {
         count += 1;

@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { execBounded } from "@intentic/base/process";
 import { errorMessage } from "@intentic/base/errors";
 import { z } from "zod";
+import { encodedCommand } from "../power/windows-reading.js";
 
 /* WAS THAT PAUSE A SLEEP OR A FREEZE (2026-11-02). The watchdog's Worker sees the agent paused when its own checks come
    back far apart or the wall clock runs ahead, and says so at once (watchdog.ts). It cannot say why: Windows' monotonic
@@ -62,7 +63,6 @@ export const classifyPause = (
     windows: boolean,
     events: readonly PowerEvent[] | undefined,
     why = "no answer",
-    slackMs = POWER_EVENT_SLACK_MS,
 ): PauseVerdict => {
     if (!windows) {
         return pause.held ? { kind: "freeze", why: "monotonic" } : { kind: "sleep-or-clock" };
@@ -70,7 +70,7 @@ export const classifyPause = (
     if (events === undefined) {
         return { kind: "unknown", why: `the Windows event log did not answer (${why})` };
     }
-    const inside = [...events].sort((a, b) => a.at - b.at).filter((event) => event.at >= pause.from - slackMs && event.at <= pause.to + slackMs);
+    const inside = [...events].sort((a, b) => a.at - b.at).filter((event) => event.at >= pause.from - POWER_EVENT_SLACK_MS && event.at <= pause.to + POWER_EVENT_SLACK_MS);
     if (inside.length > 0) {
         // The first going down, and the last coming back, the troubleshooter's wake first, its time being the wake's.
         const down = inside.find((event) => event.kind === "sleep");
@@ -84,7 +84,7 @@ export const classifyPause = (
 const thousands = (value: number): string => String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
 // "; memory: 1,065 MB free of 32,405 MB, 2,300 pages/s paging", or nothing when nothing was read. Pure.
-export const memoryPhrase = (memory: MemoryReading): string => {
+const memoryPhrase = (memory: MemoryReading): string => {
     const parts = [
         ...(memory.freeMb === undefined ? [] : [`${thousands(memory.freeMb)} MB free${memory.totalMb === undefined ? "" : ` of ${thousands(memory.totalMb)} MB`}`]),
         ...(memory.paging === undefined ? [] : [`${thousands(memory.paging)} pages/s paging`]),
@@ -115,7 +115,7 @@ const verdictText = (verdict: PauseVerdict): string => {
 };
 
 // The line that follows the watchdog's pause line, in the same style. Pure.
-export const pauseCauseLine = (pause: PauseReport, verdict: PauseVerdict, memory: MemoryReading, at: Date): string =>
+const pauseCauseLine = (pause: PauseReport, verdict: PauseVerdict, memory: MemoryReading, at: Date): string =>
     `[${at.toISOString()}] watchdog: the ${pause.seconds} s pause from ${new Date(pause.from).toISOString()} ${verdictText(verdict)}${memoryPhrase(memory)}\n`;
 
 // ---- Windows: one PowerShell for both questions, its start being most of the cost on a machine that is paging.
@@ -135,9 +135,6 @@ const windowsScript = (from: number, to: number): string =>
         "Start-Sleep -Seconds 4",
         `try { Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = ${PROVIDERS}; Id = 1, 42, 107, 506, 507; StartTime = [DateTimeOffset]::FromUnixTimeMilliseconds(${Math.round(from)}).LocalDateTime; EndTime = [DateTimeOffset]::FromUnixTimeMilliseconds(${Math.round(to)}).LocalDateTime } | ForEach-Object { "event|$($_.ProviderName)|$($_.Id)|$($_.TimeCreated.ToUniversalTime().ToString('o'))" } } catch { if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { 'events|none' } else { "events-error|$($_.Exception.Message)" } }`,
     ].join("; ");
-
-// PowerShell's -EncodedCommand (UTF-16LE, base64): the script's quotes reach it untouched by any command-line quoting.
-const encodedCommand = (script: string): string => Buffer.from(script, "utf16le").toString("base64");
 
 const powerKind = (provider: string, id: number): PowerEvent | undefined => {
     if (provider === "Microsoft-Windows-Kernel-Power") {
@@ -226,10 +223,10 @@ const WINDOWS_TIMEOUT_MS = 60_000;
 const withTotal = (memory: MemoryReading, totalMb: number): MemoryReading => (memory.freeMb === undefined ? memory : { ...memory, totalMb });
 
 // The follow-up line for a pause: never throws, and ends within about a minute.
-export const explainPause = async (pause: PauseReport, platform: NodeJS.Platform = process.platform): Promise<string> => {
+export const explainPause = async (pause: PauseReport): Promise<string> => {
     const totalMb = Math.round(totalmem() / 1024 / 1024);
     try {
-        if (platform === "win32") {
+        if (process.platform === "win32") {
             let answer: WindowsAnswer;
             try {
                 const { stdout } = await execBounded(
@@ -244,7 +241,7 @@ export const explainPause = async (pause: PauseReport, platform: NodeJS.Platform
             return pauseCauseLine(pause, classifyPause(pause, true, answer.events, answer.why), withTotal(answer.memory, totalMb), new Date());
         }
         // macOS's free figure leaves out the memory it would hand back at once, and reads as always short: left out.
-        const memory = platform === "linux" ? await linuxMemory() : NO_MEMORY;
+        const memory = process.platform === "linux" ? await linuxMemory() : NO_MEMORY;
         return pauseCauseLine(pause, classifyPause(pause, false, undefined), withTotal(memory, totalMb), new Date());
     } catch (error) {
         return pauseCauseLine(pause, { kind: "unknown", why: errorMessage(error) }, NO_MEMORY, new Date());

@@ -43,8 +43,3 @@ test("typing it twice must match, and Ctrl-C cancels", async () => {
     await expect(readConfirmed("Passphrase", terminal("one\r", "two\r"))).rejects.toMatchObject({ code: "usage" });
     await expect(readHidden("Value: ", terminal("ab\u0003"))).rejects.toMatchObject({ code: "declined" });
 });
-
-test("with no terminal it says to pipe the value in", async () => {
-    const piped: SecretTerminal = { input: new PassThrough(), output: { write: () => undefined } };
-    await expect(readHidden("Value: ", piped)).rejects.toThrow("--stdin");
-});

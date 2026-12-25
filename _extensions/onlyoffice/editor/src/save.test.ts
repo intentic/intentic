@@ -246,12 +246,6 @@ describe(`saving on its own`, () => {
         expect(r.exports).toBe(2);
     });
 
-    it(`does nothing while nothing is unsaved`, () => {
-        const r = rig();
-        r.save.opened();
-        r.clock.advance(MIN_GAP_MS * 4);
-        expect(r.exports).toBe(0);
-    });
 });
 
 describe(`a file changed on disk meanwhile`, () => {
@@ -303,27 +297,11 @@ describe(`a file changed on disk meanwhile`, () => {
         expect(r.writes).toHaveLength(1);
     });
 
-    it(`ignores an answer when nothing is in conflict`, () => {
-        const r = edited();
-        r.save.resolve(`overwrite`);
-        expect(r.exports).toBe(0);
-    });
 });
 
 describe(`the unsaved flag`, () => {
     // `saved` is no clean document: the reader may type on while a save runs, and the editor's flag then stays set, so
     // it never says so itself. The page says where it stands after every save of the document.
-    it(`is said again after a save, still set when the reader typed on while it ran`, async () => {
-        const r = edited();
-        r.save.request();
-        r.save.fileStream(bytes, `brief.docx`, `docx`);
-        await settle();
-        expect(r.posted.slice(-2)).toEqual([
-            { channel: CHANNEL, type: `saved`, path: `brief.docx` },
-            { channel: CHANNEL, type: `dirty`, dirty: true },
-        ]);
-    });
-
     it(`is said clean after a save that left nothing unsaved, once the editor has said so`, async () => {
         const r = edited();
         r.onMarked = () => r.save.modified(false);

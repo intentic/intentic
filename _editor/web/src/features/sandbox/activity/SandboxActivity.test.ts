@@ -52,8 +52,6 @@ const shown = (el: HTMLElement): string[] => [...el.querySelectorAll(`[data-part
 // The page's parts, not its Simple | Advanced switch (drawn here by the page itself, as no hub holds it).
 const tabs = (el: HTMLElement): string[] =>
     [...el.querySelectorAll(`button[role="tab"]`)].filter((button) => button.closest(`[data-detail-switch]`) === null).map((button) => button.textContent?.trim() ?? ``);
-const detailSwitch = (el: HTMLElement, level: `Simple` | `Advanced`): HTMLButtonElement | undefined =>
-    [...el.querySelectorAll<HTMLButtonElement>(`[data-detail-switch] button`)].find((button) => button.textContent?.trim() === level);
 
 afterEach(() => {
     app?.unmount();
@@ -61,19 +59,6 @@ afterEach(() => {
     document.body.innerHTML = ``;
     canShip.value = true;
     hiddenAgent.value = false;
-});
-
-// Simple is the turns alone; Advanced puts the records beside them.
-it(`opens on the turns alone, and Advanced puts the records beside them`, async () => {
-    const { el } = await mount();
-    expect(shown(el)).toEqual([`turns`]);
-    expect(tabs(el)).toEqual([]);
-    detailSwitch(el, `Advanced`)?.click();
-    await waitFor(() => expect(tabs(el)).toEqual([`Turns`, `Commands checked`, `Personal data`]));
-    expect(shown(el)).toEqual([`turns`]);
-    // The level is this browser's, kept across the cases below: put back.
-    detailSwitch(el, `Simple`)?.click();
-    await waitFor(() => expect(tabs(el)).toEqual([]));
 });
 
 // The audit log was Activity's last part from 2026-10-17 to 2026-12-20: a link from then lands on its own page in
@@ -103,17 +88,11 @@ it(`keeps every record when the extension is switched off, and says where the tu
     await waitFor(() => expect(el.querySelector(`a[href="${settingsAt(`extensions`)}"]`)).not.toBeNull());
 });
 
-it(`shows a member their turns alone, with no strip to pick from and no switch that would add nothing`, async () => {
-    canShip.value = false;
-    const { el } = await mount({ section: `commands` });
-    expect(shown(el)).toEqual([`turns`]);
-    expect(tabs(el)).toEqual([]);
-    expect(el.querySelector(`[data-detail-switch]`)).toBeNull();
-});
-
-// With both settings pages hidden, Advanced would add nothing: no tabs, and no switch.
-it(`leaves out the records whose pages an organisation hides`, async () => {
-    hiddenAgent.value = true;
+// A level or a tab that would add nothing is not offered: to a member below maintainer, or where an organisation hides both
+// settings pages.
+it.each([`a member`, `an organisation that hides the pages`])(`shows %s the turns alone, even at a record's own address`, async (who) => {
+    canShip.value = who !== `a member`;
+    hiddenAgent.value = who !== `a member`;
     const { el } = await mount({ section: `commands` });
     expect(shown(el)).toEqual([`turns`]);
     expect(tabs(el)).toEqual([]);

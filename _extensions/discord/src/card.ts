@@ -8,26 +8,16 @@ import type { MessageBody } from "./discord-rest.js";
 // (connector-runtime's statusCardOf); this file is only how Discord draws it. Pure: the same progress always draws the
 // same card.
 
-export { type CardView, PLAN_SHOWN, type ProgressDetail, progressDetailOf, STEPS_SHOWN, STOP_BUTTON, stopTarget } from "@intentic/connector-runtime";
-
-const COLORS = {
+const COLOR_OF = {
     working: 0x5865f2,
     done: 0x57f287,
     failed: 0xed4245,
-    waiting: 0xf0b232,
+    "not-started": 0xed4245,
+    held: 0xf0b232,
+    queued: 0xf0b232,
+    stopping: 0x80848e,
     stopped: 0x80848e,
-} as const;
-
-const COLOR_OF = {
-    working: COLORS.working,
-    done: COLORS.done,
-    failed: COLORS.failed,
-    "not-started": COLORS.failed,
-    held: COLORS.waiting,
-    queued: COLORS.waiting,
-    stopping: COLORS.stopped,
-    stopped: COLORS.stopped,
-    "not-run": COLORS.stopped,
+    "not-run": 0x80848e,
 } as const satisfies Record<CardState, number>;
 
 // Inline code that cannot be closed early by a backtick in what it quotes.

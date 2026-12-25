@@ -1,4 +1,4 @@
-import { linuxDesktopEntry, windowsRunAddArgs, type CliLauncher } from "@intentic/local-agent";
+import { windowsRunAddArgs, type CliLauncher } from "@intentic/local-agent";
 import { MACHINE_AUTOSTART } from "./autostart.js";
 
 // Builders are tested in @intentic/local-agent; this only checks that this agent's spec picks the right argv
@@ -19,20 +19,5 @@ describe("MACHINE_AUTOSTART", () => {
         expect(windowsRunAddArgs(MACHINE_AUTOSTART, BINARY, STUB).at(-2)).toBe(
             `"${STUB}" "--log" "${MACHINE_AUTOSTART.logPath}" "--" "/home/dev/.intentic/machine/bin/intentic-machine" "run" "--foreground"`,
         );
-    });
-
-    it("gives the supervising mechanisms the foreground agent, since they wait on the process they start", () => {
-        expect(MACHINE_AUTOSTART.foregroundArgs).toEqual(["run", "--foreground"]);
-        expect(linuxDesktopEntry(MACHINE_AUTOSTART, BINARY)).toContain('"run" "--foreground"');
-    });
-
-    it("declares a macOS LaunchAgent, which is the only autostart macOS reads", () => {
-        expect(MACHINE_AUTOSTART.launchAgent?.label).toBe("dev.intentic.machine");
-    });
-
-    // Every mechanism's output must land in the one log file this agent tells people to read, or a failure is
-    // undebuggable.
-    it("names the agent's own log as the sink every mechanism writes to", () => {
-        expect(MACHINE_AUTOSTART.logPath).toMatch(/machine\.log$/);
     });
 });

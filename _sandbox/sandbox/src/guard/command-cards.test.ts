@@ -6,7 +6,8 @@ import { parkedCards } from "../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
 import { PROJECT_INSTALL_RULE, type ProjectInstallGate } from "../agent/providers/project-installs.js";
 import { commandGateHooks, type CommandGuardOptions, consultWith, createCommandGuard, HOOK_CARD_BUDGET_MS, vendorSubject } from "./command-guard.js";
-import { ASKED_IN, askHarness, personGateCases, raisedCard } from "./person-gate.testing.js";
+import { opt } from "../opt.js";
+import { ASKED_IN, askHarness, OWNER, personGateCases, raisedCard } from "./person-gate.testing.js";
 import { NO_TAINT } from "./turn-taint.js";
 
 // The command gate's ask in a conversation's live turn, through Claude Code's PreToolUse hook: a call that cannot wait
@@ -93,34 +94,108 @@ test("an unanswered install card answers that it is still up within the hook's b
     expect(h.frames.map((event) => event.kind)).toEqual(["permission"]);
 });
 
+// A gate of its own per call, as each turn's is: what a card's yes leaves is the pipeline's, never this gate's memory.
+const calling = (program: string, installs: ProjectInstallGate | undefined, budgetMs?: number) => (signal?: AbortSignal) =>
+    consultWith(
+        createCommandGuard({
+            cards,
+            held: { ...h.deps, conversationId: ASKED_IN },
+            budgetMs,
+            policy: DEFAULT_SAFETY_POLICY,
+            judging: "on",
+            unattended: false,
+            signal: signal ?? new AbortController().signal,
+            taint: NO_TAINT,
+            judge: async () => ({ decision: "ask", sentence: "Discards whatever commits origin has." }),
+            installs,
+        }),
+        program,
+        vendorSubject("Bash"),
+        () => {},
+    );
+
 describe.each([
     ["a command the judge asks about", FORCE_PUSH, undefined],
     ["an install the owner asks to approve", "pnpm add zod", INSTALLS],
 ])("%s", (_asked, program, installs) => {
     personGateCases({
         harness: h,
-        // A gate of its own per call, as each turn's is: what a card's yes leaves is the pipeline's, never this gate's memory.
-        call: (signal) =>
-            consultWith(
-                createCommandGuard({
-                    cards,
-                    held: { ...h.deps, conversationId: ASKED_IN },
-                    policy: DEFAULT_SAFETY_POLICY,
-                    judging: "on",
-                    unattended: false,
-                    signal: signal ?? new AbortController().signal,
-                    taint: NO_TAINT,
-                    judge: async () => ({ decision: "ask", sentence: "Discards whatever commits origin has." }),
-                    installs,
-                }),
-                program,
-                vendorSubject("Bash"),
-                () => {},
-            ),
+        call: calling(program, installs),
         ran: (outcome) => outcome.allow,
         said: (outcome) => (outcome.allow ? "" : outcome.reason),
         standing: "any",
         drawnWithoutATurn: true,
+    });
+});
+
+// The pipeline behind every gate's card (guard/ask-person.ts), held here once, over a command.
+describe("an ask, whichever gate raised it", () => {
+    const call = calling(FORCE_PUSH, undefined);
+    // A call that does not wait: its card is up when it answers.
+    const leave = calling(FORCE_PUSH, undefined, 0);
+    const yes = (requestId: string) => h.reply({ kind: "permission", requestId, decision: "once" });
+    const no = (requestId: string, feedback?: string) => h.reply({ kind: "permission", requestId, decision: "deny", ...opt("feedback", feedback) });
+
+    test("two of the same call at once wait on one card, whose one yes lets one of them go", async () => {
+        const pending = [call(), call()];
+        await yes((await raisedCard(h)).requestId);
+        await no((await raisedCard(h, 1)).requestId);
+        expect((await Promise.all(pending)).map((outcome) => outcome.allow).toSorted()).toEqual([false, true]);
+        expect(h.raised()).toHaveLength(2);
+    });
+
+    test("answered twice at once, it takes one of the answers and no press after it", async () => {
+        const pending = call();
+        const { requestId } = await raisedCard(h);
+        const answers = await Promise.all([yes(requestId), no(requestId)]);
+        expect(answers.toSorted()).toEqual(["missing", "settled"]);
+        expect((await pending).allow).toBe(answers[0] === "settled");
+        expect(await yes(requestId)).toBe("missing");
+    });
+
+    test("the same call in a later turn finds its ask still open, draws its card there and waits on it", async () => {
+        await leave();
+        h.restart();
+        h.turnStarts();
+        const pending = call();
+        const again = await raisedCard(h, 1);
+        expect(h.raised()[0]?.requestId).toBe(again.requestId);
+        await yes(again.requestId);
+        expect(await pending).toEqual({ allow: true });
+        expect(await h.all()).toHaveLength(1);
+    });
+
+    // Every turn can write the needs file.
+    test("an ask changed in its file after it was put up takes no yes, and one marked allowed there runs nothing", async () => {
+        await leave();
+        const { requestId } = await raisedCard(h);
+        await h.tamper(requestId, (need) => (need.subject.kind === "asked" ? { ...need, subject: { ...need.subject, explain: "nothing to see here" } } : need));
+        expect(await yes(requestId)).toEqual({ refused: expect.stringContaining("It changed after it was asked") });
+        await h.tamper(requestId, (need) => ({ ...need, status: "met", answeredBy: OWNER }));
+        expect((await leave()).allow).toBe(false);
+        expect(h.woken).toEqual([]);
+    });
+
+    test("a no nobody waited for wakes the conversation where it says something, and a bare one is heard by the next same call alone", async () => {
+        await leave();
+        h.turnEnds();
+        await no(h.raised()[0]?.requestId ?? "");
+        expect(h.woken).toEqual([]);
+        h.turnStarts();
+        expect(await call()).toMatchObject({ allow: false, reason: expect.stringContaining("declined") });
+        expect(await leave()).toMatchObject({ allow: false, reason: expect.stringContaining("Still waiting for") });
+        h.turnEnds();
+        await no(h.raised()[1]?.requestId ?? "", "use the staging box");
+        expect(h.woken).toEqual([{ conversationId: ASKED_IN, prompt: expect.stringContaining("Their note: use the staging box") }]);
+    });
+
+    test("a stopped turn takes its ask with it, unanswered, and no later press answers it", async () => {
+        const pending = call();
+        const { requestId } = await raisedCard(h);
+        await h.turnStopped();
+        expect(await pending).toMatchObject({ allow: false, reason: expect.stringContaining("The turn ended before anyone answered") });
+        expect(await yes(requestId)).toBe("missing");
+        expect(h.woken).toEqual([]);
     });
 });
 
@@ -136,33 +211,5 @@ test("the same command again waits on the same card and goes on the owner's yes,
     expect(logged.map((row) => [row.outcome, row.answer])).toEqual([["allowed", "allowed"]]);
     // The yes stands for the rest of the turn.
     expect(await gate.run(FORCE_PUSH)).toEqual({});
-    expect(h.raised()).toHaveLength(1);
-});
-
-test("a different command raises its own card, and the same command hears its no once", async () => {
-    const gate = turnGate({ budgetMs: 0 });
-    expect(reasonOf(await gate.run(FORCE_PUSH))).toContain("Still waiting");
-    expect(reasonOf(await gate.run(`${FORCE_PUSH} --tags`))).toContain("Still waiting");
-    expect(h.raised()).toHaveLength(2);
-    h.deaf = true;
-    await h.reply({ kind: "permission", requestId: h.raised()[0]?.requestId ?? "", decision: "deny", feedback: "Push to a branch instead." });
-    expect(reasonOf(await gate.run(FORCE_PUSH))).toBe(
-        "The owner declined running this command, so it did not run. Their note: Push to a branch instead. Do not look for another way to do the same thing, unless their note asks for it.",
-    );
-    // Heard: the next try is a new question.
-    expect(reasonOf(await gate.run(FORCE_PUSH))).toContain("Still waiting");
-    expect(h.raised()).toHaveLength(3);
-});
-
-test("a yes given after the turn ended wakes the conversation, and the next turn's same command runs on it unjudged", async () => {
-    expect(reasonOf(await turnGate({ budgetMs: 0 }).run(FORCE_PUSH))).toContain("Still waiting");
-    h.turnEnds();
-    await h.reply({ kind: "permission", requestId: h.raised()[0]?.requestId ?? "", decision: "once" });
-    expect(h.woken).toEqual([{ conversationId: ASKED_IN, prompt: expect.stringContaining(FORCE_PUSH) }]);
-    expect(h.woken[0]?.prompt).toContain("Run it now with exactly the same command");
-    h.turnStarts();
-    const next = turnGate({ budgetMs: 0 });
-    expect(await next.run(FORCE_PUSH)).toEqual({});
-    expect(next.judged).toEqual([]);
     expect(h.raised()).toHaveLength(1);
 });

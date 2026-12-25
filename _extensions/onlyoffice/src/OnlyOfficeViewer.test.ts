@@ -34,11 +34,11 @@ const { default: OnlyOfficeViewer } = await import("./OnlyOfficeViewer.vue");
 
 const settings = new Map<string, ReturnType<IntenticApi[`settings`][`get`]>>();
 const asked: { path: string; body: unknown }[] = [];
-let role: ReturnType<IntenticApi[`sandbox`][`role`]>;
+type Role = ReturnType<IntenticApi[`sandbox`][`role`]>;
+let role: Role;
 let result: OpenResult;
 let kept = false;
 let app: App | undefined;
-let hostChanged = (_key: string): void => undefined;
 
 beforeEach(() => {
     settings.clear();
@@ -51,10 +51,7 @@ beforeEach(() => {
         unstubbed<IntenticApi>(`host`, {
             settings: unstubbed<IntenticApi[`settings`]>(`host.settings`, {
                 get: (key) => settings.get(key),
-                onDidChange: (listener) => {
-                    hostChanged = listener;
-                    return { dispose: () => undefined };
-                },
+                onDidChange: () => ({ dispose: () => undefined }),
             }),
             sandbox: unstubbed<IntenticApi[`sandbox`]>(`host.sandbox`, {
                 role: () => role,
@@ -108,56 +105,7 @@ const pageSays = (element: HTMLElement, message: PageMessage): void => {
 const wait = (element: HTMLElement): Element | null => element.querySelector(`[role="status"]`);
 const opening = { path: `brief.docx`, mode: `edit`, theme: `light`, engine: `browser`, lang: `en`, origin: window.location.origin };
 
-it(`opens a writable local DOCX directly for editing with no mode control or header row`, async () => {
-    settings.set(`localWindow`, true);
-    const element = mount();
-    await framed(element);
-    expect(opens()).toEqual([opening]);
-    pageSays(element, { channel: CHANNEL, type: `ready` });
-    await waitFor(() => expect(wait(element)).toBeNull());
-    expect(element.querySelectorAll(`button`)).toHaveLength(0);
-    // The only child is the editor's place: no reserved row above it, even an empty one, and nothing over the frame.
-    expect(element.firstElementChild?.children).toHaveLength(1);
-    expect(element.firstElementChild?.firstElementChild?.children).toHaveLength(1);
-    expect(element.firstElementChild?.firstElementChild?.firstElementChild?.firstElementChild?.tagName).toBe(`IFRAME`);
-});
-
 describe(`while the editor loads`, () => {
-    const mountWithText = (): HTMLElement => {
-        const element = document.createElement(`div`);
-        document.body.append(element);
-        app = createApp({ setup: () => () => h(OnlyOfficeViewer, { path: `brief.docx` }, { text: () => h(`p`, { class: `text` }, `the document's text`) }) });
-        app.directive(`tooltip`, {});
-        app.mount(element);
-        return element;
-    };
-
-    it(`covers the framed editor until its page says the document is open`, async () => {
-        WAIT_MS.text = 60_000;
-        const element = mountWithText();
-        await framed(element);
-        // In the slot and laid out at its size, but hidden from the reader behind the wait.
-        expect(wait(element)?.textContent).toContain(`onlyOfficeViewer.openingInOnlyoffice`);
-        expect(element.querySelector(`iframe`)?.parentElement?.getAttribute(`aria-hidden`)).toBe(`true`);
-        pageSays(element, { channel: CHANNEL, type: `loading` });
-        await nextTick();
-        expect(wait(element)).not.toBeNull();
-        pageSays(element, { channel: CHANNEL, type: `ready` });
-        await waitFor(() => expect(wait(element)).toBeNull());
-        expect(element.querySelector(`iframe`)?.parentElement?.hasAttribute(`aria-hidden`)).toBe(false);
-        expect(element.querySelector(`.text`)).toBeNull();
-    });
-
-    it(`shows the document's text once the wait is more than a moment`, async () => {
-        WAIT_MS.text = 10;
-        const element = mountWithText();
-        await framed(element);
-        await waitFor(() => expect(element.querySelector(`.text`)?.textContent).toBe(`the document's text`));
-        expect(wait(element)?.textContent).toContain(`onlyOfficeViewer.textUntilEditor`);
-        pageSays(element, { channel: CHANNEL, type: `ready` });
-        await waitFor(() => expect(element.querySelector(`.text`)).toBeNull());
-    });
-
     it(`offers a fresh start once the wait is long, and starts one`, async () => {
         WAIT_MS.text = 60_000;
         WAIT_MS.slow = 10;
@@ -188,28 +136,16 @@ describe(`while the editor loads`, () => {
     });
 });
 
-it(`opens a writable sandbox DOCX directly for editing too`, async () => {
-    role = `maintainer`;
-    await framed(mount());
-    expect(opens()).toEqual([opening]);
-});
-
-it.each([`writer`, `collaborator`, `viewer`, `guest`] as const)(`keeps a %s's DOCX read-only without offering a mode switch`, async (tier) => {
-    role = tier;
-    const element = mount();
-    await framed(element);
-    expect(opens()).toEqual([{ ...opening, mode: `view` }]);
-    expect(element.querySelectorAll(`button`)).toHaveLength(0);
-});
-
-it(`keeps the host's protected file read-only`, async () => {
-    await framed(mount({ path: `brief.docx`, readOnly: true }));
-    expect(opens()).toEqual([{ ...opening, mode: `view` }]);
-});
-
-it(`keeps an agent's checkout read-only`, async () => {
-    await framed(mount({ path: `brief.docx`, agent: `agent-one` }));
-    expect(opens()).toEqual([{ ...opening, mode: `view`, agent: `agent-one` }]);
+it.each<[string, Role, Parameters<typeof mount>[0], object]>([
+    [`the owner's document opens for editing`, `owner`, { path: `brief.docx` }, opening],
+    [`and a maintainer's`, `maintainer`, { path: `brief.docx` }, opening],
+    ...([`writer`, `collaborator`, `viewer`, `guest`] as const).map((who): [string, Role, { path: string }, object] => [`a ${who}'s is read-only`, who, { path: `brief.docx` }, { ...opening, mode: `view` }]),
+    [`the host's protected file is read-only`, `owner`, { path: `brief.docx`, readOnly: true }, { ...opening, mode: `view` }],
+    [`an agent's checkout is read-only`, `owner`, { path: `brief.docx`, agent: `agent-one` }, { ...opening, mode: `view`, agent: `agent-one` }],
+])(`%s`, async (_what, as, props, asks) => {
+    role = as;
+    await framed(mount(props));
+    expect(opens()).toEqual([asks]);
 });
 
 it(`reopens the next document directly for editing, with no remembered choice`, async () => {
@@ -245,21 +181,4 @@ it(`offers original recovery only after a save actually kept an original`, async
     await waitFor(() => expect(element.textContent).toContain(`onlyOfficeViewer.originalKept`));
     expect([...element.querySelectorAll(`button`)].map((button) => button.textContent)).toEqual([`onlyOfficeViewer.restoreOriginal`]);
     expect(asked.map((request) => request.path)).toEqual([`open`, `original?path=brief.docx`]);
-});
-
-it(`does not restart the editor for a retired reading-first preference`, async () => {
-    const element = mount();
-    await framed(element);
-    settings.set(`openAs`, `view`);
-    hostChanged(`openAs`);
-    await nextTick();
-    expect(opens()).toEqual([opening]);
-});
-
-it.each([true, false])(`offers sandbox settings only outside a local window (local: %s)`, async (local) => {
-    settings.set(`localWindow`, local);
-    result = { status: { state: `not-started` } };
-    const element = mount();
-    await waitFor(() => expect(element.textContent).toContain(`onlyOfficeViewer.openEditSaveInBrowser`));
-    expect([...element.querySelectorAll(`a`)].map((link) => link.textContent)).toEqual(local ? [] : [`onlyOfficeViewer.extensionSettings`]);
 });

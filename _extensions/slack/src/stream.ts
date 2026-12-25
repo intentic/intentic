@@ -6,7 +6,7 @@ import type { ChatAppendStreamArguments } from "@slack/web-api";
 // work as one of Slack's tasks, with the answer streamed into the same message below it. Slack draws the block itself. A stream can carry no button that goes away when the work ends, so Stop here is a ⏹️ reaction on the request (or
 // Slack's own stop on the stream). Pure: what a view adds to what a stream already shows.
 
-export type StreamChunk = NonNullable<ChatAppendStreamArguments["chunks"]>[number];
+type StreamChunk = NonNullable<ChatAppendStreamArguments["chunks"]>[number];
 
 // Slack caps a task's title, and a plan's.
 const CHUNK_TITLE_MAX = 256;
@@ -23,7 +23,7 @@ export const streamShown = (): StreamShown => ({ tasks: new Map(), title: undefi
 
 // Where the work stands, as the stream's title says it: the checklist item in progress and how far along the checklist
 // is, else the agent's latest line of narration; how it ended once it has.
-export const streamTitle = (view: CardView): string => {
+const streamTitle = (view: CardView): string => {
     const card = statusCardOf(view);
     switch (card.state) {
         case "working": {

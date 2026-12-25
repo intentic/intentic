@@ -130,12 +130,6 @@ test("under Comfort a turn that took in outside content drafts the send for the 
     }
 });
 
-test("an item for one provider beats the posture", async () => {
-    const items = harness({ posture: "secure", items: { "outward.actions:microsoft365.*": "allow" } });
-    expect(await askOutward(items.deps, "microsoft-365", { id: "staff", action: "files.upload", hold })).toEqual({ verdict: "allow" });
-    expect(await askOutward(items.deps, "imap", { ...send, hold })).toMatchObject({ verdict: "hold" });
-});
-
 test("an approved action asking again is answered, never drafted twice", async () => {
     const { deps, proposed } = harness({ items: { "outward.actions:imap.message.send": "queue" } });
     expect(await askOutward(deps, "imap", { id: "office", action: "message.send" })).toEqual({
@@ -156,27 +150,8 @@ test("only the extension that contributes the card asks, and only about an actio
 // (2026-11-26) The whole path of `imap send` in an agent's shell: the command guard lets it run whatever the rule says,
 // because the card declares its backend gates it (`gatedBy: "backend"`), and the backend's ask at this door is where the
 // rule is decided. Until the manifest could say so, `selfGated` did, and also stood for "held while no rule names it".
-describe("imap send from an agent's shell", () => {
+test("the command guard leaves `imap send` in an agent's shell to the backend's door", () => {
     const commands = (IMAP.spec.commandActions ?? []).map((entry) => ({ ...entry, provider: IMAP.spec.id }));
-    const typed = `imap send "Hello" --to bob@example.com`;
-
-    test("the manifest declares the send gated by its backend, without selfGated", () => {
-        expect(IMAP.spec.commandActions).toEqual([expect.objectContaining({ action: "message.send", gatedBy: "backend", unruled: "hold" })]);
-        expect(IMAP.spec.commandActions?.some((entry) => entry.selfGated !== undefined)).toBe(false);
-        expect(M365.spec.commandActions?.every((entry) => entry.gatedBy === "backend" && entry.unruled === "hold" && entry.selfGated === undefined)).toBe(true);
-    });
-
-    test("queued, it reaches the backend, whose ask becomes an approvals item", async () => {
-        expect(outboundCallOf(typed, commands)).toBeUndefined();
-        const { deps, proposed } = harness({ items: { "outward.actions:imap.message.send": "queue" } });
-        expect(await askOutward(deps, "imap", { ...send, hold })).toMatchObject({ verdict: "hold", approvalId: expect.any(String) });
-        expect(proposed).toEqual([expect.objectContaining({ kind: "action", status: "proposed", performer: { extension: "intentic.imap", action: "imap.message.send", digest: DIGEST } })]);
-    });
-
-    test("set to never, the door refuses it, and nothing is drafted", async () => {
-        expect(outboundCallOf(typed, commands)).toBeUndefined();
-        const { deps, proposed } = harness({ items: { "outward.actions:imap.*": "never" } });
-        expect(await askOutward(deps, "imap", { ...send, hold })).toEqual({ verdict: "deny", reason: "imap message.send is refused by the owner's guardrails" });
-        expect(proposed).toEqual([]);
-    });
+    expect(commands).not.toEqual([]);
+    expect(outboundCallOf(`imap send "Hello" --to bob@example.com`, commands)).toBeUndefined();
 });

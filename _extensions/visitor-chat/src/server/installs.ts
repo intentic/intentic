@@ -74,7 +74,7 @@ export const fileInstallsStore = ({ workspace, log }: Pick<ExtensionServerApi, "
                 }
                 timer ??= setTimeout(() => void flush(), FLUSH_MS);
                 timer.unref();
-            });
+            }).catch((error: unknown) => log(`reading the widget's install probes failed: ${errorMessage(error)}`));
         },
         list: (chatId) =>
             serially((all) =>

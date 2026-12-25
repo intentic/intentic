@@ -24,16 +24,13 @@ export interface FamilyLink {
  * a child stopped while its own children work on would be woken again by their reports.
  */
 export const descendantsOf = (heads: readonly string[], links: Iterable<FamilyLink>): FamilyLink[] => {
-    const childrenOf = new Map<string, string[]>();
-    for (const { child, parent } of links) {
-        childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), child]);
-    }
+    const childrenOf = Map.groupBy(links, (link) => link.parent);
     const seen = new Set(heads);
     const found: FamilyLink[] = [];
     for (let generation = [...seen]; generation.length > 0;) {
         const next: string[] = [];
         for (const parent of generation) {
-            for (const child of childrenOf.get(parent) ?? []) {
+            for (const { child } of childrenOf.get(parent) ?? []) {
                 if (!seen.has(child)) {
                     seen.add(child);
                     found.push({ child, parent });

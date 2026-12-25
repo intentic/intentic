@@ -4,8 +4,8 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import MapNodeButton from "./MapNodeButton.vue";
 import { GROUP_ICONS, groupLabel } from "./mapWords";
-import { bundleId, type Focus, type Lighting } from "./reachLighting";
-import type { MapGroup, MapNode, NodeTone, ReachHow } from "./reachModel";
+import { bundleId, type Focus, type Lighting, litOf } from "./reachLighting";
+import type { MapGroup, MapNode, NodeTone } from "./reachModel";
 
 // ONE KIND OF THING THE SANDBOX REACHES (its services, its accounts, its machines…), as a card on the map's right edge.
 //
@@ -43,7 +43,6 @@ const block = computed(() => compact && !expanded);
 const folds = computed(() => !compact && group.nodes.length > FOLD_AT);
 const shown = computed(() => (folds.value && !expanded ? group.nodes.slice(0, SHOWN_FOLDED) : group.nodes));
 const hidden = computed(() => group.nodes.length - shown.value.length);
-const litOf = (id: string): ReachHow | `self` | `related` | `off` | undefined => (lighting === undefined ? undefined : (lighting.nodes.get(id) ?? `off`));
 const litCount = computed(() => group.nodes.filter((node) => lighting?.nodes.has(node.id) === true).length);
 const hiddenLit = computed(() => group.nodes.slice(shown.value.length).filter((node) => lighting?.nodes.has(node.id) === true).length);
 const focusOf = (node: MapNode): Focus => ({ kind: `node`, id: node.id });
@@ -125,7 +124,7 @@ const blockEdge = computed(() => {
                 :key="node.id"
                 :node
                 variant="row"
-                :lit="litOf(node.id)"
+                :lit="litOf(lighting, node.id)"
                 :pinned="pinned?.id === node.id"
                 @point="(on) => emit(`point`, on ? focusOf(node) : undefined)"
                 @press="emit(`press`, focusOf(node))"

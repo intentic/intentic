@@ -42,7 +42,7 @@ const originOf = (url: string | undefined): string | undefined => {
 };
 
 /** The site whose icon stands for a connection; undefined for one that has no site, or whose tile has its own logo. */
-export const iconSite = (capability: Capability, connectors: ReadonlyMap<string, ResolvedContribution>): string | undefined => {
+const iconSite = (capability: Capability, connectors: ReadonlyMap<string, ResolvedContribution>): string | undefined => {
     if (capability.kind === "identity") {
         const domain = capability.config.email.split("@")[1]?.toLowerCase();
         return domain === undefined || domain === "" ? undefined : (MAIL_SITES[domain] ?? originOf(`https://${domain}`));

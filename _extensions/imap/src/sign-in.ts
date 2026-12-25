@@ -1,3 +1,5 @@
+import { within } from "@intentic/base/async";
+
 // A device-code sign-in the backend runs for `imap login` (oauth.ts deviceLogin): started by one tool call, which answers
 // with Microsoft's page and the code once Microsoft gave them, and waited on by the next, since the person may take
 // longer to type the code than one call may last. One per card at a time; a new start replaces a settled one.
@@ -20,19 +22,9 @@ interface Running {
     state: SignInState;
     readonly lines: string[];
     readonly ended: Promise<void>;
-    readonly spoke: Promise<void>;
 }
 
 const viewOf = (running: Running): SignInView => ({ state: running.state, lines: [...running.lines] });
-
-const within = (ms: number, promise: Promise<void>): Promise<void> =>
-    new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, ms);
-        void promise.then(() => {
-            clearTimeout(timer);
-            resolve();
-        });
-    });
 
 export const signIns = (): SignIns => {
     const byCard = new Map<string, Running>();
@@ -42,18 +34,14 @@ export const signIns = (): SignIns => {
             if (current?.state === "pending") {
                 return viewOf(current);
             }
-            let spoken: () => void = () => undefined;
-            const spoke = new Promise<void>((resolve) => {
-                spoken = resolve;
-            });
+            const spoke = Promise.withResolvers<void>();
             const lines: string[] = [];
             const running: Running = {
                 state: "pending",
                 lines,
-                spoke,
                 ended: run((line) => {
                     lines.push(line);
-                    spoken();
+                    spoke.resolve();
                 }).then(
                     () => {
                         running.state = "done";
@@ -65,7 +53,7 @@ export const signIns = (): SignIns => {
                 ),
             };
             byCard.set(card, running);
-            await Promise.race([spoke, running.ended]);
+            await Promise.race([spoke.promise, running.ended]);
             return viewOf(running);
         },
         wait: async (card, ms) => {
@@ -73,7 +61,7 @@ export const signIns = (): SignIns => {
             if (running === undefined) {
                 return undefined;
             }
-            await within(ms, running.ended);
+            await within(running.ended, ms, undefined);
             return viewOf(running);
         },
     };

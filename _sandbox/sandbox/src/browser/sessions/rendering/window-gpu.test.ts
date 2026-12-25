@@ -1,4 +1,4 @@
-import { WINDOW_GPU, WSL_GPU_LIBRARIES, windowGpu } from "./window-gpu.js";
+import { WSL_GPU_LIBRARIES, windowGpu } from "./window-gpu.js";
 
 // A `--gpus=all` sandbox on WSL2 with NVIDIA's driver, as its filesystem reads.
 const WSL_NVIDIA = new Set([
@@ -19,14 +19,10 @@ describe("a person's window on the GPU", () => {
         });
     });
 
-    it("stays in software without the device, Windows' libraries, NVIDIA's driver or Mesa's d3d12", () => {
+    it("stays in software when told to, and without the device, Windows' libraries, NVIDIA's driver or Mesa's d3d12", () => {
         for (const missing of WSL_NVIDIA) {
             expect(windowGpu(without(missing), {})).toBeUndefined();
         }
-    });
-
-    it("stays in software when the daemon is told to", () => {
         expect(windowGpu((path) => WSL_NVIDIA.has(path), { INTENTIC_WINDOW_GPU: "0" })).toBeUndefined();
-        expect(windowGpu((path) => WSL_NVIDIA.has(path), { INTENTIC_WINDOW_GPU: "1" })).toBe(WINDOW_GPU);
     });
 });

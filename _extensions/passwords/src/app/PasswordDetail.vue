@@ -70,14 +70,23 @@ const hide = (): void => {
 };
 const show = (): Promise<void> =>
     act(`reveal`, async () => {
-        const answer = await port.reveal(item.name);
+        const { name } = item;
+        const answer = await port.reveal(name);
+        // The yes can take a while: the value of a password the reader has left is never drawn under another's name.
+        if (name !== item.name) {
+            return;
+        }
         revealed.value = answer.value;
         clearTimeout(hideTimer);
         hideTimer = setTimeout(hide, REVEAL_MS);
     });
 const copy = (): Promise<void> =>
     act(`copy`, async () => {
-        copiedUntil.value = (await port.copy(item.name, `password`)).clearsAt;
+        const { name } = item;
+        const { clearsAt } = await port.copy(name, `password`);
+        if (name === item.name) {
+            copiedUntil.value = clearsAt;
+        }
     });
 const copySeconds = computed(() => (copiedUntil.value === undefined ? 0 : Math.max(0, Math.ceil((copiedUntil.value - now) / 1000))));
 

@@ -59,10 +59,10 @@ export interface WslMemoryReading {
 }
 
 // Windows' own use outside the VM in one reading: whatever is neither available nor the VM's. Pure.
-export const outsideVmBytes = (reading: WslMemoryReading): number => Math.max(0, reading.totalBytes - reading.availableBytes - reading.vmBytes);
+const outsideVmBytes = (reading: WslMemoryReading): number => Math.max(0, reading.totalBytes - reading.availableBytes - reading.vmBytes);
 
 /** The `share` percentile (0-1) of `values`, nearest-rank; undefined for none. Pure. */
-export const percentile = (values: readonly number[], share: number): number | undefined => {
+const percentile = (values: readonly number[], share: number): number | undefined => {
     if (values.length === 0) {
         return undefined;
     }
@@ -76,7 +76,7 @@ const windowOf = (readings: readonly WslMemoryReading[], now: number): WslMemory
     readings.filter((reading) => reading.at <= now && now - reading.at <= FIT_WINDOW_MS).toSorted((a, b) => a.at - b.at);
 
 /** The whole GB a VM may have on a PC of `totalBytes` whose own use outside it is `outsideBytes`, and whether that is the floor. Pure. */
-export const proposedVmGb = (totalBytes: number, outsideBytes: number): { readonly gb: number; readonly atFloor: boolean } => {
+const proposedVmGb = (totalBytes: number, outsideBytes: number): { readonly gb: number; readonly atFloor: boolean } => {
     const fits = Math.floor((totalBytes - outsideBytes - hostMemoryLowBytes(totalBytes) - MARGIN_BYTES) / GIB);
     const floor = Math.ceil(VM_FLOOR_BYTES / GIB);
     return fits < floor ? { gb: floor, atFloor: true } : { gb: fits, atFloor: false };

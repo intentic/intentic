@@ -34,12 +34,12 @@ import { mutagenSshPath } from "../ssh.js";
 
 // The project pairing whose folder `dir` is: the same folder once links are resolved, and case folded where the platform
 // folds it. A folder that is a workspace's, or one inside a project's, is named for what it is.
-const projectPairingFor = async (pairings: readonly Pairing[], dir: string, platform: NodeJS.Platform = process.platform): Promise<ProjectPairing> => {
+const projectPairingFor = async (pairings: readonly Pairing[], dir: string): Promise<ProjectPairing> => {
     const wanted = await canonicalFolder(dir);
     const held = await Promise.all(
         pairings.flatMap((pairing) => (pairing.localDir === undefined ? [] : [{ ...pairing, localDir: pairing.localDir }])).map(async (pairing) => ({ pairing, folder: await canonicalFolder(pairing.localDir) })),
     );
-    const same = held.filter(({ folder }) => sameFolder(wanted, folder, platform));
+    const same = held.filter(({ folder }) => sameFolder(wanted, folder, process.platform));
     const project = same.find(({ pairing }) => isProjectPairing(pairing));
     if (project !== undefined) {
         return project.pairing;
@@ -47,7 +47,7 @@ const projectPairingFor = async (pairings: readonly Pairing[], dir: string, plat
     if (same[0] !== undefined) {
         throw new Error(`${dir} syncs with ${same[0].pairing.sandboxId} as its whole workspace, not as a project: only a project's changes are brought back`);
     }
-    const holder = held.find(({ pairing, folder }) => isProjectPairing(pairing) && foldersOverlap(wanted, folder, platform));
+    const holder = held.find(({ pairing, folder }) => isProjectPairing(pairing) && foldersOverlap(wanted, folder, process.platform));
     throw new Error(holder === undefined ? `no project on this device syncs ${dir}` : `${dir} is inside the project folder ${holder.pairing.localDir}: pass that folder`);
 };
 
@@ -138,7 +138,7 @@ const contextFor = async (pairing: ProjectPairing): Promise<ProjectContext> => (
     stateDir: baseDir,
     sandbox: sandboxCopy(
         realProjectRunner,
-        projectShell(pairingEndpoint(pairing), mutagenSshPath(process.platform, process.env["MUTAGEN_SSH_PATH"])),
+        projectShell(pairingEndpoint(pairing), mutagenSshPath()),
         pairingRemoteDir(pairing),
     ),
     session: mutagenSession(realProjectRunner, await ensureMutagen(), sessionName(pairingKey(pairing))),
@@ -220,7 +220,7 @@ const PathsFileSchema = z.array(z.string().min(1));
 // What `--paths-file` names: a UTF-8 file holding a JSON array of relative paths, each meaning what one `--path` does.
 // It exists because a Windows command line holds 32,767 characters, fewer than a long review's selection. An empty
 // list is refused rather than read as no selection, which would bring every change back.
-export const pathsFromFile = async (file: string): Promise<string[]> => {
+const pathsFromFile = async (file: string): Promise<string[]> => {
     let raw: string;
     try {
         raw = await readFile(file, "utf8");

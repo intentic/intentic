@@ -1,12 +1,7 @@
 // A runner's port previewed through this sandbox: forwarded with its `runner`, kept as a `port:<runner>:<port>` target
 // (no list of this sandbox's names it), replaced when asked again, and a refusal leaves nothing behind.
 import "@intentic/testing/dom";
-import { runnerPortTargetId } from "./previewModel";
 import { previewRunnerPort, runnerPreviewTargets } from "./runnerPreviews";
-
-it("names a runner's port apart from this sandbox's own", () => {
-    expect(runnerPortTargetId(`rog`, 5173)).toBe(`port:rog:5173`);
-});
 
 it("forwards the runner's port and keeps it as a preview target, once however often asked", async () => {
     const asked: unknown[] = [];

@@ -42,16 +42,17 @@ describe(`parseImport`, () => {
         expect(parsed?.rows).toEqual([{ origin: { kind: `site`, host: `news.ycombinator.com` }, title: undefined, username: `pg`, value: `hunter2`, note: undefined }]);
     });
 
-    it(`reads Safari's export`, () => {
-        const parsed = parseImport(`Title,URL,Username,Password,Notes,OTPAuth\nApple ID,https://appleid.apple.com,ann@example.com,s3cret,,\n`);
-        expect(parsed?.format).toBe(`safari`);
-        expect(parsed?.rows[0]).toMatchObject({ title: `Apple ID`, username: `ann@example.com`, value: `s3cret` });
-    });
-
-    it(`reads 1Password's export`, () => {
-        const parsed = parseImport(`Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nFigma,figma.com,ann,pw1,,false,false,design,team account\n`);
-        expect(parsed?.format).toBe(`1password`);
-        expect(parsed?.rows[0]).toMatchObject({ origin: { kind: `site`, host: `figma.com` }, title: `Figma`, note: `team account` });
+    it.each<[string, string, object]>([
+        [`safari`, `Title,URL,Username,Password,Notes,OTPAuth\nApple ID,https://appleid.apple.com,ann@example.com,s3cret,,\n`, { title: `Apple ID`, username: `ann@example.com`, value: `s3cret` }],
+        [
+            `1password`,
+            `Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nFigma,figma.com,ann,pw1,,false,false,design,team account\n`,
+            { origin: { kind: `site`, host: `figma.com` }, title: `Figma`, note: `team account` },
+        ],
+    ])(`reads %s's export`, (format, text, row) => {
+        const parsed = parseImport(text);
+        expect(parsed?.format).toBe(format as never);
+        expect(parsed?.rows[0]).toMatchObject(row);
     });
 
     it(`reads Bitwarden's export, leaving out what is not a login`, () => {

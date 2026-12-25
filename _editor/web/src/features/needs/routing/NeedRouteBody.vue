@@ -12,15 +12,13 @@ import { useAuth } from "../../../client/auth/useAuth";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useTier } from "../../../client/sandbox/useTier";
 import { ASKER_GRANTS, pairContact, PERSON_ROUTE_GRANTS, useContactPairingApi } from "../../../components/contactPairing";
-import { useNeeds } from "../../../models/needs/useNeeds";
-import { useNeedAnswer } from "../needAnswer";
+import { useNeedYes } from "../needAnswer";
 import { farSandboxOf } from "./routeTarget";
 
 const t = useT();
 
 const props = defineProps<{ need: Need; subject: RouteNeed }>();
 
-const needs = useNeeds();
 const { user } = useAuth();
 const { sandboxes } = useSandbox();
 const { canShip } = useTier();
@@ -30,21 +28,17 @@ const theirs = computed(() => user.value?.email.toLowerCase() === props.subject.
 const far = computed(() => farSandboxOf(sandboxes.value, props.subject));
 const scopes = computed(() => props.subject.scopes.map((scope) => t(`needs.route.scopes.${scope}`)).join(`, `));
 
-const { busy, notice, answer } = useNeedAnswer(() => props.need);
+const { busy, notice, yes } = useNeedYes(() => props.need);
 const allow = async (): Promise<void> => {
     const target = far.value;
     if (target === undefined) {
         return;
     }
-    const id = props.need.id;
-    await answer({
-        failed: t(`needs.card.couldNotAnswer`),
-        task: async () => {
-            await pairContact(contacts, { far: target, scope: `person`, here: ASKER_GRANTS, there: PERSON_ROUTE_GRANTS }, canShip.value, {
-                tooOld: t(`needs.route.tooOld`, { target: target.name }),
-            });
-            await needs.answer.mutateAsync({ id, answer: { kind: `approve` } });
-        },
+    await yes(async () => {
+        await pairContact(contacts, { far: target, scope: `person`, here: ASKER_GRANTS, there: PERSON_ROUTE_GRANTS }, canShip.value, {
+            tooOld: t(`needs.route.tooOld`, { target: target.name }),
+        });
+        return { kind: `approve` };
     });
 };
 </script>

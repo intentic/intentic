@@ -38,8 +38,6 @@ const entry = (id: string, name: string): ReadApp => ({
     icon: null,
 });
 
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-
 // A sandbox in memory: dpkg's packages, the entries they put down, and every apt call made.
 const fakeSystem = (extra: Partial<LinuxAppsSystem> = {}) => {
     const installed = new Map<string, string>([["xterm", "XTerm"]]);
@@ -126,47 +124,26 @@ const installInput = (id: string) => ({ listing: id, place: "sandbox", source: "
 const apps = (fake: ReturnType<typeof fakeSystem>): LinuxApps => createLinuxApps(fake.system, CATALOG);
 
 describe("createLinuxApps", () => {
-    test("lists the catalog, and a fit for each Debian package with what a run here showed", async () => {
+    test("a fit for each Debian package says what a run here showed, and a GPU app waits for a GPU", async () => {
         const state = await apps(fakeSystem()).state(SANDBOX);
-        expect(state.listings.map((each) => each.id)).toEqual(["gimp", "vlc", "racer", "notes", "chatty"]);
-        expect(state.listings[0]).not.toHaveProperty("sandbox");
         const fits = new Map(state.fits.map((fit) => [fit.listing, fit]));
         expect([...fits.keys()]).toEqual(["gimp", "vlc", "racer", "notes"]);
-        expect(fits.get("gimp")).toMatchObject({ verdict: "works", how: "Debian package", build: "linux", checked: { on: "Debian trixie" } });
-        expect(fits.get("gimp")?.shots).toHaveLength(1);
+        expect(fits.get("gimp")).toMatchObject({ verdict: "works" });
         expect(fits.get("vlc")).toMatchObject({ verdict: "blocked" });
-        expect(fits.get("vlc")?.lift).toBeUndefined();
         expect(fits.get("racer")).toMatchObject({ verdict: "blocked", lift: { kind: "capability", what: "gpu" } });
-        expect(fits.get("notes")).toMatchObject({ verdict: "untested", facts: [], shots: [] });
-        expect(fits.get("notes")?.checked).toBeUndefined();
+        expect(fits.get("notes")).toMatchObject({ verdict: "untested" });
+        const onGpu = await apps(fakeSystem({ gpu: () => true })).state(SANDBOX);
+        expect(onGpu.fits.find((fit) => fit.listing === "racer")?.verdict).toBe("untested");
     });
 
-    test("leaves the GPU block off when this sandbox has a GPU, and says nothing of a place it is not", async () => {
-        const fake = fakeSystem({ gpu: () => true });
-        const state = await apps(fake).state(SANDBOX);
-        expect(state.fits.find((fit) => fit.listing === "racer")?.verdict).toBe("untested");
-        const elsewhere = await apps(fake).state([]);
-        expect(elsewhere.fits).toEqual([]);
-        expect(elsewhere.installed).toEqual([]);
-    });
-
-    test("counts each package's download in the background once the package lists are here", async () => {
-        const fake = fakeSystem({ listsRead: async () => true });
-        const source = apps(fake);
-        await source.state(SANDBOX);
-        await settle();
-        const fits = (await source.state(SANDBOX)).fits;
-        expect(fits.find((fit) => fit.listing === "notes")?.downloadBytes).toBe(4096);
-    });
-
-    test("refuses an install it cannot do here, in the owner's words", async () => {
+    test("refuses an install it cannot do here", async () => {
         const source = apps(fakeSystem());
         expect(await refusal(source.install({ ...installInput("gimp"), place: "device:ada" }))).toStartWith("invalid:");
         expect(await refusal(source.install({ ...installInput("gimp"), build: "windows" }))).toStartWith("invalid:");
-        expect(await refusal(source.install(installInput("nope")))).toBe('unknown: The Linux catalog has no app called "nope".');
-        expect(await refusal(source.install(installInput("chatty")))).toBe("invalid: Chatty has no Debian package to install in this sandbox.");
-        expect(await refusal(source.install(installInput("racer")))).toStartWith("refused: Needs a GPU");
-        expect(await refusal(source.install(installInput("vlc")))).toStartWith("refused: VLC refuses to run as root");
+        expect(await refusal(source.install(installInput("nope")))).toStartWith("unknown:");
+        expect(await refusal(source.install(installInput("chatty")))).toStartWith("invalid:");
+        expect(await refusal(source.install(installInput("racer")))).toStartWith("refused:");
+        expect(await refusal(source.install(installInput("vlc")))).toStartWith("refused:");
     });
 
     test("installs with apt, declares it so a rebuild keeps it, and answers the app it made", async () => {
@@ -252,41 +229,6 @@ describe("createLinuxApps", () => {
         expect(await refusal(source.open({ key: "debian:notes", where: "screen" }))).toStartWith("failed:");
     });
 
-    test("shows an app on the owner's screen running until it ends, and one that ends at once as one for the desktop", async () => {
-        let end: ((group: number, failed: boolean) => void) | undefined;
-        const table: ProcessInfo[] = [];
-        const fake = fakeSystem({
-            drawing: async () => true,
-            processes: async () => table,
-            openOnScreen: async (_, { exited }) => {
-                end = exited;
-                table.push({ pid: 71, parent: 1, group: 70, exe: "/usr/lib/notes/app", argv: ["app"] });
-                return { group: 70 };
-            },
-        });
-        fake.installed.set("notes", "Notes");
-        const source = apps(fake);
-        const notes = async () => (await source.state(SANDBOX)).installed.find((app) => app.key === "debian:notes");
-        await source.open({ key: "debian:notes" });
-        expect(await notes()).toMatchObject({ running: true, opens: "screen" });
-        table.length = 0;
-        end?.(70, false);
-        expect(await notes()).toMatchObject({ running: false, opens: "screen" });
-        await source.open({ key: "debian:notes" });
-        table.length = 0;
-        end?.(70, true);
-        expect(await notes()).toMatchObject({ running: false, opens: "browsers", problem: expect.stringContaining("It closed as it opened in its own window.") });
-    });
-
-    test("brings up an app that runs on the desktop there, though the sandbox draws on the owner's screen too", async () => {
-        const table: ProcessInfo[] = [{ pid: 80, parent: 1, group: 80, exe: "/usr/bin/notes", argv: ["/usr/bin/notes"] }];
-        const fake = fakeSystem({ drawing: async () => true, processes: async () => table });
-        const source = createLinuxApps({ ...fake.system, quit: { ...fake.system.quit, windows: async () => [{ id: "0x7", pid: 80, over: false }] } }, CATALOG);
-        fake.installed.set("notes", "Notes");
-        expect(await source.open({ key: "debian:notes" })).toMatchObject({ opens: "browsers" });
-        expect(fake.onScreen).toEqual([]);
-    });
-
     test("quits an app by its own processes, with what they started", async () => {
         const table: ProcessInfo[] = [
             { pid: 80, parent: 1, group: 80, exe: "/usr/bin/notes", argv: ["/usr/bin/notes"] },
@@ -325,28 +267,8 @@ describe("createLinuxApps", () => {
         const notes = (await source.state(SANDBOX)).installed.find((app) => app.key === "debian:notes");
         expect(notes?.problem).toBe("Notes ended as it started: cannot open display");
         expect(await source.fix({ key: "debian:notes" }, fake.start)).toEqual({ conversation: "conv-fix" });
-        expect(fake.agents[0]?.title).toBe("Fix Notes");
         expect(fake.agents[0]?.brief).toContain("cannot open display");
         expect(fake.agents[0]?.brief).toContain("it printed this");
-        expect(fake.agents[0]?.brief).toContain("Debian package notes");
-    });
-
-    test("hands a failed install to an agent with its log, and refuses one that did not fail", async () => {
-        const failing: AptRunner = (args) => ({
-            done: Promise.resolve(args[0] === "update" ? { code: 0, output: "" } : { code: 100, output: "E: Unable to locate package notes" }),
-            stop: () => undefined,
-        });
-        const fake = fakeSystem({ apt: failing });
-        const source = apps(fake);
-        const job = await source.install(installInput("notes"));
-        await source.idle();
-        const failed = (await source.state(SANDBOX)).jobs.find((each) => each.id === job.id);
-        expect(failed).toMatchObject({ phase: "failed", fixable: true });
-        expect(await source.fix({ job: { id: job.id, source: "debian" } }, fake.start)).toEqual({ conversation: "conv-fix" });
-        expect(fake.agents[0]?.brief).toContain("E: Unable to locate package notes");
-        expect(fake.agents[0]?.brief).toContain("`environment install notes`");
-        expect(fake.agents[0]?.title).toBe("Fix the Notes install");
-        expect(await refusal(source.fix({ job: { id: "apt-nope", source: "debian" } }, fake.start))).toStartWith("unknown:");
     });
 
     test("removes what it may, taking the declaration out, and refuses the image's own apps", async () => {

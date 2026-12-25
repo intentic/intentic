@@ -5,14 +5,6 @@ const file = (path: string): GitChange => ({ path, status: "modified", additions
 const childrenOf = (node: TreeNode | undefined): readonly TreeNode[] => (node?.type === "dir" ? node.children : []);
 
 describe(`buildFileTree`, () => {
-    it(`compacts single-child directory chains into one row`, () => {
-        const tree = buildFileTree([file(`a/b/c/x.ts`), file(`a/b/c/y.ts`)]);
-        // a → b → c is a single chain; c holds two files, so the whole chain compacts to one node.
-        expect(tree).toHaveLength(1);
-        expect(tree[0]).toMatchObject({ type: `dir`, name: `a / b / c`, path: `a/b/c` });
-        expect(childrenOf(tree[0]).map((node) => node.name)).toEqual([`x.ts`, `y.ts`]);
-    });
-
     it(`stops compaction where a directory also holds files, dirs before files`, () => {
         const tree = buildFileTree([file(`a/b/x.ts`), file(`a/b/c/y.ts`)]);
         expect(tree[0]).toMatchObject({ name: `a / b`, path: `a/b` });

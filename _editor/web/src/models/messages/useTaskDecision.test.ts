@@ -3,7 +3,7 @@ import { unstubbed } from "@intentic/testing";
 import { inSetup, provided } from "../../testing/inSetup";
 import { MESSAGES_API, type MessagesApi } from "./messagesApi";
 import { forgetOperations } from "../../workbench/operations/operations";
-import { taskKey, useTaskDecision } from "./useTaskDecision";
+import { useTaskDecision } from "./useTaskDecision";
 
 // Allow and Decline on a contact's task that waits for the owner: each names the task by its contact and the asking
 // side's own id, says which answer it is, takes one answer at a time, and says a refusal in the daemon's own words.
@@ -38,17 +38,11 @@ const decisionWith = (answer: (call: Call) => Promise<S2sContactTask>) => {
 
 const answered = async ([, , approve]: Call): Promise<S2sContactTask> => ({ ...WAITING, state: approve ? `running` : `declined` });
 
-it(`allows a waiting task by its contact and request id`, async () => {
+it.each([true, false])(`answers a waiting task by its contact and request id, allowed: %p`, async (approve) => {
     const { decision, calls } = decisionWith(answered);
-    expect(await decision.decide(true)).toBe(true);
-    expect(calls).toEqual([[`research`, `rq-churn`, true]]);
+    expect(await decision.decide(approve)).toBe(true);
+    expect(calls).toEqual([[`research`, `rq-churn`, approve]]);
     expect([decision.deciding.value, decision.notice.value]).toEqual([false, undefined]);
-});
-
-it(`declines a waiting task, saying so to the daemon rather than allowing it`, async () => {
-    const { decision, calls } = decisionWith(answered);
-    expect(await decision.decide(false)).toBe(true);
-    expect(calls).toEqual([[`research`, `rq-churn`, false]]);
 });
 
 it(`marks the task being answered, and takes no second answer until the daemon has said`, async () => {
@@ -77,9 +71,4 @@ it(`says a refusal in the daemon's words under what the press was`, async () => 
     expect(decision.deciding.value).toBe(false);
     expect(await decision.decide(false)).toBe(false);
     expect(decision.notice.value).toMatchObject({ title: `Couldn't decline the task` });
-});
-
-it(`keys a task by its contact and request id, so two contacts' equal ids stay apart`, () => {
-    expect(taskKey(WAITING)).toBe(`research/rq-churn`);
-    expect(taskKey({ contact: `billing`, requestId: `rq-churn` })).toBe(`billing/rq-churn`);
 });

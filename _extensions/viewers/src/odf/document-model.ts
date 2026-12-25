@@ -31,7 +31,7 @@ export type Block =
     | { readonly kind: "image"; readonly src: string; readonly alt: string; readonly css: Css }
     | { readonly kind: "box"; readonly css: Css; readonly blocks: readonly Block[] };
 
-export const textOfInlines = (inlines: readonly Inline[]): string =>
+const textOfInlines = (inlines: readonly Inline[]): string =>
     inlines
         .map((inline) => {
             if (inline.kind === `text`) {

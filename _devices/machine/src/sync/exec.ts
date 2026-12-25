@@ -20,7 +20,7 @@ export interface ExecResult {
 // THE BOUND EVERY CHILD HAS, whatever its caller forgot: a child that never exits holds the watcher's whole pass with
 // it (every pairing after it, the reports, the heartbeat), and the old default here was no bound at all. Generous,
 // since the callers that know their work set their own, shorter ones; this only turns "forever" into "a long while".
-export const CHILD_TIMEOUT_MS = 10 * 60_000;
+const CHILD_TIMEOUT_MS = 10 * 60_000;
 
 // The shared runner holds the rest of the bound: at the deadline it ends the child's whole process group (an ssh a
 // mutagen or git started goes with it), it settles once the child has exited even while something it left behind

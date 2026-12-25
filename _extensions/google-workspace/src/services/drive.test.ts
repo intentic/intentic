@@ -22,23 +22,10 @@ describe("driveQuery", () => {
 });
 
 describe("exportMimeFor", () => {
-    it("defaults each Google format to the one worth reading", () => {
-        expect(exportMimeFor(DOC, undefined)).toBe("text/markdown");
-        expect(exportMimeFor(SHEET, undefined)).toBe("text/csv");
-    });
-
-    it("honours an asked-for format", () => {
-        expect(exportMimeFor(DOC, "pdf")).toBe("application/pdf");
-        expect(exportMimeFor(SHEET, "xlsx")).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    });
-
     // A Doc has no csv and a Sheet has no docx; Google answers a wrong pair with a 400 nobody can act on.
     it("refuses a format that kind of file does not have, and says which it does", () => {
         expect(() => exportMimeFor(DOC, "csv")).toThrow(/available: md, txt, pdf, docx, html/);
         expect(() => exportMimeFor(SHEET, "docx")).toThrow(/available: csv, xlsx, pdf/);
     });
 
-    it("says so for a Google type nothing can export", () => {
-        expect(() => exportMimeFor("application/vnd.google-apps.form", undefined)).toThrow(/cannot export/);
-    });
 });

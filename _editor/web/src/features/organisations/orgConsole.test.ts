@@ -29,16 +29,6 @@ const panel = () => {
     return { changes, close: () => scope.stop() };
 };
 
-const deferred = <T>() => {
-    let resolve: (value: T) => void = () => undefined;
-    let reject: (error: Error) => void = () => undefined;
-    const promise = new Promise<T>((yes, no) => {
-        resolve = yes;
-        reject = no;
-    });
-    return { promise, resolve, reject };
-};
-
 beforeEach(() => {
     queryClient.setQueryData(ORG_LIST.every, { orgs: [{ id: `a`, name: `Office A`, role: `admin`, sandboxCount: 0 }], canCreate: false });
     queryClient.setQueryData(ACCOUNT_ORGS.every, []);
@@ -52,7 +42,7 @@ afterEach(() => {
 
 it(`lands a member added on a panel closed mid-way where the console reads the organisation, and asks the list again`, async () => {
     const onA = panel();
-    const answer = deferred<OrgDetail>();
+    const answer = Promise.withResolvers<OrgDetail>();
     const change = changeOrg(`a`, `member/add`, { what: `Adding`, failed: `Couldn't add that person`, call: () => answer.promise });
     expect(onA.changes.busy.value).toBe(true);
     // Organisation B picked: A's panel goes. Picking A again finds the change still going.
@@ -72,7 +62,7 @@ it(`lands a member added on a panel closed mid-way where the console reads the o
 
 it(`says a refusal that came after its panel closed, rather than losing it`, async () => {
     const onA = panel();
-    const answer = deferred<OrgDetail>();
+    const answer = Promise.withResolvers<OrgDetail>();
     const change = changeOrg(`a`, `policy`, { what: `Saving`, failed: `Couldn't save the policy`, call: () => answer.promise });
     onA.close();
     answer.reject(new Error(`CONFLICT: another admin saved first`));
@@ -83,7 +73,7 @@ it(`says a refusal that came after its panel closed, rather than losing it`, asy
 
 it(`shows a refusal on the panel that is still there, and one change at a time`, async () => {
     const onA = panel();
-    const answer = deferred<OrgDetail>();
+    const answer = Promise.withResolvers<OrgDetail>();
     const change = changeOrg(`a`, `policy`, { what: `Saving`, failed: `Couldn't save the policy`, call: () => answer.promise });
     expect(await changeOrg(`a`, `policy`, { what: `Saving`, failed: `Couldn't save the policy`, call: async () => detail(5) })).toBeUndefined();
     answer.reject(new Error(`CONFLICT`));

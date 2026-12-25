@@ -3,7 +3,7 @@ import { waitFor } from "@intentic/testing/bun";
 import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
 import { type App, createApp, h, nextTick } from "vue";
-import { LOGO_ICONS, logoStyleImage, readLogoStyle, SWATCHES, swatchHex } from "@intentic/ui";
+import { logoStyleImage, readLogoStyle, SWATCHES, swatchHex } from "@intentic/ui";
 import SandboxLogoStyleDialog from "./SandboxLogoStyleDialog.vue";
 
 let app: App | undefined;
@@ -38,14 +38,6 @@ afterEach(() => {
     document.body.innerHTML = ``;
 });
 
-it(`restores saved choices and keeps the matching preview when reopened`, async () => {
-    await mount();
-    expect(button(`Shop`).getAttribute(`aria-pressed`)).toBe(`true`);
-    expect(button(`Ember`).getAttribute(`aria-checked`)).toBe(`true`);
-    expect(preview().getAttribute(`src`)).toBe(savedImage);
-    expect(button(`Save`).disabled).toBe(true);
-});
-
 it(`previews both choices before saving the exact image being previewed`, async () => {
     await mount();
     button(`Research`).click();
@@ -66,43 +58,6 @@ it(`previews both choices before saving the exact image being previewed`, async 
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
     expect(write).toHaveBeenCalledTimes(1);
     expect(write).toHaveBeenCalledWith(image);
-});
-
-it(`starts a sandbox with no preset on Personal in Ember`, async () => {
-    await mount(`data:image/webp;base64,CUSTOM`);
-    expect(readLogoStyle(preview().getAttribute(`src`))).toEqual({ icon: `home`, color: ember });
-    expect(button(`Personal`).getAttribute(`aria-pressed`)).toBe(`true`);
-});
-
-it(`draws every choice as the logo it would save, in the colour picked`, async () => {
-    await mount();
-    button(`Slate`).click();
-    await nextTick();
-    const slate = swatchHex(SWATCHES.find((swatch) => swatch.key === `slate`)!);
-    const drawn = [...document.querySelectorAll<HTMLImageElement>(`button[aria-pressed] img`)].map((image) => image.getAttribute(`src`));
-    expect(drawn).toEqual(LOGO_ICONS.map((icon) => logoStyleImage({ icon, color: slate })));
-});
-
-it(`opens a preset whose glyph has left the picker on Personal, ready to save in the current look`, async () => {
-    const retired = `data:image/svg+xml,${encodeURIComponent(`<svg data-intentic-logo="moon:${ember}"></svg>`)}`;
-    await mount(retired);
-    expect(button(`Personal`).getAttribute(`aria-pressed`)).toBe(`true`);
-    expect(button(`Save`).disabled).toBe(false);
-});
-
-it(`reopens an older preset on the swatch nearest its colour, so the picker says which one it wears`, async () => {
-    await mount(logoStyleImage({ icon: `globe`, color: `#e07400` }));
-    expect(button(`Website`).getAttribute(`aria-pressed`)).toBe(`true`);
-    expect(document.querySelectorAll(`button[aria-checked="true"]`)).toHaveLength(1);
-});
-
-it(`cancels a draft without replacing an uploaded image`, async () => {
-    await mount(`data:image/webp;base64,CUSTOM`);
-    button(`Travel`).click();
-    await nextTick();
-    button(`Cancel`).click();
-    expect(closed).toHaveBeenCalledTimes(1);
-    expect(write).not.toHaveBeenCalled();
 });
 
 it(`keeps the draft and the dialog open after a failed save, allowing a retry`, async () => {

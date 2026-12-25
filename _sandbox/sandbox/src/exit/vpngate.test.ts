@@ -12,34 +12,20 @@ const row = (host: string, ip: string, score: string, country: string, config = 
 
 const csv = (...rows: string[]): string => [HEADER, COLUMNS, ...rows, "*", ""].join("\n");
 
-test("the banner, the header and the terminator are not servers", () => {
-    const servers = parseVpngateCsv(csv(row("public-vpn-64", "219.100.37.23", "2964483", "JP")));
-    expect(servers).toHaveLength(1);
-    expect(servers[0]).toMatchObject({ host: "public-vpn-64", ip: "219.100.37.23", country: "JP", score: 2964483 });
-});
-
-test("country codes are normalised so one country is one country", () => {
-    const servers = parseVpngateCsv(csv(row("a", "1.1.1.1", "1", "jp"), row("b", "2.2.2.2", "2", "JP")));
-    expect(servers.map((server) => server.country)).toEqual(["JP", "JP"]);
-});
-
-test("a truncated row is dropped rather than half-read", () => {
-    // A short transfer is the realistic failure against a volunteer-funded endpoint, and half a row parsed as
-    // a server is a dial that fails much later with nothing to point at.
-    const servers = parseVpngateCsv(csv("only,three,fields", row("good", "1.2.3.4", "5", "KR")));
-    expect(servers.map((server) => server.host)).toEqual(["good"]);
-});
-
-test("a row with no config is dropped: there is nothing to dial", () => {
-    const servers = parseVpngateCsv(csv(row("empty", "1.2.3.4", "5", "KR", ""), row("good", "5.6.7.8", "9", "JP")));
-    expect(servers.map((server) => server.host)).toEqual(["good"]);
-});
-
-test("an unparseable score does not lose the server", () => {
-    // Score only affects RANKING. Dropping a dialable server because one field was odd would be a worse trade.
-    const servers = parseVpngateCsv(csv(row("odd", "1.2.3.4", "not-a-number", "JP")));
-    expect(servers[0]?.score).toBe(0);
-    expect(servers[0]?.host).toBe("odd");
+test("only whole, dialable rows are servers, whatever their score reads as", () => {
+    const servers = parseVpngateCsv(
+        csv(
+            row("good", "219.100.37.23", "2964483", "jp"),
+            // A short transfer is the realistic failure against a volunteer-funded endpoint.
+            "only,three,fields",
+            row("no-config", "1.2.3.4", "5", "KR", ""),
+            row("odd", "5.6.7.8", "not-a-number", "KR"),
+        ),
+    );
+    expect(servers.map(({ host, ip, country, score }) => [host, ip, country, score])).toEqual([
+        ["good", "219.100.37.23", "JP", 2964483],
+        ["odd", "5.6.7.8", "KR", 0],
+    ]);
 });
 
 test("an empty or garbage body yields no servers rather than throwing", () => {

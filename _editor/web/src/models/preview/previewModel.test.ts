@@ -11,7 +11,6 @@ import {
     previewHealthyCount,
     previewOpenCount,
     publicTarget,
-    barTargets,
     repoTargets,
     repoTargetId,
 } from "./previewModel";
@@ -84,32 +83,16 @@ describe(`repoTargets`, () => {
         expect(repoTargets([panel({ previewUrl: url, running: false, healthy: true })])[0]?.url).toBe(url);
         expect(repoTargets([panel({ running: true, healthy: true })])[0]?.url).toBeUndefined();
     });
-
-    it(`carries the repo's answering servers, so the panel can name them instead of framing nothing`, () => {
-        const servers = [
-            { port: 4321, url: `http://localhost:4321`, dir: `_site/site` },
-            { port: 47145, url: `http://localhost:47145`, dir: `_editor/web` },
-        ];
-        expect(repoTargets([panel({ servers, healthy: true, running: true })])[0]?.servers).toEqual(servers);
-        expect(repoTargets([panel({})])[0]?.servers).toEqual([]);
-    });
-
-    it(`offers Start only for a repo that has a dev server to start`, () => {
-        expect(repoTargets([panel({})])[0]?.startable).toBe(true);
-        expect(repoTargets([panel({ repo: `mono`, monorepo: true, hasPanel: false })])[0]?.startable).toBe(false);
-    });
 });
 
-describe(`appTargets`, () => {
-    it(`gives each app its own target under its repo, with the process manager's session name`, () => {
-        const targets = appTargets(`mono`, [
-            { app: `web`, running: true, healthy: true, installed: true, previewUrl: `https://preview-mono--web-s.zone` },
-            { app: `api`, running: false, healthy: false, installed: true },
-        ]);
-        expect(targets.map((target) => target.id)).toEqual([`app:mono/web`, `app:mono/api`]);
-        expect(targets[0]?.session).toBe(`panel-mono--web`);
-        expect(targets[1]?.session).toBeUndefined();
-    });
+it(`gives each app its own target under its repo, with the process manager's session name`, () => {
+    const targets = appTargets(`mono`, [
+        { app: `web`, running: true, healthy: true, installed: true, previewUrl: `https://preview-mono--web-s.zone` },
+        { app: `api`, running: false, healthy: false, installed: true },
+    ]);
+    expect(targets.map((target) => target.id)).toEqual([`app:mono/web`, `app:mono/api`]);
+    expect(targets[0]?.session).toBe(`panel-mono--web`);
+    expect(targets[1]?.session).toBeUndefined();
 });
 
 describe(`publicTarget`, () => {
@@ -139,10 +122,6 @@ describe(`portTargets`, () => {
         expect(targets[0]).toMatchObject({ label: `Port 3000`, healthy: true, startable: false });
     });
 
-    it(`says what is answering there, by the name the daemon resolved for it`, () => {
-        expect(portTargets([port({ title: `Vite dev server` })])[0]?.detail).toBe(`Vite dev server`);
-    });
-
     it(`lists a server an agent left running for the person before it is forwarded, by the job's own name`, () => {
         const job = { conversationId: `cnv_1`, jobId: `job_web`, label: `Start the web dev server` };
         const [target] = portTargets([port({ port: 5173, forwarded: false, previewUrl: undefined, title: `Vite dev server`, job })]);
@@ -153,11 +132,6 @@ describe(`portTargets`, () => {
 
 describe(`mergeTargets`, () => {
     const monorepo = repoTargets([panel({ repo: `mono`, monorepo: true, healthy: true })]);
-
-    it(`keeps a monorepo's own row when it has no apps`, () => {
-        expect(mergeTargets(monorepo, [], [], undefined).map((target) => target.id)).toEqual([`repo:mono`]);
-        expect(barTargets([panel({ repo: `mono`, monorepo: true, healthy: true })], [], []).map((target) => target.id)).toEqual([`repo:mono`]);
-    });
 
     it(`replaces it with its apps once it has some: one row per thing, never a vague row beside precise ones`, () => {
         const apps = appTargets(`mono`, [{ app: `web`, running: true, healthy: true, installed: true }]);
@@ -211,22 +185,20 @@ describe(`the status bar's half`, () => {
             previewHealthyCount(
                 [panel({ healthy: true }), panel({ repo: `mono`, monorepo: true, hasPanel: false, healthy: true }), panel({ repo: `idle` })],
                 [],
-                [],
             ),
         ).toBe(2);
-        expect(previewHealthyCount([], [], [file({})])).toBe(0);
-        expect(previewHealthyCount([], [port({})], [])).toBe(1);
+        expect(previewHealthyCount([], [port({})])).toBe(1);
         // A server somebody started by hand in a repo Start has nothing for is still that repo answering.
-        expect(previewHealthyCount([panel({ repo: `lib`, hasPanel: false, healthy: true })], [], [])).toBe(1);
+        expect(previewHealthyCount([panel({ repo: `lib`, hasPanel: false, healthy: true })], [])).toBe(1);
     });
 
     it(`counts as open only what a tab shows, a tab on one of a monorepo's apps standing for its repo`, () => {
         const panels = [panel({ healthy: true }), panel({ repo: `mono`, monorepo: true, healthy: true })];
-        expect(previewOpenCount(panels, [port({})], [], [])).toBe(0);
-        expect(previewOpenCount(panels, [port({})], [], [`repo:shop`, `port:3000`])).toBe(2);
-        expect(previewOpenCount(panels, [], [], [`app:mono/web`])).toBe(1);
+        expect(previewOpenCount(panels, [port({})], [])).toBe(0);
+        expect(previewOpenCount(panels, [port({})], [`repo:shop`, `port:3000`])).toBe(2);
+        expect(previewOpenCount(panels, [], [`app:mono/web`])).toBe(1);
         // A tab on an app that stopped answering is not open on anything live.
-        expect(previewOpenCount([panel({})], [], [], [`repo:shop`])).toBe(0);
+        expect(previewOpenCount([panel({})], [], [`repo:shop`])).toBe(0);
     });
 });
 

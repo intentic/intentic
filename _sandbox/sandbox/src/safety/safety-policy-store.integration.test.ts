@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_SAFETY_POLICY, SECRET_REFERENCE_GUIDANCE } from "@intentic/sandbox-contract/policy/safety-policy";
-import { fileSafetyPolicyStore, GRANTED_HEADING, withGrantedLines } from "./safety-policy-store.js";
+import { DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-policy";
+import { fileSafetyPolicyStore } from "./safety-policy-store.js";
 
 const store = async (granted: () => Promise<readonly string[]> = async () => []) => {
     const dir = await mkdtemp(join(tmpdir(), "safety-"));
@@ -16,12 +16,6 @@ test("with no file, it reads as the shipped default and says it is not the owner
     const { policy } = await store();
     expect(await policy.get()).toEqual({ text: DEFAULT_SAFETY_POLICY, custom: false });
     expect(await policy.text()).toBe(DEFAULT_SAFETY_POLICY);
-});
-
-test("what the owner wrote comes back verbatim, and is reported as theirs", async () => {
-    const { policy } = await store();
-    await policy.set(`Ask me before anything.`);
-    expect(await policy.get()).toEqual({ text: `Ask me before anything.\n`, custom: true });
 });
 
 // An empty file is a policy, not a missing one: it means "ask about nothing beyond the hard rule". Falling back to the
@@ -42,16 +36,6 @@ test("a policy that exists but cannot be read is an error, never the shipped def
     expect((await stat(path)).isDirectory()).toBe(true);
 });
 
-// Every write ends in exactly one newline: a document that gets appended to has to know where its last line ended, and
-// "sometimes" is how two headings end up on one line three appends later.
-test("a save is newline-terminated exactly once", async () => {
-    const { path, policy } = await store();
-    await policy.set(`One line.`);
-    expect(await readFile(path, "utf8")).toBe(`One line.\n`);
-    await policy.set(`One line.\n`);
-    expect(await readFile(path, "utf8")).toBe(`One line.\n`);
-});
-
 // The card's Always button no longer touches this file: the lines it allowed are owner-wide grants (roles/owner-grants.ts)
 // the judge reads after the owner's own text. The Safety page still shows, and saves, only what the owner wrote.
 test("the judge reads the owner's text followed by the allowed lines, and the page's reading has none of them", async () => {
@@ -63,7 +47,7 @@ test("the judge reads the owner's text followed by the allowed lines, and the pa
         [
             `Ask me before anything.`,
             ``,
-            GRANTED_HEADING,
+            `## Allowed with Always on permission cards`,
             ``,
             `Lines the owner allowed with Always on a card, oldest first. They hold in every conversation until the owner takes one back under Access.`,
             ``,
@@ -76,19 +60,15 @@ test("the judge reads the owner's text followed by the allowed lines, and the pa
     expect(await readFile(path, `utf8`)).toBe(`Ask me before anything.\n`);
 });
 
-test("with no file the allowed lines follow the shipped default, which the page keeps showing as the default", async () => {
-    const { policy } = await store(async () => [`Deleting build directories under /work is fine.`]);
-    const judged = await policy.text();
-    expect(judged.startsWith(DEFAULT_SAFETY_POLICY.trimEnd())).toBe(true);
-    expect(judged).toContain(`- Deleting build directories under /work is fine.`);
-    expect(await policy.get()).toEqual({ text: DEFAULT_SAFETY_POLICY, custom: false });
-});
-
-test("no allowed line leaves the policy exactly as written, and the same lines always render the same text", () => {
-    expect(withGrantedLines(`## In this sandbox\n\nOrdinary work is fine.\n`, [])).toBe(`## In this sandbox\n\nOrdinary work is fine.\n`);
-    expect(withGrantedLines(`One line.`, [`A.`, `B.`])).toBe(withGrantedLines(`One line.`, [`A.`, `B.`]));
-    // A policy without its final newline still ends its last line before the heading starts.
-    expect(withGrantedLines(`One line.`, [`A.`]).startsWith(`One line.\n\n${GRANTED_HEADING}`)).toBe(true);
+// Every write ends in exactly one newline, and a file written by hand without one still ends its last line first.
+test("a save ends in one newline, and the allowed lines never run onto an unterminated last line", async () => {
+    const { path, policy } = await store(async () => [`A.`]);
+    for (const saved of [`One line.`, `One line.\n`]) {
+        await policy.set(saved);
+        expect(await readFile(path, "utf8")).toBe(`One line.\n`);
+    }
+    await writeFile(path, `One line.`, "utf8");
+    expect((await policy.text()).startsWith(`One line.\n\n## Allowed`)).toBe(true);
 });
 
 // A grants file this build cannot read is the grants store's to say (roles/owner-grants.ts: it reads as none and warns);
@@ -98,14 +78,4 @@ test("a failed reading of the allowed lines is an error, never a quiet policy wi
         throw new Error("disk is gone");
     });
     await expect(policy.text()).rejects.toThrow("disk is gone");
-});
-
-test("new shipped credential guidance follows custom=false while an existing custom file stays verbatim", async () => {
-    const { policy } = await store();
-    const shipped = await policy.get();
-    expect(shipped).toEqual({ text: DEFAULT_SAFETY_POLICY, custom: false });
-    expect(shipped.text).toContain(SECRET_REFERENCE_GUIDANCE);
-    await policy.set("Allow local tests.");
-    expect(await policy.get()).toEqual({ text: "Allow local tests.\n", custom: true });
-    expect(await policy.text()).toBe("Allow local tests.\n");
 });

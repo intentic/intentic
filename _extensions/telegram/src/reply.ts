@@ -1,18 +1,18 @@
 import { sleep } from "@intentic/base/async";
 import {
     type ChatReply,
-    type ChatReplyDeps,
     type ChatSurface,
     createChatReply,
     declaredMessageLimit,
     type Logger,
     type ProgressDetail,
+    REPLY_TIMING,
     type ReplyMark,
     type ReplyRegistry,
     type ReplyTiming,
     tablesToCode,
 } from "@intentic/connector-runtime";
-import { renderCard, type StopData, type TelegramCardBody } from "./card.js";
+import { renderCard, type StopData } from "./card.js";
 import { TelegramApiError, type TelegramConnection } from "./client.js";
 import { escapeHtml, toTelegramHtml } from "./format.js";
 import type { TelegramRoute } from "./threads.js";
@@ -24,7 +24,8 @@ import type { TelegramRoute } from "./threads.js";
 // the answer's Markdown rendered as Telegram's HTML. In a group every message points at the one it answers, and stays in
 // its forum topic.
 
-const TELEGRAM_MAX = declaredMessageLimit(new URL("../intentic-extension.json", import.meta.url), "telegram");
+// Telegram rejects sendMessage over its limit outright; a longer reply spills into follow-up messages.
+export const TELEGRAM_MAX = declaredMessageLimit(new URL("../intentic-extension.json", import.meta.url), "telegram");
 // Telegram drops "typing…" after about five seconds.
 const TYPING_EVERY_MS = 4_000;
 // A 429 is Telegram asking us to slow down, not to stop: worth one patient retry, but not past this, since a late reply
@@ -32,7 +33,7 @@ const TYPING_EVERY_MS = 4_000;
 const RATE_LIMIT_MAX_WAIT_MS = 10_000;
 
 // Telegram lets a bot react only with emoji from a fixed list (no ✅ or ❌ among them), and only one at a time.
-export const REACTIONS = { heard: "👀", done: "👌", failed: "😢", held: "🙏", queued: "🥱", stopped: "🫡" } as const satisfies Record<ReplyMark, string>;
+const REACTIONS = { heard: "👀", done: "👌", failed: "😢", held: "🙏", queued: "🥱", stopped: "🫡" } as const satisfies Record<ReplyMark, string>;
 
 // The reaction each message shows now, by "<chat>:<message>". Setting one replaces the last, so taking a mark off clears
 // the message only when that mark is still the one showing.
@@ -50,7 +51,7 @@ export interface TelegramReplyDeps {
     readonly timing?: ReplyTiming;
 }
 
-export interface TelegramReplyTarget {
+interface TelegramReplyTarget {
     readonly chatId: number;
     readonly messageId: number;
     readonly route: TelegramRoute;
@@ -71,7 +72,7 @@ const rateLimitWaitOf = (error: Error): number | undefined => {
 };
 
 // A call that waits out one 429 before giving up.
-export const patiently = async <T>(call: () => Promise<T>): Promise<T> => {
+const patiently = async <T>(call: () => Promise<T>): Promise<T> => {
     try {
         return await call();
     } catch (error) {
@@ -85,36 +86,39 @@ export const patiently = async <T>(call: () => Promise<T>): Promise<T> => {
 };
 
 // Where a message goes, in the Bot API's own words: the chat, its forum topic, and in a group the message it answers.
-export interface SendTarget {
+interface SendTarget {
     readonly chat_id: number | string;
     readonly message_thread_id?: number;
     readonly reply_parameters?: { readonly message_id: number; readonly allow_sending_without_reply: boolean };
 }
 
-// What a message says: its text, how Telegram should read it, and the buttons under it.
-export interface MessageContent {
-    readonly text: string;
-    readonly parse_mode?: "HTML";
-    readonly link_preview_options?: { readonly is_disabled: boolean };
-    readonly reply_markup?: TelegramCardBody["reply_markup"];
+export const sendingTo = (chatId: number | string, route: Pick<TelegramRoute, "topic" | "anchor">): SendTarget => ({
+    chat_id: chatId,
+    ...(route.topic === undefined ? {} : { message_thread_id: route.topic }),
+    ...(route.anchor === undefined ? {} : { reply_parameters: { message_id: route.anchor, allow_sending_without_reply: true } }),
+});
+
+interface Sent {
+    readonly message_id: number;
 }
 
-export const sendingTo = (chatId: number | string, route: Pick<TelegramRoute, "topic" | "anchor">): SendTarget => {
-    let target: SendTarget = { chat_id: chatId };
-    if (route.topic !== undefined) {
-        target = { ...target, message_thread_id: route.topic };
-    }
-    if (route.anchor !== undefined) {
-        target = { ...target, reply_parameters: { message_id: route.anchor, allow_sending_without_reply: true } };
-    }
-    return target;
+// Sends Markdown as Telegram's HTML, or as the words it was written in when Telegram cannot read the markup; `asker` is
+// named in front of it when they should hear it.
+export const sendMarkdown = (connection: TelegramConnection, to: SendTarget, markdown: string, asker?: TelegramReplyTarget["asker"]): Promise<Sent> => {
+    const named = asker === undefined ? "" : `<a href="tg://user?id=${asker.id}">${escapeHtml(asker.name)}</a> `;
+    const html = { text: `${named}${toTelegramHtml(markdown)}`, parse_mode: "HTML", link_preview_options: { is_disabled: true } };
+    return patiently(() => connection.call<Sent>("sendMessage", { ...to, ...html })).catch((error: Error) => {
+        if (!unparsable(error)) {
+            throw error;
+        }
+        return patiently(() => connection.call<Sent>("sendMessage", { ...to, text: asker === undefined ? markdown : `${asker.name} ${markdown}` }));
+    });
 };
 
 export const createTelegramReply = (deps: TelegramReplyDeps, target: TelegramReplyTarget): ChatReply => {
     const { connection, shown } = deps;
     const { chatId, route, asker } = target;
     const to = sendingTo(chatId, route);
-    const send = (content: MessageContent): Promise<{ message_id: number }> => patiently(() => connection.call<{ message_id: number }>("sendMessage", { ...to, ...content }));
     const react = async (messageId: string, emoji: string | undefined): Promise<void> => {
         await connection
             .call("setMessageReaction", { chat_id: chatId, message_id: Number(messageId), reaction: emoji === undefined ? [] : [{ type: "emoji", emoji }] })
@@ -129,20 +133,11 @@ export const createTelegramReply = (deps: TelegramReplyDeps, target: TelegramRep
         mentionCost: asker.name.length + 1,
         format: tablesToCode,
         post: async (chunk, { mention }) => {
-            const named = mention ? `<a href="tg://user?id=${asker.id}">${escapeHtml(asker.name)}</a> ` : "";
-            const sent = await send({ text: `${named}${toTelegramHtml(chunk)}`, parse_mode: "HTML", link_preview_options: { is_disabled: true } }).catch(
-                (error: Error) => {
-                    // Markup Telegram cannot read goes out as the words it was written in, rather than not at all.
-                    if (!unparsable(error)) {
-                        throw error;
-                    }
-                    return send({ text: mention ? `${asker.name} ${chunk}` : chunk });
-                },
-            );
+            const sent = await sendMarkdown(connection, to, chunk, mention ? asker : undefined);
             deps.posted(sent.message_id, chunk);
         },
         postCard: async (view) => {
-            const sent = await send(renderCard(view, deps.stopData));
+            const sent = await patiently(() => connection.call<Sent>("sendMessage", { ...to, ...renderCard(view, deps.stopData) }));
             deps.posted(sent.message_id, undefined);
             return sent.message_id;
         },
@@ -172,10 +167,8 @@ export const createTelegramReply = (deps: TelegramReplyDeps, target: TelegramRep
             everyMs: TYPING_EVERY_MS,
         },
     };
-    const replyDeps: ChatReplyDeps<number> = { provider: "telegram", surface, log: deps.log, detail: deps.detail, registry: deps.registry };
-    return createChatReply(deps.timing === undefined ? replyDeps : { ...replyDeps, timing: deps.timing }, {
-        message: { channelId: String(chatId), id: String(target.messageId) },
-        place: target.place,
-        onTaken: target.onTaken,
-    });
+    return createChatReply(
+        { provider: "telegram", surface, log: deps.log, detail: deps.detail, registry: deps.registry, timing: deps.timing ?? REPLY_TIMING },
+        { message: { channelId: String(chatId), id: String(target.messageId) }, place: target.place, onTaken: target.onTaken },
+    );
 };

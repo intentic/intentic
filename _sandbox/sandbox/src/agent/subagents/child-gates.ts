@@ -1,3 +1,4 @@
+import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { ConversationActors } from "../../conversations/actor/conversation-actors.js";
 import { type Holding, type LiveRun, liveRunOf } from "../../conversations/actor/conversation-holdings.js";
 import type { Services } from "../../composition.js";
@@ -33,10 +34,6 @@ type Actors = Pick<ConversationActors, "holdings">;
 // turn, and the providers it covers. Held by the parent under its own id.
 export const TURN_GRANTS: Holding<{ readonly run: string; readonly providers: readonly string[] }> = { name: "child move grants" };
 
-// What the owner's guardrail says of a move before anybody is asked.
-export type MoveVerdict =
-    { readonly effect: "allow" } | { readonly effect: "deny"; readonly message: string } | { readonly effect: "hold"; readonly reason: string };
-
 // Whether the owner already allowed held moves on this provider for the rest of the parent's live turn.
 const turnAllows = (actors: Actors, parent: string, provider: string): boolean => {
     const grant = actors.holdings(TURN_GRANTS).get(parent);
@@ -68,18 +65,6 @@ const spawnVerdict = (services: Pick<Services, "guardrails">, parent: string, pr
 export const parentTaint = (parent: string): string | undefined => {
     const source = conversationTaintSource(parent);
     return source === undefined ? undefined : relayedTaintSource(source, parent);
-};
-
-// Consulted before every supervisor mutation (spawn, send, answer, fallback, rehome): the owner's guardrail after outside
-// content. A hold the owner already allowed for the rest of this turn lets the move through.
-const judgeMove = async (services: Services, parent: string, provider: string): Promise<MoveVerdict> => {
-    const verdict = spawnVerdict(services, parent, provider);
-    if (verdict.effect === "deny") {
-        return { effect: "deny", message: `Refused: ${verdict.reason}.` };
-    }
-    return verdict.effect === "hold" && !turnAllows(services.conversations, parent, provider)
-        ? { effect: "hold", reason: verdict.reason }
-        : { effect: "allow" };
 };
 
 // A provider the owner's guardrails refuse stays refused when it was picked on the card: the card overrides the agent's
@@ -126,12 +111,9 @@ export const unanswerableWhy = (pending: PendingChildCard | undefined): string |
     if (pending === undefined) {
         return "It is not waiting on anything right now.";
     }
-    if (pending.kind === "question") {
-        return undefined;
-    }
-    return pending.kind === "permission"
-        ? "It is waiting on a PERMISSION, which is the owner's consent to give, not a parent's. The owner answers it in their chat."
-        : "It is waiting on PLAN approval, which is the owner's consent to give, not a parent's. The owner answers it in their chat.";
+    return pending.kind === "question"
+        ? undefined
+        : `It is waiting on ${pending.kind === "permission" ? "a PERMISSION" : "PLAN approval"}, which is the owner's consent to give, not a parent's. The owner answers it in their chat.`;
 };
 
 // What every gate reads of a move: the daemon, the parent making it, where it goes (the spec a start or move runs on), and
@@ -192,15 +174,16 @@ const spentGate: ChildGate<MoveContext> = {
     },
 };
 
-// The owner's guardrail after outside content: allowed, refused, or held for the owner's card.
+// The owner's guardrail after outside content: allowed, refused, or held for the owner's card. A hold the owner already
+// allowed for the rest of this turn lets the move through.
 const rulesGate: ChildGate<MoveContext> = {
     name: "rules",
-    judge: async ({ services, parent, spec }) => {
-        const verdict = await judgeMove(services, parent, spec.provider);
+    judge: ({ services, parent, spec }) => {
+        const verdict = spawnVerdict(services, parent, spec.provider);
         if (verdict.effect === "deny") {
-            return { refuse: verdict.message };
+            return { refuse: `Refused: ${verdict.reason}.` };
         }
-        return verdict.effect === "hold" ? { hold: verdict.reason } : PASS;
+        return verdict.effect === "hold" && !turnAllows(services.conversations, parent, spec.provider) ? { hold: verdict.reason } : PASS;
     },
 };
 
@@ -314,14 +297,19 @@ export const askOwner = async (services: Services, parent: string, run: LiveRun,
         return { ok: false, message: unansweredWords(move, reason) };
     }
     if (reply.decision === "deny") {
-        return { ok: false, message: `The owner declined this.` };
+        return { ok: false, message: "The owner declined this." };
     }
+    return allowed(services, parent, run, ask, reply, caller);
+};
+
+// The owner's yes: for the rest of the turn where they said so, and on what they picked where they re-pointed a start. A
+// child already running keeps the run it was started on (childProfile).
+const allowed = (services: Services, parent: string, run: LiveRun, ask: ChildAgentAsk, reply: Extract<AgentReply, { readonly kind: "permission" }>, caller: Caller | undefined): Admission => {
     if (reply.decision === "always") {
-        grantTurn(services.conversations, parent, run.id, provider);
-        releaseHeldMoves(services, parent, run.id, provider, caller);
+        grantTurn(services.conversations, parent, run.id, ask.provider);
+        releaseHeldMoves(services, parent, run.id, ask.provider, caller);
     }
-    // Only a start can be re-pointed: a child already running keeps the run it was started on (childProfile).
-    const picked = move === "spawn" ? reply.child : undefined;
+    const picked = ask.move === "spawn" ? reply.child : undefined;
     return picked !== undefined && !sameChildRun(ask, picked) ? { ok: true, run: childRunOf(picked) } : { ok: true };
 };
 
@@ -338,11 +326,7 @@ export const restoredStartAnswer = async (services: Services, parent: string, ru
             if (reply?.kind !== "permission" || reply.decision === "deny") {
                 return { ok: false, message: "The owner did not allow this start after the restart. It has not run." };
             }
-            if (reply.decision === "always") {
-                grantTurn(services.conversations, parent, run.id, ask.provider);
-                releaseHeldMoves(services, parent, run.id, ask.provider, undefined);
-            }
-            return reply.child !== undefined && !sameChildRun(ask, reply.child) ? { ok: true, run: childRunOf(reply.child) } : { ok: true };
+            return allowed(services, parent, run, ask, reply, undefined);
         }
         return { ok: false, message: "The parent's restored turn ended before the owner allowed this start. It has not run." };
     } finally {

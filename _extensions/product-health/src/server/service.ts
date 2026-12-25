@@ -85,9 +85,10 @@ const notedOwnerStep = (state: State, run: RunSettled): State | undefined => {
 
 // PostHog's Inbox keeps who works a report, so a second agent (PostHog's own, or another sandbox's) does not start on it
 // too. A refused claim is said in the log, never in the way of the fix.
-const claimReport = async (deps: ServiceDeps, client: PostHogClient, finding: Finding): Promise<void> => {
+const claimReport = async (deps: ServiceDeps, clientFor: (connection: string) => Promise<PostHogClient>, finding: Finding): Promise<void> => {
     try {
-        const claim = await client.claimReport(finding.sourceId, { claimId: (await deps.state.read()).claims[finding.id] });
+        const client = await clientFor(finding.connection);
+        const claim = await client.claimReport(finding.sourceId, (await deps.state.read()).claims[finding.id]);
         if (claim !== undefined) {
             await deps.state.update((state) => ({ ...state, claims: { ...state.claims, [finding.id]: claim } }));
         }
@@ -136,7 +137,7 @@ export const createService = (deps: ServiceDeps): Service => {
     const fix = async (finding: Finding, request: FixRequest, caller: ExtensionCaller | undefined): Promise<ProblemAttempt> => {
         const attempt = await desk.start(problemOf(finding, await context(finding)), { as: caller, ...request });
         if (attempt.kind === `started` && finding.source === `report`) {
-            await claimReport(deps, await clientFor(finding.connection), finding);
+            await claimReport(deps, clientFor, finding);
         }
         return attempt;
     };
@@ -172,9 +173,7 @@ export const createService = (deps: ServiceDeps): Service => {
         fix,
         resolve: async (finding) => resolveFinding(await clientFor(finding.connection), deps.state, finding, deps.now()),
         dismiss: async (finding) => dismissFinding(await clientFor(finding.connection), deps.state, finding),
-        snooze: async (finding) => {
-            await snoozeFinding(await clientFor(finding.connection), deps.state, finding, deps.now());
-        },
+        snooze: async (finding) => snoozeFinding(await clientFor(finding.connection), deps.state, finding, deps.now()),
         wire: async (connection, origin) => {
             const token = (await deps.state.read()).hookToken;
             const url = `${origin.replace(/\/+$/, ``)}/door/${deps.extensionId}/hook/${token}`;

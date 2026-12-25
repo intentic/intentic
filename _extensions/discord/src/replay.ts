@@ -1,7 +1,7 @@
 import type { SleepHeardMessage } from "@intentic/extension-api/runtime";
 import type { GatewayCtx } from "@intentic/connector-runtime";
-import { type Client, DiscordAPIError, type Message } from "discord.js";
-import { visibleChannel } from "./client.js";
+import type { Client, Message } from "discord.js";
+import { orNothing, visibleChannel } from "./client.js";
 
 /* WHAT WAS SAID WHILE THE SANDBOX SLEPT (2026-11-27). A bot whose owner turned on the card's wake-on-mention had its token
  * held by Intentic's servers while the hosted sandbox slept; they noted where each message for the bot was (channel,
@@ -14,9 +14,6 @@ import { visibleChannel } from "./client.js";
 // What the gateway fetches a heard message with: the bot's own client.
 export type FetchHeard = (client: Client, heard: Pick<SleepHeardMessage, "channelId" | "messageId">) => Promise<Message | null>;
 
-// What Discord answers for a message deleted since, or one this bot may no longer read.
-const GONE: ReadonlySet<number> = new Set([400, 403, 404]);
-
 /** One heard message as the bot can read it now, with its author's member loaded so a sender rule naming a role still
  * holds (a fetched message carries no member); null for one deleted, or in a channel the bot no longer sees. */
 const fetchHeard: FetchHeard = async (client, heard) => {
@@ -24,16 +21,8 @@ const fetchHeard: FetchHeard = async (client, heard) => {
     if (channel === null || !channel.isTextBased()) {
         return null;
     }
-    let message: Message;
-    try {
-        message = await channel.messages.fetch(heard.messageId);
-    } catch (error) {
-        if (error instanceof DiscordAPIError && GONE.has(error.status)) {
-            return null;
-        }
-        throw error;
-    }
-    if (message.guild !== null && message.member === null) {
+    const message = await orNothing(channel.messages.fetch(heard.messageId));
+    if (message !== null && message.guild !== null && message.member === null) {
         // allow(silent-catch): a member who left is still the author; the message is answered without their roles
         await message.guild.members.fetch(message.author.id).catch(() => undefined);
     }

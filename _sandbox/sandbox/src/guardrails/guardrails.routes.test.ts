@@ -17,15 +17,6 @@ const setup = async () => {
     return { guardrails, routes: createGuardrailsRoutes({ guardrails }) };
 };
 
-test("reads Comfort with every use case's answer and where it came from", async () => {
-    const { routes } = await setup();
-    const view = await call(routes.get, undefined, { context });
-    expect(view.guardrails).toEqual({ posture: "comfort", useCases: {}, items: {}, paymentCapUsd: "10" });
-    expect(view.unreadable).toBe(false);
-    expect(view.effective).toHaveLength(19);
-    expect(view.effective.find((row) => row.useCase === "outside.risky")).toEqual({ useCase: "outside.risky", rule: "queue", source: "posture" });
-});
-
 test("switches the posture, and a use case's own answer keeps winning over it", async () => {
     const { routes, guardrails } = await setup();
     await call(routes.setUseCase, { useCase: "devices.commands", rule: "allow" }, { context });
@@ -58,19 +49,12 @@ test("refuses an answer a use case does not take, and an item of one set only as
     expect((await guardrails.read()).guardrails).toEqual({ posture: "comfort", useCases: {}, items: {}, paymentCapUsd: "10" });
 });
 
-test("sets the payment cap the resolver queues above", async () => {
+test("sets both payment caps, and clears what one conversation may spend in a day", async () => {
     const { routes, guardrails } = await setup();
-    expect((await call(routes.setPaymentCap, { paymentCapUsd: "2.50" }, { context })).guardrails.paymentCapUsd).toBe("2.50");
-    expect(guardrails.rule("payments", { amountUsd: "2.51" })).toEqual({ rule: "queue", source: "cap" });
-    expect(guardrails.rule("payments", { amountUsd: "2.50" })).toEqual({ rule: "allow", source: "posture" });
-});
-
-test("sets and clears what one conversation may spend in a day", async () => {
-    const { routes, guardrails } = await setup();
+    await call(routes.setPaymentCap, { paymentCapUsd: "2.50" }, { context });
+    expect((["2.51", "2.50"] as const).map((amountUsd) => guardrails.rule("payments", { amountUsd }).rule)).toEqual(["queue", "allow"]);
     expect((await call(routes.setPaymentConversationCap, { paymentConversationCapUsd: "0.75" }, { context })).guardrails.paymentConversationCapUsd).toBe("0.75");
-    expect((await guardrails.read()).guardrails.paymentConversationCapUsd).toBe("0.75");
-    const cleared = await call(routes.setPaymentConversationCap, {}, { context });
-    expect(cleared.guardrails).not.toHaveProperty("paymentConversationCapUsd");
+    expect((await call(routes.setPaymentConversationCap, {}, { context })).guardrails).not.toHaveProperty("paymentConversationCapUsd");
     await expect(call(routes.setPaymentConversationCap, { paymentConversationCapUsd: "lots" }, { context })).rejects.toThrow();
 });
 

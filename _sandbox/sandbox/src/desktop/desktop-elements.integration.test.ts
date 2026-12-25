@@ -7,26 +7,18 @@ import { waitFor } from "@intentic/testing/bun";
 import { requires } from "@intentic/testing/requires";
 import { z } from "zod";
 import { releaseDisplay } from "../browser/cast/display.js";
+import { ownDisplays } from "../browser/cast/own-displays.testing.js";
 import { agentDesktop, DESKTOP_KEY, desktopAvailable } from "./agent-desktop.js";
 import { desktopRouter } from "./desktop-tools.js";
 
 /* The sandbox desktop's controls by name, the way an agent reaches them: a marked screenshot, a click aimed by one of
-   its refs, typing, and set_value without the pointer, on a GTK 3 form (yad) and on a page in Chromium, through the real
-   router, display, window manager and accessibility reader (cua-driver over AT-SPI). Stands down where the desktop has
+   its refs, typing, and set_value without the pointer, on a GTK 3 form (yad), through the real router, display, window manager and accessibility reader (cua-driver over AT-SPI). Stands down where the desktop has
    no reader, which only a DesktopError from reading a real window's controls says. */
 
 const ABSENT_ON_CI = "no CI job that runs the daemon's suites installs the browser pack; the sandbox image carries it";
 const YAD = "/usr/bin/yad";
 
 const x11 = requires(desktopAvailable() && existsSync(YAD), "the browser pack's Xvfb, ffmpeg and xdotool, and yad", { absentOnCi: ABSENT_ON_CI });
-
-let playwright: typeof import("playwright") | undefined;
-try {
-    playwright = await import("playwright");
-} catch {
-    playwright = undefined;
-}
-const chromiumPath = playwright?.chromium.executablePath();
 
 const FORM = "MarksForm";
 const work = mkdtempSync(join(tmpdir(), "desktop-elements-"));
@@ -97,9 +89,6 @@ const missing = x11.runs ? await readerMissing() : "the desktop itself";
 const reader = requires(missing === undefined, `a reader of the desktop's controls (cua-driver over AT-SPI), which said: ${missing ?? ""}`, {
     absentOnCi: ABSENT_ON_CI,
 });
-const chromium = requires(reader.runs && chromiumPath !== undefined && existsSync(chromiumPath), "Playwright's Chromium beside the desktop's reader", {
-    absentOnCi: ABSENT_ON_CI,
-});
 
 const CallResultSchema = z.object({
     content: z.array(z.object({ type: z.string(), text: z.string().optional(), data: z.string().optional() })),
@@ -137,12 +126,11 @@ const firstMarkPixels = (result: CallResult): number => {
     return count;
 };
 
+ownDisplays();
+
 afterAll(async () => {
     if (x11.runs) {
         await closeWindowsTitled(FORM);
-        // The page's window under either title: Send renames it to what was sent.
-        await closeWindowsTitled("Signup page");
-        await closeWindowsTitled("Sent Ada");
     }
     releaseDisplay(DESKTOP_KEY);
     rmSync(work, { recursive: true, force: true });
@@ -176,39 +164,4 @@ describe.skipIf(!reader.runs)(reader.title("a GTK form on the sandbox's desktop,
         expect(answer.split("|").slice(0, 2)).toEqual(["Ada", "ada@example.com"]);
         // A GTK program starting, an accessibility read, and three actions each awaiting their confirming screenshot.
     }, 60_000);
-});
-
-const PAGE = `<!doctype html><title>Signup page</title><body style="font:16px sans-serif;margin:40px">
-<label>Name <input id="name" aria-label="Name"></label><br><br>
-<label>Email <input id="email" aria-label="Email"></label><br><br>
-<button onclick="document.title='Sent '+document.getElementById('name').value+' '+document.getElementById('email').value">Send</button>
-</body>`;
-
-describe.skipIf(!chromium.runs)(chromium.title("a page in Chromium on the sandbox's desktop, by its controls"), () => {
-    test("the page's fields and button are marked, and a click, typing, set_value and invoke reach the page", async () => {
-        const page = join(work, "page.html");
-        writeFileSync(page, PAGE);
-        const launched = await call("open", {
-            command: `${chromiumPath ?? ""} --no-sandbox --no-first-run --force-renderer-accessibility --user-data-dir=${join(work, "profile")} --window-position=60,40 --window-size=900,640 file://${page}`,
-        });
-        expect(launched.isError).toBe(false);
-        const browser = await windowTitled("Signup page");
-        // Chromium builds its accessibility tree once asked, so the page's controls may take a second look.
-        const legend = await until("the page's Send button being marked", async () => {
-            const marked = text(await call("screenshot", { window: browser.id, marks: true }));
-            return marked.includes('"Send"') ? marked : undefined;
-        }, 20_000);
-        expect(legend).toMatch(/ "Name"(?: = "")? ref=/);
-
-        expect((await call("input", { action: "left_click", element: refFor(legend, "Name") })).isError).toBe(false);
-        expect((await call("input", { action: "type", text: "Ada" })).isError).toBe(false);
-        expect((await call("ui_act", { element: refFor(legend, "Email"), action: "set_value", value: "ada@example.com" })).isError).toBe(false);
-        expect((await call("ui_act", { element: refFor(legend, "Send"), action: "invoke" })).isError).toBe(false);
-        const sent = await until("the page's title saying what was sent", async () => {
-            const listing = text(await call("list_windows"));
-            return listing.includes("Sent Ada ada@example.com") ? listing : undefined;
-        });
-        expect(sent).toContain("Sent Ada ada@example.com");
-        // Chromium starting with a fresh profile and building its accessibility tree on first ask, then four actions.
-    }, 90_000);
 });

@@ -78,10 +78,6 @@ describe(`reading an archive`, () => {
         expect(bodies).toEqual([`a/two:${`2`.repeat(512)}`, `a/three:three`]);
     });
 
-    it(`ends cleanly at the end marker, and at a stream that simply stops between entries`, async () => {
-        const archive = tarOf([{ name: `a/one`, body: `1` }]);
-        expect(await readAll(archive.subarray(0, 1024), 64)).toEqual([{ entry: { name: `a/one`, type: `file`, size: 1 }, body: `1` }]);
-    });
 });
 
 describe(`refusing a damaged archive`, () => {

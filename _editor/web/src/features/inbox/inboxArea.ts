@@ -16,7 +16,7 @@ import { type InboxBadgeWords, type InboxRow, inboxBadgeOf, inboxClaims, inboxRo
    it, by the rule the Inbox's tile counts by, so Everything's count is its places' sum. */
 
 /** A source's board, as the registry detected it. */
-export interface InboxBoard {
+interface InboxBoard {
     readonly owner: string;
     readonly view: string;
     readonly key: string;

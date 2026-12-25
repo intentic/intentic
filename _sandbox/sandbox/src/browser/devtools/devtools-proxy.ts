@@ -101,7 +101,7 @@ export const devtoolsSocketRoute = (deps: DevToolsDeps) =>
                 const message = String(event.data);
                 if (upstream?.readyState === WebSocket.OPEN) {
                     upstream.send(message);
-                } else {
+                } else if (upstream?.readyState === WebSocket.CONNECTING) {
                     queued.push(message);
                 }
             },

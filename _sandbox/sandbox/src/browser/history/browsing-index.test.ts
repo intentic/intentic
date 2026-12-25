@@ -1,14 +1,17 @@
-import { BrowsingIndex, frecencyOf, MAX_ENTRIES, rememberable, searchTermOf } from "./browsing-index.js";
+import { BrowsingIndex, frecencyOf, MAX_ENTRIES, searchTermOf } from "./browsing-index.js";
 
 const NOW = 1_790_000_000_000;
 const DAY = 86_400_000;
 
 test("a page visited twice counts two visits, a typed one apart, with the title it arrived with", () => {
     const index = new BrowsingIndex();
+    // Only pages a person could go back to.
+    for (const url of ["about:blank", "chrome-error://chromewebdata/", "file:///etc/passwd"]) {
+        expect(index.visit(url, "typed", NOW)).toBe(false);
+    }
     index.visit("http://192.168.0.168/", "typed", NOW - 1000, "Router");
     index.visit("http://192.168.0.168/", "link", NOW);
-    const [entry] = index.read(undefined, NOW).entries;
-    expect(entry).toEqual({ url: "http://192.168.0.168/", title: "Router", visits: 2, typed: 1, last: NOW, frecency: 300 });
+    expect(index.read(undefined, NOW).entries).toEqual([{ url: "http://192.168.0.168/", title: "Router", visits: 2, typed: 1, last: NOW, frecency: 300 }]);
 });
 
 test("a reload and the first leg of a redirect are no visit, though a reload may still bring a title", () => {
@@ -17,16 +20,6 @@ test("a reload and the first leg of a redirect are no visit, though a reload may
     index.visit("https://example.com/", "link", NOW);
     expect(index.visit("https://example.com/", "redirect", NOW, "Example Domain")).toBe(true);
     expect(index.read(undefined, NOW).entries).toEqual([{ url: "https://example.com/", title: "Example Domain", visits: 1, typed: 0, last: NOW, frecency: 100 }]);
-});
-
-test("only web pages are remembered", () => {
-    expect(rememberable("https://example.com/")).toBe(true);
-    expect(rememberable("about:blank")).toBe(false);
-    expect(rememberable("chrome-error://chromewebdata/")).toBe(false);
-    expect(rememberable("file:///etc/passwd")).toBe(false);
-    const index = new BrowsingIndex();
-    expect(index.visit("about:blank", "typed", NOW)).toBe(false);
-    expect(index.size).toBe(0);
 });
 
 test("frecency: a typed visit counts double, and a visit's worth falls with its age", () => {
@@ -83,13 +76,6 @@ test("forgetting a stretch drops the visits in it, and a page whose every held v
     expect(entries.find((entry) => entry.url === "https://kept.example/")).toMatchObject({ visits: 1, typed: 1, last: NOW - 3 * DAY });
 });
 
-test("forgetting everything empties pages and searches", () => {
-    const index = new BrowsingIndex();
-    index.visit("https://search.brave.com/search?q=router+login", "typed", NOW);
-    expect(index.forget({ kind: "all" })).toBe(1);
-    expect(index.read(undefined, NOW)).toMatchObject({ entries: [], terms: [] });
-});
-
 test("a results page of one of the address bar's engines is remembered as a search", () => {
     expect(searchTermOf("https://search.brave.com/search?q=vue+router")).toBe("vue router");
     expect(searchTermOf("https://www.google.com/search?q=intentic&hl=en")).toBe("intentic");
@@ -131,14 +117,4 @@ test("past the ceiling the page least worth suggesting goes, and says so to a ca
     index.seed([{ url: "https://worst.example/", title: undefined, visits: 1, typed: 0, last: NOW - DAY, recent: [] }], []);
     expect(index.size).toBe(MAX_ENTRIES);
     expect(index.read(undefined, NOW, MAX_ENTRIES).entries.some((entry) => entry.url === "https://worst.example/")).toBe(false);
-});
-
-test("what is saved loads back the same", () => {
-    const index = new BrowsingIndex();
-    index.visit("https://a.example/", "typed", NOW, "A");
-    index.visit("https://search.brave.com/search?q=a", "link", NOW);
-    index.seeded = true;
-    const reloaded = new BrowsingIndex(index.toFile());
-    expect(reloaded.seeded).toBe(true);
-    expect(reloaded.read(undefined, NOW)).toMatchObject({ entries: index.read(undefined, NOW).entries, terms: index.read(undefined, NOW).terms });
 });

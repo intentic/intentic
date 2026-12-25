@@ -10,7 +10,7 @@ import { type AssetLoader, buildPreviewDocument } from "../../workspace/viewers/
 // chat around it only its height and a link to follow are heard (MessagePage.vue).
 
 /** The largest file drawn as a page: past it the document, held whole as one string, is a download. */
-export const PAGE_FILE_MAX = 4 * 1024 * 1024;
+const PAGE_FILE_MAX = 4 * 1024 * 1024;
 
 /** Whether a message's file is a web page this window draws. */
 export const isPageFile = (file: { readonly name: string; readonly size: number }): boolean =>

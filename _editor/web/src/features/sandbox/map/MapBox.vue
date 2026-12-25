@@ -3,8 +3,8 @@ import { Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import MapNodeButton from "./MapNodeButton.vue";
-import { bundleId, type Focus, type Lighting } from "./reachLighting";
-import type { MapNode, ReachHow, ReachMap } from "./reachModel";
+import { bundleId, type Focus, type Lighting, litOf } from "./reachLighting";
+import type { MapNode, ReachMap } from "./reachModel";
 
 // THE SANDBOX ITSELF, drawn as the box the map is about: the ground its workspace is split into (areas, and whatever no
 // area names), the roles that live on that ground, and the secrets it keeps. Everything that gets in arrives at its
@@ -30,9 +30,17 @@ const {
 }>();
 const emit = defineEmits<{ point: [focus: Focus | undefined]; press: [focus: Focus] }>();
 
-const litOf = (id: string): ReachHow | `self` | `related` | `off` | undefined => (lighting === undefined ? undefined : (lighting.nodes.get(id) ?? `off`));
-const focusOf = (node: MapNode): Focus => ({ kind: `node`, id: node.id });
-const areasExist = (): boolean => map.areas.length > 1;
+// What every card in the box is given: its own light and pin, and the focus it reports.
+const bound = (node: MapNode) => {
+    const focus: Focus = { kind: `node`, id: node.id };
+    return {
+        node,
+        lit: litOf(lighting, node.id),
+        pinned: pinned?.id === node.id,
+        onPoint: (on: boolean) => emit(`point`, on ? focus : undefined),
+        onPress: () => emit(`press`, focus),
+    };
+};
 
 const SECRETS = bundleId(`secrets`);
 const secretsOpen = ref(false);
@@ -77,14 +85,10 @@ const secretsEdge = computed(() => {
                 <MapNodeButton
                     v-for="node in map.areas"
                     :key="node.id"
-                    :node
+                    v-bind="bound(node)"
                     :variant="compact ? `chip` : `tile`"
-                    :lit="litOf(node.id)"
-                    :pinned="pinned?.id === node.id"
-                    :areas-exist="areasExist()"
+                    :areas-exist="map.areas.length > 1"
                     :class="!compact && node.kind === `rest` ? `@[20rem]:col-span-2` : ``"
-                    @point="(on) => emit(`point`, on ? focusOf(node) : undefined)"
-                    @press="emit(`press`, focusOf(node))"
                 />
             </div>
         </section>
@@ -92,16 +96,7 @@ const secretsEdge = computed(() => {
         <section v-if="map.roles.length > 0" class="flex flex-col gap-1.5">
             <h3 class="text-2xs font-medium text-muted">{{ t(`sandbox.sandboxMap.roles`) }}</h3>
             <div class="flex flex-wrap gap-1.5">
-                <MapNodeButton
-                    v-for="node in map.roles"
-                    :key="node.id"
-                    :node
-                    variant="chip"
-                    :lit="litOf(node.id)"
-                    :pinned="pinned?.id === node.id"
-                    @point="(on) => emit(`point`, on ? focusOf(node) : undefined)"
-                    @press="emit(`press`, focusOf(node))"
-                />
+                <MapNodeButton v-for="node in map.roles" :key="node.id" v-bind="bound(node)" variant="chip" />
             </div>
         </section>
 
@@ -129,16 +124,7 @@ const secretsEdge = computed(() => {
                     }}</span>
                 </button>
                 <template v-else>
-                    <MapNodeButton
-                        v-for="node in map.secrets"
-                        :key="node.id"
-                        :node
-                        variant="chip"
-                        :lit="litOf(node.id)"
-                        :pinned="pinned?.id === node.id"
-                        @point="(on) => emit(`point`, on ? focusOf(node) : undefined)"
-                        @press="emit(`press`, focusOf(node))"
-                    />
+                    <MapNodeButton v-for="node in map.secrets" :key="node.id" v-bind="bound(node)" variant="chip" />
                     <button
                         v-if="compact"
                         type="button"

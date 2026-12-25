@@ -57,7 +57,7 @@ export const macFindings = (reading: MacPowerReading): HostPower => {
     return { at: reading.at, utcOffsetMinutes: reading.utcOffsetMinutes, battery: reading.battery, findings };
 };
 
-export const readMacPower = async (now: () => number = Date.now): Promise<MacPowerReading> => {
+export const readMacPower = async (): Promise<MacPowerReading> => {
     const { stdout } = await execBounded("pmset", ["-g", "custom"], { timeoutMs: 10_000 });
-    return { at: now(), utcOffsetMinutes: -new Date(now()).getTimezoneOffset(), ...pmsetFrom(stdout) };
+    return { at: Date.now(), utcOffsetMinutes: -new Date().getTimezoneOffset(), ...pmsetFrom(stdout) };
 };

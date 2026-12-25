@@ -59,44 +59,27 @@ describe("an approved Discord post", () => {
         expect(await extension.publish(POST)).toEqual({ outcome: "done", result: "https://discord.com/channels/g1/123456789/m1" });
         const posts = world.sent.filter((entry) => entry.method === "POST");
         expect(posts).toEqual([
-            {
-                method: "POST",
-                url: "https://discord.com/api/v10/channels/123456789/messages",
-                authorization: "Bot visible",
-                body: { content: "v2 is out", allowed_mentions: { parse: [] } },
-            },
+            { method: "POST", url: "https://discord.com/api/v10/channels/123456789/messages", authorization: "Bot visible", body: { content: "v2 is out", allowed_mentions: { parse: [] } } },
         ]);
         // The token two cards share is asked once.
         expect(world.sent.filter((entry) => entry.authorization === "Bot visible" && entry.method === "GET")).toHaveLength(1);
         await extension.dispose();
     });
 
-    test("past the card's declared limit is refused before anything is sent, not split into several messages", async () => {
-        const world = discord({ visible: ["123456789"] });
-        const extension = await withCards(["visible"], world);
-        expect(await extension.publish({ ...POST, content: "a".repeat(2_001) })).toEqual({
-            outcome: "refused",
-            error: "Discord caps a message at 2000 characters and this one is 2001",
-        });
-        expect(world.sent).toEqual([]);
-        await extension.dispose();
-    });
-
-    test("with no bot connected, or none that sees the channel, is refused saying so", async () => {
-        const none = await withCards([], discord({}));
-        expect(await none.publish(POST)).toEqual({ outcome: "refused", error: "Discord isn't connected in this workspace, so there is no bot to post as" });
-        await none.dispose();
-        const blind = await withCards(["hidden"], discord({ hidden: [] }));
-        expect(await blind.publish(POST)).toMatchObject({ outcome: "refused", error: expect.stringContaining("no connected Discord bot can see channel 123456789") });
-        await blind.dispose();
-    });
-
-    test("a rule denying the bot's messages now refuses it, though the post was approved before", async () => {
-        const world = discord({ visible: ["123456789"] });
-        const extension = await withCards(["visible"], world);
-        expect(await extension.publish({ ...POST, actionRules: { "discord.*": "deny" } })).toMatchObject({ outcome: "refused" });
-        expect(world.sent).toEqual([]);
-        await extension.dispose();
+    test("is refused before anything is sent when it is past the card's limit, when a rule denies it now, or when no bot can take it", async () => {
+        const visible = discord({ visible: ["123456789"] });
+        const cases = [
+            [["visible"], { content: "a".repeat(2_001) }, "Discord caps a message at 2000 characters"],
+            [["visible"], { actionRules: { "discord.*": "deny" } }, "guardrails refuse"],
+            [[], {}, "there is no bot to post as"],
+            [["hidden"], {}, "can see channel 123456789"],
+        ] as const;
+        for (const [tokens, over, words] of cases) {
+            const extension = await withCards(tokens, visible);
+            expect(await extension.publish({ ...POST, ...over })).toMatchObject({ outcome: "refused", error: expect.stringContaining(words) });
+            await extension.dispose();
+        }
+        expect(visible.sent.filter((entry) => entry.method === "POST")).toEqual([]);
     });
 
     test("Discord refusing it is a refusal; Discord failing after it was sent may have posted, and says so", async () => {

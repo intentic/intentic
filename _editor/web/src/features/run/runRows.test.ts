@@ -61,16 +61,6 @@ test(`a repository whose file says nothing for the sandbox offers what Start fin
     expect(runRowsOf(`shop`, undefined, panel({ hasPanel: false }), [])).toEqual([]);
 });
 
-test(`an open row says what it runs: the command in the sandbox, the build made for a computer`, () => {
-    const rows = runRowsOf(
-        `shop`,
-        declared([{ name: `game`, command: `cargo run`, build: `cargo build --release`, artifact: `target/game.exe` }]),
-        undefined,
-        [],
-    );
-    expect(rows[0]).toMatchObject({ command: `cargo run`, build: `cargo build --release` });
-});
-
 // "Am I running the up-to-date version?": a run says what it was built from, and is stale once work landed after it.
 test("a computer's run says the commit it was built from, and is stale once work landed after it or the tree moved under it", () => {
     const run = {

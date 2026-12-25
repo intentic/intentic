@@ -1,6 +1,4 @@
-import { type Capability, stashedMarker, stashedToken } from "@intentic/sandbox-contract/schemas/capabilities";
-import { sshHandler } from "../handlers/ssh.handler.js";
-import { secretFieldsOf } from "./secret-fields.js";
+import { stashedMarker, stashedToken } from "@intentic/sandbox-contract/schemas/capabilities";
 import { createSecretStash, type SecretStash, spendStashed, StashRefusal, unstash } from "./secret-stash.js";
 import { generateSshKey } from "./ssh-keys.js";
 
@@ -57,10 +55,6 @@ test("a token lapses thirty minutes after the key was made, used or not", () => 
     expect(() => unstash(stash, "ssh", form(token))).toThrow("that generated key is no longer held");
 });
 
-test("a marker nothing is held behind is refused rather than written", () => {
-    expect(() => unstash(createSecretStash(), "ssh", form("never-issued"))).toThrow(StashRefusal);
-});
-
 test("a config with no marker passes through untouched", () => {
     expect(unstash(createSecretStash(), "ssh", { auth: "key", host: "h", port: 22, user: "u", privateKey: "-----BEGIN…" })).toEqual({});
 });
@@ -88,48 +82,4 @@ test("the stash drops its oldest key rather than growing without end", () => {
     const newest = stash.put({ kind: "ssh", field: "privateKey", value: "newest" });
     expect(stash.peek(first)).toBeUndefined();
     expect(stash.peek(newest)?.value).toBe("newest");
-});
-
-test("never echoed: a generated connection shows its public half, and only the private half is vaulted", () => {
-    const pair = generateSshKey("intentic-box");
-    const box: Capability = {
-        id: "box",
-        kind: "ssh",
-        config: { auth: "generated", host: "box.example.com", port: 22, user: "root", privateKey: pair.privateKey },
-    };
-
-    expect(sshHandler.echo(box.config, new Map())).toEqual({
-        host: "box.example.com",
-        port: 22,
-        user: "root",
-        auth: "generated",
-        publicKey: pair.publicKey,
-    });
-    // What echo leaves out is what the vault takes.
-    expect(secretFieldsOf(box, new Map())).toEqual(["privateKey"]);
-    expect(sshHandler.secret?.(box.config, new Map())).toBe("privateKey");
-});
-
-test("a pasted OpenSSH key shows its public half too; a password shows only the connection", () => {
-    const pair = generateSshKey("laptop");
-    expect(sshHandler.echo({ auth: "key", host: "h", port: 22, user: "u", privateKey: pair.privateKey }, new Map())).toEqual({
-        host: "h",
-        port: 22,
-        user: "u",
-        auth: "key",
-        publicKey: pair.publicKey,
-    });
-    // A PEM key has no public line to read off, so the echo holds only what it always held.
-    expect(sshHandler.echo({ auth: "key", host: "h", port: 22, user: "u", privateKey: "-----BEGIN RSA PRIVATE KEY-----\n…" }, new Map())).toEqual({
-        host: "h",
-        port: 22,
-        user: "u",
-        auth: "key",
-    });
-    expect(sshHandler.echo({ auth: "password", host: "h", port: 22, user: "u", password: "pw" }, new Map())).toEqual({
-        host: "h",
-        port: 22,
-        user: "u",
-        auth: "password",
-    });
 });

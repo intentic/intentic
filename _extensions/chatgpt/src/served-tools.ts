@@ -14,7 +14,6 @@ import {
     chatgptSend,
     chatgptToolDescriptions,
 } from "./kit/chatgpt/index.js";
-import { inOwnerBrowser } from "./owner.js";
 import { sandboxChatgptHost, sandboxVoice, tabHold } from "./sandbox/account-host.js";
 import type { ShelfFile } from "./sandbox/shelf.js";
 import { whereOf } from "./where.js";
@@ -82,15 +81,15 @@ const inSandbox = async (deps: KitDeps, context: ToolCallContext, account: ToolG
     }
 };
 
-// A tool whose arguments are parsed, and whose call goes where they say: a sandbox account's browser, or the person's.
+// A tool whose arguments are parsed, and whose call goes where they say: a sandbox account's browser, or the person's,
+// whose browser extension runs the kit itself (_devices/webext, kits/chatgpt), its site switches and asks applying.
 const kitTool = <Schema extends z.ZodType<{ readonly account?: string | undefined; readonly browser?: string | undefined }>>(spec: {
     readonly name: string;
     readonly description: string;
     readonly effect: ToolEffect;
     readonly schema: Schema;
     readonly inSandbox: (args: z.output<Schema>, context: ToolCallContext, account: ToolGrantAccount) => Promise<ToolResult>;
-    readonly inBrowser: (args: z.output<Schema>, context: ToolCallContext, browser: string, sent: ToolArguments) => Promise<ToolResult>;
-}): ToolDefinition => ({
+}, api: KitApi): ToolDefinition => ({
     name: spec.name,
     description: spec.description,
     inputSchema: listed(spec.schema),
@@ -105,7 +104,7 @@ const kitTool = <Schema extends z.ZodType<{ readonly account?: string | undefine
             return text(at.refusal, true);
         }
         try {
-            return at.kind === "account" ? await spec.inSandbox(parsed.data, context, at.account) : await spec.inBrowser(parsed.data, context, at.browser, withoutWhere(args));
+            return at.kind === "account" ? await spec.inSandbox(parsed.data, context, at.account) : await api.ownerBrowser.call(context, { browser: at.browser, tool: spec.name, args: withoutWhere(args) });
         } catch (error) {
             return text(`The ChatGPT kit failed: ${errorMessage(error)}`, true);
         }
@@ -125,8 +124,7 @@ export const chatgptTools = (deps: KitDeps): ToolDefinition[] => {
             schema: SendSchema,
             inSandbox: async ({ prompt, chat, mode, files, wait, name, personalized, temporary }, context, account) =>
                 await inSandbox(deps, context, account, holders, async (host, timing) => await chatgptSend(host, { prompt, chat, mode, files, waitSeconds: wait, name, personalized, temporary }, timing)),
-            inBrowser: async (_args, context, browser, sent) => await inOwnerBrowser(deps.api, context, browser, CHATGPT_TOOL_NAMES.send, sent),
-        }),
+        }, deps.api),
         kitTool({
             name: CHATGPT_TOOL_NAMES.read,
             description: `${described.read} ${IN_THEIR_BROWSER}`,
@@ -134,7 +132,6 @@ export const chatgptTools = (deps: KitDeps): ToolDefinition[] => {
             schema: ReadSchema,
             inSandbox: async ({ chat, wait, name }, context, account) =>
                 await inSandbox(deps, context, account, holders, async (host, timing) => await chatgptRead(host, { chat, waitSeconds: wait, name }, timing)),
-            inBrowser: async (_args, context, browser, sent) => await inOwnerBrowser(deps.api, context, browser, CHATGPT_TOOL_NAMES.read, sent),
-        }),
+        }, deps.api),
     ];
 };

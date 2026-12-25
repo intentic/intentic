@@ -33,7 +33,7 @@ const blockOf = (device: RunDevice): RunBlock | undefined => {
 };
 
 // What one computer said runs on it (the daemon's `runs.active`); undefined while unread.
-export interface DeviceRunList {
+interface DeviceRunList {
     readonly runs: readonly DeviceRun[];
     readonly terminals: readonly RunTerminal[];
     readonly error?: string | undefined;
@@ -82,7 +82,7 @@ export interface RunRepo {
     readonly panel: PanelSummary | undefined;
 }
 
-export interface RunLaneInput {
+interface RunLaneInput {
     // Every repository with something to run, in or out of scope: a computer's program is matched to its target by
     // name across all of them, so a program of a repository out of scope is not mistaken for one no file names.
     readonly repos: readonly RunRepo[];

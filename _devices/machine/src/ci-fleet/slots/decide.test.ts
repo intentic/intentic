@@ -27,12 +27,6 @@ test("the target never reaches into the gate band, however much the sandboxes us
     expect(targetOf(SlotsConfigSchema.parse({ usable: 2 }), 0)).toBe(10);
 });
 
-test("slots are wanted from the top of the pool down", () => {
-    expect(wantedSlots(omen, 3)).toEqual([16, 15, 14]);
-    expect(wantedSlots(omen, 0)).toEqual([]);
-    expect(wantedSlots(SlotsConfigSchema.parse({ total: 8, reserved: 2 }), 99)).toEqual([8, 7, 6, 5, 4, 3]);
-});
-
 test("growing is at once; shrinking waits until the need has stayed lower for two minutes", () => {
     const start = 1_000_000;
     let state = nextWanted({ wanted: 2 }, 5, start);

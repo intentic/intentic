@@ -59,15 +59,17 @@ export const ensureDiscordClient = (token: string, consumer: Consumer): Promise<
     return slot.ready;
 };
 
-// The channel as this bot sees it, or null when Discord answers that the id names nothing this bot can see. Any other
+// What Discord answered, or null when it says the id names nothing this bot can see (or no longer exists). Any other
 // failure (an outage, a rate limit) throws, since it says nothing about what the bot may see.
-export const visibleChannel = (client: Client, channelId: string): Promise<Channel | null> =>
-    client.channels.fetch(channelId).catch((error: unknown) => {
-        if (error instanceof DiscordAPIError && (error.status === 400 || error.status === 403 || error.status === 404)) {
+export const orNothing = <T>(answer: Promise<T>): Promise<T | null> =>
+    answer.catch((error: unknown) => {
+        if (error instanceof DiscordAPIError && [400, 403, 404].includes(error.status)) {
             return null;
         }
         throw error;
     });
+
+export const visibleChannel = (client: Client, channelId: string): Promise<Channel | null> => orNothing(client.channels.fetch(channelId));
 
 // Live gateway state for the status snapshot, a probe over the pool, no event plumbing.
 export const discordGatewayState = (token: string): "ready" | "connecting" | "disconnected" => {

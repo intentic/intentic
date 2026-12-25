@@ -7,16 +7,15 @@ import { opt } from "../../../opt.js";
 // How much of its children's reports a wait hands over whole, the rest kept behind a retrieval handle: each report on its
 // own, and all of them together under what one tool result may carry.
 
-// How much of one report a wait hands over whole: its head and its tail, the rest kept behind a retrieval handle.
+// The longest report a wait hands over whole, and how much of a longer one it keeps, head and tail together.
 export interface ReportBound {
     readonly whole: number;
-    readonly head: number;
-    readonly tail: number;
+    readonly kept: number;
 }
-const REPORT_BOUND: ReportBound = { whole: 12_000, head: 4_000, tail: 7_000 };
+const REPORT_BOUND: ReportBound = { whole: 12_000, kept: 11_000 };
 // A home conversation keeps every report it reads in a session it means to keep small (home/home-rollover.ts), and its
 // policy reads the report and its verification to judge, not to rewrite it: the shape and the verdict fit in this.
-export const HOME_REPORT_BOUND: ReportBound = { whole: 4_000, head: 1_500, tail: 2_000 };
+export const HOME_REPORT_BOUND: ReportBound = { whole: 4_000, kept: 3_500 };
 
 /** How much of a report a turn of this conversation is handed whole. */
 export const reportBoundOf = (conversationId: string | undefined): ReportBound =>
@@ -25,15 +24,6 @@ export const reportBoundOf = (conversationId: string | undefined): ReportBound =
 // A report's head and tail around the cut, and the handle to all of it. A tail of 0 keeps none (slice(-0) is the whole).
 const cutReport = (report: string, path: string, head: number, tail: number): string =>
     `${report.slice(0, head)}\n… report middle omitted …\n${report.slice(report.length - tail)}\n--- ${report.length - head - tail} chars cut · full: retrieve-output ${path} [pattern]`;
-
-// Bound each report before JSON serialization, preserving the surrounding wait status and verification fields.
-export const boundChildReport = (report: string | undefined, options: McpOutputOptions, bound: ReportBound = REPORT_BOUND): string | undefined => {
-    if (report === undefined || report.length <= bound.whole) {
-        return report;
-    }
-    const path = retainToolText(report, options);
-    return path === undefined ? report : cutReport(report, path, bound.head, bound.tail);
-};
 
 // A wait's answer as plain JSON fields, in the order it was written: one child's report at the top (work-wait.ts
 // workWaitAnswer), several children's each in its row of `agents` (childrenWaitAnswer).
@@ -86,7 +76,7 @@ const evenShare = (costs: readonly number[], room: number): number => {
     return Number.POSITIVE_INFINITY;
 };
 
-// The marker and footer a cut report adds, and the share of what it keeps that is its head (as REPORT_BOUND's 4 of 11).
+// The marker and footer a cut report adds, and the share of what it keeps that is its head.
 const CUT_ROOM = 250;
 const HEAD_SHARE = 4 / 11;
 // A field a wait too long even without its reports keeps: anything this short in its JSON.
@@ -160,7 +150,7 @@ export const fitWaitAnswer = (text: string, options: McpOutputOptions, bound: Re
         const head = Math.floor(keep * HEAD_SHARE);
         return cutReport(report, path, head, Math.max(0, keep - head));
     };
-    let fitted = JSON.stringify(withReports(answer, (report, at) => (report.length <= bound.whole ? report : kept(report, at, bound.head + bound.tail))));
+    let fitted = JSON.stringify(withReports(answer, (report, at) => (report.length <= bound.whole ? report : kept(report, at, bound.kept))));
     if (fitted.length <= budget) {
         return fitted;
     }

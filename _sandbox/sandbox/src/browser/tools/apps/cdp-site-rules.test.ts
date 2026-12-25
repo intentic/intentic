@@ -4,40 +4,39 @@ import { refusedUrlIn, ruleFor, standingOf } from "./cdp-site-rules.js";
 // What a URL is to the owner's allowlist, and how a site the owner types is read: a host and its subdomains, never a
 // lookalike; blank and data: documents carry no site; everything that is not the web is refused by its scheme.
 
-describe("a site the owner names", () => {
-    it("is read as its host, lowercased, without scheme, port, path or a leading www.", () => {
-        expect(screenBrowserSite("https://www.GitHub.com/owner/repo?x=1")).toBe("github.com");
-        expect(screenBrowserSite(" mail.google.com ")).toBe("mail.google.com");
-        expect(screenBrowserSite("localhost:5173")).toBe("localhost");
-        expect(screenBrowserSite("127.0.0.1")).toBe("127.0.0.1");
-        for (const nothing of ["", "com", "github", "ftp://github.com", "https://", "exa mple.com", "-bad-.com"]) {
-            expect(screenBrowserSite(nothing)).toBeUndefined();
-        }
-    });
+test.each([
+    ["https://www.GitHub.com/owner/repo?x=1", "github.com"],
+    [" mail.google.com ", "mail.google.com"],
+    ["localhost:5173", "localhost"],
+    ["127.0.0.1", "127.0.0.1"],
+    ...["", "com", "github", "ftp://github.com", "https://", "exa mple.com", "-bad-.com"].map((nothing) => [nothing, undefined] as const),
+])("the site %j an owner names is kept as %s", (typed, site) => {
+    expect(screenBrowserSite(typed)).toBe(site);
 });
 
-describe("where a URL stands", () => {
-    const sites = ["github.com", "localhost"];
-    it("is allowed on the site and under it, never on a lookalike", () => {
-        expect(standingOf("https://github.com/x", sites)).toEqual({ kind: "allowed" });
-        expect(standingOf("https://docs.github.com/en", sites)).toEqual({ kind: "allowed" });
-        expect(standingOf("http://localhost:3000/", sites)).toEqual({ kind: "allowed" });
-        expect(standingOf("wss://github.com/socket", sites)).toEqual({ kind: "allowed" });
-        expect(standingOf("https://github.com.evil.example/", sites)).toEqual({ kind: "refused", host: "github.com.evil.example" });
-        expect(standingOf("https://notgithub.com/", sites)).toEqual({ kind: "refused", host: "notgithub.com" });
-        expect(standingOf("https://www.bank.example/", sites)).toEqual({ kind: "refused", host: "bank.example" });
-    });
-
-    it("is neutral for a blank or data: document, follows a blob's origin, and refuses whatever is not the web", () => {
-        for (const neutral of ["", "about:blank", "about:srcdoc", "about:blank#x", "data:text/html,<p>hi", "blob:null/abc"]) {
-            expect(standingOf(neutral, sites)).toEqual({ kind: "neutral" });
-        }
-        expect(standingOf("blob:https://github.com/5d1c", sites)).toEqual({ kind: "allowed" });
-        expect(standingOf("blob:https://bank.example/5d1c", sites)).toEqual({ kind: "refused", host: "bank.example" });
-        expect(standingOf("chrome://settings/passwords", sites)).toEqual({ kind: "refused", host: "chrome://settings" });
-        expect(standingOf("chrome-extension://abcdef/popup.html", sites)).toEqual({ kind: "refused", host: "chrome-extension://abcdef" });
-        expect(standingOf("file:///root/.ssh/id_ed25519", sites)).toEqual({ kind: "refused", host: "file://" });
-    });
+test.each([
+    // On the site and under it, never on a lookalike.
+    ["https://github.com/x", "allowed"],
+    ["https://docs.github.com/en", "allowed"],
+    ["http://localhost:3000/", "allowed"],
+    ["wss://github.com/socket", "allowed"],
+    ["https://github.com.evil.example/", "github.com.evil.example"],
+    ["https://notgithub.com/", "notgithub.com"],
+    ["https://www.bank.example/", "bank.example"],
+    // A blank or data: document has no site, a blob has its origin's, and whatever is not the web is refused.
+    ["", "neutral"],
+    ["about:blank#x", "neutral"],
+    ["about:srcdoc", "neutral"],
+    ["data:text/html,<p>hi", "neutral"],
+    ["blob:null/abc", "neutral"],
+    ["blob:https://github.com/5d1c", "allowed"],
+    ["blob:https://bank.example/5d1c", "bank.example"],
+    ["chrome://settings/passwords", "chrome://settings"],
+    ["chrome-extension://abcdef/popup.html", "chrome-extension://abcdef"],
+    ["file:///root/.ssh/id_ed25519", "file://"],
+])("%s stands as %s", (url, stands) => {
+    const standing = standingOf(url, ["github.com", "localhost"]);
+    expect(standing.kind === "refused" ? standing.host : standing.kind).toBe(stands);
 });
 
 describe("a command's own reach", () => {

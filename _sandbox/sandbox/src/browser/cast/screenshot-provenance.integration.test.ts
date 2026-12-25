@@ -28,11 +28,6 @@ test("the file an answer names is found inside the output directory, whatever di
     expect(screenshotFileOf({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "image", data: "" }] } }, outputDir)).toBeUndefined();
 });
 
-test("the tool call id is read off the request's MCP meta when the client sent one", () => {
-    expect(toolCallIdOf({ name: "browser_take_screenshot", _meta: { "claudecode/toolUseId": "toolu_9" } })).toBe("toolu_9");
-    expect(toolCallIdOf({ name: "browser_take_screenshot" })).toBeUndefined();
-});
-
 test("the sidecar names the conversation, call and page, its address masked like any other browser answer", async () => {
     const dir = await mkdtemp(join(tmpdir(), "shot-provenance-"));
     try {
@@ -50,7 +45,7 @@ test("the sidecar names the conversation, call and page, its address masked like
             browser: "identity-1",
             answer: answerNaming(join(dir, "page-2.png")),
             conversationId: "conversation-1",
-            toolCallId: "toolu_1",
+            toolCallId: toolCallIdOf({ name: "browser_take_screenshot", _meta: { "claudecode/toolUseId": "toolu_1" } }),
             page,
             now: () => new Date("2026-10-11T12:00:00Z"),
         });

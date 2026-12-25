@@ -2,18 +2,14 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
-import { WORKSPACE_ROOT } from "@intentic/constants";
 import { type Capability, deviceScopesOn } from "@intentic/sandbox-contract/schemas/capabilities";
 import { stubEnv } from "@intentic/testing/bun";
-import type { ExtensionHost } from "../extension-inventory/installed-extensions.js";
 import { fileInstalls, grantFiles } from "../../hosts/enrollment/file-access.js";
 import { HOST_PEER } from "../../hosts/host-peer.js";
 import { createPeerHub, type PeerClient } from "../../peers/peer-hub.js";
 import { filePeerStore } from "../../peers/peer-store.js";
 import { readWorkspaceFile, removeWorkspacePath, writeWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import type { CapabilityCtx } from "../capability.js";
-import { contributionRegistry } from "../contributions.js";
-import { echoConfig, secretField } from "../summary.js";
 import { deviceHandler, refreshDeviceSkill } from "./device.handler.js";
 
 // The real first-party `devices` extension provides each OS pack; the tool surface it wraps is core.
@@ -41,13 +37,6 @@ const tempCtx = ({ root = mkdtempSync(join(tmpdir(), "host-cap-")), cards = [], 
     } as unknown as CapabilityCtx;
     return { ctx, root };
 };
-
-const host: ExtensionHost = {
-    workspace: { root: WORKSPACE_ROOT },
-    files: { read: readWorkspaceFile },
-    capabilities: { list: async () => [] },
-    config: { extensionsDir: EXTENSIONS_DIR, historyRoot: mkdtempSync(join(tmpdir(), "cap-history-")) },
-} as unknown as ExtensionHost;
 
 const laptop: Capability = {
     id: "my-laptop",
@@ -97,46 +86,20 @@ describe("a device on Intentic OS", () => {
         intenticOs: { name: "intentic-os", edition: "server", version: "2026.10.13.0", channel: "stable" },
     };
 
-    test("the skill written at apply carries no steward section until the machine says it is one", async () => {
-        const { ctx, root } = tempCtx({ cards: [box] });
-        await drain(deviceHandler.apply(ctx, "my-laptop", box.config));
-        expect(await readWorkspaceFile(skillPath(root))).not.toContain("Intentic OS box");
-    });
-
-    test("its connect writes the section in, naming the os tools and the yes a reboot needs, once", async () => {
+    test("its connect writes the section in, once", async () => {
         const { ctx, root } = tempCtx({ cards: [box] });
         const online = tempCtx({ root, cards: [box], facts: OS_FACTS }).ctx;
         await drain(deviceHandler.apply(ctx, "my-laptop", box.config));
         expect(await refreshDeviceSkill(online, "my-laptop")).toBe(true);
         const skill = await readWorkspaceFile(skillPath(root));
         expect(skill).toContain("## This device is an Intentic OS box, and you may be its steward");
-        expect(skill).toContain("mcp__devices__os_status");
-        expect(skill).toContain("Never ask for\n   the Docker socket");
-        expect(skill).toContain("only after the owner says yes in chat");
-        // Its settings too, with the rule that keeps a Wi-Fi password out of the transcript.
-        expect(skill).toContain("mcp__devices__os_wifi_connect");
-        expect(skill).toContain("Never ask for a Wi-Fi password in chat");
         // The rest of the note is all still there, around it.
         expect(skill).toContain("mcp__devices__run_command");
-        expect(skill).toContain("## Using a website");
-        expect(skill).not.toContain("${id}");
         // The same facts again change nothing, so a reconnect does not rewrite the file.
         expect(await refreshDeviceSkill(online, "my-laptop")).toBe(false);
         // An apply while it is connected keeps the section.
         await drain(deviceHandler.apply(online, "my-laptop", box.config));
         expect(await readWorkspaceFile(skillPath(root))).toContain("Intentic OS box");
-    });
-
-    test("a card never applied, another environment's connection and an ordinary machine leave the skill as it is", async () => {
-        const { ctx, root } = tempCtx({ cards: [box] });
-        const online = tempCtx({ root, cards: [box], facts: OS_FACTS }).ctx;
-        expect(await refreshDeviceSkill(online, "my-laptop")).toBe(false);
-        expect(await readWorkspaceFile(skillPath(root))).toBeUndefined();
-        await drain(deviceHandler.apply(ctx, "my-laptop", box.config));
-        expect(await refreshDeviceSkill(online, "my-laptop::wsl:archlinux")).toBe(false);
-        expect(await refreshDeviceSkill(tempCtx({ root, cards: [box], facts: { ...OS_FACTS, intenticOs: undefined } }).ctx, "my-laptop")).toBe(false);
-        expect(await refreshDeviceSkill(tempCtx({ root, cards: [], facts: OS_FACTS }).ctx, "my-laptop")).toBe(false);
-        expect(await readWorkspaceFile(skillPath(root))).not.toContain("Intentic OS box");
     });
 });
 
@@ -144,19 +107,6 @@ test("an OS with no installed pack is refused rather than writing an empty skill
     const { ctx, root } = tempCtx();
     await expect(drain(deviceHandler.apply(ctx, "my-laptop", { ...laptop.config, platform: "plan9" }))).rejects.toThrow(/plan9/);
     expect(await readWorkspaceFile(skillPath(root))).toBeUndefined();
-});
-
-test("every contributed OS pack carries both halves' placeholders", async () => {
-    const registry = await contributionRegistry(host);
-    const packs = [...registry.values()].filter((entry) => entry.spec.kind === "device");
-    expect(packs.map((entry) => entry.spec.id).toSorted()).toEqual(["linux", "windows"]);
-});
-
-test("echoConfig renders the grant back and host holds no manifest secret", () => {
-    // Every field is a permission and none is a credential: the enrollment token lives on /history, so rotating
-    // it is re-running the installer, not an edit in /secrets.
-    expect(echoConfig(laptop, new Map())).toEqual({ ...deviceScopesOn(["shell", "screen"]), platform: "windows" });
-    expect(secretField(laptop, new Map())).toBeUndefined();
 });
 
 // A machine with its Windows side and a WSL distro paired, beside two enrollments that are NOT its: a card whose

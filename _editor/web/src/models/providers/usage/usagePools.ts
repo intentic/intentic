@@ -149,8 +149,6 @@ const orderGroupWindows = (group: AllowanceGroup): UsageWindow[] => {
 // A reading's groups as every surface lists them, whatever order its reader found them in.
 const orderedGroups = (usage: AccountUsage): readonly AllowanceGroup[] => usage.groups.toSorted((left, right) => byGroup(left.id, right.id));
 
-export const orderedWindows = (usage: AccountUsage): UsageWindow[] => orderedGroups(usage).flatMap(orderGroupWindows);
-
 export interface PlanLimitPool {
     readonly id: string;
     readonly group: string;
@@ -206,13 +204,11 @@ export const usagePools = (usage: AccountUsage): readonly PlanLimitPool[] =>
         }),
     );
 
-// Short label for a pool's window length (e.g. "5h", "wk"), so a narrow rail can show both allowances instead
-// of a bare percent. The rule lives in the contract (windowPeriod), since the daemon retires a reading with no
-// published reset by the same window length this column names it by. Never guessed off words.
-export type PoolPeriod = WindowPeriod;
-
-/** Stated window length behind a pool, and the short token a narrow column names it by; undefined when unknown. */
-export const poolPeriod = (pool: Pick<PlanLimitPool, `periodSeconds`>): PoolPeriod | undefined => windowPeriod(pool);
+/**
+ * Stated window length behind a pool, and the short token ("5h", "wk") a narrow column names it by; undefined when unknown,
+ * never guessed off words. The rule is the contract's, since the daemon retires a reading with no published reset by it.
+ */
+export const poolPeriod = (pool: Pick<PlanLimitPool, `periodSeconds`>): WindowPeriod | undefined => windowPeriod(pool);
 
 const stripModelsWord = (text: string): string => text.replace(/\s+models?$/iu, ``);
 
@@ -384,8 +380,6 @@ export interface ModelAllowance {
     readonly name: string;
     readonly percent: number;
     readonly resetsAt: number | undefined;
-    // When it would be empty at the pace it is being spent (UsageWindow.runsOutAt), where that comes before its reset.
-    readonly runsOutAt?: number | undefined;
 }
 
 // The model's own pool, or undefined when the plan doesn't meter it separately, or nothing has been read yet.

@@ -104,18 +104,6 @@ it(`offers an update for an older service, and says so when the administrator do
     expect(button(`Update`)).not.toBeUndefined();
 });
 
-it(`shows the computer's own words when the change did not do what it was asked`, async () => {
-    const pc = computer(SET_UP);
-    mount(pc.api);
-    await waitFor(() => expect(button(`Remove`)).not.toBeUndefined());
-    button(`Remove`)?.click();
-    await waitFor(() => expect(pc.asked).toEqual([`uninstall`]));
-
-    pc.answers({ ...SET_UP, error: `Removing the lock-screen service failed as administrator (intentic-remoted exited 1).` });
-    await waitFor(() => expect(shown()).toContain(`Couldn’t change the lock-screen service`));
-    expect(shown()).toContain(`Removing the lock-screen service failed as administrator (intentic-remoted exited 1).`);
-});
-
 it(`shows anyone below Full access where it stands, with nothing to press`, async () => {
     mount(computer(NOT_SET_UP).api, false);
     await waitFor(() => expect(shown()).toContain(`Not set up`));

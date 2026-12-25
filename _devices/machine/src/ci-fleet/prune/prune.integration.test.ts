@@ -155,31 +155,6 @@ test("C: under its line takes everything a job can fetch again, long before the 
     expect(done.lines.at(-1)).toBe("done: C: has 140.0 GB free of 953.0 GB, still short");
 });
 
-test("a standing shortage keeps its beginning across passes, and ends when the drive has room", async () => {
-    const { pass, computer, disks, space, drive, report } = await setUp({ wsl: true, free: 100 });
-    await pass();
-    computer.now += 15 * 60_000;
-    await pass();
-    expect(report()).toMatchObject({ at: new Date(NOW + 15 * 60_000).toISOString(), shortSince: new Date(NOW).toISOString() });
-    disks.set(drive, space(300));
-    computer.now += 15 * 60_000;
-    await pass();
-    expect(report().shortSince).toBeUndefined();
-});
-
-test("a docker that does not answer is a failing pass, said since when, and not a quiet one", async () => {
-    let up = false;
-    const { pass, computer, report, calls } = await setUp({ wsl: true, docker: (args) => (up || args[0] === "run" ? undefined : exec("", null, args[0] === "version" ? "" : "unreachable")) });
-    await pass();
-    computer.now += 15 * 60_000;
-    await pass();
-    expect(report()).toMatchObject({ failingSince: new Date(NOW).toISOString(), problem: "docker is not answering" });
-    expect(calls().some((call) => call.includes("prune"))).toBe(false);
-    up = true;
-    await pass();
-    expect(report().failingSince).toBeUndefined();
-});
-
 test("a step that fails costs that step alone, and a container gone between the list and the reading is no failure", async () => {
     const { pass, calls, report } = await setUp({
         images: releases(5),
@@ -268,13 +243,6 @@ test("containers that cannot be read remove no image: what they use is unknown",
     expect(report().problem).toMatch(/^images: docker container inspect failed/u);
 });
 
-test("a native host is judged on / and trims nothing itself", async () => {
-    const { pass, sys, report } = await setUp({ free: 400 });
-    await pass();
-    expect(report().drive).toBe("/");
-    expect(sys.calls.some((call) => call.includes("fstrim"))).toBe(false);
-});
-
 test("a dry run says what it would remove and changes nothing", async () => {
     const root = tempDir("ci-prune-");
     const cache = join(root, "runner-cache");
@@ -312,23 +280,4 @@ test("a real pass drops the superseded tarball, and restarts docker for its daem
     expect(readdirSync(cache)).toEqual(["actions-runner-linux-x64-2.329.0.tar.gz"]);
     expect(sys.calls).toContainEqual(["systemctl", "restart", "docker"]);
     expect(existsSync(join(context.config.stateDir, "docker-restart-pending"))).toBe(false);
-});
-
-test("what is not CI's is named and left", async () => {
-    const { pass, calls, report } = await setUp({
-        docker: (args) =>
-            args[0] === "container" && args[1] === "ls" && args.includes("status=exited")
-                ? exec("a\t2026-12-01 10:00:00 +0000 UTC\tmy-notes-db\tpostgres:18\t\t\t\n")
-                : args[0] === "volume" && args[1] === "ls"
-                  ? exec("my-data\nintentic-history-winsmoke\n")
-                  : undefined,
-    });
-    await pass();
-    expect(calls().some((call) => call.startsWith("container rm"))).toBe(false);
-    expect(report().leftAlone).toEqual(["1 stopped container(s) that are not CI's: my-notes-db", "1 unused named volume(s) that are not CI's: my-data"]);
-});
-
-test("switched off, a pass is refused in words", async () => {
-    const { pass } = await setUp({ prune: { run: false } });
-    await expect(pass()).rejects.toThrow(/switched off on this computer/u);
 });

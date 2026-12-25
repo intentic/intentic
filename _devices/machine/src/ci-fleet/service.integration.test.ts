@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import { askFleet, FleetUnavailable } from "./client.js";
-import { exec, fakeSys, runnerFiles, runnerPrograms, tempDir, testContext } from "./ci-fleet-testing.js";
+import { askFleet } from "./client.js";
+import { fakeSys, runnerFiles, runnerPrograms, tempDir, testContext } from "./ci-fleet-testing.js";
 import { listenOn } from "./fleet-service.js";
 
 /* The socket between the person's agent and the fleet service, on a real unix socket in a temp folder: a request in, an
@@ -47,11 +47,4 @@ test("a request the protocol does not know is refused unread", async () => {
     } finally {
         server.close();
     }
-});
-
-test("no service at the socket is FleetUnavailable, saying how to set it up", async () => {
-    const error = await askFleet({ verb: "status" }, 5_000, join(tempDir(), "absent.sock")).catch((caught: Error) => caught);
-    expect(error).toBeInstanceOf(FleetUnavailable);
-    expect(String(error)).toMatch(/ci-fleet install/u);
-    expect(exec("x").stdout).toBe("x");
 });

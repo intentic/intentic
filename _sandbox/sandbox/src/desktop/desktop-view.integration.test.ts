@@ -5,11 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { createAdaptorServer, type WebSocketServerLike } from "@hono/node-server";
+import { pollUntil } from "@intentic/base/async";
 import { unstubbed } from "@intentic/testing";
 import { requires } from "@intentic/testing/requires";
 import { Hono } from "hono";
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
+import { releaseDisplay } from "../browser/cast/display.js";
+import { ownDisplays } from "../browser/cast/own-displays.testing.js";
 import { castdBinary, castdOf, configureCastd, stopCastd } from "../browser/media/castd.js";
 import { ensureMediaKey } from "../browser/media/media-token.js";
 import type { Services } from "../composition.js";
@@ -30,12 +33,8 @@ const x11 = requires(
     { absentOnCi: "no CI job that runs the daemon's suites installs the browser pack or builds castd; the sandbox image carries both" },
 );
 
-// Polls for a condition rather than sleeping a guess; generous but finite, so a regression fails rather than hangs.
-const settle = async (until: () => boolean | Promise<boolean>, ms = 20_000): Promise<void> => {
-    for (let waited = 0; waited < ms && !(await until()); waited += 100) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-};
+// Generous but finite, so a regression fails rather than hangs.
+const settle = (until: () => boolean | Promise<boolean>): Promise<boolean> => pollUntil(until, { intervalMs: 100, timeoutMs: 20_000 });
 
 // What the view says, as far as these tests read it; anything else it says is kept but not looked at.
 const SaidSchema = z.looseObject({ type: z.string(), path: z.string().optional() });
@@ -82,10 +81,13 @@ const stand = async () => {
 // A cast directory of the test's own, never the sandbox's.
 const dir = mkdtempSync(join(tmpdir(), "desktop-view-"));
 
+ownDisplays();
+
 beforeAll(() => configureCastd({ dir, mediaKey: () => ensureMediaKey(dir), startMs: 20_000, recordDir: join(dir, "recordings") }));
 
 afterAll(() => {
     stopCastd(DESKTOP_KEY);
+    releaseDisplay(DESKTOP_KEY);
     rmSync(dir, { recursive: true, force: true });
 });
 
@@ -152,19 +154,18 @@ describe.skipIf(!x11.runs)(x11.title("one window of the sandbox's desktop, over 
                 expect((await cropOf(window))?.width).toBe(240);
 
                 // Retitled: no property of the root changes; the watch an open view keeps on each window's own name says so.
-                const heard: number[] = [];
+                let renamed = false;
+                const titleNow = async (): Promise<string | undefined> => (await desktopState()).list?.find((entry) => entry.id === window)?.title;
                 const stopHearing = onRuntimeChange((domains) => {
                     if (domains.includes("desktop")) {
-                        heard.push(Date.now());
+                        void titleNow().then((now) => {
+                            renamed ||= now === `${title}-renamed`;
+                        });
                     }
                 });
                 try {
-                    await new Promise((resolve) => setTimeout(resolve, 1_500));
-                    const renamedAt = Date.now();
                     await exec("xdotool", ["set_window", "--name", `${title}-renamed`, window], { env });
-                    await settle(() => heard.some((at) => at >= renamedAt), 10_000);
-                    expect(heard.some((at) => at >= renamedAt)).toBe(true);
-                    expect((await desktopState()).list?.find((entry) => entry.id === window)?.title).toBe(`${title}-renamed`);
+                    expect(await settle(() => renamed)).toBe(true);
                 } finally {
                     stopHearing();
                 }

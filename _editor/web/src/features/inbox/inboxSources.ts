@@ -1,35 +1,12 @@
-import type { Disposable, InboxFinding, InboxSource, ViewBadge } from "@intentic/extension-api";
-import { shallowRef } from "vue";
+import type { InboxFinding, InboxSource, ViewBadge } from "@intentic/extension-api";
+import { type RegisteredSource, rowsOf, viewSources } from "../../workbench/views/viewSources";
 
 /* THE INBOX'S SOURCES (2026-12-19): what each extension handed `api.inbox.register`, and the one reading of them every
    surface shares, the Inbox page, its tile's badge and the rail that hides each source's own view. Pure but for the
    registry, so the order rows take and the count the tile and each place wear are tested here rather than in a component. */
 
-export interface RegisteredInboxSource {
-    // The extension's id, as views are owned (registry.ts).
-    readonly owner: string;
-    readonly source: InboxSource;
-}
-
 // allow(module-state): the sources the extensions registered, retired by whoever registered them, like the view registry
-const registered = shallowRef<readonly RegisteredInboxSource[]>([]);
-
-/** A source joins the Inbox; registering one view's source again replaces it, as a view's registration does. */
-export const registerInboxSource = (owner: string, source: InboxSource): Disposable => {
-    const entry: RegisteredInboxSource = { owner, source };
-    const others = registered.value.filter((existing) => !(existing.owner === owner && existing.source.view === source.view));
-    registered.value = [...others, entry];
-    return {
-        dispose: (): void => {
-            registered.value = registered.value.filter((existing) => existing !== entry);
-        },
-    };
-};
-
-export const inboxSources = (): readonly RegisteredInboxSource[] => registered.value;
-
-/** Whether a view is a source's detail, reached from the Inbox's rows rather than a tile of its own. Reactive. */
-export const inboxClaims = (owner: string, view: string): boolean => registered.value.some((entry) => entry.owner === owner && entry.source.view === view);
+export const { register: registerInboxSource, all: inboxSources, claims: inboxClaims } = viewSources<InboxSource>();
 
 // Where a row's Fix press runs in the operations ledger, one run per row key under it: the row spins on its own run, the
 // page's strip says the newest refusal.
@@ -46,21 +23,11 @@ export interface InboxRow {
 const MOVE_RANK = { you: 0, agent: 1, others: 2 } as const;
 const SEVERITY_RANK = { danger: 0, warning: 1, info: 2 } as const;
 
-// A source whose read throws costs its own rows, not the page: the same containment a view's badge gets.
-const findingsOf = (entry: RegisteredInboxSource): readonly InboxFinding[] => {
-    try {
-        return entry.source.findings();
-    } catch (error) {
-        console.error(`extension ${entry.owner}: inbox findings() failed`, error);
-        return [];
-    }
-};
-
 /** Every source's findings as one list: whose move first (the reader's, an agent's, others'), then how bad, then newest. */
-export const inboxRowsOf = (entries: readonly RegisteredInboxSource[]): InboxRow[] =>
+export const inboxRowsOf = (entries: readonly RegisteredSource<InboxSource>[]): InboxRow[] =>
     entries
         .flatMap((entry) =>
-            findingsOf(entry).map((finding) => ({ key: `${entry.owner}\n${entry.source.view}\n${finding.id}`, owner: entry.owner, source: entry.source, finding })),
+            rowsOf(entry, (source) => source.findings()).map((finding) => ({ key: `${entry.owner}\n${entry.source.view}\n${finding.id}`, owner: entry.owner, source: entry.source, finding })),
         )
         .toSorted(
             (left, right) =>

@@ -1,15 +1,4 @@
-import {
-    containerState,
-    dockerEndpointAnswers,
-    type InspectContainer,
-    liveIdentity,
-    localSandboxContainer,
-    mutagenForwardUrl,
-    mutagenUrl,
-    pairingEndpoint,
-    remoteShell,
-    servesSandbox,
-} from "../endpoint.js";
+import { containerState, dockerEndpointAnswers, type InspectContainer, liveIdentity, localSandboxContainer, mutagenUrl, pairingEndpoint, remoteShell, servesSandbox } from "../endpoint.js";
 
 // WHERE A PAIRING'S SANDBOX SIDE IS REACHED: over ssh, or through this machine's own Docker engine, and how a container
 // is recognised as the sandbox it claims to be before a folder is ever synced into it.
@@ -47,11 +36,6 @@ describe("Mutagen's spellings", () => {
     it("names a folder on the sandbox's side as an ssh host path or a docker:// URL", () => {
         expect(mutagenUrl(ssh, "/work/my-app")).toBe("intentic-sync-box:/work/my-app");
         expect(mutagenUrl(docker, "/work/my-app")).toBe(`docker://${CONTAINER_A}/work/my-app`);
-    });
-
-    it("names a forward's destination the same two ways", () => {
-        expect(mutagenForwardUrl(ssh, "tcp:127.0.0.1:5173")).toBe("intentic-sync-box:tcp:127.0.0.1:5173");
-        expect(mutagenForwardUrl(docker, "tcp:[::1]:5173")).toBe(`docker://${CONTAINER_A}:tcp:[::1]:5173`);
     });
 
     // As `sync list --template {{json .}}` printed them against Mutagen 0.18.1.

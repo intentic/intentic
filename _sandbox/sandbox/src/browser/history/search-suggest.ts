@@ -18,14 +18,12 @@ export interface SuggestDeps {
     readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
     // The languages the sandbox's own browser asks pages in, so its suggestions come in the same ones.
     readonly acceptLanguage?: () => Promise<string | undefined>;
-    readonly now?: () => number;
     readonly timeoutMs?: number;
 }
 
 export type Suggest = (query: string, engine: SearchEngine) => Promise<SearchSuggestions>;
 
 export const searchSuggester = (deps: SuggestDeps): Suggest => {
-    const now = deps.now ?? Date.now;
     const cache = new Map<string, { readonly at: number; readonly suggestions: readonly string[] }>();
     const inFlight = new Map<string, Promise<readonly string[]>>();
 
@@ -55,7 +53,7 @@ export const searchSuggester = (deps: SuggestDeps): Suggest => {
         const text = query.trim();
         const key = `${engine}\n${text.toLowerCase()}`;
         const cached = cache.get(key);
-        if (cached !== undefined && now() - cached.at < CACHE_MS) {
+        if (cached !== undefined && Date.now() - cached.at < CACHE_MS) {
             return { q: query, suggestions: [...cached.suggestions] };
         }
         const asking = inFlight.get(key) ?? ask(text, engine);
@@ -64,7 +62,7 @@ export const searchSuggester = (deps: SuggestDeps): Suggest => {
         // An empty answer is not kept: it is as likely the engine's hiccup as its verdict.
         if (suggestions.length > 0) {
             cache.delete(key);
-            cache.set(key, { at: now(), suggestions });
+            cache.set(key, { at: Date.now(), suggestions });
             if (cache.size > CACHE_SIZE) {
                 const oldest = cache.keys().next().value;
                 if (oldest !== undefined) {

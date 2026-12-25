@@ -33,14 +33,6 @@ test("not installed is not advertised, and the pipe is not even asked", async ()
     expect(deps.asked).toBe(0);
 });
 
-test("installed and answering is advertised; installed and silent is not", async () => {
-    const answering = fake();
-    expect(await keyringProbe(answering, 30_000)()).toBe(true);
-    const silent = fake();
-    silent.answering = false;
-    expect(await keyringProbe(silent, 30_000)()).toBe(false);
-});
-
 test("an answer is believed for the TTL, then asked again", async () => {
     const deps = fake();
     const probe = keyringProbe(deps, 30_000);

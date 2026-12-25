@@ -24,7 +24,7 @@ import { KeyringCliError } from "./flags.js";
 // (GNOME's dash and Ctrl+Alt+T both did), so its terminals see the change only after the person signs out and back in:
 // status says when that is still to come (`nextSignIn`), for the Passwords app to say so.
 
-export const ASKPASS_VARIABLES = ["SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "SUDO_ASKPASS", "GIT_ASKPASS"] as const;
+const ASKPASS_VARIABLES = ["SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "SUDO_ASKPASS", "GIT_ASKPASS"] as const;
 export type AskpassVariable = (typeof ASKPASS_VARIABLES)[number];
 
 // What each variable holds for this user, where it is set.
@@ -36,9 +36,9 @@ export interface AskpassVariables {
 }
 
 // SSH_ASKPASS_REQUIRE=prefer makes ssh use askpass even with a terminal; sudo uses SUDO_ASKPASS only with `sudo -A`.
-export const askpassValue = (name: AskpassVariable, path: string): string => (name === "SSH_ASKPASS_REQUIRE" ? "prefer" : path);
+const askpassValue = (name: AskpassVariable, path: string): string => (name === "SSH_ASKPASS_REQUIRE" ? "prefer" : path);
 
-export const askpassVariables = (path: string): AskpassVariables => {
+const askpassVariables = (path: string): AskpassVariables => {
     const variables: AskpassVariables = {};
     for (const name of ASKPASS_VARIABLES) {
         variables[name] = askpassValue(name, path);
@@ -46,13 +46,13 @@ export const askpassVariables = (path: string): AskpassVariables => {
     return variables;
 };
 
-export const environmentFile = (home: string = homeDir()): string => join(home, ".config", "environment.d", "intentic-askpass.conf");
+export const environmentFile = (home: string): string => join(home, ".config", "environment.d", "intentic-askpass.conf");
 
 // environment.d expands `$NAME` and reads `\` as an escape; a path holding either is written escaped.
 const environmentValue = (value: string): string => value.replaceAll("\\", "\\\\").replaceAll("$", "\\$");
 
 /** The environment.d file: one KEY=VALUE line per variable, with what wrote it. */
-export const environmentFileText = (path: string): string =>
+const environmentFileText = (path: string): string =>
     [
         "# Written by `intentic-machine keyring askpass install`: ssh, sudo -A and git ask intentic-keyring for passwords.",
         "# `intentic-machine keyring askpass uninstall` removes this file.",
@@ -64,7 +64,7 @@ export const environmentFileText = (path: string): string =>
 const shellQuoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
 /** The lines a shell profile needs for a terminal to see the same variables. */
-export const profileLines = (path: string): string[] => ASKPASS_VARIABLES.map((name) => `export ${name}=${shellQuoted(askpassValue(name, path))}`);
+const profileLines = (path: string): string[] => ASKPASS_VARIABLES.map((name) => `export ${name}=${shellQuoted(askpassValue(name, path))}`);
 
 export interface AskpassState {
     readonly installed: boolean;

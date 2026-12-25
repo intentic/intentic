@@ -33,8 +33,6 @@ import {
 // place is offered only where this turn reaches it. Where the value went is recorded on the use ledger, so which secret
 // went where is answered by the Secrets view.
 
-export { typeableSecret } from "./secret-typing.js";
-
 const ok = (text: string) => ({ content: [{ type: "text" as const, text }] });
 const fail = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
 

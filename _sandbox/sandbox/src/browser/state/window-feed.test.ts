@@ -1,4 +1,4 @@
-import { hearWindow, nextSeq, onWindowWatchers, streamWindow, watchWindow, windowChanged, windowWatched } from "./window-feed.js";
+import { nextSeq, onWindowWatchers, streamWindow, watchWindow, windowChanged, windowWatched } from "./window-feed.js";
 
 describe("a browser window's changes, told to whoever watches it", () => {
     test("seq only rises, and starts at the clock so a restarted daemon's is still the higher", () => {
@@ -36,32 +36,14 @@ describe("a browser window's changes, told to whoever watches it", () => {
         expect(heard).toEqual([true, false]);
     });
 
-    test("the daemon's own listener hears every change and is nobody watching", () => {
-        const window = { name: "browser-feed-heard", seq: 0 };
-        const hooked: boolean[] = [];
-        const unhook = onWindowWatchers(window.name, () => hooked.push(windowWatched(window.name)));
-        let heard = 0;
-        const stop = hearWindow(window.name, () => {
-            heard += 1;
-        });
-        windowChanged(window);
-        expect(heard).toBe(1);
-        expect(windowWatched(window.name)).toBe(false);
-        expect(hooked).toEqual([]);
-        stop();
-        unhook();
-        windowChanged(window);
-        expect(heard).toBe(1);
-    });
-
-    test("a socket gets the window at once, then a burst of changes as one send, never the same seq twice", async () => {
+    test("a socket gets the window at once, then a burst of changes as one send, never the same seq twice", () => {
+        jest.useFakeTimers();
         const window = { name: "browser-feed2", seq: nextSeq() };
         const sent: number[] = [];
         const stop = streamWindow(
             window.name,
             () => ({ seq: window.seq }),
             (copy) => sent.push(copy.seq),
-            30,
         );
         try {
             expect(sent).toEqual([window.seq]);
@@ -70,24 +52,18 @@ describe("a browser window's changes, told to whoever watches it", () => {
             windowChanged(window);
             // Inside the window after the first send: held, then sent once, as it stands then.
             expect(sent).toHaveLength(1);
-            const twice = (): boolean => sent.length >= 2;
-            for (let waited = 0; waited < 2_000 && !twice(); waited += 10) {
-                await new Promise((resolve) => setTimeout(resolve, 10));
-            }
+            jest.advanceTimersByTime(1_000);
             expect(sent).toHaveLength(2);
             expect(sent.at(-1)).toBe(window.seq);
+            windowChanged(window);
+            stop();
+            windowChanged(window);
+            jest.advanceTimersByTime(1_000);
+            // The change before the stop went at once, the send before it being long past; none after it.
+            expect(sent).toHaveLength(3);
         } finally {
             stop();
+            jest.useRealTimers();
         }
-        windowChanged(window);
-        await new Promise((resolve) => setTimeout(resolve, 60));
-        expect(sent).toHaveLength(2);
-    });
-
-    test("a window that is gone is not sent", () => {
-        const sent: unknown[] = [];
-        const stop = streamWindow("browser-feed3", () => undefined, (copy) => sent.push(copy));
-        stop();
-        expect(sent).toEqual([]);
     });
 });

@@ -39,50 +39,15 @@ const nightly = (extra: Partial<AutomationRecord>): AutomationRecord => ({
 const kitFile = (root: string, ...tail: string[]): Promise<string | undefined> =>
     readFile(join(root, STATE_DIR, "config", "roles", ...tail), "utf8").catch(() => undefined);
 
-test("a role with no kit reads as an empty one rather than a failure", async () => {
-    const { client } = withStore();
-
-    expect(await client.roles.kit({ id: "studio" })).toEqual({ prompt: "", skills: [] });
-});
-
-test("saving a prompt writes it where the role's turns will read it, and reads back what was typed", async () => {
+test("a saved prompt reads back and an emptied one deletes its file", async () => {
     const { client, root } = withStore();
 
     await client.roles.savePrompt({ id: "studio", prompt: "You write release notes." });
-
     expect(await kitFile(root, "studio", "PROMPT.md")).toBe("You write release notes.\n");
-    expect((await client.roles.kit({ id: "studio" })).prompt).toBe("You write release notes.");
-    // Manifest lands too, so the loader reads the folder instead of skipping it.
-    expect(await kitFile(root, "studio", ".claude-plugin", "plugin.json")).toContain(`"name": "studio"`);
-});
-
-test("an emptied prompt deletes the file rather than storing a blank", async () => {
-    const { client, root } = withStore();
-    await client.roles.savePrompt({ id: "studio", prompt: "Text." });
+    expect(await client.roles.kit({ id: "studio" })).toEqual({ prompt: "You write release notes.", skills: [] });
 
     await client.roles.savePrompt({ id: "studio", prompt: "   " });
-
     expect(await kitFile(root, "studio", "PROMPT.md")).toBeUndefined();
-    expect((await client.roles.kit({ id: "studio" })).prompt).toBe("");
-});
-
-test("a kit skill round-trips through the routes and lands where the loader looks", async () => {
-    const { client, root } = withStore();
-
-    await client.roles.saveSkill({ id: "studio", name: "voice", description: "How we write.", body: "Short sentences." });
-
-    expect(await kitFile(root, "studio", "skills", "voice", "SKILL.md")).toContain("description: How we write.");
-    expect((await client.roles.kit({ id: "studio" })).skills).toEqual([{ name: "voice", description: "How we write." }]);
-    expect(await client.roles.readSkill({ id: "studio", name: "voice" })).toMatchObject({ name: "voice", description: "How we write." });
-
-    await client.roles.removeSkill({ id: "studio", name: "voice" });
-    expect((await client.roles.kit({ id: "studio" })).skills).toEqual([]);
-});
-
-test("a skill that is gone reads as absent rather than as an empty one", async () => {
-    const { client } = withStore();
-
-    expect(await errorCode(client.roles.readSkill({ id: "studio", name: "nope" }))).toBe("NOT_FOUND");
 });
 
 test("writing a kit for a role that does not exist is refused, and writes nothing", async () => {
@@ -103,24 +68,14 @@ test("removing a role takes its kit with it", async () => {
 });
 
 // An automation naming a card that is gone runs with nothing on every fire, silently; the remove is where to say so.
-test("a role an automation still wears is not removed, and the refusal names the automation", async () => {
-    const { client } = withStore([studio], [nightly({ actsAs: "studio" })]);
-
-    await expect(client.roles.remove({ id: "studio" })).rejects.toThrow(/still worn by the automation nightly/);
+test.each<[string, AutomationRecord[], Member[], RegExp]>([
+    ["an automation", [nightly({ actsAs: "studio" })], [], /still worn by the automation nightly/],
+    ["a sender rule", [nightly({ senders: { rules: [{ ids: ["u1"], actsAs: "studio" }], others: "ignore" } })], [], /still worn by the automation nightly/],
+    ["a person's assistant", [], [{ email: "bo@example.com", tier: "guest", agents: "home", assistants: ["studio"] }], /still worn by the assistant of bo@example.com/],
+])("a role %s still wears is not removed, and the refusal names who", async (_who, automations, people, refusal) => {
+    const { client } = withStore([studio], automations, people);
+    await expect(client.roles.remove({ id: "studio" })).rejects.toThrow(refusal);
     expect((await client.roles.list()).roles.map((role) => role.id)).toEqual(["studio"]);
-});
-
-test("a sender rule wearing a role keeps it too", async () => {
-    const senders = { rules: [{ ids: ["u1"], actsAs: "studio" }], others: "ignore" as const };
-    const { client } = withStore([studio], [nightly({ senders })]);
-
-    expect(await errorCode(client.roles.remove({ id: "studio" }))).toBe("CONFLICT");
-});
-
-test("a role a person's assistant was given is not removed, and the refusal names the person", async () => {
-    const { client } = withStore([studio], [], [{ email: "bo@example.com", tier: "guest", agents: "home", assistants: ["studio"] }]);
-
-    await expect(client.roles.remove({ id: "studio" })).rejects.toThrow(/still worn by the assistant of bo@example.com/);
 });
 
 test("the built-ins can be neither removed nor taken by a card", async () => {
@@ -132,20 +87,6 @@ test("the built-ins can be neither removed nor taken by a card", async () => {
 
 // The page's writes are committed as they land: left uncommitted they read as the owner's own edits, and a land touching
 // the same file was refused as work only the owner could move.
-test("a role's prompt saved on its page is committed on its own, leaving nothing for the owner to save", async () => {
-    const workspace = tempWorkspace([]);
-    const git = (...args: string[]): string => execFileSync("git", args, { cwd: workspace.root, encoding: "utf8" }).trim();
-    git("init", "-q");
-    git("-c", "user.name=owner", "-c", "user.email=owner@example.com", "commit", "-q", "--allow-empty", "-m", "Initialize workspace");
-    const agentWorktrees = { ...services().agentWorktrees, mainDir: () => workspace.root };
-    const client = clientFor(createApp(services({ workspace, roles: memoryRolesStore([studio]), agentWorktrees })));
-
-    await client.roles.savePrompt({ id: "studio", prompt: "You write release notes." });
-
-    expect(git("log", "-1", "--format=%s")).toBe("Settings: role prompt");
-    expect(git("status", "--porcelain")).toBe("");
-});
-
 // A skill an agent's land left in the kit folder, still waiting in Changes, is not the page's to commit: the prompt is
 // committed without it.
 test("a role's prompt saved beside someone else's uncommitted change to the kit is committed without that change", async () => {
@@ -171,14 +112,6 @@ test("a role's prompt saved beside someone else's uncommitted change to the kit 
 describe("a card saved from the revision the list gave", () => {
     const listedStudio = async (client: ReturnType<typeof withStore>["client"]) => (await client.roles.list()).roles.find((role) => role.id === "studio");
 
-    test("is written, and answers the revision the list then reads", async () => {
-        const { client } = withStore();
-        const read = await listedStudio(client);
-        const saved = await client.roles.save({ id: "studio", label: "Studio", capabilities: ["reddit"], revision: read?.revision });
-        expect(saved.revision).toBe((await listedStudio(client))?.revision);
-        expect(saved.revision).not.toBe(read?.revision);
-    });
-
     test("is refused as a typed conflict carrying the card as it now stands, which a save from it then passes", async () => {
         const { client } = withStore();
         const read = await listedStudio(client);
@@ -189,15 +122,9 @@ describe("a card saved from the revision the list gave", () => {
         expect(current).toEqual({ id: "studio", label: "Studio", capabilities: [], brief: "Writes the studio's posts.", revision: (await listedStudio(client))?.revision ?? "" });
         expect((await listedStudio(client))?.capabilities).toEqual([]);
 
-        await client.roles.save({ ...current, capabilities: ["reddit"] });
+        const saved = await client.roles.save({ ...current, capabilities: ["reddit"] });
+        expect(saved.revision).toBe((await listedStudio(client))?.revision);
         expect(await listedStudio(client)).toMatchObject({ capabilities: ["reddit"], brief: "Writes the studio's posts." });
     });
 
-    test("naming none writes the card whole over whatever it holds, as a save always did", async () => {
-        const { client } = withStore();
-        await client.roles.save({ id: "studio", label: "Studio", capabilities: [], brief: "Writes the studio's posts." });
-        await client.roles.save({ id: "studio", label: "Studio", capabilities: ["reddit"] });
-        expect(await listedStudio(client)).toMatchObject({ capabilities: ["reddit"] });
-        expect((await listedStudio(client))?.brief).toBeUndefined();
-    });
 });

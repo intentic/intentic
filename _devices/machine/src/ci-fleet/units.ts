@@ -109,7 +109,7 @@ export const drainLook = async (context: FleetContext): Promise<void> => {
     }
 };
 
-export const journalArgs = (unit: string, tail: number): string[] => ["-u", unit, "-n", String(tail), "--no-pager", "-o", "short-iso"];
+const journalArgs = (unit: string, tail: number): string[] => ["-u", unit, "-n", String(tail), "--no-pager", "-o", "short-iso"];
 
 /** The end of a runner's journal. */
 export const runnerLogs = async (context: FleetContext, name: string, tail: number): Promise<string> => {

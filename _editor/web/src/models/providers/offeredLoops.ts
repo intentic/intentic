@@ -9,11 +9,15 @@ import { capabilitiesOf, limitationsOf, loopOf, loopsOf, termsOf } from "@intent
 /** The listing's `loops` field as it arrived, or undefined until the listing has answered. */
 export type AdvertisedLoops = Readonly<Record<string, readonly string[]>> | undefined;
 
+// This sandbox's listing, read with the rest of `providers.list` (useChat-catalog.ts); a switch clears it with the scope.
+export const advertisedLoops = sandboxRef<AdvertisedLoops>(() => undefined);
+
 // A value this build's enum knows; a newer daemon's loop is skipped rather than offered under no name.
 const knownLoop = (value: string): value is AgentLoop => value !== `native` && AgentHarnessSchema.safeParse(value).success;
 
-/** The loops a provider is offered on, its default first; more than one is a choice. */
-export const offeredLoopsFrom = (advertised: AdvertisedLoops, provider: AgentProvider): readonly AgentLoop[] => {
+/** The loops this sandbox's daemon offers a provider on, its default first; more than one is a choice. */
+export const offeredLoops = (provider: AgentProvider): readonly AgentLoop[] => {
+    const advertised = advertisedLoops.value;
     if (advertised === undefined) {
         // Unlisted yet, only what every build runs a provider on: its own loop, and Claude Code.
         const [own, ...rest] = loopsOf(provider);
@@ -54,9 +58,3 @@ export const liftingLoop = (provider: AgentProvider, offered: readonly AgentLoop
     }
     return offered.find((loop) => loop !== current && limitationsOf(capabilitiesOf(provider, loop)).every((limit) => !limits.includes(limit)));
 };
-
-// This sandbox's listing, read with the rest of `providers.list` (useChat-catalog.ts); a switch clears it with the scope.
-export const advertisedLoops = sandboxRef<AdvertisedLoops>(() => undefined);
-
-/** The loops this sandbox's daemon offers the provider on, its default first. */
-export const offeredLoops = (provider: AgentProvider): readonly AgentLoop[] => offeredLoopsFrom(advertisedLoops.value, provider);

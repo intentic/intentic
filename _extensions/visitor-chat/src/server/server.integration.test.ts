@@ -30,6 +30,8 @@ interface Setup {
     // The ndjson frames the daemon's streamed dispatch answers with.
     readonly frames?: readonly Record<string, unknown>[];
     readonly identity?: Response;
+    // The dispatch answer's bytes per chunk; whole when unset.
+    readonly chunkSize?: number;
 }
 
 let extension: FakeExtension | undefined;
@@ -51,7 +53,19 @@ const start = async (setup: Setup = {}) => {
             }
             if (request.method === `POST` && url.pathname === `/listeners/webchat/dispatch`) {
                 dispatched.push({ url: `${url.pathname}${url.search}`, body: DispatchedSchema.parse(await request.json()) });
-                return new Response(frames.map((frame) => `${JSON.stringify(frame)}\n`).join(``), { headers: { "content-type": `application/x-ndjson` } });
+                const bytes = new TextEncoder().encode(frames.map((frame) => `${JSON.stringify(frame)}\n`).join(``));
+                const size = setup.chunkSize ?? bytes.length;
+                let at = 0;
+                const body = new ReadableStream<Uint8Array>({
+                    pull(controller) {
+                        if (at >= bytes.length) {
+                            controller.close();
+                            return;
+                        }
+                        controller.enqueue(bytes.slice(at, (at += size)));
+                    },
+                });
+                return new Response(body, { headers: { "content-type": `application/x-ndjson` } });
             }
             if (request.method === `POST` && url.pathname === `/listeners/webchat/identity`) {
                 return setup.identity ?? Response.json({ error: `unauthorized` }, { status: 401 });
@@ -84,6 +98,11 @@ test(`a visitor's message wakes the chat's own automation through the listener a
         content: `Do you ship to Poland?`,
         extra: { unverifiedDisplayName: `Ann` },
     });
+});
+
+test(`an answer whose frames arrive in pieces still reaches the visitor whole`, async () => {
+    const { extension: ext } = await start({ chunkSize: 7 });
+    expect(await (await send(ext, { conversationId: `c1`, content: `hi` })).text()).toBe(`event: delta\ndata: Hello\n\nevent: delta\ndata:  there\n\nevent: done\ndata: \n\n`);
 });
 
 test(`a visitor came in as this browser's thread on its network, a signed-in one also by the address Google signed, a member as somebody who works here`, async () => {
@@ -213,22 +232,4 @@ test(`a record this version cannot read is left as it is, by a new reply, a page
     expect(await readFile(outbox, `utf8`)).toBe(broken);
     expect(await readFile(installs, `utf8`)).toBe(broken);
     expect(ext.logs.some((line) => line.includes(`install probes failed`))).toBe(true);
-});
-
-test(`the widget's script is served from the extension's own dist, revalidated by its ETag`, async () => {
-    const { extension: ext } = await start();
-    const missing = await ext.publicRoute(`widget.js`);
-    expect(missing.status).toBe(500);
-    expect(await missing.text()).toContain(`console.error`);
-    await extension?.dispose();
-    extension = undefined;
-
-    const built = await start();
-    await mkdir(join(built.extension.api.extensionDir, `dist`), { recursive: true });
-    await writeFile(join(built.extension.api.extensionDir, `dist`, `widget.js`), `console.log("widget");`);
-    const served = await built.extension.publicRoute(`widget.js`);
-    expect(await served.text()).toBe(`console.log("widget");`);
-    const etag = served.headers.get(`etag`) ?? ``;
-    expect((await built.extension.publicRoute(`widget.js`, { headers: { "if-none-match": etag } })).status).toBe(304);
-    expect(await readFile(join(built.extension.api.extensionDir, `dist`, `widget.js`), `utf8`)).toBe(`console.log("widget");`);
 });

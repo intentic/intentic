@@ -152,7 +152,7 @@ const parsedJson = (text: string): ResultValue | undefined => {
 };
 
 /** The JSON value at the end of a child's closing message: its last fenced block, else the whole message. */
-export const resultInText = (closing: string): ResultValue | undefined => {
+const resultInText = (closing: string): ResultValue | undefined => {
     const blocks = [...closing.matchAll(FENCED)];
     const last = blocks.at(-1)?.[1];
     return last !== undefined ? parsedJson(last.trim()) : parsedJson(closing.trim());

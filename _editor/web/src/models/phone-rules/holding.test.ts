@@ -1,5 +1,5 @@
 import { PHONE_SILENT_AFTER_MS, type PhoneRulesFacts, type PhoneRulesState } from "@intentic/sandbox-contract/schemas/phone-rules";
-import { holdingDetail, holdingOf } from "./holding";
+import { holdingOf } from "./holding";
 
 // What a phone's page answers first.
 
@@ -28,11 +28,6 @@ const phone = (overrides: Partial<PhoneRulesState> = {}): PhoneRulesState => ({
 const stateOf = (overrides: Partial<PhoneRulesState>): string => holdingOf(phone(overrides), NOW).state;
 const config = (overrides: Partial<PhoneRulesState[`config`]>): PhoneRulesState[`config`] => ({ ...phone().config, ...overrides });
 
-test(`a managed phone that said yes holds its rules, and one its settings can switch off says that`, () => {
-    expect(holdingOf(phone(), NOW)).toEqual({ state: `held`, tone: `success`, unsent: false });
-    expect(stateOf({ config: config({ managed: false }), held: { ...held, management: `none`, enforcement: `basic` } })).toBe(`basic`);
-});
-
 test(`what makes the rest moot is said first`, () => {
     expect(stateOf({ supported: false, heardAt: undefined })).toBe(`unsupported`);
     expect(stateOf({ heardAt: undefined, held: undefined })).toBe(`unheard`);
@@ -49,25 +44,17 @@ test(`a phone let go from here is not released until it hears of it, and says th
     expect(stateOf({ ...letting, held: { ...held, management: `none`, enforcement: `basic` } })).toBe(`basic`);
 });
 
-test(`a phone with no rule switched on has nothing to hold, the organisation's counted`, () => {
+test(`a phone holds its rules or the organisation's by management, by an app its settings can switch off, or not at all`, () => {
+    expect(holdingOf(phone(), NOW)).toEqual({ state: `held`, tone: `success`, unsent: false });
+    expect(stateOf({ config: config({ managed: false }), held: { ...held, management: `none`, enforcement: `basic` } })).toBe(`basic`);
+    expect(stateOf({ held: { ...held, watching: false } })).toBe(`off`);
     expect(stateOf({ config: config({ rules: [] }) })).toBe(`idle`);
     expect(stateOf({ config: config({ rules: [] }), organisation: phone().config.rules })).toBe(`held`);
-});
-
-test(`a service switched off on the phone holds nothing`, () => {
-    expect(stateOf({ held: { ...held, watching: false } })).toBe(`off`);
 });
 
 test(`a change the phone has not taken is said while it can still take one`, () => {
     expect(holdingOf(phone({ revision: 4 }), NOW).unsent).toBe(true);
     expect(holdingOf(phone({ revision: 4, supported: false }), NOW).unsent).toBe(false);
-});
-
-test(`an app that cannot hold rules says where the one that can comes from`, () => {
-    expect(holdingDetail(`unsupported`, true, false)).toContain(`Google Play`);
-    expect(holdingDetail(`unsupported`, false, false)).toContain(`Update the Intentic app`);
-    // Google Play's app may not name the app it does not carry.
-    expect(holdingDetail(`unsupported`, true, true)).toBeUndefined();
 });
 
 it(`holds apps closed for a while with no rule written`, () => {

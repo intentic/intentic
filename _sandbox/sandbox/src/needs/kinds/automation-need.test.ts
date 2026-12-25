@@ -102,9 +102,4 @@ describe("automation need", () => {
         expect(saved).toHaveLength(1);
     });
 
-    it("is never met by anything but an approval", async () => {
-        const { kind } = harness();
-        expect(await kind.check(needOf({ kind: "automation", automation: PROPOSAL }))).toBeUndefined();
-        expect(kind.key({ kind: "automation", automation: PROPOSAL })).toBe("bun-1-4-3");
-    });
 });

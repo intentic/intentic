@@ -158,7 +158,7 @@ export const roleCapabilities = (capabilities: readonly Capability[], role: Turn
 export const roleWithheldAccounts = (capabilities: readonly Capability[], role: TurnRole): Capability[] =>
     capabilities.filter((capability) => isSignedInAccount(capability.kind) && !role.allows(capability));
 
-export const UNATTENDED_ACCOUNTS_TITLE = "This turn reaches no signed-in account";
+const UNATTENDED_ACCOUNTS_TITLE = "This turn reaches no signed-in account";
 
 // What a turn wearing No accounts owes itself when the built-in takes its accounts away: usually an unwatched one that
 // named no card, sometimes a person who picked it on purpose.
@@ -208,29 +208,23 @@ export const roleCliEnv = (
     return Object.fromEntries(Object.entries(cliEnv).filter(([key]) => !denied.some((suffix) => key.endsWith(suffix))));
 };
 
-// Denylist, not allowlist: an allowlist would need every future tool named, and goes stale by removing access. In the
-// one tool vocabulary (rules/tool-vocabulary.ts), which every runtime's gate translates its own names into.
-const EDIT_TOOLS = WRITE_TOOL_NAMES;
-const READ_TOOLS = READ_TOOL_NAMES;
-const SHELL_TOOLS = SHELL_TOOL_NAMES;
-const WEB_TOOLS = WEB_TOOL_NAMES;
-const DELEGATE_TOOLS = DELEGATE_TOOL_NAMES;
-
 // Skill files are written once per workspace, so a refused account's skill stays visible; deny `Skill(<name>)` too, or
 // the tools' absence reads as a broken login. Same denylist rule as the SDK's own `skills` option.
 const deniedSkills = (role: TurnRole, capabilities: readonly Capability[]): string[] =>
     capabilities.filter((capability) => !role.allows(capability)).map((capability) => `Skill(${capability.id})`);
 
+// Denylist, not allowlist: an allowlist would need every future tool named, and goes stale by removing access. In the
+// one tool vocabulary (rules/tool-vocabulary.ts), which every runtime's gate translates its own names into.
 // `capabilities` is the installed manifest, not the granted one: the point is to name what got filtered out. Required,
 // not defaulted, so a call site can't silently pass the granted list and deny nothing.
 export const roleDisallowedTools = (role: TurnRole, capabilities: readonly Capability[]): string[] => {
     const { powers } = role;
     return [
-        ...(powers.files === "none" ? [...READ_TOOLS, ...EDIT_TOOLS] : []),
-        ...(powers.files === "read" ? EDIT_TOOLS : []),
-        ...(powers.shell ? [] : SHELL_TOOLS),
-        ...(powers.web ? [] : WEB_TOOLS),
-        ...(powers.delegate ? [] : DELEGATE_TOOLS),
+        ...(powers.files === "none" ? [...READ_TOOL_NAMES, ...WRITE_TOOL_NAMES] : []),
+        ...(powers.files === "read" ? WRITE_TOOL_NAMES : []),
+        ...(powers.shell ? [] : SHELL_TOOL_NAMES),
+        ...(powers.web ? [] : WEB_TOOL_NAMES),
+        ...(powers.delegate ? [] : DELEGATE_TOOL_NAMES),
         ...deniedSkills(role, capabilities),
     ];
 };

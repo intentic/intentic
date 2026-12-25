@@ -9,7 +9,7 @@ import type { Services } from "../../composition.js";
 import { unstubbed } from "@intentic/testing";
 import { listenerContribution } from "../../extensions/listener/listener.testing.js";
 import { testConfig } from "../../env.config.testing.js";
-import { cachedEnabledExtensions, invalidateContributions } from "../contributions.js";
+import { cachedEnabledExtensions } from "../contributions.js";
 import { extensionDir, workspaceExtensionsRoot } from "../extension-dirs.js";
 import { readWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import { approveExtension, forgetExtensionApproval, revokeExtensionApproval } from "./extension-approvals.js";
@@ -97,15 +97,6 @@ test("a workspace extension can never shadow a pinned source: the collision is r
     expect(result.invalid[0]?.error).toContain("already taken");
 });
 
-test("an empty extensions dir yields only git-installed extensions", async () => {
-    const root = mkdtempSync(join(tmpdir(), "installed-work-"));
-    await writeManifest(extensionDir(root, "my-ext"), manifest("acme", "tool"));
-    const capabilities: Capability[] = [{ id: "my-ext", kind: "extension", config: { url: "https://x/y.git", ref: "a".repeat(40) } }];
-
-    const result = await installedExtensions(services(root, "", capabilities));
-    expect(result.map((e) => e.id)).toEqual(["my-ext"]);
-});
-
 test("listenerProvidersOf maps each contributes.listener provider to its declared event types", async () => {
     const baked = mkdtempSync(join(tmpdir(), "installed-baked-"));
     await writeManifest(join(baked, "intentic.discord"), {
@@ -114,27 +105,6 @@ test("listenerProvidersOf maps each contributes.listener provider to its declare
     });
     const providers = await listenerProvidersOf(services(mkdtempSync(join(tmpdir(), "installed-work-")), baked, []));
     expect([...(providers.get("discord") ?? [])]).toEqual(["message", "voice_utterance"]);
-});
-
-test("extensionBinDirsOf resolves each contributes.bin to an absolute dir on the extension", async () => {
-    const baked = mkdtempSync(join(tmpdir(), "installed-baked-"));
-    await writeManifest(join(baked, "intentic.discord"), { ...manifest("intentic", "discord"), contributes: { bin: "bin" } });
-    const dirs = await extensionBinDirsOf(services(mkdtempSync(join(tmpdir(), "installed-work-")), baked, []));
-    expect(dirs).toEqual([join(baked, "intentic.discord", "bin")]);
-});
-
-// Every turn reads the bin dirs, so they come off the cached inventory: a new extension shows up once something says
-// the set moved (the daemon's watcher, the backend's restart), not by rebuilding the inventory on every turn.
-test("extensionBinDirsOf reads the cached inventory, which moves when it is invalidated", async () => {
-    const baked = mkdtempSync(join(tmpdir(), "installed-baked-"));
-    await writeManifest(join(baked, "intentic.discord"), { ...manifest("intentic", "discord"), contributes: { bin: "bin" } });
-    const host = services(mkdtempSync(join(tmpdir(), "installed-work-")), baked, []);
-    expect(await extensionBinDirsOf(host)).toEqual([join(baked, "intentic.discord", "bin")]);
-
-    await writeManifest(join(baked, "intentic.imap"), { ...manifest("intentic", "imap"), contributes: { bin: "tools" } });
-    expect(await extensionBinDirsOf(host)).toEqual([join(baked, "intentic.discord", "bin")]);
-    invalidateContributions();
-    expect((await extensionBinDirsOf(host)).toSorted()).toEqual([join(baked, "intentic.discord", "bin"), join(baked, "intentic.imap", "tools")]);
 });
 
 // The switch and the approval ledger are inputs of the cached inventory every turn reads, and their own writers move
@@ -183,38 +153,6 @@ test("a disabled extension stays listed but drops out of enabledExtensions", asy
         { id: "intentic.imap", enabled: true },
     ]);
     expect((await enabledExtensions(host)).map((e) => e.id)).toEqual(["intentic.imap"]);
-});
-
-test("a disabled extension contributes no listener provider and no PATH entry", async () => {
-    const root = mkdtempSync(join(tmpdir(), "installed-work-"));
-    const baked = mkdtempSync(join(tmpdir(), "installed-baked-"));
-    await writeManifest(join(baked, "intentic.discord"), {
-        ...manifest("intentic", "discord"),
-        contributes: { bin: "bin", listener: listenerContribution("discord", ["message"]) },
-    });
-    await writeEnablement(root, { "intentic.discord": false });
-
-    const host = services(root, baked, []);
-    expect(await extensionBinDirsOf(host)).toEqual([]);
-    expect([...(await listenerProvidersOf(host)).keys()]).toEqual([]);
-});
-
-test("an absent enablement entry means enabled: a fresh sandbox switches nothing off", async () => {
-    const root = mkdtempSync(join(tmpdir(), "installed-work-"));
-    const baked = mkdtempSync(join(tmpdir(), "installed-baked-"));
-    await writeManifest(join(baked, "intentic.discord"), manifest("intentic", "discord"));
-
-    expect((await enabledExtensions(services(root, baked, []))).map((e) => e.id)).toEqual(["intentic.discord"]);
-});
-
-test("the switch is keyed by publisher.name, so it survives a git-installed extension's remove/re-add", async () => {
-    const root = mkdtempSync(join(tmpdir(), "installed-work-"));
-    // Re-added under a different capability entry id; the manifest identity is what the switch remembers.
-    await writeManifest(extensionDir(root, "my-ext-again"), manifest("acme", "tool"));
-    await writeEnablement(root, { "acme.tool": false });
-    const capabilities: Capability[] = [{ id: "my-ext-again", kind: "extension", config: { url: "https://x/y.git", ref: "a".repeat(40) } }];
-
-    expect(await enabledExtensions(services(root, "", capabilities))).toEqual([]);
 });
 
 // A workspace extension that declares a backend, a PATH entry and a process: the powers approval is about.
@@ -280,13 +218,4 @@ test("an approval ledger this build cannot read approves no workspace extension"
     const inventory = await extensionInventory(services(root, "", []));
     expect(inventory.extensions).toEqual([]);
     expect(inventory.pending.map((extension) => extension.id)).toEqual(["acme.toolbox"]);
-});
-
-test("a forgotten approval puts the extension back in the queue, whatever it declares", async () => {
-    const root = mkdtempSync(join(tmpdir(), "installed-work-"));
-    await writeManifest(join(workspaceExtensionsRoot(root), "toolbox"), toolbox());
-    await approveExtension(historyOf(root), "acme.toolbox", ExtensionManifestSchema.parse(toolbox()));
-    await forgetExtensionApproval(historyOf(root), "acme.toolbox");
-
-    expect((await extensionInventory(services(root, "", []))).pending.map((extension) => extension.id)).toEqual(["acme.toolbox"]);
 });

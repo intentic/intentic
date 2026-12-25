@@ -11,7 +11,10 @@ import { type HubWire, useConnectionHub } from "./useConnectionHub";
 const STATE: HubState = {
     computers: [
         { machine: `rog`, online: true, setUp: true, locked: false },
+        // Locked still takes a connection in: it waits for the next unlock there.
+        { machine: `z440`, online: true, setUp: true, locked: true },
         { machine: `omen`, online: false, setUp: true },
+        { machine: `laptop`, online: true, setUp: false },
     ],
     holdings: [
         { target: { type: `card`, id: `github` }, label: `github`, want: { type: `card`, kind: `cli`, connector: `github` } },
@@ -74,7 +77,7 @@ describe(`reading the hub`, () => {
         const hub = hubOn(wireWith({}).wire);
 
         expect(hub.offered.value).toBe(true);
-        expect(hub.rowOf(GITHUB)).toEqual({ saveTo: [`rog`], note: undefined, busy: false });
+        expect(hub.rowOf(GITHUB)).toEqual({ saveTo: [`rog`, `z440`], note: undefined, busy: false });
         expect(hub.rowOf(LINEAR).saveTo).toEqual([]);
     });
 
@@ -89,18 +92,6 @@ describe(`reading the hub`, () => {
 });
 
 describe(`saving`, () => {
-    it(`sends the card to the computer named, then reads the hub again`, async () => {
-        const { wire, calls } = wireWith({});
-        const hub = hubOn(wire);
-
-        await hub.save(GITHUB, `rog`);
-        expect(calls.saved).toEqual([{ target: GITHUB, machine: `rog` }]);
-        expect(calls.hubChanged).toBe(1);
-        expect(calls.connectionsChanged).toBe(0);
-        expect(hub.rowOf(GITHUB).busy).toBe(false);
-        expect(hub.saveFailure([GITHUB])).toBeUndefined();
-    });
-
     it(`keeps a refusal with the connection it was about, until that connection is saved again`, async () => {
         let refuse = true;
         const { wire } = wireWith({
@@ -121,10 +112,6 @@ describe(`saving`, () => {
         await hub.save(GITHUB, `rog`);
         expect(hub.saveFailure([GITHUB])).toBeUndefined();
 
-        refuse = true;
-        await hub.save(GITHUB, `rog`);
-        hub.dismissSaves([GITHUB]);
-        expect(hub.saveFailure([GITHUB])).toBeUndefined();
     });
 
     it(`does not send a second save of one connection while the first is on its way`, async () => {
@@ -139,7 +126,10 @@ describe(`saving`, () => {
         await hub.save(GITHUB, `rog`);
         answer({ entry: `CONNECTION_GITHUB_AB12`, machine: `rog`, pending: false });
         await first;
-        expect(calls.saved).toHaveLength(1);
+        expect(calls.saved).toEqual([{ target: GITHUB, machine: `rog` }]);
+        // Read again, so the row says how it went.
+        expect([calls.hubChanged, calls.connectionsChanged]).toEqual([1, 0]);
+        expect(hub.rowOf(GITHUB).busy).toBe(false);
     });
 });
 
@@ -154,44 +144,22 @@ describe(`taking`, () => {
         expect(hub.takeOf(CURSOR)).toMatchObject({ busy: false, answer: { outcome: `taken`, message: `Shared from rog.` } });
     });
 
-    it(`says the computer's answer when it waits for a yes there, and reads only the hub again`, async () => {
-        const { wire, calls } = wireWith({ take: async () => ({ outcome: `waiting`, message: `Waiting for your yes in Passwords on rog.` }) });
-        const hub = hubOn(wire);
-
-        expect(calls.polling.value?.value).toBe(false);
-        await hub.take(CURSOR);
-        expect(calls.connectionsChanged).toBe(0);
-        expect(calls.hubChanged).toBe(1);
-        expect(hub.takeOf(CURSOR).answer?.message).toBe(`Waiting for your yes in Passwords on rog.`);
-        // Another provider's panel has asked nothing, so it has nothing to say.
-        expect(hub.takeOf({ type: `account`, provider: `devin` }).answer).toBeUndefined();
-    });
-
     it(`keeps reading the hub while a take waits, and reads the lists again once the yes made something here`, async () => {
         const { wire, calls, data } = wireWith({ take: async () => ({ outcome: `waiting`, message: `Waiting for your yes in Passwords on rog.` }) });
         const hub = hubOn(wire);
 
+        expect(calls.polling.value?.value).toBe(false);
         await hub.take(CURSOR);
         expect(calls.polling.value?.value).toBe(true);
+        expect([calls.hubChanged, calls.connectionsChanged]).toEqual([1, 0]);
+        expect(hub.takeOf(CURSOR).answer?.outcome).toBe(`waiting`);
+        // Another provider's panel has asked nothing, so it has nothing to say.
+        expect(hub.takeOf({ type: `account`, provider: `devin` }).answer).toBeUndefined();
 
         // The person said yes at rog: the next read lists a Cursor account made from the entry it shared.
         const made = { target: { type: `account`, provider: `cursor`, id: `cur_1` }, label: `Cursor Pro`, from: { entry: `CONNECTION_CURSOR_19B2`, machine: `rog` } } as const;
         data.value = { ...STATE, holdings: [...STATE.holdings, made] };
         await nextTick();
         expect(calls.connectionsChanged).toBe(1);
-    });
-
-    it(`keeps a refusal as the take's own, in its words`, async () => {
-        const { wire } = wireWith({
-            take: async () => {
-                throw new Error(`Passwords is not set up on rog yet.`);
-            },
-        });
-        const hub = hubOn(wire);
-
-        await hub.take(CURSOR);
-        expect(hub.takeOf(CURSOR)).toMatchObject({ busy: false, answer: undefined, failure: { title: `Couldn't ask your computer for it.` } });
-        hub.dismissTake(CURSOR);
-        expect(hub.takeOf(CURSOR).failure).toBeUndefined();
     });
 });

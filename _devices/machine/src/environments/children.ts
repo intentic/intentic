@@ -19,7 +19,7 @@ const CHILD_SH = [
     `PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" exec "$a" ${MACHINE_AUTOSTART.foregroundArgs.join(" ")} >>"$log" 2>&1`,
 ].join("\n");
 
-export const childArgv = (distro: string): { readonly command: string; readonly args: readonly string[] } => ({
+const childArgv = (distro: string): { readonly command: string; readonly args: readonly string[] } => ({
     command: "wsl.exe",
     args: ["-d", distro, "--cd", "~", "--exec", "sh", "-c", CHILD_SH, "sh", String(LOG_ROTATE_BYTES)],
 });

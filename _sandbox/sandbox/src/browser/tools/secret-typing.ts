@@ -33,7 +33,7 @@ export interface TypeableSecret {
 
 // Only what a person kept in the sandbox's own store: a capability's own credential has its own lanes (type_credential,
 // env vars).
-export const typeableSecret = (registry: readonly NamedSecret[], name: string): NamedSecret | undefined =>
+const typeableSecret = (registry: readonly NamedSecret[], name: string): NamedSecret | undefined =>
     registry.find((secret) => secret.name === name && secret.source === "sandbox");
 
 export interface KeyringTyping {

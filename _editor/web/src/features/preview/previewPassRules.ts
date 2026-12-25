@@ -14,7 +14,7 @@ import { deviceKey, removeStoredValue, storedJson, storeJson } from "../../app/s
 
 // A browser that does not keep the pass (cookies blocked for the preview's site, or blocked in frames) is back asking
 // for another as soon as it lands. Within this long of the last pass, the editor explains instead of minting again.
-export const PASS_AGAIN_MS = 30_000;
+const PASS_AGAIN_MS = 30_000;
 
 /** Whether an ask comes so soon after the last pass that the browser cannot have kept it. */
 export const passAskedTooSoon = (lastPassAt: number | undefined, now: number): boolean => lastPassAt !== undefined && now - lastPassAt < PASS_AGAIN_MS;

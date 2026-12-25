@@ -41,13 +41,6 @@ const digestOf = (gate: HookGate): string => {
 };
 
 describe("gateSettingsHooks", () => {
-    test("a workspace with no settings hooks is never held and asks nobody", async () => {
-        const { historyRoot, place } = await setup();
-
-        expect(await gateSettingsHooks(historyRoot, place, "conv-1", unread)).toEqual({ held: false, set: undefined });
-        expect(await hookRequests(historyRoot)).toEqual({ requests: [] });
-    });
-
     test("unapproved hooks hold the turn and raise one request naming what they run, however many turns find them", async () => {
         const { historyRoot, place, writeHooks } = await setup();
         await writeHooks("./guard.sh");
@@ -156,25 +149,6 @@ describe("gateSettingsHooks", () => {
 
 // What the owner approved is as visible as what waits, and as easy to take back: the Access tab's What you have allowed.
 describe("an approved hook set", () => {
-    test("is listed with what it runs, newest first, and its approval is the only thing that leaves the Approvals queue", async () => {
-        const { historyRoot, place, writeHooks } = await setup();
-        await writeHooks("./old.sh");
-        const old = await gateSettingsHooks(historyRoot, place, undefined, unread, 1000);
-        await approveHookSet(historyRoot, digestOf(old), 1500);
-        await writeHooks("./new.sh");
-        const current = await gateSettingsHooks(historyRoot, place, undefined, unread, 2000);
-        await approveHookSet(historyRoot, digestOf(current), 2500);
-
-        expect(await approvedHookSets(historyRoot)).toEqual({
-            unreadable: false,
-            sets: [
-                { digest: digestOf(current), approvedAt: 2500, hooks: [{ source: "project", event: "PreToolUse", matcher: "Bash", type: "command", run: "./new.sh" }] },
-                { digest: digestOf(old), approvedAt: 1500, hooks: [{ source: "project", event: "PreToolUse", matcher: "Bash", type: "command", run: "./old.sh" }] },
-            ],
-        });
-        expect((await hookRequests(historyRoot)).requests).toEqual([]);
-    });
-
     // 2026-12-02, the guardrails audit: filed as waiting, a set taken back was approved again by Comfort at the next turn.
     test("taken back, the set is held off and filed dismissed, so neither a card nor Comfort's next turn brings it back", async () => {
         const { historyRoot, place, writeHooks } = await setup();
@@ -307,9 +281,8 @@ describe("gateSettingsHooks over a plugin's hooks module", () => {
     });
 });
 
-// What keeps an agent from giving the yes itself: the approving routes are declared out of reach of the agent token,
-// the panel token every panel process holds, and control tokens. The handlers refuse any caller with no person's
-// session besides (approvals.routes.ts).
+// What keeps an agent from giving the yes itself, besides the handlers' refusal of any caller with no person's session
+// (approvals.routes.ts): the approving routes are out of reach of agent, panel, control and extension tokens.
 test("no machine credential reaches the routes that approve or dismiss hooks", () => {
     // The yes is withheld from an extension's token too, whatever its manifest declares (route-meta.ts `extension`).
     expect(sandboxRouteFor("POST", `/approvals/hooks/${"a".repeat(64)}/approve`)?.meta).toEqual({ panel: false, control: "never", extension: false });

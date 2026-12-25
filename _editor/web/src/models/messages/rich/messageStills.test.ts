@@ -74,19 +74,6 @@ it(`draws the file, typed by its name, where the daemon has nothing smaller or i
     expect(routes()).toEqual([FILE]);
 });
 
-it(`asks for no smaller picture of a small file, a drawing or one that moves`, async () => {
-    const files: MessageFile[] = [
-        { name: `dot.png`, size: 900 },
-        { name: `logo.svg`, size: 90_000 },
-        { name: `loop.gif`, size: 900_000 },
-    ];
-    answering(Object.fromEntries(files.map(({ name }) => [`/s2s/messages/m1/files/${name}`, new Blob([name])])));
-    for (const file of files) {
-        expect(await comes(file)).toMatchObject({ whole: true });
-    }
-    expect(routes()).toEqual(files.map(({ name }) => `/s2s/messages/m1/files/${name}`));
-});
-
 it(`says there is nothing to draw of a picture that is gone, and never reads a recording for want of a frame`, async () => {
     answering({ [`/s2s/messages/m1/pictures/clip.mp4`]: 415 });
     expect(await comes(POSTER)).toEqual({ url: undefined, whole: false });

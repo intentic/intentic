@@ -9,7 +9,7 @@ import type { Json, JsonFields } from "./cdp-site-rules.js";
 // A message's envelope, parsed once at the socket; what is under params and result is passed on as it came.
 const Node = z.custom<Json>();
 const FieldsSchema = z.record(z.string(), Node);
-export const CdpMessageSchema = z.object({
+const CdpMessageSchema = z.object({
     id: z.number().int().optional(),
     method: z.string().optional(),
     params: FieldsSchema.optional(),

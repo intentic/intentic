@@ -18,7 +18,6 @@ export interface Labels {
 }
 
 const LABELS = new Map<string, Labels>([
-    [`en`, { play: `Play`, pause: `Pause`, mute: `Mute`, unmute: `Unmute`, seek: `Position` }],
     [`pl`, { play: `Odtwórz`, pause: `Wstrzymaj`, mute: `Wycisz`, unmute: `Włącz dźwięk`, seek: `Pozycja` }],
     [`de`, { play: `Abspielen`, pause: `Pause`, mute: `Stummschalten`, unmute: `Ton an`, seek: `Position` }],
     [`es`, { play: `Reproducir`, pause: `Pausa`, mute: `Silenciar`, unmute: `Activar sonido`, seek: `Posición` }],

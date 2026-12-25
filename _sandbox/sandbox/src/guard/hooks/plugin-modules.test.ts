@@ -1,4 +1,4 @@
-import { moduleSummaryOf } from "./plugin-modules.js";
+import { claudeModuleReader, moduleSummaryOf } from "./plugin-modules.js";
 
 // The report `claude plugin validate --json` prints, in the shape the pinned CLI printed it for a sample mod (2.1.288).
 const report = (notes: string[], errors: { path: string; message: string }[] = []) => ({
@@ -14,10 +14,6 @@ describe("moduleSummaryOf", () => {
             hooks: ["tool.call{tool=Bash|Edit}", "session.start"],
             calls: ["$.fs.write", "$.http.fetch", "$.process.run"],
         });
-    });
-
-    test("a module that calls nothing has no calls, and is not unreadable", () => {
-        expect(moduleSummaryOf(report(["./register.ts hooks: prompt.submit"]), "./register.ts")).toEqual({ hooks: ["prompt.submit"], calls: [] });
     });
 
     test("a module the check refused says why, with nothing claimed about what it does", () => {
@@ -38,4 +34,8 @@ describe("moduleSummaryOf", () => {
         });
         expect(moduleSummaryOf("not a report", "./register.ts").unreadable).toBe("Claude Code's plugin check did not describe it");
     });
+});
+
+test("with no CLI found the module is unreadable, and nothing throws", async () => {
+    expect(await claudeModuleReader(undefined)("/nowhere", "./register.ts")).toEqual({ hooks: [], calls: [], unreadable: "this sandbox's Claude Code was not found" });
 });

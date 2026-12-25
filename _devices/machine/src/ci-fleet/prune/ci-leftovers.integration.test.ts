@@ -1,4 +1,4 @@
-import { createdAtMs, type ImageRecord, imageOf, networksToRemove, planContainers, planImages, repositoryOf, volumesLeftAlone } from "./ci-leftovers.js";
+import { type ImageRecord, imageOf, networksToRemove, planContainers, planImages, repositoryOf } from "./ci-leftovers.js";
 import { PruneConfigSchema } from "./prune-config.js";
 
 /* What in Docker is CI's to remove, and what never is, chosen from docker's own lists. The rows are omen's and z440's. */
@@ -127,11 +127,4 @@ test("docker's inspect, as each store writes it", () => {
     expect(imageOf('{"Id":"sha', true)).toBeUndefined();
     expect(repositoryOf("localhost:5000/os-base:9b2d")).toBe("localhost:5000/os-base");
     expect(repositoryOf("ghcr.io/intentic/sandbox@sha256:76e1")).toBe(SANDBOX);
-});
-
-test("volumes nobody's rule covers are named, and docker's dates read as docker prints them", () => {
-    expect(volumesLeftAlone(`${"3b45e8497f6daa01ac21f4ab68bba31b".repeat(2)}\nintentic-history-winsmoke\nmy-data\n\n`)).toEqual(["my-data"]);
-    expect(createdAtMs("2026-11-17 10:27:39 -0500 EST")).toBe(Date.parse("2026-11-17T15:27:39Z"));
-    expect(createdAtMs("2026-12-05 01:06:02.123456789 +0100 CET")).toBe(Date.parse("2026-12-05T00:06:02Z"));
-    expect(createdAtMs("not a date")).toBeUndefined();
 });

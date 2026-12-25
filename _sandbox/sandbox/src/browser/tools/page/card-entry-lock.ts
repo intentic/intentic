@@ -62,9 +62,6 @@ export const lockCardEntry = (owner: string, page: Page, value: string): void =>
 /** The same for a stored secret `value` too short to be masked wherever it stands. */
 export const lockShortEntry = (owner: string, page: Page, value: string): void => lockEntry(owner, page, value, "secret");
 
-/** Whether `owner`'s browser holds a typed value now. */
-export const cardEntryLocked = (owner: string): boolean => locks.has(owner);
-
 /** Why this call is refused while `owner`'s browser holds a typed value, or undefined where it is not. */
 export const lockedRefusal = (owner: string, tool: string): string | undefined => {
     const lock = locks.get(owner);
@@ -125,12 +122,4 @@ export const maskLocked = (owner: string, answer: RpcMessage): RpcMessage => {
         return text.success ? { ...text.data, text: maskLockedText(owner, text.data.text) } : block;
     });
     return { ...answer, result: { ...parsed.data, content } };
-};
-
-/** Lifts every lock: a test's reset. */
-export const liftAllCardLocks = (): void => {
-    for (const lock of locks.values()) {
-        lock.lift();
-    }
-    locks.clear();
 };

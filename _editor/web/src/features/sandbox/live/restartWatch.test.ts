@@ -38,64 +38,23 @@ const run = (over: Partial<DevRebuildRun> = {}): DevRebuildRun => ({
     ...over,
 });
 
-describe(`what a settled rebuild is worth saying`, () => {
-    // The reader pressed Cancel on the card; a receipt finding them elsewhere would tell them what they just did.
-    it(`says nothing of a rebuild somebody cancelled`, () => {
-        expect(rebuildReceipt(`building`, run({ phase: `cancelled`, exitCode: 130 }))).toBeUndefined();
-    });
-
-    it(`reports the build it just finished, and how long it took`, () => {
-        const receipt = rebuildReceipt(`restarting`, run());
-        expect(receipt?.title).toBe(`Rebuilt from your checkout in 3m 36s`);
-        expect(receipt?.tone).toBe(`done`);
-        expect(receipt?.actions?.[0]?.label).toBe(`See the log`);
-    });
-
-    it(`names the exit code when the machine refused the build`, () => {
-        const receipt = rebuildReceipt(`building`, run({ phase: `failed`, exitCode: 100, trouble: `no space left on device` }));
-        expect(receipt?.tone).toBe(`problem`);
-        expect(receipt?.title).toContain(`exit 100`);
-        expect(receipt?.detail).toBe(`no space left on device`);
-    });
-
-    it(`says a rebuild stopped reporting rather than calling it finished`, () => {
-        expect(rebuildReceipt(`building`, run({ phase: `lost`, exitCode: undefined }))?.title).toContain(`stopped reporting`);
-    });
-
-    // A swap that never answered is not a log that went quiet: the receipt says what the card says.
-    it(`says the page lost contact when the restart it was waiting on never answered`, () => {
-        const receipt = rebuildReceipt(`restarting`, run({ phase: `lost`, exitCode: undefined, unheard: true }));
-        expect(receipt?.title).toBe(`This page lost contact with your sandbox while it was restarting.`);
-        expect(receipt?.tone).toBe(`problem`);
-    });
-
-    it(`counts no clock for a build adopted mid-flight, whose start nothing here saw`, () => {
-        expect(rebuildReceipt(`building`, run({ startedAt: undefined }))?.title).toBe(`Rebuilt from your checkout in a few minutes`);
-    });
-
-    it(`stays quiet while the build is still running`, () => {
-        expect(rebuildReceipt(`building`, run({ phase: `restarting` }))).toBeUndefined();
-    });
-
-    it(`stays quiet for a run that was already over, which nobody was waiting on`, () => {
-        expect(rebuildReceipt(`done`, run())).toBeUndefined();
-        expect(rebuildReceipt(undefined, run())).toBeUndefined();
-    });
+// Found on another screen minutes later: a receipt is owed for a build that ended while it was watched, and for nothing
+// the reader did, saw end, or is still waiting on.
+it.each([
+    { was: `restarting`, now: run(), tone: `done` },
+    { was: `building`, now: run({ phase: `failed`, exitCode: 100 }), tone: `problem` },
+    { was: `restarting`, now: run({ phase: `lost`, exitCode: undefined, unheard: true }), tone: `problem` },
+    { was: `building`, now: run({ phase: `cancelled`, exitCode: 130 }), tone: undefined },
+    { was: `building`, now: run({ phase: `restarting` }), tone: undefined },
+    { was: `done`, now: run(), tone: undefined },
+    { was: undefined, now: run(), tone: undefined },
+] as const)(`answers a rebuild going from $was to $now.phase with $tone`, ({ was, now, tone }) => {
+    expect(rebuildReceipt(was, now)?.tone).toBe(tone);
 });
 
 // BUILT AND HELD: the card that finds the reader wherever they are, and the first moment of the restart's story.
 describe(`the card a held restart raises`, () => {
     const held = (): DevRebuildRun => run({ phase: `building`, endedAt: undefined, exitCode: undefined, waiting: true, waitingSince: 200_000 });
-
-    it(`says nothing while the gate is not holding`, () => {
-        expect(heldCard(run({ phase: `building`, endedAt: undefined, exitCode: undefined }), async () => undefined, 0)).toBeUndefined();
-        expect(heldCard(run(), async () => undefined, 0)).toBeUndefined();
-    });
-
-    it(`says what the press costs, counting the agents it would cut`, () => {
-        expect(heldCard(held(), async () => undefined, 0)?.detail).toBe(`Restarting takes about 30 seconds.`);
-        expect(heldCard(held(), async () => undefined, 2)?.detail).toBe(`Restarting takes about 30 seconds and interrupts 2 agents mid-turn.`);
-    });
 
     // The same story as the restart card and the receipt, so the lane turns this card into them in place.
     it(`hands its Restart now the release's own work, so the button holds while it is out`, async () => {

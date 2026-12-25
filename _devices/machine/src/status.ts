@@ -71,7 +71,7 @@ const sandboxes = (count: number): string => `${count} sandbox${count === 1 ? ""
    machine that had reached neither. An unknown count keeps the old sentence rather than inventing a worse one.
    (2026-12-04) A link waiting for its sandbox to wake is counted apart, and not against the connected: a laptop whose
    only sandbox the keeper had put to sleep read "0 of 1 sandbox connected" all night, which is the sentence of a fault. */
-const linksHalf = (links: number, connected: number | undefined, asleep = 0): string | undefined => {
+const linksHalf = (links: number, connected: number | undefined, asleep: number): string | undefined => {
     if (links === 0) {
         return undefined;
     }
@@ -93,7 +93,7 @@ const sandboxCount = (pairings: readonly DevicePairing[]): string => sandboxes(n
 // (2026-12-04) A folder of a sandbox asleep here (`asleep`, the slugs of the links waiting for one to wake) moves nothing
 // and is held by nothing a reader must act on: the links half already says the sandbox is asleep, so it is counted in
 // neither of the halves below, short of the owner's own pause, which stands whatever the sandbox is doing.
-const syncHalves = (pairings: readonly DevicePairing[], asleep: ReadonlySet<string> = new Set()): string[] => {
+const syncHalves = (pairings: readonly DevicePairing[], asleep: ReadonlySet<string>): string[] => {
     const still = (pairing: DevicePairing): boolean => pairing.mode === "sync" && (pairing.paused === true || (pairing.heldBy?.length ?? 0) > 0);
     // The owner's own pause first, as holds.ts orders it; an agent older than `heldBy` only knew Mutagen's pause.
     const ownerPaused = (pairing: DevicePairing): boolean => pairing.heldBy?.[0] === "owner" || (pairing.heldBy === undefined && pairing.paused === true);
@@ -111,7 +111,7 @@ const syncHalves = (pairings: readonly DevicePairing[], asleep: ReadonlySet<stri
 // The one-line summary. Health first, since a stopped or stalled agent outranks any count, then the counts in
 // the cards' vocabulary, only for the halves in use.
 // `asleep` names the sandboxes whose links wait for them to wake, by every slug each is known under (config.ts `pairingSlugs`).
-export const statusSummary = (
+const statusSummary = (
     running: number | undefined,
     links: number,
     sync: DeviceReport,
@@ -158,7 +158,7 @@ const statusLink = (link: Pick<StatusLink, "sandboxUrl" | "id" | "scopes">, stat
 const deviceHalf = (links: readonly StatusLink[], pausedAt: Date | undefined): DeviceStatus["device"] =>
     pausedAt === undefined ? { links } : { links, pausedAt: pausedAt.toISOString() };
 
-export const deviceStatus = async (mutagen: string | undefined): Promise<DeviceStatus> => {
+const deviceStatus = async (mutagen: string | undefined): Promise<DeviceStatus> => {
     const [pid, links, sync, stamped, pausedAt, keyring, memory] = await Promise.all([
         readResidentPid(),
         readLinks(),
@@ -193,7 +193,7 @@ export const deviceStatus = async (mutagen: string | undefined): Promise<DeviceS
 
 // One port row, in the form the two skip reasons are actually asked about: not "why is 6480 missing" but "who
 // has it".
-export const portItem = (port: DevicePort): Item => {
+const portItem = (port: DevicePort): Item => {
     const what = port.command ?? "unknown process";
     if (port.state === "mirrored") {
         return { tone: "ok", name: `localhost:${port.port} ← ${port.sandboxId}`, meta: what };
@@ -252,8 +252,8 @@ const bridgeHoldSaid = (hold: DeviceBridgeHold, now: number): string => {
 // uses ("here" is the device you are typing on); an unknown side says nothing rather than guessing.
 const CONFLICT_LINES_MAX = 8;
 
-export const CONFLICTS_SAID = "Both ends changed these since they last agreed, so neither copy was overwritten and they have stopped syncing.";
-export const CONFLICTS_SETTLED = "Resolve one by making both copies the same, or both gone; the session picks it up on its next pass.";
+const CONFLICTS_SAID = "Both ends changed these since they last agreed, so neither copy was overwritten and they have stopped syncing.";
+const CONFLICTS_SETTLED = "Resolve one by making both copies the same, or both gone; the session picks it up on its next pass.";
 
 // `untracked` is not somebody's edit and is never described as one: it is build output under an ignore pattern, sitting
 // where sync never looks, and the only reason the deletion on the other side cannot land.
@@ -279,7 +279,7 @@ const conflictItem = (conflict: DeviceConflict): Item => {
     return { tone: "fail", name: conflict.path === "" ? "the folder itself" : conflict.path, meta: sides.join(", ") };
 };
 
-export const conflictItems = (pairing: DeviceReport["pairings"][number]): Item[] => {
+const conflictItems = (pairing: DeviceReport["pairings"][number]): Item[] => {
     const conflicts = pairing.conflictedPaths ?? [];
     if (conflicts.length === 0) {
         return [];
@@ -295,7 +295,7 @@ const WORST: readonly Tone[] = ["fail", "warn", "ok"];
 
 // One pairing's row, pure and exported since every word of it has been wrong at least once. The glyph is the worst
 // thing the row says.
-export const pairingItem = (pairing: DeviceReport["pairings"][number]): Item => {
+const pairingItem = (pairing: DeviceReport["pairings"][number]): Item => {
     const folder = pairing.localDir ?? "no folder";
     const where = pairing.mode === "sync" ? (reportedKind(pairing).project === true ? `${folder} ↔ ${pairing.remoteDir}` : folder) : "ports only";
     const state = [
@@ -314,7 +314,7 @@ export const pairingItem = (pairing: DeviceReport["pairings"][number]): Item => 
 // gone. The agent holds its tunnel listeners on the event loop, so anything that escapes it leaves a process
 // that is alive with mirroring and the git bridge stopped underneath; a pid is not a pulse, the stamp the loop
 // writes as it moves is (sync/heartbeat.ts). `paired` false is a device with nothing to sync: no loop runs, none is owed.
-export const agentItem = (agent: DeviceReport["agent"], now: number, paired = true): Item => {
+const agentItem = (agent: DeviceReport["agent"], now: number, paired: boolean): Item => {
     if (!agent.running) {
         return { tone: "fail", name: "agent", meta: "not running: file sync and port mirroring are stopped" };
     }
@@ -337,7 +337,7 @@ export const agentItem = (agent: DeviceReport["agent"], now: number, paired = tr
 };
 
 // What a row too short to say it leaves out about the agent: why a stall matters, and why no pass is not a fault.
-export const agentNote = (agent: DeviceReport["agent"], now: number, paired = true): string | undefined => {
+const agentNote = (agent: DeviceReport["agent"], now: number, paired: boolean): string | undefined => {
     if (!agent.running || !paired) {
         return undefined;
     }
@@ -352,7 +352,7 @@ export const agentNote = (agent: DeviceReport["agent"], now: number, paired = tr
 // The agent is fine and it is the wrong build, a sentence this output had no way to write before: the version
 // in the header is the file's, and a device updated but never restarted printed a clean bill of health
 // with the old agent's behaviour underneath.
-export const buildSkewItem = (report: DeviceReport): Item | undefined => {
+const buildSkewItem = (report: DeviceReport): Item | undefined => {
     const skew = agentBuildSkew(report.agent);
     if (skew === undefined) {
         return undefined;
@@ -367,7 +367,7 @@ export const buildSkewItem = (report: DeviceReport): Item | undefined => {
 };
 
 // Where this environment sits in its PC, said beside the agent it describes: who restarts it, and what it keeps running.
-export const placeLine = (distro: string | undefined, supervisor: string | undefined, children: readonly string[]): string | undefined => {
+const placeLine = (distro: string | undefined, supervisor: string | undefined, children: readonly string[]): string | undefined => {
     if (distro !== undefined) {
         return supervisor === "windows"
             ? `the WSL distro ${distro}, kept running and updated together with this device's Windows side`
@@ -378,7 +378,7 @@ export const placeLine = (distro: string | undefined, supervisor: string | undef
 
 /* ONE LINK'S ROW, and the word in it that was not earned. The grant beside it is the cached one, said as such: the
    sandbox's card is the source of truth, and saying so stops a stale row here from being read as current. */
-export const linkItem = (link: StatusLink): Item => {
+const linkItem = (link: StatusLink): Item => {
     // Waiting for its sandbox to wake is not a link that is down: nothing is wrong, and nothing is for the reader to do.
     if (link.asleepSince !== undefined && link.state !== "open") {
         return { tone: "skip", name: link.sandboxUrl, meta: `its sandbox is asleep on this computer; connects as ${link.id} when somebody opens it` };
@@ -395,7 +395,7 @@ export const linkItem = (link: StatusLink): Item => {
     }
 };
 
-export const grantLine = (link: StatusLink): string =>
+const grantLine = (link: StatusLink): string =>
     `Last granted by the sandbox: commands ${link.scopes.shell}, writes ${link.scopes.write}, screen ${link.scopes.screen}; folders ${link.scopes.roots ?? "your home folder"}.`;
 
 interface StatusFlags {

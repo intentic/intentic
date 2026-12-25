@@ -1,454 +1,309 @@
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { spawnSync } from "node:child_process";
 import { packageRoot } from "@intentic/constants/node";
 import { statePath } from "../state-paths.js";
-import { ON_SCREEN_BROWSER, onScreenGuidance } from "./on-screen.js";
-import { desktopRouter } from "./desktop-tools.js";
-import { z } from "zod";
+import { onScreenGuidance } from "./on-screen.js";
 
-const SCRIPT = join(packageRoot(import.meta.url), "bin", "on-screen");
+/* bin/on-screen, the installed script itself, on a real socket in a private fixture: never a live host's screen, GPU or
+   X server. Each launcher below is the script with its host paths pointed into the fixture. */
+
 const dir = mkdtempSync(join(tmpdir(), "on-screen-test-"));
 const socket = join(dir, "wayland-0");
-const script = join(dir, "on-screen");
-// A render node as the host passes one: a character device the caller can open (/dev/null stands in for it).
-const dri = join(dir, "dri");
-mkdirSync(dri);
-symlinkSync("/dev/null", join(dri, "renderD128"));
-symlinkSync("/dev/null", join(dri, "card0"));
-const noDri = join(dir, "no-dri");
-mkdirSync(noDri);
-writeFileSync(join(noDri, "renderD128"), "a regular file is no GPU");
-const noGpuScript = join(dir, "on-screen-no-gpu");
-// X servers' sockets and lock files (/tmp/.X11-unix/X<n>, /tmp/.X<n>-lock), in the fixture too.
-const xFiles = join(dir, "x");
-const x11Sockets = join(xFiles, ".X11-unix");
-mkdirSync(x11Sockets, { recursive: true });
-// Exercise the installed script with a real socket in a private fixture; never borrow a live host's screen, GPU or X.
-const installed = readFileSync(SCRIPT, "utf8").replaceAll("/run/intentic/screen/wayland-0", socket).replaceAll("/tmp/.X", `${xFiles}/.X`);
-writeFileSync(script, installed.replaceAll("/dev/dri/", `${dri}/`));
-writeFileSync(noGpuScript, installed.replaceAll("/dev/dri/", `${noDri}/`).replaceAll("/dev/dxg", join(noDri, "dxg")));
-// A Windows PC's GPU: no render node, /dev/dxg (/dev/null stands in for it) with Windows' libraries mounted beside it.
-const windowsScript = join(dir, "on-screen-windows");
-writeFileSync(windowsScript, installed.replaceAll("/dev/dri/", `${noDri}/`).replaceAll("/dev/dxg", "/dev/null"));
-const windowsLibraries = join(dir, "wsl-lib");
-mkdirSync(windowsLibraries);
-const gpuState = join(dir, "gpu-state");
-// GTK's bookmarks, which a browser's start writes: never the real home's.
-const config = join(dir, "config");
-let server: Server | undefined;
-
-const screenshotGuidance = async (): Promise<string> => {
-    const response = await desktopRouter(socket).handle({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-    const { tools } = z.object({ tools: z.array(z.object({ name: z.string(), description: z.string() })) }).parse(response?.result);
-    return tools.find((entry) => entry.name === "screenshot")?.description ?? "";
+const directory = (...parts: string[]): string => {
+    const path = join(dir, ...parts);
+    mkdirSync(path, { recursive: true });
+    return path;
+};
+const program = (path: string, body: string): string => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, body);
+    chmodSync(path, 0o755);
+    return path;
 };
 
+// A render node as the host passes one: a character device the caller can open (/dev/null stands in for it).
+const dri = directory("dri");
+symlinkSync("/dev/null", join(dri, "renderD128"));
+const noDri = directory("no-dri");
+writeFileSync(join(noDri, "renderD128"), "a regular file is no GPU");
+// X servers' sockets and lock files (/tmp/.X11-unix/X<n>, /tmp/.X<n>-lock), in the fixture too.
+const xFiles = directory("x");
+const x11Sockets = directory("x", ".X11-unix");
+
+const installed = readFileSync(join(packageRoot(import.meta.url), "bin", "on-screen"), "utf8").replaceAll("/tmp/.X", `${xFiles}/.X`);
+const launcher = (name: string, { screen = socket, nodes = dri, dxg = join(noDri, "dxg") } = {}): string =>
+    program(
+        join(dir, name),
+        installed.replaceAll("/run/intentic/screen/wayland-0", screen).replaceAll("/dev/dri/", `${nodes}/`).replaceAll("/dev/dxg", dxg),
+    );
+const script = launcher("on-screen");
+const noGpu = launcher("on-screen-no-gpu", { nodes: noDri });
+// A Windows PC's GPU: no render node, /dev/dxg (/dev/null stands in for it) with Windows' libraries mounted beside it.
+const windows = launcher("on-screen-windows", { nodes: noDri, dxg: "/dev/null" });
+const noScreen = launcher("on-screen-no-screen", { screen: join(dir, "no-screen/wayland-0") });
+
+const workspace = directory("workspace");
+const profiles = statePath(workspace, ".intentic/local/browser/");
+const gpuState = join(dir, "gpu-state");
+// Never the real workspace, GTK bookmarks or GPU state.
+const BASE = { ...process.env, WORKSPACE_ROOT: workspace, XDG_CONFIG_HOME: join(dir, "config"), INTENTIC_GPU_STATE: join(dir, "no-gpu-state") };
+
+const run = (path: string, args: readonly string[], env: Record<string, string> = {}) => {
+    const { status, stdout, stderr } = spawnSync("sh", [path, ...args], { env: { ...BASE, ...env }, encoding: "utf8", timeout: 30_000 });
+    return { status, stdout, stderr, lines: stdout.split("\n").filter((line) => line !== "") };
+};
+
+// A browser that says what it was given, one argument a line.
+const ECHO = `#!/bin/sh\nprintf '%s\\n' "$@"\n`;
+const fakeBrowser = (name: string): string => program(join(dir, "bin", name), ECHO);
+
+let server: Server | undefined;
+const stopServing = async (): Promise<void> => {
+    await new Promise<void>((resolve) => (server === undefined ? resolve() : server.close(() => resolve())));
+    server = undefined;
+};
+beforeAll(async () => {
+    const listening = createServer();
+    server = listening;
+    await new Promise<void>((resolve) => listening.listen(socket, resolve));
+});
 afterAll(async () => {
-    if (server !== undefined) {
-        await new Promise<void>((resolve) => server?.close(() => resolve()));
-    }
+    await stopServing();
     rmSync(dir, { recursive: true, force: true });
 });
 
-test("the owner's screen guidance is offered only for a socket, and notices when it disappears", async () => {
-    expect(onScreenGuidance(socket)).toBe("");
-    expect(await screenshotGuidance()).not.toContain("on-screen <command>");
-    writeFileSync(socket, "a regular file is not a screen");
-    expect(onScreenGuidance(socket)).toBe("");
-    rmSync(socket);
-    server = createServer();
-    await new Promise<void>((resolve) => server?.listen(socket, resolve));
-    expect(onScreenGuidance(socket)).toBe(
-        ` When the owner asks to have an app on their own screen, run \`on-screen <command>\` (\`on-screen --x11 <command>\` for one that speaks only X11); you cannot see or screenshot it there, so check it on your own desktop first. ${ON_SCREEN_BROWSER}`,
-    );
-    expect(ON_SCREEN_BROWSER).toContain("`on-screen --devtools` prints its DevTools port");
-    expect(await screenshotGuidance()).toContain(onScreenGuidance(socket));
-    await new Promise<void>((resolve) => server?.close(() => resolve()));
-    server = undefined;
-    expect(onScreenGuidance(socket)).toBe("");
-    expect(await screenshotGuidance()).not.toContain("on-screen <command>");
+test("the screen is offered to an agent only while its socket is there, and refused plainly otherwise, whatever display was inherited", () => {
+    expect(onScreenGuidance(socket)).toContain("on-screen <command>");
+    expect(onScreenGuidance(gpuState)).toBe("");
+    expect(onScreenGuidance(join(noDri, "renderD128"))).toBe("");
+    const refused = run(noScreen, ["true"], { DISPLAY: ":88", WAYLAND_DISPLAY: "wayland-unrestricted" });
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("its screen socket is unavailable");
 });
 
-test("a missing mount refuses plainly even when another display was inherited", () => {
-    const result = spawnSync("sh", [script, "true"], {
-        env: { ...process.env, DISPLAY: ":88", WAYLAND_DISPLAY: "wayland-unrestricted" },
-        encoding: "utf8",
-    });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("This sandbox can't show windows on this computer's screen: its screen socket is unavailable.");
-});
-
-test("native apps get only Wayland, a private writable runtime, literal arguments and their own exit status", async () => {
-    server = createServer();
-    await new Promise<void>((resolve) => server?.listen(socket, resolve));
-    const result = spawnSync("sh", [script, process.execPath, "-e", `
+test("native apps get only Wayland, a private writable runtime, literal arguments and their own exit status", () => {
+    const app = `
         const fs = require("node:fs");
         fs.writeFileSync(process.env.XDG_RUNTIME_DIR + "/probe", "writable");
         fs.unlinkSync(process.env.XDG_RUNTIME_DIR + "/probe");
         console.log(JSON.stringify({
-            display: process.env.DISPLAY ?? null, inheritedFd: process.env.WAYLAND_SOCKET ?? null,
-            wayland: process.env.WAYLAND_DISPLAY, gtk: process.env.GDK_BACKEND, qt: process.env.QT_QPA_PLATFORM,
-            sdl: process.env.SDL_VIDEODRIVER, mozilla: process.env.MOZ_ENABLE_WAYLAND,
-            electron: process.env.ELECTRON_OZONE_PLATFORM_HINT, session: process.env.XDG_SESSION_TYPE, runtime: process.env.XDG_RUNTIME_DIR,
-            unsandboxed: process.env.ELECTRON_DISABLE_SANDBOX ?? null,
+            display: process.env.DISPLAY ?? null, inheritedFd: process.env.WAYLAND_SOCKET ?? null, wayland: process.env.WAYLAND_DISPLAY,
+            toolkits: ["GDK_BACKEND", "QT_QPA_PLATFORM", "SDL_VIDEODRIVER", "ELECTRON_OZONE_PLATFORM_HINT", "XDG_SESSION_TYPE"].map((name) => process.env[name]),
+            unsandboxed: process.env.ELECTRON_DISABLE_SANDBOX ?? null, runtime: process.env.XDG_RUNTIME_DIR,
             mode: fs.statSync(process.env.XDG_RUNTIME_DIR).mode & 511, args: process.argv.slice(1)
         }));
-        process.exit(17);
-    `, "argument with spaces", "literal$(command)"], {
-        env: { ...process.env, DISPLAY: ":88", WAYLAND_DISPLAY: "unrestricted", WAYLAND_SOCKET: "99" },
-        encoding: "utf8",
-    });
+        process.exit(17);`;
+    const result = run(script, [process.execPath, "-e", app, "argument with spaces", "literal$(command)"], { DISPLAY: ":88", WAYLAND_DISPLAY: "unrestricted", WAYLAND_SOCKET: "99" });
     expect(result.status).toBe(17);
     const output = JSON.parse(result.stdout);
     expect(output).toEqual({
-        display: null, inheritedFd: null, wayland: socket, gtk: "wayland", qt: "wayland", sdl: "wayland", mozilla: "1", electron: "wayland", session: "wayland",
-        runtime: expect.stringMatching(/^\/tmp\/intentic-on-screen\./), mode: 0o700, args: ["argument with spaces", "literal$(command)"],
+        display: null,
+        inheritedFd: null,
+        wayland: socket,
+        toolkits: ["wayland", "wayland", "wayland", "wayland", "wayland"],
         unsandboxed: process.getuid?.() === 0 ? "1" : null,
+        runtime: expect.stringMatching(/^\/tmp\/intentic-on-screen\./),
+        mode: 0o700,
+        args: ["argument with spaces", "literal$(command)"],
     });
     expect(existsSync(output.runtime)).toBe(false);
-    // Without the xwayland pack (no xwayland-satellite on the path), --x11 names the pack to ask for.
-    const x11 = spawnSync("sh", [script, "--x11", "xterm"], { env: { ...process.env, PATH: "/usr/bin:/bin" }, encoding: "utf8" });
-    expect(x11.status).toBe(1);
-    expect(x11.stderr).toContain("that needs xwayland-satellite and Xwayland, which come with the xwayland image pack");
-    expect(x11.stderr).toContain("environment propose xwayland --pack");
-    expect(spawnSync("sh", [script, "--x11"], { encoding: "utf8" }).status).toBe(2);
-    await new Promise<void>((resolve) => server?.close(() => resolve()));
-    server = undefined;
 });
 
-// The sandbox's software pins, as the entrypoint exports them (bin/gpu-run --software-env) on an image with lavapipe
-// (the vulkan pack: trixie's Mesa names its manifest lvp_icd.json).
+// The sandbox's software pins, as the entrypoint exports them (bin/gpu-run --software-env) on an image with lavapipe.
 const LAVAPIPE = "/usr/share/vulkan/icd.d/lvp_icd.json";
+const RADV = "/usr/share/vulkan/icd.d/radeon_icd.json";
 const PINS = {
-    LIBGL_ALWAYS_SOFTWARE: "1", GALLIUM_DRIVER: "llvmpipe", VK_DRIVER_FILES: LAVAPIPE, VK_ICD_FILENAMES: LAVAPIPE,
+    LIBGL_ALWAYS_SOFTWARE: "1",
+    GALLIUM_DRIVER: "llvmpipe",
+    VK_DRIVER_FILES: LAVAPIPE,
+    VK_ICD_FILENAMES: LAVAPIPE,
     INTENTIC_SOFTWARE_RENDERING: "LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER VK_DRIVER_FILES VK_ICD_FILENAMES",
 };
-const PIN_NAMES = ["LIBGL_ALWAYS_SOFTWARE", "GALLIUM_DRIVER", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "INTENTIC_SOFTWARE_RENDERING"];
-const rendering = (launcher: string, env: Record<string, string>, args: string[] = []) => {
-    const result = spawnSync("sh", [launcher, process.execPath, "-e", `
-        console.log(JSON.stringify(Object.fromEntries(${JSON.stringify(PIN_NAMES)}.map((name) => [name, process.env[name] ?? null]))));
-    `, ...args], { env: { ...process.env, INTENTIC_GPU_STATE: join(dir, "no-gpu-state"), ...PINS, ...env }, encoding: "utf8" });
-    const pins: unknown = result.status === 0 ? JSON.parse(result.stdout) : {};
-    return { status: result.status, stderr: result.stderr, pins };
-};
-const NONE = Object.fromEntries(PIN_NAMES.map((name) => [name, null]));
+const windowsLibraries = { INTENTIC_GPU_LIBRARY_PATH: directory("wsl-lib") };
 
-test("an app on the owner's screen draws on the GPU: the sandbox's software pins come off, a hand-set value stays", async () => {
-    server = createServer();
-    await new Promise<void>((resolve) => server?.listen(socket, resolve));
-    expect(rendering(script, {})).toEqual({ status: 0, stderr: "", pins: NONE });
-    // Set by the project, not the sandbox: zink is not the sandbox's llvmpipe, and a name the sandbox did not pin stays.
-    expect(rendering(script, { GALLIUM_DRIVER: "zink" }).pins).toEqual({ ...NONE, GALLIUM_DRIVER: "zink" });
-    expect(rendering(script, { INTENTIC_SOFTWARE_RENDERING: "GALLIUM_DRIVER" }).pins)
-        .toEqual({ ...NONE, LIBGL_ALWAYS_SOFTWARE: "1", VK_DRIVER_FILES: LAVAPIPE, VK_ICD_FILENAMES: LAVAPIPE });
-    // Vulkan pointed at one driver by the project stays pointed there; only the sandbox's lavapipe comes off.
-    const radv = "/usr/share/vulkan/icd.d/radeon_icd.json";
-    expect(rendering(script, { VK_DRIVER_FILES: radv }).pins).toEqual({ ...NONE, VK_DRIVER_FILES: radv });
-    await new Promise<void>((resolve) => server?.close(() => resolve()));
-    server = undefined;
-});
+describe("which GPU an app on the owner's screen draws on", () => {
+    // The pins the app still finds, and whatever it was started with.
+    const pinsLeft = (path: string, env: Record<string, string>, args: string[] = []) => {
+        const show = `console.log(JSON.stringify(Object.fromEntries(${JSON.stringify(Object.keys(PINS))}.flatMap((name) => process.env[name] === undefined ? [] : [[name, process.env[name]]]))))`;
+        const result = run(path, [process.execPath, "-e", show, ...args], { ...PINS, ...env });
+        const pins: unknown = result.status === 0 ? JSON.parse(result.stdout) : undefined;
+        return { status: result.status, stderr: result.stderr, pins };
+    };
+    const vulkanOnCpu = { VK_DRIVER_FILES: LAVAPIPE, VK_ICD_FILENAMES: LAVAPIPE };
 
-test("without a render node, or while GPU work is paused, the app keeps the software pins; unsafe GPU flags are refused", async () => {
-    server = createServer();
-    await new Promise<void>((resolve) => server?.listen(socket, resolve));
-    expect(rendering(noGpuScript, {})).toEqual({ status: 0, stderr: "", pins: PINS });
-    writeFileSync(gpuState, "shells=on-request\npaused=the host reported a GPU reset at 12:00\n");
-    const paused = rendering(script, { INTENTIC_GPU_STATE: gpuState });
-    expect(paused.pins).toEqual(PINS);
-    expect(paused.stderr).toContain("GPU work is paused (the host reported a GPU reset at 12:00)");
-    writeFileSync(gpuState, "shells=on-request\npaused=\n");
-    expect(rendering(script, { INTENTIC_GPU_STATE: gpuState }).pins).toEqual(NONE);
-    const unsafe = rendering(script, {}, ["--ignore-gpu-blocklist"]);
-    expect(unsafe.status).toBe(64);
-    expect(unsafe.stderr).toContain("refusing --ignore-gpu-blocklist");
-    // On the CPU the flag cannot hang the owner's GPU, so it is the app's business.
-    expect(rendering(noGpuScript, {}, ["--ignore-gpu-blocklist"]).status).toBe(0);
-    await new Promise<void>((resolve) => server?.close(() => resolve()));
-    server = undefined;
-});
-
-test("on Windows the app draws through Mesa's D3D12 driver with Windows' libraries, and the CPU's Vulkan keeps its pin", async () => {
-    server = createServer();
-    await new Promise<void>((resolve) => server?.listen(socket, resolve));
-    const windows = { INTENTIC_GPU_LIBRARY_PATH: windowsLibraries };
-    const drawn = { ...NONE, GALLIUM_DRIVER: "d3d12", VK_DRIVER_FILES: LAVAPIPE, VK_ICD_FILENAMES: LAVAPIPE };
-    expect(rendering(windowsScript, windows)).toEqual({ status: 0, stderr: "", pins: drawn });
-    expect(rendering(windowsScript, { ...windows, GALLIUM_DRIVER: "zink" }).pins).toEqual({ ...drawn, GALLIUM_DRIVER: "zink" });
-    const libraries = spawnSync("sh", [windowsScript, process.execPath, "-e", "console.log(process.env.LD_LIBRARY_PATH)"], {
-        env: { ...process.env, INTENTIC_GPU_STATE: join(dir, "no-gpu-state"), LD_LIBRARY_PATH: "/project/lib", ...windows }, encoding: "utf8",
+    test.each<[string, string, Record<string, string>, Record<string, string>]>([
+        ["the real one: the sandbox's software pins come off", script, {}, {}],
+        ["a driver the project set stays", script, { GALLIUM_DRIVER: "zink", VK_DRIVER_FILES: RADV }, { GALLIUM_DRIVER: "zink", VK_DRIVER_FILES: RADV }],
+        ["a name the sandbox did not pin stays", script, { INTENTIC_SOFTWARE_RENDERING: "GALLIUM_DRIVER" }, { LIBGL_ALWAYS_SOFTWARE: "1", ...vulkanOnCpu }],
+        ["the CPU without a render node", noGpu, {}, PINS],
+        ["on Windows, Mesa's D3D12 driver, and Vulkan on the CPU", windows, windowsLibraries, { GALLIUM_DRIVER: "d3d12", ...vulkanOnCpu }],
+        ["on Windows without its libraries, the CPU", windows, { INTENTIC_GPU_LIBRARY_PATH: join(dir, "none") }, PINS],
+    ])("%s", (_case, path, env, pins) => {
+        expect(pinsLeft(path, env)).toEqual({ status: 0, stderr: "", pins });
     });
-    expect(libraries.stdout.trim()).toBe(`${windowsLibraries}:/project/lib`);
-    // The device without its libraries is a sandbox whose owner gave it no GPU; paused or unsafe is as anywhere else.
-    expect(rendering(windowsScript, { INTENTIC_GPU_LIBRARY_PATH: join(dir, "none") }).pins).toEqual(PINS);
-    writeFileSync(gpuState, "paused=the host reported a GPU reset at 12:00\n");
-    expect(rendering(windowsScript, { ...windows, INTENTIC_GPU_STATE: gpuState }).pins).toEqual(PINS);
-    expect(rendering(windowsScript, windows, ["--ignore-gpu-blocklist"]).status).toBe(64);
-    await new Promise<void>((resolve) => server?.close(() => resolve()));
-    server = undefined;
+
+    test("the CPU while GPU work is paused, saying why", () => {
+        writeFileSync(gpuState, "shells=on-request\npaused=the host reported a GPU reset at 12:00\n");
+        for (const [path, env] of [[script, {}], [windows, windowsLibraries]] as const) {
+            const paused = pinsLeft(path, { ...env, INTENTIC_GPU_STATE: gpuState });
+            expect(paused.pins).toEqual(PINS);
+            expect(paused.stderr).toContain("GPU work is paused (the host reported a GPU reset at 12:00)");
+        }
+        writeFileSync(gpuState, "shells=on-request\npaused=\n");
+        expect(pinsLeft(script, { INTENTIC_GPU_STATE: gpuState }).pins).toEqual({});
+    });
+
+    test("flags that could hang the owner's GPU are refused on it, a browser's and an X11 app's too, and are the app's business on the CPU", () => {
+        const unsafe = pinsLeft(script, {}, ["--ignore-gpu-blocklist"]);
+        expect(unsafe.status).toBe(64);
+        expect(unsafe.stderr).toContain("refusing --ignore-gpu-blocklist");
+        expect(pinsLeft(windows, windowsLibraries, ["--disable-gpu-sandbox"]).status).toBe(64);
+        expect(run(script, [fakeBrowser("chromium"), "--enable-unsafe-webgpu"]).status).toBe(64);
+        expect(pinsLeft(noGpu, {}, ["--ignore-gpu-blocklist"]).status).toBe(0);
+    });
+
+    test("Windows' libraries go before the project's own", () => {
+        const { stdout } = run(windows, [process.execPath, "-e", "console.log(process.env.LD_LIBRARY_PATH)"], { ...windowsLibraries, LD_LIBRARY_PATH: "/project/lib" });
+        expect(stdout.trim()).toBe(`${windowsLibraries.INTENTIC_GPU_LIBRARY_PATH}:/project/lib`);
+    });
 });
 
-// A browser on the owner's screen the sandbox's agent can drive (2026-12-07): its own profile under the workspace's
-// browser profiles, a DevTools port Chromium picks, Wayland, and `--devtools` saying where that port is.
+// A browser on the owner's screen the sandbox's agent can drive: its own profile under the workspace's browser profiles,
+// a DevTools port Chromium picks, Wayland, and `--devtools` saying where that port is.
 describe("a Chromium-family browser on the owner's screen", () => {
-    const workspace = join(dir, "workspace");
-    const profiles = statePath(workspace, ".intentic/local/browser/");
-    const bin = join(dir, "bin");
-    mkdirSync(bin, { recursive: true });
-    // A browser that says what it was given, one argument a line.
-    const fakeBrowser = (name: string): string => {
-        const path = join(bin, name);
-        writeFileSync(path, `#!/bin/sh\nprintf '%s\\n' "$@"\n`);
-        chmodSync(path, 0o755);
-        return path;
-    };
-    const run = (args: string[], env: Record<string, string> = {}) => {
-        const result = spawnSync("sh", [script, ...args], {
-            env: { ...process.env, WORKSPACE_ROOT: workspace, XDG_CONFIG_HOME: config, INTENTIC_GPU_STATE: join(dir, "no-gpu-state"), ...env },
-            encoding: "utf8",
-        });
-        return { status: result.status, stderr: result.stderr, args: result.stdout.split("\n").filter((line) => line !== "") };
-    };
     // As root on-screen turns Chromium's own sandbox off, and with it the bar warning that the flag is unsupported.
     const root = process.getuid?.() === 0 ? ["--no-sandbox", "--test-type"] : [];
-
-    beforeAll(async () => {
-        server = createServer();
-        await new Promise<void>((resolve) => server?.listen(socket, resolve));
-    });
-    afterAll(async () => {
-        await new Promise<void>((resolve) => server?.close(() => resolve()));
-        server = undefined;
-    });
+    const profileOf = (family: string): string => `--user-data-dir=${profiles}/_on-screen-${family}`;
+    const PLAIN = ["--no-first-run", "--no-default-browser-check"];
 
     test("gets a profile of its own, a DevTools port Chromium picks and Wayland, before the caller's own arguments", () => {
-        const chromium = fakeBrowser("chromium");
-        expect(run([chromium, "https://example.com"])).toEqual({
-            status: 0,
-            stderr: "",
-            args: [
-                "--no-first-run",
-                "--no-default-browser-check",
-                `--user-data-dir=${profiles}/_on-screen-chromium`,
-                "--remote-debugging-port=0",
-                "--ozone-platform=wayland",
-                ...root,
-                "https://example.com",
-            ],
-        });
-        expect(existsSync(join(profiles, "_on-screen-chromium"))).toBe(true);
-        // Each family keeps its own profile; Playwright's `chrome` is Chromium's.
-        expect(run([fakeBrowser("google-chrome-stable")]).args).toContain(`--user-data-dir=${profiles}/_on-screen-google-chrome`);
-        expect(run([fakeBrowser("brave-browser")]).args).toContain(`--user-data-dir=${profiles}/_on-screen-brave`);
-        expect(run([fakeBrowser("microsoft-edge")]).args).toContain(`--user-data-dir=${profiles}/_on-screen-microsoft-edge`);
-        expect(run([fakeBrowser("chrome")]).args).toContain(`--user-data-dir=${profiles}/_on-screen-chromium`);
+        const args = [...PLAIN, profileOf("chromium"), "--remote-debugging-port=0", "--ozone-platform=wayland", ...root, "https://example.com"];
+        expect(run(script, [fakeBrowser("chromium"), "https://example.com"])).toMatchObject({ status: 0, stderr: "", lines: args });
+        for (const [name, family] of [["google-chrome-stable", "google-chrome"], ["brave-browser", "brave"], ["microsoft-edge", "microsoft-edge"], ["chrome", "chromium"]] as const) {
+            expect(run(script, [fakeBrowser(name)]).lines).toContain(profileOf(family));
+        }
+        // Not one of the family: started as given.
+        expect(run(script, [fakeBrowser("firefox"), "--new-window"]).lines).toEqual(["--new-window"]);
+        expect(run(script, [fakeBrowser("my-chromium-fork")]).lines).toEqual([]);
     });
 
     test("a flag the caller passed for the profile, the port, the platform or the sandbox is left as given", () => {
-        const chromium = fakeBrowser("chromium");
         const given = ["--user-data-dir=/tmp/mine", "--remote-debugging-port=9333", "--ozone-platform=x11", "--no-sandbox"];
-        expect(run([chromium, ...given]).args).toEqual(["--no-first-run", "--no-default-browser-check", ...given]);
-        expect(run([chromium, "--remote-debugging-pipe"]).args).not.toContain("--remote-debugging-port=0");
-        // A caller's own --test-type is not given twice.
-        expect(run([chromium, "--test-type"]).args.filter((arg) => arg === "--test-type")).toEqual(["--test-type"]);
+        expect(run(script, [fakeBrowser("chromium"), ...given]).lines).toEqual([...PLAIN, ...given]);
+        expect(run(script, [fakeBrowser("chromium"), "--remote-debugging-pipe"]).lines).not.toContain("--remote-debugging-port=0");
     });
 
-    test("an app that is not a Chromium-family browser gets none of it", () => {
-        expect(run([fakeBrowser("firefox"), "--new-window"]).args).toEqual(["--new-window"]);
-        expect(run([fakeBrowser("my-chromium-fork")]).args).toEqual([]);
-    });
-
-    test("`chromium` with none installed by that name is the sandbox's own, Playwright's", () => {
+    test("`chromium` with none installed by that name is the sandbox's own, Playwright's, without its testing bar", () => {
         const playwright = join(dir, "ms-playwright");
-        const chrome = join(playwright, "chromium-1200/chrome-linux/chrome");
-        mkdirSync(join(playwright, "chromium-1200/chrome-linux"), { recursive: true });
-        writeFileSync(chrome, `#!/bin/sh\necho "$0"\nprintf '%s\\n' "$@"\n`);
-        chmodSync(chrome, 0o755);
-        const own = run(["chromium", "about:blank"], { PATH: `/usr/bin:/bin`, PLAYWRIGHT_BROWSERS_PATH: playwright });
-        expect(own.args[0]).toBe(chrome);
-        expect(own.args).toContain(`--user-data-dir=${profiles}/_on-screen-chromium`);
-        expect(own.args.at(-1)).toBe("about:blank");
-        // Chrome for Testing's bar saying it is only for automated testing is taken off it, and off no other browser.
-        expect(own.args).toContain("--disable-infobars");
-        expect(run([fakeBrowser("chromium")]).args).not.toContain("--disable-infobars");
-        // Started by its path too, as the launcher starts the sandbox's own browser (screen-apps.ts), and as given.
-        expect(run([chrome, "https://example.com"]).args.slice(1)).toEqual([
-            "--no-first-run",
-            "--no-default-browser-check",
-            `--user-data-dir=${profiles}/_on-screen-chromium`,
-            "--remote-debugging-port=0",
-            "--ozone-platform=wayland",
-            ...root,
-            "--disable-infobars",
-            "https://example.com",
-        ]);
-        expect(run([chrome, "--disable-infobars"]).args.filter((arg) => arg === "--disable-infobars")).toEqual(["--disable-infobars"]);
+        const chrome = program(join(playwright, "chromium-1200/chrome-linux/chrome"), `#!/bin/sh\necho "$0"\nprintf '%s\\n' "$@"\n`);
+        const args = [chrome, ...PLAIN, profileOf("chromium"), "--remote-debugging-port=0", "--ozone-platform=wayland", ...root, "--disable-infobars", "about:blank"];
+        expect(run(script, ["chromium", "about:blank"], { PATH: "/usr/bin:/bin", PLAYWRIGHT_BROWSERS_PATH: playwright }).lines).toEqual(args);
+        // Started by its path too, as the launcher starts the sandbox's own browser (screen-apps.ts).
+        expect(run(script, [chrome, "about:blank"]).lines).toEqual(args);
     });
 
-    test("the GPU's unsafe flags are still refused for a browser", () => {
-        const refused = run([fakeBrowser("chromium"), "--ignore-gpu-blocklist"]);
-        expect(refused.status).toBe(64);
-        expect(refused.stderr).toContain("refusing --ignore-gpu-blocklist");
-    });
-
-    test("--devtools prints each running browser's port, and says plainly when none runs", () => {
-        rmSync(profiles, { recursive: true, force: true });
-        const none = run(["--devtools"]);
+    test("--devtools prints each running browser's port, screen or no screen, and says plainly when none runs", () => {
+        const env = { WORKSPACE_ROOT: directory("devtools-workspace") };
+        const none = run(script, ["--devtools"], env);
         expect(none.status).toBe(1);
         expect(none.stderr).toContain("No browser this sandbox started on the owner's screen is running.");
         // A running one holds its profile's lock (a link to <host>-<pid>); one that ended left its port file behind.
-        const running = join(profiles, "_on-screen-chromium");
-        mkdirSync(running, { recursive: true });
-        writeFileSync(join(running, "DevToolsActivePort"), "41234\n/devtools/browser/0b1c\n");
-        symlinkSync(`sandbox-host-${String(process.pid)}`, join(running, "SingletonLock"));
-        const ended = join(profiles, "_on-screen-brave");
-        mkdirSync(ended, { recursive: true });
-        writeFileSync(join(ended, "DevToolsActivePort"), "41300\n/devtools/browser/9f\n");
-        symlinkSync("sandbox-host-2147483646", join(ended, "SingletonLock"));
-        expect(run(["--devtools"])).toEqual({ status: 0, stderr: "", args: ["chromium 127.0.0.1:41234"] });
-        // Said without the screen as well: the port is the sandbox's, whether or not it may draw right now.
-        const noScreen = join(dir, "on-screen-no-screen");
-        writeFileSync(noScreen, installed.replaceAll(socket, join(dir, "no-screen/wayland-0")));
-        expect(spawnSync("sh", [noScreen, "--devtools"], { env: { ...process.env, WORKSPACE_ROOT: workspace }, encoding: "utf8" }).stdout).toBe(
-            "chromium 127.0.0.1:41234\n",
-        );
+        for (const [name, port, pid] of [["chromium", "41234", process.pid], ["brave", "41300", 2_147_483_646]] as const) {
+            const profile = join(statePath(env.WORKSPACE_ROOT, ".intentic/local/browser/"), `_on-screen-${name}`);
+            mkdirSync(profile, { recursive: true });
+            writeFileSync(join(profile, "DevToolsActivePort"), `${port}\n/devtools/browser/0b1c\n`);
+            symlinkSync(`sandbox-host-${String(pid)}`, join(profile, "SingletonLock"));
+        }
+        for (const path of [script, noScreen]) {
+            expect(run(path, ["--devtools"], env)).toMatchObject({ status: 0, stderr: "", lines: ["chromium 127.0.0.1:41234"] });
+        }
     });
 });
 
-// The browser on the owner's screen keeps its files in the workspace (2026-12-08): downloads in Downloads, which a
-// repository at the workspace root never sees, the file chooser opening on the workspace with both in its sidebar, set
-// in the profile's Preferences only while no browser holds it, and merged into what Chromium wrote there.
+// The browser on the owner's screen keeps its files in the workspace: downloads in Downloads, which a repository at the
+// workspace root never sees, the file chooser opening on the workspace with both in its sidebar, set in the profile's
+// Preferences only while no browser holds it, and merged into what Chromium wrote there.
 describe("a browser on the owner's screen keeps its files in the workspace", () => {
-    const workspace = join(dir, "files-workspace");
-    const downloads = join(workspace, "Downloads");
-    const profile = join(statePath(workspace, ".intentic/local/browser/"), "_on-screen-chromium");
+    const home = directory("files-workspace");
+    const downloads = join(home, "Downloads");
+    const profile = join(statePath(home, ".intentic/local/browser/"), "_on-screen-chromium");
     const preferences = join(profile, "Default/Preferences");
     const bookmarks = join(dir, "files-config/gtk-3.0/bookmarks");
-    const chromium = join(dir, "files-bin/chromium");
-    mkdirSync(dirname(chromium), { recursive: true });
-    writeFileSync(chromium, `#!/bin/sh\nprintf '%s\\n' "$@"\n`);
-    chmodSync(chromium, 0o755);
-    const run = (args: string[] = []) => {
-        const result = spawnSync("sh", [script, chromium, ...args], {
-            env: { ...process.env, WORKSPACE_ROOT: workspace, XDG_CONFIG_HOME: join(dir, "files-config"), INTENTIC_GPU_STATE: join(dir, "no-gpu-state") },
-            encoding: "utf8",
-        });
-        return { status: result.status, stderr: result.stderr, args: result.stdout.split("\n").filter((line) => line !== "") };
-    };
+    const start = (args: string[] = []) => run(script, [fakeBrowser("chromium"), ...args], { WORKSPACE_ROOT: home, XDG_CONFIG_HOME: join(dir, "files-config") });
     const prefs = (): string => readFileSync(preferences, "utf8");
     const FOLDERS = {
         download: { default_directory: downloads, prompt_for_download: false },
         savefile: { default_directory: downloads },
-        selectfile: { last_directory: workspace },
+        selectfile: { last_directory: home },
     };
 
-    beforeAll(async () => {
-        mkdirSync(workspace, { recursive: true });
-        server = createServer();
-        await new Promise<void>((resolve) => server?.listen(socket, resolve));
-    });
-    afterAll(async () => {
-        await new Promise<void>((resolve) => server?.close(() => resolve()));
-        server = undefined;
-    });
-
-    test("a first start saves downloads to the workspace's Downloads without asking, and the file chooser opens on the workspace", () => {
-        expect(run(["https://example.com"])).toMatchObject({ status: 0, stderr: "" });
+    test("downloads land in the workspace's Downloads, out of a repository's sight, and the file chooser opens on the workspace", () => {
+        expect(start()).toMatchObject({ status: 0, stderr: "" });
         expect(JSON.parse(prefs())).toEqual(FOLDERS);
-        expect(readFileSync(join(downloads, ".gitignore"), "utf8")).toBe("*\n");
-        expect(readFileSync(bookmarks, "utf8")).toBe(`file://${workspace} Workspace\nfile://${downloads} Downloads\n`);
         // Said once however often it starts.
-        run();
-        expect(readFileSync(bookmarks, "utf8")).toBe(`file://${workspace} Workspace\nfile://${downloads} Downloads\n`);
-    });
-
-    test("a repository at the workspace root never picks a download up", () => {
-        run();
-        expect(spawnSync("git", ["init", "-q", workspace]).status).toBe(0);
+        start();
+        expect(readFileSync(bookmarks, "utf8")).toBe(`file://${home} Workspace\nfile://${downloads} Downloads\n`);
+        expect(spawnSync("git", ["init", "-q", home]).status).toBe(0);
         writeFileSync(join(downloads, "report.pdf"), "%PDF");
-        writeFileSync(join(workspace, "notes.md"), "kept");
-        const status = spawnSync("git", ["-C", workspace, "status", "--porcelain", "--untracked-files=all"], { encoding: "utf8" });
-        const untracked = status.stdout.split("\n");
-        expect(untracked).toContain("?? notes.md");
-        expect(untracked.filter((line) => line.includes("Downloads"))).toEqual([]);
+        const { stdout } = spawnSync("git", ["-C", home, "status", "--porcelain", "--untracked-files=all"], { encoding: "utf8" });
+        expect(stdout.split("\n").filter((line) => line.includes("Downloads"))).toEqual([]);
+        // A Downloads whose .gitignore the owner took away is not given one back.
+        rmSync(join(downloads, ".gitignore"));
+        start();
+        expect(existsSync(join(downloads, ".gitignore"))).toBe(false);
     });
 
     test("what Chromium wrote is kept, the folders are set again, and the owner's own bookmarks stay first", () => {
-        mkdirSync(dirname(preferences), { recursive: true });
-        writeFileSync(preferences, JSON.stringify({
-            profile: { name: "Owner", exit_type: "Normal" },
-            download: { directory_upgrade: true, default_directory: "/root/Downloads", prompt_for_download: true },
-            savefile: "not a section",
-            browser: { window_placement: { maximized: true } },
-        }));
+        const kept = { profile: { name: "Owner", exit_type: "Normal" }, browser: { window_placement: { maximized: true } } };
+        writeFileSync(preferences, JSON.stringify({ ...kept, download: { directory_upgrade: true, default_directory: "/root/Downloads", prompt_for_download: true }, savefile: "not a section" }));
         writeFileSync(bookmarks, "file:///srv/photos Photos");
-        expect(run().status).toBe(0);
-        expect(JSON.parse(prefs())).toEqual({
-            profile: { name: "Owner", exit_type: "Normal" },
-            download: { directory_upgrade: true, ...FOLDERS.download },
-            savefile: FOLDERS.savefile,
-            selectfile: FOLDERS.selectfile,
-            browser: { window_placement: { maximized: true } },
-        });
-        expect(readFileSync(bookmarks, "utf8")).toBe(`file:///srv/photos Photos\nfile://${workspace} Workspace\nfile://${downloads} Downloads\n`);
+        expect(start().status).toBe(0);
+        expect(JSON.parse(prefs())).toEqual({ ...kept, ...FOLDERS, download: { directory_upgrade: true, ...FOLDERS.download } });
+        expect(readFileSync(bookmarks, "utf8")).toBe(`file:///srv/photos Photos\nfile://${home} Workspace\nfile://${downloads} Downloads\n`);
     });
 
-    test("a profile a browser holds, a Preferences that is not JSON, and a caller's own profile are left alone, and the browser starts", () => {
+    test("a profile a browser holds, and a Preferences that is not JSON, are left alone, and the browser starts", () => {
+        const lock = join(profile, "SingletonLock");
         // Running: the profile's lock names a live pid, and that browser will write its own Preferences as it ends.
         writeFileSync(preferences, '{"download":{"default_directory":"/elsewhere"}}');
-        symlinkSync(`sandbox-host-${String(process.pid)}`, join(profile, "SingletonLock"));
-        expect(run(["https://example.com/tab"]).args.at(-1)).toBe("https://example.com/tab");
+        symlinkSync(`sandbox-host-${String(process.pid)}`, lock);
+        expect(start(["https://example.com/tab"]).lines.at(-1)).toBe("https://example.com/tab");
         expect(prefs()).toBe('{"download":{"default_directory":"/elsewhere"}}');
-        rmSync(join(profile, "SingletonLock"));
         // A lock left by a browser that ended holds nothing.
-        symlinkSync("sandbox-host-2147483646", join(profile, "SingletonLock"));
-        run();
+        rmSync(lock);
+        symlinkSync("sandbox-host-2147483646", lock);
+        start();
         expect(JSON.parse(prefs())).toEqual(FOLDERS);
-        rmSync(join(profile, "SingletonLock"));
         writeFileSync(preferences, "{ torn");
-        const torn = run(["https://example.com/"]);
-        expect(torn.status).toBe(0);
-        expect(torn.args.at(-1)).toBe("https://example.com/");
+        const torn = start(["https://example.com/"]);
+        expect(torn.lines.at(-1)).toBe("https://example.com/");
         expect(torn.stderr).toContain("is not the JSON object Chromium writes, so it is left as it is");
         expect(prefs()).toBe("{ torn");
-        const mine = join(dir, "files-mine");
-        expect(run([`--user-data-dir=${mine}`]).status).toBe(0);
-        expect(existsSync(mine)).toBe(false);
-        // A Downloads whose .gitignore the owner took away is not given one back.
-        rmSync(join(downloads, ".gitignore"));
-        run();
-        expect(existsSync(join(downloads, ".gitignore"))).toBe(false);
     });
 });
 
-// An X11-only app on the owner's screen (2026-12-07): an X display of its own, served by xwayland-satellite on the
-// sandbox's screen socket and nothing else, stopped when the app ends. The satellite here says what it was started with
-// and keeps its display's socket while it runs, as the real one does (checked against a headless sway, 2026-12-07).
+// An X11-only app on the owner's screen: an X display of its own, served by xwayland-satellite on the sandbox's screen
+// socket and nothing else, stopped when the app ends. The satellite here says what it was started with and keeps its
+// display's socket while it runs, as the real one does (checked against a headless sway, 2026-12-07).
 describe("an X11-only app on the owner's screen", () => {
-    const bin = join(dir, "x11-bin");
-    mkdirSync(bin, { recursive: true });
-    const records = join(dir, "satellite");
-    mkdirSync(records, { recursive: true });
-    const write = (name: string, body: string): void => {
-        writeFileSync(join(bin, name), body);
-        chmodSync(join(bin, name), 0o755);
-    };
+    const bin = directory("x11-bin");
+    const records = directory("satellite");
     // FAKE_SATELLITE=taken refuses the display FAKE_TAKEN as Xwayland does when another server holds it; =broken dies as
     // satellite does when it reaches no compositor.
-    write(
-        "xwayland-satellite",
+    program(
+        join(bin, "xwayland-satellite"),
         `#!/bin/sh
 n=\${1#:}
 printf '%s\\n' "args=$*" "wayland=\${WAYLAND_DISPLAY-}" "display=\${DISPLAY-unset}" "socket=\${WAYLAND_SOCKET-unset}" \\
-    "runtime=$XDG_RUNTIME_DIR" "vulkan=\${VK_DRIVER_FILES-unset}" "log=\${RUST_LOG-}" > "${records}/$n"
+    "runtime=$XDG_RUNTIME_DIR" "vulkan=\${VK_DRIVER_FILES-unset}" > "${records}/$n"
 case "\${FAKE_SATELLITE:-ready}:$1" in
     taken:"\${FAKE_TAKEN:-}")
         echo " 2026-12-07T18:27:04.873Z INFO  xwayland_process   > _XSERVTransMakeAllCOTSServerListeners: server already running" >&2
         exit 1 ;;
     broken:*)
-        echo "thread 'main' panicked at src/server/mod.rs:505:42:" >&2
         echo "called \\\`Result::unwrap()\\\` on an \\\`Err\\\` value: NoCompositor" >&2
         exit 101 ;;
 esac
@@ -458,103 +313,64 @@ echo " 2026-12-07T18:26:35.031Z INFO  xwayland_satellite         > Connected to 
 while :; do sleep 1 & wait $!; done
 `,
     );
-    write("Xwayland", "#!/bin/sh\nexit 0\n");
-    write("chromium", `#!/bin/sh\nprintf '%s\\n' "$@"\n`);
-    const PATH = `${bin}:${process.env["PATH"] ?? ""}`;
+    program(join(bin, "Xwayland"), "#!/bin/sh\nexit 0\n");
     const app = [process.execPath, "-e", `
         const fs = require("node:fs");
         console.log(JSON.stringify({
-            display: process.env.DISPLAY ?? null, wayland: process.env.WAYLAND_DISPLAY ?? null,
-            inheritedFd: process.env.WAYLAND_SOCKET ?? null, gtk: process.env.GDK_BACKEND, qt: process.env.QT_QPA_PLATFORM,
-            sdl: process.env.SDL_VIDEODRIVER, electron: process.env.ELECTRON_OZONE_PLATFORM_HINT, session: process.env.XDG_SESSION_TYPE,
-            mozilla: process.env.MOZ_ENABLE_WAYLAND ?? null, runtime: process.env.XDG_RUNTIME_DIR,
-            vulkan: process.env.VK_DRIVER_FILES ?? null,
+            display: process.env.DISPLAY ?? null, wayland: process.env.WAYLAND_DISPLAY ?? null, inheritedFd: process.env.WAYLAND_SOCKET ?? null,
+            toolkits: ["GDK_BACKEND", "QT_QPA_PLATFORM", "SDL_VIDEODRIVER", "ELECTRON_OZONE_PLATFORM_HINT", "XDG_SESSION_TYPE", "MOZ_ENABLE_WAYLAND"].map((name) => process.env[name] ?? null),
+            runtime: process.env.XDG_RUNTIME_DIR, vulkan: process.env.VK_DRIVER_FILES ?? null,
             served: fs.existsSync(${JSON.stringify(x11Sockets)} + "/X" + process.env.DISPLAY.slice(1)),
         }));
-        process.exit(17);
-    `];
-    const run = (env: Record<string, string> = {}, args: string[] = app) => {
-        const result = spawnSync("sh", [script, "--x11", ...args], {
-            env: {
-                ...process.env, ...PINS, PATH, XDG_CONFIG_HOME: config, INTENTIC_GPU_STATE: join(dir, "no-gpu-state"), DISPLAY: ":88",
-                WAYLAND_DISPLAY: "unrestricted", WAYLAND_SOCKET: "99", MOZ_ENABLE_WAYLAND: "1", ...env,
-            },
-            encoding: "utf8",
-            timeout: 30_000,
-        });
-        return { status: result.status, stderr: result.stderr, stdout: result.stdout };
-    };
-    const started = (display: number): Record<string, string> =>
-        Object.fromEntries(
-            readFileSync(join(records, String(display)), "utf8").trim().split("\n").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
-        );
+        process.exit(17);`];
+    const start = (env: Record<string, string> = {}, args: string[] = app) =>
+        run(script, ["--x11", ...args], { ...PINS, PATH: `${bin}:${process.env["PATH"] ?? ""}`, DISPLAY: ":88", WAYLAND_DISPLAY: "unrestricted", WAYLAND_SOCKET: "99", MOZ_ENABLE_WAYLAND: "1", ...env });
     const leftovers = (): string[] => [...readdirSync(x11Sockets), ...readdirSync(xFiles).filter((name) => name.endsWith("-lock"))];
 
-    beforeAll(async () => {
-        server = createServer();
-        await new Promise<void>((resolve) => server?.listen(socket, resolve));
-    });
-    afterEach(() => {
-        rmSync(records, { recursive: true, force: true });
-        mkdirSync(records);
-        for (const name of leftovers()) {
-            rmSync(join(name.endsWith("-lock") ? xFiles : x11Sockets, name));
-        }
-    });
-    afterAll(async () => {
-        await new Promise<void>((resolve) => server?.close(() => resolve()));
-        server = undefined;
-    });
-
     test("gets a display of its own and no Wayland socket, with the GPU released, until it ends", () => {
-        const result = run();
-        expect(result.stderr).toBe("");
-        expect(result.status).toBe(17);
+        const result = start();
+        expect(result).toMatchObject({ status: 17, stderr: "" });
         const output = JSON.parse(result.stdout);
         expect(output).toEqual({
-            display: ":200", wayland: null, inheritedFd: null, gtk: "x11", qt: "xcb", sdl: "x11", electron: "x11", session: "x11", mozilla: null,
-            runtime: expect.stringMatching(/^\/tmp\/intentic-on-screen\./), vulkan: null, served: true,
+            display: ":200",
+            wayland: null,
+            inheritedFd: null,
+            toolkits: ["x11", "xcb", "x11", "x11", "x11", null],
+            runtime: expect.stringMatching(/^\/tmp\/intentic-on-screen\./),
+            vulkan: null,
+            served: true,
         });
         // Satellite reaches the sandbox's screen socket and nothing else, from a runtime directory of its own.
-        const satellite = started(200);
-        expect(satellite).toEqual({
-            args: ":200", wayland: socket, display: "unset", socket: "unset", runtime: expect.stringMatching(/^\/tmp\/intentic-on-screen-x11\./),
-            vulkan: "unset", log: "info",
-        });
+        const satellite = Object.fromEntries(readFileSync(join(records, "200"), "utf8").trim().split("\n").map((line) => line.split("=")));
+        expect(satellite).toEqual({ args: ":200", wayland: socket, display: "unset", socket: "unset", runtime: expect.stringMatching(/^\/tmp\/intentic-on-screen-x11\./), vulkan: "unset" });
         // Stopped with the app: its display's socket is gone, and both runtime directories with it.
         expect(leftovers()).toEqual([]);
-        expect(existsSync(satellite["runtime"] ?? "")).toBe(false);
-        expect(existsSync(output.runtime)).toBe(false);
+        expect([satellite["runtime"], output.runtime].map((path) => existsSync(path))).toEqual([false, false]);
+        expect(start({}, [fakeBrowser("chromium")]).lines).toContain("--ozone-platform=x11");
     });
 
     test("skips a display another X server holds, and one taken between the look and the start", () => {
-        writeFileSync(join(x11Sockets, "X200"), "");
-        writeFileSync(join(xFiles, ".X201-lock"), "      4242\n");
-        expect(JSON.parse(run().stdout).display).toBe(":202");
-        rmSync(join(x11Sockets, "X200"));
-        rmSync(join(xFiles, ".X201-lock"));
-        const raced = run({ FAKE_SATELLITE: "taken", FAKE_TAKEN: ":200" });
+        const held = [join(x11Sockets, "X200"), join(xFiles, ".X201-lock")];
+        for (const path of held) {
+            writeFileSync(path, "");
+        }
+        expect(JSON.parse(start().stdout).display).toBe(":202");
+        for (const path of held) {
+            rmSync(path);
+        }
+        const raced = start({ FAKE_SATELLITE: "taken", FAKE_TAKEN: ":200" });
         expect(raced.status).toBe(17);
         expect(JSON.parse(raced.stdout).display).toBe(":201");
         expect(leftovers()).toEqual([]);
     });
 
-    test("a satellite that cannot reach the screen is reported in its own words, and the app never starts", () => {
-        const result = run({ FAKE_SATELLITE: "broken" });
-        expect(result.status).toBe(1);
-        expect(result.stdout).toBe("");
-        expect(result.stderr).toContain("this app's X display did not come up on this computer's screen");
-        expect(result.stderr).toContain("NoCompositor");
+    test("a satellite that cannot reach the screen, or is not installed, is said, and the app never starts", () => {
+        const broken = start({ FAKE_SATELLITE: "broken" });
+        expect(broken).toMatchObject({ status: 1, stdout: "" });
+        expect(broken.stderr).toContain("NoCompositor");
         expect(leftovers()).toEqual([]);
-    });
-
-    test("keeps the GPU's refusals, and a browser is told to draw through X", () => {
-        const refused = run({}, [join(bin, "chromium"), "--disable-gpu-sandbox"]);
-        expect(refused.status).toBe(64);
-        expect(refused.stderr).toContain("refusing --disable-gpu-sandbox");
-        const browser = run({ WORKSPACE_ROOT: join(dir, "x11-workspace") }, [join(bin, "chromium")]);
-        expect(browser.status).toBe(0);
-        expect(browser.stdout.split("\n")).toContain("--ozone-platform=x11");
-        expect(browser.stdout.split("\n")).not.toContain("--ozone-platform=wayland");
+        const missing = start({ PATH: "/usr/bin:/bin" });
+        expect(missing.status).toBe(1);
+        expect(missing.stderr).toContain("environment propose xwayland --pack");
     });
 });

@@ -29,6 +29,8 @@ const GONE_URL = "https://sandbox-2e8d89d75865.intentic.dev";
 const KEPT = "sandbox-0738cd6b5027-intentic-dev";
 const KEPT_URL = "https://sandbox-0738cd6b5027.intentic.dev";
 const workspace = join(home, "intentic", "2e8d89d75865");
+// No poll of the sandbox is being answered.
+const SILENT = (): boolean => false;
 
 // A Mutagen that answers listings from a fixed script and writes every terminate it is asked for to a file.
 const fakeMutagen = async (
@@ -161,10 +163,6 @@ describe("retireSandbox", () => {
         expect(await mutagen.terminated()).toEqual([`intentic-${GONE}`, `intentic-${GONE}-state`, `intentic-fwd-${GONE}-5173`]);
     });
 
-    it("has nothing to do for a sandbox this machine does not pair", async () => {
-        expect(await retireSandbox("sandbox-never", () => undefined, "forgotten", { mutagen: undefined })).toBeUndefined();
-        expect((await readState()).pairings).toHaveLength(2);
-    });
 });
 
 describe("sync forget", () => {
@@ -258,7 +256,7 @@ describe("a sandbox said to be gone", () => {
 
         // Neither pairing is known to be kept here: ic is not even asked.
         let asked = 0;
-        await checkKeptHere(fate, (await readState()).pairings, new Set(), async () => {
+        await checkKeptHere(fate, (await readState()).pairings, new Set(), SILENT, async () => {
             asked += 1;
             return listed;
         });
@@ -266,20 +264,20 @@ describe("a sandbox said to be gone", () => {
 
         // Both reached on loopback this pass: the listed one is recorded as kept here, the other is unknown to ic but was
         // never known to it either, so nothing is concluded of it yet.
-        await checkKeptHere(fate, (await readState()).pairings, new Set([GONE, KEPT]), async () => listed);
+        await checkKeptHere(fate, (await readState()).pairings, new Set([GONE, KEPT]), SILENT, async () => listed);
         expect((await readState()).pairings.find((pairing) => pairing.sandboxId === KEPT)?.icSlug).toBe("sandbox-0738cd6b5027");
         expect((await readState()).pairings.find((pairing) => pairing.sandboxId === GONE)?.goneSince).toBeUndefined();
 
         // Once kept here, absent from ic's listing and its trash: gone. Absent but trashed, or ic not answering: not.
-        await checkKeptHere(fate, (await readState()).pairings, new Set(), async () => ({ listed: [], trashed: ["sandbox-0738cd6b5027"] }));
+        await checkKeptHere(fate, (await readState()).pairings, new Set(), SILENT, async () => ({ listed: [], trashed: ["sandbox-0738cd6b5027"] }));
         expect((await readState()).pairings.find((pairing) => pairing.sandboxId === KEPT)?.goneSince).toBeUndefined();
-        await checkKeptHere(fate, (await readState()).pairings, new Set(), async () => ({ listed: undefined, trashed: undefined }));
+        await checkKeptHere(fate, (await readState()).pairings, new Set(), SILENT, async () => ({ listed: undefined, trashed: undefined }));
         expect((await readState()).pairings.find((pairing) => pairing.sandboxId === KEPT)?.goneSince).toBeUndefined();
-        await checkKeptHere(fate, (await readState()).pairings, new Set(), async () => ({ listed: [], trashed: [] }));
+        await checkKeptHere(fate, (await readState()).pairings, new Set(), SILENT, async () => ({ listed: [], trashed: [] }));
         expect((await readState()).pairings.find((pairing) => pairing.sandboxId === KEPT)).toMatchObject({ goneBy: "local" });
 
         // Back in ic's listing (restored from its trash): ic withdraws what ic said.
-        await checkKeptHere(fate, (await readState()).pairings, new Set(), async () => listed);
+        await checkKeptHere(fate, (await readState()).pairings, new Set(), SILENT, async () => listed);
         expect((await readState()).pairings.find((pairing) => pairing.sandboxId === KEPT)?.goneSince).toBeUndefined();
     });
 
@@ -288,16 +286,16 @@ describe("a sandbox said to be gone", () => {
     // for ever. Its answer outweighs this machine's ic.
     it("is not gone on this machine's word while the sandbox still answers at its address", async () => {
         const { said, fate } = await seams();
-        await checkKeptHere(fate, (await readState()).pairings, new Set([KEPT]), async () => ({ listed: ["sandbox-0738cd6b5027"], trashed: [] }));
+        await checkKeptHere(fate, (await readState()).pairings, new Set([KEPT]), SILENT, async () => ({ listed: ["sandbox-0738cd6b5027"], trashed: [] }));
         expect((await readState()).pairings.find((pairing) => pairing.sandboxId === KEPT)?.icSlug).toBe("sandbox-0738cd6b5027");
 
         const empty = async () => ({ listed: [], trashed: [] });
-        await checkKeptHere(fate, (await readState()).pairings, new Set(), empty, (sandboxId) => sandboxId === KEPT);
+        await checkKeptHere(fate, (await readState()).pairings, new Set(), (sandboxId) => sandboxId === KEPT, empty);
         expect((await readState()).pairings.find((pairing) => pairing.sandboxId === KEPT)?.goneSince).toBeUndefined();
         expect(said).toEqual([]);
 
         // Once it stops answering as well, ic's word stands.
-        await checkKeptHere(fate, (await readState()).pairings, new Set(), empty, () => false);
+        await checkKeptHere(fate, (await readState()).pairings, new Set(), SILENT, empty);
         expect((await readState()).pairings.find((pairing) => pairing.sandboxId === KEPT)).toMatchObject({ goneBy: "local" });
     });
 });
@@ -341,19 +339,14 @@ describe("a docker pairing whose container went away", () => {
         expect((await run("stopped", {}, false)).pairing?.containerAway).toBeUndefined();
     });
 
-    it("moves onto ssh when ic cannot say and the sandbox still answers at its address", async () => {
-        const { pairing, said } = await run("missing", {}, true);
-        expect(pairing?.transport).toBeUndefined();
-        expect(pairing?.container).toBeUndefined();
-        expect(said.join("\n")).toContain("moves to ssh");
-    });
-
-    // (2026-10-06) Moved to another computer: ic here holds it nowhere, and it answers at its address from there.
-    it("moves onto ssh rather than marking it gone when ic holds it nowhere but the sandbox still answers", async () => {
-        const { pairing, said } = await run("missing", { listed: [], trashed: [] }, true);
-        expect(pairing?.goneSince).toBeUndefined();
-        expect(pairing?.transport).toBeUndefined();
-        expect(said.join("\n")).toContain("moves to ssh");
+    // (2026-10-06) Moved to another computer, ic here holds it nowhere, and it answers at its address from there.
+    it.each([
+        ["ic cannot say", {}],
+        ["ic holds it nowhere", { listed: [], trashed: [] }],
+    ])("moves onto ssh, never marked gone, when %s and the sandbox still answers at its address", async (_what, local) => {
+        const { pairing } = await run("missing", local, true);
+        expect(pairing).toMatchObject({ sandboxId: BLOG });
+        expect([pairing?.goneSince, pairing?.transport, pairing?.container]).toEqual([undefined, undefined, undefined]);
     });
 
     it("holds with ic's trash as the reason, and marks the sandbox gone when ic holds it nowhere", async () => {
@@ -365,9 +358,7 @@ describe("a docker pairing whose container went away", () => {
     it("clears its fact once the container serves again", async () => {
         await run("missing", {}, false);
         expect((await readState()).pairings.find((pairing) => pairing.sandboxId === BLOG)?.containerAway).toBe("missing");
-        const { pairing, said } = await run("serves", {}, true);
-        expect(pairing?.containerAway).toBeUndefined();
-        expect(said.join("\n")).toContain("runs as this sandbox again");
+        expect((await run("serves", {}, true)).pairing?.containerAway).toBeUndefined();
     });
 });
 

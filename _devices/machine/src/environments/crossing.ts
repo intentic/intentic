@@ -35,7 +35,7 @@ export interface Interpreter {
 }
 
 // The Windows PowerShell a distro reaches through interop, PowerShell 7 preferred as on Windows itself.
-export const WINDOWS_POWERSHELL = [
+const WINDOWS_POWERSHELL = [
     "/mnt/c/Program Files/PowerShell/7/pwsh.exe",
     "/mnt/c/Program Files/PowerShell/7-preview/pwsh.exe",
     "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",

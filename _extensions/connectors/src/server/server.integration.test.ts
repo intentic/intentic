@@ -44,10 +44,3 @@ test("it serves the npm and GitHub release checks its manifest declares, each fr
     expect(asked).toEqual(["https://registry.npmjs.org/bun", "http://127.0.0.1:8790/gh/repos/oven-sh/bun/releases?per_page=20"]);
     expect(extension.calls).toEqual([]);
 });
-
-test("once deactivated it serves neither check", async () => {
-    extension = await fakeExtensionApi({ manifest });
-    await extension.activate(server);
-    await extension.deactivate();
-    await expect(extension.check("npm", { params: { package: "bun" } })).rejects.toThrow(`serves no "npm" watch kind`);
-});

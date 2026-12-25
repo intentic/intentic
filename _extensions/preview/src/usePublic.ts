@@ -1,4 +1,3 @@
-import type { PublishResult } from "@intentic/sandbox-contract/schemas/public";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { host } from "./host";
@@ -19,12 +18,6 @@ export function usePublic() {
     });
 
     const invalidate = (): Promise<void> => queryClient.invalidateQueries({ queryKey });
-    // `path` is workspace-relative here and outbox-relative in unpublish, two path spaces, matching the routes.
-    const publish = async (path: string): Promise<PublishResult> => {
-        const result = await api.sandbox.rpc.public.publish({ path });
-        void invalidate();
-        return result;
-    };
     const unpublish = async (path: string): Promise<void> => {
         await api.sandbox.rpc.public.unpublish({ path });
         void invalidate();
@@ -35,7 +28,6 @@ export function usePublic() {
         url: computed(() => query.data.value?.url),
         // The listing itself, for the view's <Await>: waiting while the sandbox wakes, never an empty outbox.
         loaded,
-        publish,
         unpublish,
     };
 }

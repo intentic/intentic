@@ -10,32 +10,26 @@ import { computed } from "vue";
 import ChatDecisionButton from "../../../components/ChatDecisionButton.vue";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { apiClient } from "../../../lib/useApi";
-import { useNeedAnswer } from "../needAnswer";
-import { useNeeds } from "../../../models/needs/useNeeds";
+import { useNeedYes } from "../needAnswer";
 
 const t = useT();
 
 const props = defineProps<{ need: Need; subject: ClaimNeed }>();
 
-const needs = useNeeds();
 const { active } = useSandbox();
 // The platform takes a claim from the sandbox's owner alone; the daemon's answer checks the same.
 const owner = computed(() => active.value?.tier === `owner`);
 
-const { busy, notice, answer } = useNeedAnswer(() => props.need);
+const { busy, notice, yes } = useNeedYes(() => props.need);
 const claim = async (): Promise<void> => {
     const sandboxId = active.value?.id;
     if (sandboxId === undefined) {
         return;
     }
-    const id = props.need.id;
-    const project = props.subject.project;
-    await answer({
-        failed: t(`needs.card.couldNotAnswer`),
-        task: async () => {
-            await apiClient.projects.claim({ sandboxId, project });
-            await needs.answer.mutateAsync({ id, answer: { kind: `approve` } });
-        },
+    const { project } = props.subject;
+    await yes(async () => {
+        await apiClient.projects.claim({ sandboxId, project });
+        return { kind: `approve` };
     });
 };
 </script>

@@ -46,7 +46,7 @@ const error = (id: string): ErrorIssue => ({
 });
 
 // A PostHog that answers what the test says and refuses the rest, counting every detail read.
-const clientOf = (lists: { health?: HealthIssue[]; resolvedHealth?: HealthIssue[]; errors?: ErrorIssue[]; failExperiments?: boolean }) => {
+const clientOf = (lists: { health?: HealthIssue[]; resolvedHealth?: HealthIssue[]; errors?: ErrorIssue[]; failExperiments?: boolean; failErrors?: boolean }) => {
     const reads: string[] = [];
     const client: PostHogClient = {
         project: async () => ({ id: `503597`, name: `Default project` }),
@@ -56,7 +56,12 @@ const clientOf = (lists: { health?: HealthIssue[]; resolvedHealth?: HealthIssue[
             reads.push(`health:${id}`);
             return { ...sdk, id, title: `web SDK is outdated`, summary: `behind`, link: `/health/sdk-health`, remediation: { human: `h`, agent: `a` } };
         },
-        errorIssues: async () => lists.errors ?? [],
+        errorIssues: async () => {
+            if (lists.failErrors === true) {
+                throw new PostHogError(503, `PostHog answered 503: try again`);
+            }
+            return lists.errors ?? [];
+        },
         errorIssue: async (id) => {
             reads.push(`error:${id}`);
             return { ...error(id), function: undefined, top_in_app_frame: undefined, latest_release: undefined };
@@ -125,6 +130,26 @@ describe(`a round`, () => {
             [`analytics:error:e2`, `error_new`],
         ]);
         expect(await round(state, next, NOW + 120_000)).toEqual([]);
+    });
+
+    test(`a list PostHog fails to answer keeps its last findings, and none of them wakes anybody again when it answers`, async () => {
+        const state = memoryState({ ...freshState(), resolved: { "analytics:error:e1": NOW - 2 * DAY } });
+        const errors = [error(`e1`)];
+        await round(state, clientOf({ errors }).client);
+        expect(await round(state, clientOf({ failErrors: true, health: [sdk] }).client, NOW + 60_000)).toEqual([[`analytics:health:h1`, `health_problem`]]);
+        expect(state.current().findings[`analytics`]).toMatchObject([{ id: `analytics:health:h1` }, { id: `analytics:error:e1`, cameBack: true }]);
+        expect(await round(state, clientOf({ errors, health: [sdk] }).client, NOW + 120_000)).toEqual([]);
+    });
+
+    test(`a finding marked fixed while the round was reading does not come back with it`, async () => {
+        const state = memoryState();
+        const { client } = clientOf({ errors: [error(`e1`), error(`e2`)] });
+        const alerts = async () => {
+            await state.update((held) => ({ ...held, resolved: { "analytics:error:e1": NOW + 1 } }));
+            return [];
+        };
+        await round(state, { ...client, alerts });
+        expect(state.current().findings[`analytics`]?.map(({ id }) => id)).toEqual([`analytics:error:e2`]);
     });
 
     test(`a refused key reads as the connection's problem and leaves the last findings alone`, async () => {

@@ -10,28 +10,26 @@ const SYMBOLS = `-_.!@#%+=`;
 const ALL = `${LOWER}${UPPER}${DIGITS}${SYMBOLS}`;
 
 // A number below `count` (at most 256), every one equally likely.
-const below = (count: number, random: () => number): number => {
+const below = (count: number): number => {
     const limit = 256 - (256 % count);
     for (;;) {
-        const byte = random();
+        const byte = crypto.getRandomValues(new Uint8Array(1))[0] ?? 0;
         if (byte < limit) {
             return byte % count;
         }
     }
 };
 
-const pick = (alphabet: string, random: () => number): string => alphabet.charAt(below(alphabet.length, random));
+const pick = (alphabet: string): string => alphabet.charAt(below(alphabet.length));
 
-const cryptoByte = (): number => crypto.getRandomValues(new Uint8Array(1))[0] ?? 0;
-
-export const generatePassword = (length = 20, random: () => number = cryptoByte): string => {
-    const chars = [pick(LOWER, random), pick(UPPER, random), pick(DIGITS, random), pick(SYMBOLS, random)];
+export const generatePassword = (length = 20): string => {
+    const chars = [pick(LOWER), pick(UPPER), pick(DIGITS), pick(SYMBOLS)];
     while (chars.length < length) {
-        chars.push(pick(ALL, random));
+        chars.push(pick(ALL));
     }
     // Shuffled, so the four guaranteed kinds are not always the first four characters.
     for (let index = chars.length - 1; index > 0; index--) {
-        const other = below(index + 1, random);
+        const other = below(index + 1);
         [chars[index], chars[other]] = [chars[other] ?? ``, chars[index] ?? ``];
     }
     return chars.join(``);

@@ -12,7 +12,7 @@ import {
     pairingKey,
     pairingTransport,
     readState,
-    removeSandboxPairings,
+    removePairing,
     retireLegacyPairings,
     setSandboxGone,
     setSwapSince,
@@ -24,7 +24,7 @@ import { pairingEndpoint } from "./endpoint.js";
 import { runProcess, runProcessSync } from "./exec.js";
 import { candidateBases, createDaemonBases, type DaemonBases, type Dialed, dialedPairings } from "../daemon-base.js";
 import { answeredGone, goneStep, SandboxGoneError } from "./gone.js";
-import { checkContainers, checkKeptHere, type FateSeams, goneLingers, sandboxAnswered, sandboxSaidGone } from "./gone-watch.js";
+import { checkContainers, checkKeptHere, type FateSeams, sandboxAnswered, sandboxSaidGone } from "./gone-watch.js";
 import { retireSandbox } from "./retire.js";
 import { readSwaps } from "../device/sandbox-rounds/ic-swaps.js";
 import type { SwapRecord } from "../device/sandbox-rounds/swap-records.js";
@@ -92,7 +92,7 @@ const REVOKED_POLLS = 3;
 // so it never stops; but for a sandbox reached over its public URL each one is a DNS lookup and a TLS handshake
 // across the internet, and one dogfooding machine made that call every 13 seconds for 59 hours against a sandbox
 // that had ceased to exist. Zero means "poll this tick, like anything healthy".
-export const pollBackoffMs = (unreachableForMs: number): number =>
+const pollBackoffMs = (unreachableForMs: number): number =>
     unreachableForMs < 60_000 ? 0 : unreachableForMs < 10 * 60_000 ? 30_000 : 5 * 60_000;
 
 /** When a pairing's polls started failing and when one was last attempted: the whole memory the backoff needs. */
@@ -140,8 +140,6 @@ export const fetchWorkspaceListing = async (base: string, syncToken: string): Pr
     const listed = SyncPortsListSchema.parse(await response.json());
     return { ports: listed.ports.filter((port) => port.kind === "workspace" && port.forwardable), bridgeHeads: listed.bridgeHeads };
 };
-
-export const fetchWorkspacePorts = async (base: string, syncToken: string): Promise<PortSummary[]> => (await fetchWorkspaceListing(base, syncToken)).ports;
 
 // AN AGENT'S OWN SERVER STAYS IN THE SANDBOX (2026-11-03). A port the sandbox names an agent's (PortSummary.owner: its
 // shell, or a background job it ran) is left off this device's localhost, unless the agent left it running for the
@@ -367,27 +365,17 @@ const sweepStrandedForwards = (mutagen: string, sandboxId: string, mirrored: rea
     }
 };
 
-const mirrorKey = (mirrored: MirroredPort): string => `${mirrored.port}:${mirrored.host}`;
-
-const sameMirrorSet = (a: readonly MirroredPort[], b: readonly MirroredPort[]): boolean => {
-    if (a.length !== b.length) {
-        return false;
-    }
-    const seen = new Set(a.map(mirrorKey));
-    return b.every((mirrored) => seen.has(mirrorKey(mirrored)));
+// Whether two port lists hold the same rows, in any order.
+const sameRows = <Row>(a: readonly Row[], b: readonly Row[], key: (row: Row) => string): boolean => {
+    const seen = new Set(a.map(key));
+    return a.length === b.length && b.every((row) => seen.has(key(row)));
 };
+
+const mirrorKey = (mirrored: MirroredPort): string => `${mirrored.port}:${mirrored.host}`;
 
 // The reason is part of the key: a port going from contended to ignored keeps its number and its holder, and a set
 // that could not tell those apart would leave the report saying the old thing until something else moved.
 const skippedKey = (skipped: SkippedPort): string => `${skipped.port}:${skipped.reason}:${skipped.heldBy ?? ""}`;
-
-const sameSkippedSet = (a: readonly SkippedPort[], b: readonly SkippedPort[]): boolean => {
-    if (a.length !== b.length) {
-        return false;
-    }
-    const seen = new Set(a.map(skippedKey));
-    return b.every((skipped) => seen.has(skippedKey(skipped)));
-};
 
 // Ports this pairing wanted but didn't get, derived from what reconcile already decided rather than returned
 // separately, so reconcileForwards stays a pure port-set function. Persisted so a skip is visible off the log.
@@ -506,27 +494,18 @@ const servePairing = async (
     // Named off every sibling's forwards, not only those of the pairings this tick has passed (`recordedForwards`).
     const skipped = skippedPortsOf(wanted, next, othersHolding(holding, pairing.sandboxId), ignored);
     // Either set changing triggers a write, even a port flipping mirrored-to-contended without changing set size.
-    if (!sameMirrorSet(baseline, next) || !sameSkippedSet(pairing.skippedPorts ?? [], skipped)) {
+    if (!sameRows(baseline, next, mirrorKey) || !sameRows(pairing.skippedPorts ?? [], skipped, skippedKey)) {
         await savePorts(pairingKey(pairing), next, skipped);
     }
     return { mirrored: next, bridgeHeads };
 };
 
-// One report per sandbox, carried by the first of its pairings that holds a token.
+// The pairings whose sandbox is posted a report: those with a token, unless the sandbox takes none.
 // (2026-10-05) Never to a sandbox said to be gone: a dead sandbox took 5,760 report posts a day, none of them logged.
 export const reportCarriers = <T extends { readonly pairing: Pick<Pairing, "sandboxId" | "syncToken" | "goneSince"> }>(
     dialed: readonly T[],
     unsupported: ReadonlySet<string>,
-): T[] => {
-    const seen = new Set<string>();
-    return dialed.filter(({ pairing }) => {
-        if (pairing.syncToken === undefined || pairing.goneSince !== undefined || unsupported.has(pairing.sandboxId) || seen.has(pairing.sandboxId)) {
-            return false;
-        }
-        seen.add(pairing.sandboxId);
-        return true;
-    });
-};
+): T[] => dialed.filter(({ pairing }) => pairing.syncToken !== undefined && pairing.goneSince === undefined && !unsupported.has(pairing.sandboxId));
 
 // One sandbox's slice of the report, posted to it over the pairing's token.
 const sendReport = async (base: string, pairing: Pick<Pairing, "sandboxId" | "syncToken">, report: DeviceReport): Promise<Response> =>
@@ -544,15 +523,15 @@ const postReports = async (
     dialed: readonly Dialed<Pairing>[],
     mutagen: string,
     unsupported: Set<string>,
-    gone: (pairing: Pairing) => Promise<void>,
-    log: Log,
-    listing?: PassListing,
+    fate: FateSeams,
+    listing: PassListing,
 ): Promise<void> => {
+    const log = fate.say;
     const reportable = reportCarriers(dialed, unsupported);
     if (reportable.length === 0) {
         return;
     }
-    const report = await deviceReport(mutagen, listing?.read);
+    const report = await deviceReport(mutagen, listing.read);
     for (const { pairing, base } of reportable) {
         try {
             // one sandbox at a time, like every other pass in this agent
@@ -563,7 +542,7 @@ const postReports = async (
                 log(`  ${pairing.sandboxId}: this sandbox is running a daemon without machine reports, its Devices view will stay empty.`);
             } else if (answeredGone(response)) {
                 // ditto
-                await gone(pairing);
+                await sandboxSaidGone(fate, pairing.sandboxId, "edge");
             } else if (!response.ok) {
                 log(`  ${pairing.sandboxId}: report not taken (${response.status})`);
             }
@@ -572,14 +551,6 @@ const postReports = async (
         }
     }
 };
-
-// Forgets a revoked sandbox's pairing, and lets the orphan sweep terminate its file sync and forwards. Its ssh-config block
-// is left in place (an unreached alias is inert) until the next setup or uninstall regenerates the fragment.
-const dropRevokedPairing = async (mutagen: string, sandboxId: string, log: Log): Promise<void> => {
-    await removeSandboxPairings(sandboxId);
-    retireOrphanSessions(mutagen, (await readState()).pairings, log);
-};
-
 
 // Isolates one fallible step: a rejection here costs only this step, not the whole agent, and is always logged.
 const guard = async (log: Log, what: string, step: () => void | Promise<void>): Promise<boolean> => {
@@ -621,7 +592,10 @@ const absorbRejectedPoll = async (
     rejectedPolls.delete(pairing.sandboxId);
     repos.delete(pairing.sandboxId);
     sessionsPending.delete(pairingKey(pairing));
-    await dropRevokedPairing(mutagen, pairing.sandboxId, log);
+    // The orphan sweep terminates its file sync and forwards. Its ssh-config block is left in place (an unreached alias is
+    // inert) until the next setup or uninstall regenerates the fragment.
+    await removePairing(pairingKey(pairing));
+    retireOrphanSessions(mutagen, (await readState()).pairings, log);
     return true;
 };
 
@@ -951,8 +925,6 @@ interface PassContext {
     readonly relabels: RelabelBudget;
     // Says this watcher is still moving, for its own stall check (`watchGeneration`).
     readonly progress: (step: string) => void;
-    // Every pairing as this tick read them: a sandbox's answer clears a gone mark any of its pairings carries.
-    readonly pairings: readonly Pairing[];
     readonly say: Log;
 }
 
@@ -979,11 +951,11 @@ const runPairingPass = async (context: PassContext, pairing: Pairing, base: stri
         tracking.swaps.answeredAt.set(pairing.sandboxId, Date.now());
         // It answered: whatever said it was gone is withdrawn, and the outage clock on disk stops. So is a pause the mark
         // left behind because Mutagen did not take its resume the first time.
-        if (goneLingers(context.pairings, pairing.sandboxId)) {
+        if (pairing.goneSince !== undefined) {
             await sandboxAnswered(fate, pairing.sandboxId);
         }
         // So does the hold that outage put on its file sync, which is read off this clock (holds.ts).
-        if (context.pairings.some((held) => held.sandboxId === pairing.sandboxId && held.unreachableSince !== undefined)) {
+        if (pairing.unreachableSince !== undefined) {
             await setUnreachableSince(pairing.sandboxId, undefined);
         }
         for (const port of mirrored) {
@@ -1057,7 +1029,7 @@ const passGone = async (context: PassContext, pairing: Pairing): Promise<"pass" 
 // What a pass does for a sandbox asleep on this computer instead of polling it: its outage clock runs as a failed poll's
 // would (the forwards' ten minutes and the hold's hour), with nothing said that its sleep has not, and no bridge runs.
 const restAsleep = async (context: PassContext, pairings: readonly Pairing[]): Promise<void> => {
-    for (const pairing of new Map(pairings.map((held) => [held.sandboxId, held])).values()) {
+    for (const pairing of pairings) {
         stopBridge(context.tracking, pairing.sandboxId);
         // one sandbox at a time, as every pass here
         await absorbUnreachablePoll(context.mutagen, pairing, context.tracking.unreachable, context.say);
@@ -1125,7 +1097,7 @@ const standingSweeps = async (
         await guard(
             say,
             "asking this machine's ic which sandboxes it keeps",
-            async () => await checkKeptHere(fate, (await readState()).pairings, reachedLocally(dialed), undefined, answeringOf(tracking)),
+            async () => await checkKeptHere(fate, (await readState()).pairings, reachedLocally(dialed), answeringOf(tracking)),
         );
     }
 };
@@ -1142,7 +1114,7 @@ const STALL_CHECK_MS = 30_000;
 
 // Whether a loop last seen moving at `progress` counts as stuck. Longer than any one bounded step (a create is five
 // minutes; the git bridge's fetch, which may run for hours, runs beside the pass), so only a step that will never end trips it.
-export const watcherStalled = (progress: number, now: number): boolean => now - progress >= WATCHER_STALL_MS;
+const watcherStalled = (progress: number, now: number): boolean => now - progress >= WATCHER_STALL_MS;
 
 /** One run of the loop, and how its stall check reads it. */
 interface Generation {
@@ -1182,20 +1154,22 @@ const watchGeneration = async (log: Log): Promise<"done" | "stalled"> => {
     try {
         const outcome = await Promise.race([loop.then(() => "done" as const), stall]);
         if (outcome === "stalled") {
-            abandon.abort();
             // Whatever the abandoned loop does when its stuck step returns is its own; it stops at its next check.
             // allow(silent-catch): the abandoned loop was aborted on purpose, and the restart below is logged in its place.
             loop.catch(() => undefined);
             log(
                 `sync watcher: no progress for ${WATCHER_STALL_MS / 60_000} minutes (it was at: ${generation.step}); restarting it. Its heartbeat had gone stale, which \`intentic-machine status\` reports.`,
             );
-            await generation
-                .stopTransports?.()
-                .catch((error: unknown) => log(`sync watcher: could not stop the stalled watcher's tunnels (${errorMessage(error)})`));
         }
         return outcome;
     } finally {
         clearInterval(timer);
+        // However the run ended, a loop that threw included: its follows and bridge fetches end on the signal, and its
+        // listeners free their ports, which the run that replaces it binds.
+        abandon.abort();
+        await generation
+            .stopTransports?.()
+            .catch((error: unknown) => log(`sync watcher: could not stop the ended watcher's tunnels (${errorMessage(error)})`));
     }
 };
 
@@ -1212,7 +1186,6 @@ interface Watch {
     readonly sessionsPrepared: Set<string>;
     readonly reportUnsupported: Set<string>;
     readonly fate: FateSeams;
-    readonly gone: (pairing: Pairing) => Promise<void>;
     readonly holders: HolderMemory;
     // Each syncing sandbox's change signal, followed beside the passes (changes/change-follow.ts).
     readonly changes: ChangeFollow;
@@ -1296,7 +1269,6 @@ const startWatch = async (log: Log, generation: Generation): Promise<Watch | und
     // Sandboxes with no machine-report route, retired from reporting for this watcher's lifetime.
     const reportUnsupported = new Set<string>();
     const fate: FateSeams = { releaseForwards: async (sandboxId) => await retirePairingMirror(mutagen, sandboxId), say };
-    const gone = async (pairing: Pairing): Promise<void> => await sandboxSaidGone(fate, pairing.sandboxId, "edge");
     // This run's pulse, stamped as it moves (heartbeat.ts); an abandoned run marks no step, so it stamps nothing either.
     const heartbeat = createHeartbeat();
     const watch: Watch = {
@@ -1318,7 +1290,6 @@ const startWatch = async (log: Log, generation: Generation): Promise<Watch | und
         sessionsPrepared: new Set(),
         reportUnsupported,
         fate,
-        gone,
         // What the bind probe cannot see, kept for the watcher's lifetime: Docker's answer, cached, and the grace each
         // port a pass found busy is serving. Only the busy rows reach the disk, so a restart starts every grace over.
         holders: { dockerPorts: publishedPortsReader(say), freeSince: new Map() },
@@ -1351,7 +1322,7 @@ const holdThenReport = async (watch: Watch, dialed: readonly Dialed<Pairing>[], 
     await guard(say, "holding file sync still where something holds it", async () => await holdWhenMoved(mutagen, (await readState()).pairings, say, watch.held, { due, listing }));
     watch.progress("holding file sync");
     if (due) {
-        await guard(say, "posting this machine's reports", async () => await postReports(dialed, mutagen, watch.reportUnsupported, watch.gone, say, listing));
+        await guard(say, "posting this machine's reports", async () => await postReports(dialed, mutagen, watch.reportUnsupported, watch.fate, listing));
     }
 };
 
@@ -1447,7 +1418,6 @@ const watchTick = async (watch: Watch, tick: number): Promise<"next" | "stop"> =
         fate,
         relabels,
         progress,
-        pairings: state.pairings,
         say,
     };
     await runPasses(context, dialed, watch.live);
@@ -1465,7 +1435,7 @@ const watchTick = async (watch: Watch, tick: number): Promise<"next" | "stop"> =
 // daemon, not a config baseline: Mutagen keeps a forward's listener bound even after its sandbox is gone.
 // A listing that did not answer falls back to what the record says is mirrored, by name: the forwards this agent knows
 // it made, rather than none.
-const teardownForwards = async (mutagen: string, sandboxId?: string): Promise<number> => {
+export const retirePairingMirror = async (mutagen: string, sandboxId?: string): Promise<number> => {
     const recorded = async (): Promise<string[]> =>
         (await readState()).pairings
             .filter((held) => sandboxId === undefined || held.sandboxId === sandboxId)
@@ -1486,9 +1456,6 @@ const teardownForwards = async (mutagen: string, sandboxId?: string): Promise<nu
     }));
     return names.length;
 };
-
-// Retires one pairing's mirroring; the agent re-reads the pairing list each tick, so others keep running.
-export const retirePairingMirror = async (mutagen: string, sandboxId: string): Promise<number> => await teardownForwards(mutagen, sandboxId);
 
 // Takes ONE port off this device's localhost now rather than at the watcher's next pass, and moves its record with
 // it: somebody who just asked for a number back should have it before they can alt-tab, and an agent that is stopped
@@ -1524,6 +1491,6 @@ export const retireMirroredPort = async (mutagen: string, sandboxId: string, por
 // Tears down every forward this agent owns (full uninstall path). The caller has already stopped the resident
 // agent; Mutagen's daemon holds forwards regardless.
 export const teardownAllForwards = async (mutagen: string, log: Log): Promise<void> => {
-    const forwards = await teardownForwards(mutagen);
+    const forwards = await retirePairingMirror(mutagen);
     log(forwards === 0 ? "port mirroring stopped." : `port mirroring stopped; tore down ${plural(forwards, "forward")}.`);
 };

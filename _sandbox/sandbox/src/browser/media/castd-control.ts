@@ -39,7 +39,7 @@ export const askSocket: Ask = (socket, method, path, timeoutMs = 2_000) =>
 const SizeSchema = z.object({ width: z.number(), height: z.number() });
 
 // What GET /geometry answers, as far as the daemon reads it; castd may say more.
-export const CastGeometrySchema = z.object({
+const CastGeometrySchema = z.object({
     // The picture, in display pixels: the crop's size under `--crop`, else the screen's.
     width: z.number(),
     height: z.number(),

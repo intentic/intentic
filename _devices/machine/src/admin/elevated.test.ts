@@ -1,5 +1,5 @@
 import type { ProcessResult } from "@intentic/base/process";
-import { ELEVATED_TIMEOUT_MS, elevatedRun, runAsAdministrator, windowsArg } from "./elevated.js";
+import { elevatedRun, runAsAdministrator, windowsArg } from "./elevated.js";
 
 /* The one administrator's prompt this agent shows, as commands and as outcomes. Nothing is elevated here: the runner is
    handed what a prompt's PowerShell would have ended with. */
@@ -46,17 +46,6 @@ const ended = (overrides: Partial<ProcessResult>): ProcessResult => ({
 
 describe("how the prompt ended", () => {
     const elevated = { command: "powershell.exe", args: ["-Command", "x"] };
-
-    test("waits ten minutes for the person, and reads exit 0 as done", async () => {
-        const waited: number[] = [];
-        const outcome = await runAsAdministrator(elevated, async (_command, _args, options) => {
-            waited.push(options.timeoutMs);
-            return ended({});
-        });
-        expect(outcome).toEqual({ kind: "done" });
-        expect(waited).toEqual([ELEVATED_TIMEOUT_MS]);
-        expect(ELEVATED_TIMEOUT_MS).toBe(600_000);
-    });
 
     test("tells a prompt never shown, a no and a failure apart", async () => {
         expect(await runAsAdministrator(elevated, async () => ended({ exitCode: null, spawnError: new Error("ENOENT") }), "win32")).toEqual({

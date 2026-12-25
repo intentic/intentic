@@ -34,14 +34,23 @@ export interface MessageChip {
 }
 
 /** A message's reactions as its chips: the contact's first, in the order they were left, then what only this side left. */
-export const messageChips = (theirs: readonly string[], ours: readonly string[]): MessageChip[] => [
+const messageChips = (theirs: readonly string[], ours: readonly string[]): MessageChip[] => [
     ...theirs.map((emoji) => ({ emoji, ours: ours.includes(emoji), theirs: true })),
     ...ours.filter((emoji) => !theirs.includes(emoji)).map((emoji) => ({ emoji, ours: true, theirs: false })),
 ];
 
 /** This side's reactions with presses the daemon has not answered yet laid over them. */
-export const withPresses = (worn: readonly string[], presses: readonly S2sReact[]): readonly string[] =>
-    presses.reduce<readonly string[]>((held, { emoji, on }) => (on ? (held.includes(emoji) ? held : [...held, emoji]) : held.filter((each) => each !== emoji)), worn);
+const withPresses = (worn: readonly string[], presses: readonly S2sReact[]): readonly string[] => {
+    const held = new Set(worn);
+    for (const { emoji, on } of presses) {
+        if (on) {
+            held.add(emoji);
+        } else {
+            held.delete(emoji);
+        }
+    }
+    return [...held];
+};
 
 const reacting = operationKey<void>()((message: string) => `messages/react/${message}`);
 

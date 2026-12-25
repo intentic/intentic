@@ -1,43 +1,21 @@
-import { activeWindow, assertAgentMayDrive, clientCount, clientIds, DesktopHeldError, ownerHoldOpen, ownerHolds, windowPlace } from "./agent-desktop.js";
+import { activeWindow, assertAgentMayDrive, clientIds, DesktopHeldError, ownerHoldOpen, ownerHolds, windowPlace } from "./agent-desktop.js";
 
 /* What is on the sandbox desktop, read off `xprop -root -spy _NET_CLIENT_LIST _NET_ACTIVE_WINDOW` as it prints: the
    lines below are the ones it printed on a live display as windows opened, took the focus and closed. */
 
-describe(`clientCount`, () => {
-    it(`counts one window per id the list names`, () => {
-        expect(clientCount(`_NET_CLIENT_LIST(WINDOW): window id # 0x400024`)).toBe(1);
-        expect(clientCount(`_NET_CLIENT_LIST(WINDOW): window id # 0x400024, 0xa00003, 0x1c00007`)).toBe(3);
-    });
-
-    it(`reads an empty list as an empty desktop, trailing space and all`, () => {
-        expect(clientCount(`_NET_CLIENT_LIST(WINDOW): window id # `)).toBe(0);
-        expect(clientCount(`_NET_CLIENT_LIST(WINDOW): window id #`)).toBe(0);
-    });
-
-    // No window manager has set the list yet: not an empty desktop, an unknown one.
-    it(`counts nothing it cannot read`, () => {
-        expect(clientCount(`_NET_CLIENT_LIST:  not found.`)).toBeUndefined();
-        expect(clientCount(`Warning: Missing charsets in String to FontSet conversion`)).toBeUndefined();
-        expect(clientCount(``)).toBeUndefined();
-    });
-});
-
-describe(`clientIds`, () => {
-    // The spy spells an id without wmctrl's zero padding; as numbers the two spellings are one window.
-    it(`reads each window the list names as a number`, () => {
-        expect(clientIds(`_NET_CLIENT_LIST(WINDOW): window id # 0x600020, 0x800020`)).toEqual([0x600020, 0x800020]);
-        expect(clientIds(`_NET_CLIENT_LIST(WINDOW): window id # `)).toEqual([]);
-        expect(clientIds(`_NET_ACTIVE_WINDOW(WINDOW): window id # 0x600020`)).toBeUndefined();
-    });
-});
-
-describe(`activeWindow`, () => {
-    it(`reads the window with the keyboard, none as 0, and nothing off another line`, () => {
-        expect(activeWindow(`_NET_ACTIVE_WINDOW(WINDOW): window id # 0x800020`)).toBe(0x800020);
-        expect(activeWindow(`_NET_ACTIVE_WINDOW(WINDOW): window id # 0x0`)).toBe(0);
-        expect(activeWindow(`_NET_ACTIVE_WINDOW:  not found.`)).toBeUndefined();
-        expect(activeWindow(`_NET_CLIENT_LIST(WINDOW): window id # 0x600020`)).toBeUndefined();
-    });
+// The spy spells an id without wmctrl's zero padding; as numbers the two spellings are one window.
+test.each<[string, readonly number[] | undefined, number | undefined]>([
+    [`_NET_CLIENT_LIST(WINDOW): window id # 0x600020, 0x800020`, [0x600020, 0x800020], undefined],
+    [`_NET_CLIENT_LIST(WINDOW): window id # `, [], undefined],
+    [`_NET_ACTIVE_WINDOW(WINDOW): window id # 0x800020`, undefined, 0x800020],
+    [`_NET_ACTIVE_WINDOW(WINDOW): window id # 0x0`, undefined, 0],
+    // No window manager has set them yet: not an empty desktop, an unknown one.
+    [`_NET_CLIENT_LIST:  not found.`, undefined, undefined],
+    [`_NET_ACTIVE_WINDOW:  not found.`, undefined, undefined],
+    [`Warning: Missing charsets in String to FontSet conversion`, undefined, undefined],
+])(`%j names the windows and the one with the keyboard`, (line, windows, active) => {
+    expect(clientIds(line)).toEqual(windows);
+    expect(activeWindow(line)).toBe(active);
 });
 
 // `xwininfo -id 0x400020` on a live display, an xmessage that openbox framed: the inside sits 1 px right of and 18 px
@@ -59,37 +37,24 @@ xwininfo: Window id: 0x400020 "xmessage"
   -geometry 300x100+50+60
 `;
 
-describe(`windowPlace`, () => {
-    it(`is the window's inside on the screen, not its relative place or its geometry hint`, () => {
-        expect(windowPlace(XWININFO)).toEqual({ x: 51, y: 78, width: 300, height: 100 });
-    });
-
-    it(`keeps a place left of or above the screen`, () => {
-        expect(windowPlace(XWININFO.replace(`Absolute upper-left X:  51`, `Absolute upper-left X:  -12`))).toEqual({ x: -12, y: 78, width: 300, height: 100 });
-    });
-
-    it(`is nothing for output that does not say`, () => {
-        expect(windowPlace(``)).toBeUndefined();
-        expect(windowPlace(XWININFO.replace(/\s*Height: 100/, ``))).toBeUndefined();
-    });
+test(`a window's place is its inside on the screen, off it too, and nothing for output that does not say`, () => {
+    expect(windowPlace(XWININFO)).toEqual({ x: 51, y: 78, width: 300, height: 100 });
+    expect(windowPlace(XWININFO.replace(`Absolute upper-left X:  51`, `Absolute upper-left X:  -12`))?.x).toBe(-12);
+    expect(windowPlace(XWININFO.replace(/\s*Height: 100/, ``))).toBeUndefined();
 });
 
-describe(`ownerHoldOpen`, () => {
-    test(`a view that took the desktop holds the agent out until it lets go`, () => {
-        const release = ownerHoldOpen();
-        try {
-            expect(ownerHolds()).toBe(true);
-            expect(() => assertAgentMayDrive()).toThrow(DesktopHeldError);
-            expect(() => assertAgentMayDrive()).toThrow(/when they press Hand back or close their view/);
-        } finally {
-            release();
-        }
-        expect(ownerHolds()).toBe(false);
-        // Released twice is released once: another view's hold is never let go by it.
-        const other = ownerHoldOpen();
+test(`a view that took the desktop holds the agent out until it lets go`, () => {
+    const release = ownerHoldOpen();
+    try {
+        expect(() => assertAgentMayDrive()).toThrow(DesktopHeldError);
+    } finally {
         release();
-        expect(ownerHolds()).toBe(true);
-        other();
-        expect(ownerHolds()).toBe(false);
-    });
+    }
+    expect(ownerHolds()).toBe(false);
+    // Released twice is released once: another view's hold is never let go by it.
+    const other = ownerHoldOpen();
+    release();
+    expect(ownerHolds()).toBe(true);
+    other();
+    expect(ownerHolds()).toBe(false);
 });

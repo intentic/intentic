@@ -22,9 +22,9 @@ import type { VisitorIdentity } from "./identity.js";
 export const WEBCHAT_EVENT = { delta: `delta`, pending: `pending`, error: `error`, done: `done` } as const;
 
 // One sentence for every failure: the real reasons are the owner's own facts, recorded on the run, not the visitor's.
-export const VISITOR_FAILURE = `Sorry: I couldn't answer that just now. Please try again in a moment.`;
+const VISITOR_FAILURE = `Sorry: I couldn't answer that just now. Please try again in a moment.`;
 // What a visitor whose message waits for a person is told.
-export const PENDING_NOTICE = `Thanks, your request was received and a human will review it shortly.`;
+const PENDING_NOTICE = `Thanks, your request was received and a human will review it shortly.`;
 
 /** The listener message's `thread` for a chat's generation, and back. */
 export const threadOf = (automationId: string, generation: number): string => `${automationId}.${generation}`;
@@ -134,7 +134,7 @@ const frameOf = (line: string): Frame | undefined => {
 };
 
 // One SSE event; a multi-line text is one `data:` line per line, which the widget's parser joins again.
-export const sseEvent = (event: string, data: string): string => `event: ${event}\n${data.split(`\n`).map((line) => `data: ${line}`).join(`\n`)}\n\n`;
+const sseEvent = (event: string, data: string): string => `event: ${event}\n${data.split(`\n`).map((line) => `data: ${line}`).join(`\n`)}\n\n`;
 
 // What the visitor has been told so far, to tell an answer apart from a stream that ended with nothing.
 interface Told {
@@ -188,34 +188,35 @@ export const sseFromFrames = (dispatched: Response, automationId: string): Respo
     const told: Told = { answered: false };
     let buffer = ``;
     const body = new ReadableStream<Uint8Array>({
+        // A pull that enqueues nothing is not asked for again, so one reads on until something went out: a frame split over
+        // two chunks, or one the visitor hears nothing of, would otherwise leave the rest of the answer unread.
         pull: async (controller) => {
-            if (reader === undefined) {
-                controller.enqueue(encoder.encode(sseEvent(WEBCHAT_EVENT.error, VISITOR_FAILURE) + sseEvent(WEBCHAT_EVENT.done, ``)));
-                controller.close();
-                return;
-            }
-            const chunk = await reader.read();
-            if (chunk.done) {
-                controller.enqueue(encoder.encode(sseEvent(WEBCHAT_EVENT.error, VISITOR_FAILURE) + sseEvent(WEBCHAT_EVENT.done, ``)));
-                controller.close();
-                return;
-            }
-            buffer += decoder.decode(chunk.value, { stream: true });
-            const lines = buffer.split(`\n`);
-            buffer = lines.pop() ?? ``;
-            for (const frame of lines.map(frameOf)) {
-                if (frame === undefined || frame.automationId !== automationId) {
-                    continue;
-                }
-                const { events, over } = eventsOf(frame, told);
-                if (events.length > 0) {
-                    controller.enqueue(encoder.encode(events.join(``)));
-                }
-                if (over) {
+            for (let said = false; !said; ) {
+                // allow(silent-catch): a dispatch stream cut mid-turn reads as one that closed, which is said below
+                const chunk = await reader?.read().catch(() => undefined);
+                if (chunk === undefined || chunk.done) {
+                    controller.enqueue(encoder.encode(sseEvent(WEBCHAT_EVENT.error, VISITOR_FAILURE) + sseEvent(WEBCHAT_EVENT.done, ``)));
                     controller.close();
-                    // allow(silent-catch): the turn is over and said so; a dispatch stream that will not cancel holds nothing
-                    await reader.cancel().catch(() => undefined);
                     return;
+                }
+                buffer += decoder.decode(chunk.value, { stream: true });
+                const lines = buffer.split(`\n`);
+                buffer = lines.pop() ?? ``;
+                for (const frame of lines.map(frameOf)) {
+                    if (frame === undefined || frame.automationId !== automationId) {
+                        continue;
+                    }
+                    const { events, over } = eventsOf(frame, told);
+                    if (events.length > 0) {
+                        controller.enqueue(encoder.encode(events.join(``)));
+                        said = true;
+                    }
+                    if (over) {
+                        controller.close();
+                        // allow(silent-catch): the turn is over and said so; a dispatch stream that will not cancel holds nothing
+                        await reader?.cancel().catch(() => undefined);
+                        return;
+                    }
                 }
             }
         },

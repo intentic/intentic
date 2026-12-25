@@ -1,6 +1,5 @@
 import type { ExtensionManifest } from "@intentic/extension-manifest";
 import { t } from "@intentic/ui/i18n";
-import { z } from "zod";
 
 // Manifest `contributes` entries in the reader's words, not raw schema keys: a facet names where a contribution shows
 // up (e.g. `rail tile`) and carries the real names for the page's breakdown. `DESCRIBERS` holds every kind known; anything
@@ -32,20 +31,6 @@ const VIEW_SURFACES = {
     directory: (count: number): string => t(`extensions.extensionFacets.workspacePanels`, { count }, count),
 } as const;
 
-// (2026-12-21) Programs with a window it offers in the Apps view's Get apps, named by what the catalog calls them. Read by
-// key rather than through `DESCRIBERS`, since a manifest package from before the `appSources` point does not type it; first,
-// since the Apps view is where a reader looks for what it brought.
-const APP_SOURCES = `appSources`;
-const AppSourcePoint = z.object({ label: z.string().optional() });
-const appSourceFacets = (contributes: Contributes): ExtensionFacet[] => {
-    const declared = AppSourcePoint.safeParse(Object.entries(contributes).find(([kind]) => kind === APP_SOURCES)?.[1]);
-    if (!declared.success) {
-        return [];
-    }
-    const names = declared.data.label === undefined ? [] : [declared.data.label];
-    return [{ kind: APP_SOURCES, label: t(`extensions.extensionFacets.appSource`), names, surface: true }];
-};
-
 // One facet of a kind, which is what every kind but `views` yields.
 const one = (kind: string, label: string, names: readonly string[], surface = true): ExtensionFacet[] => [{ kind, label, names, surface }];
 
@@ -53,6 +38,8 @@ type Describers = { readonly [K in keyof Contributes]?: (value: NonNullable<Cont
 
 // Every kind known, ordered by how visible the contribution is: what the reader can point at first, plumbing last.
 const DESCRIBERS: Describers = {
+    // Programs with a window it offers in the Apps view's Get apps, named by what the catalog calls them.
+    appSources: (source) => one(`appSources`, t(`extensions.extensionFacets.appSource`), [source.label]),
     views: (views) =>
         Object.entries(VIEW_SURFACES).flatMap(([surface, label]) => {
             const matching = views.filter((view) => view.surface === surface);
@@ -170,7 +157,7 @@ const describe = <K extends keyof Contributes>(kind: K, contributes: Contributes
 const untaught = (contributes: Contributes): ExtensionFacet[] =>
     Object.entries(contributes).flatMap(([kind, value]) => {
         const count = Array.isArray(value) ? value.length : 1;
-        if (Object.hasOwn(DESCRIBERS, kind) || kind === APP_SOURCES || value === undefined || count === 0) {
+        if (Object.hasOwn(DESCRIBERS, kind) || value === undefined || count === 0) {
             return [];
         }
         return [{ kind, label: counted(count, kind), names: [], surface: false }];
@@ -179,7 +166,7 @@ const untaught = (contributes: Contributes): ExtensionFacet[] =>
 export const facetsOf = (manifest: ExtensionManifest): ExtensionFacet[] => {
     const contributes: Contributes = manifest.contributes ?? {};
     const known = (Object.keys(DESCRIBERS) as (keyof Contributes)[]).flatMap((kind) => describe(kind, contributes));
-    return [...appSourceFacets(contributes), ...known, ...untaught(contributes)];
+    return [...known, ...untaught(contributes)];
 };
 
 // Every string a reader might filter by for this extension: its id, what it is called and does (`said`), where it shows

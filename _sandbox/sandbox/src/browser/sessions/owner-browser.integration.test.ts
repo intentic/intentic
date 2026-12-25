@@ -146,16 +146,10 @@ const profileWith = (raw?: string): string => {
 
 const preferencesOf = (dir: string) => z.looseObject({}).parse(JSON.parse(readFileSync(join(dir, "Default", "Preferences"), "utf8")));
 
-test("a fresh profile gets the languages and no translate offer", async () => {
+test("a profile gets the languages and no translate offer, and keeps everything the person set beside them", async () => {
     const fresh = profileWith();
     await seedPreferences(fresh, ["pl-PL", "pl", "en"]);
-    expect(preferencesOf(fresh)).toEqual({
-        intl: { accept_languages: "pl-PL,pl,en", selected_languages: "pl-PL,pl,en" },
-        translate: { enabled: false },
-    });
-});
-
-test("a used profile keeps everything the person set beside them", async () => {
+    expect(preferencesOf(fresh)).toEqual({ intl: { accept_languages: "pl-PL,pl,en", selected_languages: "pl-PL,pl,en" }, translate: { enabled: false } });
     const used = profileWith(JSON.stringify({ intl: { accept_languages: "en", other: 1 }, translate: { enabled: true, keep: "x" }, session: { restore_on_startup: 1 } }));
     await seedPreferences(used, ["en-US", "en"]);
     expect(preferencesOf(used)).toEqual({

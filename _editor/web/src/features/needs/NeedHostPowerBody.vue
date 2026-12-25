@@ -11,14 +11,12 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import ChatDecisionButton from "../../components/ChatDecisionButton.vue";
 import { powerLine, powerNote, type RestartRemedy, restartPendingNote, restartRemedies, worstFirst } from "../../models/sandbox/devices/hostPower";
-import { useNeedAnswer } from "./needAnswer";
-import { useNeeds } from "../../models/needs/useNeeds";
+import { useNeedYes } from "./needAnswer";
 
 const t = useT();
 
 const props = defineProps<{ need: Need; subject: HostPowerNeed }>();
 
-const needs = useNeeds();
 const device = computed(() => props.subject.device);
 // The booked moment on the reader's own clock, said the way a scheduled send is: a weekday inside the week, a date past it.
 const lead = computed(() =>
@@ -44,12 +42,7 @@ const remedyLabel = (remedy: RestartRemedy): string => {
 };
 
 // The need's answer, wherever it is drawn (needAnswer.ts).
-const { busy, notice, answer } = useNeedAnswer(() => props.need);
-const approve = async (remedy?: RestartRemedy[`remedy`]): Promise<void> => {
-    const id = props.need.id;
-    const reply = remedy === undefined ? ({ kind: `approve` } as const) : ({ kind: `approve`, remedy } as const);
-    await answer({ failed: t(`needs.card.couldNotAnswer`), task: () => needs.answer.mutateAsync({ id, answer: reply }) });
-};
+const { busy, notice, yes } = useNeedYes(() => props.need);
 </script>
 
 <template>
@@ -88,10 +81,10 @@ const approve = async (remedy?: RestartRemedy[`remedy`]): Promise<void> => {
                 :icon="entry.remedy === `before-sign-in` ? `refresh` : `pause`"
                 :disabled="busy"
                 :data-power-remedy="entry.remedy"
-                @click="approve(entry.remedy)"
+                @click="yes({ kind: `approve`, remedy: entry.remedy })"
                 >{{ remedyLabel(entry) }}</ChatDecisionButton
             >
-            <ChatDecisionButton v-if="remedies.length === 0 && changes.length > 0" tone="primary" icon="check" :disabled="busy" @click="approve()">{{
+            <ChatDecisionButton v-if="remedies.length === 0 && changes.length > 0" tone="primary" icon="check" :disabled="busy" @click="yes()">{{
                 t(`needs.hostPower.approve`, { device })
             }}</ChatDecisionButton>
             <slot name="decline" />

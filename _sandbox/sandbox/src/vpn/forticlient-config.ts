@@ -60,7 +60,7 @@ const STROKED_LATIN: Record<string, string> = {
 
 // A connection name into a legal capability id (entryId: starts alphanumeric, then letters/digits/hyphen/underscore); a
 // name that slugs to nothing gets a positional id instead.
-export const slugId = (name: string, index: number): string => {
+const slugId = (name: string, index: number): string => {
     const slug = name
         .toLowerCase()
         // Non-ASCII via the property escape, not a code-point range: a literal range here would embed control
@@ -77,7 +77,7 @@ export const slugId = (name: string, index: number): string => {
 
 // `host:port` split on the last colon; a bracketed IPv6 literal keeps its colons since only a trailing `:<digits>`
 // counts as a port.
-export const splitServer = (server: string, fallbackPort: number): { host: string; port: number } => {
+const splitServer = (server: string, fallbackPort: number): { host: string; port: number } => {
     const match = /^(.*?):(\d+)$/.exec(server.trim());
     if (match === null || match[1] === undefined || match[1] === "") {
         return { host: server.trim(), port: fallbackPort };

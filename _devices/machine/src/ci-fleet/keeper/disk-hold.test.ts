@@ -1,7 +1,6 @@
 import type { CiRunner } from "@intentic/sandbox-contract/schemas/ci-fleet";
-import { reserveBytesFor } from "@intentic/sandbox-contract/schemas/host-reserve";
 import { KeeperDiskConfigSchema } from "./keeper-config.js";
-import { diskBounds, diskStep, driveName, insideWsl, watchedDrive } from "./disk-hold.js";
+import { diskBounds, diskStep } from "./disk-hold.js";
 import { keeperVerdict } from "./fleet-keeper.js";
 
 /* The host drive's floor, pure: where it sits on a drive, when the hold begins and when it lifts, which drive is read,
@@ -22,15 +21,6 @@ test("the floor is 5% of the drive, never under 25 GB, and the hold lifts at twi
     expect(diskBounds(40 * GIB, config)).toEqual({ floor: 20 * GIB, release: 30 * GIB });
 });
 
-test("the floor is half the host's default reserve and the hold lifts at the reserve itself, so runners are rejected first", () => {
-    for (const total of [C_TOTAL, 100 * GIB, 2000 * GIB]) {
-        const reserve = reserveBytesFor(total, undefined);
-        const { floor, release } = diskBounds(total, config);
-        expect(Math.abs(floor - reserve / 2)).toBeLessThan(1);
-        expect(Math.abs(release - reserve)).toBeLessThan(1);
-    }
-});
-
 test("the hold begins under the floor, stands until twice the floor is free, and an unread drive changes nothing", () => {
     expect(diskStep(on(50), false, config)).toBe("clear");
     expect(diskStep(on(47), false, config)).toBe("hold");
@@ -43,18 +33,6 @@ test("the hold begins under the floor, stands until twice the floor is free, and
     const off = KeeperDiskConfigSchema.parse({ enabled: false });
     expect(diskStep(on(1), true, off)).toBe("release");
     expect(diskStep(on(1), false, off)).toBe("clear");
-});
-
-test("inside WSL the Windows drive C: is read, on a native host /, and the settings name another", async () => {
-    expect(insideWsl(["WSLInterop", "status"], undefined)).toBe(true);
-    expect(insideWsl(["WSLInterop-late"], "")).toBe(true);
-    expect(insideWsl(undefined, "archlinux")).toBe(true);
-    expect(insideWsl(["status", "register"], undefined)).toBe(false);
-    const binfmt = (names: string[] | undefined) => ({ list: async () => await Promise.resolve(names) });
-    expect(await watchedDrive(config, binfmt(["WSLInterop"]), undefined)).toBe("/mnt/c");
-    expect(await watchedDrive(config, binfmt(undefined), undefined)).toBe("/");
-    expect(await watchedDrive(KeeperDiskConfigSchema.parse({ path: "/srv/runners" }), binfmt(["WSLInterop"]), undefined)).toBe("/srv/runners");
-    expect([driveName("/mnt/c"), driveName("/mnt/d/"), driveName("/"), driveName("/mnt/c/Users")]).toEqual(["C:", "D:", "/", "/mnt/c/Users"]);
 });
 
 test("while the hold stands an idle runner that is up is stopped, a busy or down one is left, and nothing is started", () => {

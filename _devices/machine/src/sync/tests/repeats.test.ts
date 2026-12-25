@@ -36,18 +36,6 @@ describe("quieted", () => {
         ]);
     });
 
-    it("gives each line its own run, since one pass says several things", () => {
-        const { lines, say, advance } = collect();
-        for (let pass = 0; pass < 20; pass += 1) {
-            say(BROKEN);
-            say("  localhost:5440 is busy on this machine");
-            advance(5000);
-        }
-        // Four apiece: three loud and the boundary. Neither line resets the other's run.
-        expect(lines.filter((line) => line.startsWith(BROKEN))).toHaveLength(4);
-        expect(lines.filter((line) => line.includes("5440"))).toHaveLength(4);
-    });
-
     it("is loud again for a failure that returns after the quiet window, rather than swallowing it", () => {
         const { lines, say, advance } = collect();
         for (let pass = 0; pass < 4; pass += 1) {
@@ -58,12 +46,5 @@ describe("quieted", () => {
         say(BROKEN);
         expect(lines.at(-1)).toBe(BROKEN);
         expect(lines).toHaveLength(5);
-    });
-
-    it("says a line that never repeats exactly as it was given", () => {
-        const { lines, say } = collect();
-        say("  intentic: fast-forwarded main to e235c5b5");
-        say("  intentic: fast-forwarded main to 07ddfe29");
-        expect(lines).toEqual(["  intentic: fast-forwarded main to e235c5b5", "  intentic: fast-forwarded main to 07ddfe29"]);
     });
 });

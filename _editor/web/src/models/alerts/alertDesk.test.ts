@@ -1,5 +1,5 @@
 import type { Alert } from "@intentic/sandbox-contract/schemas/alerts";
-import { ALERT_NEWS_MS, alertClock, alertNews, frontAlert } from "./alertDesk";
+import { alertNews, frontAlert } from "./alertDesk";
 import { alertEdited, alertFolded, alertTouched, alertWords, foldAlert, goToAlert, keepAlertDrafts, pickAlertChoice, writeAlertWords } from "./alertDrafts";
 
 const MINUTE = 60_000;
@@ -31,18 +31,10 @@ describe(`the alert in front`, () => {
     });
 });
 
-describe(`its clock`, () => {
-    it(`counts whole seconds down to nothing, and turns late in its last fifth`, () => {
-        expect(alertClock(alert(), 0)).toEqual({ text: `15:00`, leftMs: 15 * MINUTE, part: 1, late: false, over: false });
-        expect(alertClock(alert(), 12 * MINUTE + 57_000)).toMatchObject({ text: `2:03`, late: true, over: false });
-        expect(alertClock(alert(), 20 * MINUTE)).toEqual({ text: `0:00`, leftMs: 0, part: 0, late: true, over: true });
-    });
-});
-
 describe(`what is news`, () => {
     it(`is an alert just raised, but not one already standing for a while when the page opened`, () => {
         expect(alertNews(undefined, [alert()], 1_000).raised.map(({ id }) => id)).toEqual([`one`]);
-        expect(alertNews(undefined, [alert()], ALERT_NEWS_MS).raised).toEqual([]);
+        expect(alertNews(undefined, [alert()], MINUTE).raised).toEqual([]);
         expect(alertNews([alert()], [alert()], 1_000).raised).toEqual([]);
     });
 

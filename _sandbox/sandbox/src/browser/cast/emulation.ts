@@ -11,7 +11,7 @@ import { z } from "zod";
    scales the picture. */
 
 // The client's ask, read at the socket: the routes hand messages over unchecked, so this is where an emulate is checked.
-export const DeviceSchema = z.object({
+const DeviceSchema = z.object({
     width: z.number().int().min(1).max(10_000),
     height: z.number().int().min(1).max(10_000),
     mobile: z.boolean(),

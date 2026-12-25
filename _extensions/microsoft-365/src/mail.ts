@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import type { CommandContext, Commands } from "./commands.js";
-import { saveAttachments } from "./files.js";
+import { attachPaths, saveAttachments } from "./files.js";
 import { type Json, query, segment } from "./graph.js";
 
 // Outlook mail. Reading is free; sending, replying and forwarding are `microsoft365.mail.send`, so they are proposed
@@ -37,15 +37,8 @@ const addresses = (list: readonly Recipient[] | undefined): string =>
 
 const kilobytes = (bytes: number): string => `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
-// The agent's request file, which must at least be one JSON object.
-const messageFile = async (ctx: CommandContext): Promise<Message> => {
-    const value = await ctx.json();
-    if (value === null || Array.isArray(value) || Object(value) !== value) {
-        throw new Error("--file must hold one JSON object (a Graph message)");
-    }
-    // SAFETY: an object, checked above; every field read from it is optional and Graph validates the rest.
-    return value as Message;
-};
+// The agent's request file. Every field read from it is optional, and Graph validates the rest.
+const messageFile = async (ctx: CommandContext): Promise<Message> => await ctx.request("message");
 
 interface Attached {
     readonly attachments: readonly Json[];
@@ -54,14 +47,10 @@ interface Attached {
 
 // `--attach a.pdf,b.docx`: workspace files, sent as Graph file attachments.
 const attachedFiles = async (ctx: CommandContext): Promise<Attached> => {
-    const paths = (ctx.flag("attach") ?? "")
-        .split(",")
-        .map((path) => path.trim())
-        .filter((path) => path !== "");
     const attachments: Json[] = [];
     const listed: string[] = [];
     let total = 0;
-    for (const path of paths) {
+    for (const path of attachPaths(ctx.flag("attach"))) {
         const bytes = await ctx.io.read(path);
         total += bytes.length;
         if (total > ATTACH_MAX_BYTES) {
@@ -76,8 +65,8 @@ const attachedFiles = async (ctx: CommandContext): Promise<Attached> => {
 const withAttachments = (message: Message, attached: Attached): Message =>
     attached.attachments.length === 0 ? message : { ...message, attachments: [...(message.attachments ?? []), ...attached.attachments] };
 
-const attachmentLines = (message: Message, attached: Attached): string => {
-    const own = (message.attachments?.length ?? 0) - attached.attachments.length;
+const attachmentLines = (message: Message | undefined, attached: Attached): string => {
+    const own = (message?.attachments?.length ?? 0) - attached.attachments.length;
     const named = [...attached.listed, ...(own > 0 ? [`${own} attachment(s) from the request file`] : [])];
     return named.length === 0 ? "none" : named.join(", ");
 };
@@ -91,7 +80,7 @@ const messageDetails = (account: string, message: Message, attached: Attached): 
         ...(message.bccRecipients === undefined ? [] : [`Bcc: ${addresses(message.bccRecipients)}`]),
         `Subject: ${message.subject ?? "(none)"}`,
         "",
-        message.comment ?? message.body?.content ?? "(empty)",
+        message.body?.content ?? "(empty)",
         "",
         `Attachments: ${attachmentLines(message, attached)}`,
     ].join("\n");
@@ -120,8 +109,7 @@ const recipientsOf = (verb: Verb, original: Message, request: Message): string =
     if (verb === "forward" || named !== undefined) {
         return addresses(named);
     }
-    const sender = addresses([original.from ?? {}]);
-    return verb === "replyAll" ? [sender, addresses(original.toRecipients), addresses(original.ccRecipients)].join(", ") : sender;
+    return addresses([original.from ?? {}, ...(verb === "replyAll" ? [...(original.toRecipients ?? []), ...(original.ccRecipients ?? [])] : [])]);
 };
 
 // Reply, reply-all and forward: the original's subject and sender go on the approval, so the owner sees what is
@@ -136,7 +124,7 @@ const respond =
         const body = attached.attachments.length === 0 ? request : { ...request, message: withAttachments(request.message ?? {}, attached) };
         const to = recipientsOf(verb, original, request);
         const answered = `${VERB_WORDS[verb]} "${original.subject ?? "(no subject)"}"`;
-        const cc = request.message?.ccRecipients;
+        const { ccRecipients: cc, bccRecipients: bcc } = request.message ?? {};
         // SAFETY: built from the request object and Graph JSON only.
         return ctx.act({
             key: "microsoft365.mail.send",
@@ -149,10 +137,11 @@ const respond =
                 `${answered} from ${addresses([original.from ?? {}])}`,
                 `Goes to: ${to}`,
                 ...(cc === undefined ? [] : [`Cc: ${addresses(cc)}`]),
+                ...(bcc === undefined ? [] : [`Bcc: ${addresses(bcc)}`]),
                 "",
-                request.comment ?? request.message?.body?.content ?? "(no text)",
+                [request.comment, request.message?.body?.content].filter(Boolean).join("\n\n") || "(no text)",
                 "",
-                `Attachments: ${attached.listed.join(", ") || "none"}`,
+                `Attachments: ${attachmentLines(body.message, attached)}`,
             ].join("\n"),
         });
     };

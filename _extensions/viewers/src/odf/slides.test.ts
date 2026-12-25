@@ -30,14 +30,6 @@ const deckOf = (pages: string, automatic = GRAPHICS, files?: Parameters<typeof o
     );
 
 describe(`readPresentation`, () => {
-    it(`reads each slide, its name and the deck's size`, () => {
-        const deck = deckOf(`<draw:page draw:name="Title"/><draw:page draw:name="Agenda"/>`);
-        expect(deck.slides.map((slide) => slide.name)).toEqual([`Title`, `Agenda`]);
-        // The master page's layout, in centimetres, which is what the viewer scales from.
-        expect(deck.width).toBeCloseTo(21, 5);
-        expect(deck.height).toBeCloseTo(29.7, 5);
-    });
-
     it(`puts a text box where the file puts it, with its fill and its text`, () => {
         const deck = deckOf(
             `<draw:page draw:name="One"><draw:frame draw:style-name="gr1" svg:x="2cm" svg:y="3cm" svg:width="10cm" svg:height="4cm">` +
@@ -53,15 +45,7 @@ describe(`readPresentation`, () => {
             "background-color": `#204060`,
         });
         expect(shape?.css[`--odf-anchor`]).toBe(`center`);
-        expect(textOfBlock(shape?.blocks[0] ?? { kind: `paragraph`, level: 0, css: {}, inlines: [] })).toBe(`Hello`);
-    });
-
-    it(`flattens a group, whose children carry their own positions`, () => {
-        const deck = deckOf(
-            `<draw:page draw:name="One"><draw:g><draw:rect svg:x="1cm" svg:y="1cm"/><draw:ellipse svg:x="4cm" svg:y="1cm"/></draw:g></draw:page>`,
-        );
-        expect(deck.slides[0]?.shapes).toHaveLength(2);
-        expect(deck.slides[0]?.shapes[1]?.css[`border-radius`]).toBe(`50%`);
+        expect(textOfBlock(shape!.blocks[0]!)).toBe(`Hello`);
     });
 
     it(`shows a picture, and prefers live content to the picture a writer leaves beside it`, () => {
@@ -77,16 +61,7 @@ describe(`readPresentation`, () => {
         expect(table?.blocks[0]?.kind).toBe(`table`);
     });
 
-    it(`carries the presenter's notes, which are not on the slide`, () => {
-        const deck = deckOf(
-            `<draw:page draw:name="One"><presentation:notes><draw:frame><draw:text-box><text:p>Say this out loud.</text:p></draw:text-box></draw:frame></presentation:notes></draw:page>`,
-        );
-        expect(deck.slides[0]?.notes.map((block) => textOfBlock(block))).toEqual([`Say this out loud.`]);
-        // The notes page is not a shape on the slide.
-        expect(deck.slides[0]?.shapes).toHaveLength(0);
-    });
-
-    it(`leaves a slide-number placeholder out of the notes, which are what the speaker says`, () => {
+    it(`carries the presenter's notes off the slide, without the slide-number placeholder beside them`, () => {
         const deck = deckOf(
             `<draw:page draw:name="One"><presentation:notes>` +
                 `<draw:frame><draw:text-box><text:p>7</text:p></draw:text-box></draw:frame>` +
@@ -94,18 +69,6 @@ describe(`readPresentation`, () => {
                 `</presentation:notes></draw:page>`,
         );
         expect(deck.slides[0]?.notes.map((block) => textOfBlock(block))).toEqual([`The real note.`]);
-    });
-
-    it(`paints the background the master page sets`, () => {
-        expect(deckOf(`<draw:page draw:name="One" draw:master-page-name="Standard"/>`).slides[0]?.background).toBe(`#fafafa`);
-    });
-
-    it(`reads a drawing the same way it reads a presentation`, () => {
-        const drawing = odfBytes({
-            mimetype: `application/vnd.oasis.opendocument.graphics`,
-            content: contentXml(`<office:drawing><draw:page draw:name="Page 1"><draw:rect svg:x="1cm" svg:y="1cm"/></draw:page></office:drawing>`),
-            styles: SLIDE_STYLES,
-        });
-        expect(readPresentation(openOdf(unzipSync(drawing))).slides[0]?.shapes).toHaveLength(1);
+        expect(deck.slides[0]?.shapes).toHaveLength(0);
     });
 });

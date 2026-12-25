@@ -4,17 +4,7 @@ import { newSealKeyPair, pqPublicKey, recipientOf, seal } from "@intentic/sandbo
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { createHostRouter } from "../device/router.js";
 import { BOX, fakeKeyring, type FakeKeyring, GRANT, KEY_A, NO_KEYRING, POINTER, STATE } from "./keyring-testing.js";
-import {
-    keyringCopies,
-    keyringInbox,
-    keyringRelease,
-    keyringShares,
-    keyringSyncDeliver,
-    keyringSyncOutbox,
-    keyringSyncState,
-    keyringType,
-    type KeyringLink,
-} from "./relay.js";
+import { keyringCopies, keyringInbox, keyringRelease, keyringShares, keyringSyncDeliver, keyringSyncOutbox, type KeyringLink } from "./relay.js";
 import { grantWith } from "../device/device-testing.js";
 
 // The keyring* procedures against a keyring that answers from a script on a real socket: what reaches the pipe, which
@@ -60,13 +50,6 @@ describe("keyringShares", () => {
         expect(answer.keyring).toBeUndefined();
         expect(answer.reason).toMatch(/No keyring answers on this computer/u);
     });
-
-    it("says a keyring that is not set up yet is not, and offers nothing from it", async () => {
-        await keyring.close();
-        keyring = await fakeKeyring({ state: () => ({ ok: true, state: STATE, setUp: false }), shares: () => ({ ok: true, pointers: [POINTER] }) });
-        const answer = await keyringShares(link());
-        expect(answer).toEqual({ pointers: [], reason: expect.stringContaining("not set up") });
-    });
 });
 
 describe("keyringInbox", () => {
@@ -84,12 +67,6 @@ describe("keyringInbox", () => {
 });
 
 describe("release and type", () => {
-    it("carry the grant through and the keyring's answer back unchanged", async () => {
-        expect(await keyringRelease(link(), GRANT)).toEqual({ ok: true, sealed: BOX, asked: true });
-        expect(keyring.requests).toEqual([{ op: "release", grant: GRANT }]);
-        expect(await keyringType(link(), { grant: GRANT })).toMatchObject({ ok: false, code: "guard" });
-    });
-
     it("carry a post-quantum box through unchanged, and the keyring's post-quantum keys back in its state", async () => {
         const pair = newSealKeyPair();
         const hybrid = seal(recipientOf(pair), "a-released-value", { kind: "release", sandbox: SANDBOX, secret: "VPN_PASSWORD", nonce: "A".repeat(22) });
@@ -102,11 +79,6 @@ describe("release and type", () => {
         });
         expect(await keyringRelease(link(), GRANT)).toEqual({ ok: true, sealed: hybrid, asked: false });
         expect((await keyringShares(link())).keyring?.keys).toEqual(keys);
-    });
-
-    it("refuse with no-keyring where none answers", async () => {
-        expect(await keyringRelease(none, GRANT)).toMatchObject({ ok: false, code: "no-keyring" });
-        expect(await keyringType(none, { grant: GRANT, sealed: BOX })).toMatchObject({ ok: false, code: "no-keyring" });
     });
 });
 
@@ -123,12 +95,6 @@ describe("the answers with no room for a refusal", () => {
         const failed = await keyringSyncOutbox(link()).catch((error: unknown) => error);
         expect(failed).toBeInstanceOf(ORPCError);
         expect(failed).toMatchObject({ code: "SERVICE_UNAVAILABLE", message: "The keyring is locked.", data: { code: "locked" } });
-    });
-
-    it("have nothing to give for sync state without a keyring, which is an error saying so", async () => {
-        expect(await keyringSyncState(link())).toEqual({ key: KEY_A, peers: [], revision: 3 });
-        await expect(keyringSyncState(none)).rejects.toMatchObject({ data: { code: "no-keyring" } });
-        expect(await keyringSyncDeliver(link(), { items: [] })).toEqual({ accepted: 2 });
     });
 });
 

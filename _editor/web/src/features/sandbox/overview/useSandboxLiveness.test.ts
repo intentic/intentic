@@ -86,6 +86,13 @@ const silentStream = (signal: AbortSignal, onCut: `throws` | `ends`): AsyncItera
     }),
 });
 
+// A few turns of the event loop, where whatever a stop or a switch left running would act.
+const turns = async (): Promise<void> => {
+    for (let turn = 0; turn < 5; turn += 1) {
+        await new Promise((resolve) => setTimeout(resolve));
+    }
+};
+
 const kinds = (): string[] => signals.map((signal) => signal.kind);
 const failures = (): string[] => signals.flatMap((signal) => (signal.failure === undefined ? [] : [signal.failure.kind]));
 
@@ -131,7 +138,7 @@ test(`a stop while the address is still being asked for opens no stream after it
 
     stop();
     answer();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await turns();
 
     expect({ streams: events.mock.calls.length, after: kinds().slice(kinds().indexOf(`disconnect`) + 1) }).toEqual({ streams: 0, after: [] });
 });
@@ -174,6 +181,15 @@ test(`a switch during the shortcut's probe is not reported against the box switc
 
     await waitFor(() => expect(events).toHaveBeenCalledTimes(2));
     expect(kinds().slice(kinds().indexOf(`switched`))).not.toContain(`failed`);
+});
+
+test(`a switch away from an open stream is not reported as a failure of the box switched to`, async () => {
+    start();
+    await waitFor(() => expect(events).toHaveBeenCalledTimes(1));
+
+    activeSandboxId.value = `sb-2`;
+    await waitFor(() => expect(events).toHaveBeenCalledTimes(2));
+    expect(kinds()).not.toContain(`failed`);
 });
 
 test(`a broken stream is classified by its own error, even when the shortcut's probe outlasts the watchdog`, async () => {
@@ -331,10 +347,10 @@ test(`a break waits on the platform's list for a few seconds at most before the 
 test(`a switch ends a stream whose body outlives its abort, applies none of its frames after it, and dials the box switched to`, async () => {
     let closed = false;
     events.mockImplementationOnce(async () => {
-        // Deaf to the signal: a frame every few milliseconds until something closes the iterator itself.
+        // Deaf to the signal: a frame a turn until something closes the iterator itself.
         const iterator: AsyncIterator<unknown> & AsyncIterable<unknown> = {
             next: async () => {
-                await new Promise((resolve) => setTimeout(resolve, 5));
+                await new Promise((resolve) => setTimeout(resolve));
                 return closed ? { done: true, value: undefined } : { done: false, value: { kind: `heartbeat`, rev: 1559 } };
             },
             return: async () => {
@@ -352,7 +368,7 @@ test(`a switch ends a stream whose body outlives its abort, applies none of its 
     await nextTick();
     const atSwitch = applied.length;
     await waitFor(() => expect(events).toHaveBeenCalledTimes(2));
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await turns();
 
     expect({ closed, after: applied.slice(atSwitch) }).toEqual({ closed: true, after: [] });
 });

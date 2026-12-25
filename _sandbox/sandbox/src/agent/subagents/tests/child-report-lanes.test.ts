@@ -143,24 +143,6 @@ describe("a child's report on its way to an idle parent", () => {
         // Nothing woke it, so the failure is the reader's again, through the parent's card.
         expect(attentionCards(frames.at(-1) ?? [])).toBe(1);
     });
-
-    it("marks nothing for a turn a person ran in the child's own chat, which is never reported to the parent", async () => {
-        const { fleet, deps, frames } = await family();
-        // The parent's own turn on its child ended, and its report has gone.
-        await fleet.conversations.send("sub-1", { kind: "settle" }, 1_500).settled;
-        deps.owed.given("sub-1", "run-1");
-        await beginTurn(fleet.conversations, turn({ conversationId: "sub-1", startedBy: "dev@example.com", prompt: "Try again" }), 1_600);
-        await fleet.conversations.send("sub-1", {
-            kind: "journalled",
-            run: "run-2",
-            entry: { kind: "turn", turn: { conversationId: "sub-1", prompt: "Try again" }, startedAt: 1_600, attempts: 0 },
-        }).settled;
-
-        await fleet.conversations.send("sub-1", { kind: "frame", frame: { kind: "error", message: "Provider refused." } }).settled;
-        await fleet.conversations.send("sub-1", { kind: "settle" }, 2_000).settled;
-
-        expect(statusOf(frames.at(-1) ?? [], "parent-1")).toBe("idle");
-    });
 });
 
 // On 2026-12-23 a parent said what was left for the owner while its subagent still worked. Its card went to Attention

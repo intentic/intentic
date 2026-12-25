@@ -1,22 +1,20 @@
-import { type GmailMessage, addressOf, attachmentsOf, bodyText, nameOf, parseMessage, replySubject, savedName, stripHtml } from "./gmail-message.js";
+import { addressOf, attachmentsOf, bodyText, nameOf, replySubject, savedName, stripHtml } from "./gmail-message.js";
 
 const b64 = (text: string): string => Buffer.from(text, "utf8").toString("base64url");
 
-const message = (payload: NonNullable<GmailMessage["payload"]>): GmailMessage => ({
-    id: "m1",
-    threadId: "t1",
-    labelIds: ["INBOX", "UNREAD"],
-    payload,
-});
-
 describe("bodyText", () => {
-    it("prefers the plain-text part", () => {
+    it("prefers the plain-text part, however deep it sits", () => {
         expect(
             bodyText({
-                mimeType: "multipart/alternative",
+                mimeType: "multipart/mixed",
                 parts: [
-                    { mimeType: "text/plain", body: { data: b64("the plain one") } },
-                    { mimeType: "text/html", body: { data: b64("<p>the html one</p>") } },
+                    {
+                        mimeType: "multipart/alternative",
+                        parts: [
+                            { mimeType: "text/plain", body: { data: b64("the plain one") } },
+                            { mimeType: "text/html", body: { data: b64("<p>the html one</p>") } },
+                        ],
+                    },
                 ],
             }),
         ).toBe("the plain one");
@@ -39,32 +37,19 @@ describe("bodyText", () => {
         ).toBe("read the attachment");
     });
 
-    it("reaches through nested multiparts", () => {
-        expect(
-            bodyText({
-                mimeType: "multipart/mixed",
-                parts: [{ mimeType: "multipart/alternative", parts: [{ mimeType: "text/plain", body: { data: b64("buried") } }] }],
-            }),
-        ).toBe("buried");
-    });
 });
 
 describe("stripHtml", () => {
-    it("drops script and style content entirely", () => {
-        expect(stripHtml("<style>p{color:red}</style><script>alert(1)</script><p>kept</p>")).toBe("kept");
+    it.each([
+        ["<style>p{color:red}</style><script>alert(1)</script><p>kept</p>", "kept"],
+        ["<p>one</p><p>two &amp; three</p>", "one\ntwo & three"],
+        // A paragraph gap stays one blank line, however much spacer markup a newsletter puts in it.
+        ["<p>one</p><br><br><br>two", "one\n\ntwo"],
+    ])("reads %s", (html, text) => {
+        expect(stripHtml(html)).toBe(text);
     });
-
-    it("turns block ends into line breaks and unescapes the common entities", () => {
-        expect(stripHtml("<p>one</p><p>two &amp; three</p>")).toBe("one\ntwo & three");
-        expect(stripHtml("one<br>two")).toBe("one\ntwo");
-    });
-
     // A paragraph end followed by a <br> is two breaks and reads as a paragraph gap; only a run of three or
     // more collapses, which is what keeps a newsletter's spacer markup from becoming a page of blank lines.
-    it("keeps one blank line but never a run of them", () => {
-        expect(stripHtml("<p>one</p><br>two")).toBe("one\n\ntwo");
-        expect(stripHtml("<p>one</p><br><br><br>two")).toBe("one\n\ntwo");
-    });
 });
 
 describe("attachmentsOf", () => {
@@ -85,11 +70,8 @@ describe("attachmentsOf", () => {
 describe("savedName", () => {
     const named = (filename: string) => savedName({ id: "ANGjdJ8x".repeat(40), filename, mimeType: "text/plain", size: 1 });
 
-    it("keeps an ordinary name as it is", () => {
-        expect(named("report Q3.pdf")).toBe("report Q3.pdf");
-    });
-
     it("never lets a sender's name climb out of the download folder", () => {
+        expect(named("report Q3.pdf")).toBe("report Q3.pdf");
         expect(named("../../.bashrc")).toBe(".bashrc");
         expect(named("/etc/cron.d/job")).toBe("job");
         expect(named("..\\..\\AppData\\startup.bat")).toBe("startup.bat");
@@ -107,11 +89,6 @@ describe("headers", () => {
         expect(nameOf('"Ana Ruiz" <ana@x.com>')).toBe("Ana Ruiz");
         expect(nameOf("ana@x.com")).toBe("ana@x.com");
         expect(addressOf("ana@x.com")).toBe("ana@x.com");
-    });
-
-    it("finds a header whatever case it was sent in", () => {
-        const parsed = parseMessage(message({ headers: [{ name: "subject", value: "Hello" }] }));
-        expect(parsed.subject).toBe("Hello");
     });
 
     it("adds one Re: however many round trips a subject has been through", () => {

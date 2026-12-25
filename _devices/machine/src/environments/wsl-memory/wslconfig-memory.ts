@@ -93,7 +93,7 @@ const oneLine = (text: string, max: number): string => {
 };
 
 /** The dated line a change leaves above `memory=`, in the shape of the owner's own (`# Changed <date> from … to …: why`). Pure. */
-export const changeComment = (change: { readonly date: string; readonly from: string | undefined; readonly gb: number; readonly why: string; readonly backup: string | undefined }): string =>
+const changeComment = (change: { readonly date: string; readonly from: string | undefined; readonly gb: number; readonly why: string; readonly backup: string | undefined }): string =>
     `# Changed ${change.date} ${change.from === undefined ? "(memory= was not set)" : `from ${change.from}`} to ${change.gb}GB by intentic-machine, at the owner's yes on a sandbox card: ${oneLine(change.why, 240)}.${change.backup === undefined ? "" : ` Previous file: ${change.backup}`}`;
 
 /**
@@ -134,7 +134,7 @@ export const backupName = (file: string, date: string, taken: (name: string) => 
 };
 
 /** The calendar day in `zone`, `YYYY-MM-DD`, the owner's own backups' and comments' format: the PC's own zone, where this runs. Pure. */
-export const localDate = (at: number, zone: Zone): string => civilDayIn(at, zone);
+const localDate = (at: number, zone: Zone): string => civilDayIn(at, zone);
 
 type Encoding = "utf8" | "utf8-bom" | "utf16le";
 

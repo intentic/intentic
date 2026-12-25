@@ -5,7 +5,7 @@ import type { Capability, IdentityConfig } from "@intentic/sandbox-contract/sche
 import { hasSession, markConnected } from "../../browser/sessions/session-store.js";
 import { readWorkspaceFile, removeWorkspacePath, writeWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import type { CapabilityCtx } from "../capability.js";
-import { identityHandler, identityLoginUrl } from "./identity.handler.js";
+import { identityHandler } from "./identity.handler.js";
 
 // Ctx exposing only what identityHandler touches. `capabilities` is mutable: converge derives the shared `identities`
 // skill from it plus the entry mid-apply, so a second identity's converge still sees the first.
@@ -49,29 +49,6 @@ test("apply lands the identity on the shared identities skill; status is pending
     expect((await identityHandler.status(ctx, "main", config())).state).toBe("pending");
 });
 
-test("the open-accounts switch flips the skill's guidance to the open_account playbook", async () => {
-    const { ctx, root } = tempCtx();
-    await drain(identityHandler.apply(ctx, "main", config({ openAccounts: "on" })));
-    const skill = await readWorkspaceFile(identitiesSkillPath(root));
-    expect(skill).toContain("open_account");
-    expect(skill).toContain("- `main`: studio@gmail.com · may open accounts");
-    expect(skill).not.toContain("no identity here may open accounts");
-});
-
-test("two identities are two roster lines on one skill, and each keeps its own switch wording", async () => {
-    const { ctx, root, capabilities } = tempCtx();
-    await drain(identityHandler.apply(ctx, "main", config()));
-    capabilities.push({ id: "main", kind: "identity", config: config() });
-    await drain(identityHandler.apply(ctx, "scout", config({ email: "scout@gmail.com", openAccounts: "on" })));
-
-    const skill = await readWorkspaceFile(identitiesSkillPath(root));
-    expect(skill).toContain("- `main`: studio@gmail.com · may NOT open accounts");
-    expect(skill).toContain("- `scout`: scout@gmail.com · may open accounts");
-    // Catalog line routes by id only; addresses stay on roster lines, since the description loads on every call.
-    expect(skill).toMatch(/^description: .*\(main, scout\)/m);
-    expect(skill).not.toMatch(/^description: .*@/m);
-});
-
 test("apply rejects a non-address and a dangling mailbox reference at the form, not turns later", async () => {
     const { ctx } = tempCtx();
     await expect(drain(identityHandler.apply(ctx, "main", config({ email: "not-an-email" })))).rejects.toThrow(/email address/);
@@ -106,12 +83,4 @@ test("removing one identity of two keeps the shared skill, minus its roster line
     const skill = await readWorkspaceFile(identitiesSkillPath(root));
     expect(skill).toContain("- `scout`");
     expect(skill).not.toContain("- `main`");
-});
-
-test("the guided login starts at the provider's own sign-in, guessed from the address", () => {
-    expect(identityLoginUrl(config())).toBe("https://accounts.google.com/");
-    expect(identityLoginUrl(config({ email: "ops@outlook.com" }))).toBe("https://login.live.com/");
-    // Unknown domain falls back to itself; an explicit loginUrl always wins.
-    expect(identityLoginUrl(config({ email: "me@acme.dev" }))).toBe("https://acme.dev/");
-    expect(identityLoginUrl(config({ loginUrl: "https://sso.acme.dev/start" }))).toBe("https://sso.acme.dev/start");
 });

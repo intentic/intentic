@@ -52,7 +52,7 @@ const parked = sandboxValue(
 // The lot is found by its id rather than held: it is the page's, not any one sandbox's.
 const LOT_ID = `intentic-onlyoffice-kept`;
 
-export const canKeep = (): boolean => typeof (Element.prototype as Partial<Movable>).moveBefore === `function`;
+const canKeep = (): boolean => typeof (Element.prototype as Partial<Movable>).moveBefore === `function`;
 
 // What makes two opens the same editor: the document, the copy it is read from, and what the editor was built with.
 export const frameId = (path: string, agent: string | undefined, mode: `edit` | `view`, theme: `light` | `dark`, engine: Engine): string =>

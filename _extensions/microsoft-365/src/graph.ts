@@ -30,7 +30,8 @@ export class GraphError extends Error {
 }
 
 // A JSON value as Graph answers it and as `m365` prints it.
-export type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json | undefined };
+export type JsonObject = { readonly [key: string]: Json | undefined };
+export type Json = string | number | boolean | null | readonly Json[] | JsonObject;
 
 // Graph's own answer headers: `Prefer` picks a mail body's text form or a calendar's time zone.
 export type GraphHeaders = Readonly<Record<string, string>>;

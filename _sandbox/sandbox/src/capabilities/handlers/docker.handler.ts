@@ -125,7 +125,7 @@ const privileged = async (): Promise<boolean> => isPrivileged(await readFile("/p
 const composeRun = (): boolean => process.env["SANDBOX_MANAGER"]?.trim() === COMPOSE_MANAGER;
 
 // What makes the container privileged, said where it is missing.
-export const notPrivileged = (): string =>
+const notPrivileged = (): string =>
     composeRun()
         ? "Docker Compose runs this sandbox, so add `privileged: true` to its service in the compose file and redeploy it (the Environment entry shows the exact lines). The Docker Engine starts by itself when it comes back."
         : "Rebuild it from the Environment entry; the Docker Engine starts automatically when it restarts.";
@@ -161,7 +161,7 @@ const applyEngineSettings = async (ctx: CapabilityCtx, config: unknown): Promise
     if (!(await dockerUp())) {
         return "Engine settings saved: they apply when the Docker Engine starts.";
     }
-    ctx.panels.stop(DOCKER_PANEL_KEY);
+    await ctx.panels.stop(DOCKER_PANEL_KEY);
     return (await startDockerd(ctx))
         ? "Engine settings applied: the Docker Engine restarted, so anything it was running has stopped."
         : "Engine settings saved, but dockerd did not come back within 30s, check the panel-docker terminal.";

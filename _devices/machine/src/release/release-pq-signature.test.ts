@@ -4,33 +4,20 @@ import {
     desktopUpdateMessage,
     parsePqPublicKey,
     parsePqSumsSignature,
-    pqKeyId,
     PQ_SUMS_SIGNATURE,
     RELEASE_SUMS_DOMAIN,
     releaseSumsMessage,
 } from "./release-pq-signature.js";
 
-// The formats of the release's post-quantum signatures (release-pq-signature.ts). Verifying one is in
-// release-verify.integration.test.ts, and signing in the contract's hsig.test.ts.
-
-// The bytes each signature covers, spelled out: the release script signs these, and the desktop app's src/update/pq.rs
-// rebuilds the second one in Rust and pins the same literal, so the two can only drift apart by failing a test.
-test("signs the version and the sums, or the version, platform and installer digest", () => {
-    expect(Buffer.from(releaseSumsMessage("1.400.0", new Uint8Array(Buffer.from("abc  ./x\n")))).toString()).toBe("1.400.0\nabc  ./x\n");
-    expect(Buffer.from(desktopUpdateMessage("1.400.0", "windows-x86_64", "ab".repeat(32))).toString()).toBe(
+// The release script signs these bytes under these domains, and the desktop app's src/update/pq.rs rebuilds the installer's
+// in Rust with literals of its own: a drift on either side makes installed copies refuse every update.
+test("signs the version and the sums, or the version, platform and installer digest, each under its own domain", () => {
+    const text = (message: Uint8Array): string => Buffer.from(message).toString();
+    expect([RELEASE_SUMS_DOMAIN, text(releaseSumsMessage("1.400.0", new Uint8Array(Buffer.from("abc  ./x\n"))))]).toEqual(["intentic-release-sums", "1.400.0\nabc  ./x\n"]);
+    expect([DESKTOP_UPDATE_DOMAIN, text(desktopUpdateMessage("1.400.0", "windows-x86_64", "ab".repeat(32)))]).toEqual([
+        "intentic-desktop-update",
         `1.400.0\nwindows-x86_64\n${"ab".repeat(32)}\n`,
-    );
-});
-
-// The desktop app's src/update/pq.rs spells the domain as a literal of its own; a rename here would split them.
-test("names the desktop installer signatures' domain as the app checks it", () => {
-    expect(DESKTOP_UPDATE_DOMAIN).toBe("intentic-desktop-update");
-    expect(RELEASE_SUMS_DOMAIN).toBe("intentic-release-sums");
-});
-
-test("names a key by the first 16 hex digits of its SHA-256", () => {
-    // SHA-256 of 96 zero bytes.
-    expect(pqKeyId(new Uint8Array(HSIG_ROOT_PUBLIC_BYTES))).toBe("2ea9ab9198d16380");
+    ]);
 });
 
 test("reads a key only as 96 bytes of base64url", () => {

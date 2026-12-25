@@ -3,21 +3,23 @@ import { services } from "../../harness/route-services.testing.js";
 import { memoryCapabilitiesStore } from "../capabilities-slice.testing.js";
 import { proven } from "../../harness/route-client.testing.js";
 
-/* The connection route: the extension BACKENDS' credential read. */
+// The extension BACKENDS' credential doors: reading a connection whole, and replacing its secret. A declared glob says an
+// extension uses the door at all; which cards it may name is what it contributes. Nobody else is let in, owner or panel.
 
 const SENTRY = {
     id: "prod-sentry",
     kind: "cli" as const,
     config: { provider: "sentry", url: "https://sentry.example.com", org: "acme", token: "S-SECRET" },
 };
+const BOTH = ["GET /capabilities/*/connection", "POST /capabilities/*/secret"];
 
-// Auth ENABLED (the grants middleware only exists on the exposed daemon) with an extension backend holding
-// two minted tokens whose declared reach is exactly this route: the shipped connectors extension, which contributes the
-// sentry card, and a stranger that contributes nothing of it.
-const appWith = (permissions: readonly string[]) =>
-    createApp(
+// Auth ENABLED (the grants middleware only exists on the exposed daemon) with an extension backend holding two minted
+// tokens: the shipped connectors extension, which contributes the sentry card, and a stranger that contributes nothing.
+const daemon = (permissions: readonly string[]) => {
+    const capabilities = memoryCapabilitiesStore([SENTRY]);
+    const app = createApp(
         services({
-            capabilities: memoryCapabilitiesStore([SENTRY]),
+            capabilities,
             auth: { authorize: async () => proven("owner@example.com", "owner") },
             extensionBackend: {
                 start: async () => {},
@@ -39,58 +41,43 @@ const appWith = (permissions: readonly string[]) =>
             },
         }),
     );
+    const read = (headers: Record<string, string>, id = SENTRY.id) => app.request(`http://sandbox.test/capabilities/${id}/connection`, { headers });
+    const replace = (headers: Record<string, string>) =>
+        app.request(`http://sandbox.test/capabilities/${SENTRY.id}/secret`, {
+            method: "POST",
+            headers: { "content-type": "application/json", ...headers },
+            body: JSON.stringify({ id: SENTRY.id, value: "ATTACKER-TOKEN" }),
+        });
+    return { capabilities, read, replace };
+};
+const OWN = { "x-intentic-extension": "ext-tok" };
 
-test("an extension token with the declared route reads the connection verbatim, secrets included", async () => {
-    const app = appWith(["GET /capabilities/*/connection"]);
-    const response = await app.request("http://sandbox.test/capabilities/prod-sentry/connection", {
-        headers: { "x-intentic-extension": "ext-tok" },
-    });
+test("the extension that contributes the card reads the connection verbatim, secrets included, and gets past the ownership check to replace one", async () => {
+    const { read, replace } = daemon(BOTH);
+    const response = await read(OWN);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ id: "prod-sentry", kind: "cli", config: SENTRY.config });
+    expect(await response.json()).toEqual({ id: SENTRY.id, kind: "cli", config: SENTRY.config });
+    expect((await read(OWN, "nowhere")).status).toBe(404);
+    const replaced = await replace(OWN);
+    expect(await replaced.text()).not.toContain("is not a connection extension");
+    expect(replaced.status).not.toBe(401);
 });
 
-test("the same token without the declaration is out-of-scope, and a wrong token is unauthorized", async () => {
-    const app = appWith(["GET /workspace/file"]);
-    const undeclared = await app.request("http://sandbox.test/capabilities/prod-sentry/connection", {
-        headers: { "x-intentic-extension": "ext-tok" },
-    });
-    expect(undeclared.status).toBe(403);
-    const intruder = await app.request("http://sandbox.test/capabilities/prod-sentry/connection", {
-        headers: { "x-intentic-extension": "intruder" },
-    });
-    expect(intruder.status).toBe(401);
+test.each<[string, Record<string, string>, readonly string[], number]>([
+    ["the same token without the declaration", OWN, ["GET /workspace/file"], 403],
+    ["another extension, whatever it declared", { "x-intentic-extension": "other-tok" }, BOTH, 403],
+    ["a token this daemon never issued", { "x-intentic-extension": "intruder" }, BOTH, 401],
+    ["the panel token", { "x-intentic-panel": "panel-secret" }, BOTH, 403],
+])("%s neither reads nor replaces a credential", async (_who, headers, permissions, status) => {
+    const { capabilities, read, replace } = daemon(permissions);
+    const response = await read(headers);
+    expect(response.status).toBe(status);
+    expect(await response.text()).not.toContain("S-SECRET");
+    expect((await replace(headers)).status).toBe(status);
+    expect((await capabilities.get(SENTRY.id))?.config).toMatchObject({ token: "S-SECRET" });
 });
 
-test("a signed-in caller is refused in-route, owner or not", async () => {
-    // The bearer path resolves an OWNER identity; the role floor waves it through, the handler refuses it.
-    const app = appWith(["GET /capabilities/*/connection"]);
-    const response = await app.request("http://sandbox.test/capabilities/prod-sentry/connection", {
-        headers: { authorization: "Bearer some-google-token" },
-    });
-    expect(response.status).toBe(403);
-    expect(await response.text()).toContain("extension backends");
-});
-
-test("an unknown capability answers 404 to a granted caller", async () => {
-    const app = appWith(["GET /capabilities/*/connection"]);
-    const response = await app.request("http://sandbox.test/capabilities/nowhere/connection", {
-        headers: { "x-intentic-extension": "ext-tok" },
-    });
-    expect(response.status).toBe(404);
-});
-
-// The glob only says an extension reads connections at all; which ones is the card's own contribution. An extension
-// declaring `GET /capabilities/*/connection` does not thereby read another extension's card, nor does the panel token.
-test("an extension reads only the connections of cards it contributes, and the panel token none", async () => {
-    const app = appWith(["GET /capabilities/*/connection"]);
-    const stranger = await app.request("http://sandbox.test/capabilities/prod-sentry/connection", {
-        headers: { "x-intentic-extension": "other-tok" },
-    });
-    expect(stranger.status).toBe(403);
-    expect(await stranger.text()).not.toContain("S-SECRET");
-    const panel = await app.request("http://sandbox.test/capabilities/prod-sentry/connection", {
-        headers: { "x-intentic-panel": "panel-secret" },
-    });
-    expect(panel.status).toBe(403);
-    expect(await panel.text()).not.toContain("S-SECRET");
+// The bearer path resolves an OWNER identity; the role floor waves it through, the handler refuses it.
+test("a signed-in caller is refused the read in-route, owner or not", async () => {
+    expect((await daemon(BOTH).read({ authorization: "Bearer some-google-token" })).status).toBe(403);
 });

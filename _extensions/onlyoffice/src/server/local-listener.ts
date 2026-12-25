@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
 import type { BrowserEngine } from "./browser-engine.js";
 import { createListener, type Listener, type ListenerSessions } from "./listener.js";
+import { loadPort, recordPort } from "./server.js";
 import type { Session, Sessions } from "./sessions.js";
 
 // THE ONE LISTENER every folder's browser engine is served by on the user's own computer (local-office.ts), on the port
@@ -31,17 +31,6 @@ export interface FolderListener {
     readonly close: () => Promise<void>;
 }
 
-// The port the listener had last run, or 0 (any) when none is remembered or the file says something else.
-const rememberedPort = async (file: string): Promise<number> => {
-    try {
-        const port = Number((await readFile(file, "utf8")).trim());
-        return Number.isInteger(port) && port > 0 && port < 65_536 ? port : 0;
-    } catch {
-        // allow(silent-catch): a first run, or a file that cannot be read, takes any port, as nothing was remembered.
-        return 0;
-    }
-};
-
 export const createFolderListener = (deps: FolderListenerDeps): FolderListener => {
     const ownerOf = (token: string): FolderEngine | undefined => [...deps.engines()].find(({ sessions }) => sessions.session(token) !== undefined);
     // Every folder's sessions as the listener asks for them. No document server runs here, so nothing asks for a key.
@@ -53,6 +42,7 @@ export const createFolderListener = (deps: FolderListenerDeps): FolderListener =
     };
 
     const open = async (): Promise<{ listener: Listener; origin: string }> => {
+        const log = (line: string): void => deps.log(`[office listener] ${line}`);
         const listener = createListener({
             // Nothing signs callbacks here, since no document server runs; a secret nobody holds refuses any that arrive.
             secret: randomBytes(32).toString("hex"),
@@ -78,12 +68,12 @@ export const createFolderListener = (deps: FolderListenerDeps): FolderListener =
                 const owner = (token === null ? undefined : ownerOf(token)) ?? deps.engines()[Symbol.iterator]().next().value;
                 return owner === undefined ? false : owner.engine.routes(req, res, url);
             },
-            log: (line) => deps.log(`[office listener] ${line}`),
+            log,
         });
-        const wanted = await rememberedPort(deps.portFile);
+        const wanted = await loadPort(deps.portFile, log);
         const port = await listener.listen(wanted);
         if (port !== wanted) {
-            await writeFile(deps.portFile, `${port}\n`).catch((error: Error) => deps.log(`[office] the listener's port could not be remembered: ${error.message}`));
+            await recordPort(deps.portFile, port, log);
         }
         return { listener, origin: `http://127.0.0.1:${port}` };
     };

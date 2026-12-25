@@ -18,7 +18,7 @@ import { baseDir } from "../config.js";
 
 export const lastExitPath = join(baseDir, "last-exit.json");
 
-export const EXIT_REASONS = ["running", "watchdog", "crash", "exited", "stopped", "restart", "update", "replaced", "retired"] as const;
+const EXIT_REASONS = ["running", "watchdog", "crash", "exited", "stopped", "restart", "update", "replaced", "retired"] as const;
 export type ExitReason = (typeof EXIT_REASONS)[number];
 
 const ExitRecordSchema = z.object({
@@ -35,7 +35,7 @@ const ExitRecordSchema = z.object({
 export type ExitRecord = z.infer<typeof ExitRecordSchema>;
 
 // No record (a first start) or a torn one says nothing about the agent before.
-export const readExitRecordSync = (path: string = lastExitPath): ExitRecord | undefined => {
+export const readExitRecordSync = (path: string): ExitRecord | undefined => {
     const text = readTextIfExistsSync(path);
     return text === undefined ? undefined : parseJsonWith(text, ExitRecordSchema);
 };
@@ -94,10 +94,10 @@ export const exitSentence = (record: ExitRecord, now: number, uptimeMs: number):
 };
 
 // What the previous run left, read once at this one's start; describe says it while this agent runs.
-let previous: { readonly record: ExitRecord; readonly sentence: string } | undefined;
+let previous: string | undefined;
 let mine: ExitRecord | undefined;
 
-export const previousExit = (): string | undefined => previous?.sentence;
+export const previousExit = (): string | undefined => previous;
 export const thisRun = (): ExitRecord | undefined => mine;
 
 const writeSafely = (path: string, record: ExitRecord): void => {
@@ -116,10 +116,10 @@ export const beginExitRecord = async (
     { path = lastExitPath, now = Date.now(), uptimeMs = uptime() * 1000 }: { readonly path?: string; readonly now?: number; readonly uptimeMs?: number } = {},
 ): Promise<string | undefined> => {
     const before = await readExitRecord(path);
-    previous = before === undefined || before.pid === pid ? undefined : { record: before, sentence: exitSentence(before, now, uptimeMs) };
+    previous = before === undefined || before.pid === pid ? undefined : exitSentence(before, now, uptimeMs);
     mine = { pid, version, startedAt: new Date(now).toISOString(), reason: "running" };
     await writeFileAtomic(path, `${JSON.stringify(mine)}\n`);
-    return previous?.sentence;
+    return previous;
 };
 
 // Stamped every tick, so a record nobody closed still says when its agent was last seen. Best-effort.

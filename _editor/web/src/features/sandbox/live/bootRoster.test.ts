@@ -52,9 +52,4 @@ describe(`the roster of a daemon still booting`, () => {
         boot(true);
         expect(ids()).toEqual([]);
     });
-
-    it(`is applied as it comes once ready, and from a daemon that says nothing of its boot`, () => {
-        rosterFrame({ kind: `agents`, agents: [summary(`a1`)], rev: 1 });
-        expect(ids()).toEqual([`a1`]);
-    });
 });

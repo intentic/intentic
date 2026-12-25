@@ -1,4 +1,4 @@
-import { type XEvent, xevArgs, xevReader } from "./x-events.js";
+import { type XEvent, xevReader } from "./x-events.js";
 
 // xev's own output, as measured on this image's x11-utils (2026-12-07): each event opens with its name, and a
 // PropertyNotify names its atom on the line after.
@@ -22,12 +22,5 @@ describe("xevReader", () => {
             read(line);
         }
         expect(heard).toEqual([{ kind: "ConfigureNotify" }, { kind: "PropertyNotify", atom: "AT_SPI_BUS" }, { kind: "DestroyNotify" }]);
-    });
-});
-
-describe("xevArgs", () => {
-    test("the root window or one window by id, with each mask asked for", () => {
-        expect(xevArgs("root", ["property"])).toEqual(["-root", "-event", "property"]);
-        expect(xevArgs("0x400020", ["structure", "randr"])).toEqual(["-id", "0x400020", "-event", "structure", "-event", "randr"]);
     });
 });

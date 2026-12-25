@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { basePx, Button, Modal, ui } from "@intentic/ui";
-import { messageOr } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import {
@@ -21,6 +20,7 @@ import {
     zoomAt,
     zoomLimits,
 } from "./logoCrop";
+import { useLogoSave } from "./logoSave";
 
 // Mounted for one picked picture. It opens framed on the picture's content, its empty margin trimmed (logoCrop.ts),
 // which is the framing the owner wanted nine times in ten; the picture can then be dragged, zoomed with the wheel, a
@@ -201,23 +201,11 @@ const choices = computed(() =>
     ].filter((choice): choice is { key: string; label: string; view: CropView } => choice.view !== undefined),
 );
 
-const saving = ref(false);
-const error = ref<string>();
-const save = async (): Promise<void> => {
-    if (saving.value) {
-        return;
-    }
-    saving.value = true;
-    error.value = undefined;
-    try {
-        await write(encodeView(picture.image, size, view.value, FRAME));
-        emit(`close`);
-    } catch (cause) {
-        error.value = messageOr(cause, t(`sandbox.sandboxOverview.couldntSaveLogo`));
-    } finally {
-        saving.value = false;
-    }
-};
+const { saving, error, save } = useLogoSave(
+    (image) => write(image),
+    () => encodeView(picture.image, size, view.value, FRAME),
+    () => emit(`close`),
+);
 </script>
 
 <template>

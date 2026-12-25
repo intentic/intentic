@@ -26,80 +26,39 @@ afterEach(() => {
     process.env["HOME"] = home;
 });
 
-describe("the answer that removes a card", () => {
-    test("a credential-shaped file with nothing in it", () => {
+// `false` removes the card; `undefined` leaves the class where the classifier's pattern put it.
+test.each<[what: string, path: string, write: string | Buffer | undefined, answer: boolean | undefined]>([
+    ["a credential-shaped file with nothing in it", ".npmrc", REGISTRY_ONLY, false],
+    ["a file that is not there", ".env", undefined, false],
+    ["a file under a parent that is a file", ".npmrc/.env", undefined, false],
+    ["a file that holds a credential", ".npmrc", TOKEN, true],
+    // A DER key is unreadable, never "nothing in here".
+    ["a file that is not text", "id_rsa", Buffer.from([0x30, 0x82, 0x00, 0x04, 0xa1]), undefined],
+    ["a file too large to be one of these", ".env", "PORT=3000\n".repeat(40_000), undefined],
+])("%s", (_what, path, write, answer) => {
+    if (write !== undefined) {
+        writeFileSync(join(root, path), write);
+    }
+    if (path.includes("/")) {
         writeFileSync(join(root, ".npmrc"), REGISTRY_ONLY);
-        expect(createCredentialOracle()(join(root, ".npmrc"))).toBe(false);
-    });
-
-    test("a file that is not there", () => {
-        expect(createCredentialOracle()(join(root, ".env"))).toBe(false);
-    });
-
-    test("a file under a parent that is a file, which cannot be there either", () => {
-        writeFileSync(join(root, "config"), "PORT=3000\n");
-        expect(createCredentialOracle()(join(root, "config", ".env"))).toBe(false);
-    });
-
-    test("a relative path, against the turn's own tree", () => {
-        writeFileSync(join(root, ".env"), "PORT=3000\nNODE_ENV=development\n");
-        expect(createCredentialOracle(root)(".env")).toBe(false);
-    });
-
-    test("a `~` path, expanded rather than guessed at", () => {
-        process.env["HOME"] = root;
-        writeFileSync(join(root, ".npmrc"), REGISTRY_ONLY);
-        expect(createCredentialOracle()("~/.npmrc")).toBe(false);
-        expect(createCredentialOracle()("$HOME/.npmrc")).toBe(false);
-    });
+    }
+    expect(createCredentialOracle()(join(root, path))).toBe(answer);
+    expect(createCredentialOracle(root)(path)).toBe(answer);
 });
 
-describe("the answer that keeps one", () => {
-    test("a file that really does hold a credential", () => {
-        writeFileSync(join(root, ".npmrc"), TOKEN);
-        expect(createCredentialOracle()(join(root, ".npmrc"))).toBe(true);
-    });
-
-    test("a `~` path to one", () => {
-        process.env["HOME"] = root;
-        writeFileSync(join(root, ".npmrc"), TOKEN);
-        expect(createCredentialOracle()("~/.npmrc")).toBe(true);
-    });
+test("a home path is read under $HOME, as a shell expands it", () => {
+    process.env["HOME"] = root;
+    writeFileSync(join(root, ".npmrc"), TOKEN);
+    expect(createCredentialOracle()("~/.npmrc")).toBe(true);
+    writeFileSync(join(root, ".npmrc"), REGISTRY_ONLY);
+    expect(createCredentialOracle()("$HOME/.npmrc")).toBe(false);
 });
 
-// Every case here is undefined, not false: the class stays exactly where the classifier's pattern put it.
-describe("the answer that changes nothing", () => {
-    test("a path the shell has not finished with", () => {
-        const oracle = createCredentialOracle(root);
-        for (const path of ["/tmp/*/.env", "$CONFIG_DIR/.npmrc", "$(pwd)/.env", "/tmp/{a,b}/.env"]) {
-            expect(oracle(path), path).toBeUndefined();
-        }
-    });
-
-    test("a remote path, which does not exist here for the wrong reason", () => {
-        const oracle = createCredentialOracle(root);
-        for (const path of ["host:~/.ssh/id_rsa", "deploy@host:/home/deploy/.npmrc"]) {
-            expect(oracle(path), path).toBeUndefined();
-        }
-    });
-
-    test("a directory", () => {
-        mkdirSync(join(root, ".ssh"));
-        expect(createCredentialOracle()(join(root, ".ssh"))).toBeUndefined();
-    });
-
-    test("a relative path with no tree to resolve it against", () => {
-        expect(createCredentialOracle()(".env")).toBeUndefined();
-    });
-
-    // Binary isn't judged as text, so a DER key reads as unreadable rather than as "nothing in here" (false).
-    test("a file that is not text", () => {
-        writeFileSync(join(root, "id_rsa"), Buffer.from([0x30, 0x82, 0x00, 0x04, 0xa1]));
-        expect(createCredentialOracle()(join(root, "id_rsa"))).toBeUndefined();
-    });
-
-    test("a file too large to be one of these", () => {
-        writeFileSync(join(root, ".env"), "PORT=3000\n".repeat(40_000));
-        expect(createCredentialOracle()(join(root, ".env"))).toBeUndefined();
-    });
+test("a directory, a path the shell has not finished with, one on another host and one with no tree to stand in are not guessed at", () => {
+    mkdirSync(join(root, ".ssh"));
+    const oracle = createCredentialOracle(root);
+    for (const path of [".ssh", "/tmp/*/.env", "$CONFIG_DIR/.npmrc", "$(pwd)/.env", "/tmp/{a,b}/.env", "host:~/.ssh/id_rsa", "deploy@host:/home/deploy/.npmrc"]) {
+        expect(oracle(path), path).toBeUndefined();
+    }
+    expect(createCredentialOracle()(".env")).toBeUndefined();
 });

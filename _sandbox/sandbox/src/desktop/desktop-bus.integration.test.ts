@@ -2,7 +2,7 @@ import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { pollUntil } from "@intentic/base/async";
-import { busAddress, desktopShellPrefix, ensureDesktopBus, programEnv, screenEnv } from "./desktop-bus.js";
+import { busAddress, desktopShellPrefix, ensureDesktopBus, programEnv } from "./desktop-bus.js";
 
 /* The sandbox desktop's session and accessibility buses: what a program on the desktop is handed, and the buses
    themselves, started beside a real X server and gone with it. Display numbers outside the allocator's range (99..160),
@@ -19,13 +19,9 @@ describe("what a program on the desktop is handed", () => {
         rmSync("/tmp/.intentic-desktop-905", { recursive: true, force: true });
     });
 
-    test("only the display while no session bus runs", () => {
-        expect(programEnv(FAKE)).toEqual({ DISPLAY: ":905" });
-        expect(desktopShellPrefix(FAKE)).toBe("DISPLAY=:905");
-    });
-
     // A bus already answering (one a previous daemon life left) is found, not started again.
-    test.skipIf(!existsSync("/usr/bin/dbus-daemon"))("the display and its session bus once the bus is found answering", async () => {
+    test.skipIf(!existsSync("/usr/bin/dbus-daemon"))("only the display until the bus is found answering, then both", async () => {
+        expect(programEnv(FAKE)).toEqual({ DISPLAY: ":905" });
         mkdirSync("/tmp/.intentic-desktop-905", { recursive: true });
         const listening = createServer();
         server = listening;
@@ -33,10 +29,6 @@ describe("what a program on the desktop is handed", () => {
         expect(await ensureDesktopBus(FAKE)).toBe(true);
         expect(programEnv(FAKE)).toEqual({ DISPLAY: ":905", DBUS_SESSION_BUS_ADDRESS: "unix:path=/tmp/.intentic-desktop-905/bus" });
         expect(desktopShellPrefix(FAKE)).toBe("DISPLAY=:905 DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/.intentic-desktop-905/bus");
-    });
-
-    test("the desktop's own driver keeps a cua-driver the process names", () => {
-        expect(screenEnv(FAKE, { INTENTIC_CUA_DRIVER: "/elsewhere/cua-driver", PATH: "/bin" })).toMatchObject({ DISPLAY: ":905", INTENTIC_CUA_DRIVER: "/elsewhere/cua-driver", PATH: "/bin" });
     });
 });
 

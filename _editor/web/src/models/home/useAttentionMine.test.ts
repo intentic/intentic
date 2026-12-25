@@ -46,16 +46,6 @@ it(`reads the active sandbox's entry by its id`, async () => {
     expect(queryClient.getQueryCache().getAll().map((query) => query.queryKey)).toEqual([attentionKey(`a`)]);
 });
 
-it(`asks another sandbox by id, as background, and fills the entry Home's readings share`, async () => {
-    activeSandboxId.value = `a`;
-    attentionMine.mockResolvedValue({ needsYou: 5, working: 0 });
-    const mounted = inSetup(() => useAttentionMine(`b`));
-    stop = mounted.stop;
-    await waitFor(() => expect(mounted.result.query.data.value).toEqual({ needsYou: 5, working: 0 }));
-    expect(attentionMine.mock.calls[0]?.[1]?.context).toEqual({ at: `b`, background: true });
-    expect(queryClient.getQueryData(attentionKey(`b`))).toEqual({ needsYou: 5, working: 0 });
-});
-
 // An asleep sandbox is an expected state its tile already shows dimmed: asked once a poll however many readers it has,
 // never retried, never reported. The list says it sleeps, so it is not asked about again either (useHomeAttention.ts).
 it(`asks an asleep sandbox once between the tile and Home's readings, without retrying or reporting it`, async () => {

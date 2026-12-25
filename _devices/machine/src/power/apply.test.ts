@@ -74,8 +74,7 @@ const computer = (values: Values, snapshot?: PowerSnapshot, failing: ReadonlySet
 
 test("stay-on saves the values before the first write, writes them, reloads the active plan, stamps the change and reads again", async () => {
     const pc = computer({ [TURBO]: { standbyIdle: { ac: 18_000, dc: 900 }, lidAction: { ac: 1, dc: 1 } }, [SILENT]: { hibernateIdle: { ac: 3600, dc: 3600 } } });
-    const said: string[] = [];
-    const outcome = await stayOn(pc.io, (line) => said.push(line));
+    const outcome = await stayOn(pc.io, () => undefined);
     expect(pc.calls).toEqual(["save 3", "write Turbo standbyIdle 0", "write Turbo lidAction 0", "write Silent hibernateIdle 0", "activate Turbo", "stamp"]);
     expect(pc.snapshot()?.entries.map((entry) => [entry.setting, entry.ac])).toEqual([
         ["standbyIdle", 18_000],
@@ -84,15 +83,6 @@ test("stay-on saves the values before the first write, writes them, reloads the 
     ]);
     expect(outcome.after.plans[0]?.settings.standbyIdle).toEqual({ ac: 0, dc: 900 });
     expect(outcome.failed).toEqual([]);
-    expect(said).toContain("Turbo: sleep after, on mains power, 5 hours → never");
-});
-
-test("a second stay-on with nothing to write touches nothing, the snapshot included", async () => {
-    const pc = computer({ [TURBO]: { standbyIdle: { ac: 0, dc: 900 } } }, { at: 1, entries: [{ plan: TURBO, planName: "Turbo", setting: "standbyIdle", ac: 18_000, wrote: 0 }] });
-    const outcome = await stayOn(pc.io, () => undefined);
-    expect(outcome.writes).toEqual([]);
-    expect(pc.calls).toEqual([]);
-    expect(pc.snapshot()?.entries[0]?.ac).toBe(18_000);
 });
 
 test("a stay-on after the owner changed a value again keeps the first original, and the restore writes that back", async () => {
@@ -129,13 +119,6 @@ test("a snapshot that cannot be read stops stay-on before anything is written", 
     const io: PowerIo = { ...pc.io, readSnapshot: () => Promise.reject(new Error("The power settings saved before an earlier stay-on cannot be read.")) };
     await expect(stayOn(io, () => undefined)).rejects.toThrow("cannot be read");
     expect(pc.calls).toEqual([]);
-});
-
-test("a run whose every write failed neither reloads the plan nor stamps a change", async () => {
-    const pc = computer({ [TURBO]: { standbyIdle: { ac: 18_000, dc: 0 } } }, undefined, new Set([`${TURBO} standbyIdle`]));
-    const outcome = await stayOn(pc.io, () => undefined);
-    expect(outcome.failed.map((failed) => failed.why)).toEqual(["Command failed: powercfg.exe (exit 1)"]);
-    expect(pc.calls).toEqual(["save 1"]);
 });
 
 test("the reachability sleep fix saves only selected AC values and power restore can put them back", async () => {

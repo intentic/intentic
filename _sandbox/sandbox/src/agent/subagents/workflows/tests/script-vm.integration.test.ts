@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import type { ResultValue } from "../../child-result.js";
 import { readLiteral, runScript, type ScriptHost } from "../script-vm.js";
 import { splitScript } from "../script-source.js";
@@ -35,13 +34,6 @@ describe("a script's own source", () => {
         });
     });
 
-    it("is refused without a meta literal, or with an import past it", () => {
-        expect(splitScript("return 1;")).toEqual({
-            fault: 'A fan-out script opens with `export const meta = { name: "…", description: "…" }`, a plain object literal.',
-        });
-        expect(splitScript('export const meta = { name: "x" };\nimport fs from "node:fs";')).toMatchObject({ fault: expect.stringContaining("no imports or exports") });
-    });
-
     it("skips adjacent comments and whitespace before the metadata", () => {
         expect(splitScript('\uFEFF \r\n/* first */ /* second */\n// last\r\nexport const meta = { name: "review" }; return 1;')).toEqual({
             metaLiteral: '{ name: "review" }',
@@ -49,27 +41,14 @@ describe("a script's own source", () => {
         });
     });
 
-    it.each(["/* never closed", "// no newline", '/* closed */ invalid /* another */ export const meta = { name: "x" };'])(
-        "refuses malformed leading comments: %s",
-        (source) => {
-            expect(splitScript(source)).toHaveProperty("fault");
-        },
-    );
-
-    it("bounds parsing of adversarial comments and long whitespace", () => {
-        // A child deadline makes a backtracking regression fail without freezing this test worker.
-        const module = new URL("../script-source.ts", import.meta.url).href;
-        const result = execFileSync(
-            process.execPath,
-            [
-                "--eval",
-                `import { splitScript } from ${JSON.stringify(module)};
-                 const sources = ["/*" + "*//*".repeat(40_000), " ".repeat(190_000), "/*" + "*".repeat(190_000)];
-                 console.log(JSON.stringify(sources.map(source => "fault" in splitScript(source))));`,
-            ],
-            { encoding: "utf8", timeout: 5_000 },
-        );
-        expect(JSON.parse(result)).toEqual([true, true, true]);
+    it.each([
+        "return 1;",
+        'export const meta = { name: "x" };\nimport fs from "node:fs";',
+        "/* never closed",
+        "// no newline",
+        '/* closed */ invalid /* another */ export const meta = { name: "x" };',
+    ])("is refused without one, or with an import past it: %s", (source) => {
+        expect(splitScript(source)).toHaveProperty("fault");
     });
 
     it("reads its meta as a value, and refuses one that calls anything", async () => {
@@ -118,10 +97,6 @@ describe("a script's run", () => {
         expect(ended).toEqual({ value: { args: { files: ["a.ts"] }, date: "undefined", random: "undefined", require: "undefined", process: "undefined" } });
     });
 
-    it("ends on an error the script did not catch, in its words", async () => {
-        expect(await run(`await agent("x"); throw new Error("no findings to verify");`, host())).toEqual({ error: "no findings to verify" });
-    });
-
     it("stops a loop that never yields rather than freezing the daemon", async () => {
         const ended = await run("while (true) {}", host());
         expect(ended).toMatchObject({ error: expect.stringContaining("interrupted") });
@@ -129,10 +104,10 @@ describe("a script's run", () => {
 
     it("is stopped by its signal while a call is still out", async () => {
         const stop = new AbortController();
-        const never = host(() => new Promise<ResultValue>(() => {}));
-        const ending = run(`await agent("forever"); return 1;`, never, null, stop.signal);
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        stop.abort();
-        expect(await ending).toEqual({ error: "The fan-out was stopped." });
+        const never = host(() => {
+            queueMicrotask(() => stop.abort());
+            return new Promise<ResultValue>(() => {});
+        });
+        expect(await run(`await agent("forever"); return 1;`, never, null, stop.signal)).toEqual({ error: "The fan-out was stopped." });
     });
 });

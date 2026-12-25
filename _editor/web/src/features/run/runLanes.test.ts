@@ -1,7 +1,7 @@
 import type { DeviceRun, RepoRunTargets } from "@intentic/sandbox-contract/schemas/run-targets";
 import { RunTargetsFileSchema } from "@intentic/sandbox-contract/schemas/run-targets";
 import { appTargets, runnerPortTarget } from "../../models/preview/previewModel";
-import { type DeviceRunList, hiddenActive, narrowLanes, type RunDevice, type RunLaneInput, runLanesOf, runningCount } from "./runLanes";
+import { hiddenActive, narrowLanes, type RunDevice, runLanesOf, runningCount } from "./runLanes";
 import { SANDBOX } from "./runRows";
 
 // The Apps view's lanes: the sandbox and each computer, what runs on each whoever started it, and what could start there.
@@ -19,7 +19,12 @@ const SHOP = declared(`shop`, [
 ]);
 const GAME = declared(`game`, [{ name: `server`, device: `rog`, artifact: `target/server.exe` }]);
 
+type RunLaneInput = Parameters<typeof runLanesOf>[0];
+type Lists = Record<string, ReturnType<RunLaneInput[`runsOn`]>>;
+
 const ready = (id: string): RunDevice => ({ id, online: true, programs: true, allowed: true });
+
+const asleep = (id: string): RunDevice => ({ ...ready(id), online: false });
 
 const run = (over: Partial<DeviceRun> & Pick<DeviceRun, `device` | `id` | `name`>): DeviceRun => ({
     state: `running`,
@@ -29,7 +34,7 @@ const run = (over: Partial<DeviceRun> & Pick<DeviceRun, `device` | `id` | `name`
     ...over,
 });
 
-const input = (over: Partial<RunLaneInput> & { lists?: Record<string, DeviceRunList> } = {}): RunLaneInput => ({
+const input = (over: Partial<RunLaneInput> & { lists?: Lists } = {}): RunLaneInput => ({
     repos: [
         { repo: `shop`, declared: SHOP, panel: undefined },
         { repo: `game`, declared: GAME, panel: undefined },
@@ -101,7 +106,6 @@ test(`a program no run.json names is listed by its own name, and a failure leads
 });
 
 test(`a computer that cannot take a run keeps a lane while a target waits for it by name, its block named, after those that can`, () => {
-    const asleep = (id: string): RunDevice => ({ id, online: false, programs: true, allowed: true });
     const off = (id: string): RunDevice => ({ ...ready(id), allowed: false });
     const lanes = runLanesOf(input({ devices: [asleep(`rog`), asleep(`z440`), off(`omen`), off(`box`), ready(`zed`)] }));
     expect(lanes.map((lane) => [lane.place, lane.block])).toEqual([
@@ -111,13 +115,6 @@ test(`a computer that cannot take a run keeps a lane while a target waits for it
         [`omen`, `switchOff`],
         [`rog`, `offline`],
     ]);
-});
-
-test(`the sandbox's running apps are active; a computer with nothing in scope to run has no lane`, () => {
-    const live = appTargets(`shop`, [{ app: `web`, command: `pnpm dev`, running: true, healthy: true, installed: true }]);
-    const lanes = runLanesOf(input({ repos: [{ repo: `shop`, declared: declared(`shop`, [{ name: `web`, command: `pnpm dev` }]), panel: undefined }], live }));
-    expect(lanes.map((lane) => lane.place)).toEqual([SANDBOX]);
-    expect(lanes[0]!.active.map((item) => [item.key, item.state])).toEqual([[`shop/web`, `running`]]);
 });
 
 test(`what the sandbox serves that no file names is an app of its own on the sandbox's lane, kept to the scope`, () => {
@@ -166,25 +163,13 @@ test(`one repository picked: its rows and places, and programs no repository is 
     expect(scoped.map((lane) => lane.place)).toEqual([`omen`, `rog`]);
 });
 
-test(`a place with programs installed keeps its lane for its dock, even with nothing a repository declares there`, () => {
-    const asleep = (id: string): RunDevice => ({ id, online: false, programs: true, allowed: true });
+test(`a place with programs installed keeps its lane for its dock, whatever the repositories declare or which is picked`, () => {
+    const docked = new Set([SANDBOX, `z440`]);
     const bare = input({ repos: [], devices: [ready(`omen`), asleep(`z440`)] });
-    expect(runLanesOf(bare).map((lane) => lane.place)).toEqual([]);
-    const docked = runLanesOf({ ...bare, docked: new Set([SANDBOX, `z440`]) });
-    expect(docked.map((lane) => [lane.place, lane.block])).toEqual([
-        [SANDBOX, undefined],
-        [`z440`, `offline`],
-    ]);
-});
-
-test(`a repository picked keeps the places with programs installed: they are the place's, not a repository's`, () => {
-    const lanes = runLanesOf(input({ devices: [ready(`omen`), ready(`rog`)], docked: new Set([SANDBOX]) }));
-    // Nothing of the game's runs in the sandbox, and its lane stays for its dock.
+    expect(runLanesOf(bare)).toEqual([]);
+    expect(runLanesOf({ ...bare, docked }).map((lane) => lane.place)).toEqual([SANDBOX, `z440`]);
+    const lanes = runLanesOf(input({ docked }));
+    // Nothing of the game's runs in the sandbox.
     expect(narrowLanes(lanes, `game`).map((lane) => lane.place)).toEqual([`omen`, `rog`]);
-    const docked = narrowLanes(lanes, `game`, new Set([SANDBOX]));
-    expect(docked.map((lane) => [lane.place, lane.idle.length])).toEqual([
-        [SANDBOX, 0],
-        [`omen`, 0],
-        [`rog`, 1],
-    ]);
+    expect(narrowLanes(lanes, `game`, docked).map((lane) => lane.place)).toEqual([SANDBOX, `omen`, `rog`]);
 });

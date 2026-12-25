@@ -24,7 +24,7 @@ it("places the pointer by the picture's pixels on its box, with the computer's i
 
 it("hides it while this viewer's own pointer moves over the stage and drives, and draws it once that is still", async () => {
     const stage = document.createElement(`div`);
-    const timers: { run: () => void; cancelled: boolean; ms: number }[] = [];
+    jest.useFakeTimers();
     const pointer = ref<{ readonly x: number; readonly y: number } | undefined>({ x: 100, y: 100 });
     const driving = ref(true);
     const hidden = ref(false);
@@ -38,11 +38,6 @@ it("hides it while this viewer's own pointer moves over the stage and drives, an
             box: ref(BOX),
             driving,
             stage: ref(stage),
-            later: (run, ms) => {
-                const timer = { run, ms, cancelled: false };
-                timers.push(timer);
-                return () => (timer.cancelled = true);
-            },
         }),
     )!;
     expect(sprite.value).toEqual({ left: 60, top: 70 });
@@ -54,9 +49,7 @@ it("hides it while this viewer's own pointer moves over the stage and drives, an
     expect(sprite.value).toEqual({ left: 60, top: 70 });
     driving.value = true;
     // Still for OWN_POINTER_MS: the computer's pointer, wherever it moves, is drawn again.
-    const still = timers.at(-1)!;
-    expect([still.ms, still.cancelled]).toEqual([OWN_POINTER_MS, false]);
-    still.run();
+    jest.advanceTimersByTime(OWN_POINTER_MS);
     pointer.value = { x: 200, y: 0 };
     expect(sprite.value).toEqual({ left: 110, top: 20 });
     // The computer hides its pointer: nothing is drawn for it, still or not.
@@ -68,4 +61,5 @@ it("hides it while this viewer's own pointer moves over the stage and drives, an
     stage.dispatchEvent(new Event(`pointerleave`));
     expect(sprite.value).toEqual({ left: 110, top: 20 });
     scope.stop();
+    jest.useRealTimers();
 });

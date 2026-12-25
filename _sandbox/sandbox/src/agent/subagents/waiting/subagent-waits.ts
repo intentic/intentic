@@ -1,8 +1,7 @@
-import { randomUUID } from "node:crypto";
 import type { SubagentSession, SubagentStatus } from "@intentic/sandbox-contract/schemas/terminal";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import { ROSTER, subagentRunning } from "../../../conversations/actor/subagent-roster.js";
-import { type SubagentRecord, WAITERS, wire } from "../subagents.js";
+import { parkOnRoster, type SubagentRecord, WAITERS, wire } from "../subagents.js";
 
 // Where a conversation's children and the waits on them are held: each conversation's actor.
 type Actors = Pick<ConversationActors, "holdings">;
@@ -32,64 +31,45 @@ export interface SubagentsWaitOutcome {
 // What brings a wait on several back before they have all finished.
 const TROUBLE: ReadonlySet<SubagentStatus> = new Set(["blocked", "paused", "failed", "killed"]);
 
-export const waitForSubagents = (actors: Actors, conversationId: string, options: SubagentsWaitOptions): Promise<SubagentsWaitOutcome> =>
-    new Promise((resolve) => {
-        const records = actors.holdings(ROSTER);
-        const waiters = actors.holdings(WAITERS);
-        const waiter = randomUUID();
-        // Fixed at the start: "all" is the children live now, not ones spawned while the wait is parked.
-        const ids =
-            options.targets ??
+export const waitForSubagents = (actors: Actors, conversationId: string, options: SubagentsWaitOptions): Promise<SubagentsWaitOutcome> => {
+    const records = actors.holdings(ROSTER);
+    // Fixed at the start: "all" is the children live now, not ones spawned while the wait is parked.
+    const ids = new Set(
+        options.targets ??
             records
                 .of(conversationId)
                 .filter(subagentRunning)
-                .map((record) => record.id);
-        const watched = (): SubagentRecord[] => records.of(conversationId).filter((record) => (ids.includes(record.id) || (record.agentId !== undefined && ids.includes(record.agentId))));
-        // oxlint-disable-next-line prefer-const -- A later branch assigns and clears this binding.
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const settle = (result: SubagentsWaitOutcome): void => {
-            waiters.drop(waiter);
-            options.signal?.removeEventListener("abort", onAbort);
-            if (timer !== undefined) {
-                clearTimeout(timer);
-            }
-            resolve(result);
-        };
-        const onAbort = (): void => settle({ outcome: "aborted", agents: watched().map(wire) });
-        const evaluate = (): void => {
+                .map((record) => record.id),
+    );
+    const watched = (): SubagentRecord[] => records.of(conversationId).filter((record) => ids.has(record.id) || (record.agentId !== undefined && ids.has(record.agentId)));
+    return parkOnRoster<SubagentsWaitOutcome>(actors, conversationId, options, {
+        look: () => {
             const found = watched();
             if (found.length === 0) {
-                settle({ outcome: "unknown-target", agents: [] });
-                return;
+                return { outcome: "unknown-target", agents: [] };
             }
             // Trouble not yet handed over brings it back at once; one already reported does not bring it back again.
             const trouble = found.find((record) => TROUBLE.has(record.status) && record.reported !== record.status);
             if (trouble !== undefined) {
                 trouble.reported = trouble.status;
-                settle({
+                return {
                     outcome: trouble.status === "blocked" || trouble.status === "paused" ? "blocked" : "failed",
                     matched: wire(trouble),
                     agents: found.map(wire),
-                });
-                return;
+                };
             }
-            if (found.every((record) => !subagentRunning(record) || record.status === "paused")) {
-                for (const record of found) {
-                    record.reported = record.status;
-                }
-                settle({ outcome: "finished", agents: found.map(wire) });
+            if (found.some((record) => subagentRunning(record) && record.status !== "paused")) {
+                return undefined;
             }
-        };
-        if (options.signal?.aborted === true) {
-            resolve({ outcome: "aborted", agents: watched().map(wire) });
-            return;
-        }
-        options.signal?.addEventListener("abort", onAbort, { once: true });
-        timer = setTimeout(() => settle({ outcome: "timeout", agents: watched().map(wire) }), options.timeoutMs);
-        timer.unref();
-        waiters.hold(conversationId, waiter, evaluate);
-        evaluate();
+            for (const record of found) {
+                record.reported = record.status;
+            }
+            return { outcome: "finished", agents: found.map(wire) };
+        },
+        late: () => ({ outcome: "timeout", agents: watched().map(wire) }),
+        aborted: () => ({ outcome: "aborted", agents: watched().map(wire) }),
     });
+};
 
 /** Every parent conversation currently parked inside `subagents.wait`. While parked it runs nothing until a child moves. */
 export const waitingParentIds = (actors: Actors): ReadonlySet<string> => {

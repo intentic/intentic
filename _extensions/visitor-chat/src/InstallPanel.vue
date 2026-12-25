@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, CopyButton, Icon, Notice, noticeOf, timeAgo } from "@intentic/extension-ui";
+import { Button, CopyButton, Icon, messageOr, Notice, noticeOf, timeAgo } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
@@ -46,7 +46,7 @@ const allowOrigin = async (origin: string): Promise<void> => {
         const { runs: _runs, nextRun: _nextRun, ...automation } = current;
         await save.mutateAsync({ ...automation, trigger: { ...current.trigger, allowedOrigins: [...(current.trigger.allowedOrigins ?? []), origin] } });
     } catch (err) {
-        addError.value = err instanceof Error ? err.message : t(`installPanel.couldntAddSite`);
+        addError.value = messageOr(err, t(`installPanel.couldntAddSite`));
     } finally {
         adding.value = undefined;
     }

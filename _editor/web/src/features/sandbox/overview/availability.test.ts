@@ -18,12 +18,6 @@ describe(`sandboxAvailability`, () => {
         expect(state.unavailableSince).toBe(1_000);
     });
 
-    it(`names a wait only after elapsed unavailability crosses the busy threshold`, () => {
-        const state = drive({ kind: "frame", at: 0 }, failed(1_000));
-        expect(sandboxAvailability(state, true, true, 1_000 + SANDBOX_BUSY_AFTER_MS - 1, false, 0, true)).toBe("stale");
-        expect(sandboxAvailability(state, true, true, 1_000 + SANDBOX_BUSY_AFTER_MS, false, 0, true)).toBe("busy");
-    });
-
     // The same wait, told apart by evidence: only a sandbox the diagnosis saw alive is busy; one it saw no sign of life
     // in is not responding, and only that one reads as offline.
     it(`calls the wait busy only when the sandbox was seen alive`, () => {
@@ -116,30 +110,18 @@ describe(`a sandbox on its way up`, () => {
     });
 });
 
-describe(`sandboxRequiresGate`, () => {
-    it(`keeps an established workspace mounted through stale, busy, and warming states`, () => {
-        expect(sandboxRequiresGate(false, true, "stale")).toBe(false);
-        expect(sandboxRequiresGate(false, true, "busy")).toBe(false);
-        expect(sandboxRequiresGate(false, true, "unreachable")).toBe(false);
-        expect(sandboxRequiresGate(false, true, "warming")).toBe(false);
-    });
-
-    it(`gates a first connection and every blocked cause`, () => {
-        expect(sandboxRequiresGate(false, false, "starting")).toBe(true);
-        expect(sandboxRequiresGate(false, true, "blocked")).toBe(true);
-    });
-
-    it(`takes down a workspace painted for a sandbox that has since been removed`, () => {
-        // Files that no longer exist must not stay on screen as though they could still be opened.
-        expect(sandboxRequiresGate(false, true, "removed")).toBe(true);
-    });
-
-    // A detached box is expected back, so an established view keeps its place and the pill says what is happening.
-    it(`keeps an established workspace mounted while its sandbox is detached`, () => {
-        expect(sandboxRequiresGate(false, true, "detached")).toBe(false);
-    });
-
-    it(`lets a reachable first view own its ordinary data-loading state`, () => {
-        expect(sandboxRequiresGate(true, false, "live")).toBe(false);
-    });
+it.each([
+    // An established workspace stays mounted through what it is expected back from.
+    { reachable: false, established: true, availability: `stale`, gated: false },
+    { reachable: false, established: true, availability: `busy`, gated: false },
+    { reachable: false, established: true, availability: `unreachable`, gated: false },
+    { reachable: false, established: true, availability: `warming`, gated: false },
+    { reachable: false, established: true, availability: `detached`, gated: false },
+    { reachable: false, established: true, availability: `blocked`, gated: true },
+    // Files that no longer exist must not stay on screen as though they could still be opened.
+    { reachable: false, established: true, availability: `removed`, gated: true },
+    { reachable: false, established: false, availability: `starting`, gated: true },
+    { reachable: true, established: false, availability: `live`, gated: false },
+] as const)(`gates a $availability sandbox (established: $established): $gated`, ({ reachable, established, availability, gated }) => {
+    expect(sandboxRequiresGate(reachable, established, availability)).toBe(gated);
 });

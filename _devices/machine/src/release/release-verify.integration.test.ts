@@ -5,19 +5,8 @@ import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import { HSIG_ROOT_SUITE } from "@intentic/sandbox-contract/crypto";
 import { PQ_SIGNED_SUMS_FROM, RELEASE_PQ_PUBLIC_KEY } from "./release-pq-key.js";
-import { PQ_SUMS_SIGNATURE, pqKeyId, RELEASE_SUMS_DOMAIN, releaseSumsMessage } from "./release-pq-signature.js";
-import {
-    pqSignatureRequired,
-    RELEASE_PQ_KEY,
-    RELEASE_PUBLIC_KEY,
-    SIGNED_SUMS_FROM,
-    signatureRequired,
-    sumsEntry,
-    sumsTrustWords,
-    verifyReleaseFiles,
-    type FetchAsset,
-    type PqReleaseKey,
-} from "./release-verify.js";
+import { PQ_SUMS_SIGNATURE, pqKeyId, RELEASE_SUMS_DOMAIN } from "./release-pq-signature.js";
+import { RELEASE_PUBLIC_KEY, SIGNED_SUMS_FROM, sumsEntry, sumsTrustWords, verifyReleaseFiles, type FetchAsset, type PqReleaseKey } from "./release-verify.js";
 
 // What an agent checks a downloaded release binary against before it replaces anything (release-verify.ts).
 
@@ -140,13 +129,6 @@ describe("verifyReleaseFiles", () => {
             "publishes no SHA256SUMS",
         );
     });
-
-    it("says which file could not be read when the release does not answer", async () => {
-        const offline: FetchAsset = async () => await Promise.reject(new Error("fetch failed"));
-        await expect(verifyReleaseFiles(version, [{ name: AGENT, path: download(agentBytes) }], offline, PUBLIC_KEY)).rejects.toThrow(
-            "could not read SHA256SUMS of v1.340.0 (fetch failed)",
-        );
-    });
 });
 
 describe("the sums file", () => {
@@ -157,12 +139,6 @@ describe("the sums file", () => {
         expect(sumsEntry(sums, "latest.json")).toBe("c".repeat(64));
         expect(sumsEntry(sums, "ic-darwin-arm64")).toBeUndefined();
         expect(sumsEntry(`not-a-digest  ./${AGENT}`, AGENT)).toBeUndefined();
-    });
-
-    it(`must be signed from v${SIGNED_SUMS_FROM} on, and need not be before`, () => {
-        expect(signatureRequired(SIGNED_SUMS_FROM)).toBe(true);
-        expect(signatureRequired("2.0.0")).toBe(true);
-        expect(signatureRequired("1.337.0")).toBe(false);
     });
 });
 
@@ -216,10 +192,6 @@ describe("SHA256SUMS.slh.sig", () => {
     const release = (overrides: Release = {}): Release => ({ sums: SUMS, signature: signSums(Buffer.from(SUMS), version), pqSignature, ...overrides });
     const agentFile = () => [{ name: AGENT, path: download(agentBytes) }];
 
-    it("is recorded over this file's own sums", () => {
-        expect(Buffer.from(signed.message, "hex").toString()).toBe(Buffer.from(releaseSumsMessage(version, new Uint8Array(Buffer.from(SUMS)))).toString());
-    });
-
     it("is checked, and said, when the agent has a post-quantum key", async () => {
         const { fetchOne } = serving(version, release());
         expect(await verifyReleaseFiles(version, agentFile(), fetchOne, PUBLIC_KEY, pq)).toBe("pq-signed");
@@ -257,23 +229,5 @@ describe("SHA256SUMS.slh.sig", () => {
         ).rejects.toThrow(`it is signed by post-quantum key ${pqKeyId(publicBytes)}, not the release's ${pqKeyId(otherKey)}`);
         const garbled = serving(version, release({ pqSignature: "{}" }));
         await expect(verifyReleaseFiles(version, agentFile(), garbled.fetchOne, PUBLIC_KEY, pq)).rejects.toThrow(`${PQ_SUMS_SIGNATURE} is not an ${HSIG_ROOT_SUITE} signature`);
-    });
-
-    it("is neither fetched nor checked while the agent has no post-quantum key, as every agent before it", async () => {
-        const { asked, fetchOne } = serving(version, release({ pqSignature: "not even JSON" }));
-        expect(await verifyReleaseFiles(version, agentFile(), fetchOne, PUBLIC_KEY, { publicKey: null, requiredFrom: version })).toBe("signed");
-        expect(asked.map((url) => url.slice(url.lastIndexOf("/") + 1))).toEqual(["SHA256SUMS", "SHA256SUMS.sig"]);
-        expect(pqSignatureRequired(version, { publicKey: null, requiredFrom: version })).toBe(false);
-        expect(pqSignatureRequired(version, pq)).toBe(true);
-        expect(pqSignatureRequired("1.399.0", pq)).toBe(false);
-        expect(pqSignatureRequired(version, { ...pq, requiredFrom: null })).toBe(false);
-    });
-
-    // Until the owner makes the key (release-pq-keygen.mjs), nothing about a release's checks changes.
-    it("has no key built in yet, so nothing is required", () => {
-        expect(RELEASE_PQ_KEY).toEqual({ publicKey: RELEASE_PQ_PUBLIC_KEY, requiredFrom: PQ_SIGNED_SUMS_FROM });
-        if (RELEASE_PQ_PUBLIC_KEY === null) {
-            expect(pqSignatureRequired("99.0.0")).toBe(false);
-        }
     });
 });

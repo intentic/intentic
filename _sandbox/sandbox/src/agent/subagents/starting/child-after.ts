@@ -4,11 +4,11 @@ import type { WorkspaceEvent } from "@intentic/sandbox-contract/schemas/automati
 import type { Services } from "../../../composition.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import { childBusy, ROSTER, subagentRunning } from "../../../conversations/actor/subagent-roster.js";
+import { wakeParent } from "../../../conversations/land/child-lands.js";
 import { holdsChildren, recordedTargetOf } from "../../../conversations/land/land-target.js";
 import type { LandStanding } from "../../../conversations/land/standing.js";
-import { conversationProfile, isIsolated, type PersistedAgent } from "../../../conversations/registry/agents-store.js";
-import { deliverWake } from "../../../seams/wake-delivery.js";
-import { CHILDREN, onChildSettled, parentOf } from "../child-records.js";
+import { isIsolated, type PersistedAgent } from "../../../conversations/registry/agents-store.js";
+import { CHILDREN, childStatusOf, onChildSettled, parentOf } from "../child-records.js";
 import { noteSpawnedChild } from "../subagents.js";
 
 /* A START THAT WAITS FOR ITS SIBLINGS. Parents sequenced their children by hand: one child stopped at its own step 6
@@ -60,7 +60,12 @@ const spawnedBy = (actors: Actors, parentId: string, id: string): boolean => {
 // exist already, none of which can name the one being spawned, so a spawn cannot close a circle; this guards the waits
 // already filed, which a boot rebuilds from files.
 const circleFrom = (actors: Actors, from: readonly string[]): readonly string[] | undefined => {
+    // Walked whole already, with no circle below: siblings waiting in layers would otherwise be walked once per path.
+    const clear = new Set<string>();
     const visit = (id: string, path: readonly string[]): readonly string[] | undefined => {
+        if (clear.has(id)) {
+            return undefined;
+        }
         if (path.includes(id)) {
             return [...path.slice(path.indexOf(id)), id];
         }
@@ -70,6 +75,7 @@ const circleFrom = (actors: Actors, from: readonly string[]): readonly string[] 
                 return found;
             }
         }
+        clear.add(id);
         return undefined;
     };
     return from.map((id) => visit(id, [])).find((found) => found !== undefined);
@@ -118,14 +124,15 @@ export const prerequisiteOf = (actors: Actors, agents: AfterAgents, id: string):
     if (kid !== undefined && childBusy(actors, id, kid)) {
         return { kind: "working" };
     }
-    if (row === undefined) {
-        return kid === undefined ? { kind: "ended", stands: "gone" } : { kind: "working" };
-    }
-    if (subagentRunning(row)) {
+    if (row !== undefined && subagentRunning(row)) {
         return { kind: "working" };
     }
-    if (row.status !== "completed") {
-        return { kind: "ended", stands: row.status === "killed" ? "cancelled" : "failed" };
+    const status = childStatusOf(actors, id);
+    if (status === undefined) {
+        return kid === undefined ? { kind: "ended", stands: "gone" } : { kind: "working" };
+    }
+    if (status !== "completed") {
+        return { kind: "ended", stands: status === "killed" ? "cancelled" : "failed" };
     }
     return workIn(agents, id) ? { kind: "in" } : { kind: "held" };
 };
@@ -170,19 +177,6 @@ interface Waiting extends AfterWaiter {
 
 const WAITING = new Map<string, Waiting>();
 let listening: (() => void) | undefined;
-
-// Said into the parent's live turn, else a turn of its own: only the parent can unblock the child. Never throws.
-const tellParent = async (services: AfterServices, parent: string, words: string): Promise<void> => {
-    const entry = services.agents.entry(parent);
-    if (entry === undefined || entry.archivedAt !== undefined) {
-        return;
-    }
-    try {
-        await deliverWake({ turns: services.turns }, { conversationId: parent, prompt: words, voice: "sandbox", source: "subagents", profile: conversationProfile(entry) });
-    } catch (error) {
-        services.logger.warn({ err: error, parent }, "subagents: a child waiting for its siblings could not be said to its parent");
-    }
-};
 
 // Starts the child once every sibling's work is in; else keeps its row saying what holds it, and answers what newly
 // keeps it waiting for its parent (said once per sibling and standing), or undefined when nothing new does.
@@ -242,7 +236,7 @@ const recheck = (siblingId: string): void => {
         for (const waiting of [...WAITING.values()].filter((each) => each.after.includes(siblingId))) {
             const news = look(waiting);
             if (news !== undefined) {
-                void tellParent(waiting.services, waiting.parent, stuckNews(waiting.services, waiting, news));
+                void wakeParent(waiting.services, waiting.parent, stuckNews(waiting.services, waiting, news));
             }
         }
     });
@@ -260,7 +254,7 @@ export const waitForSiblings = (services: AfterServices, waiter: AfterWaiter, sa
     if (news === undefined || !sayNow) {
         return news?.map(blockerWords).join("; ");
     }
-    void tellParent(services, waiter.parent, stuckNews(services, waiter, news));
+    void wakeParent(services, waiter.parent, stuckNews(services, waiter, news));
     return undefined;
 };
 

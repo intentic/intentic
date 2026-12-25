@@ -82,28 +82,19 @@ export interface RemoteCursorOptions {
     // This viewer drives the computer (its pointer is the computer's while it moves).
     readonly driving: Ref<boolean>;
     readonly stage: Ref<HTMLElement | null>;
-    // Seams for a test: the clock and the timer the stillness waits on.
-    readonly now?: () => number;
-    readonly later?: (run: () => void, ms: number) => () => void;
 }
 
-const timeout = (run: () => void, ms: number): (() => void) => {
-    const timer = window.setTimeout(run, ms);
-    return () => window.clearTimeout(timer);
-};
-
 export const useRemoteCursor = (options: RemoteCursorOptions): ComputedRef<Sprite | undefined> => {
-    const later = options.later ?? timeout;
     // This viewer's own pointer moved over the stage lately: the computer's pointer is that one.
     const ownMoving = ref(false);
-    let still: (() => void) | undefined;
+    let still: number | undefined;
     const moved = (): void => {
         ownMoving.value = true;
-        still?.();
-        still = later(() => (ownMoving.value = false), OWN_POINTER_MS);
+        window.clearTimeout(still);
+        still = window.setTimeout(() => (ownMoving.value = false), OWN_POINTER_MS);
     };
     const left = (): void => {
-        still?.();
+        window.clearTimeout(still);
         ownMoving.value = false;
     };
     watch(
@@ -117,7 +108,7 @@ export const useRemoteCursor = (options: RemoteCursorOptions): ComputedRef<Sprit
         { immediate: true },
     );
     onScopeDispose(() => {
-        still?.();
+        window.clearTimeout(still);
         options.stage.value?.removeEventListener(`pointermove`, moved);
         options.stage.value?.removeEventListener(`pointerleave`, left);
     });

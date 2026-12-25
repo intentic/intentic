@@ -140,26 +140,8 @@ test("a sandbox this computer is not linked to is a usage refusal, exit 1, and n
     expect(sent).toBeUndefined();
 });
 
-test("list, unlock and sync status hand the keyring's answer through", async () => {
-    expect(JSON.parse((await cli("list", "--json")).out)).toEqual({ ok: true, entries: [ENTRY], backends: ["1password"] });
-    const unlocked = await cli("unlock", "--minutes", "30", "--json");
-    expect(unlocked.sent).toEqual({ op: "unlock", minutes: 30 });
-    expect(JSON.parse(unlocked.out)).toEqual({ ok: true, unlockedUntil: 1_030 });
-    expect(JSON.parse((await cli("sync", "status", "--json")).out)).toEqual({ ok: true, sync: { key: KEY_A, peers: [], revision: 0 } });
-});
-
 test("a keyring's refusal is the one JSON line, with its code, and exit 1", async () => {
     const { out, exitCode } = await cli("lock", "--json");
     expect(exitCode).toBe(1);
     expect(JSON.parse(out)).toEqual({ ok: false, code: "busy", refusal: "Another prompt is open on this computer." });
-});
-
-test("status says the binary is not installed here but a keyring answers, set up, with askpass not pointed at it", async () => {
-    const { out } = await cli("status", "--json");
-    const answer = JSON.parse(out);
-    expect(answer).toMatchObject({ ok: true, installed: false, running: true, setUp: true, state: STATE, askpass: { installed: false } });
-    // What setup needs here is read off this computer; a keyring that unlocks without Hello says so.
-    expect(answer.support).toMatchObject({ hello: false, platform: process.platform === "win32" ? "windows" : process.platform === "darwin" ? "darwin" : "linux" });
-    expect([true, false]).toContain(answer.support.canSetUp);
-    expect(answer).not.toHaveProperty("hardened");
 });

@@ -31,13 +31,14 @@ export const opensWithBrief = (kid: Pick<ChildRecord, "spec">, started: Pick<Dom
 
 // The frames that are the model's own answer: its words, its thinking, a tool it called. A sub-delegation's are not.
 const ANSWERS: ReadonlySet<AgentEvent["kind"]> = new Set(["delta", "thinking", "tool_call"]);
+export const isAnswer = (event: AgentEvent): boolean => ANSWERS.has(event.kind) && !("parentToolUseId" in event && event.parentToolUseId !== undefined);
 
 /**
  * Notes the brief as read on the first answer of a turn that carried it; answers whether that changed the record, for
  * the caller to write it down.
  */
 export const takeBriefRead = (kid: ChildRecord, carried: boolean, event: AgentEvent): boolean => {
-    if (kid.briefRead === true || !carried || !ANSWERS.has(event.kind) || ("parentToolUseId" in event && event.parentToolUseId !== undefined)) {
+    if (kid.briefRead === true || !carried || !isAnswer(event)) {
         return false;
     }
     kid.briefRead = true;

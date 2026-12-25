@@ -38,22 +38,13 @@ export interface ChatList {
     readonly partners: readonly ChatPartner[];
 }
 
-const groupBy = <T>(items: readonly T[], keyOf: (item: T) => string): ReadonlyMap<string, readonly T[]> => {
-    const groups = new Map<string, T[]>();
-    for (const item of items) {
-        const key = keyOf(item);
-        groups.set(key, [...(groups.get(key) ?? []), item]);
-    }
-    return groups;
-};
-
 const newest = (...moments: readonly (number | undefined)[]): number => Math.max(0, ...moments.filter((at) => at !== undefined));
 
 /** The contacts page's list: requests first, then each partner by its latest activity. `read` is undefined until the contacts are. */
 export const chatList = (read: readonly S2sContact[] | undefined, threads: readonly S2sThreadSummary[], tasks: readonly S2sContactTask[]): ChatList => {
     const contacts = read ?? [];
-    const byPartner = groupBy(threads, (thread) => thread.contact);
-    const tasksBy = groupBy(tasks, (task) => task.contact);
+    const byPartner = Map.groupBy(threads, (thread) => thread.contact);
+    const tasksBy = Map.groupBy(tasks, (task) => task.contact);
     const partnerOf = (id: string, name: string, contact: S2sContact | undefined): ChatPartner => {
         const own = byPartner.get(id) ?? [];
         const latest = own.toSorted((a, b) => b.last.at - a.last.at)[0];

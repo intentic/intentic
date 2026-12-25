@@ -187,10 +187,10 @@ export const newSandboxTileShown = (route: HomeAddress, run: RunOnScreen | undef
     run !== undefined && run.pressed.value && !newSandboxDialogShown(route, run);
 
 /** Where the new sandbox stands, as its tile wears it. */
-export type NewSandboxPhase = `draft` | `running` | `asking` | `failed` | `opening`;
+type NewSandboxPhase = `draft` | `running` | `asking` | `failed` | `opening`;
 
 /** What a reading is made of: the run's own refs, read flat. */
-export interface NewSandboxFacts {
+interface NewSandboxFacts {
     readonly pressed: boolean;
     readonly opening: boolean;
     readonly started: `here` | `machine` | `hosted` | `command` | `attach` | undefined;
@@ -200,7 +200,7 @@ export interface NewSandboxFacts {
     /** The machine running the command said what broke. */
     readonly commandFailed?: boolean;
     readonly report: Pick<DesktopSetupReport, `state` | `percent` | `waitingFor`> | undefined;
-    /** How full the run is by its own gauge (newSandboxGauge.ts), whichever way it runs; the app's report stands in without one. */
+    /** How full the run is by its own gauge (newSandboxGauge.ts), whichever way it runs. */
     readonly percent?: number | undefined;
 }
 
@@ -237,7 +237,7 @@ export const newSandboxPhase = (facts: NewSandboxFacts): NewSandboxPhase => {
 };
 
 /** The tile's line under its name, in the hover and its accessible name; the run's own percent while it gives one. */
-export const newSandboxNote = (phase: NewSandboxPhase, facts: Pick<NewSandboxFacts, `started` | `report` | `percent`>): string => {
+const newSandboxNote = (phase: NewSandboxPhase, facts: Pick<NewSandboxFacts, `started` | `percent`>): string => {
     switch (phase) {
         case `draft`:
             return t(`home.newSandbox.tile.draft`);
@@ -248,8 +248,7 @@ export const newSandboxNote = (phase: NewSandboxPhase, facts: Pick<NewSandboxFac
         case `failed`:
             return facts.started === undefined ? t(`home.newSandbox.tile.refused`) : t(`home.newSandbox.tile.failed`);
         default: {
-            const fromApp = facts.started === `here` && facts.report?.state === `running` ? Math.round(facts.report.percent) : undefined;
-            const percent = facts.percent ?? fromApp;
+            const { percent } = facts;
             return percent === undefined || percent <= 0
                 ? t(`home.newSandbox.tile.running`)
                 : t(`home.newSandbox.tile.runningPercent`, { percent });
@@ -258,7 +257,7 @@ export const newSandboxNote = (phase: NewSandboxPhase, facts: Pick<NewSandboxFac
 };
 
 /** What the new sandbox's page and tile draw: where it stands, said in a line, under the name it has or will have. */
-export interface NewSandboxReading {
+interface NewSandboxReading {
     readonly phase: NewSandboxPhase;
     readonly note: string;
     readonly name: string;

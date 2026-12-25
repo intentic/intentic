@@ -1,5 +1,5 @@
-import { open, stat } from "node:fs/promises";
-import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
+import { open } from "node:fs/promises";
+import { errorMessage } from "@intentic/base/errors";
 import { pairingRemoteDir, type Pairing } from "../config.js";
 import { asidePrefix } from "../project/adopt.js";
 
@@ -73,9 +73,6 @@ export const prepareFailureIn = (logText: string, pairingKey: string): string | 
 
 // How much of a log is read back for that reason at most: a setup's minute and a half of passes, with room to spare.
 const LOG_TAIL_BYTES = 256 * 1024;
-
-/** The size of a log now, where setup starts reading it back from; 0 for a log not written yet. */
-export const logSizeNow = async (path: string): Promise<number> => (await stat(path).catch(undefinedIfMissing))?.size ?? 0;
 
 /** What a log gained since `from`, at most its last LOG_TAIL_BYTES; empty when it cannot be read, with the reason. */
 export const logSince = async (path: string, from: number): Promise<{ readonly text: string; readonly unread?: string }> => {

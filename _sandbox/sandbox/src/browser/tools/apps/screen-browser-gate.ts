@@ -98,7 +98,12 @@ export const openScreenBrowser = async (gate: ScreenBrowserGate | undefined, soc
     if (policy.sites.length === 0) {
         return { refusal: NO_SITES };
     }
-    let filter: SiteFilterProxy;
+    // Heard from before the filter starts, so a site taken away or a pause while it starts counts too.
+    let filter: SiteFilterProxy | undefined;
+    const unwatch = gate.sites.watch((access) => {
+        policy = policyOf(access);
+        filter?.recheck();
+    });
     try {
         filter = await (gate.startFilter ?? startSiteFilterProxy)({
             upstream: socket,
@@ -108,19 +113,17 @@ export const openScreenBrowser = async (gate: ScreenBrowserGate | undefined, soc
             log: gate.log,
         });
     } catch (error) {
+        unwatch();
         return { refusal: `The browser on the owner's screen did not answer on its DevTools socket (${errorMessage(error)}), so it was not connected.` };
     }
-    const unwatch = gate.sites.watch((access) => {
-        policy = policyOf(access);
-        filter.recheck();
-    });
+    const { endpoint, notes, close } = filter;
     return {
-        socket: filter.endpoint,
+        socket: endpoint,
         sites: policy.sites,
-        notes: filter.notes,
+        notes,
         close: () => {
             unwatch();
-            void filter.close();
+            void close();
         },
     };
 };

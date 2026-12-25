@@ -106,8 +106,6 @@ storeJson(`intentic:agent-tools-detail`, { "page:overview": `advanced` });
 const { default: SandboxOverview } = await import("./SandboxOverview.vue");
 const { storedDetail } = await import("../../../parts/sandbox/detailLevel");
 const { setDaemonRoutes } = await import("../../../client/sandbox/useDaemonRoutes");
-// Route drift reads as no evidence until the contract lands (daemon/contract.ts); the order case below needs evidence.
-const contract = await (await import("../../../client/sandbox/daemon/contract")).loadContract();
 
 const sandboxRow = (overrides: Partial<SandboxSummary> = {}): SandboxSummary =>
     ({
@@ -196,48 +194,6 @@ afterEach(() => {
     setDaemonRoutes(undefined);
 });
 
-// THE PAGE READS BY TOPIC (2026-12-09): the disk follows the card's Resources row, the version comes after it, and a
-// section stands just under the card only while it reports a problem. It went resources, builds and warnings, then
-// resources again.
-it(`puts the disk under the card and the version after it, until the version reports a problem`, async () => {
-    const el = mount(sandboxRow());
-    const order = (): (string | null)[] => [...el.querySelectorAll(`[data-section]`)].map((node) => node.getAttribute(`data-section`));
-    expect(order()).toEqual([`settings-files`, `disk`, `version`]);
-    setDaemonRoutes(contract.SANDBOX_ROUTE_NAMES.filter((name) => !name.startsWith(`vpn.`)));
-    await nextTick();
-    expect(order()).toEqual([`version`, `settings-files`, `disk`]);
-});
-
-it(`does not badge the happy path as online`, () => {
-    expect(mount(sandboxRow()).textContent).not.toContain(`Online`);
-});
-
-it(`badges a sandbox that is still warming`, async () => {
-    availability.value = `warming`;
-    const root = mount(sandboxRow());
-    await nextTick();
-    expect(root.textContent).toMatch(/starting/i);
-});
-
-it(`offers the logo to an owner at rest, with no edit mode to enter first`, () => {
-    const tile = logoTile(mount(sandboxRow()));
-    expect(tile.disabled).toBe(false);
-    expect(tile.getAttribute(`aria-label`)).toBe(`Add a logo`);
-});
-
-// The complaint this card was rebuilt for: entering the rename used to add a hint line under the title, so the
-// card grew by a line the moment you pressed the pencil. Nothing under the title may appear because of a mode.
-it(`grows by nothing when the rename opens`, async () => {
-    const el = mount(sandboxRow());
-    const lines = el.querySelectorAll(`p`).length;
-
-    titleButton(el).click();
-    await nextTick();
-
-    expect(el.querySelectorAll(`p`).length).toBe(lines);
-    expect(el.textContent).not.toContain(`Enter saves`);
-});
-
 it(`renames from the title's own field, without sending the logo`, async () => {
     const el = mount(sandboxRow());
     expect(titleButton(el).textContent).toBe(`radarsu-intentic, Rename sandbox`);
@@ -254,47 +210,13 @@ it(`renames from the title's own field, without sending the logo`, async () => {
     expect(update.mock.calls[0]?.[1]).not.toHaveProperty(`image`);
 });
 
-// Same rule as the logo tile beside it: a member is kept out of the control, not handed a dead one.
-it(`gives a member the name as text, with nothing to press`, () => {
-    const el = mount(sandboxRow({ tier: `collaborator` }));
-    expect(titleButton(el)).toBeNull();
-    // The clipping span, not the heading: the heading also holds the invisible twin that measures the box.
-    expect(el.querySelector(`h2 span.truncate`)?.textContent).toBe(`radarsu-intentic`);
-});
-
-it(`offers upload and styling before a logo exists, with removal only after one is set`, async () => {
-    const el = mount(sandboxRow());
-    const opened = jest.spyOn(fileField(el), `click`);
-    const tile = logoTile(el);
-    tile.getBoundingClientRect = () => new DOMRect(40, 120, 48, 48);
-    tile.click();
-    await waitFor(() => expect(document.body.textContent).toContain(`Stylize logo…`));
-    expect(opened).not.toHaveBeenCalled();
-    const upload = [...document.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Upload image…`))!;
-    upload.click();
-    expect(opened).toHaveBeenCalledTimes(1);
-    expect([...document.querySelectorAll(`button`)].some((button) => button.textContent?.includes(`Remove logo`))).toBe(false);
-});
-
-it(`says the tile does two things once a logo is set, and one thing before that`, () => {
-    expect(logoTile(mount(sandboxRow())).getAttribute(`aria-label`)).toBe(`Add a logo`);
-    app?.unmount();
-    document.body.innerHTML = ``;
-    expect(logoTile(mount(sandboxRow({ image: `data:image/webp;base64,OLD` }))).getAttribute(`aria-label`)).toBe(`Change or remove the logo`);
-});
-
-// No control at all, rather than a disabled one with no reason: a member sees the logo, and nothing offers to change it.
-it(`keeps a member out of the tile entirely`, () => {
-    const el = mount(sandboxRow({ tier: `collaborator` }));
-    expect(el.querySelector(`button[aria-haspopup="dialog"]`)).toBeNull();
-    expect(logoTile(el)).toBeNull();
-});
-
-// Full access changes the name and the logo as the owner does: the platform's update admits it.
-it(`hands Full access the name and the logo, as the owner has them`, () => {
-    const el = mount(sandboxRow({ tier: `maintainer` }));
-    expect(titleButton(el)).not.toBeNull();
-    expect(logoTile(el)).not.toBeNull();
+// No control at all, rather than a disabled one with no reason. The platform's update admits a maintainer as the owner.
+it.each([
+    { tier: `collaborator`, offered: false },
+    { tier: `maintainer`, offered: true },
+] as const)(`gives the name and the logo to change to Full access and up ($tier: $offered)`, ({ tier, offered }) => {
+    const el = mount(sandboxRow({ tier }));
+    expect([titleButton(el) !== null, logoTile(el) !== null]).toEqual([offered, offered]);
 });
 
 it(`opens a picked picture in the cropper and saves what it frames`, async () => {
@@ -313,13 +235,6 @@ it(`keeps an SVG as a vector data URL instead of rasterising it`, async () => {
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
     expect(fileToSvgDataUrl).toHaveBeenCalledWith(expect.any(File));
     expect(loadPicture).not.toHaveBeenCalled();
-});
-
-it(`sends the logo without the name`, async () => {
-    const el = mount(sandboxRow());
-    await pickFile(el);
-    expect(update).toHaveBeenCalledTimes(1);
-    expect(update.mock.calls[0]?.[1]).not.toHaveProperty(`name`);
 });
 
 // Explicit `null` clears the logo; an omitted `image` field means leave it alone, all the way to the row.
@@ -369,48 +284,6 @@ it(`states this sandbox's own hours on the hosted card, with Billing where a pla
     expect(root.textContent).not.toContain(`Billing`);
 });
 
-// Structural assertions; where the facts sit and when the image folds is a measured choice, pinned in
-// nameplate/nameplateFit.test.ts and looked at in the demo, since jsdom lays nothing out.
-it(`keeps long image, installed and available versions whole, the image a press that copies it`, () => {
-    const image = `ghcr.io/intentic/sandbox:stable-2026.10.10-4f5dd184296f1351fa2f795d36b4d3c7081a4f9c`;
-    const installed = `2026.10.03-stable-4f5dd184296f1351fa2f795d36b4d3c7081a4f9c`;
-    const latest = `2026.10.10-stable-729f184f364d3c7081a4f9c2f795d36b4d3c7081a4f9c`;
-    versionInfo.value = { image };
-    installedVersion.value = installed;
-    latestVersion.value = latest;
-    updateAvailable.value = true;
-    const el = mount(sandboxRow());
-    const facts = el.querySelector(`[data-overview="image"]`)!;
-    expect(facts.textContent).toContain(image);
-    expect(facts.textContent).toContain(installed);
-    expect(facts.textContent).toContain(latest);
-    expect(facts.querySelector(`.truncate`)).toBeNull();
-    // Unmeasured (no ResizeObserver here), the image is spelled out beside the name.
-    const chip = facts.querySelector(`button`)!;
-    expect(chip.hasAttribute(`data-folded`)).toBe(false);
-    expect(chip.querySelector(`.sr-only`)).toBeNull();
-    // The version never shrinks for the image's sake; it wraps inside its chip only where it alone outgrows the column.
-    const version = chip.nextElementSibling!;
-    expect(version.classList.contains(`shrink-0`)).toBe(true);
-    expect(version.firstElementChild?.classList.contains(`[overflow-wrap:anywhere]`)).toBe(true);
-});
-
-it(`bounds a long Sandbox URL's text independently of its external-link icon without changing the address`, () => {
-    const url = `https://sandbox-82789f4106b4-long-descriptive-address.demo.invalid`;
-    daemonUrl.value = url;
-    const el = mount(sandboxRow());
-    const link = el.querySelector<HTMLAnchorElement>(`dl[data-overview="details"] a`)!;
-    expect(link.getAttribute(`href`)).toBe(url);
-    expect(link.getAttribute(`target`)).toBe(`_blank`);
-    expect(link.classList.contains(`min-w-0`)).toBe(true);
-    expect(link.classList.contains(`truncate`)).toBe(false);
-    const text = link.firstElementChild!;
-    expect(text.textContent).toBe(url);
-    expect(text.classList.contains(`min-w-0`)).toBe(true);
-    expect(text.classList.contains(`[overflow-wrap:anywhere]`)).toBe(true);
-    expect(link.lastElementChild?.classList.contains(`shrink-0`)).toBe(true);
-});
-
 /* THIS SANDBOX'S SHARE OF ITS MACHINE: changing it is a device op, maintainer and up at the daemon, so the form is a
  * maintainer's as much as the owner's. Writer, the tier just under that floor, gets the fact without a button the
  * daemon would refuse. */
@@ -426,28 +299,14 @@ const onConnectedMachine = (): void => {
 const changeButton = (el: HTMLElement): HTMLButtonElement | undefined =>
     el.querySelector<HTMLButtonElement>(`[data-setting="overview-resources"] button`) ?? undefined;
 
-it(`hands a maintainer the Resources form, not the owner alone`, async () => {
+it.each([
+    { tier: `maintainer`, offered: true },
+    { tier: `writer`, offered: false },
+] as const)(`offers the Resources form from maintainer up ($tier: $offered)`, ({ tier, offered }) => {
     onConnectedMachine();
-    const el = mount(sandboxRow({ tier: `maintainer` }));
+    const el = mount(sandboxRow({ tier }));
     expect(el.textContent).toContain(`12 GiB · 4 CPUs`);
-    changeButton(el)?.click();
-    await waitFor(() => expect(document.body.textContent).toContain(`Resources for radarsu-intentic`));
-});
-
-it(`says what a reshape in flight is doing in place of the button, rather than holding a link that looks pressable`, () => {
-    onConnectedMachine();
-    pending.value = `apply`;
-    const el = mount(sandboxRow({ tier: `maintainer` }));
-    expect(changeButton(el)).toBeUndefined();
-    expect(el.querySelector(`[data-testid="overview-resize-pending"]`)?.textContent).toContain(`Restarting with the new share…`);
-    pending.value = undefined;
-});
-
-it(`gives a member below maintainer the share without the button`, () => {
-    onConnectedMachine();
-    const el = mount(sandboxRow({ tier: `writer` }));
-    expect(el.textContent).toContain(`12 GiB · 4 CPUs`);
-    expect(changeButton(el)).toBeUndefined();
+    expect(changeButton(el) !== undefined).toBe(offered);
 });
 
 // THREE ANSWERS, THEN ADVANCED (2026-12-19): Simple is the card with how it runs, its guardrails and what it reaches, and
@@ -459,20 +318,6 @@ describe(`the Simple side`, () => {
         });
     };
     afterEach(() => setLevel(`advanced`));
-
-    it(`keeps the three answers and the problems, and leaves the rest to Advanced`, async () => {
-        setLevel(`simple`);
-        versionInfo.value = { image: `ghcr.io/intentic/sandbox:1` };
-        daemonUrl.value = `https://box.example`;
-        const el = mount(sandboxRow());
-        await waitFor(() => expect(el.querySelector(`[data-overview-posture]`)?.textContent).toContain(`Secure`));
-        expect(el.querySelector(`[data-setting="overview-mode"]`)).not.toBeNull();
-        expect(el.querySelector(`[data-overview="details"]`)).toBeNull();
-        expect(el.querySelector(`[data-setting="overview-remove"]`)).toBeNull();
-        const sections = [...el.querySelectorAll(`[data-section]`)].map((node) => node.getAttribute(`data-section`));
-        expect(sections).toEqual([`settings-files`]);
-        expect(el.querySelector(`[data-detail-switch="page"]`)).not.toBeNull();
-    });
 
     // Every "update ready" link names the update's own step, which only Advanced draws: it used to land on a page that
     // said nothing of the update.

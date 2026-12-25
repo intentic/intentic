@@ -25,12 +25,12 @@ const open = (sessionId: string, server: string, port: number): string => {
 };
 
 test("a display is released only once the last session on that account has finished", async () => {
-    released.length = 0;
     const first = open("11111111-1111-4111-8111-111111111111", "radarsuspam", 40001);
     const second = open("22222222-2222-4222-8222-222222222222", "radarsuspam", 40002);
     const web = open("33333333-3333-4333-8333-333333333333", "web", 40003);
 
-    // A second conversation is still on this account, so its display must stay up.
+    // A second conversation is still on this account, so its display must stay up, however often the first is closed.
+    await closeBrowserSession(first);
     await closeBrowserSession(first);
     expect(released).toEqual([]);
 
@@ -41,12 +41,4 @@ test("a display is released only once the last session on that account has finis
     // A different server keeps its own display until its own last session ends.
     await closeBrowserSession(web);
     expect(released).toEqual(["radarsuspam", "web"]);
-});
-
-test("closing an already-finished session does not release its display twice", async () => {
-    released.length = 0;
-    const only = open("44444444-4444-4444-8444-444444444444", "radarsuspam2", 40010);
-    await closeBrowserSession(only);
-    await closeBrowserSession(only);
-    expect(released).toEqual(["radarsuspam2"]);
 });

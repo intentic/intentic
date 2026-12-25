@@ -77,7 +77,7 @@ export const automationModelRole = (automation: JobOf): ModelRoleEntry | undefin
  * Every job, as served: the sandbox's own and its extensions' first, then one per automation that starts a new agent. An
  * id already taken keeps its holder, so an automation can never move a job it does not own.
  */
-export const withAutomationJobs = (roles: readonly ModelRoleEntry[], automations: readonly JobOf[]): ModelRoleEntry[] => {
+const withAutomationJobs = (roles: readonly ModelRoleEntry[], automations: readonly JobOf[]): ModelRoleEntry[] => {
     const taken = new Set(roles.map((role) => role.id));
     const jobs = automations.flatMap((automation) => {
         const job = automationModelRole(automation);

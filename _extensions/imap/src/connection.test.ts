@@ -1,29 +1,8 @@
 import { CATCH_UP_MAX } from "@intentic/connector-runtime";
 import type { FetchMessageObject } from "imapflow";
-import { imapAuth, configKeyOf, desiredAccounts, mailboxOf, syncNewMail, type SyncOptions, type SyncSource } from "./connection.js";
+import { imapAuth, configKeyOf, desiredAccounts, syncNewMail, type SyncOptions, type SyncSource } from "./connection.js";
 
 const config = { provider: "imap", host: "imap.example.com", port: "993", username: "me@example.com", password: "pw" };
-
-test("mailboxOf defaults to INBOX", () => {
-    expect(mailboxOf(config)).toBe("INBOX");
-    expect(mailboxOf({ ...config, mailbox: "" })).toBe("INBOX");
-    expect(mailboxOf({ ...config, mailbox: "Archive" })).toBe("Archive");
-});
-
-test("configKeyOf changes when any connection-relevant field changes", () => {
-    expect(configKeyOf(config)).toBe(configKeyOf({ ...config }));
-    expect(configKeyOf(config)).not.toBe(configKeyOf({ ...config, password: "other" }));
-    expect(configKeyOf(config)).not.toBe(configKeyOf({ ...config, mailbox: "Archive" }));
-});
-
-test("desiredAccounts filters unconfigured connectors", () => {
-    const connectors = [
-        { id: "work", config },
-        { id: "blank", config: { ...config, password: "" } },
-    ];
-    // The no-automations gate lives in the shared gateway shell now: this only judges config completeness.
-    expect(desiredAccounts(connectors)).toEqual([{ id: "work", config }]);
-});
 
 interface Fake {
     readonly source: SyncSource;
@@ -145,14 +124,18 @@ test("an OAuth2 card logs in with a minted access token, never its password, and
     ).toEqual({ user: "me@example.com", pass: "pw" });
     expect(
         desiredAccounts([
+            { id: "work", config },
+            { id: "blank", config: { ...config, password: "" } },
             { id: "oauth", config: oauth },
             { id: "unsigned", config: { ...oauth, oauthRefreshToken: "" } },
             { id: "token", config: { ...oauth, oauthProvider: "token", oauthRefreshToken: "", accessToken: "at" } },
         ]).map(({ id }) => id),
-    ).toEqual(["oauth", "token"]);
+    ).toEqual(["work", "oauth", "token"]);
 });
 
-test("a Microsoft rotation does not reopen the watcher, a new sign-in or a pasted Google token does", () => {
+test("a Microsoft rotation does not reopen the watcher; a new sign-in, a pasted Google token, a new password or folder does", () => {
+    expect(configKeyOf({ ...config, password: "other" })).not.toBe(configKeyOf(config));
+    expect(configKeyOf({ ...config, mailbox: "Archive" })).not.toBe(configKeyOf(config));
     const microsoft = { ...config, authMode: "oauth2", oauthProvider: "microsoft", oauthClientId: "c", oauthRefreshToken: "one", signedInAt: "1" };
     expect(configKeyOf({ ...microsoft, oauthRefreshToken: "two" })).toBe(configKeyOf(microsoft));
     expect(configKeyOf({ ...microsoft, signedInAt: "2" })).not.toBe(configKeyOf(microsoft));

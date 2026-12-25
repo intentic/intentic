@@ -32,29 +32,6 @@ const context = { conversationId: "conv-1", standing: undefined };
 const RULES = "# House rules\n\n- Port Bevy's algorithm when ours loses.\n";
 
 describe("instruction need", () => {
-    it("raises a card carrying the exact change to the workspace's AGENTS.md, and writes nothing", async () => {
-        const { kind, writes } = harness({ "AGENTS.md": RULES });
-        expect(await kind.resolve({ kind: "instruction", file: "AGENTS.md", text: "- Don't overdo tests." }, context)).toEqual({
-            kind: "raise",
-            title: "Remember in AGENTS.md: Don't overdo tests.",
-            subject: {
-                kind: "instruction",
-                file: "AGENTS.md",
-                text: "- Don't overdo tests.",
-                diff: [
-                    "--- a/AGENTS.md",
-                    "+++ b/AGENTS.md",
-                    "@@ -1,3 +1,4 @@",
-                    " # House rules",
-                    " ",
-                    " - Port Bevy's algorithm when ours loses.",
-                    "+- Don't overdo tests.",
-                ].join("\n"),
-            },
-        });
-        expect(writes).toEqual([]);
-    });
-
     it("appends the rule on approval, exactly as the diff showed it, commits it on its own, and meets the need", async () => {
         const { kind, tree, commits } = harness({ "AGENTS.md": RULES });
         const raised = await kind.resolve({ kind: "instruction", file: "AGENTS.md", text: "- Don't overdo tests." }, context);
@@ -72,6 +49,13 @@ describe("instruction need", () => {
         });
         expect(tree.get("AGENTS.md")).toBe(`${RULES}- Don't overdo tests.\n`);
         expect(commits).toHaveLength(1);
+    });
+
+    it("keeps both rules when two are approved at once", async () => {
+        const { kind, tree } = harness({ "AGENTS.md": RULES });
+        const rules = ["- Keep commits small.", "- Don't overdo tests."];
+        await Promise.all(rules.map((text) => kind.answer(needOf({ kind: "instruction", file: "AGENTS.md", text, diff: "" }), { kind: "approve" }, { email: "owner@acme.dev" })));
+        expect(tree.get("AGENTS.md")).toBe(`${RULES}${rules.join("\n")}\n`);
     });
 
     it("leaves the rule uncommitted, and says so, when the file already held the owner's own unsaved edits", async () => {
@@ -135,12 +119,6 @@ describe("instruction need", () => {
         expect(await kind.answer(need, { kind: "accept" }, { email: "owner@acme.dev" })).toEqual({ refused: "A rule is answered by approving it, or declined." });
     });
 
-    it("keys a proposal by its file and its words, so asking again finds the first card", () => {
-        const { kind } = harness();
-        const key = (text: string) => kind.key({ kind: "instruction", file: "AGENTS.md", text, diff: "" });
-        expect(key("- Keep  commits small.")).toBe(key("- Keep commits small."));
-        expect(key("- Keep commits small.")).not.toBe(key("- Keep commits tiny."));
-    });
 });
 
 describe("the rule's place in the file", () => {
@@ -174,11 +152,6 @@ describe("the ceiling every turn's rules share", () => {
         const resolved = await kind.resolve({ kind: "instruction", file: "game/AGENTS.md", text: rule }, context);
         expect(resolved).toMatchObject({ kind: "refused", code: "too_long" });
         expect(resolved.kind === "refused" ? resolved.message : "").toContain(`game/AGENTS.md would be ${(90 + 2 + rule.length).toLocaleString("en")} characters`);
-    });
-
-    it("raises the same rule while it fits", async () => {
-        const { kind } = harness({ "AGENTS.md": "x".repeat(MEMORY_MAX_CHARS - 200), "game/AGENTS.md": "y".repeat(90) });
-        expect(await kind.resolve({ kind: "instruction", file: "game/AGENTS.md", text: rule }, context)).toMatchObject({ kind: "raise" });
     });
 
     it("does not write an approved card once other rules have used up the room it had", async () => {

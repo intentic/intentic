@@ -3,7 +3,7 @@
    parse did not already decide. */
 
 /** 914400 EMU to the inch, 96 CSS pixels to the inch. Every position and size in a deck arrives in EMU. */
-export const EMU_PER_PX = 9525;
+const EMU_PER_PX = 9525;
 
 /** Font sizes arrive in hundredths of a point; a point is 4/3 of a CSS pixel. */
 export const SZ_PER_PX = 75;

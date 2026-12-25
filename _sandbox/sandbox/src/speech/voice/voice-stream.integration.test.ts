@@ -51,13 +51,22 @@ const byteLengthOf = (data: Buffer | ArrayBuffer | Buffer[]): number =>
 
 type Heard = VoiceServerMessage | { readonly type: "bytes"; readonly length: number };
 
-const stand = async (voice: Voice, query = "") => {
-    // No auth: the loopback daemon, which takes no ticket.
+const opened: (() => void)[] = [];
+
+afterEach(() => {
+    for (const close of opened.splice(0)) {
+        close();
+    }
+});
+
+const stand = async (voice: Voice, query = "", over: Partial<Parameters<typeof createVoiceStreamRoute>[0]> = {}) => {
     const services = unstubbed<Parameters<typeof createVoiceStreamRoute>[0]>("services", {
         voice,
+        // No auth: the loopback daemon, which takes no ticket.
         auth: undefined,
         wsTickets: unstubbed<Services["wsTickets"]>("wsTickets", {}),
         logger: createLogger(testConfig),
+        ...over,
     });
     const app = new Hono().get("/speech/say", createVoiceStreamRoute(services));
     // SAFETY: ws's own server is the one hono's adapter is written against (desktop-view.integration.test.ts says why).
@@ -76,113 +85,77 @@ const stand = async (voice: Voice, query = "") => {
             frames.push(data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(Buffer.concat(Array.isArray(data) ? data : [data])));
         }
     });
+    opened.push(() => {
+        socket.close();
+        server.close();
+    });
     await once(socket, "open");
-    return {
-        socket,
-        heard,
-        frames,
-        close: () => {
-            socket.close();
-            server.close();
-        },
-    };
+    return { socket, heard, frames, send: (message: unknown): void => socket.send(JSON.stringify(message)) };
 };
 
 test("an utterance comes back as its words, a header before each frame of audio, then done", async () => {
     const fake = fakeVoice();
     const wire = await stand(fake.voice);
-    try {
-        wire.socket.send(JSON.stringify({ type: "say", id: 1, text: "Hello there. All done", as: "reply", asked: "Fix it", conversationId: "c-9" }));
-        await waitFor(() => expect(wire.heard.at(-1)).toEqual({ type: "done", id: 1 }));
-        expect(wire.heard).toEqual([
-            { type: "spoken", id: 1, text: "Hello there. All done", lang: "en", voice: "kokoro/af_heart" },
-            { type: "audio", id: 1, sampleRate: 24_000, samples: 11 },
-            { type: "bytes", length: 22 },
-            { type: "audio", id: 1, sampleRate: 24_000, samples: 8 },
-            { type: "bytes", length: 16 },
-            { type: "done", id: 1 },
-        ]);
-        expect(fake.asked[0]).toMatchObject({ as: "reply", asked: "Fix it", conversationId: "c-9" });
-    } finally {
-        wire.close();
-    }
+    wire.send({ type: "say", id: 1, text: "Hello there. All done", as: "reply", asked: "Fix it", conversationId: "c-9" });
+    await waitFor(() => expect(wire.heard.at(-1)).toEqual({ type: "done", id: 1 }));
+    expect(wire.heard).toEqual([
+        { type: "spoken", id: 1, text: "Hello there. All done", lang: "en", voice: "kokoro/af_heart" },
+        { type: "audio", id: 1, sampleRate: 24_000, samples: 11 },
+        { type: "bytes", length: 22 },
+        { type: "audio", id: 1, sampleRate: 24_000, samples: 8 },
+        { type: "bytes", length: 16 },
+        { type: "done", id: 1 },
+    ]);
+    expect(fake.asked[0]).toMatchObject({ as: "reply", asked: "Fix it", conversationId: "c-9" });
 });
 
-// A player that asks with `codec=opus` (the editor does where the hello names it) hears each chunk as its Opus packets,
-// a twelfth of the PCM, which decode back to the chunk padded out to whole 20 ms packets.
-test("a socket opened with codec=opus hears each chunk as Opus packets that decode back to it", async () => {
+// A cloud voice's network chunks are shorter than whole 20 ms packets, and no part of one may be padded or lost.
+test("a socket opened with codec=opus hears the same duration as Opus packets, at a fraction of the PCM", async () => {
     const voice: Voice = {
         ...fakeVoice().voice,
         async *speak() {
-            yield {
-                samples: Float32Array.from({ length: 24_000 }, (_, index) => 0.4 * Math.sin((2 * Math.PI * 180 * index) / 24_000)),
-                sampleRate: 24_000,
-            };
-        },
-    };
-    const wire = await stand(voice, "?codec=opus");
-    try {
-        wire.socket.send(JSON.stringify({ type: "say", id: 4, text: "Hello" }));
-        await waitFor(() => expect(wire.heard.at(-1)).toEqual({ type: "done", id: 4 }));
-        expect(wire.heard[0]).toEqual({ type: "audio", id: 4, sampleRate: 24_000, samples: 24_000, codec: "opus" });
-        const frame = wire.frames[0] ?? new Uint8Array();
-        expect(frame.byteLength).toBeLessThan((24_000 * 2) / 8);
-        const decode = opusDecoder(24_000);
-        expect(opusPackets(frame).reduce((total, packet) => total + decode(packet).length, 0)).toBe(24_000);
-    } finally {
-        wire.close();
-    }
-});
-
-test("Opus keeps a cloud voice's duration across network chunks shorter than whole packets", async () => {
-    const voice: Voice = {
-        ...fakeVoice().voice,
-        async *speak() {
-            const samples = Float32Array.from({ length: 4800 }, (_, index) => 0.4 * Math.sin((2 * Math.PI * 180 * index) / 24_000));
-            for (let at = 0; at < samples.length; at += 1024) {
-                yield { samples: samples.subarray(at, at + 1024), sampleRate: 24_000 };
+            const samples = Float32Array.from({ length: 4_800 }, (_, index) => 0.4 * Math.sin((2 * Math.PI * 180 * index) / 24_000));
+            for (let at = 0; at < samples.length; at += 1_024) {
+                yield { samples: samples.subarray(at, at + 1_024), sampleRate: 24_000 };
             }
         },
     };
     const wire = await stand(voice, "?codec=opus");
-    try {
-        wire.socket.send(JSON.stringify({ type: "say", id: 5, text: "Hello" }));
-        await waitFor(() => expect(wire.heard.at(-1)).toEqual({ type: "done", id: 5 }));
-        const decode = opusDecoder(24_000);
-        const samples = wire.frames.reduce(
-            (total, frame) => total + opusPackets(frame).reduce((count, packet) => count + decode(packet).length, 0),
-            0,
-        );
-        expect(samples).toBe(4800);
-    } finally {
-        wire.close();
-    }
+    wire.send({ type: "say", id: 5, text: "Hello" });
+    await waitFor(() => expect(wire.heard.at(-1)).toEqual({ type: "done", id: 5 }));
+    expect(wire.heard[0]).toMatchObject({ type: "audio", id: 5, sampleRate: 24_000, codec: "opus" });
+    const decode = opusDecoder(24_000);
+    const samples = wire.frames.flatMap((frame) => opusPackets(frame)).reduce((total, packet) => total + decode(packet).length, 0);
+    expect(samples).toBe(4_800);
+    expect(wire.frames.reduce((total, frame) => total + frame.byteLength, 0)).toBeLessThan((4_800 * 2) / 4);
 });
 
 test("a stop ends its utterance without a done, and the next is still said", async () => {
     const wire = await stand(fakeVoice().voice);
-    try {
-        wire.socket.send(JSON.stringify({ type: "say", id: 1, text: "One. Two. Three. Four. Five. Six" }));
-        await waitFor(() => expect(wire.heard.some((message) => message.type === "audio")).toBe(true));
-        wire.socket.send(JSON.stringify({ type: "stop", id: 1 }));
-        wire.socket.send(JSON.stringify({ type: "say", id: 2, text: "Next" }));
-        await waitFor(() => expect(wire.heard.at(-1)).toEqual({ type: "done", id: 2 }));
-        const first = wire.heard.filter((message) => "id" in message && message.id === 1);
-        expect(first.some((message) => message.type === "done")).toBe(false);
-        expect(first.filter((message) => message.type === "audio").length).toBeLessThan(6);
-    } finally {
-        wire.close();
-    }
+    wire.send({ type: "say", id: 1, text: Array.from({ length: 200 }, (_, index) => `Sentence ${index}`).join(". ") });
+    await waitFor(() => expect(wire.heard.some((message) => message.type === "audio")).toBe(true));
+    wire.send({ type: "stop", id: 1 });
+    wire.send({ type: "say", id: 2, text: "Next" });
+    await waitFor(() => expect(wire.heard.at(-1)).toEqual({ type: "done", id: 2 }));
+    expect(wire.heard).not.toContainEqual({ type: "done", id: 1 });
 });
 
 test("a message the protocol does not know is answered with an error, and the socket stays up", async () => {
     const wire = await stand(fakeVoice().voice);
-    try {
-        wire.socket.send(JSON.stringify({ type: "sing", id: 1 }));
-        await waitFor(() => expect(wire.heard[0]?.type).toBe("error"));
-        wire.socket.send(JSON.stringify({ type: "say", id: 2, text: "Still here" }));
-        await waitFor(() => expect(wire.heard.at(-1)).toEqual({ type: "done", id: 2 }));
-    } finally {
-        wire.close();
-    }
+    wire.send({ type: "sing", id: 1 });
+    wire.send({ type: "say", id: 2, text: "Still here" });
+    await waitFor(() => expect(wire.heard.at(-1)).toEqual({ type: "done", id: 2 }));
+    expect(wire.heard[0]?.type).toBe("error");
+});
+
+test("a caller refused at the door is spoken to no further, though its socket is still closing", async () => {
+    const fake = fakeVoice();
+    const wire = await stand(fake.voice, "", {
+        auth: unstubbed<NonNullable<Services["auth"]>>("auth", {}),
+        wsTickets: unstubbed<Services["wsTickets"]>("wsTickets", { redeem: () => undefined }),
+    });
+    const closed = once(wire.socket, "close");
+    wire.send({ type: "say", id: 1, text: "At the owner's cost" });
+    expect((await closed)[0]).toBe(1008);
+    expect(fake.asked).toEqual([]);
 });

@@ -1,8 +1,8 @@
-import { blocksOf, type Context } from "./content";
+import { blocksOf, frameImage, type Context } from "./content";
 import { textOfBlock, type Block } from "./document-model";
 import { bodyOf, toCentimetres, type OdfPackage } from "./pkg";
 import { readStyles, type Css } from "./styles";
-import { attr, child, childElements, descendant, textOf, type XmlElement } from "./xml-tree";
+import { attr, childElements, descendant, type XmlElement } from "./xml-tree";
 
 /* A presentation or drawing as slides of positioned shapes. Positions are ODF's own absolute lengths, kept as
    written: the viewer scales the whole slide rather than recomputing every box. */
@@ -47,18 +47,6 @@ const placement = (element: XmlElement): Record<string, string> => {
     return css;
 };
 
-// The frame's OWN picture, which is a direct child: a picture sitting in one cell of a table inside this frame
-// belongs to that cell, and hoisting it here would stretch it across the whole shape.
-const imageOf = (element: XmlElement, context: Context): Shape["image"] => {
-    const href = attr(child(element, `draw:image`), `xlink:href`);
-    const src = href === undefined ? undefined : context.image(href);
-    if (src === undefined) {
-        return undefined;
-    }
-    const title = child(element, `svg:title`) ?? child(element, `svg:desc`);
-    return { src, alt: title === undefined ? `` : textOf(title) };
-};
-
 const shapeOf = (element: XmlElement, context: Context): Shape => {
     const style = context.styles.style(attr(element, `draw:style-name`));
     const css: Record<string, string> = { ...style.block, ...placement(element) };
@@ -72,7 +60,7 @@ const shapeOf = (element: XmlElement, context: Context): Shape => {
     // A frame holding a table also carries a PICTURE of that table, which writers leave for readers that cannot lay
     // one out. Drawing both would stack the same table twice, so live content wins wherever there is any.
     const hasText = blocks.some((block) => textOfBlock(block).trim() !== ``);
-    return { css, blocks, image: hasText ? undefined : imageOf(element, context) };
+    return { css, blocks, image: hasText ? undefined : frameImage(element, context) };
 };
 
 const shapesOf = (page: XmlElement, context: Context, into: Shape[]): void => {

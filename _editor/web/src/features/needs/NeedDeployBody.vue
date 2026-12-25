@@ -9,8 +9,7 @@ import { Notice } from "@intentic/ui";
 import { computed } from "vue";
 import { useT } from "@intentic/ui/i18n";
 import ChatDecisionButton from "../../components/ChatDecisionButton.vue";
-import { useNeedAnswer } from "./needAnswer";
-import { useNeeds } from "../../models/needs/useNeeds";
+import { useNeedYes } from "./needAnswer";
 
 const t = useT();
 
@@ -19,12 +18,7 @@ const props = defineProps<{ need: Need; subject: DeployNeed }>();
 // The computer as the card names it: its device card, and what it calls itself when its agent has said.
 const device = computed(() => (props.subject.deviceName === undefined ? props.subject.device : `${props.subject.device} (${props.subject.deviceName})`));
 
-const needs = useNeeds();
-const { busy, notice, answer } = useNeedAnswer(() => props.need);
-const approve = async (): Promise<void> => {
-    const id = props.need.id;
-    await answer({ failed: t(`needs.card.couldNotAnswer`), task: () => needs.answer.mutateAsync({ id, answer: { kind: `approve` } }) });
-};
+const { busy, notice, yes } = useNeedYes(() => props.need);
 </script>
 
 <template>
@@ -38,7 +32,7 @@ const approve = async (): Promise<void> => {
         </ul>
         <p class="text-2xs text-subtle">{{ t(`needs.deploy.note`, { device }) }}</p>
         <div v-if="need.status === `open`" class="flex flex-wrap items-center gap-2">
-            <ChatDecisionButton tone="primary" icon="check" :disabled="busy" @click="approve">{{ t(`needs.deploy.approve`, { stack: subject.stack }) }}</ChatDecisionButton>
+            <ChatDecisionButton tone="primary" icon="check" :disabled="busy" @click="yes()">{{ t(`needs.deploy.approve`, { stack: subject.stack }) }}</ChatDecisionButton>
             <slot name="decline" />
         </div>
         <Notice v-if="notice" :of="notice" />

@@ -49,7 +49,7 @@ export const flockedFiles = (procLocks: string): Set<FileKey> => {
 };
 
 // Whether an fdinfo says its descriptor carries a flock.
-export const fdinfoFlocked = (fdinfo: string): boolean => /^lock:\s+\d+:\s+FLOCK\s/mu.test(fdinfo);
+const fdinfoFlocked = (fdinfo: string): boolean => /^lock:\s+\d+:\s+FLOCK\s/mu.test(fdinfo);
 
 const fdsOf = async (sys: FleetSys, pid: string): Promise<string[]> => (await sys.list(`/proc/${pid}/fd`)) ?? [];
 

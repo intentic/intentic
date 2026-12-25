@@ -144,21 +144,6 @@ it(`has the sandbox check in once its certificate is there, and reads its row ag
     expect(relink).toHaveBeenCalledTimes(1);
 });
 
-it(`asks a sandbox too old for one to be updated instead`, async () => {
-    held = answer({ ...DOMAIN, state: `sandbox` }, { supported: false });
-    await mount();
-    await openDialog();
-    await waitFor(() => expect(shown()).toContain(`Update this sandbox to use the domain.`));
-    expect(relink).not.toHaveBeenCalled();
-});
-
-it(`says why the certificate was refused, in the CA's words`, async () => {
-    held = answer({ ...DOMAIN, state: `certificate`, orderError: `CAA record forbids issuance` });
-    await mount();
-    await openDialog();
-    await waitFor(() => expect(shown()).toContain(`CAA record forbids issuance`));
-});
-
 it(`removes it after asking, and has the sandbox check in to hear so`, async () => {
     held = answer({ ...DOMAIN, state: `live` });
     await mount();

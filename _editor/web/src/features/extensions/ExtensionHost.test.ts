@@ -8,15 +8,16 @@
 import "@intentic/testing/dom";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { Loaded } from "@intentic/extension-api";
-import { type App, createApp, h, nextTick, ref, shallowRef } from "vue";
+import { ref, shallowRef } from "vue";
 import * as actualVueRouter from "vue-router";
+import { mounting } from "../../testing/mounting";
 
 const loaded = shallowRef(false);
 const READY: Loaded<unknown> = { state: `ready`, data: {}, refreshing: false, refreshError: undefined };
 const panelsRead = ref<Loaded<unknown>>(READY);
 const capabilitiesRead = ref<Loaded<unknown>>(READY);
 const activations = shallowRef<unknown[]>([]);
-const replace = jest.fn(async () => undefined);
+const replace = jest.fn(async (_path: string) => undefined);
 
 jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
@@ -41,85 +42,55 @@ jest.doMock(`../../app/clientDiagnostics`, () => ({ describeError: () => ({ mess
 const { default: ExtensionHost } = await import("./ExtensionHost.vue");
 const { t } = await import("@intentic/ui/i18n");
 
-const mounted: { app: App; el: HTMLElement }[] = [];
+const nothingHere = t(`extensions.extensionHost.nothingHereViewsContent`);
+const mount = mounting();
+const shown = async (): Promise<HTMLElement> => {
+    const el = mount(ExtensionHost);
+    await advanceTimersByTimeAsync(250);
+    return el;
+};
+
 beforeEach(() => {
     jest.useFakeTimers();
-    loaded.value = false;
+    loaded.value = true;
     panelsRead.value = READY;
     capabilitiesRead.value = READY;
     activations.value = [];
     replace.mockClear();
 });
-afterEach(() => {
-    for (const { app, el } of mounted.splice(0)) {
-        app.unmount();
-        el.remove();
-    }
-    jest.useRealTimers();
-});
+afterEach(() => jest.useRealTimers());
 
-const mountHost = (): HTMLElement => {
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    const app = createApp({ render: () => h(ExtensionHost) });
-    app.mount(el);
-    mounted.push({ app, el });
-    return el;
-};
-
-const nothingHere = (): string => t(`extensions.extensionHost.nothingHereViewsContent`);
-
-it(`waits, never saying "nothing here", while the extensions are still loading`, async () => {
-    const el = mountHost();
-    await advanceTimersByTimeAsync(250);
-
-    expect(el.textContent).not.toContain(nothingHere());
+it.each([
+    [`the extensions are still loading`, () => (loaded.value = false)],
+    [`the capabilities it detects from are unread`, () => (capabilitiesRead.value = { state: `waiting`, since: Date.now(), retry: undefined })],
+])(`waits, never saying "nothing here", while %s`, async (_name, unsettle) => {
+    unsettle();
+    const el = await shown();
+    expect(el.textContent).not.toContain(nothingHere);
     expect(el.querySelector(`[aria-busy="true"]`)).not.toBeNull();
+    expect(replace).not.toHaveBeenCalled();
 });
 
-it(`waits on the capabilities a view detects from, even with every extension loaded`, async () => {
-    loaded.value = true;
-    capabilitiesRead.value = { state: `waiting`, since: Date.now(), retry: undefined };
-    const el = mountHost();
-    await advanceTimersByTimeAsync(250);
-
-    expect(el.textContent).not.toContain(nothingHere());
-    expect(el.querySelector(`[aria-busy="true"]`)).not.toBeNull();
-});
-
-it(`lands on the Agents board when it arrives on a view nobody contributes, never saying "nothing here"`, async () => {
-    const el = mountHost();
-    loaded.value = true;
-    await nextTick();
-    await advanceTimersByTimeAsync(250);
-
-    expect(replace).toHaveBeenCalledTimes(1);
-    expect(replace).toHaveBeenCalledWith(expect.stringMatching(/\/agents$/u));
-    expect(el.textContent).not.toContain(nothingHere());
+it(`lands on the Agents board when it arrives on a view nobody contributes`, async () => {
+    const el = await shown();
+    expect(replace.mock.calls).toEqual([[expect.stringMatching(/\/agents$/u)]]);
+    expect(el.textContent).not.toContain(nothingHere);
 });
 
 it(`says the view is gone in place when it goes while on screen`, async () => {
-    loaded.value = true;
     activations.value = [{ extension: { id: `deployments` }, activation: { key: `komodo` } }];
-    const el = mountHost();
-    await advanceTimersByTimeAsync(250);
+    const el = await shown();
     activations.value = [];
-    await nextTick();
     await advanceTimersByTimeAsync(250);
-
     expect(replace).not.toHaveBeenCalled();
-    expect(el.textContent).toContain(nothingHere());
+    expect(el.textContent).toContain(nothingHere);
 });
 
 it(`says a failed read of what views are detected from as a failure with a retry, never "nothing here"`, async () => {
     const retry = jest.fn();
-    loaded.value = true;
     panelsRead.value = { state: `failed`, error: `The sandbox said no.`, retry };
-    const el = mountHost();
-    await advanceTimersByTimeAsync(250);
-
-    expect(el.textContent).not.toContain(nothingHere());
-    expect(el.textContent).toContain(t(`extensions.extensionHost.couldntFindViews`));
+    const el = await shown();
+    expect(el.textContent).not.toContain(nothingHere);
     expect(el.textContent).toContain(`The sandbox said no.`);
     [...el.querySelectorAll(`button`)].find((button) => button.textContent?.includes(t(`ui.action.tryAgain`)))?.click();
     expect(retry).toHaveBeenCalledTimes(1);

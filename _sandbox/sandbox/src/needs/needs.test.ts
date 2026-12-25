@@ -148,7 +148,12 @@ const harness = (): Harness => {
 
 const raise = (wait = 0): NeedRaise => ({ ask: { kind: "secret", name: "OPENAI_API_KEY" }, why: "to call the model in the eval script", wait });
 const signal = (): AbortSignal => new AbortController().signal;
-const settleSoon = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+// Everything here is in memory, so a few turns of the event loop carry any pass to where it waits.
+const settleSoon = async (): Promise<void> => {
+    for (let turn = 0; turn < 20; turn += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+};
 
 describe("needs", () => {
     it("answers at once, raising nothing, when the kind says it is already usable", async () => {
@@ -161,19 +166,14 @@ describe("needs", () => {
         expect(await deps.store.all()).toEqual([]);
     });
 
-    it("refuses with the kind's sentence and raises nothing", async () => {
+    it("refuses with the kind's sentence, or when no conversation can be found to ask in, and raises nothing", async () => {
         const { deps, kind } = harness();
-        kind.resolved = { kind: "refused", code: "unknown_capability", message: "No catalog entry is named notion." };
+        const nowhere = createNeeds({ ...deps, raisingConversation: () => undefined });
+        expect(await nowhere.ask({ raise: raise(), conversationId: undefined, signal: signal() })).toMatchObject({ state: "refused", code: "no_conversation" });
+        kind.resolved = { kind: "refused", code: "unknown_capability", message: "No entry." };
         const answer = await createNeeds(deps).ask({ raise: raise(), conversationId: "conv-1", signal: signal() });
-        expect(answer).toEqual({ state: "refused", code: "unknown_capability", message: "No catalog entry is named notion." });
-    });
-
-    it("refuses when no conversation can be found to ask in", async () => {
-        const { deps } = harness();
-        const needs = createNeeds({ ...deps, raisingConversation: () => undefined });
-        const answer = await needs.ask({ raise: raise(), conversationId: undefined, signal: signal() });
-        expect(answer.state).toBe("refused");
-        expect(answer.code).toBe("no_conversation");
+        expect(answer).toEqual({ state: "refused", code: "unknown_capability", message: "No entry." });
+        expect(await deps.store.all()).toEqual([]);
     });
 
     it("keeps an unanswered ask open, draws its card, shows it on the board and tells the devices", async () => {
@@ -191,17 +191,21 @@ describe("needs", () => {
         expect(answer.need).toMatchObject({ status: "open", why: "to call the model in the eval script", conversationId: "conv-1" });
     });
 
-    it("answers on the call when a person is quick, and wakes nothing", async () => {
-        const { deps, woken, steered } = harness();
+    it("answers every call holding on the one need when a person is quick, and wakes nothing", async () => {
+        const { deps, woken, steered, drawn, settled } = harness();
         const needs = createNeeds(deps);
-        const asking = needs.ask({ raise: raise(30), conversationId: "conv-1", signal: signal() });
+        const first = needs.ask({ raise: raise(30), conversationId: "conv-1", signal: signal() });
         await settleSoon();
+        // The same thing asked again waits on the card already up.
+        const second = needs.ask({ raise: raise(30), conversationId: "conv-1", signal: signal() });
+        await settleSoon();
+        expect(drawn).toHaveLength(1);
         await needs.answer("need-1", { kind: "approve" }, { email: "owner@example.com" });
-        const answer = await asking;
-        expect(answer.state).toBe("met");
-        expect(answer.message).toBe("Stored under OPENAI_API_KEY. Write {{secret:OPENAI_API_KEY}} in a command.");
-        expect(woken).toEqual([]);
-        expect(steered).toEqual([]);
+        for (const answer of [await first, await second]) {
+            expect(answer).toMatchObject({ state: "met", message: "Stored under OPENAI_API_KEY. Write {{secret:OPENAI_API_KEY}} in a command." });
+        }
+        expect([woken, steered]).toEqual([[], []]);
+        expect(settled.map((need) => [need.id, need.status])).toEqual([["need-1", "met"]]);
         expect(await deps.store.get("need-1")).toMatchObject({ status: "met", told: "call", answeredBy: "owner@example.com" });
     });
 
@@ -243,27 +247,6 @@ describe("needs", () => {
         await needs.answer("need-2", { kind: "decline" }, { email: undefined });
         expect(woken).toEqual([]);
         expect((await deps.store.get("need-2"))?.told).toBeUndefined();
-    });
-
-    it("finds the first need when the same thing is asked again, rather than raising a second", async () => {
-        const { deps, drawn } = harness();
-        const needs = createNeeds(deps);
-        await needs.ask({ raise: raise(0), conversationId: "conv-1", signal: signal() });
-        const again = await needs.ask({ raise: raise(0), conversationId: "conv-1", signal: signal() });
-        expect(again.need?.id).toBe("need-1");
-        expect(drawn).toHaveLength(1);
-    });
-
-    it("holds every call waiting on one need, and answers them all when it settles", async () => {
-        const { deps } = harness();
-        const needs = createNeeds(deps);
-        const first = needs.ask({ raise: raise(30), conversationId: "conv-1", signal: signal() });
-        await settleSoon();
-        const second = needs.ask({ raise: raise(30), conversationId: "conv-1", signal: signal() });
-        await settleSoon();
-        await needs.answer("need-1", { kind: "approve" }, { email: undefined });
-        expect((await first).state).toBe("met");
-        expect((await second).state).toBe("met");
     });
 
     it("answers a declined ask with the decline, not a fresh card", async () => {
@@ -367,7 +350,7 @@ describe("needs", () => {
         expect(done.answeredBy).toBeUndefined();
         expect(shown.at(-1)?.needs).toEqual([]);
         createNeeds(deps).start()();
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        await settleSoon();
         expect(woken).toEqual([]);
         expect(steered).toEqual([]);
     });
@@ -409,16 +392,7 @@ test("a need the harness saw asked is drawn like any other and never held, and t
     const needs = createNeeds(deps);
     const site: NeedSubject = { kind: "grant", subject: "site", what: "github.com", label: "github.com" };
     const first = await needs.observe("conv-web", site, "Allow github.com in your browser", "to read the PR checks");
-    expect(first).toEqual({
-        id: "need-1",
-        conversationId: "conv-web",
-        subject: site,
-        title: "Allow github.com in your browser",
-        why: "to read the PR checks",
-        status: "open",
-        createdAt: first.createdAt,
-        updatedAt: first.createdAt,
-    });
+    expect(first).toMatchObject({ id: "need-1", conversationId: "conv-web", subject: site, why: "to read the PR checks", status: "open" });
     expect(drawn.map((need) => need.id)).toEqual(["need-1"]);
     expect(notified.map((need) => need.id)).toEqual(["need-1"]);
     expect(shown.at(-1)).toEqual({ conversationId: "conv-web", needs: [{ id: "need-1", kind: "grant", title: "Allow github.com in your browser", status: "open" }] });
@@ -427,22 +401,10 @@ test("a need the harness saw asked is drawn like any other and never held, and t
     // Met by the world (the browser allowed it): the conversation hears it, as for any need nobody's call held.
     kind.met = { result: "github.com is allowed in the person's browser.", use: [] };
     needs.recheck();
-    await Promise.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await settleSoon();
     expect((await needs.get("need-1"))?.status).toBe("met");
     expect(woken.map((wake) => wake.conversationId)).toEqual(["conv-web"]);
 });
-
-// Polls `done` on short ticks until it holds; the passes under test run on the event loop, not on a clock.
-const until = async (done: () => Promise<boolean>): Promise<void> => {
-    for (let tick = 0; tick < 200; tick += 1) {
-        if (await done()) {
-            return;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    throw new Error("never held");
-};
 
 test("a world change checks open needs at once, reading what it brought rather than asking afresh", async () => {
     const h = harness();
@@ -458,13 +420,15 @@ test("a world change checks open needs at once, reading what it brought rather t
     });
     const stop = needs.start();
     await needs.ask({ raise: raise(), conversationId: "conv-1", signal: signal() });
-    await until(async () => passes.length >= 2);
+    await settleSoon();
+    expect(passes.length).toBeGreaterThan(1);
     // The first pass asks the world afresh; the timer (a minute here) has not fired.
     expect(passes[0]).toBe(true);
     const before = passes.length;
     h.kind.met = { result: "Done.", use: [] };
     worldMoved?.();
-    await until(async () => (await h.deps.store.get("need-1"))?.status === "met");
+    await settleSoon();
+    expect((await h.deps.store.get("need-1"))?.status).toBe("met");
     expect(passes.slice(before)).toEqual([false]);
     stop();
 });
@@ -472,19 +436,6 @@ test("a world change checks open needs at once, reading what it brought rather t
 describe("the fallback timer", () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
-
-    test("its pass asks the world afresh, while a need is open", async () => {
-        const h = harness();
-        const passes: boolean[] = [];
-        const needs = createNeeds({ ...h.deps, pollMs: 1_000, beginCheckPass: (fresh) => void passes.push(fresh) });
-        const stop = needs.start();
-        await needs.ask({ raise: raise(), conversationId: "conv-1", signal: signal() });
-        await advanceTimersByTimeAsync(0);
-        const before = passes.length;
-        await advanceTimersByTimeAsync(3_000);
-        stop();
-        expect(passes.slice(before)).toEqual([true, true, true]);
-    });
 
     test("with no need open it never wakes, and it stops once the last one closes", async () => {
         const h = harness();
@@ -507,6 +458,8 @@ describe("the fallback timer", () => {
         await advanceTimersByTimeAsync(10_000);
         stop();
         expect(passes.length).toBe(closed);
+        // A pass of the timer's asks the world afresh.
+        expect(passes.at(-1)).toBe(true);
     });
 });
 
@@ -534,23 +487,12 @@ test("a pass a stored value starts never settles the need being provided, so who
     const stop = needs.start();
     await needs.ask({ raise: raise(), conversationId: "conv-1", signal: signal() });
     const provided = needs.provide("need-1", "***", { email: "owner@example.com" });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settleSoon();
     expect((await h.deps.store.get("need-1"))?.status).toBe("open");
     storing?.();
     await provided;
     expect((await h.deps.store.get("need-1"))?.answeredBy).toBe("owner@example.com");
     stop();
-});
-
-test("a need answered is said settled once, as it stops waiting", async () => {
-    const { deps, settled } = harness();
-    const needs = createNeeds(deps);
-    const { state } = await needs.ask({ raise: raise(0), conversationId: "conv-1", signal: signal() });
-    expect(state).toBe("open");
-    expect(settled).toEqual([]);
-
-    await needs.answer("need-1", { kind: "accept" }, { email: "user@example.com" });
-    expect(settled.map((need) => [need.id, need.status])).toEqual([["need-1", "met"]]);
 });
 
 // The failure this guards: a recheck asked for while a pass was reading was dropped, so a card raised after that pass

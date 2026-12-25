@@ -93,6 +93,8 @@ const heldBody = (body: ReadableStream<Uint8Array>, signal: AbortSignal, release
     const onCut = (): void => {
         // allow(silent-catch): the stream is being torn down for the cut; a cancel that fails has nothing left to stop
         void reader.cancel(signal.reason).catch(() => undefined);
+        // Now rather than at the next read, which a client that stopped reading never makes.
+        release();
     };
     signal.addEventListener("abort", onCut, { once: true });
     const done = (): void => {

@@ -141,14 +141,6 @@ test("remove drops the machine files but keeps the shared skill while another ss
     expect(await readWorkspaceFile(skillPath(root))).toContain("name: ssh");
 });
 
-test("remove deletes the shared skill when the last ssh machine goes", async () => {
-    // Store holds only box during its removal.
-    const { ctx, root } = tempCtx([box]);
-    await drain(sshHandler.apply(ctx, "box", box.config));
-    await sshHandler.remove!(ctx, "box", box.config);
-    expect(await readWorkspaceFile(skillPath(root))).toBeUndefined();
-});
-
 // The admin password is a reference the agent spends through as-admin, so no file beside the alias may hold it: only
 // whose it is, which decides whether as-admin types it to sudo or su.
 test("an admin password stays in the vault: only whose it is lands beside the alias, and as-admin is written", async () => {

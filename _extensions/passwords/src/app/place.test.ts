@@ -2,20 +2,18 @@ import { parsePlace } from "./place.js";
 
 // What a person types into "Works on", read as the place it is.
 describe(`parsePlace`, () => {
-    it(`reads sites, programs, ssh targets, git hosts and sudo`, () => {
-        expect(parsePlace(`github.com`)).toEqual({ kind: `site`, host: `github.com` });
-        expect(parsePlace(` https://www.gitlab.example.com/users/sign_in `)).toEqual({ kind: `site`, host: `gitlab.example.com` });
-        expect(parsePlace(`FortiClient.exe`)).toEqual({ kind: `program`, program: `FortiClient.exe` });
-        expect(parsePlace(`FortiClient`)).toEqual({ kind: `program`, program: `FortiClient` });
-        expect(parsePlace(`C:\\Program Files\\Fortinet\\FortiClient.exe`)).toEqual({ kind: `program`, program: `C:\\Program Files\\Fortinet\\FortiClient.exe` });
-        expect(parsePlace(`ssh radar@build-01`)).toEqual({ kind: `ssh`, target: `radar@build-01` });
-        expect(parsePlace(`git github.com`)).toEqual({ kind: `git`, url: `https://github.com` });
-        expect(parsePlace(`sudo`)).toEqual({ kind: `sudo` });
-        expect(parsePlace(`sudo as root`)).toEqual({ kind: `sudo`, user: `root` });
-    });
-
-    it(`answers nothing for what is no place`, () => {
-        expect(parsePlace(``)).toBeUndefined();
-        expect(parsePlace(`two words.com here`)).toBeUndefined();
+    it.each<[string, ReturnType<typeof parsePlace>]>([
+        [`github.com`, { kind: `site`, host: `github.com` }],
+        [` https://www.gitlab.example.com/users/sign_in `, { kind: `site`, host: `gitlab.example.com` }],
+        [`FortiClient`, { kind: `program`, program: `FortiClient` }],
+        [`C:\\Program Files\\Fortinet\\FortiClient.exe`, { kind: `program`, program: `C:\\Program Files\\Fortinet\\FortiClient.exe` }],
+        [`ssh radar@build-01`, { kind: `ssh`, target: `radar@build-01` }],
+        [`git github.com`, { kind: `git`, url: `https://github.com` }],
+        [`sudo`, { kind: `sudo` }],
+        [`sudo as root`, { kind: `sudo`, user: `root` }],
+        [``, undefined],
+        [`two words.com here`, undefined],
+    ])(`reads %j`, (typed, place) => {
+        expect(parsePlace(typed)).toEqual(place);
     });
 });

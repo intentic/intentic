@@ -1,7 +1,6 @@
 import {
     type ChatReply,
     chatRings,
-    declaredMessageLimit,
     deliverChunked,
     type GatewayCtx,
     GatewayRefusal,
@@ -16,11 +15,8 @@ import {
     tablesToCode,
 } from "@intentic/connector-runtime";
 import type { TelegramCallbackQuery, TelegramConnection, TelegramMemberUpdate, TelegramMessage, TelegramUpdate, TelegramUser } from "./client.js";
-import { toTelegramHtml } from "./format.js";
-import { createTelegramReply, patiently, type SendTarget, sendingTo, type ShownReactions, type TelegramReplyDeps } from "./reply.js";
+import { createTelegramReply, sendingTo, sendMarkdown, type ShownReactions, TELEGRAM_MAX, type TelegramReplyDeps } from "./reply.js";
 import { decodeThread, routeOf, type TelegramRoute, type ThreadMemory, threadMemory } from "./threads.js";
-
-export { addressesUs } from "./threads.js";
 
 // Inbound half of the gateway: every update becomes a normalized message posted to the daemon's dispatch route. A message
 // addressed to us (a private message, an @mention, a reply to the bot, or anything in a reply chain it answers in) gets
@@ -33,27 +29,28 @@ export { addressesUs } from "./threads.js";
 // delivered message) goes into the ring as it is posted, marked `self`, the way Discord's and Slack's history APIs and
 // WhatsApp's store already hold ours.
 
-// Telegram rejects sendMessage over its limit outright; a longer reply spills into follow-up messages.
-const TELEGRAM_MAX = declaredMessageLimit(new URL("../intentic-extension.json", import.meta.url), "telegram");
 // How many chats we keep history rings for.
 const HISTORY_CHATS_MAX = 200;
 // Stop buttons whose conversation the gateway still remembers; older ones answer that the work already finished.
 const STOP_TOKENS_MAX = 500;
 
-// Best available name for the author: display name if set, else @username; an anonymous channel post has neither, so
-// falls back to "channel".
-export const authorNameOf = (message: TelegramMessage): string => {
-    const from = message.from;
-    if (from === undefined) {
-        return message.chat.title ?? "channel";
-    }
-    const full = [from.first_name, from.last_name].filter((part) => part !== undefined && part !== "").join(" ");
-    return full !== "" ? full : (from.username ?? String(from.id));
+// Best available name for someone: display name if set, else @username.
+const nameOf = (user: TelegramUser): string => {
+    const full = [user.first_name, user.last_name].filter((part) => part !== undefined && part !== "").join(" ");
+    return full !== "" ? full : (user.username ?? String(user.id));
 };
+
+// Who a message is from; an anonymous channel post names nobody, so it is the channel's.
+const authorOf = (message: TelegramMessage): ListenerMessage["author"] => ({
+    id: String(message.from?.id ?? message.chat.id),
+    name: message.from === undefined ? (message.chat.title ?? "channel") : nameOf(message.from),
+});
+
+const isoOf = (message: TelegramMessage): string => new Date(message.date * 1_000).toISOString();
 
 // Describes the message when it carries no words (e.g. a captionless photo), so it reads as "sent a photo" rather than
 // nothing; the file itself is in `extra.attachments`.
-export const contentOf = (message: TelegramMessage): string => {
+const contentOf = (message: TelegramMessage): string => {
     const written = message.text ?? message.caption ?? "";
     if (written !== "") {
         return written;
@@ -78,7 +75,7 @@ export const contentOf = (message: TelegramMessage): string => {
 };
 
 // Every file the message carries as name + file_id; the id is what `getFile` takes to download it.
-export const attachmentsOf = (message: TelegramMessage): ReadonlyArray<{ name: string; fileId: string }> => {
+const attachmentsOf = (message: TelegramMessage): ReadonlyArray<{ name: string; fileId: string }> => {
     const largest = message.photo?.toSorted((a, b) => (a.file_size ?? 0) - (b.file_size ?? 0)).at(-1);
     return [
         ...(largest === undefined ? [] : [{ name: "photo", fileId: largest.file_id }]),
@@ -98,18 +95,13 @@ export interface TelegramListener {
 }
 
 // What the listener reads of a bot's connector, and where it keeps its thread memory (in the process alone when absent).
-export interface TelegramListenerOptions {
+interface TelegramListenerOptions {
     readonly progressOf?: (connection: TelegramConnection) => string | undefined;
     readonly threads?: ThreadMemory;
     readonly timing?: ReplyTiming;
 }
 
-const nameOf = (user: TelegramUser): string => {
-    const full = [user.first_name, user.last_name].filter((part) => part !== undefined && part !== "").join(" ");
-    return full !== "" ? full : (user.username ?? String(user.id));
-};
-
-export const welcomeText = (username: string): string =>
+const welcomeText = (username: string): string =>
     [
         "👋 Hi! I'm the agent from this team's Intentic sandbox.",
         `Mention @${username} with a question or a task: I answer right here, show what I'm doing while I work, and anyone can steer me by replying to my messages, no mention needed.`,
@@ -129,38 +121,28 @@ type TelegramExtra = {
 };
 
 // The normalized message the daemon dispatches on.
-export const payloadOf = (message: TelegramMessage, route: TelegramRoute, history: readonly ListenerHistoryEntry[]): ListenerMessage => {
+const payloadOf = (message: TelegramMessage, route: TelegramRoute, history: readonly ListenerHistoryEntry[]): ListenerMessage => {
     const attachments = attachmentsOf(message);
-    const extra: TelegramExtra = { chatType: message.chat.type, messageId: message.message_id };
-    if (message.chat.title !== undefined) {
-        extra.chatTitle = message.chat.title;
-    }
-    if (message.message_thread_id !== undefined) {
-        extra.messageThreadId = message.message_thread_id;
-    }
-    if (attachments.length > 0) {
-        extra.attachments = attachments;
-    }
-    let payload: ListenerMessage = {
+    const extra: TelegramExtra = {
+        chatType: message.chat.type,
+        messageId: message.message_id,
+        ...(message.chat.title === undefined ? {} : { chatTitle: message.chat.title }),
+        ...(message.message_thread_id === undefined ? {} : { messageThreadId: message.message_thread_id }),
+        ...(attachments.length === 0 ? {} : { attachments }),
+    };
+    return {
         provider: "telegram",
         type: "message",
         id: String(message.message_id),
         channelId: String(message.chat.id),
-        author: { id: String(message.from?.id ?? message.chat.id), name: authorNameOf(message) },
+        author: authorOf(message),
         content: contentOf(message),
-        timestamp: new Date(message.date * 1_000).toISOString(),
+        timestamp: isoOf(message),
         extra,
+        ...(route.addressed ? { mentioned: true } : {}),
+        ...(route.thread === undefined ? {} : { thread: route.thread }),
+        ...(history.length > 0 ? { history: [...history] } : {}),
     };
-    if (route.addressed) {
-        payload = { ...payload, mentioned: true };
-    }
-    if (route.thread !== undefined) {
-        payload = { ...payload, thread: route.thread };
-    }
-    if (history.length > 0) {
-        payload = { ...payload, history: [...history] };
-    }
-    return payload;
 };
 
 export const createTelegramListener = (
@@ -225,7 +207,7 @@ export const createTelegramListener = (
             chatId: message.chat.id,
             messageId: message.message_id,
             route,
-            asker: { id: message.from?.id ?? message.chat.id, name: authorNameOf(message) },
+            asker: { id: message.from?.id ?? message.chat.id, name: authorOf(message).name },
             place: `${chatId}/${thread ?? ""}`,
             // Once something answers it, the message is part of its chain: a reply to it continues the conversation.
             onTaken: () => {
@@ -249,11 +231,7 @@ export const createTelegramListener = (
         }
         // Goes into the ring regardless of whether it wakes anything; it's context for the next mention.
         const history = seen.of(chatId);
-        seen.remember(chatId, {
-            author: { id: String(message.from?.id ?? message.chat.id), name: authorNameOf(message) },
-            content: contentOf(message),
-            timestamp: new Date(message.date * 1_000).toISOString(),
-        });
+        seen.remember(chatId, { author: authorOf(message), content: contentOf(message), timestamp: isoOf(message) });
         const route = routeOf(message, { usernames: new Set(live.map((each) => each.username)), selfIds }, threads);
         const payload = payloadOf(message, route, history);
         if (!route.addressed) {
@@ -299,25 +277,14 @@ export const createTelegramListener = (
         rememberOwn(connection, String(change.chat.id), text);
     };
 
-    // One delivered chunk: Markdown as Telegram's HTML, or as the words it was written in when Telegram cannot read it.
-    const sendChunk = async (connection: TelegramConnection, to: SendTarget, chunk: string): Promise<{ message_id: number }> =>
-        patiently(() => connection.call<{ message_id: number }>("sendMessage", { ...to, text: toTelegramHtml(chunk), parse_mode: "HTML", link_preview_options: { is_disabled: true } })).catch(
-            (error: Error) => {
-                if (!error.message.includes("can't parse entities")) {
-                    throw error;
-                }
-                return connection.call<{ message_id: number }>("sendMessage", { ...to, text: chunk });
-            },
-        );
-
     return {
         deliver: async (chatId, text, thread) => {
             const place = thread === undefined ? undefined : decodeThread(thread);
-            const to = sendingTo(chatId, { ...(place?.topic === undefined ? {} : { topic: place.topic }), ...(place === undefined ? {} : { anchor: place.root }) });
+            const to = sendingTo(chatId, place === undefined ? {} : { anchor: place.root, ...(place.topic === undefined ? {} : { topic: place.topic }) });
             await deliverChunked(
                 connections().values(),
                 async (connection, chunk) => {
-                    const sent = await sendChunk(connection, to, chunk);
+                    const sent = await sendMarkdown(connection, to, chunk);
                     rememberOwn(connection, chatId, chunk);
                     if (thread !== undefined) {
                         threads.remember(chatId, sent.message_id, thread);

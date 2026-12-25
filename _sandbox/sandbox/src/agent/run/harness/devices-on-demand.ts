@@ -49,7 +49,7 @@ interface HeldServer {
 }
 
 // The daemon's own rarely used servers, each with what its loader says it is for.
-export const HELD_DAEMON_SERVERS = new Map<string, string>([
+const HELD_DAEMON_SERVERS = new Map<string, string>([
     ["camera", "see through the owner's computers' cameras (snapshots, camera controls, watching for a change)."],
     ["audio", "hear the owner's computers (live transcripts of what they play or their microphones hear)."],
     ["desktop", "see and drive this sandbox's own virtual desktop (screenshots, windows, their controls, input)."],

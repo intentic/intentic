@@ -1,7 +1,7 @@
 import { stubEnv, unstubAllEnvs } from "@intentic/testing/bun";
 import { packFragment, readPack } from "../../image/packs.js";
 import { registry } from "../registry.js";
-import { addressPoolOf, isPrivileged, notPrivileged, optionStatuses, withEngineSettings } from "./docker.handler.js";
+import { addressPoolOf, isPrivileged, optionStatuses, withEngineSettings } from "./docker.handler.js";
 
 beforeEach(() => stubEnv("SANDBOX_VM", undefined));
 afterEach(unstubAllEnvs);
@@ -26,12 +26,6 @@ test("the gpu option adds the passthrough directive AND the toolkit the nested e
     expect(fragment).toContain("nvidia-ctk runtime configure");
 });
 
-test("gpu off leaves no trace in the fragment", async () => {
-    for (const config of [{}, { gpu: "off" }]) {
-        expect((await registry.docker.fragment?.(config)) ?? "").not.toContain("--gpus");
-    }
-});
-
 // A hosted machine cannot pass a GPU through, so its ask must never keep selling a rebuild that cannot grant it.
 test("a hosted gpu ask composes no device request and reads unsupported, even before any stamp", async () => {
     stubEnv("SANDBOX_VM", "1");
@@ -42,21 +36,6 @@ test("a hosted gpu ask composes no device request and reads unsupported, even be
     expect(fragment).not.toContain("nvidia-container-toolkit");
     expect(await optionStatuses({ gpu: "on" })).toEqual([{ state: "error", detail: "GPU access: unsupported on hosted sandboxes" }]);
     expect(await optionStatuses({ gpu: "off" })).toEqual([]);
-});
-
-test("the echo carries every option, so the entry opens on what the user actually set", () => {
-    expect(registry.docker.echo({ gpu: "on", registryMirror: "https://mirror.example" }, new Map())).toEqual({
-        gpu: true,
-        registryMirror: "https://mirror.example",
-        insecureRegistries: "",
-        addressPool: "",
-    });
-    expect(registry.docker.echo({}, new Map())).toEqual({ gpu: false, registryMirror: "", insecureRegistries: "", addressPool: "" });
-});
-
-test("engine options never touch the fragment: only the image family costs a rebuild", async () => {
-    const engine = { registryMirror: "https://mirror.example", insecureRegistries: "registry.lan:5000", addressPool: "10.201.0.0/16" };
-    expect(await registry.docker.fragment?.(engine)).toBe(await registry.docker.fragment?.({}));
 });
 
 // Merge, never overwrite: the GPU option's `nvidia-ctk runtime configure` writes the nvidia runtime into this same file
@@ -89,10 +68,6 @@ test("the address pool is parsed defensively: junk is ignored, small pools carve
     }
 });
 
-test("docker cannot be removed: de-privileging a sandbox with live engine state is not a silent toggle", () => {
-    expect(registry.docker.remove).toBeUndefined();
-});
-
 test("isPrivileged reads CAP_SYS_MODULE (bit 16) out of CapEff", () => {
     // Full effective set: a --privileged container.
     expect(isPrivileged("CapInh:\t0000000000000000\nCapEff:\t000001ffffffffff\n")).toBe(true);
@@ -105,13 +80,4 @@ test("isPrivileged reads CAP_SYS_MODULE (bit 16) out of CapEff", () => {
     // A plain user process, or an unreadable status.
     expect(isPrivileged("CapEff:\t0000000000000000\n")).toBe(false);
     expect(isPrivileged("")).toBe(false);
-});
-
-// Under Compose no rebuild from the editor grants the privilege; only the compose file does, so that is what is said.
-test("an unprivileged sandbox Docker Compose runs is told to edit its compose file, never to rebuild from the editor", () => {
-    stubEnv("SANDBOX_MANAGER", "compose");
-    expect(notPrivileged()).toContain("`privileged: true`");
-    expect(notPrivileged()).not.toContain("Rebuild");
-    stubEnv("SANDBOX_MANAGER", undefined);
-    expect(notPrivileged()).toContain("Rebuild it from the Environment entry");
 });

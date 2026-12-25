@@ -10,7 +10,7 @@ export type ForceSaveOutcome = "started" | "unchanged" | "no-session" | "refused
 
 const COMMAND_TIMEOUT_MS = 10_000;
 
-export const outcomeOf = (error: unknown): ForceSaveOutcome => {
+const outcomeOf = (error: unknown): ForceSaveOutcome => {
     switch (error) {
         case 0:
             return "started";

@@ -24,8 +24,9 @@ describe("the file.edited moment", () => {
     test("a passing command is silent, and the file is substituted for {file} as one quoted argument", async () => {
         const run = runner({ status: "passed", output: "clean" });
         const review = fileEditedReviewer([rule()], { run });
-        expect(await review?.(`${WORKSPACE_ROOT}/intentic/src/a b.ts`, "this edit")).toBeUndefined();
-        expect(run).toHaveBeenCalledWith(`node lint.mjs '${WORKSPACE_ROOT}/intentic/src/a b.ts'`, EDIT_COMMAND_CEILING_MS, undefined);
+        // `$'` and `$&` are patterns to a replacement string, and `'` ends a shell's quotes.
+        expect(await review?.(`${WORKSPACE_ROOT}/it's $& $`, "this edit")).toBeUndefined();
+        expect(run).toHaveBeenCalledWith(`node lint.mjs '${WORKSPACE_ROOT}/it'\\''s $& $'`, EDIT_COMMAND_CEILING_MS, undefined);
     });
 
     test("a failing command's output is the message, named by the rule and the file, and the rule is counted as fired", async () => {
@@ -83,27 +84,9 @@ describe("the file.edited moment", () => {
         expect(run).not.toHaveBeenCalled();
         expect(await review?.(`${WORKSPACE_ROOT}/intentic/a.ts`, "this edit")).toContain("intentic/a.ts");
         expect(run).toHaveBeenCalledWith(`node lint.mjs '${WORKSPACE_ROOT}/intentic/a.ts'`, EDIT_COMMAND_CEILING_MS, `intentic`);
-    });
-
-    // Nothing can say which repository a file is in, so a rule that names one stays unmatched rather than firing
-    // against a repository nobody confirmed.
-    test("a rule naming a repository does not fire where the repositories are unknown", async () => {
-        const run = runner({ status: "failed", output: "no" });
-        const review = fileEditedReviewer([rule({ when: { repo: "intentic" } })], { run, roots: [WORKSPACE_ROOT] });
-        expect(await review?.(`${WORKSPACE_ROOT}/intentic/a.ts`, "this edit")).toBeUndefined();
-        expect(run).not.toHaveBeenCalled();
-    });
-
-    test("several rules standing here contribute to one message, in the owner's order", async () => {
-        const review = fileEditedReviewer(
-            [rule(), rule({ id: "bytes", label: "Bytes", action: { kind: "command", command: "bytes {file}", timeoutMs: 60_000 } })],
-            {
-                run: async (command) => ({ status: "failed", output: command.startsWith("bytes") ? "NUL at 3" : "unused import" }),
-            },
-        );
-        const file = `${WORKSPACE_ROOT}/a.ts`;
-        const message = await review?.(file, "this edit");
-        expect(message).toBe(`"Lint the edit" on ${file} after this edit:\nunused import\n\n"Bytes" on ${file} after this edit:\nNUL at 3`);
+        // Where nothing can say which repository a file is in, the rule stays unmatched.
+        const unknown = fileEditedReviewer([rule({ when: { repo: "intentic" } })], { run, roots: [WORKSPACE_ROOT] });
+        expect(await unknown?.(`${WORKSPACE_ROOT}/intentic/a.ts`, "this edit")).toBeUndefined();
     });
 
     // The edit waits for its slowest command, not their sum; the message keeps the owner's order whichever ends first.

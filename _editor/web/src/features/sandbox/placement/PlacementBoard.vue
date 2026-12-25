@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { BrandMark, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, nextTick, type Ref, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { slugOfDaemonUrl } from "@intentic/sandbox-run/slug";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -142,26 +142,16 @@ const moveBack = (sandbox: PlacedSandbox, column: Column): void => {
 
 // The strip stands under every column, so on a phone a pick or a drop would stage a move the reader cannot see: bring
 // it into view as it opens, and again once the plan has grown it to its buttons.
-const strip = useTemplateRef<HTMLElement>(`strip`);
-watch(
-    () => [move.staged.value, move.plan.value?.state] as const,
-    async ([ask]) => {
+const keepInView = (what: { readonly staged: Ref<unknown>; readonly plan: Ref<{ readonly state: string } | undefined> }, strip: Readonly<Ref<HTMLElement | null>>): void => {
+    watch([what.staged, () => what.plan.value?.state], async ([ask]) => {
         if (ask !== undefined) {
             await nextTick();
             strip.value?.scrollIntoView({ block: `nearest` });
         }
-    },
-);
-const evacuateStrip = useTemplateRef<HTMLElement>(`evacuateStrip`);
-watch(
-    () => [evacuation.staged.value, evacuation.plan.value?.state] as const,
-    async ([ask]) => {
-        if (ask !== undefined) {
-            await nextTick();
-            evacuateStrip.value?.scrollIntoView({ block: `nearest` });
-        }
-    },
-);
+    });
+};
+keepInView(move, useTemplateRef<HTMLElement>(`strip`));
+keepInView(evacuation, useTemplateRef<HTMLElement>(`evacuateStrip`));
 
 // "Move to…": one picker for the board, opened from whichever card asked, or from a column for "Move all to…".
 const picking = shallowRef<{ readonly slug?: string; readonly column?: string; readonly anchor: HTMLElement } | undefined>(undefined);

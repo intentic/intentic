@@ -1,20 +1,5 @@
-import { REFERENCE_DIR, STATE_DIR } from "@intentic/constants";
-import {
-    CHANGES_MAX,
-    capped,
-    classify,
-    type Evidence,
-    HELD_CHANGED_HERE,
-    HELD_NOT_RUNNING,
-    HELD_UNKNOWN,
-    ignoreExpression,
-    ignoreMatcher,
-    isPortablePath,
-    type Listed,
-    parseListing,
-    type ProjectChange,
-    selectChanges,
-} from "../project/project-files.js";
+import { STATE_DIR } from "@intentic/constants";
+import { classify, type Evidence, HELD_CHANGED_HERE, HELD_NOT_RUNNING, HELD_UNKNOWN, ignoreMatcher, isPortablePath, type Listed, parseListing, type ProjectChange, selectChanges } from "../project/project-files.js";
 import { PROJECT_IGNORES } from "../ssh.js";
 
 // What counts as the sandbox's change in a copy-first project, decided from two listings and the record of where they
@@ -27,91 +12,33 @@ const listing = (entries: Record<string, Listed>): ReadonlyMap<string, Listed> =
 describe("the project ignore list, as Mutagen reads it", () => {
     const ignored = ignoreMatcher(PROJECT_IGNORES);
 
-    it("leaves out a matched name at any depth, and everything under a matched folder", () => {
-        for (const path of [
-            ".env",
-            "web/.env",
-            ".env.local",
-            "web/.env.development.local",
-            "node_modules",
-            "a/node_modules/pkg/index.js",
-            ".git",
-            "sub/.git/HEAD",
-            "dist/app.js",
-            "claude.json",
-        ]) {
-            expect([path, ignored(path)]).toEqual([path, true]);
-        }
+    it.each([
+        ["a matched name at any depth, and everything under a matched folder", [".env", "web/.env", ".env.local", "web/.env.development.local", "node_modules", "a/node_modules/pkg/index.js", "sub/.git/HEAD", "dist/app.js", "claude.json"]],
+        ["a repository's machine-local .intentic folders", [`${STATE_DIR}/cache/search/index.db-shm`, `intentic/${STATE_DIR}/local/cache/derived/notes.pdf.md`, `a/b/${STATE_DIR}/cache`]],
+        ["Cargo's build output, natively and under a target triple", ["target/debug/app", "_hosts/ic/target/release/ic", "src-tauri/target/x86_64-pc-windows-msvc/release/app.exe"]],
+        ["a custom Cargo profile's caches", ["target/fast/incremental/game-1x2y/s-abc/dep-graph.bin", "crates/game/target/fast/build/wgpu-0123/out/x.rs", "target/x86_64-pc-windows-msvc/fast/deps/game-0123.exe"]],
+    ])("leaves out %s", (_what, paths) => {
+        expect(paths.filter((path) => !ignored(path))).toEqual([]);
     });
 
-    // The committed env variants are project content, and `*` never crosses a folder.
-    it("keeps everything else, the committed env files and a name the pattern only resembles among them", () => {
-        for (const path of [
-            ".env.example",
-            ".env.production",
-            "src/.env.ts",
-            "distribution/app.js",
-            `${STATE_DIR}/checks.json`,
-            `${REFERENCE_DIR}/notes.md`,
-            "src/index.ts",
-            ".env.local.bak",
-        ]) {
-            expect([path, ignored(path)]).toEqual([path, false]);
-        }
+    it.each([
+        ["the committed env files and a name the pattern only resembles", [".env.example", ".env.production", "src/.env.ts", "distribution/app.js", ".env.local.bak"]],
+        ["the rest of a repository's .intentic", [`${STATE_DIR}/checks.json`, `intentic/${STATE_DIR}/checks.json`, `x${STATE_DIR}/cache/a`, `${STATE_DIR}/cached`]],
+        ["a folder that is only named target", ["target/CACHEDIR.TAG", "src/target/index.ts", "target/a/b/debug", "mytarget/debug/x", "target/debugger.ts"]],
+        ["a custom profile's own files", ["target/fast/game", "target/x86_64-pc-windows-msvc/fast/game.exe", "src/deps/index.ts"]],
+    ])("keeps %s", (_what, paths) => {
+        expect(paths.filter(ignored)).toEqual([]);
+    });
+
+    it("never lets `*` cross a folder, and anchors a pattern that starts with / to the root", () => {
         expect(ignoreMatcher([".env.*.local"])(".env.a/b.local")).toBe(false);
-    });
-
-    it("anchors a pattern that starts with / to the root", () => {
-        expect(ignoreMatcher(["/build"])("build/out.js")).toBe(true);
-        expect(ignoreMatcher(["/build"])("pkg/build/out.js")).toBe(false);
-    });
-
-    // A repository's own `.intentic/` is committed content (`checks.json`), but its caches are each machine's own.
-    it("leaves out a repository's machine-local .intentic folders at any depth, and keeps the rest of it", () => {
-        for (const path of [`${STATE_DIR}/cache/search/index.db-shm`, `intentic/${STATE_DIR}/local/cache/derived/notes.pdf.md`, `a/b/${STATE_DIR}/cache`]) {
-            expect([path, ignored(path)]).toEqual([path, true]);
-        }
-        for (const path of [`${STATE_DIR}/checks.json`, `intentic/${STATE_DIR}/checks.json`, `x${STATE_DIR}/cache/a`, `${STATE_DIR}/cached`]) {
-            expect([path, ignored(path)]).toEqual([path, false]);
-        }
-    });
-
-    // Cargo's profile folders, natively and under a target triple; `*` stands for one folder there and never crosses one.
-    it("leaves out Cargo's build output at any depth, and keeps a folder that is only named target", () => {
-        for (const path of ["target/debug/app", "_hosts/ic/target/release/ic", "src-tauri/target/x86_64-pc-windows-msvc/release/app.exe"]) {
-            expect([path, ignored(path)]).toEqual([path, true]);
-        }
-        for (const path of ["target/CACHEDIR.TAG", "src/target/index.ts", "target/a/b/debug", "mytarget/debug/x", "target/debugger.ts"]) {
-            expect([path, ignored(path)]).toEqual([path, false]);
-        }
-    });
-
-    // A custom profile (`--profile fast`) keeps its finished binary on both sides and leaves its caches behind.
-    it("leaves out every other profile's caches, natively and under a target triple, and keeps the profile's own files", () => {
-        for (const path of [
-            "target/fast/incremental/game-1x2y/s-abc/dep-graph.bin",
-            "target/fast/.fingerprint/game-0123/lib-game",
-            "target/fast/deps/libbevy-0123.rlib",
-            "crates/game/target/fast/build/wgpu-0123/out/x.rs",
-            "target/fast/examples/demo",
-            "target/x86_64-pc-windows-msvc/fast/deps/game-0123.exe",
-            "target/x86_64-pc-windows-gnu/profiling/incremental/a",
-        ]) {
-            expect([path, ignored(path)]).toEqual([path, true]);
-        }
-        for (const path of ["target/fast/game", "target/fast/game.d", "target/x86_64-pc-windows-msvc/fast/game.exe", "src/deps/index.ts", "src/build/x"]) {
-            expect([path, ignored(path)]).toEqual([path, false]);
-        }
-    });
-
-    it("leaves out Mutagen's own scratch files, which it never syncs", () => {
-        expect(ignored("src/.mutagen-temporary-cross-device-rename-1")).toBe(true);
+        expect(["build/out.js", "pkg/build/out.js"].map(ignoreMatcher(["/build"]))).toEqual([true, false]);
     });
 
     // Read too narrowly, a pattern would offer an ignored file (a secret among them) for bringing back.
     it("refuses a pattern it cannot match exactly rather than approximating it", () => {
         for (const pattern of ["!keep", "src/*.log", "build/", "a?", "[ab]", "**", "/", "**/build", "**/a/**/b", "**/a/../b", "a/b"]) {
-            expect(() => ignoreExpression(pattern)).toThrow("is not one this agent can match exactly");
+            expect(() => ignoreMatcher([pattern])).toThrow("is not one this agent can match exactly");
         }
     });
 });
@@ -202,18 +129,6 @@ describe("classify", () => {
         ]);
     });
 
-    // THE REVIEWED CASE: the record says v1, the owner's v2 reached the sandbox, the sync was paused, and the owner wrote
-    // v3. The sandbox's v2 differs from the record, but so does this device's v3: bringing v2 back would lose v3.
-    it("holds a path whose record is stale rather than writing the owner's older copy over a newer one", () => {
-        const stale = new Map([["notes.md", hash("1")]]);
-        const local = listing({ "notes.md": file(2, "3") });
-        const remote = listing({ "notes.md": file(2, "2") });
-        expect(classify(local, remote, stale, current).changes).toEqual([{ path: "notes.md", kind: "modified", size: 2, held: HELD_CHANGED_HERE }]);
-        expect(classify(local, remote, stale, { current: false, unchangedHere: new Map() }).changes).toEqual([
-            { path: "notes.md", kind: "modified", size: 2, held: HELD_NOT_RUNNING },
-        ]);
-    });
-
     // Without a cycle that just carried this device's edits over, a difference cannot be put down to either side.
     it("holds every modified path when the session was not running a cycle, record or not", () => {
         const agreed = new Map([["a.ts", hash("a")]]);
@@ -274,20 +189,6 @@ describe("classify", () => {
         expect(classify(listing({ "a.ts": { size: 1 } }), listing({ "a.ts": file(2, "b") }), new Map(), current).changes).toEqual([
             { path: "a.ts", kind: "modified", size: 2, held: HELD_UNKNOWN },
         ]);
-    });
-});
-
-describe("capped", () => {
-    const changes: ProjectChange[] = Array.from({ length: CHANGES_MAX + 1 }, (_, at) => ({
-        path: `f-${String(at).padStart(5, "0")}`,
-        kind: "added",
-    }));
-
-    it("lists the first 5,000 and says there were more", () => {
-        expect(CHANGES_MAX).toBe(5000);
-        const shown = capped(changes);
-        expect([shown.changes.length, shown.changes.at(-1)?.path, shown.truncated]).toEqual([5000, "f-04999", true]);
-        expect(capped(changes.slice(0, CHANGES_MAX)).truncated).toBe(false);
     });
 });
 

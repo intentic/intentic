@@ -88,7 +88,8 @@ export const fileEditedReviewer = (
                 if (rule.action.kind !== "command" || !conditionHolds(rule.when, { paths: [relative], repos })) {
                     return undefined;
                 }
-                const command = rule.action.command.replaceAll(FILE_TOKEN, shellQuoted(placed));
+                // A function, since a `$` in a file name is a pattern to a replacement string.
+                const command = rule.action.command.replaceAll(FILE_TOKEN, () => shellQuoted(placed));
                 // In the repository it named, like every other moment; the file itself travels as an absolute path, so the
                 // working directory changes where the command runs without changing what it is given.
                 const from = performance.now();

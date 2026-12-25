@@ -7,8 +7,8 @@ import { t } from "./i18n.js";
 // The install panel, beside whichever section the reader is in: a chat's embed snippet and which sites loaded it. The
 // Automations view opens it for a row with `visitor-chat.install <automation id>`, which is how one extension shows
 // another's panel; from the palette, with no chat named, it opens the Automations view to pick one in.
-export const INSTALL_SIDE_VIEW = `install`;
-export const INSTALL_COMMAND = `visitor-chat.install`;
+const INSTALL_SIDE_VIEW = `install`;
+const INSTALL_COMMAND = `visitor-chat.install`;
 
 const ChatIdSchema = z.string().min(1);
 

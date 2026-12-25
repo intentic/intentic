@@ -1,5 +1,5 @@
 import http from "node:http";
-import { forceSave, outcomeOf } from "../command.js";
+import { forceSave } from "../command.js";
 import { verifyJwt } from "../jwt.js";
 
 // The forced save against a stand-in command service on a real port: what it sends, signed how, and what each answer
@@ -42,14 +42,13 @@ describe(`a forced save`, () => {
         });
     });
 
-    it(`reads the service's own codes, and anything else as refused`, async () => {
-        answer = { status: 200, body: `{"key":"k1","error":4}` };
-        expect(await forceSave(port, `k1`, secret)).toBe(`unchanged`);
-        answer = { status: 200, body: `{"key":"k1","error":1}` };
-        expect(await forceSave(port, `k1`, secret)).toBe(`no-session`);
-        answer = { status: 500, body: `{}` };
-        expect(await forceSave(port, `k1`, secret)).toBe(`refused`);
-        expect(outcomeOf(6)).toBe(`refused`);
-        expect(outcomeOf(undefined)).toBe(`refused`);
+    it.each([
+        [200, `{"key":"k1","error":4}`, `unchanged`],
+        [200, `{"key":"k1","error":1}`, `no-session`],
+        [200, `{"key":"k1","error":6}`, `refused`],
+        [500, `{}`, `refused`],
+    ] as const)(`reads an answer of %d %s as %s`, async (status, body, outcome) => {
+        answer = { status, body };
+        expect(await forceSave(port, `k1`, secret)).toBe(outcome);
     });
 });

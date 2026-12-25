@@ -4,13 +4,13 @@ import { errorMessage } from "@intentic/base/errors";
    view's Refresh) brings the next one forward, never closer than `gap` to the end of the last; and two never run at
    once: a nudge or a refresh during a round asks for one more after it, which the waiting refresh then resolves with. */
 
-export interface RoundTiming {
+interface RoundTiming {
     readonly every: number;
     readonly gap: number;
     readonly first: number;
 }
 
-export interface RoundScheduler {
+interface RoundScheduler {
     // A round now, answered when it (and any asked for while it ran) ends.
     readonly refresh: () => Promise<void>;
     // A round soon, for a caller that does not wait.

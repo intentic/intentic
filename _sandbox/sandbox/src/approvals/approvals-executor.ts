@@ -312,11 +312,12 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
         }
     };
 
+    const stop = (): void => {
+        clearTimeout(timer);
+        timer = undefined;
+    };
+
     const arm = async (): Promise<void> => {
-        if (timer !== undefined) {
-            clearTimeout(timer);
-            timer = undefined;
-        }
         const now = Date.now();
         const { approvals: listed } = await services.approvals.list();
 
@@ -333,6 +334,8 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
         }
         const approvals = listed.filter((item) => !dead.includes(item));
 
+        // After the last wait, so of two calls at once the later one's timer replaces the earlier one's.
+        stop();
         const wakes = [nextDueAt(approvals, now), nextStaleAt(approvals, now)].filter((at) => at !== undefined);
         if (wakes.length === 0) {
             return;
@@ -344,12 +347,7 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
 
     return {
         arm,
-        stop: () => {
-            if (timer !== undefined) {
-                clearTimeout(timer);
-                timer = undefined;
-            }
-        },
+        stop,
         runDue,
     };
 };

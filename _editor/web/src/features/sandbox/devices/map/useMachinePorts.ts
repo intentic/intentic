@@ -10,6 +10,7 @@ import { ownPreviews } from "../../../../models/sandbox/camera/cameraPreview";
 import { seeingsOf } from "../../../../models/sandbox/camera/seeing";
 import { useWatching } from "../../../../models/sandbox/camera/watchingWatch";
 import type { MachineRow } from "../../../../models/sandbox/devices/deviceRows";
+import { machineNames } from "../machineEnvironments";
 import { reachAttentionRows, reachSide } from "../../../../models/sandbox/devices/hostReach";
 
 // WHAT A COMPUTER LENDS THIS SANDBOX, AS THE PORTS ON ITS EDGE: its screen and terminals, its sound, its cameras. Each is
@@ -33,13 +34,7 @@ export const useMachinePorts = (machine: () => MachineRow): ComputedRef<MapPort[
     const listening = useListening();
     const watching = useWatching();
 
-    // The names the sandbox knows this computer by: its connections, and its card.
-    const names = computed(
-        () =>
-            new Set(
-                machine().environments.flatMap((environment) => [environment.device.hostId, environment.device.card].filter((name) => name !== undefined)),
-            ),
-    );
+    const names = computed(() => machineNames(machine()));
     const switchOn = (keys: readonly string[]): boolean => {
         const cards = new Set(machine().environments.flatMap((environment) => (environment.device.card === undefined ? [] : [environment.device.card])));
         return capabilities.value.some((entry) => cards.has(entry.id) && keys.some((key) => entry.config?.[key] === `on`));

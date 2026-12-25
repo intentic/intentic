@@ -1,3 +1,4 @@
+import { unlessAborted } from "@intentic/base/async";
 import { newQuickJSWASMModuleFromVariant, type QuickJSContext, type QuickJSDeferredPromise, type QuickJSHandle, type QuickJSRuntime, type QuickJSWASMModule } from "quickjs-emscripten-core";
 import { errorMessage } from "@intentic/base/errors";
 import { z } from "zod";
@@ -216,16 +217,6 @@ const installHost = (sandbox: Sandbox, host: ScriptHost, args: ResultValue): voi
     argsHandle.dispose();
 };
 
-// Settles when the run is stopped, at once if it already was.
-const whenStopped = (signal: AbortSignal): Promise<{ readonly kind: "stopped" }> =>
-    new Promise((resolve) => {
-        const stop = (): void => resolve({ kind: "stopped" });
-        if (signal.aborted) {
-            stop();
-        }
-        signal.addEventListener("abort", stop, { once: true });
-    });
-
 // The prelude, then the body as an async function: the promise of its ending, or why it never started.
 const started = (sandbox: Sandbox, body: string): QuickJSHandle | { readonly error: string } => {
     const { vm } = sandbox;
@@ -266,16 +257,16 @@ export const runScript = async (
         if (fatal !== undefined) {
             return { error: fatal };
         }
-        const raced = await Promise.race([ending.then((result) => ({ kind: "ended" as const, result })), whenStopped(signal)]);
-        if (raced.kind === "stopped") {
+        const result = await unlessAborted(ending, signal, undefined);
+        if (result === undefined) {
             return { error: "The fan-out was stopped." };
         }
-        if (raced.result.error !== undefined) {
-            const why = thrownIn(vm, raced.result.error);
+        if (result.error !== undefined) {
+            const why = thrownIn(vm, result.error);
             return { error: sandbox.fatal() ?? why };
         }
-        const returned = vm.dump(raced.result.value);
-        raced.result.value.dispose();
+        const returned = vm.dump(result.value);
+        result.value.dispose();
         return { value: jsonOf(JSON.stringify(returned ?? null), "What the fan-out returned") };
     } catch (error) {
         return { error: errorMessage(error) };

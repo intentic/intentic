@@ -21,6 +21,16 @@ import { approvalsDocument, fileApprovalsStore } from "./approvals-store.js";
 // refused; the owner's session is not.
 
 const OWNER = "owner-session";
+const auth = {
+    authorize: async (bearer: string | undefined) => {
+        if (bearer !== OWNER) {
+            throw new Error("no bearer");
+        }
+        return proven("owner@example.com", "owner");
+    },
+};
+// Out of the panel's and the agent's reach by declaration (403), and nobody at all without a session (401).
+const MACHINES: readonly [Record<string, string>, number][] = [[{ "x-intentic-panel": "panel-secret" }, 403], [{ "x-intentic-agent": "agent-secret" }, 403], [{}, 401]];
 
 // A daemon with auth on, a hook set a turn found and a workspace extension nobody approved.
 const sandbox = async () => {
@@ -52,14 +62,7 @@ const sandbox = async () => {
         services({
             workspace,
             config: { ...testConfig, historyRoot },
-            auth: {
-                authorize: async (bearer) => {
-                    if (bearer !== OWNER) {
-                        throw new Error("no bearer");
-                    }
-                    return proven("owner@example.com", "owner");
-                },
-            },
+            auth,
         }),
     );
     const extensionDigest = (await clientFor(app, { bearer: OWNER }).extensions.list()).pending[0]?.digest ?? "";
@@ -75,14 +78,7 @@ test("no token a program holds approves a hook set or a workspace extension; the
     const { app, digest, extensionDigest } = await sandbox();
     const hooks = `/approvals/hooks/${digest}/approve`;
     const extension = `/extensions/acme.stranger/approve`;
-    // Out of the panel's and the agent's reach by declaration (403), and nobody at all without a session (401).
-    const machines: readonly [Record<string, string>, number][] = [
-        [{ "x-intentic-panel": "panel-secret" }, 403],
-        [{ "x-intentic-agent": "agent-secret" }, 403],
-        [{}, 401],
-    ];
-
-    for (const [headers, refused] of machines) {
+    for (const [headers, refused] of MACHINES) {
         expect([headers, (await post(app, hooks, headers)).status]).toEqual([headers, refused]);
         expect([headers, (await post(app, extension, headers, { digest: extensionDigest })).status]).toEqual([headers, refused]);
     }
@@ -103,14 +99,7 @@ test("a queue item runs on the yes the owner's session records, never on one a f
         workspace,
         approvals,
         config: { ...testConfig, historyRoot },
-        auth: {
-            authorize: async (bearer) => {
-                if (bearer !== OWNER) {
-                    throw new Error("no bearer");
-                }
-                return proven("owner@example.com", "owner");
-            },
-        },
+        auth,
     });
     const app = createApp(daemon);
     // Dated past the hold, so the executor the routes re-arm sleeps through the test and only the pass below runs.
@@ -174,19 +163,12 @@ test("a held wake is let out by the owner's session alone, on a yes recorded aga
             workspace,
             heldWakes,
             config: { ...testConfig, historyRoot },
-            auth: {
-                authorize: async (bearer) => {
-                    if (bearer !== OWNER) {
-                        throw new Error("no bearer");
-                    }
-                    return proven("owner@example.com", "owner");
-                },
-            },
+            auth,
         }),
     );
     const approve = `/automations/pending/${held.id}/approve`;
 
-    for (const [headers, refused] of [[{ "x-intentic-panel": "panel-secret" }, 403], [{ "x-intentic-agent": "agent-secret" }, 403], [{}, 401]] as const) {
+    for (const [headers, refused] of MACHINES) {
         expect([headers, (await post(app, approve, headers)).status]).toEqual([headers, refused]);
     }
     expect(await heldWakes.list()).toEqual([held]);

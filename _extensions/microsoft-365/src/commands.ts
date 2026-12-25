@@ -2,7 +2,7 @@ import type { ActionDraft, ActionOutcome } from "./actions.js";
 import { calendarCommands } from "./calendar.js";
 import { documentCommands } from "./documents.js";
 import type { CommandIo } from "./files.js";
-import type { Graph, Json } from "./graph.js";
+import type { Graph, Json, JsonObject } from "./graph.js";
 import { mailCommands } from "./mail.js";
 
 // The `m365` command line: words pick a command, `--flag value` pairs carry its options, and a flag the command does
@@ -37,48 +37,6 @@ export interface Arguments {
     readonly words: readonly string[];
     readonly flags: Readonly<Record<string, string>>;
 }
-
-const KNOWN_FLAGS = new Set([
-    "account",
-    "attach",
-    "attachments",
-    "body",
-    "calendar",
-    "drive",
-    "file",
-    "filter",
-    "folder",
-    "from",
-    "item",
-    "limit",
-    "name",
-    "out",
-    "parent",
-    "query",
-    "search",
-    "to",
-    "tz",
-]);
-
-export const parse = (args: readonly string[]): Arguments => {
-    const words: string[] = [];
-    const flags: Record<string, string> = {};
-    for (let index = 0; index < args.length; index++) {
-        const value = args[index] ?? "";
-        if (!value.startsWith("--")) {
-            words.push(value);
-            continue;
-        }
-        const key = value.slice(2);
-        const next = args[index + 1];
-        if (!KNOWN_FLAGS.has(key) || flags[key] !== undefined || next === undefined || next.startsWith("--")) {
-            throw new Error(`Unknown, repeated or empty flag: ${value}`);
-        }
-        flags[key] = next;
-        index++;
-    }
-    return { words, flags };
-};
 
 // What each command accepts: the flags it reads, and whether one id follows its name.
 interface Usage {
@@ -115,6 +73,28 @@ const USAGE = new Map<string, Usage>([
     ["action run", { flags: [], id: true }],
 ]);
 
+const KNOWN_FLAGS = new Set(["account", ...[...USAGE.values()].flatMap((usage) => usage.flags)]);
+
+export const parse = (args: readonly string[]): Arguments => {
+    const words: string[] = [];
+    const flags: Record<string, string> = {};
+    for (let index = 0; index < args.length; index++) {
+        const value = args[index] ?? "";
+        if (!value.startsWith("--")) {
+            words.push(value);
+            continue;
+        }
+        const key = value.slice(2);
+        const next = args[index + 1];
+        if (!KNOWN_FLAGS.has(key) || flags[key] !== undefined || next === undefined || next.startsWith("--")) {
+            throw new Error(`Unknown, repeated or empty flag: ${value}`);
+        }
+        flags[key] = next;
+        index++;
+    }
+    return { words, flags };
+};
+
 const commandOf = (args: Arguments): string => {
     const first = args.words[0] ?? "";
     return first === "accounts" || first === "whoami" ? first : args.words.slice(0, 2).join(" ");
@@ -145,7 +125,8 @@ export interface CommandContext {
     readonly required: (name: string) => string;
     readonly id: () => string;
     readonly limit: (fallback: number) => number;
-    readonly json: () => Promise<Json>;
+    // The agent's request file (`--file`), one JSON object; `what` names it in the refusal.
+    readonly request: (what: string) => Promise<JsonObject>;
     readonly act: (draft: ActionDraft) => Promise<ActionOutcome>;
 }
 
@@ -177,8 +158,14 @@ const contextOf = (graph: Graph, io: CommandIo, args: Arguments, act: Act): Comm
             }
             return value;
         },
-        // SAFETY: the file is the agent's own request body; Graph validates its shape and refuses what it cannot use.
-        json: async () => JSON.parse((await io.read(required("file"))).toString("utf8")) as Json,
+        request: async (what) => {
+            const value: unknown = JSON.parse((await io.read(required("file"))).toString("utf8"));
+            if (!(value instanceof Object) || Array.isArray(value)) {
+                throw new Error(`--file must hold one JSON object (a Graph ${what})`);
+            }
+            // SAFETY: an object parsed from JSON; Graph validates its shape and refuses what it cannot use.
+            return value as JsonObject;
+        },
         act,
     };
 };

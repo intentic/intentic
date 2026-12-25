@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import type { Logger } from "pino";
 import { z } from "zod";
+import { canonicalJson } from "../../../audit/audit-chain.js";
 import { defineDocument } from "../../../store/evolution/documents.js";
 import { openDocument } from "../../../store/open-document.js";
 
@@ -68,23 +69,8 @@ type Json = z.infer<ReturnType<typeof z.json>>;
 /** A value as JSON reads it back: what a receipt stores and a payload is hashed as. */
 export const toJson = <T>(value: T): Json => z.json().parse(JSON.parse(JSON.stringify(value) ?? "null"));
 
-// Keys sorted at every depth, so two payloads that differ only in key order hash alike.
-const canonical = (value: Json): Json => {
-    if (Array.isArray(value)) {
-        return value.map(canonical);
-    }
-    if (value === null || !(value instanceof Object)) {
-        return value;
-    }
-    return Object.fromEntries(
-        Object.entries(value)
-            .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-            .map(([name, field]) => [name, canonical(field)]),
-    );
-};
-
-/** A payload's hash: what makes a retry the same call. */
-export const payloadHash = (payload: Json): string => createHash("sha256").update(JSON.stringify(canonical(payload))).digest("hex");
+/** A payload's hash, its keys sorted at every depth: what makes a retry the same call. */
+export const payloadHash = (payload: Json): string => createHash("sha256").update(canonicalJson(payload)).digest("hex");
 
 const keyOf = (key: MutationKey): string => `${key.conversationId}\u0000${key.tool}\u0000${key.requestId}`;
 

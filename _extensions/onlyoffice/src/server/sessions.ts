@@ -25,7 +25,8 @@ export interface Session {
     readonly agent: string | undefined;
     readonly mode: "edit" | "view";
     readonly theme: "light" | "dark";
-    readonly expiresAt: number;
+    // Pushed back by every use: an editor somebody works in all day must still be able to save in the evening.
+    expiresAt: number;
     // Which run of the document server the session was opened against. A server that restarted since holds none of
     // the session's state, so an editor kept alive from before it is not one to show again.
     readonly run: number;
@@ -107,6 +108,7 @@ export class Sessions {
             this.byToken.delete(token);
             return undefined;
         }
+        found.expiresAt = this.now() + SESSION_TTL_MS;
         return found;
     }
 

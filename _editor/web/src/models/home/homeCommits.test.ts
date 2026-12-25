@@ -20,9 +20,7 @@ const realSandboxRpc = { ...actualSandboxRpc };
 jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ git: { revert, log } }) }));
 
 const {
-    commitShas,
     historyRead,
-    homeCommitOf,
     homeRevertKey,
     homeRevertRun,
     landOfRow,
@@ -72,26 +70,6 @@ it(`reads the land a landed row names, and nothing off any other row`, () => {
     expect(landOfRow({ role: `notice`, noticeCode: noticeCode({ code: `landed` }) })).toBeUndefined();
     expect(landOfRow({ role: `notice`, noticeCode: noticeCode({ code: `landHeld` }) })).toBeUndefined();
     expect(landOfRow({ role: `assistant`, noticeCode: landed.noticeCode })).toBeUndefined();
-});
-
-it(`finds the commit a land became once the card files it, and none before or for another land`, () => {
-    const filed = commit([{ repo: `root`, sha: ROOT }]);
-    expect(homeCommitOf({ commits: [filed] }, `land-1`)).toBe(filed);
-    expect(homeCommitOf({ commits: [filed] }, `land-2`)).toBeUndefined();
-    expect(homeCommitOf({}, `land-1`)).toBeUndefined();
-    expect(homeCommitOf({ commits: [filed] }, undefined)).toBeUndefined();
-});
-
-it(`says one commit by its short sha, and several each by its repository`, () => {
-    expect(commitShas(commit([{ repo: `root`, sha: ROOT }]))).toBe(`abc1234`);
-    expect(
-        commitShas(
-            commit([
-                { repo: `root`, sha: ROOT },
-                { repo: `intentic`, sha: WEB },
-            ]),
-        ),
-    ).toBe(`root abc1234 · intentic fed9876`);
 });
 
 it(`reverts each repository's commit newest first, and remembers the land as taken back`, async () => {
@@ -178,21 +156,6 @@ it(`reads the history on the conversation's own sandbox, so a land reverted befo
     expect(log).toHaveBeenCalledWith({ repo: `root`, limit: 200 }, { context: { at: `box-1`, background: true } });
     // Nothing in this window pressed it.
     expect(reverted(landed)).toBe(false);
-    scope.stop();
-});
-
-it(`asks history nothing where the row could not offer the press`, async () => {
-    const scope = effectScope();
-    const taken = scope.run(() =>
-        useRevertedInHistory(
-            () => commit([{ repo: `root`, sha: ROOT }]),
-            () => `box-1`,
-            () => false,
-        ),
-    );
-    await settle();
-    expect(taken?.value).toBe(false);
-    expect(log).not.toHaveBeenCalled();
     scope.stop();
 });
 

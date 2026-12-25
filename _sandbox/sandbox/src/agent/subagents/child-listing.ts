@@ -65,7 +65,7 @@ const elsewhereFor = async (
 };
 
 /** Keep the child's model on another account first, then its capability tier on another provider. */
-export const childAlternatives = (providers: readonly SpawnableProvider[], spec: ChildSpawnSpec): readonly string[] => {
+const childAlternatives = (providers: readonly SpawnableProvider[], spec: ChildSpawnSpec): readonly string[] => {
     const candidates = providers.flatMap((provider) => provider.models.map((model) => ({ provider: provider.id, model: model.id })));
     const rung = modelRungOf(spec.model);
     return candidates.toSorted((a, b) =>
@@ -123,6 +123,8 @@ const namedPaths = (paths: readonly string[]): string =>
         ...(paths.length > 5 ? [`and ${paths.length - 5} more`] : []),
     ].join(" ");
 
+const inRepo = (repo: string, path: string): string => (repo === "root" ? path : `${repo}/${path}`);
+
 // What a parent hears of a merge into `where`: in, in with markers to resolve, already there, or nothing written.
 export const mergeOutcome = (result: LandResult, where: string, childId: string): ChildActionResult => {
     // Asked first: a land that wrote nothing is never "in your checkout now", whatever its books say.
@@ -130,7 +132,7 @@ export const mergeOutcome = (result: LandResult, where: string, childId: string)
         return { ok: true, note: `Nothing of it is outstanding: ${where} already holds its work.` };
     }
     if (result.landed) {
-        const open = (result.resolving ?? []).flatMap(({ repo, paths }) => paths.map((path) => (repo === "root" ? path : `${repo}/${path}`)));
+        const open = (result.resolving ?? []).flatMap(({ repo, paths }) => paths.map((path) => inRepo(repo, path)));
         return {
             ok: true,
             note:
@@ -144,15 +146,8 @@ export const mergeOutcome = (result: LandResult, where: string, childId: string)
         diverged: "conflicts with changes to the shared tree (including files modified on one side and deleted on the other)",
         binary: "cannot be merged as text (binary content)",
     } as const;
-    const pathsByReason = new Map<keyof typeof reasons, string[]>();
-    for (const { repo, paths } of result.conflicts ?? []) {
-        for (const { path, reason } of paths) {
-            const group = pathsByReason.get(reason) ?? [];
-            group.push(repo === "root" ? path : `${repo}/${path}`);
-            pathsByReason.set(reason, group);
-        }
-    }
-    const blocked = [...pathsByReason].map(([reason, paths]) => `${namedPaths(paths)}: ${reasons[reason]}`);
+    const conflicts = (result.conflicts ?? []).flatMap(({ repo, paths }) => paths.map(({ path, reason }) => ({ reason, path: inRepo(repo, path) })));
+    const blocked = [...Map.groupBy(conflicts, ({ reason }) => reason)].map(([reason, held]) => `${namedPaths(held.map(({ path }) => path))}: ${reasons[reason]}`);
     return {
         ok: false,
         message: `Nothing was written: ${blocked.length === 0 ? "the merge could not run" : blocked.join("; ")}. Its work stays on its branch \`agent/${childId}\`.`,

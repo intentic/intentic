@@ -42,7 +42,7 @@ export const installExitRoute = async (id: string, interfaceName: string, addres
 
 // `ip rule del` takes one rule at a time and errors once none remain, which is the loop's real exit condition; the
 // attempt cap only guards an `ip` that never errors.
-export const clearExitRules = async (id: string): Promise<void> => {
+const clearExitRules = async (id: string): Promise<void> => {
     const table = String(exitRouteTable(id));
     for (let attempt = 0; attempt < 16; attempt += 1) {
         const removed = await exec("ip", ["rule", "del", "lookup", table]).then(

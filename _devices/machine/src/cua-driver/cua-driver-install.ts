@@ -23,7 +23,7 @@ import type { ExecResult } from "../sync/exec.js";
 const CUA_DRIVER_BUNDLE_ID = "com.trycua.driver";
 
 // Where it is installed; the path desktop-automation's `intenticCuaDriverPath` names for the same home.
-export const cuaDriverPath = (bin: string = binDir): string => join(bin, "cua-driver");
+const cuaDriverPath = (bin: string): string => join(bin, "cua-driver");
 
 export interface CuaDriverIo {
     readonly fetch?: DownloadFetch;

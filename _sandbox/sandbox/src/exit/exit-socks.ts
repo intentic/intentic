@@ -1,5 +1,4 @@
 import { connect, createServer, isIP, type Server, type Socket } from "node:net";
-import { errorMessage } from "@intentic/base/errors";
 import { type ExitResolver, resolveThroughExit } from "./exit-dns.js";
 
 // A SOCKS5 proxy on loopback whose outbound sockets bind to the tunnel's own source address, the only thing the exit's
@@ -97,7 +96,6 @@ export interface SocksOptions {
     // The tunnel address outbound sockets bind to; the exit's `ip rule` matches on this exact source address.
     readonly localAddress: string;
     readonly resolver: ExitResolver;
-    readonly onError?: ((message: string) => void) | undefined;
 }
 
 export interface SocksHandle {
@@ -181,6 +179,11 @@ export const startSocks = (options: SocksOptions): Promise<SocksHandle> =>
                         throw Object.assign(new Error(`could not resolve ${target.host}`), { code: REP_HOST_UNREACHABLE });
                     }
                     const upstream = await dial(address, target.port, options.localAddress);
+                    // Gone while the far side was dialled: nobody is left to end this socket.
+                    if (client.destroyed) {
+                        upstream.destroy();
+                        return;
+                    }
                     client.write(reply(REP_OK));
                     // Bytes the client sent before the pipe was wired, replayed first, or an eager request hangs until
                     // it times out.
@@ -190,7 +193,12 @@ export const startSocks = (options: SocksOptions): Promise<SocksHandle> =>
                         upstream.write(pending);
                     }
                     live.add(upstream);
-                    upstream.on("close", () => live.delete(upstream));
+                    // `pipe` passes on an orderly end only: a side that was reset leaves the other open until told.
+                    client.on("close", () => upstream.destroySoon());
+                    upstream.on("close", () => {
+                        live.delete(upstream);
+                        client.destroySoon();
+                    });
                     upstream.on("error", () => {
                         client.destroy();
                         upstream.destroy();
@@ -198,8 +206,6 @@ export const startSocks = (options: SocksOptions): Promise<SocksHandle> =>
                     client.pipe(upstream);
                     upstream.pipe(client);
                 } catch (error) {
-                    const message = errorMessage(error);
-                    options.onError?.(message);
                     const code = typeof (error as { code?: unknown }).code === "number" ? (error as { code: number }).code : REP_HOST_UNREACHABLE;
                     if (client.writable) {
                         client.write(reply(code));

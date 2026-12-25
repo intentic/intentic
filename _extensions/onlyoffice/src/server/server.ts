@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, readFile, rename, rmdir, stat, writeFile } from "node:fs/promises";
-import { basename, join, posix } from "node:path";
+import { basename, dirname, join, posix } from "node:path";
 import { Readable } from "node:stream";
 import { writeFileAtomic } from "@intentic/base/fs";
 import { errnoCode, errorMessage, isMissing } from "@intentic/base/errors";
@@ -65,7 +65,7 @@ const loadSecret = async (file: string): Promise<string> => {
             throw error;
         }
     }
-    await mkdir(posix.dirname(file), { recursive: true });
+    await mkdir(dirname(file), { recursive: true });
     const secret = randomBytes(32).toString("hex");
     await writeFile(file, `${secret}\n`, { mode: 0o600 });
     return secret;
@@ -73,7 +73,7 @@ const loadSecret = async (file: string): Promise<string> => {
 
 // The port the listener held last time, or 0 (any) when there is none to read. Costs only the stable address when it
 // fails, never the start.
-const loadPort = async (file: string, log: (line: string) => void): Promise<number> => {
+export const loadPort = async (file: string, log: (line: string) => void): Promise<number> => {
     let text: string;
     try {
         text = await readFile(file, "utf8");
@@ -88,9 +88,9 @@ const loadPort = async (file: string, log: (line: string) => void): Promise<numb
 };
 
 // Records the port the listener took, for the next run to take again. Costs only the stable address when it fails.
-const recordPort = async (file: string, port: number, log: (line: string) => void): Promise<void> => {
+export const recordPort = async (file: string, port: number, log: (line: string) => void): Promise<void> => {
     try {
-        await mkdir(posix.dirname(file), { recursive: true });
+        await mkdir(dirname(file), { recursive: true });
         await writeFile(file, `${port}\n`);
     } catch (error) {
         log(`could not record the listener's port, the next run takes any: ${errorMessage(error)}`);
@@ -115,7 +115,7 @@ export const workspacePath = (raw: unknown): string | undefined => {
 };
 
 // The engine a request names, the browser one for anything else.
-export const engineFrom = (engine: unknown): Engine => (ENGINES as readonly unknown[]).includes(engine) ? (engine as Engine) : "browser";
+const engineFrom = (engine: unknown): Engine => (ENGINES as readonly unknown[]).includes(engine) ? (engine as Engine) : "browser";
 
 // The request's optional text fields, each kept only when it is a string.
 const OPTIONAL_TEXT = ["agent", "resume", "lang", "origin"] as const;
@@ -164,7 +164,7 @@ const prepareAtBoot = (settings: Record<string, unknown> | undefined, deps: { do
     void deps.docs.adopt();
     if (autoStartOf(settings)) {
         deps.log(`preparing the browser editor with the sandbox (auto-start is on)`);
-        void deps.bundle.ensure();
+        deps.bundle.ensure().catch((error: unknown) => deps.log(`the editor bundle could not be prepared: ${errorMessage(error)}`));
     }
 };
 

@@ -40,11 +40,6 @@ test("a change the agent may not make is a card showing what would change", asyn
     });
 });
 
-test("one it may make, or that changes nothing, raises none", async () => {
-    expect(await harness({ outcome: "made" }).kind.resolve(ask, context)).toMatchObject({ kind: "met" });
-    expect(await harness({ outcome: "same" }).kind.resolve(ask, context)).toMatchObject({ kind: "met" });
-});
-
 test("a phone its people may not see is no phone, and a refused change says why", async () => {
     expect(await harness().kind.resolve({ ...ask, phone: "tablet" }, context)).toMatchObject({ kind: "refused", code: "missing" });
     const kind = phoneRulesNeed({

@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { createAdaptorServer, type WebSocketServerLike } from "@hono/node-server";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
-import { type SpeechServerMessage, SpeechServerMessageSchema, type SpeechStatus } from "@intentic/sandbox-contract/schemas/speech";
+import { type SpeechClientMessage, type SpeechServerMessage, SpeechServerMessageSchema, type SpeechStatus } from "@intentic/sandbox-contract/schemas/speech";
 import { Hono } from "hono";
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
@@ -63,15 +63,24 @@ const fakeSpeech = (options: { readonly guessable?: boolean; readonly delayMs?: 
     return { speech, heard, prepared, move };
 };
 
-const stand = async (speech: Speech, query = "lang=pl-PL", dictation = unstubbed<Services["dictation"]>("dictation", {})) => {
-    // No auth: the loopback daemon, which takes no ticket.
+const opened: (() => void)[] = [];
+
+afterEach(() => {
+    for (const close of opened.splice(0)) {
+        close();
+    }
+});
+
+const stand = async (speech: Speech, query = "lang=pl-PL", over: Partial<Parameters<typeof createSpeechStreamRoute>[0]> = {}) => {
     const services = unstubbed<Parameters<typeof createSpeechStreamRoute>[0]>("services", {
         speech,
-        dictation,
+        dictation: unstubbed<Services["dictation"]>("dictation", {}),
+        // No auth: the loopback daemon, which takes no ticket.
         auth: undefined,
         wsTickets: unstubbed<Services["wsTickets"]>("wsTickets", {}),
         logger: createLogger(testConfig),
         perf: createPerfTracker(createLogger(testConfig)),
+        ...over,
     });
     const app = new Hono().get("/speech/stream", createSpeechStreamRoute(services));
     // SAFETY: ws's own server is the one hono's adapter is written against (desktop-view.integration.test.ts says why).
@@ -82,14 +91,24 @@ const stand = async (speech: Speech, query = "lang=pl-PL", dictation = unstubbed
     const { port } = z.object({ port: z.number() }).parse(server.address());
     const said: SpeechServerMessage[] = [];
     const socket = new WebSocket(`ws://127.0.0.1:${port}/speech/stream?${query}`);
+    opened.push(() => {
+        socket.close();
+        server.close();
+    });
     socket.on("message", (data) => said.push(SpeechServerMessageSchema.parse(JSON.parse(String(data)))));
     await once(socket, "open");
+    const send = (message: SpeechClientMessage): void => socket.send(JSON.stringify(message));
     return {
         socket,
         said,
-        close: () => {
-            socket.close();
-            server.close();
+        send,
+        // A whole phrase: its frames between `begin` and `end`.
+        phrase: (id: number, frames: readonly Uint8Array[], keep: number): void => {
+            send({ type: "begin", id });
+            for (const frame of frames) {
+                socket.send(frame);
+            }
+            send({ type: "end", id, keep });
         },
     };
 };
@@ -97,124 +116,74 @@ const stand = async (speech: Speech, query = "lang=pl-PL", dictation = unstubbed
 // `samples` of 16 kHz s16le audio, one frame.
 const frame = (samples: number): Buffer => Buffer.alloc(samples * 2, 1);
 
-const finals = (said: SpeechServerMessage[]) => said.flatMap((message) => (message.type === "final" ? [message] : []));
+const finals = (said: SpeechServerMessage[]) => said.flatMap((message) => (message.type === "final" ? [{ id: message.id, text: message.text }] : []));
 
-// Opening the stream is a press: the model loads for it however short memory is, unlike a hover's guess.
-test("opening the stream prepares the model as a press, and says where it stands", async () => {
+test("opening the stream loads the model as a press, however short memory is, and its readiness is pushed as it moves", async () => {
     const fake = fakeSpeech();
-    const wire = await stand(fake.speech);
-    try {
-        await waitFor(() => expect(wire.said[0]).toEqual({ type: "status", status: READY }));
-        expect(fake.prepared).toEqual(["press"]);
-    } finally {
-        wire.close();
-    }
+    const { said } = await stand(fake.speech);
+    await waitFor(() => expect(said).toEqual([{ type: "status", status: READY }]));
+    expect(fake.prepared).toEqual(["press"]);
+    const downloading: SpeechStatus = { provisioned: true, model: "downloading", engine: "parakeet", received: 5, total: 10 };
+    fake.move(downloading);
+    await waitFor(() => expect(said.at(-1)).toEqual({ type: "status", status: downloading }));
 });
 
 test("each ended phrase comes back once, in order, heard as far as the composer kept it, in the socket's language", async () => {
+    // The second is quicker to hear than the first; it still comes back second.
     const fake = fakeSpeech({ delayMs: (samples) => (samples > 10_000 ? 50 : 0) });
     const wire = await stand(fake.speech);
-    try {
-        await waitFor(() => expect(wire.said[0]).toEqual({ type: "status", status: READY }));
-        wire.socket.send(JSON.stringify({ type: "begin", id: 1 }));
-        wire.socket.send(frame(8_000));
-        wire.socket.send(frame(8_000));
-        wire.socket.send(JSON.stringify({ type: "end", id: 1, keep: 12_000 }));
-        // The second is quicker to hear than the first; it still comes back second.
-        wire.socket.send(JSON.stringify({ type: "begin", id: 2 }));
-        wire.socket.send(frame(4_000));
-        wire.socket.send(JSON.stringify({ type: "end", id: 2, keep: 4_000 }));
-        // A dropped phrase is never heard.
-        wire.socket.send(JSON.stringify({ type: "begin", id: 3 }));
-        wire.socket.send(frame(4_000));
-        wire.socket.send(JSON.stringify({ type: "drop", id: 3 }));
-        await waitFor(() => expect(finals(wire.said)).toHaveLength(2));
-        expect(finals(wire.said).map(({ id, text }) => ({ id, text }))).toEqual([
+    wire.phrase(1, [frame(8_000), frame(8_000)], 12_000);
+    wire.send({ type: "begin", id: 9 });
+    wire.socket.send(frame(4_000));
+    wire.send({ type: "drop", id: 9 });
+    wire.phrase(2, [frame(4_000)], 4_000);
+    await waitFor(() =>
+        expect(finals(wire.said)).toEqual([
             { id: 1, text: "heard 12000" },
             { id: 2, text: "heard 4000" },
-        ]);
-        expect(finals(wire.said).every((message) => message.decodeMs >= 0)).toBe(true);
-        expect(fake.heard.every(({ locale }) => locale === "pl-PL")).toBe(true);
-    } finally {
-        wire.close();
-    }
+        ]),
+    );
+    expect(fake.heard).toEqual([
+        { samples: 12_000, locale: "pl-PL" },
+        { samples: 4_000, locale: "pl-PL" },
+    ]);
 });
 
-// A socket opened with `codec=opus` (what the editor asks where the hello names it) takes one 20 ms Opus packet per
-// binary frame, and hears the phrase as the 16 kHz samples it decodes to.
 test("a phrase streamed as Opus packets is heard as the samples they decode to, trimmed to what the composer kept", async () => {
-    const fake = fakeSpeech();
-    const wire = await stand(fake.speech, "lang=pl-PL&codec=opus");
-    try {
-        await waitFor(() => expect(wire.said[0]).toEqual({ type: "status", status: READY }));
-        const speech = Float32Array.from({ length: 16_000 }, (_, index) => 0.3 * Math.sin((2 * Math.PI * 200 * index) / 16_000));
-        const packets = opusPackets(opusEncoder()(speech, 16_000).frame);
-        expect(packets).toHaveLength(50);
-        wire.socket.send(JSON.stringify({ type: "begin", id: 1 }));
-        for (const packet of packets) {
-            wire.socket.send(packet);
-        }
-        wire.socket.send(JSON.stringify({ type: "end", id: 1, keep: 15_000 }));
-        await waitFor(() => expect(finals(wire.said).map(({ id, text }) => ({ id, text }))).toEqual([{ id: 1, text: "heard 15000" }]));
-        // Every packet reached the phrase whole: 50 packets of 320 samples.
-        wire.socket.send(JSON.stringify({ type: "begin", id: 2 }));
-        for (const packet of packets) {
-            wire.socket.send(packet);
-        }
-        wire.socket.send(JSON.stringify({ type: "end", id: 2, keep: 20_000 }));
-        await waitFor(() => expect(finals(wire.said).at(-1)?.text).toBe("heard 16000"));
-    } finally {
-        wire.close();
-    }
+    const wire = await stand(fakeSpeech().speech, "lang=pl-PL&codec=opus");
+    const speech = Float32Array.from({ length: 16_000 }, (_, index) => 0.3 * Math.sin((2 * Math.PI * 200 * index) / 16_000));
+    const packets = opusPackets(opusEncoder()(speech, 16_000).frame);
+    wire.phrase(1, packets, 15_000);
+    // Every packet reached the phrase whole: 50 of 320 samples.
+    wire.phrase(2, packets, 20_000);
+    await waitFor(() =>
+        expect(finals(wire.said)).toEqual([
+            { id: 1, text: "heard 15000" },
+            { id: 2, text: "heard 16000" },
+        ]),
+    );
 });
 
-test("a phrase still being spoken is guessed at when the model can spare it, never when it cannot", async () => {
-    const quiet = fakeSpeech({ guessable: false });
-    const busy = await stand(quiet.speech);
-    try {
-        busy.socket.send(JSON.stringify({ type: "begin", id: 1 }));
-        busy.socket.send(frame(32_000));
-        await new Promise((resolve) => setTimeout(resolve, 600));
-        expect(busy.said.filter((message) => message.type === "partial")).toEqual([]);
-        expect(quiet.heard).toEqual([]);
-    } finally {
-        busy.close();
-    }
-
-    const fake = fakeSpeech({ guessable: true });
-    const wire = await stand(fake.speech);
-    try {
-        wire.socket.send(JSON.stringify({ type: "begin", id: 7 }));
-        // Under 1.2 s is too little to guess at.
-        wire.socket.send(frame(16_000));
-        await new Promise((resolve) => setTimeout(resolve, 600));
-        expect(wire.said.filter((message) => message.type === "partial")).toEqual([]);
-        wire.socket.send(frame(8_000));
-        await waitFor(() => expect(wire.said).toContainEqual({ type: "partial", id: 7, text: "heard 24000" }));
-        // New speech is a new guess at the whole phrase so far.
-        wire.socket.send(frame(8_000));
-        await waitFor(() => expect(wire.said).toContainEqual({ type: "partial", id: 7, text: "heard 32000" }));
-        wire.socket.send(JSON.stringify({ type: "end", id: 7, keep: 32_000 }));
-        await waitFor(() => expect(finals(wire.said)).toEqual([expect.objectContaining({ id: 7, text: "heard 32000" })]));
-    } finally {
-        wire.close();
-    }
+// A guess is asked for as its speech arrives, so by the time the phrase's final is back every guess it earned was asked.
+test.each([
+    ["a model that cannot spare it", { guessable: false }, "lang=pl-PL", 32_000],
+    ["a socket that asked for none (the wake listener's)", { guessable: true }, "lang=pl-PL&guesses=0", 32_000],
+    ["under 1.2 s of speech, too little to tell the language by", { guessable: true }, "lang=pl-PL", 16_000],
+])("no guess is made for %s", async (_name, options, query, samples) => {
+    const fake = fakeSpeech(options);
+    const wire = await stand(fake.speech, query);
+    wire.phrase(1, [frame(samples)], samples);
+    await waitFor(() => expect(finals(wire.said)).toHaveLength(1));
+    expect(fake.heard).toHaveLength(1);
 });
 
-test("a socket that asks for no guesses (the wake listener's) gets finals alone, however guessable the model is", async () => {
-    const fake = fakeSpeech({ guessable: true });
-    const wire = await stand(fake.speech, "lang=pl-PL&guesses=0");
-    try {
-        wire.socket.send(JSON.stringify({ type: "begin", id: 4 }));
-        wire.socket.send(frame(32_000));
-        await new Promise((resolve) => setTimeout(resolve, 600));
-        expect(wire.said.filter((message) => message.type === "partial")).toEqual([]);
-        expect(fake.heard).toEqual([]);
-        wire.socket.send(JSON.stringify({ type: "end", id: 4, keep: 32_000 }));
-        await waitFor(() => expect(finals(wire.said)).toEqual([expect.objectContaining({ id: 4, text: "heard 32000" })]));
-    } finally {
-        wire.close();
-    }
+test("a phrase still being spoken is guessed at whole, again with each new stretch of speech", async () => {
+    const wire = await stand(fakeSpeech({ guessable: true }).speech);
+    wire.send({ type: "begin", id: 7 });
+    wire.socket.send(frame(24_000));
+    await waitFor(() => expect(wire.said).toContainEqual({ type: "partial", id: 7, text: "heard 24000" }));
+    wire.socket.send(frame(8_000));
+    await waitFor(() => expect(wire.said).toContainEqual({ type: "partial", id: 7, text: "heard 32000" }));
 });
 
 // The owner's connection hears a phrase only on a stream that says it goes into a message; `stand`'s own dictation throws
@@ -228,30 +197,27 @@ test("a phrase dictated into a message is the connection's to hear, and this san
             return away.length === 1 ? "heard elsewhere" : undefined;
         },
     });
-    const wire = await stand(fake.speech, "lang=pl-PL&for=message", dictation);
-    try {
-        for (const id of [1, 2]) {
-            wire.socket.send(JSON.stringify({ type: "begin", id }));
-            wire.socket.send(frame(8_000));
-            wire.socket.send(JSON.stringify({ type: "end", id, keep: 8_000 }));
-        }
-        await waitFor(() => expect(finals(wire.said).map(({ id, text }) => ({ id, text }))).toEqual([{ id: 1, text: "heard elsewhere" }, { id: 2, text: "heard 8000" }]));
-        expect(away).toEqual([{ samples: 8_000, locale: "pl-PL" }, { samples: 8_000, locale: "pl-PL" }]);
-        expect(fake.heard).toEqual([{ samples: 8_000, locale: "pl-PL" }]);
-    } finally {
-        wire.close();
-    }
+    const wire = await stand(fake.speech, "lang=pl-PL&for=message", { dictation });
+    wire.phrase(1, [frame(8_000)], 8_000);
+    wire.phrase(2, [frame(8_000)], 8_000);
+    await waitFor(() =>
+        expect(finals(wire.said)).toEqual([
+            { id: 1, text: "heard elsewhere" },
+            { id: 2, text: "heard 8000" },
+        ]),
+    );
+    expect(away).toHaveLength(2);
+    expect(fake.heard).toEqual([{ samples: 8_000, locale: "pl-PL" }]);
 });
 
-test("the model's readiness is pushed as it moves, so the composer can show a fetch's progress", async () => {
+test("a caller refused at the door is heard no further, though its socket is still closing", async () => {
     const fake = fakeSpeech();
-    const wire = await stand(fake.speech);
-    try {
-        await waitFor(() => expect(wire.said).toHaveLength(1));
-        const downloading: SpeechStatus = { provisioned: true, model: "downloading", engine: "parakeet", received: 5, total: 10 };
-        fake.move(downloading);
-        await waitFor(() => expect(wire.said.at(-1)).toEqual({ type: "status", status: downloading }));
-    } finally {
-        wire.close();
-    }
+    const wire = await stand(fake.speech, "lang=pl-PL", {
+        auth: unstubbed<NonNullable<Services["auth"]>>("auth", {}),
+        wsTickets: unstubbed<Services["wsTickets"]>("wsTickets", { redeem: () => undefined }),
+    });
+    const closed = once(wire.socket, "close");
+    wire.phrase(1, [frame(8_000)], 8_000);
+    expect((await closed)[0]).toBe(1008);
+    expect(fake.heard).toEqual([]);
 });

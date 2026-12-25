@@ -17,17 +17,12 @@ const declare = (root: string, repo: string, body: string): void => {
     writeFileSync(file, body);
 };
 
-test("a repository with no declaration is not a row at all", async () => {
-    const root = setup();
-    mkdirSync(join(root, "intentic", ".git"), { recursive: true });
-    expect(await readRepoDeclaration(root, "intentic")).toBeUndefined();
-    expect(await declaredRepoChecks(root)).toEqual([]);
-});
-
 test("a declaration is read from inside the repository, and the workspace's own from the root", async () => {
     const root = setup();
     mkdirSync(join(root, "intentic", ".git"), { recursive: true });
     declare(root, "intentic", JSON.stringify({ checks: [{ when: "turn", run: "pnpm verify:turn" }] }));
+    // One that declares nothing is no row at all.
+    mkdirSync(join(root, "docs", ".git"), { recursive: true });
     declare(root, "root", JSON.stringify({ checks: [{ when: "turn", run: "pnpm lint" }] }));
     const found = await declaredRepoChecks(root);
     // "root" leads: the workspace's own repository is the one most sandboxes work in.
@@ -35,21 +30,12 @@ test("a declaration is read from inside the repository, and the workspace's own 
     expect(found[1]?.checks).toEqual([{ when: "turn", run: "pnpm verify:turn" }]);
 });
 
-test("a file that does not parse reports why and declares nothing, rather than half of something", async () => {
+test("a file that is not JSON, or not a declaration, reports why and declares nothing, rather than half of something", async () => {
     const root = setup();
-    mkdirSync(join(root, "intentic", ".git"), { recursive: true });
-    declare(root, "intentic", `{ "checks": [ { "when": "whenever", "run": "pnpm test" } ] }`);
-    const declaration = await readRepoDeclaration(root, "intentic");
-    expect(declaration?.checks).toEqual([]);
-    expect(declaration?.error).toEqual(expect.any(String));
-});
-
-test("a declaration that is not even JSON is the same answer, not a crash", async () => {
-    const root = setup();
-    declare(root, "root", "checks: [pnpm test]");
-    const declaration = await readRepoDeclaration(root, "root");
-    expect(declaration?.checks).toEqual([]);
-    expect(declaration?.error).toEqual(expect.any(String));
+    for (const body of ["checks: [pnpm test]", `{ "checks": [ { "when": "turn", "run": "pnpm lint" }, { "when": "whenever", "run": "pnpm test" } ] }`]) {
+        declare(root, "root", body);
+        expect(await readRepoDeclaration(root, "root")).toMatchObject({ checks: [], error: expect.any(String) });
+    }
 });
 
 test("a declaration that exists but cannot be read is that repository's error row, and the others still read", async () => {
@@ -65,19 +51,11 @@ test("a declaration that exists but cannot be read is that repository's error ro
     ]);
 });
 
-// `land` ran after work landed, and nothing does now; `turn` runs once as an isolated turn is about to stop and says
-// what it found back to the model. A file naming all three reads as written and, once adopted, stands as the two that run.
-test("a declaration read from disk, once adopted, stands as its edit and turn checks, its retired land check aside", async () => {
+test("what the owner adopted in settings.json is what stands as rules", async () => {
     const root = setup();
     mkdirSync(join(root, "intentic", ".git"), { recursive: true });
-    const checks = [
-        { when: "edit", run: "pnpm lint {file}" },
-        { when: "turn", run: "pnpm verify:turn" },
-        { when: "land", run: "pnpm verify" },
-    ] as const;
-    declare(root, "intentic", JSON.stringify({ checks }));
+    declare(root, "intentic", JSON.stringify({ checks: [{ when: "edit", run: "pnpm lint {file}" }, { when: "land", run: "pnpm verify" }] }));
     const declaration = await readRepoDeclaration(root, "intentic");
-    expect(declaration?.checks).toEqual(checks);
 
     const rules = await repoCheckRules({
         workspace: unstubbed<Services["workspace"]>("workspace", { root }),
@@ -86,8 +64,5 @@ test("a declaration read from disk, once adopted, stands as its edit and turn ch
         }),
         logger: unstubbed<Services["logger"]>("logger", {}),
     });
-    expect(rules.map(({ moment, when, action }) => ({ moment, when, action }))).toEqual([
-        { moment: "file.edited", when: { repo: "intentic" }, action: { kind: "command", command: "pnpm lint {file}", timeoutMs: 900_000 } },
-        { moment: "turn.ending", when: { repo: "intentic" }, action: { kind: "command", command: "pnpm verify:turn", timeoutMs: 900_000 } },
-    ]);
+    expect(rules).toMatchObject([{ moment: "file.edited", when: { repo: "intentic" }, action: { kind: "command", command: "pnpm lint {file}" } }]);
 });

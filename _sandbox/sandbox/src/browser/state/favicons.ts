@@ -138,7 +138,7 @@ const icoEntries = (bytes: Buffer): IcoEntry[] | undefined => {
 
 // The picture a tab draws best: the wanted size, else the smallest larger one, else the largest smaller; the most colours
 // among equals.
-export const pickIcoEntry = <E extends { readonly size: number; readonly bits: number }>(
+const pickIcoEntry = <E extends { readonly size: number; readonly bits: number }>(
     entries: readonly E[],
     wantedPx: number = WANTED_PX,
 ): E | undefined =>

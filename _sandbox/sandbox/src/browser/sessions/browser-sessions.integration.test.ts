@@ -3,9 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { browserSessionName } from "@intentic/sandbox-contract/session-names";
 import {
-    browserServerOfTool,
     closeBrowserSession,
     browserSessionContext,
     browserSessionPage,
@@ -13,17 +11,6 @@ import {
 } from "./browser-sessions.js";
 import { browserServersOf, prepareBrowserOwner } from "../tools/browser-tools.js";
 import { browserSessionHooks } from "./browser-session-hooks.js";
-
-test("a browser tool's server and session name are derived the same way everywhere", () => {
-    expect(browserServerOfTool("mcp__web__browser_navigate")).toBe("web");
-    expect(browserServerOfTool("mcp__reddit-main__browser_click")).toBe("reddit-main");
-    expect(browserServerOfTool("mcp__hashline__hashline_edit")).toBeUndefined();
-    expect(browserServerOfTool("Bash")).toBeUndefined();
-
-    // Eight chars of the id, the same slice agentSessionName takes.
-    expect(browserSessionName("abcd1234-5678-90ab-cdef-1234567890ab")).toBe("browser-abcd1234");
-    expect(browserSessionName("!!!")).toBeUndefined();
-});
 
 // Exercises the real seam: an actual MCP server, real Chromium, real CDP attach, no mocks.
 // Skips when the image has no Chromium installed.

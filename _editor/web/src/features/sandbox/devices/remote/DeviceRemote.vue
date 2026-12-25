@@ -11,12 +11,11 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { useTier } from "../../../../client/sandbox/useTier";
-import { hostEntry } from "../../../../models/sandbox/devices/deviceFacts";
-import { capabilityRoute } from "../../../../models/sandbox/devices/deviceLinks";
 import type { MachineRow } from "../../../../models/sandbox/devices/deviceRows";
 import { hasReachService } from "../../../../models/sandbox/devices/hostReach";
 import { serviceSide } from "../../../../models/sandbox/devices/remote/remoteService";
 import type { DeviceOps } from "../runners/deviceOps";
+import { machineCardForm } from "../machineEnvironments";
 import DeviceReach from "./DeviceReach.vue";
 import RemoteServiceRow from "./RemoteServiceRow.vue";
 import RemoteSideRow from "./RemoteSideRow.vue";
@@ -31,11 +30,7 @@ const windows = computed(() => serviceSide(machine.environments));
 const { canShip } = useTier();
 // The machine's card form, where its remote-access switches live; a maintainer's link only, since below that the form
 // is read-only and the rows already say what is off.
-const permissions = computed(() => {
-    const device = machine.environments.find((environment) => environment.device.card !== undefined)?.device;
-    const entry = hostEntry(device?.platform);
-    return canShip.value && device?.card !== undefined && entry !== undefined ? capabilityRoute(entry, { edit: device.card }) : undefined;
-});
+const permissions = computed(() => (canShip.value ? machineCardForm(machine) : undefined));
 </script>
 
 <template>

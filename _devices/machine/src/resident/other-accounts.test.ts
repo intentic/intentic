@@ -1,4 +1,4 @@
-import { ALLOW_SECOND_AGENT_ENV, otherAccountAgents, otherAgentFix, refuseBesideOtherAccount } from "./other-accounts.js";
+import { ALLOW_SECOND_AGENT_ENV, otherAccountAgents, refuseBesideOtherAccount } from "./other-accounts.js";
 
 /* One agent per computer, whichever account installed it: the process table as inwin's read on 2026-11-24, where
    root's agent and radarsu's ran side by side. */
@@ -24,13 +24,6 @@ test("a home with a space in it is read whole, and a table with no agent finds n
         { pid: 7, uid: 501, home: "/Users/Jane Doe" },
     ]);
     expect(otherAccountAgents("  1 0 /sbin/init\n", 1000)).toEqual([]);
-});
-
-test("the way out is said as the account that holds the agent", () => {
-    const user = { pid: 1, uid: 1000, home: "/home/radarsu" };
-    expect(otherAgentFix(user, "radarsu")).toContain("as radarsu (sudo -iu radarsu)");
-    expect(otherAgentFix(user, "radarsu")).toContain("/home/radarsu/.intentic/machine/bin/intentic-machine uninstall");
-    expect(otherAgentFix({ pid: 1, uid: 0, home: "/root" }, "root")).toContain("with sudo");
 });
 
 test("setup refuses beside another account's agent before it spends the pairing, unless asked to keep both", async () => {

@@ -54,7 +54,7 @@ export const shouldPruneDocker = (liveTurns: number, dockerdRunning: boolean): b
 
 // docker's own summary line as it says it: `Total reclaimed space: 1.2GB` from a container or image prune, `Total:\t1.2GB`
 // from buildx's prune of the build cache; undefined when it printed none.
-export const reclaimedSpace = (stdout: string): string | undefined => /^Total(?: reclaimed space)?:\s*(\S.*?)\s*$/mu.exec(stdout)?.[1];
+const reclaimedSpace = (stdout: string): string | undefined => /^Total(?: reclaimed space)?:\s*(\S.*?)\s*$/mu.exec(stdout)?.[1];
 
 export interface DockerPruneDeps {
     // services.processes: whether the dockerd session (DOCKER_PANEL_KEY) is running, started or adopted at boot.

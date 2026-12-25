@@ -1,22 +1,20 @@
 import { turnReader } from "../../auth/scope/turn-reader.js";
 import type { Context } from "hono";
-import { AgentHarnessSchema, type AgentProvider, AgentProviderSchema } from "@intentic/sandbox-contract/schemas/agent";
+import { AgentHarnessSchema, AgentProviderSchema } from "@intentic/sandbox-contract/schemas/agent";
 import { z } from "zod";
 import { listSubagentSessions, type SubagentWaitUntil } from "./subagents.js";
-import { type ChildLookups, waitForWork, workWaitAnswer } from "./waiting/work-wait.js";
+import { WAIT_DEFAULT_S, WAIT_MAX_S } from "./waiting/wait-tool.js";
+import { waitForWork, workWaitAnswer } from "./waiting/work-wait.js";
 import type { AppEnv } from "../../app-env.js";
 import type { Services } from "../../composition.js";
-import { childLandingWords } from "../../conversations/land/child-lands.js";
-import { type ChildActionResult, type ChildSupervisor, childReportOf, handOffRefusal, pendingQuestionOf, supervisorFor } from "./children.js";
-import { childResultOf } from "./child-records.js";
+import { type ChildActionResult, childLookupsOf, type ChildSpawnResult, type ChildSupervisor, handOffRefusal, supervisorFor } from "./children.js";
 import { receiptedSupervisor } from "./retries/call-receipts.js";
 import { HALF_A_MOVE } from "./child-words.js";
 import { spawnCatalogText, spawnableProviders } from "./spawn-catalog.js";
 import { markSpentByHand, unmarkSpentByHand } from "../../usage/spent-by-hand.js";
-import { opt } from "../../opt.js";
+import { opt, present } from "../../opt.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { turnClaimOf, unprovenTurnWords } from "../../seams/workload-stamp.js";
-import { worktreeOf } from "../../conversations/registry/agents-store.js";
 import { parseJsonOr } from "@intentic/base/json";
 
 // The `agents` CLI's shell door onto the child-agent service, using the same engine as the in-process tool calls.
@@ -56,11 +54,8 @@ const SpawnBodySchema = z.object({
     retryOf: z.string().min(1).optional(),
 });
 
-// Wait's default and ceiling: long enough for a real child, short enough that a forgotten wait still returns.
-const WAIT_DEFAULT_S = 600;
-const WAIT_MAX_S = 1800;
-
-const CancelBodySchema = z.object({ child: z.string().min(1) });
+const ChildBodySchema = z.object({ child: z.string().min(1) });
+const CHILD_USAGE = 'Pass JSON like {"child": "sub-…"}.';
 
 // A task for another sandbox (`contacts task`): the contact or sandbox the person is in that `to` names, the whole task,
 // and its one-line name.
@@ -80,22 +75,6 @@ const SendBodySchema = z.object({
     provider: AgentProviderSchema.optional(),
     model: z.string().min(1).optional(),
 });
-
-// The move a send body names, where it names both halves of one.
-const rehomeOfBody = (body: z.infer<typeof SendBodySchema>): { readonly provider: AgentProvider; readonly model: string } | undefined =>
-    body.provider === undefined || body.model === undefined ? undefined : { provider: body.provider, model: body.model };
-
-// What a send body gets from the supervisor. Half a move goes nowhere rather than out unmoved, which would read as moved.
-const sendOf = async (
-    supervisor: ChildSupervisor,
-    body: z.infer<typeof SendBodySchema>,
-): Promise<{ readonly result: ChildActionResult; readonly status: 200 | 400 | 409 }> => {
-    if ((body.provider === undefined) !== (body.model === undefined)) {
-        return { result: HALF_A_MOVE, status: 400 };
-    }
-    const result = await supervisor.send(body.child, body.message, rehomeOfBody(body));
-    return { result, status: result.ok ? 200 : 409 };
-};
 
 // One of `answers` (keyed by question text) or `text` (a one-question card's shorthand).
 const AnswerBodySchema = z
@@ -132,38 +111,6 @@ const waitBody = (text: string): unknown => {
     return parseJsonOr(text, undefined);
 };
 
-// What a wait through the CLI reads of a child beyond its roster row, a linked one's from its follower.
-const childLookupsOf = (services: Services): ChildLookups => ({
-    pendingQuestion: (childId) =>
-        services.linkedChildren.owns(childId) ? services.linkedChildren.pendingQuestion(childId) : pendingQuestionOf(services.conversations, childId),
-    report: (childId) => (services.linkedChildren.owns(childId) ? services.linkedChildren.report(childId) : childReportOf(services.conversations, childId)),
-    landing: (childId) => (services.linkedChildren.owns(childId) ? services.linkedChildren.landing(childId) : childLandingWords(services.agents, childId)),
-    result: (childId) => (services.linkedChildren.owns(childId) ? undefined : childResultOf(services.conversations, childId)),
-    machine: (childId) => (services.linkedChildren.owns(childId) ? undefined : worktreeOf(services.agents.entry(childId))?.runner),
-});
-
-// The two doors on a child's work held off this conversation's checkout (child-held.ts): `merge` brings it in with
-// conflict markers, `settle` records that the parent already brought it in some other way.
-const heldWorkRoute =
-    (services: Services, door: "merge" | "settle") =>
-    async (c: Context<AppEnv>): Promise<Response> => {
-        const conversationId = conversationOf(c);
-        if (conversationId === undefined) {
-            return c.json({ ok: false, message: "No conversation: this shell carries no turn stamp (INTENTIC_TURN_OWNER is unset)." }, 400);
-        }
-        const supervisor = supervisorFor(services.conversations, conversationId);
-        if (supervisor === undefined) {
-            return c.json({ ok: false, message: "This conversation may not supervise agents: no turn with full agency has run on it." }, 403);
-        }
-        // allow(silent-catch): a body that is not JSON is answered as a malformed one, just below.
-        const parsed = CancelBodySchema.safeParse(await c.req.json().catch(() => undefined));
-        if (!parsed.success) {
-            return c.json({ ok: false, message: 'Pass JSON like {"child": "sub-…"}.' }, 400);
-        }
-        const result = await supervisor[door](parsed.data.child);
-        return c.json(result, result.ok ? 200 : 409);
-    };
-
 /* A shell's `Idempotency-Key` names one spawn, send or cancel across its retries: a retry under the same key is answered
    with what the first call did (call-receipts.ts), and the same key asking something else is refused. Absent, each call
    acts as before. */
@@ -179,38 +126,63 @@ const keyedSupervisor = (services: Services, c: Context<AppEnv>, conversationId:
     return receiptedSupervisor(deps, conversationId, c.req.header(IDEMPOTENCY_HEADER), supervisor);
 };
 
-const createChildrenRoutes = (services: Services) => ({
-    /** POST /children/spawn — start a child; answers `{ok:true,id}` the moment it is queued, before any wait for memory. */
-    spawn: async (c: Context<AppEnv>): Promise<Response> => {
+const NO_STAMP = "this shell carries no turn stamp (INTENTIC_TURN_OWNER is unset).";
+const NO_AGENCY = "no turn with full agency has run on it";
+
+// One move of a parent on its children: the body it takes, what a malformed one is told, and what it does.
+interface ChildDoor<Body> {
+    readonly body: z.ZodType<Body>;
+    readonly usage: string | (() => Promise<string>);
+    readonly unstamped?: string;
+    // Why this conversation may not make the move, where that is more than having no supervisor.
+    readonly refusal?: (conversationId: string) => string | undefined;
+    readonly unarmed?: string;
+    readonly act: (supervisor: ChildSupervisor, body: Body) => Promise<ChildActionResult | ChildSpawnResult>;
+}
+
+// A refusal that raised a card asking a person (their pairing) is a need left open, as `capabilities request` answers one.
+const statusOf = (result: ChildActionResult | ChildSpawnResult): 200 | 202 | 400 | 409 => {
+    if (result.ok) {
+        return 200;
+    }
+    if (result === HALF_A_MOVE) {
+        return 400;
+    }
+    return "open" in result && result.open !== undefined ? 202 : 409;
+};
+
+const childRoute =
+    <Body>(services: Services, door: ChildDoor<Body>) =>
+    async (c: Context<AppEnv>): Promise<Response> => {
         const conversationId = conversationOf(c);
         if (conversationId === undefined) {
-            return c.json({ ok: false, message: "No conversation to file the child under: this shell carries no turn stamp (INTENTIC_TURN_OWNER is unset)." }, 400);
+            return c.json({ ok: false, message: `${door.unstamped ?? "No conversation"}: ${NO_STAMP}` }, 400);
         }
+        const refusal = door.refusal?.(conversationId);
         const supervisor = keyedSupervisor(services, c, conversationId);
-        if (supervisor === undefined) {
-            return c.json(
-                { ok: false, message: "This conversation may not spawn agents: no turn with full agency has run on it (or the daemon restarted since)." },
-                403,
-            );
+        if (refusal !== undefined || supervisor === undefined) {
+            return c.json({ ok: false, message: refusal ?? door.unarmed ?? `This conversation may not supervise agents: ${NO_AGENCY}.` }, 403);
         }
-        const parsed = SpawnBodySchema.safeParse(await c.req.json().catch(() => undefined));
+        // allow(silent-catch): a body that is not JSON is answered as a malformed one, just below.
+        const parsed = door.body.safeParse(await c.req.json().catch(() => undefined));
         if (!parsed.success) {
-            // The refusal includes the live catalogue, so a model isn't left guessing what's actually connected.
-            const catalog = spawnCatalogText(await spawnableProviders(services));
-            return c.json(
-                {
-                    ok: false,
-                    message: `A spawn needs a prompt, a provider and a model: pass JSON like {"prompt": "...", "provider": "...", "model": "..."}.\n\nConnected right now:\n${catalog}`,
-                },
-                400,
-            );
+            return c.json({ ok: false, message: typeof door.usage === "string" ? door.usage : await door.usage() }, 400);
         }
-        // The prompt, provider and model it must name, then each knob only where one was named.
-        const { description, harness, effort, on, after, retryOf, ...named } = parsed.data;
-        const knobs = { ...opt("description", description), ...opt("harness", harness), ...opt("effort", effort), ...opt("on", on) };
-        const result = await supervisor.spawn({ ...named, ...knobs, ...opt("after", after), ...opt("retryOf", retryOf) });
-        return c.json(result, result.ok ? 200 : 409);
-    },
+        const result = await door.act(supervisor, parsed.data);
+        return c.json(result, statusOf(result));
+    };
+
+const createChildrenRoutes = (services: Services) => ({
+    /** POST /children/spawn — start a child; answers `{ok:true,id}` the moment it is queued, before any wait for memory. */
+    spawn: childRoute(services, {
+        body: SpawnBodySchema,
+        // The refusal includes the live catalogue, so a model isn't left guessing what's actually connected.
+        usage: async () =>
+            `A spawn needs a prompt, a provider and a model: pass JSON like {"prompt": "...", "provider": "...", "model": "..."}.\n\nConnected right now:\n${spawnCatalogText(await spawnableProviders(services))}`,
+        unstamped: "No conversation to file the child under",
+        unarmed: `This conversation may not spawn agents: ${NO_AGENCY} (or the daemon restarted since).`,
+        act: (supervisor, { prompt, provider, model, ...knobs }) => supervisor.spawn({ prompt, provider, model, ...present(knobs) }),
+    }),
     /** GET /children/providers — what a child could be started on right now, and what still has allowance. */
     providers: async (c: Context<AppEnv>): Promise<Response> => {
         const providers = await spawnableProviders(services);
@@ -255,101 +227,48 @@ const createChildrenRoutes = (services: Services) => ({
         }
         const until: readonly SubagentWaitUntil[] = parsed.data.until ?? ["blocked", "finished"];
         const result = await waitForWork(services.conversations, conversationId, {
-            ...(parsed.data.target !== undefined ? { target: parsed.data.target } : {}),
+            ...opt("target", parsed.data.target),
             until,
             timeoutMs: Math.round((parsed.data.timeoutSeconds ?? WAIT_DEFAULT_S) * 1000),
             signal: c.req.raw.signal,
         });
-        return c.json(
-            workWaitAnswer(result, childLookupsOf(services)),
-        );
+        return c.json(workWaitAnswer(result, childLookupsOf(services)));
     },
     /** POST /children/send — steer a working child, or run a follow-up turn on a settled one. */
-    send: async (c: Context<AppEnv>): Promise<Response> => {
-        const conversationId = conversationOf(c);
-        if (conversationId === undefined) {
-            return c.json({ ok: false, message: "No conversation: this shell carries no turn stamp (INTENTIC_TURN_OWNER is unset)." }, 400);
-        }
-        const supervisor = keyedSupervisor(services, c, conversationId);
-        if (supervisor === undefined) {
-            return c.json({ ok: false, message: "This conversation may not supervise agents: no turn with full agency has run on it." }, 403);
-        }
-        const parsed = SendBodySchema.safeParse(await c.req.json().catch(() => undefined));
-        if (!parsed.success) {
-            return c.json({ ok: false, message: 'Pass JSON like {"child": "sub-…", "message": "…"}.' }, 400);
-        }
-        const { result, status } = await sendOf(supervisor, parsed.data);
-        return c.json(result, status);
-    },
+    send: childRoute(services, {
+        body: SendBodySchema,
+        usage: 'Pass JSON like {"child": "sub-…", "message": "…"}.',
+        act: async (supervisor, { child, message, provider, model }) => {
+            if (provider !== undefined && model !== undefined) {
+                return supervisor.send(child, message, { provider, model });
+            }
+            // Half a move goes nowhere rather than out unmoved, which would read as moved.
+            return provider === undefined && model === undefined ? supervisor.send(child, message) : HALF_A_MOVE;
+        },
+    }),
     /** POST /children/cancel — stop a child's running turn, its pending start, or the re-run the sandbox booked for it. */
-    cancel: async (c: Context<AppEnv>): Promise<Response> => {
-        const conversationId = conversationOf(c);
-        if (conversationId === undefined) {
-            return c.json({ ok: false, message: "No conversation: this shell carries no turn stamp (INTENTIC_TURN_OWNER is unset)." }, 400);
-        }
-        const supervisor = keyedSupervisor(services, c, conversationId);
-        if (supervisor === undefined) {
-            return c.json({ ok: false, message: "This conversation may not supervise agents: no turn with full agency has run on it." }, 403);
-        }
-        // allow(silent-catch): a body that is not JSON is answered as a malformed one, just below.
-        const parsed = CancelBodySchema.safeParse(await c.req.json().catch(() => undefined));
-        if (!parsed.success) {
-            return c.json({ ok: false, message: 'Pass JSON like {"child": "sub-…"}.' }, 400);
-        }
-        const result = await supervisor.cancel(parsed.data.child);
-        return c.json(result, result.ok ? 200 : 409);
-    },
-    /** POST /children/merge — bring a child's work held off this conversation's checkout into it, with conflict markers. */
-    merge: heldWorkRoute(services, "merge"),
+    cancel: childRoute(services, { body: ChildBodySchema, usage: CHILD_USAGE, act: (supervisor, { child }) => supervisor.cancel(child) }),
+    /** POST /children/merge — bring a child's work held off this conversation's checkout into it, with conflict markers (child-held.ts). */
+    merge: childRoute(services, { body: ChildBodySchema, usage: CHILD_USAGE, act: (supervisor, { child }) => supervisor.merge(child) }),
     /** POST /children/settle — record a held child's work as already brought into this checkout by hand. */
-    settle: heldWorkRoute(services, "settle"),
+    settle: childRoute(services, { body: ChildBodySchema, usage: CHILD_USAGE, act: (supervisor, { child }) => supervisor.settle(child) }),
     /** POST /children/answer — settle a child's question; consent cards refuse, they are the owner's. */
-    answer: async (c: Context<AppEnv>): Promise<Response> => {
-        const conversationId = conversationOf(c);
-        if (conversationId === undefined) {
-            return c.json({ ok: false, message: "No conversation: this shell carries no turn stamp (INTENTIC_TURN_OWNER is unset)." }, 400);
-        }
-        const supervisor = supervisorFor(services.conversations, conversationId);
-        if (supervisor === undefined) {
-            return c.json({ ok: false, message: "This conversation may not supervise agents: no turn with full agency has run on it." }, 403);
-        }
-        const parsed = AnswerBodySchema.safeParse(await c.req.json().catch(() => undefined));
-        if (!parsed.success) {
-            return c.json({ ok: false, message: 'Pass JSON like {"child": "sub-…", "answers": {"<question>": ["<pick>"]}} or {"child": "sub-…", "text": "…"}.' }, 400);
-        }
-        const { child, text } = parsed.data;
+    answer: childRoute(services, {
+        body: AnswerBodySchema,
+        usage: 'Pass JSON like {"child": "sub-…", "answers": {"<question>": ["<pick>"]}} or {"child": "sub-…", "text": "…"}.',
         // A bare `text` answer maps onto the question's own key; on a multi-question card the rest are unanswered.
-        const answers =
-            parsed.data.answers ??
-            ((): Record<string, string[]> => {
-                const pending = services.linkedChildren.owns(child) ? services.linkedChildren.pendingQuestion(child) : pendingQuestionOf(services.conversations, child);
-                const first = pending?.questions?.[0]?.question;
-                return { [first ?? ""]: [text ?? ""] };
-            })();
-        const result = await supervisor.answer(child, answers);
-        return c.json(result, result.ok ? 200 : 409);
-    },
+        act: (supervisor, { child, answers, text }) =>
+            supervisor.answer(child, answers ?? { [supervisor.pendingQuestion(child)?.questions?.[0]?.question ?? ""]: [text ?? ""] }),
+    }),
     /** POST /children/delegate — hand a task to another sandbox: a contact, or one the person this conversation acts for is in. */
-    delegate: async (c: Context<AppEnv>): Promise<Response> => {
-        const conversationId = conversationOf(c);
-        if (conversationId === undefined) {
-            return c.json({ ok: false, message: "No conversation to file the task under: this shell carries no turn stamp (INTENTIC_TURN_OWNER is unset)." }, 400);
-        }
+    delegate: childRoute(services, {
+        body: DelegateBodySchema,
+        usage: 'Pass JSON like {"to": "<contact>", "task": "...", "description": "..."}; `contacts` lists them.',
+        unstamped: "No conversation to file the task under",
         // Its turn's arming, and a spawned child's hand-offs staying with the lead.
-        const refusal = handOffRefusal(services.conversations, conversationId);
-        const supervisor = supervisorFor(services.conversations, conversationId);
-        if (refusal !== undefined || supervisor === undefined) {
-            return c.json({ ok: false, message: refusal ?? "This conversation may not hand work on." }, 403);
-        }
-        // allow(silent-catch): a body that is not JSON is answered as a malformed one, just below.
-        const parsed = DelegateBodySchema.safeParse(await c.req.json().catch(() => undefined));
-        if (!parsed.success) {
-            return c.json({ ok: false, message: 'Pass JSON like {"to": "<contact>", "task": "...", "description": "..."}; `contacts` lists them.' }, 400);
-        }
-        const result = await supervisor.delegate({ to: parsed.data.to, via: parsed.data.via, task: parsed.data.task, description: parsed.data.description });
-        // A refusal that raised a card asking a person (their pairing) is a need left open, as `capabilities request` answers one.
-        return c.json(result, result.ok ? 200 : result.open === undefined ? 409 : 202);
-    },
+        refusal: (conversationId) => handOffRefusal(services.conversations, conversationId),
+        act: (supervisor, { to, via, task, description }) => supervisor.delegate({ to, via, task, description }),
+    }),
     /** GET /children — this conversation's children, every kind, live first. */
     list: async (c: Context<AppEnv>): Promise<Response> => {
         const conversationId = conversationOf(c);

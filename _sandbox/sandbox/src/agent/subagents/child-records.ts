@@ -90,19 +90,30 @@ export const onChildSettled = (listener: (childId: string, settlement: ChildSett
 // reads it, not a wait of its parent's), and whoever listens hears it.
 export const settleChild = (actors: Pick<ConversationActors, "holdings" | "send">, childId: string, settlement: ChildSettlement): void => {
     settleSpawnedChild(actors, childId, settlement);
+    const kid = actors.holdings(CHILDREN).get(childId);
+    if (kid !== undefined) {
+        kid.ended = settlement.status;
+    }
     const parent = actors.holdings(ROSTER).get(childId)?.conversationId;
     if (settlement.status === "failed" && settlement.capacity === true && parent !== undefined) {
         actors.holdings(CAPACITY_FAILED).hold(parent, childId, true, childId);
     } else {
         actors.holdings(CAPACITY_FAILED).drop(childId);
     }
-    if (actors.holdings(CHILDREN).get(childId)?.spec.run !== undefined) {
+    if (kid?.spec.run !== undefined) {
         markSubagentEndingReported(actors, childId);
     }
     for (const listener of SETTLED) {
         listener(childId, settlement);
     }
 };
+
+/**
+ * Where a child stands: its roster row's status, else how its last turn ended, since the roster keeps only the newest
+ * hundred settled rows of the whole sandbox while the record lives as long as its parent supervises it.
+ */
+export const childStatusOf = (actors: Actors, childId: string): SubagentRecord["status"] | undefined =>
+    actors.holdings(ROSTER).get(childId)?.status ?? actors.holdings(CHILDREN).get(childId)?.ended;
 
 /**
  * A spawned child's last ending as its roster row settled it, with its whole closing message; undefined while a turn of
@@ -149,17 +160,13 @@ const endingOf = (row: SubagentRecordLike | undefined): SpawnedChild["ending"] =
     if (row === undefined || subagentRunning(row) || (row.status !== "completed" && row.status !== "failed" && row.status !== "killed")) {
         return undefined;
     }
-    const ending: NonNullable<SpawnedChild["ending"]> = { status: row.status, at: row.endedAt ?? row.activityAt };
-    if (row.summary !== undefined) {
-        ending.summary = row.summary;
-    }
-    if (row.error !== undefined) {
-        ending.error = row.error;
-    }
-    if (row.verification !== undefined) {
-        ending.verification = row.verification;
-    }
-    return ending;
+    return {
+        status: row.status,
+        at: row.endedAt ?? row.activityAt,
+        ...opt("summary", row.summary),
+        ...opt("error", row.error),
+        ...opt("verification", row.verification),
+    };
 };
 
 // The roster row fields a child's file carries.
@@ -177,7 +184,7 @@ export const newStartHold = (kind: StartHold["kind"], after: readonly string[] |
 // A child as its file states it: its record, and how its roster row last ended or what it is paused on.
 const childOnFile = (parent: string, kid: ChildRecord, row: SubagentRecordLike | undefined, now: number): SpawnedChild => {
     const state = kid.startHold !== undefined ? "held" : kid.turn !== undefined ? "running" : row?.status === "paused" ? "paused" : "settled";
-    const entry: SpawnedChild = {
+    return {
         parent,
         spec: specOnFile(kid.spec),
         depth: kid.depth,
@@ -188,24 +195,12 @@ const childOnFile = (parent: string, kid: ChildRecord, row: SubagentRecordLike |
         turns: kid.turns,
         briefRead: kid.briefRead === true,
         at: now,
+        ...opt("startHold", kid.startHold),
+        ...opt("ending", state === "settled" ? endingOf(row) : undefined),
+        ...opt("pausedOn", state === "paused" ? row?.wall : undefined),
+        ...opt("report", kid.report === "" ? undefined : kid.report),
+        ...opt("result", kid.result),
     };
-    if (kid.startHold !== undefined) {
-        entry.startHold = kid.startHold;
-    }
-    const ending = state === "settled" ? endingOf(row) : undefined;
-    if (ending !== undefined) {
-        entry.ending = ending;
-    }
-    if (state === "paused" && row?.wall !== undefined) {
-        entry.pausedOn = row.wall;
-    }
-    if (kid.report !== undefined && kid.report !== "") {
-        entry.report = kid.report;
-    }
-    if (kid.result !== undefined) {
-        entry.result = kid.result;
-    }
-    return entry;
 };
 
 /** Binds the history writer without changing a restored record before its turn has been adopted. */

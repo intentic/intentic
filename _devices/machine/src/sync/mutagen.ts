@@ -38,7 +38,7 @@ export const MUTAGEN_CALL_TIMEOUT_MS = 60_000;
 // (2026-10-05) What a create may take, which no call had a bound for: a first `sync create` installs Mutagen's agent in
 // the sandbox over the transport (`setup` waits 90 s for one), and a create against a transport that accepts and never
 // speaks waited for good, holding the watcher's whole pass behind it. Five minutes is three times setup's own wait.
-export const MUTAGEN_CREATE_TIMEOUT_MS = 5 * 60_000;
+const MUTAGEN_CREATE_TIMEOUT_MS = 5 * 60_000;
 
 // Prefix every session this agent creates carries, sync and forward alike, so they're all findable again.
 export const SESSION_PREFIX = "intentic-";
@@ -49,7 +49,7 @@ export const SESSION_PREFIX = "intentic-";
 // environment of it, environment.ts `sessionOwner`), the sandbox it is for, and what kind of session it is. An unattended
 // sweep acts only on a session labelled with this owner, or on an unlabelled one with the prefix, which is every session
 // made before labels; one labelled with ANOTHER owner is never touched, whatever its name says.
-export const OWNER_LABEL = "intentic-owner";
+const OWNER_LABEL = "intentic-owner";
 const SANDBOX_LABEL = "intentic-sandbox";
 const KIND_LABEL = "intentic-kind";
 
@@ -70,7 +70,7 @@ export const sessionLabels = (sandboxId: string, kind: SessionKind, owner: strin
 
 // `--label key=value`, as Mutagen 0.18's `sync create` and `forward create` take it (a repeatable string-slice flag, so
 // a value may hold no comma; none of these can).
-export const labelArgs = (labels: SessionLabels | undefined): string[] =>
+const labelArgs = (labels: SessionLabels | undefined): string[] =>
     labels === undefined
         ? []
         : ["--label", `${OWNER_LABEL}=${labels.owner}`, "--label", `${SANDBOX_LABEL}=${labels.sandbox}`, "--label", `${KIND_LABEL}=${labels.kind}`];
@@ -128,15 +128,12 @@ export const listedSessions = (listed: string): ListedSession[] =>
         });
 
 // Whether a listed session is this agent's own: labelled with `owner`, or unlabelled under this agent's prefix (every
-// session made before labels). With no owner given, the prefix alone decides: the reading for a listing searched by name.
-const isOurs = (session: ListedSession, prefix: string, owner: string | undefined): boolean =>
-    session.name.startsWith(prefix) && (session.owner === undefined || owner === undefined || session.owner === owner);
+// session made before labels). Anything else is the user's own Mutagen, or another owner's, never ours to terminate.
+const isOurs = (session: ListedSession, prefix: string, owner: string): boolean =>
+    session.name.startsWith(prefix) && (session.owner === undefined || session.owner === owner);
 
-// Session names from a `list` listing, narrowed to this agent's own: labelled with `owner`, or unlabelled under this
-// agent's prefix (every session made before labels). Anything else is the user's own Mutagen, or another owner's,
-// never ours to terminate. With no owner given, only the unlabelled rule applies to unlabelled names, and a labelled
-// session counts as ours when its name has the prefix: the reading for a listing that is only being searched by name.
-const oursIn = (listed: string, prefix: string, owner?: string): string[] =>
+// Session names from a `list` listing, narrowed to this agent's own.
+const oursIn = (listed: string, prefix: string, owner: string): string[] =>
     listedSessions(listed)
         .filter((session) => isOurs(session, prefix, owner))
         .map((session) => session.name);
@@ -157,7 +154,7 @@ const FORWARD_NAME = new RegExp(`^${FORWARD_PREFIX}(.+)-(\\d+)$`);
 
 // This agent's forward sessions, optionally narrowed to one sandbox. Parses the name rather than testing a
 // prefix, since `intentic-fwd-sandbox-a-` is itself a prefix of `intentic-fwd-sandbox-a-b-5173`.
-export const parseForwardNames = (listed: string, sandboxId?: string, owner?: string): string[] => {
+export const parseForwardNames = (listed: string, owner: string, sandboxId?: string): string[] => {
     const names = oursIn(listed, FORWARD_PREFIX, owner);
     if (sandboxId === undefined) {
         return names;
@@ -168,9 +165,9 @@ export const parseForwardNames = (listed: string, sandboxId?: string, owner?: st
 
 // Forward sessions belonging to no pairing still held: Mutagen keeps a forward's listener bound after its sandbox
 // is gone, so its port reads as busy until something terminates it.
-export const parseOrphanForwardNames = (listed: string, keptSandboxIds: readonly string[], owner?: string): string[] => {
+export const parseOrphanForwardNames = (listed: string, keptSandboxIds: readonly string[], owner: string): string[] => {
     const kept = new Set(keptSandboxIds.map(sanitizeId));
-    return parseForwardNames(listed, undefined, owner).filter((name) => {
+    return parseForwardNames(listed, owner).filter((name) => {
         const held = FORWARD_NAME.exec(name)?.[1];
         return held === undefined || !kept.has(held);
     });
@@ -179,7 +176,7 @@ export const parseOrphanForwardNames = (listed: string, keptSandboxIds: readonly
 // This agent's file-sync sessions minus the ones still held; retired only when nothing claims them, never merely
 // because another pairing arrived. Forward sessions share the prefix but never appear in `sync list`, so they aren't
 // caught here.
-export const parseOrphanSyncNames = (listed: string, keep: readonly string[], owner?: string): string[] => {
+export const parseOrphanSyncNames = (listed: string, keep: readonly string[], owner: string): string[] => {
     const kept = new Set(keep);
     return oursIn(listed, SESSION_PREFIX, owner).filter((name) => !kept.has(name));
 };
@@ -282,13 +279,13 @@ const listSessionNames = (mutagen: string, kind: "forward" | "sync"): string | u
 // answer.
 export const ourForwardSessions = (mutagen: string, sandboxId?: string): string[] | undefined => {
     const listed = listSessionNames(mutagen, "forward");
-    return listed === undefined ? undefined : parseForwardNames(listed, sandboxId, sessionOwner());
+    return listed === undefined ? undefined : parseForwardNames(listed, sessionOwner(), sandboxId);
 };
 
 // The ports one sandbox's live forwards are bound to, read off their names. The per-tick reconcile works from the
 // persisted baseline, which cannot see a session that baseline lost; this is the only thing that can.
-export const parseForwardPorts = (listed: string, sandboxId: string, owner?: string): number[] =>
-    parseForwardNames(listed, sandboxId, owner).flatMap((name) => {
+export const parseForwardPorts = (listed: string, sandboxId: string, owner: string): number[] =>
+    parseForwardNames(listed, owner, sandboxId).flatMap((name) => {
         const port = Number(FORWARD_NAME.exec(name)?.[2]);
         return Number.isInteger(port) ? [port] : [];
     });
@@ -402,7 +399,7 @@ const SANDBOX_POLL_SECONDS = 2;
 // Changing it recreates a session through the drift check below, from a settled state like any other rule.
 export const SIGNALLED_POLL_SECONDS = 30;
 
-export const sandboxPollSeconds = (pairing: Pick<Pairing, "changeSignalSince">): number =>
+const sandboxPollSeconds = (pairing: Pick<Pairing, "changeSignalSince">): number =>
     pairing.changeSignalSince === undefined ? SANDBOX_POLL_SECONDS : SIGNALLED_POLL_SECONDS;
 
 // THE SANDBOX SIDE IS SCANNED ON ITS TIMER AND ON NOTHING ELSE. Mutagen's default there (`portable`) also puts inotify
@@ -505,7 +502,7 @@ export interface LiveEndpoint {
 // The protocol a live end was made with. Mutagen prints it, but a reader of an end that carries none (a fixture, an
 // older print) can still tell: no host is this machine, and a host with no protocol is the ssh every session before
 // docker pairings was made over.
-export const liveProtocol = (end: LiveEndpoint): string => end.protocol ?? (end.host === undefined ? "local" : "ssh");
+const liveProtocol = (end: LiveEndpoint): string => end.protocol ?? (end.host === undefined ? "local" : "ssh");
 
 export interface LiveSession {
     // The name it was created with, which several sessions may share (readSessions); read where one listing of every
@@ -591,8 +588,7 @@ const listSessions = (mutagen: string, names: readonly string[]): LiveSession[] 
     return names.length === 0 ? sessions : sessions.filter((session) => session.name !== undefined && names.includes(session.name));
 };
 
-// That listing by name, the first session under each name kept: the one `readSessionState` would have read, since
-// Mutagen lists by creation time and duplicates are converged away rather than described.
+// That listing by name, the first session under each name kept: Mutagen lists by creation time and duplicates are converged away rather than described.
 export const sessionsByName = (sessions: readonly LiveSession[]): ReadonlyMap<string, LiveSession> => {
     const byName = new Map<string, LiveSession>();
     for (const session of sessions) {
@@ -685,7 +681,7 @@ export interface SessionConflicts {
 // Every path this device's side holds at a conflict, when ALL it did there was hold content the session ignores (a
 // `.git` included: Mutagen scans a repository as untracked, whatever the row calls it). Undefined when one real change
 // sits among them. Read by the heal only, never put in a report.
-export const untrackedOf = (conflict: LiveConflict): readonly string[] | undefined => {
+const untrackedOf = (conflict: LiveConflict): readonly string[] | undefined => {
     const changes = conflict.alphaChanges ?? [];
     const untracked = changes.every((change) => (change.old === undefined || change.old === null) && change.new?.kind === UNTRACKED);
     const paths = changes.flatMap((change) => (change.path === undefined ? [] : [change.path]));
@@ -704,7 +700,7 @@ export const sessionCycled = (session: Pick<LiveSession, "paused" | "successfulC
 
 // Undefined for no session of that name, "unanswered" when Mutagen did not say: a heal skips both, a replacement waiting
 // to settle must not read the second as "nothing standing".
-export const readSessionConflicts = (mutagen: string, name: string): SessionConflicts | "unanswered" | undefined => {
+const readSessionConflicts = (mutagen: string, name: string): SessionConflicts | "unanswered" | undefined => {
     const sessions = readSessions(mutagen, name);
     if (sessions === undefined) {
         return "unanswered";
@@ -750,12 +746,7 @@ export interface SessionState {
     readonly conflictedPaths?: DeviceConflict[] | undefined;
 }
 
-export const readSessionState = (mutagen: string, name: string): SessionState =>
-    // The first of them is enough for a report: what a reader needs is that this pairing is syncing and how it is
-    // doing, and duplicates are converged away by `convergeSession` rather than described here.
-    sessionStateOf(readSessions(mutagen, name)?.[0]);
-
-// The same, of a session already read (or of none).
+// What a report says of a session already read (or of none).
 export const sessionStateOf = (session: LiveSession | undefined): SessionState => {
     if (session === undefined) {
         return { exists: false };
@@ -821,7 +812,7 @@ export const sameEnds = (session: Pick<LiveSession, "alpha" | "beta">, spec: Syn
 
 // The mode a live session runs in. Protobuf JSON omits the default, and a session created without `--sync-mode` (none of
 // this agent's) runs Mutagen's default, two-way-safe.
-export const liveMode = (session: Pick<LiveSession, "mode">): string => session.mode ?? "two-way-safe";
+const liveMode = (session: Pick<LiveSession, "mode">): string => session.mode ?? "two-way-safe";
 
 // How a live session watches its sandbox side, and how often it polls it: that endpoint's own setting, else the
 // session's, else Mutagen's default, each absent from the JSON when it was never set. Which endpoint is the sandbox
@@ -829,10 +820,10 @@ export const liveMode = (session: Pick<LiveSession, "mode">): string => session.
 const sandboxWatch = (session: Pick<LiveSession, "alpha" | "beta">, from: SyncSessionSpec["from"]): LiveWatch | undefined =>
     (from === "local" ? session.beta : session.alpha).watch;
 
-export const liveWatchMode = (session: Pick<LiveSession, "alpha" | "beta" | "watch">, from: SyncSessionSpec["from"]): string =>
+const liveWatchMode = (session: Pick<LiveSession, "alpha" | "beta" | "watch">, from: SyncSessionSpec["from"]): string =>
     sandboxWatch(session, from)?.mode ?? session.watch?.mode ?? "portable";
 
-export const livePollSeconds = (session: Pick<LiveSession, "alpha" | "beta" | "watch">, from: SyncSessionSpec["from"]): number =>
+const livePollSeconds = (session: Pick<LiveSession, "alpha" | "beta" | "watch">, from: SyncSessionSpec["from"]): number =>
     sandboxWatch(session, from)?.pollingInterval ?? session.watch?.pollingInterval ?? MUTAGEN_DEFAULT_POLL_SECONDS;
 
 // Whether the running session is what this build would create. Mutagen freezes config at `sync create` with no
@@ -840,7 +831,7 @@ export const livePollSeconds = (session: Pick<LiveSession, "alpha" | "beta" | "w
 // it: a project whose direction changed, or one an older agent created two-way, is recreated in the mode it now has.
 // So is how the sandbox side is scanned: a session an older agent made rescans on every write to a busy file, its
 // backup every two seconds besides, for as long as it runs.
-export const sessionMatchesSpec = (session: LiveSession, spec: SyncSessionSpec): boolean => {
+const sessionMatchesSpec = (session: LiveSession, spec: SyncSessionSpec): boolean => {
     return (
         sameEnds(session, spec) &&
         liveMode(session) === spec.mode &&
@@ -878,8 +869,6 @@ export const relabelBudget = (count: number): RelabelBudget => {
     };
 };
 
-const NO_RELABELS: RelabelBudget = { take: () => false };
-
 // Converges the session to this build's spec: creates if missing, recreates if drifted, since recreating is the
 // only way to change ignores. Cheap when content already matches (a rescan, not a re-download); one made while the
 // pairing is held (holds.ts) is made paused. Answers whether both sessions now ARE the spec: false means something was
@@ -890,7 +879,7 @@ export const ensureSyncSession = async (
     pairing: Pairing,
     log: Log,
     held: boolean,
-    relabels: RelabelBudget = NO_RELABELS,
+    relabels: RelabelBudget,
 ): Promise<boolean> => {
     if (pairing.mode !== "sync" || pairing.localDir === undefined) {
         return true; // a mirror-only enrollment has no file sync at all: just port forwards
@@ -934,7 +923,7 @@ const adoptBeforeFirstSession = async (mutagen: string, pairing: Pairing & { rea
                 localDir: pairing.localDir,
                 sandbox: sandboxCopy(
                     realProjectRunner,
-                    projectShell(pairingEndpoint(pairing), mutagenSshPath(process.platform, process.env["MUTAGEN_SSH_PATH"])),
+                    projectShell(pairingEndpoint(pairing), mutagenSshPath()),
                     pairingRemoteDir(pairing),
                 ),
                 ignores: ignoresFor(pairing),
@@ -980,13 +969,12 @@ const retireStrayBackup = (mutagen: string, pairing: Pairing, log: Log): void =>
 export const surplusSessions = (sessions: readonly LiveSession[]): string[] =>
     sessions.slice(1).flatMap((session) => (session.identifier === undefined ? [] : [session.identifier]));
 
-// One synchronizer per name before anything else is decided. The list is read again rather than assumed: if a
-// terminate did not take, the duplicates are still there, and convergePlan replaces them all from a settled state as
+// One synchronizer per name before anything else is decided. After a terminate the list is read again rather than assumed: if
+// it did not take, the duplicates are still there, and convergePlan replaces them all from a settled state as
 // it did before. Undefined when Mutagen did not answer.
-const retireSurplus = (mutagen: string, name: string, log: Log): LiveSession[] | undefined => {
-    const sessions = readSessions(mutagen, name);
-    const surplus = sessions === undefined ? [] : surplusSessions(sessions);
-    if (sessions === undefined || surplus.length === 0) {
+const retireSurplus = (mutagen: string, name: string, sessions: LiveSession[], log: Log): LiveSession[] | undefined => {
+    const surplus = surplusSessions(sessions);
+    if (surplus.length === 0) {
         return sessions;
     }
     runProcessSync(mutagen, ["sync", "terminate", ...surplus], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS, quiet: true });
@@ -1112,11 +1100,11 @@ const remoteAnswer = async (command: string, args: readonly string[]): Promise<s
 // Whether the sandbox's side answers the way this pairing reaches it, asked before a session is torn down for a
 // replacement and, for a docker pairing, before any session is made: a container name outlives what runs under it, and
 // one that is no longer this sandbox (a removed sandbox, a new one on the same engine) must never receive the folder.
-export const transportAnswers = (pairing: Pick<Pairing, "sandboxId" | "sandboxUrl" | "transport" | "container">): (() => Promise<boolean>) => {
+const transportAnswers = (pairing: Pick<Pairing, "sandboxId" | "sandboxUrl" | "transport" | "container">): (() => Promise<boolean>) => {
     const endpoint = pairingEndpoint(pairing);
     return endpoint.kind === "docker"
         ? async () => await dockerEndpointAnswers(endpoint.container, pairing.sandboxUrl)
-        : async () => await sshTransportAnswers(mutagenSshPath(process.platform, process.env["MUTAGEN_SSH_PATH"]), endpoint.alias);
+        : async () => await sshTransportAnswers(mutagenSshPath(), endpoint.alias);
 };
 
 // The sessions to terminate for a replacement: each by its identifier, so a session of another owner that happens to
@@ -1158,7 +1146,7 @@ const convergeSession = async (
         );
         return false;
     }
-    const sessions = retireSurplus(mutagen, spec.name, log);
+    const sessions = retireSurplus(mutagen, spec.name, listed, log);
     if (sessions === undefined) {
         return false;
     }
@@ -1301,9 +1289,6 @@ export const AGENT_BUNDLE = "mutagen-agents.tar.gz";
 // allow(dependency-text): Mutagen 0.18's agent lookup words a missing bundle only so; an unmatched wording falls back to its own output and exit code
 const BUNDLE_MISSING = /unable to locate agent bundle/i;
 
-// Whether Mutagen's output says the agent bundle it installs in each sandbox is not beside it.
-const saysBundleMissing = (said: string): boolean => BUNDLE_MISSING.test(said);
-
 /**
  * (2026-11-20, intentic#49) THE FAILURES A PERSON CAN ACT ON, IN THEIR WORDS. A Windows PC whose antivirus removed
  * Mutagen's agent bundle logged a wall of Mutagen's own output and then "preparing its file sync failed: mutagen sync
@@ -1315,7 +1300,7 @@ export const mutagenFailureSaid = (mutagen: string, spawnCode: string | undefine
     if (deniedByThePc(spawnCode)) {
         return `this device refused to start ${mutagen}. ${allowNote("start", mutagen)}`;
     }
-    if (saysBundleMissing(said)) {
+    if (BUNDLE_MISSING.test(said)) {
         const bundle = join(dirname(mutagen), AGENT_BUNDLE);
         return `Mutagen's agent bundle ${bundle} is missing, so it cannot install its agent in the sandbox. This agent fetches it again on its next pass; if it keeps disappearing: ${allowNote("removed", bundle)}`;
     }

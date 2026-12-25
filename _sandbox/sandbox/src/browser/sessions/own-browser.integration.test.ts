@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pollUntil } from "@intentic/base/async";
 import { browserSessionFront, browserSessionPage, closeBrowserSession, listBrowserSessions, pickBrowserPage } from "./browser-sessions.js";
 import { reopenClosedTab } from "../tabs/browser-tabs.js";
 import { OWN_BROWSER_SERVER, OWN_BROWSER_SESSION, openOwnBrowser } from "./own-browser.js";
@@ -40,12 +41,9 @@ afterAll(async () => {
 
 const own = () => listBrowserSessions().find((session) => session.name === OWN_BROWSER_SESSION);
 
-const until = async (check: () => boolean, ms = 15_000): Promise<void> => {
-    const deadline = Date.now() + ms;
-    while (!check() && Date.now() < deadline) {
-        // polling the session list until the page's address lands
-        await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+// Polls what a real Chromium settles in its own time; a check that never holds fails the assertion after it.
+const until = async (check: () => boolean | Promise<boolean>): Promise<void> => {
+    await pollUntil(check, { intervalMs: 50, timeoutMs: 30_000 });
 };
 
 test.skipIf(!installed)(
@@ -127,8 +125,7 @@ test.skipIf(!installed)(
         await openOwnBrowser(deps, `${origin}/three`);
         await until(() => own()?.pages.filter((page) => page.title?.startsWith("page /") === true).length === 3);
         await pickBrowserPage(OWN_BROWSER_SESSION, two.pageId ?? "");
-        // Written within a beat.
-        await until(() => false, 1500);
+        await until(async () => (await readOwnTabs(root))?.front === 1);
         const kept = await readOwnTabs(root);
         expect(kept?.tabs.map((tab) => tab.url)).toEqual([`${origin}/one`, `${origin}/two`, `${origin}/three`]);
         expect(kept?.tabs.map((tab) => tab.title)).toEqual(["page /one", "page /two", "page /three"]);

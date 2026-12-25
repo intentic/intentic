@@ -7,22 +7,27 @@ const ENDPOINT = { base: "https://sandbox-abc.example", automationId: "support" 
 const MESSAGE: WebchatMessage = { conversationId: "v-1", content: "hello" };
 
 // A body that hands its bytes over in exactly the chunks given, so a test can put the split anywhere.
-const bodyOf = (chunks: string[]): ReadableStream<Uint8Array> => {
+const bodyOf = (chunks: string[], end: `close` | `error` = `close`): ReadableStream<Uint8Array> => {
     const encoder = new TextEncoder();
+    const left = [...chunks];
     return new ReadableStream<Uint8Array>({
-        start(controller) {
-            for (const chunk of chunks) {
+        pull(controller) {
+            const chunk = left.shift();
+            if (chunk !== undefined) {
                 controller.enqueue(encoder.encode(chunk));
+            } else if (end === `close`) {
+                controller.close();
+            } else {
+                controller.error(new TypeError(`network error`));
             }
-            controller.close();
         },
     });
 };
 
-const collect = async (chunks: string[]): Promise<{ text: string; pending: string[]; failed: string[] }> => {
+const collect = async (chunks: string[], end?: `close` | `error`): Promise<{ text: string; pending: string[]; failed: string[] }> => {
     stubGlobal(
         `fetch`,
-        jest.fn(async () => new Response(bodyOf(chunks), { status: 200 })),
+        jest.fn(async () => new Response(bodyOf(chunks, end), { status: 200 })),
     );
     let text = ``;
     const pending: string[] = [];
@@ -35,81 +40,42 @@ const collect = async (chunks: string[]): Promise<{ text: string; pending: strin
     return { text, pending, failed };
 };
 
-test(`a data line keeps everything past the single framing space`, async () => {
-    const { text } = await collect([`event: delta\ndata:   indented\n\nevent: done\ndata: \n\n`]);
-    expect(text).toBe(`  indented`);
+test.each([
+    [`keeps everything past the single framing space`, [`event: delta\ndata:   indented\n\nevent: done\ndata: \n\n`], `  indented`],
+    [`rejoins a payload sent as one data line per line`, [`event: delta\ndata: a\ndata: \ndata: b\n\nevent: done\ndata: \n\n`], `a\n\nb`],
+    [`skips a keepalive comment`, [`: keepalive\n\nevent: delta\ndata: hi\n\nevent: done\ndata: \n\n`], `hi`],
+    [`takes a proxy's \\r\\n, split across chunks included`, [`event: delta\r\ndata: one\r\n\r`, `\nevent: done\r\ndata: \r\n\r\n`], `one`],
+    [`reassembles deltas split mid-frame`, [`event: delta\ndata: Hel`, `lo the`, `re\n\nevent: delta\ndata:  world\n\nevent: done\ndata: \n\n`], `Hello there world`],
+])(`%s`, async (_name, chunks, text) => {
+    expect(await collect(chunks)).toEqual({ text, pending: [], failed: [] });
 });
 
-test(`hono splits a multi-line payload into one data line each: rejoining restores it exactly`, async () => {
-    // What writeSSE({event: "delta", data: "a\n\nb"}) puts on the wire.
-    const { text } = await collect([`event: delta\ndata: a\ndata: \ndata: b\n\nevent: done\ndata: \n\n`]);
-    expect(text).toBe(`a\n\nb`);
+test(`a held message and a failed turn each reach the visitor as such, with no text invented for them`, async () => {
+    expect(await collect([`event: pending\ndata: A human will review it.\n\nevent: done\ndata: \n\n`])).toEqual({ text: ``, pending: [`A human will review it.`], failed: [] });
+    expect(await collect([`event: error\ndata: Sorry.\n\nevent: done\ndata: \n\n`])).toEqual({ text: ``, pending: [], failed: [`Sorry.`] });
 });
 
-test(`a keepalive comment between frames is not a frame`, async () => {
-    const { text, failed } = await collect([`: keepalive\n\nevent: delta\ndata: hi\n\nevent: done\ndata: \n\n`]);
-    expect([text, failed]).toEqual([`hi`, []]);
-});
-
-test(`\\r\\n framing is accepted, a \\r\\n split across chunks included: some proxies rewrite line endings`, async () => {
-    const { text, failed } = await collect([`event: delta\r\ndata: one\r\n\r`, `\nevent: done\r\ndata: \r\n\r\n`]);
-    expect([text, failed]).toEqual([`one`, []]);
-});
-
-test(`deltas arriving split mid-frame still reassemble in order`, async () => {
-    const { text } = await collect([`event: delta\ndata: Hel`, `lo the`, `re\n\nevent: delta\ndata:  world\n\nevent: done\ndata: \n\n`]);
-    expect(text).toBe(`Hello there world`);
-});
-
-test(`a pending frame reaches the sink and no text is invented for it`, async () => {
-    const { text, pending } = await collect([`event: pending\ndata: A human will review it.\n\nevent: done\ndata: \n\n`]);
-    expect(pending).toEqual([`A human will review it.`]);
-    expect(text).toBe(``);
-});
-
-test(`an error frame reaches the sink, the turn answered with nothing, which is not an empty answer`, async () => {
-    const { text, failed } = await collect([`event: error\ndata: Sorry, I couldn't answer that just now.\n\nevent: done\ndata: \n\n`]);
-    expect(failed).toEqual([`Sorry, I couldn't answer that just now.`]);
-    expect(text).toBe(``);
-});
-
-test(`a stream that ends without a done frame still delivers what arrived, and says the rest was cut off`, async () => {
-    const { text, failed } = await collect([`event: delta\ndata: partial\n\n`]);
+test.each([`close`, `error`] as const)(`an answer cut off by a stream that ends in %s keeps what arrived, and says the rest was cut off`, async (end) => {
+    const { text, failed } = await collect([`event: delta\ndata: partial\n\n`], end);
     expect(text).toBe(`partial`);
     expect(failed).toEqual([`The connection closed before the reply finished. Try again.`]);
 });
 
-test(`a refusal surfaces the daemon's own sentence and its status, not a generic failure`, async () => {
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () => new Response(JSON.stringify({ error: `origin not allowed` }), { status: 403 })),
-    );
-    await expect(sendMessage(ENDPOINT, MESSAGE, { delta: () => {}, pending: () => {}, failed: () => {} })).rejects.toThrow(
-        expect.objectContaining({ message: `origin not allowed`, status: 403 }) as Error,
-    );
-});
+const SILENT = { delta: () => undefined, pending: () => undefined, failed: () => undefined };
 
-test(`a refusal with no JSON body still names its status`, async () => {
+test.each([
+    [`the server's own sentence`, JSON.stringify({ error: `origin not allowed` }), 403, `origin not allowed`],
+    [`its status when the body says nothing`, `<html>502</html>`, 502, expect.stringContaining(`502`)],
+])(`a refused message or poll carries %s`, async (_name, body, status, message) => {
     stubGlobal(
         `fetch`,
-        jest.fn(async () => new Response(`<html>502</html>`, { status: 502 })),
+        jest.fn(async () => new Response(body, { status })),
     );
-    const error = await sendMessage(ENDPOINT, MESSAGE, { delta: () => {}, pending: () => {}, failed: () => {} }).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(EmbedError);
-    expect((error as EmbedError).message).toContain(`502`);
-});
-
-test(`the message posts to the automation's own path`, async () => {
-    const urls: string[] = [];
-    stubGlobal(
-        `fetch`,
-        jest.fn(async (url: string) => {
-            urls.push(url);
-            return new Response(bodyOf([`event: done\ndata: \n\n`]), { status: 200 });
-        }),
-    );
-    await sendMessage(ENDPOINT, MESSAGE, { delta: () => {}, pending: () => {}, failed: () => {} });
-    expect(urls).toEqual([`https://sandbox-abc.example/door/intentic.visitor-chat/support/message`]);
+    for (const call of [sendMessage(ENDPOINT, MESSAGE, SILENT), fetchPending(ENDPOINT, `v-1`, 0)]) {
+        const error = await call.catch((caught: unknown) => caught);
+        expect(error).toBeInstanceOf(EmbedError);
+        expect(error).toMatchObject({ status, message });
+    }
 });
 
 test(`the poll names the visitor's thread and its cursor, so one browser never collects another's replies`, async () => {
@@ -128,16 +94,6 @@ test(`the poll names the visitor's thread and its cursor, so one browser never c
     expect(urls).toEqual([`https://sandbox-abc.example/door/intentic.visitor-chat/support/messages?conversation=v%201%2F2&after=2`]);
 });
 
-test(`a refused poll carries the server's own sentence, so a misconfigured origin is legible`, async () => {
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () => new Response(JSON.stringify({ error: `origin not allowed` }), { status: 403 })),
-    );
-    const error = await fetchPending(ENDPOINT, `v-1`, 0).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(EmbedError);
-    expect((error as EmbedError).message).toBe(`origin not allowed`);
-});
-
 test(`a message goes to the chat's door, and one carrying a proof of work to the route that checks it, in its headers`, async () => {
     const calls: { url: string; pow: string | null; caller: string | null; body: string }[] = [];
     stubGlobal(
@@ -148,9 +104,8 @@ test(`a message goes to the chat's door, and one carrying a proof of work to the
             return new Response(bodyOf([`event: done\ndata: \n\n`]), { status: 200 });
         }),
     );
-    const sink = { delta: () => undefined, pending: () => undefined, failed: () => undefined };
-    await sendMessage(ENDPOINT, MESSAGE, sink);
-    await sendMessage(ENDPOINT, { ...MESSAGE, powNonce: `salt:42` }, sink);
+    await sendMessage(ENDPOINT, MESSAGE, SILENT);
+    await sendMessage(ENDPOINT, { ...MESSAGE, powNonce: `salt:42` }, SILENT);
     expect(calls).toEqual([
         { url: `https://sandbox-abc.example/door/intentic.visitor-chat/support/message`, pow: null, caller: null, body: JSON.stringify(MESSAGE) },
         { url: `https://sandbox-abc.example/door/intentic.visitor-chat/support/proven`, pow: `salt:42`, caller: `v-1`, body: JSON.stringify(MESSAGE) },

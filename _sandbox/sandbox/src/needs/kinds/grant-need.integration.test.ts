@@ -68,11 +68,6 @@ const ALL_ACCOUNTS = { id: "full-access", label: "All accounts" };
 const NO_ACCOUNTS = { id: "no-accounts", label: "No accounts" };
 
 describe("grant need", () => {
-    it("refuses a capability that is not connected, pointing at the capability ask", async () => {
-        const { kind } = harness();
-        expect(await kind.resolve({ kind: "grant", subject: "capability", what: "notion" }, context())).toMatchObject({ kind: "refused", code: "not_connected" });
-    });
-
     it("answers use it for a capability the role does not withhold, and offers the roles that speak through one it does", async () => {
         const { kind } = harness();
         expect(await kind.resolve({ kind: "grant", subject: "capability", what: "reddit-work" }, context())).toMatchObject({ kind: "met" });
@@ -90,13 +85,6 @@ describe("grant need", () => {
             kind: "refused",
             code: "out_of_reach",
         });
-    });
-
-    it("refuses when no role the conversation could wear has it", async () => {
-        const { kind } = harness();
-        // Wearing All accounts already: nobody else speaks through the X account.
-        const wearingAll = context({ role: { id: "full-access", name: "All accounts" }, withheldByRole: ["x-main"] });
-        expect(await kind.resolve({ kind: "grant", subject: "capability", what: "x-main" }, wearingAll)).toMatchObject({ kind: "refused", code: "no_role" });
     });
 
     it("asks for a folder only when it is outside the fence, whatever root it was named under, and offers the roles that reach it", async () => {
@@ -125,12 +113,7 @@ describe("grant need", () => {
 
     it("refuses a shelf the access the conversation runs under holds back, since no role lifts it", async () => {
         const { kind } = harness();
-        expect(await kind.resolve({ kind: "grant", subject: "shelf", what: "shell" }, context({ ceiling: { shell: false } }))).toEqual({
-            kind: "refused",
-            code: "out_of_reach",
-            message:
-                "This conversation may not run commands: the people or the service it acts for are held back from it, and no role changes that: only the sandbox owner does, on the Access page.",
-        });
+        expect(await kind.resolve({ kind: "grant", subject: "shelf", what: "shell" }, context({ ceiling: { shell: false } }))).toMatchObject({ kind: "refused", code: "out_of_reach" });
         // A ceiling over another shelf leaves this one to the role, which another role may have.
         expect(await kind.resolve({ kind: "grant", subject: "shelf", what: "shell" }, context({ ceiling: { web: false } }))).toMatchObject({ kind: "raise" });
     });

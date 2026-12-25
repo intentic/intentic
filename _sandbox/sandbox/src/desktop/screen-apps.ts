@@ -33,7 +33,7 @@ export interface ScreenAppsPlace {
 }
 
 // THE SANDBOX'S OWN CHROMIUM, as the list names it. An underscore is no desktop file id an app installs.
-export const OWN_BROWSER_APP = "_browser";
+const OWN_BROWSER_APP = "_browser";
 
 /** The data directories, the user's own first: XDG_DATA_HOME, then Flatpak's exports (the user's, the system's), then
  *  XDG_DATA_DIRS, as Flatpak's own profile script orders them. Pure. */

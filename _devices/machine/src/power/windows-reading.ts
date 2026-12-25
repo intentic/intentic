@@ -102,13 +102,13 @@ public static class IntenticPower {
 const psLiteral = (text: string): string => `'${text.replaceAll("'", "''")}'`;
 
 // Where the compiled C# is kept: named by its source's hash, so a release that changes the C# compiles its own.
-export const powerAssemblyPath = (dir: string = join(agentHome("machine").dir, "cache")): string =>
-    join(dir, `intentic-power-${createHash("sha256").update(NATIVE).digest("hex").slice(0, 16)}.dll`);
+const powerAssemblyPath = (): string =>
+    join(agentHome("machine").dir, "cache", `intentic-power-${createHash("sha256").update(NATIVE).digest("hex").slice(0, 16)}.dll`);
 
 // The script: powercfg for the plans and every setting of each, the native capabilities and names, the active hours
 // from the registry, the local offset from UTC. Its lines are joined with newlines (the C# is a here-string). `assembly`
 // is the DLL the C# is compiled into once and loaded from after (powerAssemblyPath).
-export const windowsPowerScript = (assembly: string, includeReach = false): string =>
+const windowsPowerScript = (assembly: string, includeReach: boolean): string =>
     [
         "$ErrorActionPreference = 'Stop'",
         "$ProgressPreference = 'SilentlyContinue'",

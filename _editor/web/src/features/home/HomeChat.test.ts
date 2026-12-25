@@ -44,8 +44,6 @@ const { setDaemonRoutes } = await import("../../client/sandbox/useDaemonRoutes")
 const { setDaemonVersion } = await import("../../client/sandbox/daemon/useDaemonVersion");
 const { default: HomeChat } = await import("./HomeChat.vue");
 
-const HOME_ROUTE = `agents.home`;
-
 let app: App | undefined;
 let router: ReturnType<typeof createRouter>;
 // A rejected call, the watch it settles, and a router push each take turns of their own; a macrotask covers all three.
@@ -81,21 +79,12 @@ afterEach(() => {
     document.body.innerHTML = ``;
 });
 
-it(`offers the update and the way inside a sandbox from before home conversations, never a Retry that cannot mend it`, async () => {
-    setDaemonRoutes([`agents.list`, `system.session`]);
-    home.mockRejectedValue(Object.assign(new Error(`Not Found`), { status: 404 }));
-    const el = await mount();
-    expect(el.querySelector(`[data-outdated]`)?.textContent).toContain(`Your assistant needs a newer version of the sandbox.`);
-    expect(el.textContent).not.toContain(`Could not open your assistant.`);
-    expect(home).not.toHaveBeenCalled();
-    const open = [...el.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Open workspace`));
-    expect(open).toBeInstanceOf(HTMLButtonElement);
-    open?.click();
+const press = async (el: HTMLElement, label: string): Promise<void> => {
+    [...el.querySelectorAll(`button`)].find((button) => button.textContent?.includes(label))?.click();
     await settle();
-    expect(router.currentRoute.value.fullPath).toBe(`/agents?in=${box.id}`);
-});
+};
 
-it(`turns to the update as soon as the hello says the route is missing, after a call that went out before it`, async () => {
+it(`turns a failed call to the update and the way inside once the hello says the sandbox is from before home conversations`, async () => {
     home.mockRejectedValue(Object.assign(new Error(`Not Found`), { status: 404 }));
     const el = await mount();
     expect(el.textContent).toContain(`Could not open your assistant.`);
@@ -103,34 +92,27 @@ it(`turns to the update as soon as the hello says the route is missing, after a 
     await settle();
     expect(el.querySelector(`[data-outdated]`)).not.toBeNull();
     expect(el.textContent).not.toContain(`Could not open your assistant.`);
+    await press(el, `Open workspace`);
+    expect(router.currentRoute.value.fullPath).toBe(`/agents?in=${box.id}`);
 });
 
-it(`stands the workspace's own too-old page in front of a sandbox below the floor`, async () => {
-    setDaemonVersion(`1.200.0:1`);
+it.each([
+    [`says it needs the update, for one without the route`, undefined, `[data-outdated]`],
+    [`stands the workspace's own too-old page in front of one below the floor`, `1.200.0:1`, `[data-too-old]`],
+])(`asks an old sandbox nothing: %s`, async (_name, version, shown) => {
+    setDaemonVersion(version);
     setDaemonRoutes([`agents.list`]);
     const el = await mount();
-    expect(el.querySelector(`[data-too-old]`)).not.toBeNull();
+    expect(el.querySelector(shown)).not.toBeNull();
     expect(home).not.toHaveBeenCalled();
 });
 
-it(`says why any other failure happened, and asks again on Retry`, async () => {
-    setDaemonRoutes([HOME_ROUTE]);
-    home.mockRejectedValueOnce(new Error(`Your assistant is a person's own: sign in as a member to open yours.`));
+it(`says why any other failure happened, and opens the chat on a Retry that answers`, async () => {
+    setDaemonRoutes([`agents.home`]);
+    home.mockRejectedValueOnce(new Error(`sign in as a member to open yours`));
     home.mockResolvedValueOnce({ conversationId: `home-abc`, lands: `itself` });
     const el = await mount();
-    expect(el.textContent).toContain(`Could not open your assistant.`);
     expect(el.textContent).toContain(`sign in as a member to open yours`);
-    const retry = [...el.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Try again`));
-    retry?.click();
-    await settle();
-    expect(home).toHaveBeenCalledTimes(2);
+    await press(el, `Try again`);
     expect(el.querySelector(`[data-home-slot]`)).not.toBeNull();
-});
-
-it(`opens the chat when the sandbox answers`, async () => {
-    setDaemonRoutes([HOME_ROUTE]);
-    home.mockResolvedValue({ conversationId: `home-abc`, lands: `itself` });
-    const el = await mount();
-    expect(el.querySelector(`[data-home-slot]`)).not.toBeNull();
-    expect(el.querySelector(`[data-outdated]`)).toBeNull();
 });

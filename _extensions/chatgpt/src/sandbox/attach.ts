@@ -1,8 +1,7 @@
 import type { ToolArguments, ToolResult } from "@intentic/extension-api";
-import { KitRefusal, type PageStep, pageCall } from "../kit/index.js";
-import { installActing, installAsking, installReading, installWatching, removeHelpers } from "../kit/chatgpt/page-hands.js";
-import { CHATGPT_PAGE, CHATGPT_SITE } from "../kit/chatgpt/site.js";
-import { markStep, type StepAnswer, unmarkStep } from "../kit/chatgpt/steps.js";
+import { KitRefusal, type PageStep } from "../kit/index.js";
+import { pageStep } from "../kit/chatgpt/drive.js";
+import { markStep, unmarkStep } from "../kit/chatgpt/steps.js";
 import { choosingFile, firstLineOf } from "./page.js";
 import type { ShelfFile } from "./shelf.js";
 
@@ -24,21 +23,6 @@ export interface AttachDeps {
     readonly stepMs: number;
 }
 
-// The helpers every step reads, as the engine installs them (drive.ts).
-const HELPERS = [
-    pageCall(installReading, [CHATGPT_PAGE, CHATGPT_SITE.host]),
-    pageCall(installActing, []),
-    pageCall(installWatching, []),
-    pageCall(installAsking, []),
-];
-const CLEANUP = pageCall(removeHelpers, []);
-
-const stepOf = <Args extends unknown[]>(func: (...args: Args) => Promise<StepAnswer | null> | StepAnswer | null, args: Args): PageStep<StepAnswer> => ({
-    helpers: HELPERS,
-    step: pageCall(func, args),
-    cleanup: CLEANUP,
-});
-
 const FIX = "If it says the same again, tell the owner the ChatGPT kit needs fixing.";
 
 // The marked element clicked; its answer says whether the page now waits on a file chooser.
@@ -46,7 +30,7 @@ const clickMarked = async (deps: AttachDeps, element: string): Promise<ToolResul
 
 // Marks `target`, or refuses saying why it is not there.
 const mark = async (deps: AttachDeps, target: "toolsMenu" | "uploadItem"): Promise<void> => {
-    const marked = await deps.run(stepOf(markStep, [target, MARK, deps.stepMs]));
+    const marked = await deps.run(pageStep(markStep, [target, MARK, deps.stepMs]));
     if (marked?.ok !== true) {
         throw new KitRefusal(`Nothing was sent: ${marked?.message ?? "ChatGPT's page did not answer"} ${FIX}`);
     }
@@ -81,6 +65,6 @@ export const attachThroughChooser = async (deps: AttachDeps, files: readonly She
         }
     }
     if (files.length > 0) {
-        await deps.run(stepOf(unmarkStep, [MARK]));
+        await deps.run(pageStep(unmarkStep, [MARK]));
     }
 };

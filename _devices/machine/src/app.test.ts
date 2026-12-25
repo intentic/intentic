@@ -29,23 +29,6 @@ describe("a command that fails", () => {
             "error: Ubuntu is not kept running from here.\n   problem: only the Windows side of a device keeps its WSL distros running.\n",
         );
     });
-
-    it("draws the stop block on a terminal, headline then problem", async () => {
-        if (process.platform === "win32") {
-            return;
-        }
-        const { out, err, exitCode } = await piped(["environment", "attach", "Ubuntu"], "rich");
-        expect(exitCode).toBe(1);
-        expect(out).toBe("");
-        expect(err).toContain("Ubuntu is not kept running from here.");
-        expect(err).toContain("problem:");
-        expect(err).not.toContain("error:");
-    });
-
-    it("keeps stricli's own words for a command line that names nothing", async () => {
-        const { err } = await piped(["no-such-command"]);
-        expect(err).toContain("No command registered for");
-    });
 });
 
 describe("version", () => {

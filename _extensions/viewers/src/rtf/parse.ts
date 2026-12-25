@@ -111,7 +111,6 @@ interface Builder {
     readonly frames: Frame[];
     readonly fonts: Map<number, string>;
     readonly colors: (string | undefined)[];
-    codePage: number;
     decoder: TextDecoder;
     bytes: number[];
     /** Characters still to be dropped: the fallback text that follows a \u escape. */
@@ -329,8 +328,7 @@ const PARAGRAPH_WORDS: Readonly<Record<string, WordHandler>> = {
 
 const DOCUMENT_WORDS: Readonly<Record<string, WordHandler>> = {
     ansicpg: (builder, value) => {
-        builder.codePage = value ?? 1252;
-        builder.decoder = decoderFor(builder.codePage);
+        builder.decoder = decoderFor(value ?? 1252);
     },
     f: (builder, value) => {
         if (top(builder).destination === `fonttbl`) {
@@ -381,12 +379,12 @@ const CHARACTERS: Readonly<Record<string, string>> = {
 };
 
 const CHARACTER_TEXT: Readonly<Record<string, WordHandler>> = Object.fromEntries(
-    Object.entries(CHARACTERS).map(([word, text]) => [word, (builder: Builder) => write(builder, text)]),
+    Object.entries(CHARACTERS).map(([word, text]) => [word, (builder: Builder) => put(builder, text)]),
 );
 
 const SYMBOL_WORDS: Readonly<Record<string, WordHandler>> = {
-    "~": (builder) => write(builder, ` `),
-    "_": (builder) => write(builder, `‑`),
+    "~": (builder) => put(builder, ` `),
+    "_": (builder) => put(builder, `‑`),
     "-": () => {},
     ":": () => {},
     "|": () => {},
@@ -431,7 +429,7 @@ const applyWord = (builder: Builder, word: string, value: number | undefined): v
 const applyUnicode = (builder: Builder, value: number | undefined): void => {
     const code = value === undefined ? 0 : value < 0 ? value + 0x10000 : value;
     if (code > 0 && code <= 0x10ffff) {
-        write(builder, String.fromCodePoint(code));
+        put(builder, String.fromCodePoint(code));
     }
     builder.skip = top(builder).style.uc;
 };
@@ -445,26 +443,26 @@ const takeText = (builder: Builder, text: string): string => {
     return text.slice(dropped);
 };
 
-const onText = (builder: Builder, text: string): void => {
-    const frame = top(builder);
-    const combined = flushBytes(builder) + text;
-    const kept = takeText(builder, combined);
-    if (frame.destination === `pict`) {
-        builder.picture.hex += kept;
-        return;
+const onText = (builder: Builder, text: string): void => put(builder, takeText(builder, flushBytes(builder) + text));
+
+// Characters, however the file spelled them, to wherever the current group's contents go.
+const put = (builder: Builder, text: string): void => {
+    switch (top(builder).destination) {
+        case `pict`:
+            builder.picture.hex += text;
+            return;
+        case `fonttbl`:
+        case `fldinst`:
+            builder.collected += text;
+            return;
+        case `colortbl`:
+            collectColors(builder, text);
+            return;
+        case `skip`:
+            return;
+        default:
+            write(builder, text);
     }
-    if (frame.destination === `fonttbl` || frame.destination === `fldinst`) {
-        builder.collected += kept;
-        return;
-    }
-    if (frame.destination === `skip`) {
-        return;
-    }
-    if (frame.destination === `colortbl`) {
-        collectColors(builder, kept);
-        return;
-    }
-    write(builder, kept);
 };
 
 // A colour table is a list of triples terminated by semicolons; a bare semicolon is "automatic", which means the
@@ -483,12 +481,15 @@ const collectColors = (builder: Builder, text: string): void => {
 const onToken = (builder: Builder, token: RtfToken): void => {
     switch (token.kind) {
         case `group-start`: {
+            // A brace ends whatever fallback a \u was still owed.
+            builder.skip = 0;
             const frame = top(builder);
             builder.frames.push({ style: { ...frame.style }, destination: frame.destination, link: frame.link });
             return;
         }
         case `group-end`:
             onText(builder, ``);
+            builder.skip = 0;
             endGroup(builder);
             return;
         case `byte`:
@@ -503,6 +504,11 @@ const onToken = (builder: Builder, token: RtfToken): void => {
             return;
         case `word`:
             onText(builder, ``);
+            // A skipped group's words are not the document's either: a footer's \par would add blank lines to the page. A
+            // picture inside one is, since that is how a drawing carries it.
+            if (top(builder).destination === `skip` && token.word !== `pict`) {
+                return;
+            }
             if (token.word === `u`) {
                 applyUnicode(builder, token.value);
                 return;
@@ -546,7 +552,6 @@ export const parseRtf = (bytes: Uint8Array, image: ImageFactory): RtfDocument =>
         frames: [{ style: initialStyle(), destination: `body` }],
         fonts: new Map(),
         colors: [],
-        codePage: 1252,
         decoder: decoderFor(1252),
         bytes: [],
         skip: 0,

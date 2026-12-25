@@ -9,11 +9,10 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import ChatDecisionButton from "../../../components/ChatDecisionButton.vue";
 import { here, page } from "../../../lib/routes/links";
-import { useNeeds } from "../../../models/needs/useNeeds";
 import { ruleChanges } from "../../../models/phone-rules/configChanges";
 import { appNames, toldApps } from "../../../models/phone-rules/phoneApps";
 import { usePhoneFacts } from "../../../models/phone-rules/usePhoneFacts";
-import { useNeedAnswer } from "../needAnswer";
+import { useNeedYes } from "../needAnswer";
 
 const t = useT();
 
@@ -25,12 +24,7 @@ const facts = usePhoneFacts(
 );
 const changes = computed(() => ruleChanges(props.subject.before, props.subject.rules, appNames(toldApps(facts.value, []))));
 
-const needs = useNeeds();
-const { busy, notice, answer } = useNeedAnswer(() => props.need);
-const approve = async (): Promise<void> => {
-    const id = props.need.id;
-    await answer({ failed: t(`needs.card.couldNotAnswer`), task: () => needs.answer.mutateAsync({ id, answer: { kind: `approve` } }) });
-};
+const { busy, notice, yes } = useNeedYes(() => props.need);
 </script>
 
 <template>
@@ -42,7 +36,7 @@ const approve = async (): Promise<void> => {
             t(`needs.phoneRules.all`, { phone: subject.device ?? subject.phone })
         }}</RouterLink>
         <div class="flex flex-wrap items-center gap-2">
-            <ChatDecisionButton tone="primary" icon="check" :disabled="busy" @click="approve">{{ t(`needs.phoneRules.approve`) }}</ChatDecisionButton>
+            <ChatDecisionButton tone="primary" icon="check" :disabled="busy" @click="yes()">{{ t(`needs.phoneRules.approve`) }}</ChatDecisionButton>
             <slot name="decline" />
         </div>
         <Notice v-if="notice" :of="notice" />

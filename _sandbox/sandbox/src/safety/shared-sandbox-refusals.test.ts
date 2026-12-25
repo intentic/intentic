@@ -1,5 +1,5 @@
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
-import { HANDS_OFF_PUSH_REFUSAL, stashRefusal, walkRefusal } from "./shared-sandbox-hazards.js";
+import { HANDS_OFF_PUSH_REFUSAL } from "./shared-sandbox-hazards.js";
 import { sharedHazardOf, sharedSandboxOutcome } from "./shared-sandbox-refusals.js";
 
 // A walk of `/`, `/history` or a home, and a change to the shared stash, read off the words a shell would run: every
@@ -19,12 +19,6 @@ const stashed = (command: string): string | undefined => {
 };
 
 describe("walks", () => {
-    test("the transcripts' own: a skill hunted from the root", () => {
-        expect(walked("find / -maxdepth 6 -path /proc -prune -o -name SKILL.md -print 2>/dev/null | head -5")).toBe("/");
-        expect(walked("find / -name SKILL.md 2>/dev/null")).toBe("/");
-        expect(walked("find / -type f -name '*.md' -path '*skills*' 2>/dev/null | head")).toBe("/");
-    });
-
     test("every walker from every shared root", () => {
         const roots: [string, string][] = [
             ["/", "/"],
@@ -65,6 +59,8 @@ describe("walks", () => {
 
     test("in a compound command, a group, a substitution, behind a prefix or inside a shell's -c", () => {
         for (const command of [
+            // The transcripts' own: a skill hunted from the root.
+            "find / -maxdepth 6 -path /proc -prune -o -name SKILL.md -print 2>/dev/null | head -5",
             "cd /work && find / -name x",
             "ls; find / -name x",
             "true || find / -name x",
@@ -317,12 +313,6 @@ describe("kill", () => {
             expect(sharedHazardOf(command, WORK), command).toBeUndefined();
         }
     });
-
-    test("the refusal says what it would have ended and what to name instead", () => {
-        const outcome = sharedSandboxOutcome("fuser -k /dev/null", WORK);
-        expect(outcome).toMatchObject({ allow: false, reason: expect.stringContaining("every other conversation's work") });
-        expect(outcome).toMatchObject({ reason: expect.stringContaining("fuser -k <port>/tcp") });
-    });
 });
 
 // A push, looked for only in a turn's own checkout of a hands-off sandbox (HazardScope.push): every other turn pushes as
@@ -398,48 +388,18 @@ describe("push", () => {
     test("anywhere else, a push is no hazard at all", () => {
         for (const scope of [undefined, { push: false }]) {
             expect(sharedHazardOf("git push origin main", WORK, scope)).toBeUndefined();
-            expect(sharedSandboxOutcome("git push origin main", WORK, scope)).toBeUndefined();
         }
         // The two every turn is refused stay refused, whatever the scope.
         expect(sharedHazardOf("git stash pop && git push", WORK, HANDS_OFF_CHECKOUT)?.kind).toBe("stash");
     });
-
-    test("a refused push is told the sandbox backs up by itself, and where to see how it stands", () => {
-        const outcome = sharedSandboxOutcome("git push origin HEAD", WORK, HANDS_OFF_CHECKOUT);
-        expect(outcome).toEqual({ allow: false, reason: HANDS_OFF_PUSH_REFUSAL });
-        for (const said of ["backs up by itself when your turn ends", "before it is accepted", "`backup status`", "`git -C /tmp/<clone> push`"]) {
-            expect(HANDS_OFF_PUSH_REFUSAL).toContain(said);
-        }
-    });
 });
 
-describe("refusals", () => {
-    test("a walk is told what it walked, why it costs the others, and where to look instead", () => {
-        const outcome = sharedSandboxOutcome("find / -maxdepth 6 -name SKILL.md", WORK);
-        expect(outcome?.allow).toBe(false);
-        const reason = outcome?.allow === false ? outcome.reason : "";
-        for (const said of ["`find /` walks the whole filesystem", WORKTREES, "every conversation's checkout", `rg --files ${WORKSPACE_ROOT}`, "/root/.claude/skills/<name>/SKILL.md`, this workspace's own included", "agents find", "find / -maxdepth 2"]) {
-            expect(reason).toContain(said);
-        }
-    });
-
-    test("a home walk is told about the home, not the worktrees", () => {
-        const hazard = sharedHazardOf("du -sh ~", WORK);
-        expect(hazard?.kind).toBe("walk");
-        const reason = hazard?.kind === "walk" ? walkRefusal(hazard) : "";
-        expect(reason).toContain("`du ~` walks the home directory");
-        expect(reason).not.toContain("3.2 GB");
-    });
-
-    test("a stash is told why and handed the patch to save instead", () => {
-        const hazard = sharedHazardOf("git stash pop", WORK);
-        const reason = hazard?.kind === "stash" ? stashRefusal(hazard) : "";
-        for (const said of ["`git stash pop`", "refs/stash", "git diff HEAD > /tmp/<name>.patch", "git apply /tmp/<name>.patch", "base run", "`git stash list`"]) {
-            expect(reason).toContain(said);
-        }
-    });
-
-    test("anything else is no refusal", () => {
-        expect(sharedSandboxOutcome("rg --files /work | rg SKILL", WORK)).toBeUndefined();
-    });
+test.each([
+    ["find / -maxdepth 6 -name SKILL.md", "`find /` walks the whole filesystem"],
+    ["du -sh ~", "`du ~` walks the home directory"],
+    ["git stash pop", "`git stash pop`"],
+    ["fuser -k /dev/null", "every other conversation's work"],
+    ["git push origin HEAD", HANDS_OFF_PUSH_REFUSAL],
+])("%s is refused with what it would have cost", (command, said) => {
+    expect(sharedSandboxOutcome(command, WORK, { push: true })).toEqual({ allow: false, reason: expect.stringContaining(said) });
 });

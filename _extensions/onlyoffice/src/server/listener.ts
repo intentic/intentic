@@ -1,5 +1,5 @@
 import http from "node:http";
-import type { Readable } from "node:stream";
+import { pipeline, type Readable } from "node:stream";
 import { errnoCode, errorMessage } from "@intentic/base/errors";
 import { parseJsonOr } from "@intentic/base/json";
 import type { BrowserRoutes } from "./browser-routes.js";
@@ -139,7 +139,7 @@ const routeOf = (url: URL, method: string): Route => {
 
 export const createListener = (deps: ListenerDeps): Listener => {
     // Callbacks being handled, by key: a refresh waits for its key's final save to land before choosing the next key.
-    const inFlight = new Map<string, Promise<unknown>>();
+    const inFlight = new Map<string, Promise<boolean>>();
     let editorSockets = 0;
 
     const editor = async (url: URL, res: http.ServerResponse): Promise<void> => {
@@ -186,8 +186,7 @@ export const createListener = (deps: ListenerDeps): Listener => {
             return;
         }
         res.writeHead(200, { "content-type": "application/octet-stream", "cache-control": "no-store" });
-        stream.on("error", () => res.destroy());
-        stream.pipe(res);
+        pipeline(stream, res, () => undefined);
     };
 
     // Acts on one callback and answers whether it went well; a failed write is answered as one, so the server keeps the
@@ -228,7 +227,8 @@ export const createListener = (deps: ListenerDeps): Listener => {
             json(res, 404, { error: "no such document" });
             return;
         }
-        const handled = settle(key, found, claims);
+        // One at a time per key: a forced save still being written must not land over the final one after it.
+        const handled = (inFlight.get(key) ?? Promise.resolve()).then(() => settle(key, found, claims));
         inFlight.set(key, handled);
         try {
             json(res, 200, { error: (await handled) ? 0 : 1 });
@@ -250,7 +250,7 @@ export const createListener = (deps: ListenerDeps): Listener => {
             { host: "127.0.0.1", port, method: req.method, path: req.url, headers: withoutHopByHop(req.headers) },
             (answer) => {
                 res.writeHead(answer.statusCode ?? 502, withoutHopByHop(answer.headers));
-                answer.pipe(res);
+                pipeline(answer, res, () => undefined);
             },
         );
         upstream.on("error", () => {
@@ -260,13 +260,20 @@ export const createListener = (deps: ListenerDeps): Listener => {
             }
             json(res, 502, { error: "the document server did not answer" });
         });
+        // A browser that left before the answer waits for nothing.
+        res.once("close", () => {
+            if (!res.writableFinished) {
+                upstream.destroy();
+            }
+        });
         req.pipe(upstream);
     };
 
     const server = http.createServer((req, res) => {
-        const url = new URL(req.url ?? "/", "http://listener");
-        const route = routeOf(url, req.method ?? "GET");
         void (async () => {
+            // Inside the catch below: an address that does not parse (`/doc/%`) is anyone's to send.
+            const url = new URL(req.url ?? "/", "http://listener");
+            const route = routeOf(url, req.method ?? "GET");
             if (await deps.browser(req, res, url)) {
                 return;
             }

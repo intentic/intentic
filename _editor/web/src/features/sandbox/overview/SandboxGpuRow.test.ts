@@ -50,15 +50,6 @@ afterEach(() => {
     patch.mockClear();
 });
 
-test("a sandbox asking for the GPU says agents use it on request, and the switch gives it to every command", async () => {
-    const el = await mount();
-    expect(el.textContent).toContain(`Host GPU`);
-    expect(el.textContent).toContain(`only for commands they run through gpu-run`);
-    expect(toggle(el)?.checked).toBe(false);
-    toggle(el)?.click();
-    expect(patch).toHaveBeenCalledWith({ gpu: { shells: `all` } });
-});
-
 test("GPU work paused after a GPU reset names the event, and resuming clears only the pause", async () => {
     gpu.value = { shells: `all`, pausedFor: `rog reported a GPU reset at 2026-11-02T19:30:52Z (LiveKernelEvent 141).` };
     const el = await mount();

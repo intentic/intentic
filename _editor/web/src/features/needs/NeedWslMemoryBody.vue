@@ -9,14 +9,12 @@ import { Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import ChatDecisionButton from "../../components/ChatDecisionButton.vue";
-import { useNeedAnswer } from "./needAnswer";
-import { useNeeds } from "../../models/needs/useNeeds";
+import { useNeedYes } from "./needAnswer";
 
 const t = useT();
 
 const props = defineProps<{ need: Need; subject: WslMemoryNeed }>();
 
-const needs = useNeeds();
 const GIB = 1024 ** 3;
 const gib = (bytes: number): string => `${(bytes / GIB).toFixed(1)} GiB`;
 
@@ -38,11 +36,7 @@ const to = computed(() => `memory=${fit.value.proposedGb}GB`);
 const caps = computed(() => (fit.value.capsOver ?? []).map((cap) => `${cap.name} (${gib(cap.memoryBytes)})`).join(`, `));
 
 // The need's answer, wherever it is drawn (needAnswer.ts).
-const { busy, notice, answer } = useNeedAnswer(() => props.need);
-const approve = async (): Promise<void> => {
-    const id = props.need.id;
-    await answer({ failed: t(`needs.card.couldNotAnswer`), task: () => needs.answer.mutateAsync({ id, answer: { kind: `approve` } }) });
-};
+const { busy, notice, yes } = useNeedYes(() => props.need);
 </script>
 
 <template>
@@ -63,7 +57,7 @@ const approve = async (): Promise<void> => {
         <p class="text-xs font-medium text-content" data-wsl-memory-restart>{{ t(`needs.wslMemory.restart`, { device }) }}</p>
 
         <div v-if="need.status === `open`" class="flex flex-wrap items-center gap-2">
-            <ChatDecisionButton tone="primary" icon="check" :disabled="busy" @click="approve">{{ t(`needs.wslMemory.approve`, { setting: to }) }}</ChatDecisionButton>
+            <ChatDecisionButton tone="primary" icon="check" :disabled="busy" @click="yes()">{{ t(`needs.wslMemory.approve`, { setting: to }) }}</ChatDecisionButton>
             <slot name="decline" />
         </div>
         <Notice v-if="notice" :of="notice" />

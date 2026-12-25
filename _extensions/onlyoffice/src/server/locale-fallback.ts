@@ -26,7 +26,7 @@ const isText = (value: JsonValue): value is string => typeof value === "string" 
 
 // A locale file's strings, or undefined for a file that is not an object of them; a key whose value is not a string is
 // left out, as one the file does not translate.
-export const translationsOf = (value: JsonValue): Translations | undefined => {
+const translationsOf = (value: JsonValue): Translations | undefined => {
     if (value === null || Array.isArray(value) || !(value instanceof Object)) {
         return undefined;
     }
@@ -40,7 +40,7 @@ export const translationsOf = (value: JsonValue): Translations | undefined => {
 };
 
 // A translation with every key it lacks taken from English.
-export const fillLocale = (english: Translations, translated: Translations): Translations => new Map([...english, ...translated]);
+const fillLocale = (english: Translations, translated: Translations): Translations => new Map([...english, ...translated]);
 
 const readTranslations = async (file: string): Promise<Translations | undefined> => {
     try {

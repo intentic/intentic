@@ -6,7 +6,7 @@ import { SubagentVerificationSchema } from "@intentic/sandbox-contract/schemas/t
 import { fold } from "../../store/evolution/conversions.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDirectory } from "../../store/open-document.js";
-import { opt } from "../../opt.js";
+import { opt, present } from "../../opt.js";
 import type { ChildSpawnSpec } from "./children.js";
 
 /* WHAT A PARENT SUPERVISES ITS SPAWNED CHILDREN BY, ACROSS A RESTART. A child's record (children.ts) and its roster row
@@ -101,55 +101,35 @@ export type SpawnedChild = z.infer<typeof SpawnedChildSchema>;
 export type StartHold = NonNullable<SpawnedChild["startHold"]>;
 
 /** A spawn as its file holds it: every knob only where the spawn named one. */
-export const specOnFile = (spec: ChildSpawnSpec): ChildSpecOnFile => {
-    const onFile: ChildSpecOnFile = { prompt: spec.prompt, provider: spec.provider, model: spec.model };
-    Object.assign(
-        onFile,
-        opt("description", spec.description),
-        opt("harness", spec.harness),
-        opt("effort", spec.effort),
-        opt("thinking", spec.thinking),
-        opt("fast", spec.fast),
-        opt("account", spec.account),
-        opt("on", spec.on),
-        opt("result", spec.result),
-        opt("run", spec.run),
-        opt("actsAs", spec.actsAs),
-        opt("retryOf", spec.retryOf),
-        opt("taskId", spec.taskId),
-        opt("fallbacks", spec.fallbacks?.map((fallback) => ({ ...fallback }))),
-        opt("paths", spec.paths === undefined ? undefined : [...spec.paths]),
-    );
-    return onFile;
-};
+export const specOnFile = (spec: ChildSpawnSpec): ChildSpecOnFile => ({
+    prompt: spec.prompt,
+    provider: spec.provider,
+    model: spec.model,
+    ...present({
+        description: spec.description,
+        harness: spec.harness,
+        effort: spec.effort,
+        thinking: spec.thinking,
+        fast: spec.fast,
+        account: spec.account,
+        on: spec.on,
+        result: spec.result,
+        run: spec.run,
+        actsAs: spec.actsAs,
+        retryOf: spec.retryOf,
+        taskId: spec.taskId,
+        fallbacks: spec.fallbacks?.map((fallback) => ({ ...fallback })),
+        paths: spec.paths === undefined ? undefined : [...spec.paths],
+    }),
+});
 
 /** The spawn its file brings back, in the shape the record holds it. */
-export const specFromFile = (onFile: ChildSpecOnFile): ChildSpawnSpec => ({
-    prompt: onFile.prompt,
-    provider: onFile.provider,
-    model: onFile.model,
-    ...opt("description", onFile.description),
-    ...opt("harness", onFile.harness),
-    ...opt("effort", onFile.effort),
-    ...opt("thinking", onFile.thinking),
-    ...opt("fast", onFile.fast),
-    ...opt("account", onFile.account),
-    ...opt("on", onFile.on),
-    ...opt("result", onFile.result === undefined ? undefined : { schema: onFile.result.schema }),
-    ...opt("run", onFile.run),
-    ...opt("actsAs", onFile.actsAs),
-    ...opt("retryOf", onFile.retryOf),
-    ...opt("taskId", onFile.taskId),
-    ...opt("paths", onFile.paths),
-    ...opt(
-        "fallbacks",
-        onFile.fallbacks?.map((fallback) => ({
-            provider: fallback.provider,
-            model: fallback.model,
-            ...opt("harness", fallback.harness),
-            ...opt("effort", fallback.effort),
-        })),
-    ),
+export const specFromFile = ({ prompt, provider, model, fallbacks, ...knobs }: ChildSpecOnFile): ChildSpawnSpec => ({
+    prompt,
+    provider,
+    model,
+    ...present(knobs),
+    ...opt("fallbacks", fallbacks?.map((to) => ({ provider: to.provider, model: to.model, ...present({ harness: to.harness, effort: to.effort }) }))),
 });
 
 export const spawnedChildrenDocument = defineDocument({
@@ -219,10 +199,7 @@ export const spawnedChildren = (historyRoot: string, logger: Pick<Logger, "warn"
     };
     const opened: SpawnedChildren = {
         write: (childId, child) => {
-            const kept: SpawnedChild = { ...child };
-            if (kept.report !== undefined) {
-                kept.report = kept.report.slice(0, KEPT_REPORT_CHARS);
-            }
+            const kept: SpawnedChild = { ...child, ...opt("report", child.report?.slice(0, KEPT_REPORT_CHARS)) };
             chained(
                 childId,
                 () => files.write(childId, kept),

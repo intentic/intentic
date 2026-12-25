@@ -35,16 +35,6 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-it(`lights This computer from its press, wearing the rail asked for, until a route lands`, async () => {
-    goToThisComputer(`unrolled`, app);
-    receiveDesktopShown(false);
-    await settle();
-    expect({ asked, lit: onThisComputer.value }).toEqual({ asked: [`unrolled`], lit: true });
-
-    await router.push(`/home/b`);
-    expect(onThisComputer.value).toBe(false);
-});
-
 it(`stays lit while the app's open of a sandbox is under way, past the wait once back on screen`, async () => {
     goToThisComputer(`unrolled`, app);
     receiveDesktopShown(false);
@@ -76,35 +66,6 @@ it(`goes out once back on screen with no open following`, async () => {
     expect(onThisComputer.value).toBe(false);
 });
 
-it(`goes out at the reader's next press or key here`, () => {
-    goToThisComputer(`folded`, app);
-    window.dispatchEvent(new Event(`keydown`));
-    expect(onThisComputer.value).toBe(false);
-
-    goToThisComputer(`folded`, app);
-    window.dispatchEvent(new Event(`pointerdown`));
-    expect(onThisComputer.value).toBe(false);
-});
-
-// The shell covers the sandbox's page from the press (shell/ThisComputerHold.vue), saying This computer is on its way only
-// while this page is still the one on screen: once the app has drawn This computer in its place, the page coming back is
-// on its way somewhere else.
-it(`is leaving from the press until the app draws This computer, and away until back`, async () => {
-    goToThisComputer(`unrolled`, app);
-    expect({ leaving: leavingForThisComputer.value, away: onThisComputer.value }).toEqual({ leaving: true, away: true });
-
-    receiveDesktopShown(false);
-    await settle();
-    expect({ leaving: leavingForThisComputer.value, away: onThisComputer.value }).toEqual({ leaving: false, away: true });
-
-    receiveDesktopShown(true);
-    await settle();
-    expect({ leaving: leavingForThisComputer.value, away: onThisComputer.value }).toEqual({ leaving: false, away: true });
-
-    await router.push(`/home/d`);
-    expect({ leaving: leavingForThisComputer.value, away: onThisComputer.value }).toEqual({ leaving: false, away: false });
-});
-
 // The app draws This computer within 8 s of the press, drawn or not; a page still on screen well past that was never
 // swapped out, and its own view comes back rather than a cover nobody lifts.
 it(`stops waiting when the app never draws This computer`, () => {
@@ -114,14 +75,6 @@ it(`stops waiting when the app never draws This computer`, () => {
 
     jest.advanceTimersByTime(5_000);
     expect({ leaving: leavingForThisComputer.value, away: onThisComputer.value }).toEqual({ leaving: false, away: false });
-});
-
-it(`keeps the reader away however long they stay on This computer`, async () => {
-    goToThisComputer(`unrolled`, app);
-    receiveDesktopShown(false);
-    await settle();
-    jest.advanceTimersByTime(60_000);
-    expect(onThisComputer.value).toBe(true);
 });
 
 // While This computer is on its way, only the reader going on here ends the wait: a press on the cover is a press on

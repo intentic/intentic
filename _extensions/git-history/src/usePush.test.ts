@@ -10,7 +10,7 @@ import { createApp, effectScope, ref } from "vue";
 import { bindHost } from "./host.js";
 import { messages } from "./i18n.js";
 import { manifest } from "./manifest.js";
-import { pushOf, startPush, usePush } from "./usePush.js";
+import { startPush, usePush } from "./usePush.js";
 
 // A push from the history tab runs the repository's pre-push hook, minutes of it, and the tab is closed and reopened at
 // will meanwhile. These hold that the push and its refusal are not the tab's to lose: a reopened tab shows it running,
@@ -71,7 +71,6 @@ test(`a refusal that lands after the tab closed waits for the next tab, which sa
     daemon.state.now = pushRun({ status: `failed`, reason: `pre-push hook exited 1`, refusedBy: `hook` });
     daemon.start();
     await pushing;
-    expect(pushOf(`root`)).toEqual({ branch: `feature`, running: false, refusal: `Push was refused: pre-push hook exited 1` });
     expect(daemon.receipts).toEqual([{ tone: `problem`, title: `Push was refused: pre-push hook exited 1` }]);
 
     const reopened = openTab(`root`);
@@ -110,7 +109,6 @@ test(`a push that goes with no tab open says so in a receipt, and no tab says an
     daemon.start();
     await pushing;
     expect(daemon.receipts).toEqual([{ tone: `done`, title: `Pushed feature` }]);
-    expect(pushOf(`root`)).toBeUndefined();
 
     const tab = openTab(`root`);
     expect(tab.running.value).toBe(false);
@@ -143,6 +141,5 @@ test(`a push still going when the sandbox is switched is not followed into the n
     daemon.start();
     await pushing;
     expect(daemon.pushState).not.toHaveBeenCalled();
-    expect(pushOf(`root`)).toBeUndefined();
     expect(daemon.receipts).toEqual([]);
 });

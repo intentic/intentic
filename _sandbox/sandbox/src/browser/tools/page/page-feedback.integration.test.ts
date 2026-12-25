@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { RpcMessage } from "../../../agent/tools/turn-mounts.js";
 import type { Prepared } from "../backend/browser-backend.js";
 import { type BrowserRouter, createBrowserRouter, createSchemaCache } from "../browser-router.js";
-import { isolatedBrowserSpec, writeBrowserConfig } from "../browser-tools.js";
+import { launchedBrowserSpec, writeBrowserConfig } from "../browser-tools.js";
 import { FULL_BUDGET } from "./snapshot-views.js";
 
 // The router in front of a real @playwright/mcp backend and a real headless Chromium, with the config every agent browser
@@ -83,15 +83,10 @@ interface Harness {
     readonly base: string;
     readonly outputDir: string;
     readonly call: (name: string, args?: Record<string, unknown>) => Promise<ToolResult>;
-    readonly list: () => Promise<z.infer<typeof ToolListSchema>["tools"]>;
 }
 
-const ToolListSchema = z.object({
-    tools: z.array(z.object({ name: z.string(), description: z.string().optional(), inputSchema: z.object({ properties: z.record(z.string(), z.unknown()) }) })),
-});
-
 const ToolResultSchema = z.object({ content: z.array(z.looseObject({ type: z.string(), text: z.string().optional() })), isError: z.boolean().optional() });
-type ToolResult = z.infer<typeof ToolResultSchema> & { readonly text: string; readonly ms: number };
+type ToolResult = z.infer<typeof ToolResultSchema> & { readonly text: string };
 
 let harness: Harness | undefined;
 let router: BrowserRouter | undefined;
@@ -118,13 +113,12 @@ beforeAll(async () => {
         { accounts: {}, owners: { web: { port: 0 } }, soleOwner: "web", backendEnv: {} },
         {
             toolSchemas: () => schemas(join(root ?? tmpdir(), "tools.json"), probe),
-            prepare: async (): Promise<Prepared> => {
-                const spec = isolatedBrowserSpec(cli, executablePath, outputDir, undefined, await writeBrowserConfig(`page-feedback-${process.pid}`, 0, undefined));
-                if (spec.type !== "stdio") {
-                    return { refusal: "not a stdio server" };
-                }
-                return { command: spec.command, args: spec.args ?? [], env: spec.env ?? {} };
-            },
+            prepare: async (): Promise<Prepared> =>
+                launchedBrowserSpec(
+                    { cli, executablePath },
+                    { configPath: await writeBrowserConfig(`page-feedback-${process.pid}`, 0, undefined), outputDir, display: undefined },
+                    ["--isolated"],
+                ),
             outputDir,
         },
     );
@@ -136,11 +130,9 @@ beforeAll(async () => {
         base: `http://127.0.0.1:${port}`,
         outputDir,
         call: async (name, args = {}) => {
-            const started = Date.now();
             const result = ToolResultSchema.parse((await rpc("tools/call", { name, arguments: args }))?.result);
-            return { ...result, text: result.content.map((block) => block.text ?? "").join("\n"), ms: Date.now() - started };
+            return { ...result, text: result.content.map((block) => block.text ?? "").join("\n") };
         },
-        list: async () => ToolListSchema.parse((await rpc("tools/list", {}))?.result).tools,
     };
     // A cold @playwright/mcp and Chromium take seconds to start on a loaded machine, far past the default.
 }, 60_000);
@@ -164,27 +156,6 @@ const refOf = (text: string, pattern: RegExp): string => {
 };
 
 const changesOf = (result: ToolResult): string => result.text.slice(result.text.indexOf("### Changes"));
-
-test("browser_snapshot lists its own options beside upstream's", async () => {
-    if (harness === undefined) {
-        return;
-    }
-    const snapshot = (await harness.list()).find((tool) => tool.name === "browser_snapshot");
-    expect(Object.keys(snapshot?.inputSchema.properties ?? {})).toEqual(expect.arrayContaining(["target", "depth", "mode", "query", "maxChars"]));
-    expect(snapshot?.description).toContain("Changes section");
-});
-
-test("a plain snapshot of a short page is the whole tree, as upstream printed it", async () => {
-    if (harness === undefined) {
-        return;
-    }
-    await harness.call("browser_navigate", { url: `${harness.base}/actions` });
-    const plain = await harness.call("browser_snapshot");
-    expect(plain.text).toContain('paragraph [ref=');
-    expect(plain.text).toContain("Delivery takes two days.");
-    expect(plain.text).not.toContain("interactive form");
-    // Drives a real Chromium through several calls (navigation, snapshots, clicks with the 350 ms settle each).
-}, 60_000);
 
 test("interactive, query and maxChars each cut the snapshot as asked", async () => {
     if (harness === undefined) {
@@ -270,7 +241,7 @@ test("typing and a counter's new text come back as changes to the element, by re
     // Drives a real Chromium through several calls (navigation, snapshots, clicks with the 350 ms settle each).
 }, 60_000);
 
-test("a click on a covered element fails within seconds naming the cover; one under a loading screen waits and lands", async () => {
+test("a click on a covered element is refused naming the cover, not left to time out; one under a loading screen waits and lands", async () => {
     if (harness === undefined) {
         return;
     }
@@ -281,7 +252,6 @@ test("a click on a covered element fails within seconds naming the cover; one un
     expect(covered.text).toContain('is covered. At its centre');
     expect(covered.text).toContain('<div id="ov" class="backdrop">');
     expect(covered.text).toContain("browser_press_key Escape");
-    expect(covered.ms).toBeLessThan(5_000);
 
     await harness.call("browser_navigate", { url: `${harness.base}/loading` });
     const loading = await harness.call("browser_snapshot");

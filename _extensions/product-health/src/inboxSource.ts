@@ -1,7 +1,7 @@
 import type { InboxFinding, InboxFixPress, InboxSeverity, InboxSource } from "@intentic/extension-api";
 import { host } from "./host";
 import { t } from "./i18n.js";
-import { isSnoozed, type Owed, owedOf } from "./owed";
+import { fixFree, isSnoozed, type Owed, owedOf } from "./owed";
 import { descriptionOf, titleOf } from "./sections";
 import { fixCardOf, fixRequestOf, polled, post, refreshPoll, snapshotQuery } from "./useHealth";
 import { type Finding, type FixResponse, routes } from "./wire";
@@ -23,9 +23,6 @@ const severityOf = (finding: Finding, owes: Owed | undefined): InboxSeverity => 
     }
     return finding.severity !== `info` || owes === `step` ? `warning` : `info`;
 };
-
-const fixFree = (finding: Finding): boolean =>
-    finding.actions.includes(`fix`) && finding.agent?.ownerStep === undefined && (finding.agent === undefined || finding.agent.stance === `ended` || finding.agent.stance === `landed`);
 
 // `many`: more than one PostHog connection has findings, so each row names its own, as the board's rows do.
 export const findingOf = (finding: Finding, now: number, many = false): InboxFinding => {

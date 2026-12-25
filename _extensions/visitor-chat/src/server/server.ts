@@ -19,7 +19,7 @@ import { verifyTurnstile } from "./turnstile.js";
 // The gateway process (src/gateway) writes the answers a visitor's stream did not carry into the outbox this reads.
 
 // The install panel's one read: `installs/<chat id>`.
-export const INSTALLS_ROUTE = `installs`;
+const INSTALLS_ROUTE = `installs`;
 
 export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     const now = Date.now;

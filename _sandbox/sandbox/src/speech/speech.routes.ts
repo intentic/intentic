@@ -34,7 +34,7 @@ export type SpeechRoutesDeps = Pick<Services, "perf" | "speech">;
 // How long a device's claim on a wake keeps every other device of the same person off it. Two devices hearing one
 // "Leon" claim within a decode of each other (they share this daemon's model, which hears phrases one at a time); a
 // second, separate wake from another device comes seconds later at the earliest.
-export const WAKE_CLAIM_MS = 3000;
+const WAKE_CLAIM_MS = 3000;
 
 /**
  * Who holds the wake each person last claimed, kept in memory: losing it to a restart only lets one more device through
@@ -56,7 +56,8 @@ export const createWakeClaims = (now: () => number = Date.now) => {
     };
 };
 
-export const createSpeechRoutes = (services: Pick<Services, "speech" | "voice" | "dictation">, wakeClaims = createWakeClaims()) => {
+export const createSpeechRoutes = (services: Pick<Services, "speech" | "voice" | "dictation">) => {
+    const wakeClaims = createWakeClaims();
     const i = implement(speechContract).$context<OrpcContext>();
     const listed = async () => ({ models: [...(await services.speech.models()), ...(await services.voice.models())] });
     return {
@@ -300,15 +301,20 @@ export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
 
         return {
             onOpen: async (_event, ws) => {
+                // Deaf at once: a caller that ignores the close frame keeps sending for a while, and is heard at someone's cost.
+                const shut = (reason: string): void => {
+                    cleanup();
+                    ws.close(1008, reason);
+                };
                 try {
                     // Dictating is writing a message: the collaborator's grant, as on the transcribe door.
                     const caller = redeemTicket(services, new URL(c.req.url).searchParams, "collaborator");
                     if (caller !== undefined) {
-                        unregisterAccess = services.auth?.connections.register(caller, () => ws.close(1008, "authorization revoked"));
+                        unregisterAccess = services.auth?.connections.register(caller, () => shut("authorization revoked"));
                     }
                 } catch (error) {
                     services.logger.warn({ err: error }, "speech stream ticket rejected");
-                    ws.close(1008, "unauthorized");
+                    shut("unauthorized");
                     return;
                 }
                 guesser = guesses ? phraseGuesser(speech, locale, () => phrase, (message) => send(ws, message)) : undefined;

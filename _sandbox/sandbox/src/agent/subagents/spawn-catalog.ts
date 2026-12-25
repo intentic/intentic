@@ -208,7 +208,7 @@ const spendable = (
         .map((row) => {
             const headroom = bestHeadroom(judge.accounts(row.ref), row.ref);
             const lastReadAt = headroom === undefined ? lastReadOf(judge.accounts(row.ref), row.ref) : undefined;
-            return { id: row.model.id, label: row.model.label, ...(headroom === undefined ? {} : { headroom }), ...opt("lastReadAt", lastReadAt) };
+            return { id: row.model.id, label: row.model.label, ...opt("headroom", headroom), ...opt("lastReadAt", lastReadAt) };
         });
     const older = rows.filter((row) => newerRelease(served, row.id) !== undefined);
     const reopensAt = soonest(out.map((row) => row.capacity.reopensAt));
@@ -223,7 +223,7 @@ const spendable = (
         spent: out.length,
         // What was left out, by name: a spawn onto one of them is refused naming it, not merely counted (children.ts).
         spentModels: out.map((row) => ({ id: row.model.id, label: row.model.label, ...opt("reopensAt", row.capacity.reopensAt) })),
-        ...(reopensAt === undefined ? {} : { reopensAt }),
+        ...opt("reopensAt", reopensAt),
         ...(credited.length === 0 ? {} : { paidCredits: credited }),
         loops: loopsOf(provider),
         ...opt("draws", drawingLoop(provider)),
@@ -445,13 +445,8 @@ const UNMETERED_NAMED = 8;
 
 // Models that read alike are listed once, under the one figure they share: Claude's fourteen models on one account
 // printed one figure fourteen times, which is noise a reader skims past to the number that mattered.
-const grouped = (rows: readonly { readonly id: string; readonly text: string }[]): string[] => {
-    const groups = new Map<string, string[]>();
-    for (const row of rows) {
-        groups.set(row.text, [...(groups.get(row.text) ?? []), row.id]);
-    }
-    return [...groups.entries()].map(([text, ids]) => `${ids.join(`, `)} (${text})`);
-};
+const grouped = (rows: readonly { readonly id: string; readonly text: string }[]): string[] =>
+    [...Map.groupBy(rows, (row) => row.text)].map(([text, same]) => `${same.map((row) => row.id).join(`, `)} (${text})`);
 
 // What a metered model's figure says: its headroom, or when its allowance was last read, every window of that reading since closed.
 const figureText = (model: SpawnableModel, now: number): string | undefined =>
@@ -532,7 +527,7 @@ export const spawnBlocked = (
 // model takes that turn's level first (child-spec.ts onOwnLane): extra-high over a parent's high made the slowest child
 // of an ADEMark C1 fan-out the build's whole lag behind Claude Code. A model whose catalog does not list the level, or
 // names no levels at all, keeps its own default rather than being sent one it may refuse.
-export const CHILD_EFFORT = "xhigh";
+const CHILD_EFFORT = "xhigh";
 export const withChildEffort = async <T extends { readonly provider: AgentProvider; readonly model: string; readonly effort?: string }>(
     services: Pick<Services, "providerCatalogs">,
     spec: T,

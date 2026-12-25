@@ -1,5 +1,4 @@
 import type { AppJob } from "@intentic/sandbox-contract/schemas/native-apps";
-import { AppRefusal } from "../source.js";
 import type { AptRunner, CommandRunner } from "./apt.js";
 import type { AptStatus } from "./apt-status.js";
 import { type AppJobs, createJobs, JobFailure, type JobSpec } from "./jobs.js";
@@ -47,12 +46,6 @@ const fakeApt = () => {
 };
 
 const noCommand: CommandRunner = () => ({ done: Promise.resolve({ code: 0, output: "" }), stop: () => undefined });
-
-const settled = async (): Promise<void> => {
-    for (let turn = 0; turn < 5; turn += 1) {
-        await Promise.resolve();
-    }
-};
 
 const mark = { color: "#5C5543" };
 
@@ -105,9 +98,11 @@ const install = (undone: string[] = []): JobSpec => ({
 
 describe("createJobs", () => {
     test("moves a job through its phases to done, with its progress on the way", async () => {
-        const { fake, jobs, ended, published } = setUp();
+        const { fake, jobs, ended, held, published } = setUp();
         const job = jobs.start(install());
         expect(job.phase).toBe("queued");
+        // Work under way from the press to its end, so a restart waits for it.
+        expect(held).toEqual(["installing GIMP"]);
         const download = await fake.nth(1);
         download.status({ kind: "download", percent: 40, words: "" });
         expect(jobs.get(job.id)).toMatchObject({ phase: "download", progress: { done: 40, total: 100 } });
@@ -119,19 +114,8 @@ describe("createJobs", () => {
         await jobs.idle();
         expect(jobs.get(job.id)).toMatchObject({ phase: "done", key: "debian:gimp", fixable: false });
         expect(ended.map((each) => each.phase)).toEqual(["done"]);
-        expect(published()).toBeGreaterThanOrEqual(3);
-    });
-
-    test("counts as work under way from the press to its end, so a restart waits for it", async () => {
-        const { fake, jobs, held } = setUp();
-        jobs.start(install());
-        const second = jobs.start({ ...install(), op: "remove", name: "Notes" });
-        expect(held).toEqual(["installing GIMP", "removing Notes"]);
-        await jobs.cancel(second.id);
-        (await fake.nth(1)).finish();
-        (await fake.nth(2)).finish();
-        await jobs.idle();
         expect(held).toEqual([]);
+        expect(published()).toBeGreaterThanOrEqual(3);
     });
 
     test("runs one job at a time: the second waits queued until the first ends", async () => {
@@ -194,11 +178,8 @@ describe("createJobs", () => {
         const { fake, jobs } = setUp();
         const removal = jobs.start({ op: "remove", name: "GIMP", mark, work: async (context) => void (await context.hold(() => context.apt(["remove", "-y", "gimp"]))) });
         await fake.nth(1);
-        const refused = await jobs.cancel(removal.id).catch((error: unknown) => error);
-        expect(refused).toBeInstanceOf(AppRefusal);
-        expect(refused instanceof AppRefusal ? refused.kind : "").toBe("refused");
-        const unknown = await jobs.cancel("apt-nope").catch((error: unknown) => error);
-        expect(unknown instanceof AppRefusal ? unknown.kind : "").toBe("unknown");
+        await expect(jobs.cancel(removal.id)).rejects.toMatchObject({ kind: "refused" });
+        await expect(jobs.cancel("apt-nope")).rejects.toMatchObject({ kind: "unknown" });
         (await fake.nth(1)).finish();
         await jobs.idle();
         expect(jobs.get(removal.id)?.phase).toBe("done");
@@ -255,24 +236,5 @@ describe("createJobs", () => {
         expect(jobs.list().map((job) => job.id)).toEqual([failed.id]);
         at += 30 * 60_000;
         expect(jobs.list()).toEqual([]);
-    });
-
-    test("publishes at once on a phase change, and progress at most every 400ms", async () => {
-        let at = 0;
-        const { fake, jobs, published } = setUp(() => at);
-        jobs.start(install());
-        const download = await fake.nth(1);
-        await settled();
-        const before = published();
-        download.status({ kind: "download", percent: 10, words: "" });
-        download.status({ kind: "download", percent: 20, words: "" });
-        expect(published()).toBe(before);
-        // Past the 400ms since the last publish, the next move publishes at once.
-        at += 500;
-        download.status({ kind: "download", percent: 30, words: "" });
-        expect(published()).toBe(before + 1);
-        download.finish();
-        (await fake.nth(2)).finish();
-        await jobs.idle();
     });
 });

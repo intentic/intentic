@@ -16,7 +16,7 @@ export interface Starter {
 }
 
 /** What there is to point an agent at: the repositories by name, and how many files are changed and uncommitted. */
-export interface StarterFacts {
+interface StarterFacts {
     readonly repos: readonly string[];
     readonly changes: number;
 }
@@ -26,7 +26,7 @@ export interface StarterFacts {
 // THE SITE SANDBOXES WERE SEEDED WITH UNTIL 2026-12-21 IS NOT THE READER'S CODE: counted as a repository, it had every new
 // cloud sandbox offer "Explain this codebase" for a codebase nobody there had written, and the things to build were never
 // shown to anybody. The sandboxes that have one keep it. Changed, it is somebody's work like any other.
-export const startersFor = ({ repos, changes }: StarterFacts): readonly Starter[] => {
+const startersFor = ({ repos, changes }: StarterFacts): readonly Starter[] => {
     const own = changes === 0 ? repos.filter((repo) => repo !== STARTER_REPO) : repos;
     if (own.length === 0 && changes === 0) {
         return buildIdeas().map((example) => ({ label: example.label, prompt: buildPrompt(example.idea) }));

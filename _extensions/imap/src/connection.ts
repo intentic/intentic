@@ -23,7 +23,7 @@ export interface ImapConnectorConfig extends OAuthSettings {
     readonly signedInAt?: string;
 }
 
-export const mailboxOf = (config: ImapConnectorConfig): string => (config.mailbox === undefined || config.mailbox === "" ? "INBOX" : config.mailbox);
+const mailboxOf = (config: ImapConnectorConfig): string => (config.mailbox === undefined || config.mailbox === "" ? "INBOX" : config.mailbox);
 
 const usesOAuth = (config: ImapConnectorConfig): boolean => config.authMode === "oauth2";
 
@@ -189,11 +189,10 @@ export const openImapConnection = async (
     ctx: GatewayCtx,
     capabilityId: string,
     config: ImapConnectorConfig,
-    hooks: { readonly onClose: () => void; readonly mint: (settings: OAuthSettings) => Promise<string> },
+    mint: (settings: OAuthSettings) => Promise<string>,
 ): Promise<ImapConnection> => {
     const mailbox = mailboxOf(config);
-    const client = await connectClient(ctx, capabilityId, config, hooks.mint);
-    let stopping = false;
+    const client = await connectClient(ctx, capabilityId, config, mint);
     let box;
     try {
         // Read-only EXAMINE: watching must never mutate the mailbox (no \Seen from the gateway's fetches).
@@ -201,6 +200,10 @@ export const openImapConnection = async (
     } catch (error) {
         ctx.log.error({ err: error, capabilityId }, "imap mailbox open failed");
         await client.logout().catch(() => undefined);
+        // SAFETY: imapflow marks a command the server refused with its status; a dropped connection has none, and is retried.
+        if ((error as { responseStatus?: string }).responseStatus !== "NO") {
+            throw error;
+        }
         throw new FatalConnectionError(`IMAP mailbox "${mailbox}" can't be opened on ${config.host}: check the Watched mailbox field`);
     }
 
@@ -304,19 +307,12 @@ export const openImapConnection = async (
             )
             .catch((error: unknown) => ctx.log.warn({ err: error, capabilityId }, "imap expunge dispatch failed"));
     });
-    client.on("close", () => {
-        if (!stopping) {
-            hooks.onClose();
-        }
-    });
-
     // Unconditional first pass covers the resume backlog and any mail that raced in before the listeners attached.
     runSync();
 
     return {
         usable: () => client.usable,
         stop: async () => {
-            stopping = true;
             await client.logout().catch(() => undefined);
         },
     };

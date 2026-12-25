@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { readTextIfExists, writeFileAtomic } from "@intentic/base/fs";
+import { readTextIfExists, renameOver, writeFileAtomic } from "@intentic/base/fs";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import { parseJsonOr } from "@intentic/base/json";
 import { scratchBeside } from "./browser-engine.js";
@@ -162,7 +162,7 @@ export class Originals {
             const temporary = scratchBeside(real);
             try {
                 await copyFile(source, temporary);
-                await (this.deps.replace ?? rename)(temporary, real);
+                await (this.deps.replace ?? renameOver)(temporary, real);
             } catch (error) {
                 await rm(temporary, { force: true });
                 await rm(this.#keptFile(replaced), { force: true });

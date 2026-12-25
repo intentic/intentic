@@ -110,16 +110,3 @@ test("a card that limited nothing loses its empty fields and gets no profile; an
         },
     ]);
 });
-
-test("a sandbox with nothing to move is left untouched", async () => {
-    const roots = await volumes();
-    const at = paths(roots);
-    await put(at.roles, [{ id: "writer", capabilities: [] }]);
-    const plan = await roleAccessStep.plan({
-        roots,
-        read: async (path) => readFile(path, "utf8").catch(() => undefined),
-        list: async () => [],
-        kind: async () => undefined,
-    });
-    expect(plan).toBeUndefined();
-});

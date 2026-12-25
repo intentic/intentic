@@ -14,7 +14,6 @@ export interface SandboxSelection {
     readonly picked: Ref<ReadonlySet<string>>;
     /** The ticked rows a batch may take, in the list's order. */
     readonly chosen: ComputedRef<readonly DeviceSandboxGroup[]>;
-    readonly chosenIds: ComputedRef<readonly string[]>;
     // Drawn only over two or more rows: over one, the bar would be that row's own menu in a wider, scarier label.
     readonly selectable: ComputedRef<boolean>;
     readonly allPicked: ComputedRef<boolean>;
@@ -73,7 +72,6 @@ export function useSandboxSelection(machine: () => MachineRow, ownSlug: () => st
     return {
         picked,
         chosen,
-        chosenIds: computed(() => chosen.value.map((group) => group.sandboxId)),
         selectable: computed(() => pickable.value.length > 1),
         allPicked: computed(() => chosen.value.length > 0 && chosen.value.length === pickable.value.length),
         actions: computed(() => batchActions(machine(), chosen.value)),

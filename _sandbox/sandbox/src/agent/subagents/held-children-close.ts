@@ -9,7 +9,7 @@ const NAMED_CHILDREN = 8;
 const childLine = (child: HeldChild): string => `- ${child.id}${child.title === undefined ? "" : ` ("${child.title}")`}`;
 
 // Held branches and the attention state they expose to the owner.
-export const heldChildrenNote = (held: readonly HeldChild[]): string => {
+const heldChildrenNote = (held: readonly HeldChild[]): string => {
     const named = held.slice(0, NAMED_CHILDREN).map(childLine);
     const rest = held.length - named.length;
     return [

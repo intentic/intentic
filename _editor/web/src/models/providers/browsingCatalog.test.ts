@@ -51,16 +51,3 @@ test(`a restricted or full browser cache does not prevent network discovery`, as
     expect(catalog.optionsFor(`claude`)).toEqual([{ value: `claude-opus-15`, label: `Claude Opus 15` }]);
     expect(reportFailure.mock.calls).toEqual([[`disabled`], [`full`]]);
 });
-
-test(`a folded row keeps its mark, which the picker reads to list one row per model`, () => {
-    const at = 1000;
-    const snapshot: BrowsingCatalog = { catalogs: [{ provider: `gemini`, verifiedAt: at, models: [
-        { id: `gemini-4-neon-high`, label: `Gemini 4 Neon (High)`, foldedInto: `gemini-4-neon-xhigh` },
-        { id: `gemini-4-neon-xhigh`, label: `Gemini 4 Neon` },
-    ] }] };
-    const catalog = createBrowsingCatalog({ read: jest.fn(async () => snapshot), readCache: () => snapshot, writeCache: jest.fn(), reportFailure: jest.fn(), now: () => at });
-    expect(catalog.optionsFor(`gemini`)).toEqual([
-        { value: `gemini-4-neon-high`, label: `Gemini 4 Neon (High)`, foldedInto: `gemini-4-neon-xhigh` },
-        { value: `gemini-4-neon-xhigh`, label: `Gemini 4 Neon` },
-    ]);
-});

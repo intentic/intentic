@@ -35,7 +35,7 @@ export interface PermissionStore {
 }
 
 // The file with one decision changed, a site with none left dropped from it.
-export const withDecision = (file: PermissionsFile, origin: string, permission: BrowserPermission, setting: PermissionSetting): PermissionsFile => {
+const withDecision = (file: PermissionsFile, origin: string, permission: BrowserPermission, setting: PermissionSetting): PermissionsFile => {
     const kept = Object.entries(file.sites[origin] ?? {}).filter(([name]) => name !== permission);
     const site = Object.fromEntries(setting === "ask" ? kept : [...kept, [permission, setting] as const]);
     const others = Object.entries(file.sites).filter(([name]) => name !== origin);

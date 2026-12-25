@@ -9,7 +9,7 @@ export const pickedSet = (all: readonly ShareTurn[], picked: readonly string[] |
     new Set(picked ?? all.map((turn) => turn.id));
 
 /** What the draft holds for a set ticked: none named when every turn is, else the ticked ones in the conversation's order. */
-export const pickedOf = (all: readonly ShareTurn[], ticked: ReadonlySet<string>): string[] | undefined =>
+const pickedOf = (all: readonly ShareTurn[], ticked: ReadonlySet<string>): string[] | undefined =>
     all.every((turn) => ticked.has(turn.id)) ? undefined : all.flatMap((turn) => (ticked.has(turn.id) ? [turn.id] : []));
 
 /**

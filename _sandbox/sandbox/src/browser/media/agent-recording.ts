@@ -78,11 +78,8 @@ const serial = (key: string, work: () => Promise<void>, deps: Pick<TurnRecording
     return next;
 };
 
-// Whether `take` is still its turn's: one the turn's end let go of starts nothing more.
-const current = (take: Take): boolean => takes.get(keyOf(take.conversationId, take.owner)) === take;
-
-// Keeps the take's current part and starts the next, when `more`.
-const rotate = async (take: Take, deps: TurnRecordingDeps, more: boolean): Promise<void> => {
+// Ends the take's current part and keeps it.
+const keepPart = async (take: Take, deps: TurnRecordingDeps): Promise<void> => {
     clearTimeout(take.timer);
     take.timer = undefined;
     const file = turnRecordingPath(deps.outputDir, take.conversationId, take.owner, take.startedAt, take.part);
@@ -92,23 +89,19 @@ const rotate = async (take: Take, deps: TurnRecordingDeps, more: boolean): Promi
     } else {
         await deps.keep(file, recorded);
     }
-    if (!more || !current(take)) {
-        return;
-    }
+};
+
+// A take castd would not go on with is let go of: what it recorded is kept already.
+const startPart = async (take: Take, deps: TurnRecordingDeps): Promise<void> => {
     const next = await startRecording(take.castd);
     if (next === undefined) {
-        drop(take);
+        takes.delete(keyOf(take.conversationId, take.owner));
+        take.unhold();
         return;
     }
     take.running = next;
     take.part += 1;
     arm(take, deps);
-};
-
-// A take castd would not go on with: what it recorded is kept already.
-const drop = (take: Take): void => {
-    takes.delete(keyOf(take.conversationId, take.owner));
-    take.unhold();
 };
 
 // Ends a window's take, if it has one, and keeps what it recorded.
@@ -119,7 +112,7 @@ const finish = async (key: string, deps: TurnRecordingDeps): Promise<void> => {
         return;
     }
     try {
-        await rotate(take, deps, false);
+        await keepPart(take, deps);
     } finally {
         take.unhold();
     }
@@ -128,8 +121,14 @@ const finish = async (key: string, deps: TurnRecordingDeps): Promise<void> => {
 // The part ends a little before castd's longest, kept, and the next started.
 const arm = (take: Take, deps: TurnRecordingDeps): void => {
     // Queued behind whatever the take is doing; by then the turn may have ended and kept it, which leaves nothing to do.
-    const due = async (): Promise<void> => (current(take) ? rotate(take, deps, true) : undefined);
-    take.timer = setTimeout(() => void serial(keyOf(take.conversationId, take.owner), due, deps), autoStopMs(take.running));
+    const key = keyOf(take.conversationId, take.owner);
+    const due = async (): Promise<void> => {
+        if (takes.get(key) === take) {
+            await keepPart(take, deps);
+            await startPart(take, deps);
+        }
+    };
+    take.timer = setTimeout(() => void serial(key, due, deps), autoStopMs(take.running));
     take.timer.unref();
 };
 
@@ -174,17 +173,10 @@ export const turnBrowsed = (owner: string, conversationId: string, deps: TurnRec
             await begin(owner, conversationId, display, rect, deps);
         } else if (take.castd.framing().kind === "crop" && !sameRect(take.rect, rect)) {
             // A new crop ends castd's recording: what came before is kept as its own part.
-            await rotate(take, deps, false);
+            await keepPart(take, deps);
             await take.castd.moveCrop(rect);
             take.rect = rect;
-            const next = await startRecording(take.castd);
-            if (next === undefined) {
-                drop(take);
-                return;
-            }
-            take.running = next;
-            take.part += 1;
-            arm(take, deps);
+            await startPart(take, deps);
         }
     }, deps);
 

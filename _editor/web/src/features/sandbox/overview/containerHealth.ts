@@ -94,8 +94,6 @@ export const containerNotices = (sandbox: ContainerEvidence): readonly Container
     return [];
 };
 
-export const hasContainerFault = (sandbox: ContainerEvidence): boolean => containerNotices(sandbox).length > 0;
-
 // Reconnecting reinstalls the container from a fresh setup code: the repair for a setup that is out of date, and for
 // nothing else. A sandbox that stops answering, or checks in under the wrong address, is a fault of the box as it
 // stands, which a reinstall only hides; each of those says what to run instead (`repair`). (2026-10-07)

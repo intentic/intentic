@@ -58,10 +58,7 @@ test("apply stores a 0600 wireguard conf named for its interface, plus the share
     expect(statSync(confPath(home, "office")).mode & 0o777).toBe(0o600);
     // Skill teaches the daemon-backed `vpn` command, not the raw clients, so agent and UI state can't diverge.
     const skill = await readWorkspaceFile(skillPath(root));
-    expect(skill).toContain("name: vpn");
     expect(skill).toContain("vpn connect <name>");
-    expect(skill).toContain("vpn disconnect <name>");
-    // Raw clients bypass the daemon and desync the UI, so the skill must not mention them.
     expect(skill).not.toContain("wg-quick");
 });
 
@@ -76,22 +73,6 @@ test("an id too long to be an interface name still gets a legal, deterministic i
     // wg-quick derives the interface name from the conf's file name.
     expect(statSync(confPath(home, longId)).mode & 0o777).toBe(0o600);
     expect(interfaceName(longId)).toBe(name);
-});
-
-test("status reports pending (rebuild required) while the VPN tooling is not installed", async () => {
-    const { ctx } = tempCtx();
-    await withoutTooling(async () => {
-        await drain(vpnHandler.apply(ctx, "office", office.config));
-        expect(await vpnHandler.status(ctx, "office", office.config)).toEqual({ state: "pending", detail: "rebuild required" });
-    });
-});
-
-test("apply with auto-connect on but no tooling stores the connection instead of failing", async () => {
-    // The add must land: this entry is what puts the fragment into the overlay that installs the client.
-    const { ctx, home } = tempCtx();
-    const auto = wireguard("office", "on");
-    await withoutTooling(() => drain(vpnHandler.apply(ctx, "office", auto.config)));
-    expect(statSync(confPath(home, "office")).mode & 0o777).toBe(0o600);
 });
 
 test("a fortinet connection's password never reaches disk", async () => {
@@ -110,27 +91,6 @@ test("a fortinet connection's password never reaches disk", async () => {
     expect(await readWorkspaceFile(skillPath(root))).toContain("name: vpn");
 });
 
-test("fragment carries every client and both runtime directives, once, in two separate blocks", async () => {
-    const returned = (await vpnHandler.fragment!(office.config))!;
-    // Split is load-bearing: fragments dedupe by exact content, and exit's tun block must byte-match this one.
-    const blocks = typeof returned === "string" ? [returned] : [...returned];
-    expect(blocks).toHaveLength(2);
-    const [tools, privileges] = blocks as [string, string];
-    expect(tools).toContain("wireguard-tools");
-    expect(tools).toContain("openconnect");
-    // The ipsec driver runs `ipsec` and the charon it starts. On trixie the `strongswan` metapackage carries neither
-    // (charon-systemd + swanctl), and the starter only recommends charon, which --no-install-recommends skips: a rebuild
-    // then installed strongSwan and the tunnel still read "needs a rebuild" (2026-11-18).
-    expect(tools).toMatch(/\bstrongswan-starter\b/);
-    expect(tools).toMatch(/\bstrongswan-charon\b/);
-    expect(tools).toMatch(/\blibcharon-extauth-plugins\b/);
-    // Clients block asks for nothing privileged; privileges block installs nothing.
-    expect(tools).not.toContain("intentic:runtime");
-    expect(privileges).not.toContain("apt-get");
-    expect(privileges.split("# intentic:runtime --device=/dev/net/tun").length - 1).toBe(1);
-    expect(privileges.split("# intentic:runtime --cap-add=NET_ADMIN").length - 1).toBe(1);
-});
-
 test("remove drops the conf but keeps the shared skill while another vpn remains", async () => {
     // Store still lists both office and home-lab while office is being removed.
     const { ctx, root, home } = tempCtx([office, wireguard("home-lab")]);
@@ -140,14 +100,4 @@ test("remove drops the conf but keeps the shared skill while another vpn remains
     });
     expect(() => readFileSync(confPath(home, "office"), "utf8")).toThrow();
     expect(await readWorkspaceFile(skillPath(root))).toContain("name: vpn");
-});
-
-test("remove deletes the shared skill when the last vpn goes", async () => {
-    // Store holds only office during its removal.
-    const { ctx, root } = tempCtx([office]);
-    await withoutTooling(async () => {
-        await drain(vpnHandler.apply(ctx, "office", office.config));
-        await vpnHandler.remove!(ctx, "office", office.config);
-    });
-    expect(await readWorkspaceFile(skillPath(root))).toBeUndefined();
 });

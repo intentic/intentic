@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { Arguments } from "./commands.js";
-import { fetchDownload, saveBytes, workspaceFile } from "./files.js";
+import { attachPaths, fetchDownload, saveBytes, workspaceFile } from "./files.js";
 import type { Http } from "./auth.js";
 import type { Json } from "./graph.js";
 import type { RunAnswer } from "./tools.js";
@@ -11,13 +11,8 @@ import type { RunAnswer } from "./tools.js";
 
 // The files a command reads: its `--file`, and each of its `--attach` list, by the path as the agent wrote it.
 export const inputsOf = async (root: string, args: Arguments): Promise<Record<string, string>> => {
-    const named = [
-        ...(args.flags["file"] === undefined ? [] : [args.flags["file"]]),
-        ...(args.flags["attach"] ?? "")
-            .split(",")
-            .map((path) => path.trim())
-            .filter((path) => path !== ""),
-    ];
+    const { file, attach } = args.flags;
+    const named = [...(file === undefined ? [] : [file]), ...attachPaths(attach)];
     const files: Record<string, string> = {};
     for (const path of named) {
         files[path] = (await readFile(await workspaceFile(root, path, false))).toString("base64");

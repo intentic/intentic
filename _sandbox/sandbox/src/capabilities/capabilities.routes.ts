@@ -150,11 +150,6 @@ const cardOf = (capability: CapabilityInstanceLike): string => {
     return key === undefined ? "" : String(capability.config[key] ?? "");
 };
 
-// Refuses an add whose id another tile's connection holds. Ids are one namespace across every tile and `add` is an
-// upsert, so it used to save straight over it: a Windows PC added under a Linux PC's name re-platformed that machine,
-// and a Linux PC added under an SSH connection's name dropped the SSH one without its handler ever removing what it had
-// installed. An edit is the same kind and, where a kind's cards pin a discriminator (`platform`, `provider`), the same
-// card (cardOf); anything else is a different connection that needs a name of its own.
 // An extension's own cards: one its contribution describes, or its own install record. The one ownership rule for the
 // routes an extension token reaches by a `*` glob over every card (the connection read, the secret write), so the read
 // and the write can't drift apart.
@@ -168,6 +163,11 @@ const refuseForeignCard = async (services: Services, capability: Capability, ext
     }
 };
 
+// Refuses an add whose id another tile's connection holds. Ids are one namespace across every tile and `add` is an
+// upsert, so it used to save straight over it: a Windows PC added under a Linux PC's name re-platformed that machine,
+// and a Linux PC added under an SSH connection's name dropped the SSH one without its handler ever removing what it had
+// installed. An edit is the same kind and, where a kind's cards pin a discriminator (`platform`, `provider`), the same
+// card (cardOf); anything else is a different connection that needs a name of its own.
 const refuseOtherTilesId = async (services: Services, input: Capability): Promise<void> => {
     const held = await services.capabilities.get(input.id);
     if (held === undefined || (held.kind === input.kind && cardOf(held) === cardOf(input))) {
@@ -291,9 +291,6 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
         add: i.add.handler(async function* ({ input, context }) {
             // Its id would become the `mcp__<id>__` server name for the turn, which must not shadow a daemon server.
             refuseReservedServerId(input.kind, input.id);
-            if (adding.has(input.id)) {
-                throw new ORPCError("CONFLICT", { message: `"${input.id}" is already being added, wait for it to finish` });
-            }
             await Promise.all([refuseOtherTilesId(services, input), refuseDanglingConnections(services, input)]);
             // Extensions run trusted code in the browser shell and agent turns; installing one needs the operating
             // tier.
@@ -307,6 +304,10 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
             // Resolved before the id is claimed, so a bad "keep" request refuses plainly instead of erroring mid-stream.
             const entry = await withKeptSecrets(services, stash, input);
             await refuseUnusableGpu(entry, () => probeDockerGpu(services));
+            // Asked and claimed with nothing awaited between, or two adds sent together both pass.
+            if (adding.has(input.id)) {
+                throw new ORPCError("CONFLICT", { message: `"${input.id}" is already being added, wait for it to finish` });
+            }
             adding.add(input.id);
             try {
                 yield* applyAndStore(services, ctx, entry);

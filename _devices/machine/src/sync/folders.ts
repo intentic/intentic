@@ -35,11 +35,11 @@ const folded = (dir: string, platform: NodeJS.Platform): string => {
 
 // Whether two absolute folders are the same one, or one holds the other. Pure, the platform passed in, so the Windows and
 // macOS rules are checkable from any host.
-export const foldersOverlap = (first: string, second: string, platform: NodeJS.Platform = process.platform): boolean =>
+export const foldersOverlap = (first: string, second: string, platform: NodeJS.Platform): boolean =>
     within(first, second, platform) || within(second, first, platform);
 
 // Whether two absolute folders are the same one, by the same rules.
-export const sameFolder = (first: string, second: string, platform: NodeJS.Platform = process.platform): boolean =>
+export const sameFolder = (first: string, second: string, platform: NodeJS.Platform): boolean =>
     folded(first, platform) === folded(second, platform);
 
 // ANOTHER pairing whose folder this one would be, hold, or sit inside; undefined when none. The pairing filed under the

@@ -73,8 +73,8 @@ const replaced = (conversations: CapacityNoticeDeps["conversations"], record: Su
 /** Hears each account coming back and tells the parents waiting on it; one notice per account per ten minutes. */
 export const capacityNoticer = (deps: CapacityNoticeDeps): ((event: AccountReopened) => void) => {
     const said = new Map<string, number>();
-    // Each failed child's ending already named in a notice; a paused one is named while its pause lasts.
-    const told = new Set<string>();
+    // When each failed child already named in a notice ended; a paused one is named while its pause lasts.
+    const told = new Map<string, number | undefined>();
     const now = deps.now ?? Date.now;
     return (event) => {
         const key = `${event.provider}\u0000${event.account}`;
@@ -82,9 +82,13 @@ export const capacityNoticer = (deps: CapacityNoticeDeps): ((event: AccountReope
         if (last !== undefined && now() - last < SAID_FOR_MS) {
             return;
         }
+        const roster = deps.conversations.holdings(ROSTER);
+        for (const child of [...told.keys()].filter((id) => !roster.has(id))) {
+            told.delete(child);
+        }
         const owed = (record: SubagentRecord): boolean =>
             deps.conversations.holdings(CAPACITY_FAILED).get(record.id) === true &&
-            !told.has(`${record.id}\u0000${String(record.endedAt)}`) &&
+            !(told.has(record.id) && told.get(record.id) === record.endedAt) &&
             !replaced(deps.conversations, record);
         const waiting = parentsWaitingOn(deps.conversations, event.provider, owed);
         if (waiting.length === 0) {
@@ -93,7 +97,7 @@ export const capacityNoticer = (deps: CapacityNoticeDeps): ((event: AccountReope
         said.set(key, now());
         for (const { parent, children } of waiting) {
             for (const child of children) {
-                told.add(`${child}\u0000${String(deps.conversations.holdings(ROSTER).get(child)?.endedAt)}`);
+                told.set(child, roster.get(child)?.endedAt);
             }
             void tellParent(deps, parent, event, children);
         }

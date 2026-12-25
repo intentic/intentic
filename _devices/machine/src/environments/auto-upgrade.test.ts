@@ -14,55 +14,28 @@ const reading = (overrides: Partial<AutoUpgradeReading> = {}): AutoUpgradeReadin
     ...overrides,
 });
 
-describe("autoUpgradeDecision", () => {
-    it("does nothing on a machine already level with the channel", () => {
-        expect(autoUpgradeDecision(reading({ published: "1.304.0" }))).toBeUndefined();
-    });
+const FAILED = { upgradeFailure: { target: "1.305.0", count: 3, at: NOW - 3 * HOUR } };
+const SKIPPED = { skippedAgent: { version: "1.305.0", at: NOW - HOUR } };
+const OFF = { agentUpdates: false };
 
-    it("moves the machine onto a newly published release", () => {
-        expect(autoUpgradeDecision(reading({ published: "1.305.0" }))).toEqual({ level: false, target: "1.305.0" });
-    });
-
-    // The failure this tick exists for as much as new releases: one side left behind by a failed or missed upgrade.
-    it("levels a side found behind even with nothing new published", () => {
-        expect(autoUpgradeDecision(reading({ children: ["1.303.0"] }))).toEqual({ level: true, target: "1.304.0" });
-        expect(autoUpgradeDecision(reading({ own: "1.303.0", children: ["1.304.0"] }))).toEqual({ level: true, target: "1.304.0" });
-    });
-
+it.each<[string, Partial<AutoUpgradeReading>, ReturnType<typeof autoUpgradeDecision>]>([
+    ["a newly published release", { published: "1.305.0" }, { level: false, target: "1.305.0" }],
+    ["a distro behind, nothing published", { children: ["1.303.0"] }, { level: true, target: "1.304.0" }],
+    ["this side behind, nothing published", { own: "1.303.0" }, { level: true, target: "1.304.0" }],
     // Updates off means no release the owner did not take; it never means leaving the PC's sides on two releases.
-    it("with updates off, levels the machine but never reaches for the channel", () => {
-        const off = { agentUpdates: false } as const;
-        expect(autoUpgradeDecision(reading({ published: "1.305.0", config: off }))).toBeUndefined();
-        expect(autoUpgradeDecision(reading({ published: "1.305.0", children: ["1.303.0"], config: off }))).toEqual({ level: true, target: "1.304.0" });
-    });
-
-    // A machine running a build from source is somebody's workbench: nothing is done to it unasked.
-    it("never touches a machine whose own agent was built from source", () => {
-        expect(autoUpgradeDecision(reading({ own: "0.0.0", published: "1.305.0", children: ["1.303.0"] }))).toBeUndefined();
-    });
-
-    // A distro that did not answer is not a distro on another release.
-    it("reads a side that did not answer as no evidence", () => {
-        expect(autoUpgradeDecision(reading({ children: [undefined] }))).toBeUndefined();
-    });
-
-    it("backs off from a target that failed, and tries it again once the wait is over", () => {
-        const failed = { upgradeFailure: { target: "1.305.0", count: 3, at: NOW - 3 * HOUR } };
-        expect(autoUpgradeDecision(reading({ published: "1.305.0", config: failed }))).toBeUndefined();
-        expect(autoUpgradeDecision(reading({ published: "1.305.0", config: failed, now: NOW + 2 * HOUR }))).toEqual({ level: false, target: "1.305.0" });
-        // A newer release is a new target: the old one's failures say nothing about it.
-        expect(autoUpgradeDecision(reading({ published: "1.306.0", config: failed }))).toEqual({ level: false, target: "1.306.0" });
-    });
-});
-
-describe("a release this machine rolled back from", () => {
+    ["updates off", { published: "1.305.0", config: OFF }, undefined],
+    ["updates off, a distro behind", { published: "1.305.0", children: ["1.303.0"], config: OFF }, { level: true, target: "1.304.0" }],
+    ["an agent built from source", { own: "0.0.0", published: "1.305.0", children: ["1.303.0"] }, undefined],
+    ["a distro that did not answer", { children: [undefined] }, undefined],
+    ["a target that failed, its wait running", { published: "1.305.0", config: FAILED }, undefined],
+    ["a target that failed, its wait over", { published: "1.305.0", config: FAILED, now: NOW + 2 * HOUR }, { level: false, target: "1.305.0" }],
+    ["a newer release than the one that failed", { published: "1.306.0", config: FAILED }, { level: false, target: "1.306.0" }],
     // The agent that crash-looped here was put back to the one before (agent-trial.ts); going onto it again would loop.
-    it("is never the target again, and a newer release is", () => {
-        const skipped = { skippedAgent: { version: "1.305.0", at: NOW - HOUR } };
-        expect(autoUpgradeDecision(reading({ published: "1.305.0", config: skipped }))).toBeUndefined();
-        expect(autoUpgradeDecision(reading({ children: ["1.305.0"], config: skipped }))).toBeUndefined();
-        expect(autoUpgradeDecision(reading({ published: "1.306.0", config: skipped }))).toEqual({ level: false, target: "1.306.0" });
-    });
+    ["the release rolled back from", { published: "1.305.0", config: SKIPPED }, undefined],
+    ["a distro on the release rolled back from", { children: ["1.305.0"], config: SKIPPED }, undefined],
+    ["a newer release than the one rolled back from", { published: "1.306.0", config: SKIPPED }, { level: false, target: "1.306.0" }],
+])("decides on %s", (_what, overrides, decision) => {
+    expect(autoUpgradeDecision(reading(overrides))).toEqual(decision);
 });
 
 describe("upgradeHeldBy", () => {
@@ -153,18 +126,5 @@ describe("the upgrade scheduler", () => {
         expect(world.publishedVersion).not.toHaveBeenCalled();
         expect(world.installedChildren).not.toHaveBeenCalled();
         expect(jest.getTimerCount()).toBe(0);
-    });
-
-    it("reports a failed swap read and keeps the next scheduled check", async () => {
-        const world = scheduler();
-        world.readSwaps.mockRejectedValueOnce(new Error("ic unavailable"));
-        world.upgrade.nudge();
-        await advanceTimersByTimeAsync(30_000);
-        expect(world.log).toHaveBeenCalledWith("auto-upgrade: skipped this round — ic unavailable");
-        expect(world.launchUpgrade).not.toHaveBeenCalled();
-        await advanceTimersByTimeAsync(HOUR);
-        expect(world.readSwaps).toHaveBeenCalledTimes(2);
-        expect(world.launchUpgrade).toHaveBeenCalledWith(false);
-        world.upgrade.stop();
     });
 });

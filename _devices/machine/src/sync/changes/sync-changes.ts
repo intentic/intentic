@@ -19,7 +19,7 @@ const UNSUPPORTED_RECHECK_MS = 10 * 60_000;
 
 // A failed ask (the sandbox restarting, a network blip) tries again on a short ladder: an outage costs latency, not CPU,
 // since the backstop scan still runs, and the first answer after one asks for a cycle to catch what it missed.
-export const retryDelayMs = (failures: number): number => Math.min(30_000, 1000 * 2 ** Math.max(0, failures - 1));
+const retryDelayMs = (failures: number): number => Math.min(30_000, 1000 * 2 ** Math.max(0, failures - 1));
 
 export type ChangesAnswer = { readonly kind: "changes"; readonly changes: SyncChanges } | { readonly kind: "unsupported" };
 
@@ -46,7 +46,7 @@ export const fetchSyncChanges = async (
 };
 
 // Whether an answer says the sandbox moved since `last` (or restarted, or this is the first answer of a connection).
-export const movedSince = (last: SyncChanges | undefined, next: SyncChanges): boolean =>
+const movedSince = (last: SyncChanges | undefined, next: SyncChanges): boolean =>
     last === undefined || last.epoch !== next.epoch || last.generation !== next.generation;
 
 /* THE FLUSH: debounced, one in flight, and spaced. A burst of signals is one flush, asked `debounceMs` after the first;

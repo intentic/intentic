@@ -166,8 +166,10 @@ const render = (source: Blob): Promise<void> =>
         if (!isLatest()) {
             return;
         }
+        // Read before the old pictures go: a deck that does not parse leaves the slides on screen with theirs.
+        const next = readDeck(parts);
         revokePictures();
-        deck.value = readDeck(parts);
+        deck.value = next;
         fit();
     });
 

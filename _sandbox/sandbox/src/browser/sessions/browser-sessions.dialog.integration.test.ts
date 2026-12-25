@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freePort } from "@intentic/base/fs";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { BrowserContext } from "playwright";
 import { answerBrowserDialog, browserSessionContext, closeBrowserSession, listBrowserSessions, openBrowserSession } from "./browser-sessions.js";
 
@@ -37,8 +38,6 @@ const launch = async (port: number): Promise<{ context: BrowserContext; profile:
     return { context, profile };
 };
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
 test(
     "a dialog the agent's page opens is held for whoever answers, not dismissed by the daemon's own attach",
     async () => {
@@ -60,20 +59,17 @@ test(
             // question.
             page.on("dialog", () => {});
             await page.goto("data:text/html,<title>d</title>ok");
-            // A settled attach, with the daemon's own dialog listener registered before anything opens.
-            await sleep(300);
-
-            const outcome = page.evaluate(() => alert("held")).then(() => "closed" as const);
-            // Held: a second later the alert is still open, and the session says so.
-            expect(await Promise.race([outcome, sleep(1500).then(() => "open" as const)])).toBe("open");
-            const listed = listBrowserSessions().find((session) => session.name === name);
-            expect(listed?.dialog).toMatchObject({ kind: "alert", message: "held" });
+            const dialog = () => listBrowserSessions().find((session) => session.name === name)?.dialog;
+            let closed = false;
+            const alerted = page.evaluate(() => alert("held")).then(() => (closed = true));
+            // Held: the alert is open for as long as nobody answers, and the session says so.
+            await waitFor(() => expect(dialog()).toMatchObject({ kind: "alert", message: "held" }), SETTLES);
+            expect(closed).toBe(false);
 
             // The owner answers over the view; the page's alert returns and the session no longer lists it.
             await answerBrowserDialog(name!, true);
-            expect(await outcome).toBe("closed");
-            await sleep(300);
-            expect(listBrowserSessions().find((session) => session.name === name)?.dialog).toBeUndefined();
+            await alerted;
+            await waitFor(() => expect(dialog()).toBeUndefined(), SETTLES);
         } finally {
             await closeBrowserSession(name!);
             await context.close().catch(() => undefined);

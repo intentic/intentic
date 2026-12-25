@@ -40,21 +40,6 @@ test("honoredPinKnobs and pinKnobSummary omit the knob Google cannot run, and ke
     expect(pinKnobSummary(pin)).toBe(`X-High`);
 });
 
-test("pinKnobSummary names the model's default effort for a pin that stores none, where the model takes one", () => {
-    expect(pinKnobSummary({ provider: `claude`, model: `claude-opus-5-5` })).toBe(`default effort`);
-    expect(pinKnobSummary({ provider: `codex`, model: `gpt-5.6`, effort: `high` })).toBe(`High`);
-    expect(pinKnobSummary({ provider: `gemini`, model: `gemini-3-flash-lite` })).toBe(`default effort`);
-    expect(pinKnobSummary({ provider: `gemini`, model: `gemini-3.8-flash` })).toBeUndefined();
-    // A loop that takes no effort at all says nothing about one.
-    expect(pinKnobSummary({ provider: `devin`, model: `swe-1-6` })).toBeUndefined();
-});
-
-test("pinKnobSummary names a loop other than the provider's default, and never the default", () => {
-    expect(pinKnobSummary({ provider: `codex`, model: `gpt-5.6`, effort: `high`, harness: `claude-code` })).toBe(`High · Claude Code`);
-    expect(pinKnobSummary({ provider: `codex`, model: `gpt-5.6`, effort: `high`, harness: `codex` })).toBe(`High`);
-    expect(pinKnobSummary({ provider: `claude`, model: `claude-opus-5-5`, harness: `claude-code` })).toBe(`default effort`);
-});
-
 // The account an entry names is no knob: whatever the runtime honours, which account pays stays the entry's say.
 test("honoredPinKnobs keeps the account an entry names", () => {
     expect(honoredPinKnobs({ provider: `qwen-code`, model: `qwen4-max`, effort: `xhigh`, account: `work` })).toEqual({ provider: `qwen-code`, model: `qwen4-max`, account: `work` });

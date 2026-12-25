@@ -168,20 +168,16 @@ const rollBack = async (subject: TrialSubject, version: string, log: Log): Promi
 // it (somebody installed it on purpose, and it held). Best-effort: a marker that did not land costs only the drop.
 const markHealthy = async (subject: TrialSubject, version: string, since: number, log: Log): Promise<void> => {
     try {
-        await proven(subject, version, since, log);
+        await writeFileAtomic(healthyPath(subject), JSON.stringify({ version, since }));
+        if ((await dropKeptCopies([...subject.beside, subject.agent])) > 0) {
+            log(
+                `the agent ${version} has run for ${HEALTHY_AFTER_MS / 60_000} minutes, so the copy of the one before it, kept to undo this update, is dropped.`,
+            );
+        }
+        await subject.unskip(version);
     } catch (error) {
         log(`could not record the agent ${version} as healthy (${errorMessage(error)}).`);
     }
-};
-
-const proven = async (subject: TrialSubject, version: string, since: number, log: Log): Promise<void> => {
-    await writeFileAtomic(healthyPath(subject), JSON.stringify({ version, since }));
-    if ((await dropKeptCopies([...subject.beside, subject.agent])) > 0) {
-        log(
-            `the agent ${version} has run for ${HEALTHY_AFTER_MS / 60_000} minutes, so the copy of the one before it, kept to undo this update, is dropped.`,
-        );
-    }
-    await subject.unskip(version);
 };
 
 // What a running agent does with its trial: end it cleanly on a deliberate exit, and prove itself after the window.

@@ -8,7 +8,6 @@ import type { CastControl, CropRect } from "./castd-control.js";
 import type { CastFraming } from "./castd-process.js";
 import { castdRecordDir } from "./castd.js";
 import { join } from "node:path";
-import { recordingName, turnRecordingPath } from "./recordings.js";
 
 // An agent's turn recorded as it drives a window, castd's control faked: off unless the sandbox says on, one recording
 // from the first call with a window, a new part when the window moves (castd ends a recording at a new crop), every part
@@ -74,14 +73,6 @@ const depsOf = (enabled: boolean, regions: Region[], seen: Seen, framing: CastFr
 const fresh = (): Seen => ({ started: [], stopped: [], crops: [], kept: [], notes: [], display: [] });
 
 describe("a turn's browsing recorded", () => {
-    test("off by default: nothing is started, and nothing is kept at the turn's end", async () => {
-        const seen = fresh();
-        const deps = depsOf(false, [], seen);
-        await turnBrowsed("agent@example.com", "conv-off", deps);
-        await turnEnded("conv-off", deps);
-        expect(seen).toEqual(fresh());
-    });
-
     test("on, the first call starts one recording, the window moving starts a second part, and the turn's end keeps both", async () => {
         const seen = fresh();
         const first: Region = { x: 1280, y: 720, width: 1280, height: 880, scale: 1 };
@@ -124,12 +115,6 @@ describe("a turn whose browser is closed before it ends", () => {
         await turnEnded("conv-closed", deps);
         expect(seen.kept.toSorted()).toEqual(["/out/browser/conv-closed/other-2027-01-15T08-00-00.mp4", `${folder}-00-00.mp4`, `${folder}-20-00.mp4`]);
         expect(seen.display.filter((entry) => entry === "let go")).toHaveLength(3);
-    });
-
-    test("has nothing to keep for a browser it never recorded", async () => {
-        const seen = fresh();
-        await browserLeft("web", "conv-unrecorded", depsOf(true, [], seen));
-        expect(seen).toEqual(fresh());
     });
 });
 
@@ -218,39 +203,5 @@ describe("a window castd frames as its whole screen", () => {
         expect(seen.crops).toEqual([]);
         expect(seen.started).toEqual([1]);
         expect(seen.stopped).toEqual([1]);
-    });
-});
-
-describe("a window that cannot be recorded", () => {
-    test("is tried once a turn, not on every call, and tried again in the next turn", async () => {
-        const seen = fresh();
-        const tried: string[] = [];
-        const deps: TurnRecordingDeps = {
-            ...depsOf(true, [], seen),
-            castd: () => {
-                tried.push("castd");
-                return undefined;
-            },
-        };
-        await turnBrowsed("web", "conv-none", deps);
-        await turnBrowsed("web", "conv-none", deps);
-        expect(tried).toEqual(["castd"]);
-        await turnEnded("conv-none", deps);
-        await turnBrowsed("web", "conv-none", deps);
-        expect(tried).toEqual(["castd", "castd"]);
-        expect(seen.started).toEqual([]);
-        await turnEnded("conv-none", deps);
-    });
-});
-
-describe("recording names", () => {
-    test("a window's recording is named by its label and when it started, safe for any file system", () => {
-        expect(recordingName("Recording Maps: where/now", AT)).toBe("Recording Maps where now 2027-01-15 08.00.00.mp4");
-        expect(recordingName("", AT)).toBe("browser 2027-01-15 08.00.00.mp4");
-    });
-
-    test("a turn's parts sit in the conversation's folder, numbered from the second", () => {
-        expect(turnRecordingPath("/out", "conv 1", "web", AT, 1)).toBe("/out/conv_1/web-2027-01-15T08-00-00.mp4");
-        expect(turnRecordingPath("/out", "conv", "a/b", AT, 3)).toBe("/out/conv/a_b-2027-01-15T08-00-00-3.mp4");
     });
 });

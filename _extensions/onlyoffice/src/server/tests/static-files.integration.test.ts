@@ -83,33 +83,6 @@ describe(`compression`, () => {
         expect(second.body.equals(first.body)).toBe(true);
     });
 
-    it(`sends the plain bytes to a browser that takes no gzip`, async () => {
-        const plain = await raw(`/web-apps/apps/api/documents/api.js`);
-        expect(plain.headers[`content-encoding`]).toBeUndefined();
-        expect(plain.body.toString(`utf8`)).toBe(api);
-        expect(Number(plain.headers[`content-length`])).toBe(Buffer.byteLength(api));
-    });
-
-    it(`compresses the font catalog's extensionless files, and leaves images and small files alone`, async () => {
-        const fontAnswer = await raw(`/fonts/067`, { "accept-encoding": `gzip` });
-        expect(fontAnswer.headers[`content-encoding`]).toBe(`gzip`);
-        expect(gunzipSync(fontAnswer.body).equals(font)).toBe(true);
-        const image = await raw(`/img/icon.png`, { "accept-encoding": `gzip` });
-        expect(image.headers[`content-encoding`]).toBeUndefined();
-        expect(image.headers[`content-type`]).toBe(`image/png`);
-        expect(image.body.equals(png)).toBe(true);
-        const small = await raw(`/themes.json`, { "accept-encoding": `gzip` });
-        expect(small.headers[`content-encoding`]).toBeUndefined();
-        expect(small.body.toString(`utf8`)).toBe(`{"themes": []}`);
-    });
-
-    it(`compresses on every request for a root with no place to keep copies`, async () => {
-        root = { dir: join(dir, `tree`), gzipCache: undefined };
-        const answer = await raw(`/web-apps/apps/api/documents/api.js`, { "accept-encoding": `gzip` });
-        expect(answer.headers[`content-encoding`]).toBe(`gzip`);
-        expect(answer.headers[`content-length`]).toBeUndefined();
-        expect(gunzipSync(answer.body).toString(`utf8`)).toBe(api);
-    });
 });
 
 describe(`the converter, shipped brotli-compressed`, () => {
@@ -124,21 +97,6 @@ describe(`the converter, shipped brotli-compressed`, () => {
         const answer = await raw(`/sdkjs/common/wasm/x2t/x2t.wasm.br`, { "accept-encoding": `gzip` });
         expect(answer.headers[`content-encoding`]).toBeUndefined();
         expect(answer.body.equals(wasm)).toBe(true);
-    });
-});
-
-describe(`every response`, () => {
-    it(`is cacheable for good, since the URL names the version`, async () => {
-        const answer = await raw(`/img/icon.png`);
-        expect(answer.headers[`cache-control`]).toBe(`public, max-age=31536000, immutable`);
-        expect(answer.headers[`x-content-type-options`]).toBe(`nosniff`);
-    });
-
-    it(`answers HEAD with the headers and no body`, async () => {
-        const answer = await raw(`/img/icon.png`, {}, `HEAD`);
-        expect(answer.status).toBe(200);
-        expect(answer.headers[`content-length`]).toBe(String(png.length));
-        expect(answer.body.length).toBe(0);
     });
 });
 

@@ -23,7 +23,7 @@ export interface SafetyPolicyStore {
 }
 
 // The heading and blurb the lines allowed on cards are rendered under, after the owner's text.
-export const GRANTED_HEADING = `## Allowed with Always on permission cards`;
+const GRANTED_HEADING = `## Allowed with Always on permission cards`;
 const GRANTED_NOTE = `Lines the owner allowed with Always on a card, oldest first. They hold in every conversation until the owner takes one back under Access.`;
 
 // The legacy heading and blurb a release before the owner-wide grants appended card-accepted lines under, into the
@@ -36,7 +36,7 @@ const terminated = (text: string): string => (text.endsWith(`\n`) ? text : `${te
 
 // The owner's policy with the allowed lines after it, or the policy untouched when none were allowed. Depends on the
 // lines and their order alone, so two readings of the same grants are the same text.
-export const withGrantedLines = (policy: string, lines: readonly string[]): string =>
+const withGrantedLines = (policy: string, lines: readonly string[]): string =>
     lines.length === 0 ? policy : `${terminated(policy)}\n${GRANTED_HEADING}\n\n${GRANTED_NOTE}\n\n${lines.map((line) => `- ${line}`).join(`\n`)}\n`;
 
 export const fileSafetyPolicyStore = (path: string, granted: () => Promise<readonly string[]> = async () => []): SafetyPolicyStore => {

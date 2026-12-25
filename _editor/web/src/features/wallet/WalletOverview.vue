@@ -13,7 +13,7 @@ import { computed, ref } from "vue";
 import { useTier } from "../../client/sandbox/useTier";
 import { useOperation } from "../../workbench/operations/operations";
 import { openFunding, useWallet, WITHDRAWAL } from "./useWallet";
-import { isTestNetwork, networkName, spentToday, usdOf, walletDoors } from "./walletView";
+import { canFund, isTestNetwork, networkName, spentToday, usdOf } from "./walletView";
 import WalletWithdraw from "./WalletWithdraw.vue";
 
 const t = useT();
@@ -27,7 +27,6 @@ const network = computed(() => {
     return parsed.success ? parsed.data : `eip155:8453`;
 });
 const testnet = computed(() => isTestNetwork(network.value));
-const doors = computed(() => walletDoors(network.value));
 const wallet = useWallet(network, isOwner);
 const status = computed(() => wallet.status.data.value);
 const spent = computed(() => (status.value === undefined ? undefined : spentToday(status.value)));
@@ -66,10 +65,10 @@ const withdrawFormOpen = computed(() => withdrawing.value && withdrawal.value.va
                 <span class="text-2xl font-semibold leading-none tabular-nums text-content" data-wallet-balance>{{ balance }}</span>
             </div>
             <div class="flex flex-wrap gap-2">
-                <Button v-if="doors.fund" tier="boring" size="small" data-wallet-fund @click="addFunds"
+                <Button v-if="canFund(network)" tier="boring" size="small" data-wallet-fund @click="addFunds"
                     ><Icon name="plus" />{{ testnet ? t(`wallet.fund.faucet`) : t(`wallet.fund.add`) }}</Button
                 >
-                <Button v-if="doors.withdraw" tier="boring" size="small" :disabled="status === undefined" data-wallet-withdraw-open @click="toggleWithdraw"
+                <Button tier="boring" size="small" :disabled="status === undefined" data-wallet-withdraw-open @click="toggleWithdraw"
                     ><Icon name="arrow-up-right" />{{ t(`wallet.withdraw.open`) }}</Button
                 >
             </div>

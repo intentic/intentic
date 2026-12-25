@@ -127,7 +127,7 @@ const heldWords = (rule: PhoneRule): string => {
 };
 
 /** What a rule holds its apps to, with its days: "Closed from 21:30 to 07:00 · Mon–Fri". */
-export const ruleSentence = (rule: PhoneRule): string => {
+const ruleSentence = (rule: PhoneRule): string => {
     const days = rule.kind === `hours` || rule.kind === `limit` ? daysWords(rule.days) : ``;
     return days === `` ? heldWords(rule) : `${heldWords(rule)} · ${days}`;
 };

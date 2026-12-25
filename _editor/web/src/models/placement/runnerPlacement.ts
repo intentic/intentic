@@ -6,14 +6,9 @@ import type { Conversation } from "../conversations/session/conversation";
 // a conversation is on, and a conversation through which a view of something no conversation owns (a runner's desktop,
 // a window nobody opened) is asked for.
 
-/** A conversation placed on this runner, never an archived one. */
-export const conversationOnRunner = (
-    runner: string,
-    agents: readonly { readonly id: string; readonly runner?: string | undefined; readonly archivedAt?: number | undefined }[],
-): string | undefined => agents.find((agent) => agent.runner === runner && agent.archivedAt === undefined)?.id;
-
-/** The same, over the live roster. */
-export const rosterConversationOn = (runner: string): string | undefined => conversationOnRunner(runner, fleet.value);
+/** A conversation of the live roster placed on this runner, never an archived one. */
+export const rosterConversationOn = (runner: string): string | undefined =>
+    fleet.value.find((agent) => agent.runner === runner && agent.archivedAt === undefined)?.id;
 
 /**
  * The runner an open conversation runs on, or undefined for one that runs here or in another sandbox. Its own `runner` is

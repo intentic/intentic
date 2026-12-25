@@ -1,8 +1,7 @@
-import { createServer, type Server } from "node:http";
+import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { streamedResponse } from "../../http/fetch.testing.js";
 import { discoverMcpAuth } from "./mcp-discovery.js";
-import { tokenRequest } from "./mcp-oauth-client.js";
 import { type AddressLookup, isPublicAddress, OAuthFetchRefused, secureOAuthFetch } from "./oauth-fetch.js";
 
 // The guard every OAuth request of an MCP sign-in goes through: a hostile server's metadata must not aim the code, the
@@ -135,14 +134,6 @@ test("discovery refuses metadata a public MCP server points at the daemon's own 
     expect(sent.some((one) => one.url.startsWith("https://localhost"))).toBe(false);
 });
 
-test("a token request a public server's metadata aims at loopback never leaves the daemon", async () => {
-    const { send, sent } = transport({});
-    const guarded = secureOAuthFetch({ resource: "https://mcp.example/mcp", fetch: send, lookup: dns });
-    const asked = tokenRequest({ clientId: "c", clientAuth: "none", tokenEndpoint: "https://127.0.0.1:3000/api/anything" }, { grant_type: "refresh_token", refresh_token: "r" }, guarded);
-    expect(await refusalCode(asked)).toBe("private-endpoint");
-    expect(sent).toEqual([]);
-});
-
 // The daemon's own transport, against a real loopback server.
 let listening: Server | undefined;
 afterEach(async () => {
@@ -150,8 +141,9 @@ afterEach(async () => {
     listening = undefined;
 });
 
-const serve = async (handler: Parameters<typeof createServer>[1]): Promise<string> => {
-    listening = createServer(handler);
+const serve = async (handler: RequestListener): Promise<string> => {
+    // The sandbox's port watcher asks every new listener for `/`; no test here does.
+    listening = createServer((request, response) => (request.url === "/" ? response.writeHead(404).end() : handler(request, response)));
     await new Promise<void>((resolve) => listening?.listen(0, "127.0.0.1", resolve));
     // SAFETY: a server listening on a TCP port reports an AddressInfo.
     return `http://localhost:${String((listening.address() as AddressInfo).port)}`;

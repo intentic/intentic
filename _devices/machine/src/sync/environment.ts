@@ -75,7 +75,7 @@ export const labelValue = (raw: string): string => {
 // WHO MADE A MUTAGEN SESSION: this computer and this environment of it. One Mutagen daemon may hold sessions an owner's
 // own Mutagen made, and nothing but a name prefix said which were this agent's; an unattended sweep that terminates what
 // it believes is its own needs to be told, not to guess. `<machineId>-<environment>`.
-export const ownerLabel = (machine: string, environment: string): string => labelValue(`${machine}-${environment}`);
+const ownerLabel = (machine: string, environment: string): string => labelValue(`${machine}-${environment}`);
 
 let owner: string | undefined;
 export const sessionOwner = (): string => (owner ??= ownerLabel(machineId(), syncEnvironment().name));

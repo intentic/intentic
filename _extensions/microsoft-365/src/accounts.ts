@@ -75,6 +75,17 @@ export const bindingOf = (account: Account): Binding => ({
     access: account.access || "write",
 });
 
+/** What a card signs in with, as one key: a change opens a new session or watcher. Not the refresh token, which rotates by itself. */
+export const connectionKey = (account: Omit<Account, "id">): string =>
+    JSON.stringify([
+        account.tenantId,
+        account.clientId,
+        account.clientSecret ?? "",
+        account.authority || DEFAULT_AUTHORITY,
+        account.access ?? "",
+        account.signedInAt ?? "",
+    ]);
+
 // A short stable name for one sign-in: who the token was issued to and when. Never the token itself.
 export const signInKey = (account: Account): string =>
     createHash("sha256")

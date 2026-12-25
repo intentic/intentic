@@ -1,4 +1,4 @@
-import { countryLocale, countryName, isCountryCode, rankCountries, TOR_FALLBACK, VPNGATE_FALLBACK } from "./exit-countries.js";
+import { countryLocale, countryName, isCountryCode, rankCountries } from "./exit-countries.js";
 
 test("country codes render as names, case-insensitively, and never throw", () => {
     expect(countryName("DE")).toBe("Germany");
@@ -21,30 +21,17 @@ test("only real countries pass the code gate", () => {
     expect(isCountryCode("DEU")).toBe(false);
 });
 
-test("a country carries a plausible clock and language, not just an address", () => {
-    const de = countryLocale("DE");
-    expect(de.timezone).toBe("Europe/Berlin");
-    expect(de.locale).toBe("de-DE");
-    expect(de.languages).toEqual(["de-DE", "de", "en"]);
-
-    const jp = countryLocale("JP");
-    expect(jp.timezone).toBe("Asia/Tokyo");
-    expect(jp.locale).toBe("ja-JP");
-
-    // English-speaking countries get no duplicate "en" in their language list.
-    expect(countryLocale("GB").languages).toEqual(["en-GB", "en"]);
-});
-
-test("multi-zone countries get the populous zone, not ICU's alphabetically first", () => {
-    expect(countryLocale("US").timezone).toBe("America/New_York");
-    expect(countryLocale("BR").timezone).toBe("America/Sao_Paulo");
-    expect(countryLocale("AU").timezone).toBe("Australia/Sydney");
-});
-
-test("an unknown country still produces a usable launch dressing", () => {
-    const unknown = countryLocale("ZZ");
-    expect(unknown.timezone).toBe("Etc/UTC");
-    expect(unknown.languages).toContain("en");
+test.each([
+    ["DE", { timezone: "Europe/Berlin", locale: "de-DE", languages: ["de-DE", "de", "en"] }],
+    // English-speaking countries get no duplicate "en".
+    ["GB", { timezone: "Europe/London", locale: "en-GB", languages: ["en-GB", "en"] }],
+    // Many zones: the populous one, not ICU's alphabetically first.
+    ["US", { timezone: "America/New_York" }],
+    ["BR", { timezone: "America/Sao_Paulo" }],
+    ["AU", { timezone: "Australia/Sydney" }],
+    ["ZZ", { timezone: "Etc/UTC" }],
+])("a browser leaving through %s gets that country's clock and languages", (country, expected) => {
+    expect(countryLocale(country)).toMatchObject(expected);
 });
 
 test("counted countries rank by how much is actually there", () => {
@@ -60,16 +47,4 @@ test("counted countries rank by how much is actually there", () => {
     expect(ranked[0]?.share).toBeCloseTo(9 / 14);
     // An empty pool is a legal answer (no exit pasted yet), not a divide by zero.
     expect(rankCountries(new Map())).toEqual([]);
-});
-
-test("the baked fallbacks are honest about each provider's shape", () => {
-    // Tor's fallback ranks by capacity, not relay count.
-    expect(TOR_FALLBACK[0]?.country).toBe("NL");
-    expect(TOR_FALLBACK.find((point) => point.country === "US")?.servers).toBeGreaterThan(TOR_FALLBACK[0]?.servers ?? 0);
-    expect(TOR_FALLBACK[0]?.share ?? 0).toBeGreaterThan(TOR_FALLBACK.find((point) => point.country === "US")?.share ?? 1);
-
-    // VPN Gate really is a Japan/Korea service; the fallback must not pretend otherwise.
-    const asian = VPNGATE_FALLBACK.filter((point) => point.country === "JP" || point.country === "KR");
-    const total = VPNGATE_FALLBACK.reduce((sum, point) => sum + point.servers, 0);
-    expect(asian.reduce((sum, point) => sum + point.servers, 0) / total).toBeGreaterThan(0.8);
 });

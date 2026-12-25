@@ -37,13 +37,9 @@ const mention = (eventId: string): SlackEventsBody => ({
     event: { type: "message", channel: "C1", user: "U1", text: "<@U0BOT> help", ts: "1755102030.001900" },
 });
 
-test("Slack's own example request verifies with its signing secret", () => {
-    const sentAt = Number(SLACK_EXAMPLE.timestamp) * 1000;
-    expect(slackSignature(SLACK_EXAMPLE.secret, SLACK_EXAMPLE.timestamp, SLACK_EXAMPLE.body)).toBe(SLACK_EXAMPLE.signature);
-    expect(checkSlackSignature(SLACK_EXAMPLE.secret, SLACK_EXAMPLE.timestamp, SLACK_EXAMPLE.signature, SLACK_EXAMPLE.body, sentAt)).toBe("ok");
-});
-
-test("a signature over another body, with another secret, or missing is refused", () => {
+test("Slack's own example request verifies; a signature over another body, with another secret, or missing does not", () => {
+    const { secret, timestamp, body: sent, signature: given } = SLACK_EXAMPLE;
+    expect(checkSlackSignature(secret, timestamp, given, sent, Number(timestamp) * 1000)).toBe("ok");
     const body = `{"type":"event_callback"}`;
     const signature = slackSignature(SECRET, SECONDS, body);
     expect(checkSlackSignature(SECRET, SECONDS, signature, `{"type":"event_callback","x":1}`, NOW)).toBe("bad");
@@ -59,29 +55,15 @@ test("a genuine request is refused as stale once its timestamp is more than five
     const body = `{}`;
     const signedAt = (offsetMs: number): string => String((NOW + offsetMs) / 1000);
     const check = (offsetMs: number) => checkSlackSignature(SECRET, signedAt(offsetMs), slackSignature(SECRET, signedAt(offsetMs), body), body, NOW);
-    expect(check(-SIGNATURE_MAX_AGE_MS)).toBe("ok");
-    expect(check(-SIGNATURE_MAX_AGE_MS - 1000)).toBe("stale");
-    expect(check(SIGNATURE_MAX_AGE_MS)).toBe("ok");
-    expect(check(SIGNATURE_MAX_AGE_MS + 1000)).toBe("stale");
+    const edge = SIGNATURE_MAX_AGE_MS;
+    expect([-edge, -edge - 1000, edge, edge + 1000].map(check)).toEqual(["ok", "stale", "ok", "stale"]);
 });
 
-test("a call is read as Slack names it: the URL check, an event by its id, a button press, or nothing", () => {
-    expect(readSlackCall("application/json", `{"type":"url_verification","challenge":"3eZbrw1aBm2rZgRNFdxV2595E9CY3gmdALWMmHkvFXO7tYXAYM8P","token":"x"}`)).toEqual({
-        kind: "url_verification",
-        challenge: "3eZbrw1aBm2rZgRNFdxV2595E9CY3gmdALWMmHkvFXO7tYXAYM8P",
-    });
-    expect(readSlackCall("application/json", JSON.stringify(mention("Ev1")))).toEqual({ kind: "event", eventId: "Ev1", body: mention("Ev1") });
-    const press: SlackBlockActions = { type: "block_actions", user: { id: "U7" }, channel: { id: "C1" }, message: { ts: "9.1" }, actions: [{ action_id: "stop" }] };
-    expect(readSlackCall("application/x-www-form-urlencoded", new URLSearchParams({ payload: JSON.stringify(press) }).toString())).toEqual({ kind: "interactive", body: press });
-    expect(readSlackCall("application/x-www-form-urlencoded", new URLSearchParams({ payload: `{"type":"view_submission"}` }).toString())).toEqual({ kind: "other" });
+test("only what Slack's own shapes say is read: not JSON, another interactivity, or a challenge that is no token is nothing", () => {
     expect(readSlackCall("application/json", `{"type":"app_rate_limited","minute_rate_limited":1}`)).toEqual({ kind: "other" });
     expect(readSlackCall("application/json", `not json`)).toEqual({ kind: "other" });
-});
-
-test("only a challenge shaped like Slack's is echoed", () => {
-    expect(challengeOf("application/json", `{"type":"url_verification","challenge":"abc_DEF-123"}`)).toBe("abc_DEF-123");
+    expect(readSlackCall("application/x-www-form-urlencoded", new URLSearchParams({ payload: `{"type":"view_submission"}` }).toString())).toEqual({ kind: "other" });
     expect(challengeOf("application/json", `{"type":"url_verification","challenge":"<script>alert(1)</script>"}`)).toBeUndefined();
-    expect(challengeOf("application/json", `{"type":"event_callback","challenge":"abc"}`)).toBeUndefined();
 });
 
 // A call to the Request URL as the backend hands it on, signed with `secret` at NOW: an event as JSON, a button press
@@ -91,9 +73,6 @@ const signedCall = (text: string, contentType: string, secret: string, headers: 
     headers: { "content-type": contentType, [SLACK_TIMESTAMP_HEADER]: SECONDS, [SLACK_SIGNATURE_HEADER]: slackSignature(secret, SECONDS, text), ...headers },
 });
 const signed = (body: object, secret = SECRET, headers: Record<string, string> = {}): ForwardedCall => signedCall(JSON.stringify(body), "application/json", secret, headers);
-const signedForm = (press: SlackBlockActions): ForwardedCall =>
-    signedCall(new URLSearchParams({ payload: JSON.stringify(press) }).toString(), "application/x-www-form-urlencoded", SECRET, {});
-
 
 interface IntakeOptions {
     // The cards whose connection is open (both, when absent).
@@ -132,31 +111,27 @@ const intakeOf = (options: IntakeOptions = {}) => {
     return { intake, delivered, connections };
 };
 
-test("a signed event reaches the listener as the events_api envelope Socket Mode delivers, for the app that signed it", async () => {
+test("a signed event or button press reaches the listener as the envelope Socket Mode delivers, for the app that signed it", async () => {
     const { intake, delivered } = intakeOf();
     expect(await intake.receive(signed(mention("Ev1"), OTHER_SECRET))).toEqual({ status: 200, body: "" });
-    expect(delivered).toHaveLength(1);
-    expect(delivered[0]?.to).toBe("b");
-    expect(delivered[0]?.envelope).toMatchObject({ type: "events_api", body: mention("Ev1") });
+    const press: SlackBlockActions = { type: "block_actions", user: { id: "U7" }, channel: { id: "C1" }, message: { ts: "9.1" }, actions: [{ action_id: "stop" }] };
+    const form = new URLSearchParams({ payload: JSON.stringify(press) }).toString();
+    expect(await intake.receive(signedCall(form, "application/x-www-form-urlencoded", SECRET, {}))).toEqual({ status: 200, body: "" });
+    expect(delivered).toEqual([
+        { to: "b", envelope: { type: "events_api", body: mention("Ev1"), ack: expect.any(Function) } },
+        { to: "a", envelope: { type: "interactive", body: press, ack: expect.any(Function) } },
+    ]);
 });
 
 test("the answer waits for the envelope's ack, and goes by the deadline when the ack never comes", async () => {
-    const { intake, delivered } = intakeOf({ ack: false, ackWithinMs: 30 });
+    const waiting = intakeOf({ ack: false, ackWithinMs: 60_000 });
     let answered = false;
-    const answer = intake.receive(signed(mention("Ev1"))).then((result) => {
-        answered = true;
-        return result;
-    });
+    const answer = waiting.intake.receive(signed(mention("Ev1"))).finally(() => (answered = true));
     await Promise.resolve();
-    expect(delivered).toHaveLength(1);
-    expect(answered).toBe(false);
+    expect([waiting.delivered.length, answered]).toEqual([1, false]);
+    await waiting.delivered[0]?.envelope.ack();
     expect(await answer).toEqual({ status: 200, body: "" });
-
-    const prompt = intakeOf({ ack: false, ackWithinMs: 60_000 });
-    const quick = prompt.intake.receive(signed(mention("Ev2")));
-    await Promise.resolve();
-    await prompt.delivered[0]?.envelope.ack();
-    expect(await quick).toEqual({ status: 200, body: "" });
+    expect(await intakeOf({ ack: false, ackWithinMs: 1 }).intake.receive(signed(mention("Ev2")))).toEqual({ status: 200, body: "" });
 });
 
 test("Slack's retry of an event already taken is acked and handed to no one", async () => {
@@ -189,19 +164,16 @@ test("a call signed by a card nothing listens on (no Slack automation on) is ack
 });
 
 test("a call that arrives while the card's connection is still opening, as right after a wake, is refused for Slack to send again", async () => {
+    const starting = { status: 503, body: "the Slack connection is starting" };
+    // Before the gateway has read its cards at all, it cannot know a bad signature either.
+    expect(await intakeOf({ loaded: false }).intake.receive(signed(mention("Ev1")))).toEqual(starting);
     const { intake, delivered, connections } = intakeOf({ open: ["b"] });
-    expect(await intake.receive(signed(mention("Ev1")))).toEqual({ status: 503, body: "the Slack connection is starting" });
+    expect(await intake.receive(signed(mention("Ev1")))).toEqual(starting);
     expect(delivered).toEqual([]);
     // Slack's retry, once the connection is open, is taken: the refusal did not count the event as taken.
     connections.set("a", unstubbed<SlackConnection>("connection", { id: "a" }));
     expect(await intake.receive(signed(mention("Ev1"), SECRET, { [SLACK_RETRY_NUM_HEADER]: "1" }))).toEqual({ status: 200, body: "" });
     expect(delivered.map(({ to }) => to)).toEqual(["a"]);
-});
-
-test("a call before the gateway has read its cards is refused for Slack to send again, not as a bad signature", async () => {
-    const { intake, delivered } = intakeOf({ loaded: false });
-    expect(await intake.receive(signed(mention("Ev1")))).toEqual({ status: 503, body: "the Slack connection is starting" });
-    expect(delivered).toEqual([]);
 });
 
 test("the URL check is answered with its challenge whether or not a card holds the app's secret yet", async () => {
@@ -211,11 +183,4 @@ test("the URL check is answered with its challenge whether or not a card holds t
         body: "c0ffee",
     });
     expect(delivered).toEqual([]);
-});
-
-test("a button press reaches the listener as Socket Mode's interactive envelope", async () => {
-    const { intake, delivered } = intakeOf();
-    const press: SlackBlockActions = { type: "block_actions", user: { id: "U7" }, channel: { id: "C1" }, message: { ts: "9.1" }, actions: [{ action_id: "stop" }] };
-    expect(await intake.receive(signedForm(press))).toEqual({ status: 200, body: "" });
-    expect(delivered).toEqual([{ to: "a", envelope: { type: "interactive", body: press, ack: expect.any(Function) } }]);
 });

@@ -1,3 +1,4 @@
+import { within } from "@intentic/base/async";
 import { defaultGit } from "@intentic/base/git";
 import type { Services } from "../../../composition.js";
 import { worktreeOf } from "../../../conversations/registry/agents-store.js";
@@ -48,19 +49,10 @@ const calculateNote = async (services: Services, parent: string, id: string, spe
 
 /** Adds a bounded, best-effort estimate to an accepted local spawn; storage trouble never holds the spawn. */
 export const spawnCheckoutCostNote = async (services: Services, parent: string, id: string, spec: ChildSpawnSpec): Promise<string | undefined> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-        return await Promise.race([
-            calculateNote(services, parent, id, spec),
-            new Promise<undefined>((resolve) => {
-                timer = setTimeout(() => resolve(undefined), NOTE_BUDGET_MS);
-                timer.unref?.();
-            }),
-        ]);
+        return await within(calculateNote(services, parent, id, spec), NOTE_BUDGET_MS, undefined, { unref: true });
     } catch (err) {
         services.logger.warn({ err, parent, id }, "agents: checkout cost note could not be calculated");
         return undefined;
-    } finally {
-        if (timer !== undefined) {clearTimeout(timer);}
     }
 };

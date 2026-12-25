@@ -73,13 +73,12 @@ export const dismissFinding = async (client: PostHogClient, state: StateDocument
 };
 
 /** Hides a finding for a week; a health issue's snooze is PostHog's own, so its page agrees. */
-export const snoozeFinding = async (client: PostHogClient, state: StateDocument, finding: Finding, now: number): Promise<number> => {
+export const snoozeFinding = async (client: PostHogClient, state: StateDocument, finding: Finding, now: number): Promise<void> => {
     const until = now + SNOOZE_MS;
     if (finding.source === `health`) {
         await client.snoozeHealth(finding.sourceId, new Date(until));
     }
     await state.update((current) => ({ ...current, snoozed: { ...current.snoozed, [finding.id]: until } }));
-    return until;
 };
 
 const EVENT_WORDS = {

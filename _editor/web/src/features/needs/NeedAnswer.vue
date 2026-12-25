@@ -1,10 +1,10 @@
 <!-- An open need's own way of being answered, wherever it is drawn: inside its chat card, or in the Needs you inbox's
      detail. The kind's yes, and "Not now" beside it with an optional word back to the agent. -->
 <script setup lang="ts">
-import type { Need, NeedAnswer } from "@intentic/sandbox-contract/schemas/needs";
+import type { Need, NeedAnswer, NeedKind } from "@intentic/sandbox-contract/schemas/needs";
 import { Notice, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { ref } from "vue";
+import { type Component, computed, ref } from "vue";
 import NeedAutomationBody from "./NeedAutomationBody.vue";
 import NeedCapabilityBody from "./NeedCapabilityBody.vue";
 import NeedClaimBody from "./routing/NeedClaimBody.vue";
@@ -30,6 +30,36 @@ const t = useT();
 
 const props = defineProps<{ need: Need }>();
 
+// Each kind's own yes. A call a gate asks about is answered on a card of its own, never here.
+const BODIES: Readonly<Record<Exclude<NeedKind, `asked`>, Component>> = {
+    capability: NeedCapabilityBody,
+    secret: NeedSecretBody,
+    grant: NeedGrantBody,
+    release: NeedReleaseBody,
+    automation: NeedAutomationBody,
+    instruction: NeedInstructionBody,
+    "host-power": NeedHostPowerBody,
+    "wsl-memory": NeedWslMemoryBody,
+    claim: NeedClaimBody,
+    route: NeedRouteBody,
+    redirect: NeedRedirectBody,
+    contact: NeedContactBody,
+    "contact-pair": NeedContactPairBody,
+    deploy: NeedDeployBody,
+    "phone-rules": NeedPhoneRulesBody,
+    queued: NeedQueuedBody,
+    environment: NeedEnvironmentBody,
+};
+// Whose "Not now" is one press, with no line for a word back: no agent hears a power or a WSL memory card's answer (its
+// conversation is never woken for it), and keeping a redirected message here is a choice, not a refusal to explain.
+const WORDLESS: ReadonlySet<NeedKind> = new Set<NeedKind>([`host-power`, `wsl-memory`, `redirect`]);
+const wordless = computed(() => WORDLESS.has(props.need.subject.kind));
+// A queued call's no refuses that call: "Not now" would read as later, so it says Decline.
+const declineLabel = computed(() => {
+    const { kind } = props.need.subject;
+    return kind === `queued` ? t(`needs.queued.decline`) : kind === `redirect` ? t(`needs.redirect.keep`) : undefined;
+});
+
 const needs = useNeeds();
 
 // A decline, with an optional word for the agent; the note goes back with it. The decline is the need's, beside its yes
@@ -49,70 +79,18 @@ const decline = async (): Promise<void> => {
 </script>
 
 <template>
-    <!-- "Not now" rides in the same row as the kind's yes. -->
-    <NeedCapabilityBody v-if="need.subject.kind === `capability`" :key="need.id" :need="need" :subject="need.subject">
-        <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
-    </NeedCapabilityBody>
-    <NeedSecretBody v-else-if="need.subject.kind === `secret`" :need="need" :subject="need.subject">
-        <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
-    </NeedSecretBody>
-    <NeedGrantBody v-else-if="need.subject.kind === `grant`" :need="need" :subject="need.subject">
-        <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
-    </NeedGrantBody>
-    <!-- A release's no is its approvers' alone, so it keeps its own. -->
-    <NeedReleaseBody v-else-if="need.subject.kind === `release`" :need="need" :subject="need.subject" />
-    <NeedAutomationBody v-else-if="need.subject.kind === `automation`" :need="need" :subject="need.subject">
-        <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
-    </NeedAutomationBody>
-    <NeedInstructionBody v-else-if="need.subject.kind === `instruction`" :need="need" :subject="need.subject">
-        <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
-    </NeedInstructionBody>
-    <!-- No agent hears a power card's answer (its conversation is never woken for it), so its "Not now" opens no line
-         for a word back: one press puts it away. -->
-    <NeedHostPowerBody v-else-if="need.subject.kind === `host-power`" :need="need" :subject="need.subject">
-        <template #decline><NeedDecline :busy="busy" :declining="false" @open="decline" /></template>
-    </NeedHostPowerBody>
-    <!-- The same for a WSL memory card: no agent hears it, so "Not now" is one press, and it stays down for 30 days. -->
-    <NeedWslMemoryBody v-else-if="need.subject.kind === `wsl-memory`" :need="need" :subject="need.subject">
-        <template #decline><NeedDecline :busy="busy" :declining="false" @open="decline" /></template>
-    </NeedWslMemoryBody>
-    <NeedClaimBody v-else-if="need.subject.kind === `claim`" :need="need" :subject="need.subject">
-        <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
-    </NeedClaimBody>
-    <NeedRouteBody v-else-if="need.subject.kind === `route`" :need="need" :subject="need.subject">
-        <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
-    </NeedRouteBody>
-    <!-- Keeping a message here is a choice, not a refusal to explain: one press, and the agent is woken to get on with it. -->
-    <NeedRedirectBody v-else-if="need.subject.kind === `redirect`" :need="need" :subject="need.subject">
-        <template #decline><NeedDecline :busy="busy" :declining="false" :label="t(`needs.redirect.keep`)" @open="decline" /></template>
-    </NeedRedirectBody>
-    <NeedContactBody v-else-if="need.subject.kind === `contact`" :need="need" :subject="need.subject">
-        <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
-    </NeedContactBody>
-    <NeedContactPairBody v-else-if="need.subject.kind === `contact-pair`" :need="need" :subject="need.subject">
-        <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
-    </NeedContactPairBody>
-    <NeedDeployBody v-else-if="need.subject.kind === `deploy`" :need="need" :subject="need.subject">
-        <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
-    </NeedDeployBody>
-    <NeedPhoneRulesBody v-else-if="need.subject.kind === `phone-rules`" :need="need" :subject="need.subject">
-        <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
-    </NeedPhoneRulesBody>
-    <!-- A queued call's no refuses that call: "Not now" would read as later, so it says Decline, with a word back. -->
-    <NeedQueuedBody v-else-if="need.subject.kind === `queued`" :need="need" :subject="need.subject">
+    <!-- "Not now" rides in the same row as the kind's yes. A release's no is its approvers' alone, so its body keeps its own. -->
+    <component :is="BODIES[need.subject.kind]" v-if="need.subject.kind !== `asked`" :key="need.id" :need="need" :subject="need.subject">
         <template #decline
             ><NeedDecline
                 :busy="busy"
                 :declining="declining"
-                :label="t(`needs.queued.decline`)"
-                @open="declining = true"
+                :label="declineLabel"
+                @open="wordless ? decline() : (declining = true)"
                 @send="decline"
                 @cancel="declining = false"
         /></template>
-    </NeedQueuedBody>
-    <NeedEnvironmentBody v-else-if="need.subject.kind === `environment`" :need="need" :subject="need.subject">
-        <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
-    </NeedEnvironmentBody>
+    </component>
 
     <div v-if="declining || notice" class="chat-card-row flex flex-col gap-2">
         <input v-if="declining" v-model="note" :placeholder="t(`needs.card.declineNote`)" :class="ui.input('w-full')" @keydown.enter.prevent="decline" />

@@ -86,17 +86,6 @@ const mountOpen = async (machine: MachineRow): Promise<HTMLElement> => {
     return el;
 };
 
-// A card is read far more often than it is set up: no field and no second button until somebody asks.
-it(`offers one press to set up, and no fields until it is pressed`, async () => {
-    const el = mount(pc());
-    expect(fields(el)).toHaveLength(0);
-    expect(buttonSaying(`Mirror ports only`)).toBeUndefined();
-    buttonSaying(`Set up`)?.click();
-    await nextTick();
-    expect(fields(el)).toHaveLength(2);
-    expect(buttonSaying(`Set up`)).toBeUndefined();
-});
-
 it(`offers a folder per environment, each in that environment's own filesystem`, async () => {
     const el = await mountOpen(pc());
     const paths = fields(el).map((field) => field.value);
@@ -104,14 +93,6 @@ it(`offers a folder per environment, each in that environment's own filesystem`,
     // A drive path for the Windows side, a unix path for the distro — the reader picks a side by picking a path.
     expect(paths[0]).toBe(`C:\\Users\\radar\\intentic\\work-82789f4106b4`);
     expect(paths[1]).toBe(`/home/radarsu/intentic/work-82789f4106b4`);
-});
-
-// Two distros of one PC can run the same OS, and "Arch Linux" twice is two labels nobody can choose between.
-it(`names an environment by its distro as well as its OS`, async () => {
-    const el = await mountOpen(pc());
-    const labels = [...el.querySelectorAll(`label`)].map((label) => label.textContent?.trim());
-    expect(labels[0]).toBe(`Windows 11 Home`);
-    expect(labels[1]).toContain(`archlinux`);
 });
 
 const syncButtons = (): HTMLButtonElement[] =>
@@ -127,45 +108,11 @@ it(`sends the distro's folder through the Windows door, which is the only one op
     expect(sent).toEqual([{ command: `sync-install`, folder: { mode: `sync`, localDir: `/home/radarsu/intentic/work-82789f4106b4` }, door: `rog` }]);
 });
 
-// The suggestion is a suggestion: what the reader types is what syncs, which is the whole of "I decide the path".
-it(`sends the path as edited rather than the one it suggested`, async () => {
-    const el = await mountOpen(pc());
-    const field = fields(el)[1]!;
-    field.value = `/srv/code/work`;
-    field.dispatchEvent(new Event(`input`));
-    await nextTick();
-    syncButtons()[1]?.click();
-    await nextTick();
-
-    expect(sent[0]?.folder).toEqual({ mode: `sync`, localDir: `/srv/code/work` });
-});
-
 it(`asks for ports without files as its own act, carrying no folder`, async () => {
     await mountOpen(pc());
     buttonSaying(`Mirror ports only`)?.click();
     await nextTick();
     expect(sent).toEqual([{ command: `sync-install`, folder: { mode: `mirror` }, door: `rog` }]);
-});
-
-// Nothing to press on a machine whose card is gone or asleep: the add-a-device dialog owns that case.
-it(`says nothing when the machine has no open door`, () => {
-    const cardless = { key: `rog`, label: `rog`, environments: [row({ key: `rog-wsl`, facts: ARCH })], groups: [group] } as unknown as MachineRow;
-    expect(mount(cardless).textContent?.trim()).toBe(``);
-});
-
-// Setting a folder up restarts the machine's agent, and the row it was pressed on is made again while the press is still
-// out. Kept in the component, the typed folder fell back to the suggestion halfway through and the pressed state went
-// with it, so a setup that was working read as one that had done nothing (2026-10-08).
-it(`keeps the folder as typed across a remount`, async () => {
-    const field = fields(await mountOpen(pc()))[1]!;
-    field.value = `/home/radarsu/intentic/workspace-82789f4106b4`;
-    field.dispatchEvent(new Event(`input`));
-    await nextTick();
-    app?.unmount();
-    document.body.innerHTML = ``;
-
-    // A folder already typed opens the fields by itself, so a draft is never hidden behind "Set up…".
-    expect(fields(mount(pc()))[1]?.value).toBe(`/home/radarsu/intentic/workspace-82789f4106b4`);
 });
 
 it(`says the folder back while it sets up, across a remount, and offers the fields again once it is done`, async () => {

@@ -1,4 +1,5 @@
 import { type BrokerRulePass, type ConversationGrant, ConversationGrantSchema } from "@intentic/sandbox-contract/schemas/standing-grants";
+import { opt } from "../opt.js";
 import { drop } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
@@ -130,9 +131,6 @@ export const memoryConversationGrants = (now: () => number = Date.now): Conversa
     );
 };
 
-const namesOf = (grant: ConversationGrant, { subject }: GrantItem): readonly string[] => grant[LISTS[subject]];
-const withNames = (grant: ConversationGrant, { subject }: GrantItem, names: readonly string[], updatedAt: number): ConversationGrant => ({ ...grant, [LISTS[subject]]: names, updatedAt });
-
 const grantsOver = (store: GrantsFile, now: () => number): ConversationGrants => {
     const listeners = new Set<(conversationId: string) => void>();
     // Every write goes through here: a change that left the conversation's record as it was (the same object back) is
@@ -161,48 +159,39 @@ const grantsOver = (store: GrantsFile, now: () => number): ConversationGrants =>
             }
         },
     };
-    const turnOn = async (conversationId: string, key: Switch, by: string | undefined): Promise<void> => {
+    // Writes what `change` adds to a conversation's grants, a first one included; undefined is nothing to add.
+    const give = async (conversationId: string, by: string | undefined, change: (grant: ConversationGrant) => Partial<ConversationGrant> | undefined): Promise<void> => {
         await file.update((current) => {
             const grant = current[conversationId] ?? EMPTY(now());
-            return grant[key] ? current : { ...current, [conversationId]: { ...grant, [key]: true, updatedAt: now(), ...(by === undefined ? {} : { by }) } };
+            const added = change(grant);
+            return added === undefined ? current : { ...current, [conversationId]: { ...grant, ...added, updatedAt: now(), ...opt("by", by) } };
         });
     };
-    const isOn = async (conversationId: string, key: Switch): Promise<boolean> => (await file.read())[conversationId]?.[key] === true;
-    const turnOff = async (conversationId: string, key: Switch): Promise<boolean> => {
+    // Writes what `change` leaves of a conversation's grants, and answers whether there was one to take back.
+    const take = async (conversationId: string, change: (grant: ConversationGrant) => Partial<ConversationGrant> | undefined): Promise<boolean> => {
         let revoked = false;
         await file.update((current) => {
             const grant = current[conversationId];
-            if (grant?.[key] !== true) {
+            const left = grant === undefined ? undefined : change(grant);
+            if (grant === undefined || left === undefined) {
                 return current;
             }
             revoked = true;
-            return without(current, conversationId, { ...grant, [key]: false, updatedAt: now() });
+            return without(current, conversationId, { ...grant, ...left, updatedAt: now() });
         });
         return revoked;
     };
+    const turnOn = (conversationId: string, key: Switch, by: string | undefined): Promise<void> => give(conversationId, by, (grant) => (grant[key] ? undefined : { [key]: true }));
+    const isOn = async (conversationId: string, key: Switch): Promise<boolean> => (await file.read())[conversationId]?.[key] === true;
+    const turnOff = (conversationId: string, key: Switch): Promise<boolean> => take(conversationId, (grant) => (grant[key] ? { [key]: false } : undefined));
     return {
         all: () => file.read(),
         of: async (conversationId) => (await file.read())[conversationId],
-        holds: async (conversationId, item) => namesOf((await file.read())[conversationId] ?? EMPTY(now()), item).includes(item.what),
-        add: async (conversationId, item, by) => {
-            await file.update((current) => {
-                const grant = current[conversationId] ?? EMPTY(now());
-                const named = namesOf(grant, item);
-                return named.includes(item.what) ? current : { ...current, [conversationId]: { ...withNames(grant, item, [...named, item.what], now()), ...(by === undefined ? {} : { by }) } };
-            });
-        },
-        revoke: async (conversationId, item) => {
-            let revoked = false;
-            await file.update((current) => {
-                const grant = current[conversationId];
-                if (grant === undefined || !namesOf(grant, item).includes(item.what)) {
-                    return current;
-                }
-                revoked = true;
-                return without(current, conversationId, withNames(grant, item, namesOf(grant, item).filter((name) => name !== item.what), now()));
-            });
-            return revoked;
-        },
+        holds: async (conversationId, { subject, what }) => (await file.read())[conversationId]?.[LISTS[subject]].includes(what) === true,
+        add: (conversationId, { subject, what }, by) =>
+            give(conversationId, by, ({ [LISTS[subject]]: named }) => (named.includes(what) ? undefined : { [LISTS[subject]]: [...named, what] })),
+        revoke: (conversationId, { subject, what }) =>
+            take(conversationId, ({ [LISTS[subject]]: named }) => (named.includes(what) ? { [LISTS[subject]]: named.filter((name) => name !== what) } : undefined)),
         allowInstalls: (conversationId, by) => turnOn(conversationId, "installs", by),
         installsAllowed: (conversationId) => isOn(conversationId, "installs"),
         revokeInstalls: (conversationId) => turnOff(conversationId, "installs"),
@@ -212,33 +201,14 @@ const grantsOver = (store: GrantsFile, now: () => number): ConversationGrants =>
         markAutoApprove: (conversationId, by) => turnOn(conversationId, "autoApprove", by),
         autoApproved: (conversationId) => isOn(conversationId, "autoApprove"),
         unmarkAutoApprove: (conversationId) => turnOff(conversationId, "autoApprove"),
-        allowRule: async (conversationId, pass, by) => {
-            await file.update((current) => {
-                const grant = current[conversationId] ?? EMPTY(now());
-                if (grant.rules.some((kept) => samePass(kept, pass.capability, pass.rule))) {
-                    return current;
-                }
-                const next: ConversationGrant = { ...grant, rules: [...grant.rules, pass], updatedAt: now() };
-                if (by !== undefined) {
-                    next.by = by;
-                }
-                return { ...current, [conversationId]: next };
-            });
-        },
+        allowRule: (conversationId, pass, by) =>
+            give(conversationId, by, ({ rules }) => (rules.some((kept) => samePass(kept, pass.capability, pass.rule)) ? undefined : { rules: [...rules, pass] })),
         ruleAllowed: async (conversationId, capability, rule) =>
             (await file.read())[conversationId]?.rules.some((pass) => samePass(pass, capability, rule)) === true,
-        revokeRule: async (conversationId, capability, rule) => {
-            let revoked = false;
-            await file.update((current) => {
-                const grant = current[conversationId];
-                if (grant === undefined || !grant.rules.some((pass) => samePass(pass, capability, rule))) {
-                    return current;
-                }
-                revoked = true;
-                return without(current, conversationId, { ...grant, rules: grant.rules.filter((pass) => !samePass(pass, capability, rule)), updatedAt: now() });
-            });
-            return revoked;
-        },
+        revokeRule: (conversationId, capability, rule) =>
+            take(conversationId, ({ rules }) =>
+                rules.some((pass) => samePass(pass, capability, rule)) ? { rules: rules.filter((pass) => !samePass(pass, capability, rule)) } : undefined,
+            ),
         forget: async (conversationId) => {
             await file.update((current) => {
                 if (!(conversationId in current)) {

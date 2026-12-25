@@ -7,15 +7,10 @@ const link = (sandboxUrl: string, id: string) => ({ sandboxUrl, id });
 
 const LINKS = [link("https://alpha.intentic.dev", "a"), link("https://beta.intentic.dev/", "b")];
 
-test("a request's answer goes to the sandbox that asked, slash or not", () => {
-    expect(linksToTell(LINKS, "https://beta.intentic.dev").map((held) => held.id)).toEqual(["b"]);
-    expect(linksToTell(LINKS, "https://alpha.intentic.dev/").map((held) => held.id)).toEqual(["a"]);
-});
-
-test("a sandbox this computer has no link to is told nothing", () => {
-    expect(linksToTell(LINKS, "https://gamma.intentic.dev")).toEqual([]);
-});
-
-test("an entry saved or changed is told to every link", () => {
-    expect(linksToTell(LINKS, undefined).map((held) => held.id)).toEqual(["a", "b"]);
+test("a request's answer goes to the sandbox that asked, slash or not; a saved entry to every link; an unlinked sandbox is told nothing", () => {
+    const told = (sandbox: string | undefined) => linksToTell(LINKS, sandbox).map((held) => held.id);
+    expect(told("https://beta.intentic.dev")).toEqual(["b"]);
+    expect(told("https://alpha.intentic.dev/")).toEqual(["a"]);
+    expect(told("https://gamma.intentic.dev")).toEqual([]);
+    expect(told(undefined)).toEqual(["a", "b"]);
 });

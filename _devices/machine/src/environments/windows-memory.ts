@@ -158,7 +158,7 @@ export const dropLine = (distro: string, before: HostMemory, after: HostMemory, 
 
 // A reading of the VM older than this is left off the heartbeat: both are taken every five minutes, so two missed are a
 // VM, or a watch, that stopped.
-export const VM_FIGURES_FRESH_MS = 10 * 60_000;
+const VM_FIGURES_FRESH_MS = 10 * 60_000;
 
 /** The heartbeat's `memory`: Windows' own figures, with the VM's footprint and the guest's free memory while fresh. Pure. */
 export const withVmFigures = (memory: HostMemory | undefined, vm: HostVmMemory | undefined, guestFree: GuestFreeMemory | undefined, now: number): HostMemory | undefined => {

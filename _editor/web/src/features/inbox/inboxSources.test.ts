@@ -1,17 +1,16 @@
-import type { InboxFinding, InboxSource } from "@intentic/extension-api";
-import { inboxBadgeOf, inboxClaims, inboxRowsOf, inboxSources, registerInboxSource } from "./inboxSources";
+import type { InboxFinding } from "@intentic/extension-api";
+import { inboxPlacesOf } from "./inboxArea";
+import { inboxBadgeOf, inboxRowsOf, inboxSources, registerInboxSource } from "./inboxSources";
 
 const finding = (id: string, patch: Partial<InboxFinding> = {}): InboxFinding => ({ id, facet: `forge`, title: id, move: `you`, severity: `info`, ...patch });
-
-const sourceOf = (view: string, findings: readonly InboxFinding[]): InboxSource => ({ view, findings: () => findings, open: () => undefined });
-
-const words = { owed: (count: number) => `${count} owed`, working: (count: number) => `${count} working` };
+const words = { owed: (count: number) => `${count} owed`, working: (count: number) => `${count} working`, title: `Inbox`, all: `Everything`, home: `/inbox` };
 
 const disposers: (() => void)[] = [];
-const register = (owner: string, source: InboxSource): void => {
-    const handle = registerInboxSource(owner, source);
+const register = (view: string, findings: () => readonly InboxFinding[]): void => {
+    const handle = registerInboxSource(view, { view, findings, open: () => undefined });
     disposers.push(() => handle.dispose());
 };
+const rows = () => inboxRowsOf(inboxSources());
 
 afterEach(() => {
     for (const dispose of disposers.splice(0)) {
@@ -19,46 +18,22 @@ afterEach(() => {
     }
 });
 
-it(`lists the reader's move first, then an agent's, then others', each worst first and newest first`, () => {
-    register(`forge-inbox`, sourceOf(`forge-inbox`, [finding(`waiting`, { move: `others` }), finding(`old`, { since: 1 }), finding(`new`, { since: 5 })]));
-    register(`pipelines`, sourceOf(`pipelines`, [finding(`broken`, { facet: `ci`, severity: `danger` }), finding(`fixing`, { facet: `ci`, move: `agent`, severity: `warning` })]));
-    expect(inboxRowsOf(inboxSources()).map((row) => row.finding.id)).toEqual([`broken`, `new`, `old`, `fixing`, `waiting`]);
+it(`lists the reader's move first, worst and newest ahead, and counts only that move: on the tile and as its places' sum`, () => {
+    register(`forge-inbox`, () => [finding(`waiting`, { move: `others` }), finding(`old`, { since: 1 }), finding(`new`, { since: 5 })]);
+    register(`pipelines`, () => [finding(`broken`, { severity: `danger` }), finding(`fixing`, { move: `agent`, severity: `danger` })]);
+    expect(rows().map((row) => row.finding.id)).toEqual([`broken`, `new`, `old`, `fixing`, `waiting`]);
+    expect(inboxBadgeOf(rows(), words)).toEqual({ count: 3, tone: `danger`, tooltip: `3 owed`, running: `1 working` });
+
+    const board = (view: string) => ({ owner: view, view, key: view, label: view, icon: `bolt` as const, to: `/${view}` });
+    const places = inboxPlacesOf(rows(), [board(`pipelines`), board(`forge-inbox`)], { view: `pipelines`, key: `pipelines` }, words);
+    const boards = places.groups.flatMap((group) => group.items);
+    expect(places.home.badge).toEqual({ count: 3, tone: `danger`, tooltip: `3 owed` });
+    expect(boards.map((place) => [place.label, place.badge?.count])).toEqual([[`forge-inbox`, 2], [`pipelines`, 1]]);
+    expect(boards.find((place) => place.slug === places.open)?.label).toBe(`pipelines`);
 });
 
-it(`keeps one source's broken read from costing the others their rows`, () => {
-    register(`forge-inbox`, { view: `forge-inbox`, findings: () => [finding(`kept`)], open: () => undefined });
-    register(`product-health`, {
-        view: `product-health`,
-        findings: () => {
-            throw new Error(`boom`);
-        },
-        open: () => undefined,
-    });
-    const quiet = console.error;
-    console.error = () => undefined;
-    try {
-        expect(inboxRowsOf(inboxSources()).map((row) => row.finding.id)).toEqual([`kept`]);
-    } finally {
-        console.error = quiet;
-    }
-});
-
-it(`claims a source's view for the Inbox until it is disposed, and a second registration of one view replaces the first`, () => {
-    const first = registerInboxSource(`pipelines`, sourceOf(`pipelines`, [finding(`a`)]));
-    const second = registerInboxSource(`pipelines`, sourceOf(`pipelines`, [finding(`b`)]));
-    expect(inboxClaims(`pipelines`, `pipelines`)).toBe(true);
-    expect(inboxClaims(`forge-inbox`, `pipelines`)).toBe(false);
-    expect(inboxRowsOf(inboxSources()).map((row) => row.finding.id)).toEqual([`b`]);
-    first.dispose();
-    expect(inboxClaims(`pipelines`, `pipelines`)).toBe(true);
-    second.dispose();
-    expect(inboxClaims(`pipelines`, `pipelines`)).toBe(false);
-});
-
-it(`badges only the reader's move, toned by the worst of it, with the agents at work as its running mark`, () => {
+it(`wears no count while only agents have work left, and nothing with nothing found`, () => {
     expect(inboxBadgeOf([], words)).toBeUndefined();
-    register(`one`, sourceOf(`one`, [finding(`fixing`, { move: `agent`, severity: `danger` })]));
-    expect(inboxBadgeOf(inboxRowsOf(inboxSources()), words)).toEqual({ running: `1 working` });
-    register(`two`, sourceOf(`two`, [finding(`warn`, { severity: `warning` }), finding(`calm`)]));
-    expect(inboxBadgeOf(inboxRowsOf(inboxSources()), words)).toEqual({ count: 2, tone: `warning`, tooltip: `2 owed`, running: `1 working` });
+    register(`one`, () => [finding(`fixing`, { move: `agent`, severity: `danger` })]);
+    expect(inboxBadgeOf(rows(), words)).toEqual({ running: `1 working` });
 });

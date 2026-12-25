@@ -1,5 +1,5 @@
 import type { Device } from "@intentic/sandbox-contract/schemas/devices";
-import { containerNotices, hasContainerFault, offersReconnect, reconnectDoor } from "./containerHealth";
+import { containerNotices, offersReconnect, reconnectDoor } from "./containerHealth";
 
 const REACHABILITY_GAP = {
     key: `reachability`,
@@ -16,16 +16,6 @@ const report = (over: Record<string, unknown> = {}) => ({
 });
 
 describe(`containerNotices`, () => {
-    it(`says nothing about a healthy sandbox`, () => {
-        expect(containerNotices({ bootReport: report({ reach: `reachable` }), announceRefusal: null })).toEqual([]);
-        expect(hasContainerFault({ bootReport: report({ reach: `reachable` }), announceRefusal: null })).toBe(false);
-    });
-
-    // Never having reported reads as silence, not a healthy claim.
-    it(`says nothing when the sandbox has never reported`, () => {
-        expect(containerNotices({ bootReport: null, announceRefusal: null })).toEqual([]);
-    });
-
     it(`stays quiet while the daemon is still trying`, () => {
         expect(containerNotices({ bootReport: report({ retrying: true, detail: `its tunnel has not come up.` }), announceRefusal: null })).toEqual(
             [],
@@ -42,18 +32,6 @@ describe(`containerNotices`, () => {
         expect(notices[0]?.repair).toContain(`ic sandbox fix`);
     });
 
-    // A gap the editor knows gets its own short, translated words; the card's action row is the repair.
-    it(`words a known drift gap itself and names the missing keys`, () => {
-        const notices = containerNotices({ bootReport: report({ retrying: false, drift: [REACHABILITY_GAP] }), announceRefusal: null });
-        expect(notices).toHaveLength(1);
-        expect(notices[0]?.fault).toBe(`drift`);
-        expect(notices[0]?.keys).toEqual([`SANDBOX_GRANT`, `INGRESS_URL`]);
-        expect(notices[0]?.title).toBe(`Unreachable from other devices`);
-        expect(notices[0]?.detail).not.toBe(REACHABILITY_GAP.lost);
-        expect(notices[0]?.repair).toBeUndefined();
-        expect(notices.every(offersReconnect)).toBe(true);
-    });
-
     // Only a daemon without its grant reports `unreachable` at once; one probing or proven reachable holds it, so a
     // reachability gap beside that verdict is the sealed-environment misreading of 2026-10-06 daemons, not a fact.
     it(`stands behind a reachability gap only beside an unreachable verdict`, () => {
@@ -68,14 +46,6 @@ describe(`containerNotices`, () => {
                 (notice) => notice.detail,
             ),
         ).toEqual([`Something it needs is missing.`]);
-    });
-
-    // A newer daemon's requirement the editor has no words for still says something true: the daemon's own sentence.
-    it(`falls back to the daemon's sentence for a drift gap it does not know`, () => {
-        const unknown = { ...REACHABILITY_GAP, key: `someday`, lost: `Something it needs is missing.` };
-        const notices = containerNotices({ bootReport: report({ retrying: false, drift: [unknown] }), announceRefusal: null });
-        expect(notices[0]?.title).toBe(`Its setup is out of date`);
-        expect(notices[0]?.detail).toBe(`Something it needs is missing.`);
     });
 
     // Two copies taking turns at one address are why it stops answering: the copies are the errand, not the silence.
@@ -97,18 +67,6 @@ describe(`containerNotices`, () => {
             announceRefusal: { announced: `https://a.dev`, expected: `https://b.dev` },
         });
         expect(notices.map((notice) => notice.fault)).toEqual([`drift`]);
-    });
-
-    it(`reports a refused check-in when nothing deeper explains it, naming both addresses`, () => {
-        const notices = containerNotices({
-            bootReport: report({ reach: `reachable` }),
-            announceRefusal: { announced: `https://announced.dev`, expected: `https://expected.dev` },
-        });
-        expect(notices).toHaveLength(1);
-        expect(notices[0]?.fault).toBe(`refused`);
-        expect(notices[0]?.detail).toContain(`https://announced.dev`);
-        expect(notices[0]?.detail).toContain(`https://expected.dev`);
-        expect(notices[0]?.repair).toContain(`ic sandbox fix`);
     });
 
     // Reconnecting reinstalls the container: offered for an out-of-date setup and nothing else (2026-10-07).

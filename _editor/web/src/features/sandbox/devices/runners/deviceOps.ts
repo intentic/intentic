@@ -27,7 +27,7 @@ import {
 import { type DeviceSandboxPayload, type FlowSink, manageDeviceSandbox, revokeSyncDevice, runDeviceAgentFlow, runDeviceCommand } from "../../../../models/sandbox/devices/useDevices";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { t } from "@intentic/ui/i18n";
-import { type OpOutcome, syncSaid, verdictSaid } from "./opSaid";
+import { type OpOutcome, refusalText, refusedAs, RunRefused, syncSaid, verdictSaid } from "./opSaid";
 
 // Everything one device page does TO its machine: the container verbs, the two sync switches, the agent's
 // own two ops, and revoking the enrollment. One op at a time per machine, since a mirroring switch racing a
@@ -137,22 +137,6 @@ const syncWorking = (command: SyncCommand): string =>
 
 /** A run's words said away from the machine's card, so they name the machine. */
 const doingOn = (doing: string, machine: string): string => t(`sandbox.deviceOps.doingOn`, { doing, machine });
-
-/** The device's own sentence, whatever shape it arrived in. */
-const refusalText = (error: unknown): string => (error instanceof Error ? error.message : t(`sandbox.deviceOps.didntSayWhy`));
-
-/** A run that ended in an answer the page files as a failure (a refusal the machine sent, a removal that half worked). */
-class RunRefused extends Error {
-    constructor(readonly failure: OpFailure) {
-        super(failure.notice.title);
-    }
-}
-
-/** A run's failure under `key`: its own refusal when it shaped one, the app's sentence over whatever was thrown otherwise. */
-const refusedAs =
-    (key: string, wrote: string, command?: string) =>
-    (error: unknown): OpFailure =>
-        error instanceof RunRefused ? error.failure : { key, notice: noticeFrom(error, wrote), ...(command === undefined ? {} : { command }) };
 
 // What agreeing to a removal does, counted over the rows it was asked for. One line per half, because they are
 // unlike: the first ends a sandbox, the second only stops this machine keeping a copy of one.
@@ -611,7 +595,7 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
         // rather than a failure — which is what the dialog warned about, and why `removalOrder` puts the unpair first.
         return await manageDeviceSandbox(hostId, slug, `remove`, { severing: severs(group, `remove`) }).then(
             () => undefined,
-            (error: unknown) => refusalText(error),
+            refusalText,
         );
     };
 
@@ -623,7 +607,7 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
         }
         return await runDeviceCommand(pairHost, `sync-unpair`, { sandboxId: group.sandboxId }).then(
             (result) => (result.ok ? undefined : result.message),
-            (error: unknown) => refusalText(error),
+            refusalText,
         );
     };
 

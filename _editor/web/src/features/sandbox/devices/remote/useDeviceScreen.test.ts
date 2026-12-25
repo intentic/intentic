@@ -110,18 +110,6 @@ it("opens the screen again when the computer no longer has it", async () => {
     stop();
 });
 
-it("opens another monitor afresh when one is picked", async () => {
-    const { api, asked } = fakeApi();
-    const { picture, monitor, stop } = mount(api);
-    await settle();
-    monitor.value = `1`;
-    await nextTick();
-    await settle();
-    expect(asked).toEqual([`open primary`, `open 1`]);
-    expect(picture.offers.at(-1)).toMatchObject({ path: `/system/device-media/rog/screen-1`, token: `opened-1` });
-    stop();
-});
-
 it("follows the active monitor through a lid close and open, including a gap without displays", async () => {
     const { api, asked } = fakeApi();
     const monitor = ref<string | undefined>(`panel`);

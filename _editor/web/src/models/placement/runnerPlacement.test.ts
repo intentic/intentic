@@ -8,17 +8,17 @@ import { Conversation } from "../conversations/session/conversation";
 import { readStoredTabs, snapshotTab } from "../conversations/tabs/tabSnapshot";
 import { restoreTab } from "../conversations/tabs/useChat-tabs";
 import { registry } from "../fleet/useAgents-registry";
-import { conversationOnRunner, placedRunner } from "./runnerPlacement";
+import { placedRunner, rosterConversationOn } from "./runnerPlacement";
 
 afterEach(resetSandboxScope);
 
-const rostered = (over: Partial<AgentSummary>): void => {
-    registry.value = [{ id: `c1`, status: `idle`, attention: NO_ATTENTION, ...over } as AgentSummary];
+const rostered = (...rows: Partial<AgentSummary>[]): void => {
+    registry.value = rows.map((row) => ({ id: `c1`, status: `idle`, attention: NO_ATTENTION, ...row }) as AgentSummary);
 };
 
 it("asks through a conversation placed on that runner, never an archived one", () => {
-    const agents = [{ id: `here` }, { id: `old`, runner: `rog`, archivedAt: 1 }, { id: `live`, runner: `rog` }, { id: `other`, runner: `z440` }];
-    expect([conversationOnRunner(`rog`, agents), conversationOnRunner(`z440`, agents), conversationOnRunner(`omen`, agents)]).toEqual([`live`, `other`, undefined]);
+    rostered({ id: `here` }, { id: `old`, runner: `rog`, archivedAt: 1 }, { id: `live`, runner: `rog` }, { id: `other`, runner: `z440` });
+    expect([`rog`, `z440`, `omen`].map(rosterConversationOn)).toEqual([`live`, `other`, undefined]);
 });
 
 it("keeps a draft's machine through a reload", () => {

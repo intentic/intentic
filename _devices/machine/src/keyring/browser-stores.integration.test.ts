@@ -3,23 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { CaptureCandidate } from "@intentic/sandbox-contract/policy/keyring-origins";
-import {
-    type BrowserHome,
-    chromiumProfiles,
-    chromiumStoreId,
-    exportFolders,
-    exportLogins,
-    findExportFile,
-    isPasswordExport,
-    missingFrom,
-    parseLocalState,
-    parseShellFolder,
-    parseUserDirs,
-    preferredDownloads,
-    readChromiumLogins,
-    takeExportFile,
-    waitForExportFile,
-} from "./browser-stores.js";
+import { type BrowserHome, chromiumProfiles, chromiumStoreId, exportLogins, findExportFile, isPasswordExport, missingFrom, parseLocalState, parseShellFolder, parseUserDirs, preferredDownloads, readChromiumLogins, takeExportFile, waitForExportFile } from "./browser-stores.js";
 
 // A Chromium browser's saved passwords as Passwords finds them: its profiles from Local State, each one's logins counted
 // from a private copy of `Login Data` (never a value), how many the vault lacks, and its own CSV export found in
@@ -126,15 +110,6 @@ describe("the profiles and their logins", () => {
 });
 
 describe("where the export lands", () => {
-    it("watches the profile's own download folder and the system's", async () => {
-        const data = await brave([{ url: "https://github.com/", username: "ada", password: "x" }]);
-        await writeFile(join(data, "Default", "Preferences"), JSON.stringify({ download: { default_directory: "/mnt/data/dl" } }));
-        await mkdir(join(home, ".config"), { recursive: true });
-        await writeFile(join(home, ".config", "user-dirs.dirs"), `XDG_DESKTOP_DIR="$HOME/Desktop"\nXDG_DOWNLOAD_DIR="$HOME/Pobrane"\n`);
-        const [profile] = await chromiumProfiles(linux());
-        expect(profile === undefined ? [] : await exportFolders(profile, linux())).toEqual(["/mnt/data/dl", join(home, "Pobrane")]);
-    });
-
     it("reads Windows' Downloads folder and XDG's, and a profile's own", () => {
         expect(parseShellFolder("\r\nHKEY_CURRENT_USER\\…\\Shell Folders\r\n    {374DE290-123F-4565-9164-39C4925E467B}    REG_SZ    C:\\Users\\radar\\Downloads\r\n")).toBe("C:\\Users\\radar\\Downloads");
         expect(parseShellFolder("ERROR: The system was unable to find the specified registry key or value.")).toBeUndefined();

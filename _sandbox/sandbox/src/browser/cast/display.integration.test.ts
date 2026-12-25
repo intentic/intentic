@@ -143,7 +143,8 @@ describe("a display's memory", () => {
             return;
         }
         const display = await ensureDisplay(KEY, SIZE);
-        expect((await screens()).map(({ attached }) => attached)).toEqual([1]);
+        // Not how many hold it: Xvfb forks its keymap compiler as it starts, which holds it too for a moment.
+        expect(await screens()).toHaveLength(1);
         expect(await displayAnswers(display)).toBe(true);
         releaseDisplay(KEY);
         await waitFor(async () => expect(await screens()).toEqual([]), { timeout: 3_000 });

@@ -90,7 +90,7 @@ export const relationsOf = (input: RelationInput, nodeId: string): Relations => 
 };
 
 /** The principals that reach a node, and how. */
-export const holdersOf = (map: ReachMap, nodeId: string): { readonly principal: Principal; readonly how: ReachHow }[] =>
+const holdersOf = (map: ReachMap, nodeId: string): { readonly principal: Principal; readonly how: ReachHow }[] =>
     map.principals.flatMap((principal) => {
         const how = principal.reach.get(nodeId);
         return how === undefined ? [] : [{ principal, how }];
@@ -111,6 +111,10 @@ export interface Lighting {
     /** Threads drawn from the focused node to what it is tied to. */
     readonly threads: readonly string[];
 }
+
+/** How a node's card is lit: nothing without a focus, `off` for one the focus does not reach. */
+export const litOf = (lighting: Lighting | undefined, id: string): ReachHow | `self` | `related` | `off` | undefined =>
+    lighting === undefined ? undefined : (lighting.nodes.get(id) ?? `off`);
 
 // A block that stands in for many nodes (a folded group, the box's secrets): its id, and the nodes it holds.
 export const bundleId = (key: GroupKey | `secrets`): string => `bundle:${key}`;

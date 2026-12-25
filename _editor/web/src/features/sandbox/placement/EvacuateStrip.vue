@@ -27,7 +27,7 @@ const { ask, plan, run, legOf, hostOf } = defineProps<{
 }>();
 const emit = defineEmits<{ cancel: []; confirm: []; dismiss: [] }>();
 
-const ready = computed(() => (plan?.state === `ready` ? plan.plan : undefined));
+const ready = computed(() => (plan?.state === `ready` ? plan.answer : undefined));
 const words = computed(() => (ready.value === undefined ? undefined : evacuationWords(ready.value)));
 const progress = computed(() => run?.progress);
 

@@ -11,7 +11,7 @@ import type { BrowserSessionRecord, PageRecord } from "./window-record.js";
 
 // How many are kept, and how many of them the window's state lists: a browser's own menu shows about ten.
 const KEEP = 25;
-export const CLOSED_LISTED = 10;
+const CLOSED_LISTED = 10;
 
 export interface ClosedTab {
     readonly id: string;

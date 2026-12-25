@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { RpcMessage } from "../../../agent/tools/turn-mounts.js";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { ScreenBrowserAccess } from "@intentic/sandbox-contract/schemas/screen-browser";
-import { type AppEndpoint, appAttachmentOf, appEndpointOf, type AttachRouter, createAppAttachment, drivesApp, ownBrowserReason, probeApp } from "./app-attach.js";
+import { type AppEndpoint, appEndpointOf, type AttachDeps, type AttachRouter, createAppAttachment, drivesApp, ownBrowserReason, probeApp } from "./app-attach.js";
 import { onScreenBrowserOf, type ScreenBrowserGate } from "./screen-browser-gate.js";
 import type { SiteFilterOptions } from "./site-filter-proxy.js";
 
@@ -55,38 +55,36 @@ const appDoor = async (): Promise<AppEndpoint> => devtools((door) => ({ version:
 
 const refusalOf = (result: ReturnType<typeof appEndpointOf> | Awaited<ReturnType<typeof probeApp>>): string => ("refusal" in result ? result.refusal : "");
 
-describe("what browser_connect may name", () => {
-    it("takes a port, host:port, or an http or ws URL on this sandbox's loopback", () => {
-        expect(appEndpointOf("9222")).toEqual({ host: "127.0.0.1", port: 9222 });
-        expect(appEndpointOf(" localhost:9333 ")).toEqual({ host: "127.0.0.1", port: 9333 });
-        expect(appEndpointOf("http://127.0.0.1:9222/json/version")).toEqual({ host: "127.0.0.1", port: 9222 });
-        expect(appEndpointOf("ws://127.0.0.1:9222/devtools/browser/0b5d")).toEqual({ host: "127.0.0.1", port: 9222 });
-        expect(appEndpointOf("127.1.2.3:9000")).toEqual({ host: "127.1.2.3", port: 9000 });
-        expect(appEndpointOf("http://[::1]:9222")).toEqual({ host: "[::1]", port: 9222 });
-    });
-
-    it("refuses anything off this sandbox's loopback, saying how to start the app here", () => {
-        for (const endpoint of ["10.0.0.5:9222", "http://example.com:9222", "ws://127.0.0.1.nip.io:9222/devtools/browser/x", "0.0.0.0:9222", "http://me@host.example:9222"]) {
-            expect(refusalOf(appEndpointOf(endpoint))).toMatch(/not this sandbox's loopback.*--remote-debugging-port/s);
-        }
-        expect(refusalOf(appEndpointOf("https://127.0.0.1:9222"))).toContain("plain http and ws");
-        expect(refusalOf(appEndpointOf("localhost"))).toContain("name the port the app was started with");
-        expect(refusalOf(appEndpointOf("70000"))).toContain("not a port or a URL");
-        expect(refusalOf(appEndpointOf("  "))).toContain("--remote-debugging-port=9222");
-    });
+test.each([
+    ["9222", { host: "127.0.0.1", port: 9222 }],
+    [" localhost:9333 ", { host: "127.0.0.1", port: 9333 }],
+    ["http://127.0.0.1:9222/json/version", { host: "127.0.0.1", port: 9222 }],
+    ["ws://127.0.0.1:9222/devtools/browser/0b5d", { host: "127.0.0.1", port: 9222 }],
+    ["127.1.2.3:9000", { host: "127.1.2.3", port: 9000 }],
+    ["http://[::1]:9222", { host: "[::1]", port: 9222 }],
+])("browser_connect may name %j", (asked, endpoint) => {
+    expect(appEndpointOf(asked)).toEqual(endpoint);
 });
 
-describe("the sandbox's own browsers", () => {
-    it("are told apart from an app by the listener's command line and its ancestors'", () => {
-        expect(ownBrowserReason(["/opt/chrome --intentic-owner-window --no-sandbox --remote-debugging-port=0"])).toContain("owner's own browser window");
-        const backendLaunched = [
-            "/root/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome --remote-debugging-port=41234 --user-data-dir=/tmp/x",
-            "/usr/bin/node /work/intentic/node_modules/.pnpm/@playwright+mcp@0.0.83/node_modules/@playwright/mcp/cli.js --config /tmp/c.json",
-        ];
-        expect(ownBrowserReason(backendLaunched)).toMatch(/own agent browsers.*`browser` server/s);
-        expect(ownBrowserReason(["/tmp/electron/electron /work/app --remote-debugging-port=9222", "node /work/app/node_modules/.bin/electron .", "-zsh"])).toBeUndefined();
-        expect(ownBrowserReason([])).toBeUndefined();
-    });
+test.each([
+    ...["10.0.0.5:9222", "http://example.com:9222", "ws://127.0.0.1.nip.io:9222/devtools/browser/x", "0.0.0.0:9222", "http://me@host.example:9222"].map((outside) => [outside, "not this sandbox's loopback"] as const),
+    ["https://127.0.0.1:9222", "plain http and ws"],
+    ["localhost", "name the port"],
+    ["70000", "not a port or a URL"],
+    ["  ", "--remote-debugging-port=9222"],
+])("browser_connect may not name %j", (asked, why) => {
+    expect(refusalOf(appEndpointOf(asked))).toContain(why);
+});
+
+test("the sandbox's own browsers are told apart from an app by the listener's command line and its ancestors'", () => {
+    expect(ownBrowserReason(["/opt/chrome --intentic-owner-window --no-sandbox --remote-debugging-port=0"])).toContain("owner's own browser window");
+    const backendLaunched = [
+        "/root/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome --remote-debugging-port=41234 --user-data-dir=/tmp/x",
+        "/usr/bin/node /work/intentic/node_modules/.pnpm/@playwright+mcp@0.0.83/node_modules/@playwright/mcp/cli.js --config /tmp/c.json",
+    ];
+    expect(ownBrowserReason(backendLaunched)).toContain("own agent browsers");
+    expect(ownBrowserReason(["/tmp/electron/electron /work/app --remote-debugging-port=9222", "node /work/app/node_modules/.bin/electron .", "-zsh"])).toBeUndefined();
+    expect(ownBrowserReason([])).toBeUndefined();
 });
 
 describe("probing a DevTools door before any backend is started", () => {
@@ -137,21 +135,29 @@ const said = (answer: RpcMessage | undefined): string =>
         .join("\n");
 const callOf = (name: string, args: Record<string, unknown> = {}, id = 7): RpcMessage => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
 
-describe("an attached app", () => {
-    it("takes every call until it is disconnected, and ending it ends the backend, never the app", async () => {
-        const attached: string[] = [];
-        const attach = async (socket: string): Promise<{ readonly refusal: string }> => {
+// An attachment whose ports are a plain app's unless told otherwise, with the sockets its backends were pointed at.
+const attachmentWith = (deps: Partial<AttachDeps> = {}) => {
+    const attached: string[] = [];
+    const attachment = createAppAttachment({
+        attach: async (socket) => {
             attached.push(socket);
             return { refusal: "unused" };
-        };
-        const attachment = createAppAttachment({ attach, commandsOf: async () => [] });
+        },
+        commandsOf: async () => [],
+        ...deps,
+    });
+    return { attachment, attached };
+};
+
+describe("an attached app", () => {
+    it("takes every call until it is disconnected, and ending it ends the backend, never the app", async () => {
+        const { attachment, attached } = attachmentWith();
         const router = fakeRouter();
         const door = await appDoor();
         const key = `app@127.0.0.1:${String(door.port)}`;
 
         const connected = await attachment.handle(callOf("browser_connect", { endpoint: door.port }), router);
         expect(connected?.id).toBe(7);
-        expect(said(connected)).toMatch(/^### Connected\nThe browser_\* calls on this server that name no `account` now drive Electron 45\.5\.0 at 127\.0\.0\.1:\d+ \(1 window\)/);
         expect(said(connected)).toContain('button "Press me" [ref=e2]');
         expect(router.lines).toEqual([key]);
         expect(attachment.owner()).toBe(key);
@@ -162,7 +168,6 @@ describe("an attached app", () => {
         expect(await attachment.handle(callOf("browser_snapshot"), router)).toBeUndefined();
 
         const closed = await attachment.handle(callOf("browser_close"), router);
-        expect(said(closed)).toContain("browser_close detached from Electron 45.5.0");
         expect(said(closed)).toContain("the app keeps running");
         expect(router.ended).toEqual([key]);
         expect(attachment.owner()).toBeUndefined();
@@ -171,20 +176,8 @@ describe("an attached app", () => {
         expect(said(await attachment.handle(callOf("browser_disconnect"), router))).toContain("No app is connected");
     });
 
-    it("moves to a second app by ending the first one's backend", async () => {
-        const attachment = createAppAttachment({ attach: async () => ({ refusal: "unused" }), commandsOf: async () => [] });
-        const router = fakeRouter();
-        const first = await appDoor();
-        const second = await appDoor();
-        await attachment.handle(callOf("browser_connect", { endpoint: `localhost:${String(first.port)}` }), router);
-        await attachment.handle(callOf("browser_connect", { endpoint: `http://127.0.0.1:${String(second.port)}` }), router);
-        expect(router.ended).toEqual([`app@127.0.0.1:${String(first.port)}`]);
-        expect(attachment.owner()).toBe(`app@127.0.0.1:${String(second.port)}`);
-        expect(said(await attachment.handle(callOf("browser_disconnect"), router))).toMatch(/^### Disconnected\nDetached from Electron 45\.5\.0/);
-    });
-
     it("leaves nothing attached when the backend cannot attach, and refuses the sandbox's own browsers before probing", async () => {
-        const attachment = createAppAttachment({ attach: async () => ({ refusal: "unused" }), commandsOf: async () => [] });
+        const { attachment } = attachmentWith();
         const failing = fakeRouter("### Error\nbrowserType.connectOverCDP: Target page, context or browser has been closed");
         const door = await appDoor();
         const answer = await attachment.handle(callOf("browser_connect", { endpoint: String(door.port) }), failing);
@@ -193,19 +186,16 @@ describe("an attached app", () => {
         expect(failing.ended).toEqual([`app@127.0.0.1:${String(door.port)}`]);
         expect(attachment.owner()).toBeUndefined();
 
-        const guarded = createAppAttachment({
-            attach: async () => ({ refusal: "unused" }),
-            commandsOf: async () => ["chrome --remote-debugging-port=41234", "node /x/node_modules/@playwright/mcp/cli.js"],
-        });
+        const { attachment: guarded } = attachmentWith({ commandsOf: async () => ["chrome --remote-debugging-port=41234", "node /x/node_modules/@playwright/mcp/cli.js"] });
         const router = fakeRouter();
         expect(said(await guarded.handle(callOf("browser_connect", { endpoint: "41234" }), router))).toContain("127.0.0.1:41234: it is one of this sandbox's own agent browsers");
         expect(router.lines).toEqual([]);
-        const unscannable = createAppAttachment({ attach: async () => ({ refusal: "unused" }), commandsOf: async () => { throw new Error("EACCES /proc"); } });
+        const { attachment: unscannable } = attachmentWith({ commandsOf: () => Promise.reject(new Error("EACCES /proc")) });
         expect(said(await unscannable.handle(callOf("browser_connect", { endpoint: "41234" }), router))).toContain("could not tell what listens there (EACCES /proc)");
     });
 
     it("tells the session view whose `web` calls drive an app, until it detaches or the turn's router closes", async () => {
-        const attachment = createAppAttachment({ attach: async () => ({ refusal: "unused" }), commandsOf: async () => [], conversationId: "conversation-app" });
+        const { attachment } = attachmentWith({ conversationId: "conversation-app" });
         const router = fakeRouter();
         const door = await appDoor();
         expect(drivesApp("conversation-app", "mcp__web__browser_connect")).toBe(true);
@@ -218,16 +208,6 @@ describe("an attached app", () => {
         await attachment.handle(callOf("browser_connect", { endpoint: String(door.port) }), router);
         attachment.close();
         expect(drivesApp("conversation-app", "mcp__web__browser_snapshot")).toBe(false);
-    });
-
-    it("lists browser_connect and browser_disconnect and says what browser_close does here; a router without it lists nothing new", () => {
-        const listed = [{ name: "browser_close", description: "Close the page" }, { name: "browser_snapshot" }];
-        const tools = createAppAttachment({ attach: async () => ({ refusal: "unused" }) }).tools(listed);
-        expect(tools.map((tool) => tool.name)).toEqual(["browser_close", "browser_snapshot", "browser_connect", "browser_disconnect"]);
-        expect(tools[0]?.["description"]).toBe("Close the page\n\nWhile browser_connect has an app attached, this call naming no `account` detaches from the app instead and leaves it running.");
-        const inert = appAttachmentOf(undefined);
-        expect(inert.tools(listed)).toEqual(listed);
-        expect(inert.owner()).toBeUndefined();
     });
 });
 
@@ -244,17 +224,22 @@ const screenGate = (access: ScreenBrowserAccess, failing?: string) => {
     const started: SiteFilterOptions[] = [];
     const pending: string[] = [];
     const counts = { rechecks: 0, closed: 0 };
-    const gate: ScreenBrowserGate = {
+    const tell = (next: ScreenBrowserAccess): void => {
+        for (const listener of listeners) {
+            listener(next);
+        }
+    };
+    const gate = {
         profilesDir: PROFILES,
         marker: "An agent of test-sandbox is using this page",
         sites: {
             get: async () => access,
-            watch: (listener) => {
+            watch: (listener: (next: ScreenBrowserAccess) => void) => {
                 listeners.add(listener);
                 return () => listeners.delete(listener);
             },
         },
-        startFilter: async (options) => {
+        startFilter: async (options: SiteFilterOptions) => {
             if (failing !== undefined) {
                 throw new Error(failing);
             }
@@ -269,7 +254,7 @@ const screenGate = (access: ScreenBrowserAccess, failing?: string) => {
             };
         },
     };
-    return { gate, listeners, started, pending, counts };
+    return { gate, listeners, tell, started, pending, counts };
 };
 const allowing = (...sites: string[]): ScreenBrowserAccess => ({ paused: false, sites: sites.map((site) => ({ site, addedAt: "2026-12-08T10:00:00.000Z" })) });
 
@@ -291,54 +276,47 @@ describe("the sandbox's browser on the owner's screen", () => {
         }
     });
 
-    it("is refused, naming where the owner allows sites, with no gate, no site allowed, agents paused, or a filter that cannot start", async () => {
-        const door = await appDoor();
-        const connect = callOf("browser_connect", { endpoint: String(door.port) });
+    it.each([
+        ["with no gate", undefined, "cannot ask which sites the owner lets agents use"],
+        ["with no site allowed", screenGate({ paused: false, sites: [] }), "Only the owner can allow sites"],
+        ["with agents paused", screenGate({ ...allowing("github.com"), paused: true }), "The owner has paused agents"],
+        ["with a filter that cannot start", screenGate(allowing("github.com"), "socket hang up"), "did not answer on its DevTools socket (socket hang up)"],
+    ])("is refused %s, and nothing keeps watching the owner's list", async (_when, screen, why) => {
         const router = fakeRouter();
-        const attached: string[] = [];
-        const attach = async (socket: string): Promise<{ readonly refusal: string }> => {
-            attached.push(socket);
-            return { refusal: "unused" };
-        };
-        // A router built with no gate behaves as before for every app but this one.
-        const ungated = createAppAttachment({ attach, commandsOf: async () => ON_SCREEN });
-        expect(said(await ungated.handle(connect, router))).toContain("cannot ask which sites the owner lets agents use");
-
-        const empty = screenGate({ paused: false, sites: [] });
-        const answer = await createAppAttachment({ attach, commandsOf: async () => ON_SCREEN, screenBrowser: empty.gate }).handle(connect, router);
+        const { attachment } = attachmentWith({ commandsOf: async () => ON_SCREEN, screenBrowser: screen?.gate });
+        const answer = await attachment.handle(callOf("browser_connect", { endpoint: String((await appDoor()).port) }), router);
         expect(ResultSchema.parse(answer?.result).isError).toBe(true);
-        expect(said(answer)).toContain("they have not let agents use any site in it yet");
-        expect(said(answer)).toContain('Sandbox ▸ Access ▸ Allowed ("Sandbox browser on your screen")');
-        expect(said(answer)).toContain("Only the owner can allow sites");
-        expect(empty.started).toEqual([]);
-
-        const paused = screenGate({ ...allowing("github.com"), paused: true });
-        expect(said(await createAppAttachment({ attach, commandsOf: async () => ON_SCREEN, screenBrowser: paused.gate }).handle(connect, router))).toContain("The owner has paused agents in this sandbox's browser on their screen");
-        expect(paused.started).toEqual([]);
-
-        const broken = screenGate(allowing("github.com"), "socket hang up");
-        expect(said(await createAppAttachment({ attach, commandsOf: async () => ON_SCREEN, screenBrowser: broken.gate }).handle(connect, router))).toContain("did not answer on its DevTools socket (socket hang up)");
-
+        expect(said(answer)).toContain(why);
         expect(router.lines).toEqual([]);
-        expect(attached).toEqual([]);
+        expect(attachment.owner()).toBeUndefined();
+        expect(screen?.started ?? []).toEqual([]);
+        expect(screen?.listeners.size ?? 0).toBe(0);
+    });
+
+    it("hears the owner pause agents while the filter is still starting", async () => {
+        const screen = screenGate(allowing("github.com"));
+        const { startFilter } = screen.gate;
+        const pausing: ScreenBrowserGate = {
+            ...screen.gate,
+            startFilter: async (options) => {
+                screen.tell({ ...allowing("github.com"), paused: true });
+                return startFilter(options);
+            },
+        };
+        const { attachment } = attachmentWith({ commandsOf: async () => ON_SCREEN, screenBrowser: pausing });
+        await attachment.handle(callOf("browser_connect", { endpoint: String((await appDoor()).port) }), fakeRouter());
+        expect(screen.started[0]?.policy()).toEqual({ paused: true, sites: ["github.com"] });
     });
 
     it("is driven through the filter on the owner's sites, follows their list, tells the agent what was taken away, and stops the filter on detach", async () => {
         const door = await appDoor();
         const key = `app@127.0.0.1:${String(door.port)}`;
         const screen = screenGate(allowing("github.com", "docs.rs"));
-        const attached: string[] = [];
-        const attach = async (socket: string): Promise<{ readonly refusal: string }> => {
-            attached.push(socket);
-            return { refusal: "unused" };
-        };
-        const attachment = createAppAttachment({ attach, commandsOf: async () => ON_SCREEN, screenBrowser: screen.gate });
+        const { attachment, attached } = attachmentWith({ commandsOf: async () => ON_SCREEN, screenBrowser: screen.gate });
         const router = fakeRouter();
 
         const connected = said(await attachment.handle(callOf("browser_connect", { endpoint: String(door.port) }), router));
-        expect(connected).toMatch(/^### Connected\nThe browser_\* calls on this server that name no `account` now drive this sandbox's browser on the owner's screen \(Electron 45\.5\.0\)/);
         expect(connected).toContain("for the sites they let agents use: github.com, docs.rs");
-        expect(connected).toContain("the owner sees a marker on each page you hold");
         await attachment.prepare(key);
         // The backend connects to the filter, which alone holds the browser's own socket.
         expect(attached).toEqual([FILTER_SOCKET]);
@@ -350,9 +328,7 @@ describe("the sandbox's browser on the owner's screen", () => {
         expect(options?.refusal("bank.example")).toContain("bank.example is not one of the sites the owner lets agents use");
 
         // The owner's change reaches the running filter at once.
-        for (const listener of screen.listeners) {
-            listener({ ...allowing("github.com"), paused: true });
-        }
+        screen.tell({ ...allowing("github.com"), paused: true });
         expect(options?.policy()).toEqual({ paused: true, sites: ["github.com"] });
         expect(screen.counts.rechecks).toBe(1);
 
@@ -380,14 +356,8 @@ describe("the sandbox's browser on the owner's screen", () => {
     it("leaves every other app as it was, gate or no gate", async () => {
         const door = await appDoor();
         const screen = screenGate(allowing("github.com"));
-        const attached: string[] = [];
-        const attach = async (socket: string): Promise<{ readonly refusal: string }> => {
-            attached.push(socket);
-            return { refusal: "unused" };
-        };
-        const attachment = createAppAttachment({ attach, commandsOf: async () => ["electron /app --remote-debugging-port=9222"], screenBrowser: screen.gate });
-        const connected = said(await attachment.handle(callOf("browser_connect", { endpoint: String(door.port) }), fakeRouter()));
-        expect(connected).toMatch(/now drive Electron 45\.5\.0 at 127\.0\.0\.1:\d+ \(1 window\)/);
+        const { attachment, attached } = attachmentWith({ commandsOf: async () => ["electron /app --remote-debugging-port=9222"], screenBrowser: screen.gate });
+        await attachment.handle(callOf("browser_connect", { endpoint: String(door.port) }), fakeRouter());
         await attachment.prepare(`app@127.0.0.1:${String(door.port)}`);
         expect(attached).toEqual([socketOf(door)]);
         expect(screen.started).toEqual([]);

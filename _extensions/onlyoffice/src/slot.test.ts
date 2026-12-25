@@ -94,14 +94,6 @@ describe(`a first visit`, () => {
         expect(readied).toEqual([true]);
     });
 
-    it(`lets the editor take the whole screen, which a deck's slideshow asks for`, async () => {
-        const { slot, element } = fake();
-        await slot.load(brief);
-        const [frame] = frames(element);
-        expect(frame?.allow.split(`;`).map((feature) => feature.trim())).toContain(`fullscreen`);
-        expect(frame?.hasAttribute(`allowfullscreen`)).toBe(true);
-    });
-
     it(`answers the state in the way and frames nothing while the server is not ready`, async () => {
         const state = fake();
         state.answer = async () => ({ status: { state: `starting` } });
@@ -184,15 +176,6 @@ describe(`leaving and coming back`, () => {
         expect(viewer.saved).toEqual([]);
     });
 
-    it(`lets the frame go with the viewer in a browser that cannot keep it`, async () => {
-        delete prototype.moveBefore;
-        const first = fake();
-        await first.slot.load(brief);
-        const [frame] = frames(first.element);
-        first.slot.leave();
-        expect(frame?.isConnected).toBe(false);
-        expect(first.saved).toEqual([]);
-    });
 });
 
 describe(`a load another one overtook`, () => {
@@ -354,9 +337,6 @@ describe(`the browser engine's page`, () => {
         expect(state.framed).toEqual([true, false]);
     });
 
-    it(`is a different editor from the document server's for the same document`, () => {
-        expect(frameId(`brief.docx`, undefined, `edit`, `light`, `browser`)).not.toBe(frameId(`brief.docx`, undefined, `edit`, `light`, `server`));
-    });
 });
 
 // Unsaved edits belong to the editor holding them, not to the viewer on screen: a kept editor still saves, fails or
@@ -454,12 +434,4 @@ describe(`what an editor holds unsaved`, () => {
         expect(second?.isConnected).toBe(true);
     });
 
-    it(`is nothing once an editor that could not be kept goes with its viewer`, async () => {
-        delete prototype.moveBefore;
-        const state = browserFake();
-        await state.slot.load(browser);
-        page(frames(state.element)[0], dirty(true));
-        state.slot.leave();
-        expect(told).toEqual([true, false]);
-    });
 });

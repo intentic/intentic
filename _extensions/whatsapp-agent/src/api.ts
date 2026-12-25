@@ -90,7 +90,7 @@ export type InboundMedia = z.infer<typeof InboundMediaSchema>;
 export const MEDIA_KINDS = ["image", "audio", "video", "document", "sticker"] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 
-export const InboundMessageSchema = z.looseObject({
+const InboundMessageSchema = z.looseObject({
     // `user:<id>`, opaque: sent back as `to` exactly as it came.
     from: z.string(),
     // The wamid: what a quote, a read receipt or a typing indicator names.

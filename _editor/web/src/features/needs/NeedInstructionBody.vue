@@ -4,20 +4,14 @@ import type { InstructionNeed, Need } from "@intentic/sandbox-contract/schemas/n
 import { Code, Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ChatDecisionButton from "../../components/ChatDecisionButton.vue";
-import { useNeedAnswer } from "./needAnswer";
-import { useNeeds } from "../../models/needs/useNeeds";
+import { useNeedYes } from "./needAnswer";
 
 const t = useT();
 
 const props = defineProps<{ need: Need; subject: InstructionNeed }>();
 
-const needs = useNeeds();
 // The need's answer, wherever it is drawn (needAnswer.ts).
-const { busy, notice, answer } = useNeedAnswer(() => props.need);
-const approve = async (): Promise<void> => {
-    const id = props.need.id;
-    await answer({ failed: t(`needs.card.couldNotAnswer`), task: () => needs.answer.mutateAsync({ id, answer: { kind: `approve` } }) });
-};
+const { busy, notice, yes } = useNeedYes(() => props.need);
 </script>
 
 <template>
@@ -25,7 +19,7 @@ const approve = async (): Promise<void> => {
         <Code :code="subject.diff" lang="diff" :scroll-lines="12" />
         <span class="text-2xs text-subtle">{{ subject.creates === true ? t(`needs.instruction.creates`, { file: subject.file }) : t(`needs.instruction.everyConversation`, { file: subject.file }) }}</span>
         <div class="flex flex-wrap items-center gap-2">
-            <ChatDecisionButton tone="primary" icon="check" :disabled="busy" @click="approve">{{ t(`needs.instruction.approve`, { file: subject.file }) }}</ChatDecisionButton>
+            <ChatDecisionButton tone="primary" icon="check" :disabled="busy" @click="yes()">{{ t(`needs.instruction.approve`, { file: subject.file }) }}</ChatDecisionButton>
             <slot name="decline" />
         </div>
         <Notice v-if="notice" :of="notice" />

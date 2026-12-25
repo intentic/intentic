@@ -1,29 +1,16 @@
 import type { HostedHoursMeter, HostedPlanMachine, HostedPlanState } from "@intentic/api-contract";
 import { hostedTier } from "@intentic/constants";
-import { HOURS_RESET_AT, hostedLane, hostedMachine, spentHours } from "../../testing/hostedPlan";
-import {
-    formatDayShort,
-    hoursLeftLine,
-    hoursMeter,
-    lowHoursNotice,
-    lowOnHours,
-    machineHours,
-    planBadge,
-    sandboxHoursLine,
-} from "./hostedHours";
+import { HOURS_RESET_AT, hostedLane, hostedMachine as machine, spentHours } from "../../testing/hostedPlan";
+import { formatDayShort, hoursMeter, lowHoursNotice, machineHours, planBadge } from "./hostedHours";
 
-// Pins the hosted-plan sentences as words: the failure this suite guards against is two surfaces phrasing the same fact
-// differently.
+// What an account's hours come to, whose they are, and which word the plan chip carries.
 
 const STANDARD = hostedTier(`standard`);
-const RESETS_AT = HOURS_RESET_AT;
+const RAMP_UNTIL = `2026-09-21T12:00:00.000Z`;
 
 // One kind of hours as the wire carries it, at a forty-hour month unless a case says otherwise.
 const usage = (usedMinutes: number, allowanceMinutes: number | null = 2_400, kind: HostedHoursMeter[`kind`] = `free`): HostedHoursMeter =>
     spentHours(usedMinutes, allowanceMinutes, kind);
-
-// A hosted machine as Billing lists it, spending the hours given.
-const machine = (sandboxId: string, hours: HostedHoursMeter, tier?: string): HostedPlanMachine => hostedMachine(sandboxId, hours, tier);
 
 // The account's lane, with its free hours spent this far and the machines given.
 const hosted = (usedMinutes: number, allowanceMinutes: number | null = 2_400, machines: HostedPlanMachine[] = []) =>
@@ -35,40 +22,12 @@ const state = (over: Partial<HostedPlanState> = {}): HostedPlanState => ({ enabl
 const RENEWS_AT = `2026-10-01T00:00:00.000Z`;
 const subscriber = (over: Partial<HostedPlanState> = {}): HostedPlanState => state({ onPlan: true, status: `active`, renewsAt: RENEWS_AT, ...over });
 
-// The free plan's chip; the same answer for spent hours, unspent hours, no ceiling, and no machine at all.
-const FREE = { label: `free`, variant: `neutral`, detail: { title: `Nothing paid` } } as const;
-
-describe(`the meter`, () => {
-    it(`is absent for an owner the ceiling does not apply to`, () => {
-        expect(hoursMeter(undefined)).toBeUndefined();
-        expect(hoursMeter(usage(500, null))).toBeUndefined();
-    });
-
-    it(`never reads negative, and says spent when it is`, () => {
-        const meter = hoursMeter(usage(9_000));
-        expect(meter).toMatchObject({ remainingMinutes: 0, fraction: 0 });
-        expect(hoursLeftLine(meter!)).toBe(`Free hours used up this month`);
-    });
-
-    it(`states what is left of what`, () => {
-        expect(hoursLeftLine(hoursMeter(usage(1_680))!)).toBe(`12h of 40h left this month`);
-    });
-
-    it(`names the day a new account's ramp ends instead of the month`, () => {
-        const ramped = hoursMeter({ ...usage(120, 600), rampUntil: `2026-09-21T12:00:00.000Z` })!;
-        expect(ramped.rampUntil).toBe(`2026-09-21T12:00:00.000Z`);
-        expect(hoursLeftLine(ramped)).toBe(`8h of 10h left until ${formatDayShort(`2026-09-21T12:00:00.000Z`)}`);
-        expect(hoursLeftLine(hoursMeter({ ...usage(600, 600), rampUntil: `2026-09-21T12:00:00.000Z` })!)).toContain(`used up until`);
-    });
-
-    it(`is low under five hours, but not at the first minute of a month, and not once spent`, () => {
-        expect(lowOnHours(hoursMeter(usage(2_100)))).toBe(true);
-        expect(lowOnHours(hoursMeter(usage(0)))).toBe(false);
-        expect(lowOnHours(hoursMeter(usage(2_400)))).toBe(false);
-        // 480 minutes is an 8-hour ceiling: low with 1h left, not with 4h left.
-        expect(lowOnHours(hoursMeter(usage(420, 480)))).toBe(true);
-        expect(lowOnHours(hoursMeter(usage(240, 480)))).toBe(false);
-    });
+it(`meters hours held to a ceiling, never below none, and none that are held to no ceiling`, () => {
+    expect(hoursMeter(undefined)).toBeUndefined();
+    expect(hoursMeter(usage(500, null))).toBeUndefined();
+    expect(hoursMeter(usage(1_800))).toMatchObject({ remainingMinutes: 600, fraction: 0.25 });
+    expect(hoursMeter(usage(9_000))).toMatchObject({ remainingMinutes: 0, fraction: 0 });
+    expect(hoursMeter(usage(0, 0))).toMatchObject({ remainingMinutes: 0, fraction: 0 });
 });
 
 describe(`the account menu's plan chip`, () => {
@@ -77,119 +36,67 @@ describe(`the account menu's plan chip`, () => {
         expect(planBadge(state({ enabled: false }))).toBeUndefined();
     });
 
-    it(`gives the free plan one quiet word, whatever the meter says`, () => {
-        for (const spent of [0, 2_200, 2_400]) {
-            expect(planBadge(state({ hosted: hosted(spent) }))).toEqual(FREE);
-        }
+    it.each([
+        [`unspent hours`, { hosted: hosted(0) }],
+        [`spent hours`, { hosted: hosted(2_400) }],
+        [`no ceiling`, { hosted: hosted(500, null) }],
+        [`no machine at all`, {}],
+    ])(`gives the free plan one quiet word, whatever the meter says: %s`, (_case, over) => {
+        expect(planBadge(state(over))).toEqual({ label: `free`, variant: `neutral`, detail: { title: `Nothing paid` } });
     });
 
-    it(`still names the free plan on a platform with no ceiling`, () => {
-        expect(planBadge(state({ hosted: hosted(500, null) }))).toEqual(FREE);
-        expect(planBadge(state())).toEqual(FREE);
-    });
-
-    it(`turns hosted into ending once the plan is cancelling`, () => {
-        expect(planBadge(subscriber())).toEqual({
-            label: `paid`,
-            variant: `primary`,
-            detail: { title: `Paid sandboxes`, rows: [{ label: `Renews`, value: formatDayShort(RENEWS_AT) }] },
-        });
-        expect(planBadge(subscriber({ cancelAtPeriodEnd: true }))).toEqual({
-            label: `ending`,
-            variant: `warning`,
-            detail: { title: `Paid sandboxes`, tone: `warning`, rows: [{ label: `Ends`, value: formatDayShort(RENEWS_AT) }], note: `Then each sandbox moves to Free` },
-        });
-    });
-
-    it(`names a trial, a comp, and a plan with no date`, () => {
-        expect(planBadge(subscriber({ status: `trialing` }))).toEqual({
-            label: `trial`,
-            variant: `info`,
-            detail: { title: `Trial`, rows: [{ label: `Ends`, value: formatDayShort(RENEWS_AT) }] },
-        });
-        expect(planBadge(state({ onPlan: true, comped: true }))).toEqual({
-            label: `complimentary`,
-            variant: `info`,
-            detail: { title: `Paid sandboxes`, note: `No card, no renewal` },
-        });
-        expect(planBadge(state({ onPlan: true }))).toEqual({ label: `paid`, variant: `primary`, detail: { title: `Paid sandboxes` } });
-    });
-
-    it(`takes the danger tone for a failing card, ahead of the free plan`, () => {
-        for (const status of [`past_due`, `unpaid`, `incomplete`]) {
-            expect(planBadge(state({ status, renewsAt: `2026-09-01T00:00:00.000Z`, hosted: hosted(0) }))).toEqual({
-                label: `payment failed`,
-                variant: `danger`,
-                detail: { title: `Card declined`, tone: `danger`, note: `Plan ends unless fixed` },
-            });
-        }
-    });
-
-    it(`gives every state its own card to hover`, () => {
-        const every = [
-            state({ hosted: hosted(0) }),
-            state({ status: `past_due` }),
-            state({ onPlan: true, comped: true }),
-            subscriber({ status: `trialing` }),
-            subscriber(),
+    it.each([
+        [`renews`, subscriber(), { label: `paid`, variant: `primary`, detail: { rows: [{ label: `Renews`, value: formatDayShort(RENEWS_AT) }] } }],
+        // The payment provider keeps a cancelled plan `active` until its period ends.
+        [
+            `is cancelled`,
             subscriber({ cancelAtPeriodEnd: true }),
-        ];
-        const details = every.map((one) => JSON.stringify(planBadge(one)?.detail));
-        expect(new Set(details).size).toBe(every.length);
+            { label: `ending`, variant: `warning`, detail: { rows: [{ label: `Ends`, value: formatDayShort(RENEWS_AT) }], note: `Then each sandbox moves to Free` } },
+        ],
+        [`is a trial`, subscriber({ status: `trialing` }), { label: `trial`, variant: `info`, detail: { rows: [{ label: `Ends`, value: formatDayShort(RENEWS_AT) }] } }],
+        [`is given`, state({ onPlan: true, comped: true }), { label: `complimentary`, variant: `info`, detail: { note: `No card, no renewal` } }],
+        [`has no date`, state({ onPlan: true }), { label: `paid`, variant: `primary` }],
+        ...[`past_due`, `unpaid`, `incomplete`].map(
+            (status) => [`has a card that fails (${status})`, state({ status, hosted: hosted(0) }), { label: `payment failed`, variant: `danger` }] as const,
+        ),
+    ] as const)(`says where a plan stands that %s`, (_case, plan, badge) => {
+        expect(planBadge(plan)).toMatchObject(badge);
     });
 });
 
-/* WHOSE HOURS A MACHINE SPENDS, said on every surface that shows them: a slot's own month under its rung's name, the
- * account's free hours (shared once a second machine spends them), or a comp's hours counted against nothing. */
-describe(`a machine's hours`, () => {
-    it(`names a slot's month by its rung, and the free hours as the account's`, () => {
-        const onSlot = machine(`s1`, usage(180, STANDARD.monthlyHours * 60, `slot`), STANDARD.id);
-        expect(machineHours(state({ hosted: hosted(0, 2_400, [onSlot]) }), onSlot)).toEqual({
-            label: `Standard hours`,
-            line: `217h of 220h left this month`,
-            meter: expect.objectContaining({ kind: `slot`, remainingMinutes: STANDARD.monthlyHours * 60 - 180 }),
-        });
-        const free = machine(`s1`, usage(1_680));
-        expect(machineHours(state({ hosted: hosted(1_680, 2_400, [free]) }), free)).toMatchObject({ label: `Free hours`, line: `12h of 40h left this month` });
-    });
-
-    it(`says the free hours are shared once a second machine spends them`, () => {
-        const one = machine(`s1`, usage(600));
-        const two = machine(`s2`, usage(600));
-        expect(machineHours(state({ hosted: hosted(600, 2_400, [one, two]) }), one).label).toBe(`Free hours, shared`);
-    });
-
-    it(`credits the comp for hours counted against nothing, and says how many were spent`, () => {
-        const comped = machine(`s1`, usage(95, null));
-        expect(machineHours(state({ onPlan: true, comped: true, hosted: hosted(95, null, [comped]) }), comped)).toEqual({
-            label: `On the house`,
-            line: `1h 35m awake this month`,
-            meter: undefined,
-        });
-        expect(machineHours(state({ hosted: hosted(95, null, [comped]) }), comped).label).toBe(`No hour limit`);
-    });
-
-    it(`gives a slot's spent month its own words, not the free plan's`, () => {
-        expect(hoursLeftLine(hoursMeter(usage(9_000, 9_000, `slot`))!)).toBe(`This month's hours used up`);
-    });
+// A slot's own month under its rung's name, the account's free hours, or a comp's hours counted against nothing.
+it.each([
+    [`a slot's own month`, [machine(`s1`, usage(180, STANDARD.monthlyHours * 60, `slot`), STANDARD.id)], {}, `Standard hours`, `217h of 220h left this month`],
+    [`a slot's month, spent`, [machine(`s1`, usage(9_000, 9_000, `slot`), STANDARD.id)], {}, `Standard hours`, `This month's hours used up`],
+    [`the free hours`, [machine(`s1`, usage(1_680))], {}, `Free hours`, `12h of 40h left this month`],
+    [`the free hours, spent`, [machine(`s1`, usage(9_000))], {}, `Free hours`, `Free hours used up this month`],
+    [`the free hours two machines spend`, [machine(`s1`, usage(600)), machine(`s2`, usage(600))], {}, `Free hours, shared`, `30h of 40h left this month`],
+    [`a new account's first hours`, [machine(`s1`, { ...usage(120, 600), rampUntil: RAMP_UNTIL })], {}, `Free hours`, `8h of 10h left until ${formatDayShort(RAMP_UNTIL)}`],
+    [`hours on the house`, [machine(`s1`, usage(95, null))], { onPlan: true, comped: true }, `On the house`, `1h 35m awake this month`],
+    [`hours nobody counts`, [machine(`s1`, usage(95, null))], {}, `No hour limit`, `1h 35m awake this month`],
+])(`says whose hours a machine spends and what is left: %s`, (_case, machines, over, label, line) => {
+    expect(machineHours(state({ ...over, hosted: hosted(0, 2_400, machines) }), machines[0]!)).toMatchObject({ label, line });
 });
 
-describe(`the sandbox's own line and the chat strip`, () => {
-    it(`states the hours of the sandbox asked about, and nothing for one the reader holds no machine for`, () => {
-        const withMachine = state({ hosted: hosted(1_680, 2_400, [machine(`s1`, usage(1_680))]) });
-        expect(sandboxHoursLine(withMachine, `s1`)).toBe(`Free hours · 12h of 40h left this month`);
-        expect(sandboxHoursLine(withMachine, `local`)).toBeUndefined();
-        expect(sandboxHoursLine(state(), `s1`)).toBeUndefined();
-    });
+describe(`the chat strip's warning`, () => {
+    const notice = (hours: HostedHoursMeter) => lowHoursNotice(state({ hosted: hosted(2_300, 2_400, [machine(`s1`, hours)]) }), `s1`);
 
-    it(`warns only in a machine's last stretch, with the day they come back`, () => {
-        const low = state({ hosted: hosted(2_160, 2_400, [machine(`s1`, usage(2_160))]) });
-        expect(lowHoursNotice(low, `s1`)).toBe(
-            `Free hours · 4h of 40h left this month. A sleeping machine spends none, and they come back on ${formatDayShort(RESETS_AT)}.`,
+    it(`names what is left and the day the hours come back`, () => {
+        expect(notice(usage(2_160))).toBe(
+            `Free hours · 4h of 40h left this month. A sleeping machine spends none, and they come back on ${formatDayShort(HOURS_RESET_AT)}.`,
         );
-        expect(lowHoursNotice(state({ hosted: hosted(600, 2_400, [machine(`s1`, usage(600))]) }), `s1`)).toBeUndefined();
-        // A slot with most of its own month left is not low because the free hours beside it are.
-        const onSlot = state({ hosted: hosted(2_300, 2_400, [machine(`s1`, usage(600, STANDARD.monthlyHours * 60, `slot`), STANDARD.id)]) });
-        expect(lowHoursNotice(onSlot, `s1`)).toBeUndefined();
+    });
+
+    it.each([
+        [`five hours left`, usage(2_100), true],
+        [`more than that`, usage(2_099), false],
+        [`none left, which the machine's own page says`, usage(2_400), false],
+        // An 8-hour ceiling is low by its eighth: with one hour left, not with four.
+        [`the last eighth of a short allowance`, usage(420, 480), true],
+        [`half of a short allowance`, usage(240, 480), false],
+        // The free hours beside it are nearly spent; its own month is not.
+        [`most of a slot's own month left`, usage(600, STANDARD.monthlyHours * 60, `slot`), false],
+    ])(`comes only in a machine's last stretch: %s`, (_case, hours, warned) => {
+        expect(notice(hours) !== undefined).toBe(warned);
     });
 });

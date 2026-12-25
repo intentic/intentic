@@ -73,8 +73,8 @@ export const logindFrom = (stdout: string): LogindAnswer => {
 };
 
 // `gsettings get` answers: `'suspend'` for a word, `1200` or `uint32 1200` for a number. Pure.
-export const gsettingsWord = (stdout: string): string | undefined => /^'(.*)'$/.exec(stdout.trim())?.[1];
-export const gsettingsNumber = (stdout: string): number | undefined => {
+const gsettingsWord = (stdout: string): string | undefined => /^'(.*)'$/.exec(stdout.trim())?.[1];
+const gsettingsNumber = (stdout: string): number | undefined => {
     const digits = /(?:^|\s)(\d+)$/.exec(stdout.trim())?.[1];
     return digits === undefined ? undefined : Number(digits);
 };
@@ -149,7 +149,7 @@ const hasBattery = async (): Promise<boolean | undefined> => {
 };
 
 // Throws only where systemctl itself cannot be run: without systemd this agent cannot tell what may suspend the computer.
-export const readLinuxPower = async (now: () => number = Date.now): Promise<LinuxPowerReading> => {
+export const readLinuxPower = async (): Promise<LinuxPowerReading> => {
     const targets = await runBounded("systemctl", ["is-enabled", ...SLEEP_TARGETS], { timeoutMs: ASK_TIMEOUT_MS });
     if (targets.spawnError !== undefined || targets.timedOut) {
         throw new Error(`systemctl did not answer (${targets.spawnError?.message ?? "it ran past its deadline"})`);
@@ -164,8 +164,8 @@ export const readLinuxPower = async (now: () => number = Date.now): Promise<Linu
     ]);
     const answer = logind === undefined ? { lidAction: undefined, idleAction: undefined, idleSeconds: undefined } : logindFrom(logind);
     return {
-        at: now(),
-        utcOffsetMinutes: -new Date(now()).getTimezoneOffset(),
+        at: Date.now(),
+        utcOffsetMinutes: -new Date().getTimezoneOffset(),
         sleepTargets,
         lid: lidFrom(acpiLids, inputDevices),
         acpiLid: acpiLids.length > 0,

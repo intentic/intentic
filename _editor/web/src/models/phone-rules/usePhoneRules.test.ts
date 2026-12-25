@@ -1,15 +1,20 @@
 // The writes on one phone: shown at once, sent one after another so each names the revision the last one made, and a save
 // that ran into somebody else's kept with what they changed until it is settled.
 import "@intentic/testing/dom";
-import { type PhoneRulesConfig, PhoneRulesConfigSchema, type PhoneRulesState } from "@intentic/sandbox-contract/schemas/phone-rules";
+import { type PhoneRulesConfig, PhoneRulesConfigSchema, type PhoneRulesState, type PhoneSignalRow } from "@intentic/sandbox-contract/schemas/phone-rules";
 import { unstubbed } from "@intentic/testing";
 import { useQuery } from "@tanstack/vue-query";
-import { shallowRef, watch } from "vue";
+import { nextTick, ref, shallowRef, watch } from "vue";
 import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
 import { rpcKey } from "../../lib/queryKeys";
-import { queryClient } from "../../lib/queryPersistence";
+import { queryClient, UNPERSISTED } from "../../lib/queryPersistence";
 import { inSetup, provided } from "../../testing/inSetup";
-import { PHONE_RULES_API, type PhoneRulesApi, usePhoneWrites } from "./usePhoneRules";
+import { fakeSandboxRpc } from "../../testing/sandboxRpcFake";
+import type { PhoneRulesApi } from "./usePhoneRules";
+
+const readSignals = jest.fn<(input: { id: string; before?: unknown }) => Promise<{ signals: PhoneSignalRow[]; next?: number }>>();
+jest.doMock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ phoneRules: { signals: readSignals } }) }));
+const { PHONE_RULES_API, usePhoneSignals, usePhoneWrites } = await import("./usePhoneRules");
 
 const CONFIG: PhoneRulesConfig = { managed: false, rules: [], report: { usage: false, apps: false }, agent: { minutesPerDay: 0, tighten: false } };
 const state = (revision: number, config: PhoneRulesConfig): PhoneRulesState => ({
@@ -28,13 +33,12 @@ type Save = Parameters<PhoneRulesApi[`save`]>[0];
 const saved = async ({ id: _id, revision = 0, ...config }: Save): Promise<PhoneRulesState> =>
     state(revision + 1, PhoneRulesConfigSchema.parse(config));
 const save = jest.fn(saved);
-const time = jest.fn(async (_asked: { id: string; rule: string; minutes: number; why?: string | undefined }) => ({ outcome: `asked` as const }));
 
 // The one list the page reads, really cached: a write's answer lands in it, and a refresh finds what `stored` says.
 const LIST = rpcKey(`phoneRules.list`);
 let stored = state(1, CONFIG);
 
-const api = unstubbed<PhoneRulesApi>(`phoneRules`, { save, time });
+const api = unstubbed<PhoneRulesApi>(`phoneRules`, { save });
 let leave = (): void => undefined;
 const writes = () => {
     const page = inSetup(
@@ -57,7 +61,6 @@ beforeEach(() => {
     stored = state(1, CONFIG);
     queryClient.setQueryData(LIST, { phones: [stored] });
     save.mockReset().mockImplementation(saved);
-    time.mockClear();
 });
 afterEach(() => {
     leave();
@@ -89,31 +92,37 @@ it(`keeps a save that ran into another with what was changed, and sends it again
     expect(save.mock.calls[1]?.[0]).toMatchObject({ revision: 5, managed: true, agent: { tighten: true } });
 });
 
-it(`drops the change when the reader keeps theirs`, async () => {
-    stored = state(5, CONFIG);
-    save.mockRejectedValueOnce(new SandboxHttpError(409, `changed`));
-    const page = writes();
-    await page.save(tighten);
-    page.settleStale(false);
-    expect(page.stale.value).toBeUndefined();
-    expect(save).toHaveBeenCalledTimes(1);
-});
-
 it(`takes a refused change off again and says the refusal`, async () => {
     save.mockRejectedValueOnce(new SandboxHttpError(400, `jo's agents here run commands`));
     const page = writes();
     expect(await page.save(tighten)).toBe(false);
     expect(page.config.value).toEqual(CONFIG);
     expect(page.stale.value).toBeUndefined();
-    expect(page.failure.value).toBeDefined();
+    expect(page.failure.value?.detail).toBe(`jo's agents here run commands`);
 });
 
-it(`sends a request for time with its reason only when there is one`, async () => {
-    const page = writes();
-    expect(await page.time(`videos`, 30, ``)).toEqual({ outcome: `asked` });
-    await page.time(`videos`, 30, `the final`);
-    expect(time.mock.calls).toEqual([
-        [{ id: `pixel`, rule: `videos`, minutes: 30 }],
-        [{ id: `pixel`, rule: `videos`, minutes: 30, why: `the final` }],
-    ]);
+it(`keeps an older page of one phone's history off the phone the page went on to`, async () => {
+    const row = (key: string): PhoneSignalRow => unstubbed<PhoneSignalRow>(`signal`, { key });
+    for (const [id, key] of [[`pixel`, `p2`], [`fold`, `f2`]] as const) {
+        queryClient.setQueryData(rpcKey(`phoneRules.signals`, { id, limit: 50 }, UNPERSISTED), { signals: [row(key)], next: 2 });
+    }
+    const phone = ref(`pixel`);
+    const page = inSetup(() => usePhoneSignals(phone));
+    const keys = (): string[] => page.result.signals.value.map((signal) => signal.key);
+
+    const answer = Promise.withResolvers<{ signals: PhoneSignalRow[]; next?: number }>();
+    readSignals.mockReturnValueOnce(answer.promise);
+    const asking = page.result.loadOlder();
+    phone.value = `fold`;
+    await nextTick();
+    answer.resolve({ signals: [row(`p1`)] });
+    await asking;
+    expect(keys()).toEqual([`f2`]);
+
+    // A last page with nothing in it ends the history rather than starting it over.
+    readSignals.mockResolvedValueOnce({ signals: [] });
+    await page.result.loadOlder();
+    expect(readSignals.mock.calls.map(([asked]) => [asked.id, asked.before])).toEqual([[`pixel`, 2], [`fold`, 2]]);
+    expect(page.result.hasOlder.value).toBe(false);
+    page.stop();
 });

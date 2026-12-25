@@ -27,18 +27,19 @@ export interface MailPart {
 
 // Bounded excerpt; the agent fetches the full message over the imap skill (by extra.uid) for more.
 const EXCERPT_MAX = 4096;
-export const excerptOf = (text: string): string => {
+const excerptOf = (text: string): string => {
     const trimmed = text.trim();
     return trimmed.length <= EXCERPT_MAX ? trimmed : `${trimmed.slice(0, EXCERPT_MAX)}…`;
 };
 
 // Crude dependency-free text of an HTML-only message (mailparser only derives text when a text part exists); strips
-// tags/style/script and collapses whitespace. Triage quality, not fidelity.
+// tags/style/script and collapses whitespace. Triage quality, not fidelity. A stranger writes this HTML, so no pattern
+// may rescan what it already read: an unclosed style or script runs to the end, as in a browser, and a tag ends at `<`.
 export const htmlText = (html: string): string =>
     html
-        .replace(/<style(?=[\t\n\f\r />])[^>]*>[\s\S]*?<\/style(?=[\t\n\f\r />])[^>]*>/gi, " ")
-        .replace(/<script(?=[\t\n\f\r />])[^>]*>[\s\S]*?<\/script(?=[\t\n\f\r />])[^>]*>/gi, " ")
-        .replace(/<[^>]+>/g, " ")
+        .replace(/<style(?=[\t\n\f\r />])[^<>]*>[\s\S]*?(?:<\/style(?=[\t\n\f\r />])[^<>]*>|$)/gi, " ")
+        .replace(/<script(?=[\t\n\f\r />])[^<>]*>[\s\S]*?(?:<\/script(?=[\t\n\f\r />])[^<>]*>|$)/gi, " ")
+        .replace(/<[^<>]+>/g, " ")
         .replace(/&nbsp;/gi, " ")
         .replace(/\s+/g, " ")
         .trim();

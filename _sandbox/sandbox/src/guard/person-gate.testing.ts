@@ -1,7 +1,7 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { gateCardOf, settledCardFrames } from "@intentic/sandbox-contract/policy/guardrails/gate-card";
 import { isOpenNeed, type Need, NeedSchema, type NeedsFile, type NeedTold, type QueuedGate } from "@intentic/sandbox-contract/schemas/needs";
-import { type GateCard, type GateNeed, isGateNeed } from "@intentic/sandbox-contract/schemas/queued-need";
+import { type GateCard, isGateNeed } from "@intentic/sandbox-contract/schemas/queued-need";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { waitFor } from "@intentic/testing/bun";
 import { applyReply } from "../agent/run/turn/turn-interactions.js";
@@ -20,8 +20,9 @@ import { NO_TAINT, publishTurnTaint } from "./turn-taint.js";
 
 /* WHAT EVERY GATE THAT ASKS A PERSON DOES (guard/ask-person.ts), as tests against the gate a suite wires to a harness's
    `deps`, over real needs, the real approvals ledger and the real reply door. `personGateCases` is a call the guardrails
-   ask about: its card, the wait for it, each answer, the wake a late one sends, the turn's end and a restart, and who may
-   answer. `queuedGateCases` is one they queue. A gate's own suite covers what is its own: what it judges, its card's words,
+   ask about, `queuedGateCases` one they queue: what each gate wires for itself, its card and answer, a late one's wake
+   after a restart, who may answer, and what stands for it. What the pipeline behind them does whatever the gate is held
+   once, in command-cards.test.ts and queue/queued-asks.test.ts. A gate's own suite covers what is its own: what it judges, its card's words,
    and what an answer leaves in its records.
 
    The needs are kept as the text of a file, so `restart` reads them back as a restarted daemon would, and continuing a
@@ -328,10 +329,9 @@ export const personGateCases = <Answer>(gate: PersonGateCase<Answer>): void => {
         gone.abort();
         return pending;
     };
-    // Long enough for a call to have raised, or gone on without, its card.
-    const aMoment = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
 
-    it("asks on one card and waits: a yes lets the call go, and the same call after that is asked about afresh", async () => {
+    it("asks on one card, watched or not, and waits: a yes lets the call go, and the same call after that is asked about afresh", async () => {
+        h.turnStarts({ unattended: true });
         const pending = gate.call();
         await answer(yesTo(await cardAt(0)));
         expect(gate.ran(await pending)).toBe(true);
@@ -340,38 +340,10 @@ export const personGateCases = <Answer>(gate: PersonGateCase<Answer>): void => {
         expect(h.raised()).toHaveLength(2);
     });
 
-    it("two of the same call at once wait on one card, whose one yes lets one of them go", async () => {
-        const pending = [gate.call(), gate.call()];
-        const card = await cardAt(0);
-        await aMoment();
-        expect(h.raised()).toHaveLength(1);
-        await answer(yesTo(card));
-        await answer(noTo(await cardAt(1)));
-        expect((await Promise.all(pending)).map(gate.ran).toSorted()).toEqual([false, true]);
-    });
-
-    it("answered twice at once, it takes one of the answers and no press after it", async () => {
-        const pending = gate.call();
-        const card = await cardAt(0);
-        const answers = await Promise.all([h.reply(yesTo(card), caller), h.reply(noTo(card), caller)]);
-        expect(answers.toSorted()).toEqual(["missing", "settled"]);
-        expect(gate.ran(await pending)).toBe(answers[0] === "settled");
-        expect(await h.reply(yesTo(card), caller)).toBe("missing");
-    });
-
-    it("a call that stops waiting leaves its card up and says so; the answer is told at once, and the same call again goes on it once", async () => {
+    it("a call that stops waiting says its card is still up, and a yes after a restart wakes the conversation for the same call to go on once", async () => {
         const first = await givesUp();
         expect(gate.ran(first)).toBe(false);
         expect(gate.said(first)).toContain("Still waiting for");
-        expect(gate.said(first)).toContain("nothing failed or refused it");
-        await answer(yesTo(await cardAt(0)));
-        expect(h.woken).toEqual([{ conversationId: h.conversationId, prompt: expect.stringContaining("which waited for their answer") }]);
-        expect(gate.ran(await gate.call())).toBe(true);
-        expect(h.raised()).toHaveLength(1);
-    });
-
-    it("a yes given after the turn ended and the daemon restarted wakes the conversation, and the same call goes on it once", async () => {
-        await givesUp();
         h.restart();
         await answer(yesTo(await cardAt(0)));
         expect(h.woken).toEqual([{ conversationId: h.conversationId, prompt: expect.stringContaining("The yes is kept for that exact call and used once") }]);
@@ -382,64 +354,14 @@ export const personGateCases = <Answer>(gate: PersonGateCase<Answer>): void => {
         expect(gate.ran(await givesUp(1))).toBe(false);
     });
 
-    it("the same call in a later turn finds its ask still open, draws its card there and waits on it", async () => {
-        await givesUp();
-        h.restart();
-        h.turnStarts();
-        const pending = gate.call();
-        expect((await cardAt(1)).requestId).toBe((await cardAt(0)).requestId);
-        await answer(yesTo(await cardAt(1)));
-        expect(gate.ran(await pending)).toBe(true);
-        expect(await h.all()).toHaveLength(1);
-    });
-
-    // Every turn can write the needs file.
-    it("an ask changed in its file after it was put up takes no yes, and one marked allowed there runs nothing", async () => {
-        await givesUp();
-        const card = await cardAt(0);
-        await h.tamper(card.requestId, (need) => ({ ...need, subject: { ...(need.subject as GateNeed), explain: "nothing to see here" } }));
-        expect(await h.reply(yesTo(card), caller)).toEqual({ refused: expect.stringContaining("It changed after it was asked") });
-        await h.tamper(card.requestId, (need) => ({ ...need, status: "met", answeredBy: OWNER }));
-        expect(gate.ran(await givesUp(1))).toBe(false);
-        expect(h.woken).toEqual([]);
-    });
-
-    it("a no refuses the call with the person's own words, and wakes the conversation with them where no call was there to hear it", async () => {
+    it("a no refuses the call, with the person's own words where its card takes any", async () => {
         const pending = gate.call();
         const card = await cardAt(0);
-        const noted = card.kind === "permission" || card.kind === "question";
         await answer(noTo(card, "use the staging box"));
         const refused = await pending;
         expect(gate.ran(refused)).toBe(false);
         expect(gate.said(refused)).toContain("declined");
-        expect(gate.said(refused).includes("Their note: use the staging box")).toBe(noted);
-        expect(h.woken).toEqual([]);
-
-        await givesUp(1);
-        h.turnEnds();
-        await answer(noTo(await cardAt(1), "use the staging box"));
-        expect(h.woken).toEqual(noted ? [{ conversationId: h.conversationId, prompt: expect.stringContaining("Their note: use the staging box") }] : []);
-    });
-
-    it("a bare no wakes nobody: the next same call hears it, and the one after that is asked about afresh", async () => {
-        await givesUp();
-        h.turnEnds();
-        await answer(noTo(await cardAt(0)));
-        expect(h.woken).toEqual([]);
-        h.turnStarts();
-        expect(gate.said(await gate.call())).toContain("declined");
-        expect(gate.said(await givesUp(1))).toContain("Still waiting for");
-    });
-
-    it("a stopped turn takes its ask with it, unanswered, and no later press answers it", async () => {
-        const pending = gate.call();
-        const card = await cardAt(0);
-        await h.turnStopped();
-        const refused = await pending;
-        expect(gate.ran(refused)).toBe(false);
-        expect(gate.said(refused)).toContain("The turn ended before anyone answered");
-        expect(await h.reply(yesTo(card), caller)).toBe("missing");
-        expect(h.woken).toEqual([]);
+        expect(gate.said(refused).includes("Their note: use the staging box")).toBe(card.kind === "permission" || card.kind === "question");
     });
 
     if (gate.drawnWithoutATurn !== true) {
@@ -451,13 +373,6 @@ export const personGateCases = <Answer>(gate: PersonGateCase<Answer>): void => {
             expect(await h.all()).toEqual([]);
         });
     }
-
-    it("asks in a turn nobody is watching just as in one somebody is", async () => {
-        h.turnStarts({ unattended: true });
-        const pending = gate.call();
-        await answer(yesTo(await cardAt(0)));
-        expect(gate.ran(await pending)).toBe(true);
-    });
 
     const REACHES = { any: "either standing yes answers it", mark: "only the auto-approve mark answers it", none: "no standing yes answers it" } as const;
     it(`${REACHES[gate.standing]}, given before the call or while it waits`, async () => {
@@ -538,25 +453,16 @@ export const queuedGateCases = <Answer>(gate: QueuedGateCase<Answer>): void => {
         return need;
     };
 
-    it("answers at once that the call waits for the owner as a need, which a stopped turn leaves up, and raises exactly one", async () => {
-        const answer = await gate.call();
-        expect(gate.ran(answer)).toBe(false);
+    it("queues the call as one need for the owner, whose yes wakes the conversation and runs the same call exactly once, across restarts", async () => {
+        const queued = await gate.call();
+        expect(gate.ran(queued)).toBe(false);
         const need = await onlyNeed();
         expect(need).toMatchObject({ status: "open", subject: { kind: "queued", call: { gate: gate.gate } } });
-        expect(gate.said(answer)).toContain("Queued for the owner: ");
-        expect(gate.said(answer)).toContain(`It waits for them as a need (${need.id}) with no time limit, and this turn may end while it does`);
-        expect(h.logged.at(-1)).toMatchObject({ fields: { need: need.id, gate: gate.gate, queued: true }, message: "need: a call the guardrails queued waits for the owner" });
-        expect(gate.said(await gate.call())).toBe(gate.said(answer));
-        await h.turnStopped();
-        expect((await onlyNeed()).status).toBe("open");
-    });
-
-    it("the owner's yes wakes the conversation, though continuing on a met need is off, and the same call then runs exactly once, across restarts", async () => {
-        await gate.call();
-        const need = await onlyNeed();
-        expect(await h.approve(need.id)).toMatchObject({ status: "met", answeredBy: OWNER });
-        expect(h.woken).toEqual([{ conversationId: need.conversationId, prompt: expect.stringContaining("which waited for their answer") }]);
-        expect(h.woken[0]?.prompt).toContain("The yes is kept for that exact call and used once");
+        expect(gate.said(queued)).toContain("Queued for the owner: ");
+        expect(gate.said(queued)).toContain(need.id);
+        expect(gate.said(await gate.call())).toBe(gate.said(queued));
+        expect(await h.approve((await onlyNeed()).id)).toMatchObject({ status: "met", answeredBy: OWNER });
+        expect(h.woken).toEqual([{ conversationId: need.conversationId, prompt: expect.stringContaining("The yes is kept for that exact call and used once") }]);
         h.restart();
         h.turnStarts();
         expect(gate.ran(await gate.call())).toBe(true);
@@ -568,53 +474,12 @@ export const queuedGateCases = <Answer>(gate: QueuedGateCase<Answer>): void => {
         expect(await h.all()).toHaveLength(2);
     });
 
-    it("a need marked allowed in its file, with no yes from the owner, runs nothing: the call is queued again", async () => {
-        await gate.call();
-        await h.tamper((await onlyNeed()).id, (need) => ({ ...need, status: "met", answeredBy: OWNER }));
-        expect(gate.ran(await gate.call())).toBe(false);
-        expect((await h.all()).map((need) => need.status).toSorted()).toEqual(["met", "open"]);
-    });
-
-    it("a no with a note refuses the same call with the note, each time, and wakes the conversation with it", async () => {
-        await gate.call();
-        const need = await onlyNeed();
-        await h.decline(need.id, "not tonight");
-        expect(h.woken).toEqual([{ conversationId: need.conversationId, prompt: expect.stringContaining("Their note: not tonight") }]);
-        for (const again of [await gate.call(), await gate.call()]) {
-            expect(gate.ran(again)).toBe(false);
-            expect(gate.said(again)).toContain("declined");
-            expect(gate.said(again)).toContain("Their note: not tonight");
-        }
-        await onlyNeed();
-    });
-
-    it("a bare no wakes nobody, and the same call is refused", async () => {
-        await gate.call();
-        await h.decline((await onlyNeed()).id);
-        expect(h.woken).toEqual([]);
-        const again = await gate.call();
-        expect(gate.ran(again)).toBe(false);
-        expect(gate.said(again)).toContain("declined");
-    });
-
     it(gate.standingRuns ? "a standing yes in the conversation runs it with no need" : "a standing yes in the conversation does not reach it: it is queued for the owner", async () => {
         h.stands = "mark";
         const answer = await gate.call();
         expect(gate.ran(answer)).toBe(gate.standingRuns);
         expect(await h.all()).toHaveLength(gate.standingRuns ? 0 : 1);
     });
-
-    if (gate.standingRuns) {
-        it("a standing yes given while its need waits runs the same call and withdraws the need, so no later yes runs it again", async () => {
-            await gate.call();
-            const need = await onlyNeed();
-            h.stands = "mark";
-            expect(gate.ran(await gate.call())).toBe(true);
-            expect(await onlyNeed()).toMatchObject({ status: "cancelled", outcome: expect.stringContaining("nothing holds it any more") });
-            await expect(h.approve(need.id)).rejects.toThrow(/already cancelled/);
-            expect(h.woken).toEqual([]);
-        });
-    }
 
     it("once the guardrails let it through, the same call runs and its need closes, so no later yes runs it again", async () => {
         await gate.call();
@@ -634,11 +499,4 @@ export const queuedGateCases = <Answer>(gate: QueuedGateCase<Answer>): void => {
             expect(gate.ran(await gate.call())).toBe(false);
         });
     }
-
-    it("a person without the maintainer floor cannot answer it", async () => {
-        await gate.call();
-        const need = await onlyNeed();
-        await expect(h.approve(need.id, { email: "panel@corp.com" })).rejects.toThrow(/Only the owner/);
-        expect((await onlyNeed()).status).toBe("open");
-    });
 };

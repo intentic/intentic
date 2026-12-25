@@ -33,28 +33,16 @@ test("an automation acting for the owner, or as a service that limits nothing it
     await expect(refuseServiceMismatch(deps, automationConfig("fits", { runAs: "bot", actsAs: "poster", models: MODELS }))).resolves.toBeUndefined();
 });
 
-test("a service nobody wrote is refused, a sender rule's included", async () => {
-    await expect(refuseServiceMismatch(deps, automationConfig("ghost", { runAs: "ghost" }))).rejects.toThrow(
-        `no bot is called "ghost": pick one that exists, or leave it acting for the owner`,
-    );
-    const rule = automationConfig("rule", {
-        trigger: { kind: "listener", provider: "discord" },
-        senders: { rules: [{ ids: ["1"], runAs: "ghost" }], others: "ignore" },
-    });
-    await expect(refuseServiceMismatch(deps, rule)).rejects.toThrow(`no bot is called "ghost"`);
-});
-
-test("a role speaking through an account the service may not use is refused", async () => {
-    await expect(refuseServiceMismatch(deps, automationConfig("x", { runAs: "bot", actsAs: "tweeter" }))).rejects.toThrow(
-        `the role "Tweeter" speaks through "x-main", which the service "Marketing bot" may not use, so it could never use it there`,
-    );
-});
-
-test("models outside the service's AI accounts, or a pinned account outside them, are refused", async () => {
-    await expect(
-        refuseServiceMismatch(deps, automationConfig("codex", { runAs: "bot", models: [{ provider: "codex", model: "gpt-6.1-sol" }] })),
-    ).rejects.toThrow(`none of the models it may run on is an AI account the service "Marketing bot" may use; pick a model on one it may`);
-    await expect(refuseServiceMismatch(deps, automationConfig("pinned", { runAs: "bot", models: MODELS, account: "personal" }))).rejects.toThrow(
-        `the account it pays with is not one the service "Marketing bot" may use`,
-    );
+test.each<[string, Automation, string]>([
+    ["a service nobody wrote", automationConfig("ghost", { runAs: "ghost" }), `no bot is called "ghost"`],
+    [
+        "a sender rule naming one",
+        automationConfig("rule", { trigger: { kind: "listener", provider: "discord" }, senders: { rules: [{ ids: ["1"], runAs: "ghost" }], others: "ignore" } }),
+        `no bot is called "ghost"`,
+    ],
+    ["a role whose account the service may not use", automationConfig("x", { runAs: "bot", actsAs: "tweeter" }), `speaks through "x-main"`],
+    ["models outside the service's AI accounts", automationConfig("codex", { runAs: "bot", models: [{ provider: "codex", model: "gpt-6.1-sol" }] }), "none of the models"],
+    ["an account outside them", automationConfig("pinned", { runAs: "bot", models: MODELS, account: "personal" }), "the account it pays with"],
+])("%s is refused", async (_what, automation, refusal) => {
+    await expect(refuseServiceMismatch(deps, automation)).rejects.toThrow(refusal);
 });

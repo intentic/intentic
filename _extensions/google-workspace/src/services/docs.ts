@@ -1,4 +1,4 @@
-import { type Args, flag, positional, required } from "../cli/args.js";
+import { type Args, bool, flag, positional, required } from "../cli/args.js";
 import { type Command, type CommandContext, type CommandGroup, printJson } from "../cli/command.js";
 import { row } from "../cli/format.js";
 import { type GoogleDoc, documentText } from "../google/doc-text.js";
@@ -91,7 +91,7 @@ const replace: Command = {
                 requests: [
                     {
                         replaceAllText: {
-                            containsText: { text: required(ctx.args, "find"), matchCase: ctx.args.flags.has("case") },
+                            containsText: { text: required(ctx.args, "find"), matchCase: bool(ctx.args, "case") },
                             replaceText: flag(ctx.args, "with") ?? "",
                         },
                     },

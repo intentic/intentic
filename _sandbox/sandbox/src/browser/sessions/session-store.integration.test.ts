@@ -4,7 +4,6 @@ import { existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { lstat, mkdir, readlink, symlink, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
-import { WORKSPACE_ROOT } from "@intentic/constants";
 import { waitFor } from "@intentic/testing/bun";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import {
@@ -21,32 +20,15 @@ import {
     profileOwner,
     releaseProfileLock,
     sessionDir,
-    singletonHost,
 } from "./session-store.js";
 
 const tempRoot = (): string => mkdtempSync(join(tmpdir(), "browser-sess-"));
 
-test("sessionDir is the account's profile under .intentic/local/browser", () => {
-    const root = WORKSPACE_ROOT;
-    expect(sessionDir(root, "reddit")).toBe(join(root, ".intentic", "local", "browser", "reddit"));
-});
-
-test("hasSession flips on the connected marker; clearSession resets it", async () => {
-    const root = tempRoot();
-    expect(hasSession(root, "reddit")).toBe(false);
-    await markConnected(root, "reddit");
-    expect(hasSession(root, "reddit")).toBe(true);
-    // Per-account: connecting reddit doesn't connect x.
-    expect(hasSession(root, "x")).toBe(false);
-    await clearSession(root, "reddit");
-    expect(hasSession(root, "reddit")).toBe(false);
-});
-
 test("accounts of the same site connect, and disconnect, independently", async () => {
     const root = tempRoot();
-    expect(sessionDir(root, "reddit-work")).not.toBe(sessionDir(root, "reddit-personal"));
-
+    expect(hasSession(root, "reddit-work")).toBe(false);
     await markConnected(root, "reddit-work");
+    expect(hasSession(root, "reddit-work")).toBe(true);
     // Not born connected off the first account's login.
     expect(hasSession(root, "reddit-personal")).toBe(false);
 
@@ -60,16 +42,6 @@ test("accounts of the same site connect, and disconnect, independently", async (
     expect(existsSync(passkeyPath(root, "reddit-work"))).toBe(false);
     expect(hasSession(root, "reddit-personal")).toBe(true);
     expect(existsSync(passkeyPath(root, "reddit-personal"))).toBe(true);
-});
-
-test("the passkey store sits beside the profile and is cleared with the session", async () => {
-    const root = tempRoot();
-    expect(passkeyPath(root, "npmjs")).toBe(join(root, ".intentic", "local", "browser", "npmjs.passkeys.json"));
-    await markConnected(root, "npmjs");
-    await writeFile(passkeyPath(root, "npmjs"), JSON.stringify({ credentials: [] }));
-    expect(existsSync(passkeyPath(root, "npmjs"))).toBe(true);
-    await clearSession(root, "npmjs");
-    expect(existsSync(passkeyPath(root, "npmjs"))).toBe(false);
 });
 
 test("every set-aside copy of the passkey store goes where the store goes", async () => {
@@ -166,17 +138,13 @@ const lockProfile = async (dir: string, holder: string): Promise<void> => {
 
 const present = async (path: string): Promise<boolean> => (await lstat(path).catch(() => undefined)) !== undefined;
 
-test("singletonHost reads the hostname off a lock target, dashes in it included", () => {
-    expect(singletonHost("32d3b615cb2a-218466")).toBe("32d3b615cb2a");
-    expect(singletonHost("my-laptop-local-42")).toBe("my-laptop-local");
-    expect(singletonHost("no-pid-here")).toBeUndefined();
-    expect(singletonHost("-42")).toBeUndefined();
-});
-
 test("launchSessionDir clears a lock a previous container left, so Chromium doesn't refuse the profile", async () => {
     const root = tempRoot();
+    // A profile never opened has no lock to clear.
+    expect(await launchSessionDir(root, "fresh")).toBe(sessionDir(root, "fresh"));
     const dir = sessionDir(root, "identity");
-    await lockProfile(dir, "32d3b615cb2a-218466");
+    // A host name with dashes in it, before the pid's own.
+    await lockProfile(dir, "my-laptop-local-218466");
     await writeFile(join(dir, "Local State"), "{}");
 
     expect(await launchSessionDir(root, "identity")).toBe(dir);
@@ -195,11 +163,4 @@ test("launchSessionDir leaves a lock naming this host to Chromium, which can tel
     await launchSessionDir(root, "identity");
     expect(await readlink(join(dir, "SingletonLock"))).toBe(`${hostname()}-${process.pid}`);
     expect(await present(join(dir, "SingletonSocket"))).toBe(true);
-});
-
-test("launchSessionDir is a no-op on a profile never opened or not yet made", async () => {
-    const root = tempRoot();
-    expect(await launchSessionDir(root, "fresh")).toBe(sessionDir(root, "fresh"));
-    await mkdir(sessionDir(root, "unlocked"), { recursive: true });
-    expect(await launchSessionDir(root, "unlocked")).toBe(sessionDir(root, "unlocked"));
 });

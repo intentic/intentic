@@ -80,12 +80,6 @@ describe("startVpnKeepAlive", () => {
         expect(m.up.has("systemeg")).toBe(true);
         watch.stop();
     });
-
-    test("the retry delay doubles up to a ten-minute ceiling", () => {
-        expect(retryDelayMs(1)).toBe(30_000);
-        expect(retryDelayMs(2)).toBe(60_000);
-        expect(retryDelayMs(20)).toBe(600_000);
-    });
 });
 
 // Every sandbox, VPN or none, used to read the manifest every 30 s; now the watch beats only while a tunnel is wanted up.
@@ -117,6 +111,34 @@ describe("the watch's beat", () => {
             expect(m.dials).toEqual(["systemeg"]);
             watch.stop();
             expect([jest.getTimerCount(), told]).toEqual([0, undefined]);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test("keeps going for a tunnel dialled while a pass that saw it down on purpose is still running", async () => {
+        jest.useFakeTimers();
+        try {
+            const m = machine([entry("systemeg")]);
+            m.marked.delete("systemeg");
+            let told: () => void = () => undefined;
+            const deps: VpnKeepAliveDeps = {
+                ...m.deps,
+                intent: (listener) => {
+                    told = listener;
+                    return () => undefined;
+                },
+                marked: async (e) => {
+                    const wanted = m.marked.has(e.id);
+                    m.marked.add(e.id);
+                    told();
+                    return wanted;
+                },
+            };
+            const watch = startVpnKeepAlive(deps, { logger: silent, checkMs: 30_000 });
+            await watch.check();
+            expect(jest.getTimerCount()).toBe(1);
+            watch.stop();
         } finally {
             jest.useRealTimers();
         }

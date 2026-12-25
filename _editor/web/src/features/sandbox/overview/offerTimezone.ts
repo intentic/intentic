@@ -42,9 +42,3 @@ export const offerTimezone = async (sandboxKey: string): Promise<void> => {
         pending.delete(sandboxKey);
     }
 };
-
-/** Test seam: the per-sandbox latch is module state, which a second test would otherwise inherit. */
-export const resetTimezoneOffer = (): void => {
-    answered.clear();
-    pending.clear();
-};

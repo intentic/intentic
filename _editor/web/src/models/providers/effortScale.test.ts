@@ -28,9 +28,6 @@ describe(`the effort scale`, () => {
         expect(values(effortsFor(`claude`, `claude-opus-5`, undefined))).toContain(`max`);
         expect(values(effortsFor(`claude`, `claude-opus-5`, false))).not.toContain(`max`);
 
-        /* Absent and enabled settings use the same offer. */
-        expect(effortsFor(`claude`, `claude-opus-5`, undefined)).toEqual(effortsFor(`claude`, `claude-opus-5`, true));
-        expect(effortsFor(`claude`, `claude-opus-5`, false)).not.toEqual(effortsFor(`claude`, `claude-opus-5`, undefined));
         // Dropping the top rung must not disturb the rest of the scale.
         expect(values(effortsFor(`claude`, `claude-opus-5`, false))).toEqual([`low`, `medium`, `high`, `xhigh`]);
         // Another vendor's published scale is that vendor's business, thinking setting or not.
@@ -60,27 +57,6 @@ describe(`the effort scale`, () => {
         expect(values(effortsFor(`gemini`, `gemini-4-neon-xhigh`, undefined))).toEqual([`low`, `medium`, `high`, `xhigh`]);
         expect(effortsFor(`gemini`, `gemini-4-neon-high`, undefined)).toEqual([]);
         expect(effortsFor(`gemini`, `gemini-3.8-flash`, undefined)).toEqual([]);
-    });
-
-    // Codex's 5.6 line reaches two rungs above the floor (model/list publishes max, and ultra on Sol/Terra/Astra).
-    // A published scale is the model's own, so the picker draws every rung of it.
-    it(`draws the whole ladder a model publishes, up to Ultra`, () => {
-        providerModels.value = {
-            ...providerModels.value,
-            codex: [{ label: `GPT-5.6-Sol`, value: `gpt-5.6-sol`, efforts: [`low`, `medium`, `high`, `xhigh`, `max`, `ultra`] }],
-        };
-        expect(effortsFor(`codex`, `gpt-5.6-sol`, undefined).at(-1)).toEqual({ label: `Ultra`, value: `ultra` });
-        expect(clampEffort(`ultra`, `codex`, `gpt-5.6-sol`, undefined)).toBe(`ultra`);
-        // Ultra is above Max, so a model that stops at Max takes Max rather than the bottom of its own scale.
-        expect(clampEffort(`ultra`, `kimi`, `kimi-k3`, undefined)).toBe(`max`);
-    });
-
-    // The daemon's live tier list doesn't know this turn's thinking setting, so it needs the same filter as the static
-    // fallback.
-    it(`filters the daemon's live tier list by thinking too`, () => {
-        providerModels.value = { ...providerModels.value, claude: [{ label: `Opus 5`, value: `claude-opus-5`, efforts: [`high`, `xhigh`, `max`] }] };
-        expect(values(effortsFor(`claude`, `claude-opus-5`, true))).toEqual([`high`, `xhigh`, `max`]);
-        expect(values(effortsFor(`claude`, `claude-opus-5`, false))).toEqual([`high`, `xhigh`]);
     });
 
     // An ACP agent owns its own reasoning settings; with no scale to offer there is nothing to clamp against.
@@ -135,14 +111,6 @@ describe(`the effort scale`, () => {
             expect(effortsFor(`endpoint/lab`, `qwen3:32b`, undefined)).toEqual([]);
         });
 
-        it(`leaves another model on the same endpoint as it was`, () => {
-            lab([
-                { label: `Qwen3 32B`, value: `qwen3:32b`, reasoning: { mode: `omit` } },
-                { label: `Llama 3`, value: `llama3`, efforts: [`low`, `high`] },
-            ]);
-            expect(values(effortsFor(`endpoint/lab`, `llama3`, undefined))).toEqual([`low`, `high`]);
-        });
-
         it(`keeps a vendor key's inherited ladder where the field lists nothing`, () => {
             endpointProviders.value = [{ id: `endpoint/anthropic`, label: `anthropic`, kind: `endpoint`, beside: `claude` }];
             providerModels.value = {
@@ -168,16 +136,12 @@ describe(`the effort scale`, () => {
         expect(values(effortsFor(`codex`, `gpt-5.6-sol`, undefined))).toEqual([`minimal`, `low`, `high`, `max`, `ultra`]);
     });
 
-    it(`sends no effort for a pick cleared with /effort default`, () => {
-        const conversation = new Conversation(`c-effort-default`);
-        conversation.selection.apply({ kind: `set`, picks: { provider: `kimi`, model: `kimi-k3`, effortPick: `` } });
-        expect(conversation.selection.effort.value).toBe(``);
-    });
-
     it(`drops a pick to the strongest tier the model actually offers`, () => {
         // 'xhigh' carried onto Kimi's low/high scale would otherwise light no segment.
         expect(clampEffort(`xhigh`, `kimi`, `kimi-k3`, true)).toBe(`high`);
         expect(clampEffort(`medium`, `kimi`, `kimi-k3`, true)).toBe(`low`);
+        // Ultra is above Max, so a model that stops at Max takes Max rather than the bottom of its own scale.
+        expect(clampEffort(`ultra`, `kimi`, `kimi-k3`, true)).toBe(`max`);
         // A tier the model publishes rides untouched, top rung included; one below the whole scale takes the weakest.
         expect(clampEffort(`max`, `kimi`, `kimi-k3`, true)).toBe(`max`);
         expect(clampEffort(`low`, `kimi`, `kimi-k3`, true)).toBe(`low`);

@@ -116,28 +116,33 @@ export const appTargets = (repo: string, apps: readonly RepoApp[], repoWindows: 
 // One forwarded port's target id; the panel also forwards ports itself and needs to name what it made.
 export const portTargetId = (port: number): string => `port:${port}`;
 
-// A port on the runner a conversation runs on, previewed at an address of this sandbox's own (`ports.forward` with its
-// `runner`): `port:<runner>:<port>`, apart from this sandbox's own `port:<n>`. No list of this sandbox's names it, so the
-// target is built from the forward's answer (runnerPreviews.ts).
-export const runnerPortTargetId = (runner: string, port: number): string => `port:${runner}:${port}`;
-export const runnerPortTarget = (runner: string, port: number, url: string | undefined, detail?: string): PreviewTarget => ({
-    id: runnerPortTargetId(runner, port),
-    kind: `port`,
-    label: t(`preview.previewModel.port`, { port }),
-    detail: detail ?? runner,
+// What answers without the daemon having started it (a listening socket, a static page): up, and nothing to start or stop.
+const SERVED = {
     repo: undefined,
     app: undefined,
-    url,
     servers: [],
     running: true,
     healthy: true,
-    session: undefined,
     startable: false,
     installed: true,
     launch: undefined,
     runs: undefined,
     builds: false,
     windows: [],
+} satisfies Partial<PreviewTarget>;
+
+// A port on the runner a conversation runs on, previewed at an address of this sandbox's own (`ports.forward` with its
+// `runner`): `port:<runner>:<port>`, apart from this sandbox's own `port:<n>`. No list of this sandbox's names it, so the
+// target is built from the forward's answer (runnerPreviews.ts).
+export const runnerPortTargetId = (runner: string, port: number): string => `port:${runner}:${port}`;
+export const runnerPortTarget = (runner: string, port: number, url: string | undefined, detail?: string): PreviewTarget => ({
+    ...SERVED,
+    id: runnerPortTargetId(runner, port),
+    kind: `port`,
+    label: t(`preview.previewModel.port`, { port }),
+    detail: detail ?? runner,
+    url,
+    session: undefined,
 });
 
 const LOOPBACK = new Set([`localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]`]);
@@ -163,25 +168,14 @@ export const portTargets = (ports: readonly PortSummary[]): PreviewTarget[] =>
     ports
         .filter((port) => (port.forwarded && port.previewUrl !== undefined) || port.job !== undefined)
         .map((port) => ({
+            ...SERVED,
             id: portTargetId(port.port),
             kind: `port`,
             label: t(`preview.previewModel.port`, { port: port.port }),
             // What's answering there: the agent's own words for the job that serves it, else the daemon's (ports/port-identity.ts).
             detail: port.job?.label ?? port.title,
-            repo: undefined,
-            app: undefined,
             url: port.previewUrl,
-            servers: [],
-            // A listening socket is the running server; nothing here to start or stop.
-            running: true,
-            healthy: true,
             session: port.session,
-            startable: false,
-            installed: true,
-            launch: undefined,
-            runs: undefined,
-            builds: false,
-            windows: [],
             ...(port.job === undefined ? {} : { job: { conversationId: port.job.conversationId, jobId: port.job.jobId, port: port.port } }),
         }));
 
@@ -193,23 +187,13 @@ export const publicTarget = (files: readonly PublicFile[]): PreviewTarget | unde
     return page === undefined
         ? undefined
         : {
+              ...SERVED,
               id: `public`,
               kind: `public`,
               label: t(`preview.previewModel.publicSite`),
               detail: undefined,
-              repo: undefined,
-              app: undefined,
               url: page.url,
-              servers: [],
-              running: true,
-              healthy: true,
               session: undefined,
-              startable: false,
-              installed: true,
-              launch: undefined,
-              runs: undefined,
-              builds: false,
-              windows: [],
           };
 };
 
@@ -256,27 +240,17 @@ export const pickTarget = (targets: readonly PreviewTarget[], selectedId: string
     );
 };
 
-// The status bar's half: same builders as the panel, minus the apps fan-out, so the chip never promises what the panel
-// can't show.
-export const barTargets = (panels: readonly PanelSummary[], ports: readonly PortSummary[], publicFiles: readonly PublicFile[]): PreviewTarget[] =>
-    mergeTargets(repoTargets(panels), [], portTargets(ports), publicTarget(publicFiles));
+// The status bar's half: what is actually answering right now, off the panel's own builders, minus the apps fan-out and the
+// outbox's page, which is always there. Its count is the bar's, and whether its chip shows.
+const healthyServers = (panels: readonly PanelSummary[], ports: readonly PortSummary[]): PreviewTarget[] =>
+    [...repoTargets(panels), ...portTargets(ports)].filter((target) => target.healthy);
 
-// How many previewable things are actually answering right now: the status bar's count, and whether its chip shows.
-const healthyServers = (panels: readonly PanelSummary[], ports: readonly PortSummary[], publicFiles: readonly PublicFile[]): PreviewTarget[] =>
-    barTargets(panels, ports, publicFiles).filter((target) => target.healthy && target.kind !== `public`);
-
-export const previewHealthyCount = (panels: readonly PanelSummary[], ports: readonly PortSummary[], publicFiles: readonly PublicFile[]): number =>
-    healthyServers(panels, ports, publicFiles).length;
+export const previewHealthyCount = (panels: readonly PanelSummary[], ports: readonly PortSummary[]): number => healthyServers(panels, ports).length;
 
 // Of those, how many a tab of the Browsers view is showing: the chip's number, so closing an app's tab takes it off the
 // count while its server, which a closed tab never stops, keeps the chip there. A tab on one of a monorepo's apps
 // shows its repo's row, which is the one the bar lists.
-export const previewOpenCount = (
-    panels: readonly PanelSummary[],
-    ports: readonly PortSummary[],
-    publicFiles: readonly PublicFile[],
-    tabIds: readonly string[],
-): number =>
-    healthyServers(panels, ports, publicFiles).filter(
+export const previewOpenCount = (panels: readonly PanelSummary[], ports: readonly PortSummary[], tabIds: readonly string[]): number =>
+    healthyServers(panels, ports).filter(
         (target) => tabIds.includes(target.id) || (target.repo !== undefined && tabIds.some((id) => id.startsWith(`app:${target.repo}/`))),
     ).length;

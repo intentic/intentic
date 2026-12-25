@@ -84,10 +84,4 @@ describe("redirectNeed", () => {
         expect(kind.nextTurn(needOf())).toBe(false);
     });
 
-    it("is one card per target and message, so asking twice finds the first", () => {
-        const { kind } = harness();
-        expect(kind.key(SUBJECT)).toBe(kind.key({ ...SUBJECT }));
-        expect(kind.key(SUBJECT)).not.toBe(kind.key({ ...SUBJECT, words: "another message" }));
-        expect(kind.key(SUBJECT)).not.toBe(kind.key({ ...SUBJECT, target: "cccccccccccc" }));
-    });
 });

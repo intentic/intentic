@@ -46,7 +46,7 @@ export interface RepoDeclaration {
 }
 
 /** Where the declaration lives, relative to the workspace; the path a screen shows whether or not the file exists. */
-export const repoChecksPath = (repo: string): string => (repo === "root" ? REPO_CHECKS_FILE : `${repo}/${REPO_CHECKS_FILE}`);
+const repoChecksPath = (repo: string): string => (repo === "root" ? REPO_CHECKS_FILE : `${repo}/${REPO_CHECKS_FILE}`);
 
 // Over the checks as parsed, not the file's bytes: formatting a declaration must not read as a changed one, and a
 // reordered list must, since order is the order they run in.
@@ -140,7 +140,7 @@ export const agreedChecks = (adopted: Readonly<Record<string, string>>, declarat
 
 /** Whether everything a repository declares now is something the owner said yes to, as it stands or check by check in
  *  an earlier version (agreedChecks). One that declares nothing that can run has nothing to adopt. */
-export const isAdopted = (adopted: Readonly<Record<string, string>>, declaration: RepoDeclaration, earlier: readonly (readonly RepoCheck[])[] = []): boolean => {
+const isAdopted = (adopted: Readonly<Record<string, string>>, declaration: RepoDeclaration, earlier: readonly (readonly RepoCheck[])[] = []): boolean => {
     const agreed = agreedChecks(adopted, declaration, earlier);
     return declaration.checks.some((check) => check.when !== "land") && declaration.checks.every((check, index) => check.when === "land" || agreed[index] === true);
 };

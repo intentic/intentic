@@ -53,7 +53,7 @@ export const syncSshPorts = (sandboxId: string, environment: SyncEnvironment = s
 // The socket URL for a resolved base, ws-scheme, at the transport route. One prefix swap covers both
 // `https://`→`wss://` and the loopback shortcut's plain `http://`→`ws://`, since the trailing `s` (or lack of it)
 // survives either way.
-export const sshSocketUrl = (base: string): string => `${base.replace(/\/$/, "").replace(/^http/, "ws")}/system/sync/ssh`;
+const sshSocketUrl = (base: string): string => `${base.replace(/\/$/, "").replace(/^http/, "ws")}/system/sync/ssh`;
 
 // TCP accept always succeeds locally, so an unreachable sandbox fails only inside a WebSocket that may never
 // resolve, stalling ssh and everything waiting on it. Short, since a healthy sandbox settles under a second and

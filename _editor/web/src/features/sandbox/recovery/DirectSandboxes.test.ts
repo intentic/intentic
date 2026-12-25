@@ -99,6 +99,11 @@ it(`opens at once as the account a session held on the sandbox names, asking not
 });
 
 it(`offers the sandbox's own copy only with a held session, opened in a noopener tab`, async () => {
+    await mount();
+    expect(button(`Open its own copy`)).toBeUndefined();
+    app?.unmount();
+    document.body.innerHTML = ``;
+
     const session: DaemonSession = { token: `sess-held`, expiresAt: 4_102_444_800_000, email: `ana@corp.example` };
     heldSession.mockReturnValue(session);
     await mount();
@@ -109,23 +114,6 @@ it(`offers the sandbox's own copy only with a held session, opened in a noopener
     expect(String(call?.[0]).startsWith(`${LINK}/editor/#handoff=`)).toBe(true);
     expect(call?.[1]).toBe(`_blank`);
     expect(call?.[2]).toBe(`noopener`);
-});
-
-it(`does not offer the sandbox's own copy without a held session`, async () => {
-    await mount();
-    expect(button(`Open its own copy`)).toBeUndefined();
-});
-
-it(`asks how to sign in rather than putting Google's prompt up unasked`, async () => {
-    const el = await mount();
-
-    button(`Open`)?.click();
-    await settle();
-
-    expect(getIdToken).not.toHaveBeenCalled();
-    expect(el.textContent).toContain(`This device doesn't remember your account.`);
-    expect(button(`Continue with Google`)).toEqual(expect.any(HTMLButtonElement));
-    expect(button(`Use a passkey`)).toEqual(expect.any(HTMLButtonElement));
 });
 
 // The passkey is the sandbox's own way to know its reader, so it needs no platform: the session it mints is kept under

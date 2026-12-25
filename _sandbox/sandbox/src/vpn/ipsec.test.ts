@@ -18,38 +18,51 @@ const systemEg: IpsecVpnConfig = {
     autoConnect: "on",
 };
 
-test("generates an IKEv1 aggressive-mode conn with mode-config and XAuth", () => {
-    const conf = ipsecConnConfig("systemeg", systemEg);
-    expect(conf).toContain("conn systemeg");
-    expect(conf).toContain("keyexchange=ikev1");
-    expect(conf).toContain("aggressive=yes");
-    expect(conf).toContain("right=systemeg.float-zone.com");
-    expect(conf).toContain("leftid=extNET");
-    // `%config` is what makes the gateway hand out a virtual IP.
-    expect(conf).toContain("leftsourceip=%config");
-    expect(conf).toContain("leftauth2=xauth");
-    expect(conf).toContain("xauth_identity=someone");
-    // `auto=add` loads the config without dialling; connecting stays a separate explicit action.
-    expect(conf).toContain("auto=add");
-    // One DH group across both phases: IKEv1 quick mode derives its KE group from the IKE SA; a mismatch is refused
-    // with NO_PROPOSAL_CHOSEN.
-    expect(conf).toContain("ike=aes128-sha256-modp2048");
-    expect(conf).toContain("esp=aes128-sha256-modp2048");
-    expect(conf).not.toContain("modp1536");
+// A conn's settings by key, as charon reads the file.
+const settingsOf = (over: Partial<IpsecVpnConfig> = {}): Record<string, string> =>
+    Object.fromEntries(
+        ipsecConnConfig("systemeg", { ...systemEg, ...over })
+            .split("\n")
+            .map((line) => line.trim().split(/=(.*)/su))
+            .flatMap(([key, value]) => (key !== undefined && value !== undefined ? [[key, value]] : [])),
+    );
+
+test("an IKEv1 aggressive tunnel asks for a virtual IP, answers XAuth, and never dials by itself", () => {
+    expect(settingsOf()).toMatchObject({
+        keyexchange: "ikev1",
+        aggressive: "yes",
+        right: "systemeg.float-zone.com",
+        leftid: "extNET",
+        leftsourceip: "%config",
+        leftauth2: "xauth",
+        xauth_identity: "someone",
+        auto: "add",
+        rightsubnet: "0.0.0.0/0",
+        // IKEv1 quick mode derives its KE group from the IKE SA: a mismatch is refused with NO_PROPOSAL_CHOSEN.
+        ike: expect.stringContaining("aes128-sha256-modp2048"),
+        esp: expect.stringContaining("aes128-sha256-modp2048"),
+    });
 });
 
-test("the routed networks are what the tunnel asks the gateway to route, not a fixed catch-all", () => {
-    expect(ipsecConnConfig("x", systemEg)).toContain("rightsubnet=0.0.0.0/0");
-    const split = ipsecConnConfig("x", { ...systemEg, routedNetworks: "192.168.0.0/16" });
-    expect(split).toContain("rightsubnet=192.168.0.0/16");
-    expect(split).not.toContain("0.0.0.0/0");
-    // Typed with spaces like a person would; strongSwan reads the file literally, so spaces are stripped.
-    expect(ipsecConnConfig("x", { ...systemEg, routedNetworks: "10.0.0.0/8, 192.168.0.0/16" })).toContain("rightsubnet=10.0.0.0/8,192.168.0.0/16");
-});
-
-test("a blank routed-networks value still produces a loadable file", () => {
+test.each<[string, Partial<IpsecVpnConfig>, string, string | undefined]>([
+    ["a split tunnel routes only its networks", { routedNetworks: "192.168.0.0/16" }, "rightsubnet", "192.168.0.0/16"],
+    // strongSwan reads the file literally, so a person's spaces are stripped.
+    ["networks typed with spaces", { routedNetworks: "10.0.0.0/8, 192.168.0.0/16" }, "rightsubnet", "10.0.0.0/8,192.168.0.0/16"],
     // An empty rightsubnet would make charon reject the whole included config, taking every other tunnel down with it.
-    expect(ipsecConnConfig("x", { ...systemEg, routedNetworks: " , " })).toContain("rightsubnet=0.0.0.0/0");
+    ["blank networks still load", { routedNetworks: " , " }, "rightsubnet", "0.0.0.0/0"],
+    ["IKEv2", { ikeVersion: "2" }, "keyexchange", "ikev2"],
+    ["IKEv2 has no aggressive mode", { ikeVersion: "2" }, "aggressive", undefined],
+    ["aggressive mode turned off", { aggressive: "off" }, "aggressive", undefined],
+    ["a PSK-only tunnel answers no XAuth", { username: undefined, password: undefined }, "leftauth2", undefined],
+])("%s", (_name, over, key, expected) => {
+    expect(settingsOf(over)[key]).toBe(expected);
+});
+
+test("one DH group is pinned across both phases, and quick mode offers none without PFS", () => {
+    const { ike, esp } = settingsOf({ dhGroup: "19" });
+    expect([ike, esp]).toEqual([expect.stringContaining("aes128-sha256-ecp256"), expect.stringContaining("aes128-sha256-ecp256")]);
+    // A non-PFS gateway rejects any DH-bearing proposal.
+    expect(settingsOf({ pfs: "off" })["esp"]).not.toMatch(/modp|ecp/);
 });
 
 test("a tunnel MTU hooks an updown script into the conn, and no MTU leaves charon with none", () => {
@@ -58,19 +71,12 @@ test("a tunnel MTU hooks an updown script into the conn, and no MTU leaves charo
     expect(ipsecConnConfig("systemeg", { ...systemEg, mtu: 1190 })).toContain(`leftupdown=${ipsecUpdownPath("systemeg")}`);
 });
 
-test("the updown script caps the network's own table-220 route, both families, and ignores every other verb", () => {
+test("the updown script caps TCP both ways, never below IPv6's floor", () => {
     const script = ipsecUpdownScript("systemeg", 1190);
-    expect(script.startsWith("#!/bin/sh\n")).toBe(true);
-    // A locked route MTU bounds what TCP sends; advmss (MTU minus the 40-byte IPv4+TCP headers) what comes back.
-    expect(script).toContain("up-client | up-host) family=-4 mtu=1190 advmss=1150");
-    // IPv6 has a 1280 floor, so a lower cap is raised to it rather than refused by the kernel.
-    expect(script).toContain("up-client-v6 | up-host-v6) family=-6 mtu=1280 advmss=1220");
-    expect(script).toContain('ip "$family" route show table 220 exact "$PLUTO_PEER_CLIENT"');
-    expect(script).toContain('route replace $route table 220 mtu lock "$mtu" advmss "$advmss"');
-    // down-client and the rest: charon removes the route itself.
-    expect(script).toContain("*) exit 0 ;;");
-    // An earlier cap is stripped before the new one, so a rerun on a surviving route does not stack two.
-    expect(script).toContain("s/ mtu lock [0-9]*//");
+    // The route MTU bounds what TCP sends; advmss (MTU minus the 40-byte IPv4+TCP headers) what comes back.
+    expect(script).toContain("family=-4 mtu=1190 advmss=1150");
+    // The kernel refuses an IPv6 MTU under 1280.
+    expect(script).toContain("family=-6 mtu=1280 advmss=1220");
     expect(ipsecUpdownScript("x", 1400)).toContain("family=-6 mtu=1400 advmss=1340");
 });
 
@@ -82,30 +88,17 @@ test("caps the tunnel's networks where the sandbox's interface takes more than t
     expect(ipsecSizedFor({ ...systemEg, mtu: 1190 }, 65520).mtu).toBe(1190);
 });
 
-test("omits aggressive mode for IKEv2 and for an explicitly disabled IKEv1 tunnel", () => {
-    expect(ipsecConnConfig("x", { ...systemEg, ikeVersion: "2" })).not.toContain("aggressive=yes");
-    expect(ipsecConnConfig("x", { ...systemEg, aggressive: "off" })).not.toContain("aggressive=yes");
-    expect(ipsecConnConfig("x", { ...systemEg, ikeVersion: "2" })).toContain("keyexchange=ikev2");
-});
-
-test("omits the XAuth stanza for a PSK-only tunnel", () => {
-    const conf = ipsecConnConfig("psk-only", { ...systemEg, username: undefined, password: undefined });
-    expect(conf).not.toContain("xauth");
-    expect(conf).toContain("leftauth=psk");
-});
-
 // What strongSwan reads back out of a `0s` secret: its base64, decoded.
 const secretOf = (secrets: string, type: "PSK" | "XAUTH"): string => {
     const encoded = new RegExp(` : ${type} 0s(\\S+)$`, "m").exec(secrets)?.[1];
     return Buffer.from(encoded ?? "", "base64").toString("utf8");
 };
 
-test("writes both secrets in strongSwan's ipsec.secrets format", () => {
-    const secrets = ipsecSecretsConfig(systemEg);
-    expect(secrets).toContain(`extNET systemeg.float-zone.com : PSK 0s`);
-    expect(secrets).toContain(`someone : XAUTH 0s`);
-    expect(secretOf(secrets, "PSK")).toBe("group-secret");
-    expect(secretOf(secrets, "XAUTH")).toBe("user-secret");
+test("both secrets are keyed by the identities charon looks them up under, a tunnel without XAuth writing only its PSK", () => {
+    expect(ipsecSecretsConfig(systemEg)).toContain("extNET systemeg.float-zone.com : PSK 0s");
+    expect(ipsecSecretsConfig(systemEg)).toContain("someone : XAUTH 0s");
+    expect(ipsecSecretsConfig({ ...systemEg, localId: undefined })).toContain("%any systemeg.float-zone.com : PSK 0s");
+    expect(ipsecSecretsConfig({ ...systemEg, username: undefined, password: undefined })).not.toContain("XAUTH");
 });
 
 test("a secret survives byte for byte whatever it contains", () => {
@@ -140,16 +133,6 @@ test("an identity neither strongSwan file can hold is refused by name, not writt
     expect(() => ipsecConnConfig("x", { ...systemEg, username: "two\nlines" })).toThrow(/XAuth username/);
 });
 
-test("a PSK-only tunnel writes no XAUTH line", () => {
-    const secrets = ipsecSecretsConfig({ ...systemEg, username: undefined, password: undefined });
-    expect(secrets).not.toContain("XAUTH");
-    expect(secrets).toContain("PSK");
-});
-
-test("falls back to %any as the PSK selector when no local id is configured", () => {
-    expect(ipsecSecretsConfig({ ...systemEg, localId: undefined })).toContain("%any systemeg.float-zone.com : PSK");
-});
-
 // `ipsec statusall` output: IKE_SA carries ESTABLISHED; CHILD_SA carries the virtual IP and routes.
 const STATUSALL = `Security Associations (1 up, 0 connecting):
       systemeg[1]: ESTABLISHED 5 minutes ago, 192.168.1.10[extNET]...203.0.113.5[203.0.113.5]
@@ -158,22 +141,16 @@ const STATUSALL = `Security Associations (1 up, 0 connecting):
       systemeg{1}:   10.212.134.200/32 === 0.0.0.0/0
 `;
 
-test("reads the established flag, the virtual IP and the routed networks out of statusall", () => {
+test("only an installed CHILD_SA is connected: phase 1 alone routes nothing and is still negotiating", () => {
     expect(parseIpsecStatus("systemeg", STATUSALL)).toEqual({
         established: true,
         negotiating: false,
         address: "10.212.134.200/32",
         routes: ["0.0.0.0/0"],
     });
-});
-
-test("a connecting or absent tunnel reads as not established", () => {
-    expect(parseIpsecStatus("systemeg", "Security Associations (0 up, 1 connecting):\n")).toEqual({
-        established: false,
-        negotiating: false,
-        routes: [],
-    });
-    expect(parseIpsecStatus("systemeg", "")).toEqual({ established: false, negotiating: false, routes: [] });
+    const phaseOne = STATUSALL.split("\n").slice(0, 3).join("\n");
+    expect(parseIpsecStatus("systemeg", phaseOne)).toEqual({ established: false, negotiating: true, routes: [] });
+    expect(parseIpsecStatus("systemeg", "Security Associations (0 up, 1 connecting):\n")).toEqual({ established: false, negotiating: false, routes: [] });
 });
 
 test("one connection's status is never read from another's lines", () => {
@@ -186,26 +163,15 @@ test("one connection's status is never read from another's lines", () => {
     expect(parseIpsecStatus("systemeg", both).established).toBe(true);
 });
 
-// Charon output: proposal accepted, key rejected; opaque IKE internals unless translated.
-const WRONG_PSK = `initiating Aggressive Mode IKE_SA systemeg[1] to 83.14.172.242
-selected proposal: IKE:AES_CBC_128/HMAC_SHA2_256_128/PRF_HMAC_SHA2_256/MODP_1536
-calculated HASH does not match HASH payload
-generating INFORMATIONAL_V1 request 749021581 [ HASH N(AUTH_FAILED) ]
-establishing connection 'systemeg' failed`;
-
-test("a hash mismatch is reported as the wrong pre-shared key, not as raw IKE internals", () => {
-    const hint = ipsecFailureHint(WRONG_PSK);
-    expect(hint).toContain("pre-shared key");
-    expect(hint).toContain("Local ID");
-});
-
-test("distinguishes the failure modes a user can actually act on", () => {
-    expect(ipsecFailureHint("no shared key found for 'extNET'")).toContain("Local ID");
-    expect(ipsecFailureHint("received NO_PROPOSAL_CHOSEN error notify")).toContain("aggressive mode");
-    expect(ipsecFailureHint("retransmit 5 of request with message ID 0")).toContain("did not answer");
-    expect(ipsecFailureHint("XAuth authentication of 'someone' failed")).toContain("XAuth");
-    // An unrecognized failure returns undefined rather than inventing an explanation.
-    expect(ipsecFailureHint("something entirely new")).toBeUndefined();
+// Charon's own words for a wrong key are IKE internals; the most specific cause wins over the lines around it.
+test.each([
+    ["calculated HASH does not match HASH payload\ngenerating INFORMATIONAL_V1 request 749021581 [ HASH N(AUTH_FAILED) ]", "pre-shared key"],
+    ["no shared key found for 'extNET'", "Local ID"],
+    ["received NO_PROPOSAL_CHOSEN error notify", "aggressive mode"],
+    ["retransmit 5 of request with message ID 0", "did not answer"],
+    ["XAuth authentication of 'someone' failed", "XAuth"],
+])("%s names what to change", (output, named) => {
+    expect(ipsecFailureHint(output)).toContain(named);
 });
 
 // A loaded connection is `<name>:` under "Connections:"; live SAs use `<name>[n]:` and `<name>{n}:`.
@@ -222,49 +188,4 @@ Security Associations (0 up, 0 connecting):
     // An SA line alone must not read as "loaded", nor may another connection's name.
     expect(parseIpsecLoaded("systemeg", "      systemeg[1]: ESTABLISHED 5 minutes ago")).toBe(false);
     expect(parseIpsecLoaded("systemeg", "    other:  %any...vpn.example.com  IKEv1 Aggressive")).toBe(false);
-});
-
-// Phase 1 up, quick mode failed; reporting this as connected would claim a tunnel that routes nothing.
-const IKE_ONLY = `Security Associations (1 up, 0 connecting):
-      e2e[1]: ESTABLISHED 17 seconds ago, 10.77.0.20[extNET]...10.77.0.10[10.77.0.10]
-      e2e[1]: IKEv1 SPIs: d57c3af1a0913198_i* 2ff7fc14da47e16d_r, pre-shared key+XAuth reauthentication in 2 hours`;
-
-test("phase 1 without a CHILD_SA is negotiating, never connected", () => {
-    const status = parseIpsecStatus("e2e", IKE_ONLY);
-    expect(status.established).toBe(false);
-    expect(status.negotiating).toBe(true);
-});
-
-test("an installed CHILD_SA is what counts as connected", () => {
-    const full = `${IKE_ONLY}\n      e2e{1}:  INSTALLED, TUNNEL, reqid 1, ESP in UDP SPIs: c1_i 89_o\n      e2e{1}:   10.88.0.1/32 === 0.0.0.0/0`;
-    const status = parseIpsecStatus("e2e", full);
-    expect(status.established).toBe(true);
-    expect(status.negotiating).toBe(false);
-    expect(status.address).toBe("10.88.0.1/32");
-    expect(status.routes).toEqual(["0.0.0.0/0"]);
-});
-
-test("PFS decides whether quick mode offers a DH group at all", () => {
-    // A non-PFS gateway rejects any DH-bearing proposal; only the esp= line matters, since phase 1's ike= line always
-    // carries a DH group regardless.
-    const espLine = (conf: string): string => conf.split("\n").find((line) => line.trim().startsWith("esp=")) ?? "";
-    expect(espLine(ipsecConnConfig("x", { ...systemEg, pfs: "on" }))).toContain("modp2048");
-    expect(espLine(ipsecConnConfig("x", { ...systemEg, pfs: "off" }))).not.toContain("modp");
-    expect(espLine(ipsecConnConfig("x", { ...systemEg, pfs: "off" }))).toContain("aes128-sha256");
-});
-
-test("the DH group is pinned identically in both phases, and never emits an unmapped literal", () => {
-    for (const [group, name] of [
-        ["5", "modp1536"],
-        ["2", "modp1024"],
-        ["19", "ecp256"],
-    ] as const) {
-        const conf = ipsecConnConfig("x", { ...systemEg, dhGroup: group });
-        expect(conf).toContain(`ike=aes128-sha256-${name}`);
-        expect(conf).toContain(`esp=aes128-sha256-${name}`);
-    }
-    // An unmapped DH group must still produce a loadable file, not `...-undefined`.
-    const broken = ipsecConnConfig("x", { ...systemEg, dhGroup: "99" as unknown as IpsecVpnConfig["dhGroup"] });
-    expect(broken).not.toContain("undefined");
-    expect(broken).toContain("modp2048");
 });

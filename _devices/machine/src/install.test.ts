@@ -13,130 +13,91 @@ import {
 } from "./install.js";
 import type { UpgradeOutcome } from "./upgrade.js";
 
-const io = (
-    overrides: Partial<SelfUpdateIo> & { outcome?: UpgradeOutcome } = {},
-): { io: SelfUpdateIo; upgraded: () => boolean; reexeced: () => readonly string[] | undefined; reexecedAs: () => string | undefined } => {
-    let ran = false;
-    let reexecArgs: readonly string[] | undefined;
-    let reexecVersion: string | undefined;
+const io = ({ outcome = { kind: "current", version: "1.2.3" }, ...overrides }: Partial<SelfUpdateIo> & { outcome?: UpgradeOutcome } = {}) => {
+    const seen = { upgraded: false, reexec: undefined as { readonly args: readonly string[]; readonly version: string } | undefined, said: [] as string[] };
     const built: SelfUpdateIo = {
-        installed: overrides.installed ?? "1.2.3",
-        installedAgent: overrides.installedAgent ?? (() => true),
-        upgrade:
-            overrides.upgrade ??
-            (async () => {
-                ran = true;
-                return await Promise.resolve(overrides.outcome ?? { kind: "current", version: "1.2.3" });
-            }),
-        reexec:
-            overrides.reexec ??
-            ((args, version): never => {
-                reexecArgs = args;
-                reexecVersion = version;
-                // The real one replaces the process; the test one has to stop the caller the same way.
-                throw new Error("reexec");
-            }),
-        checkedCurrent: overrides.checkedCurrent ?? (async () => await Promise.resolve(undefined)),
-        rememberCurrent: overrides.rememberCurrent ?? (async () => await Promise.resolve()),
+        installed: "1.2.3",
+        installedAgent: () => true,
+        upgrade: async () => {
+            seen.upgraded = true;
+            return outcome;
+        },
+        reexec: (args, version): never => {
+            seen.reexec = { args, version };
+            // The real one replaces the process; the test one has to stop the caller the same way.
+            throw new Error("reexec");
+        },
+        ...overrides,
     };
-    return { io: built, upgraded: () => ran, reexeced: () => reexecArgs, reexecedAs: () => reexecVersion };
+    return { io: built, seen, say: (line: string) => void seen.said.push(line) };
 };
 
 describe("selfUpdateBeforeSetup", () => {
-    // (2026-11-20, intentic#49) An updated build the PC would not start used to end the setup with nothing paired.
-    it("goes on with the build it has when the updated one cannot be started", async () => {
-        const said: string[] = [];
-        const t = io({ outcome: { kind: "upgraded", from: "1.2.3", to: "1.3.0" }, reexec: () => "spawn EACCES" });
-        await selfUpdateBeforeSetup(t.io, {}, ["setup"], (line) => void said.push(line));
-        expect(said.at(-1)).toBe("Couldn't start the updated agent (spawn EACCES); continuing with 1.2.3.");
-    });
-
-    // The same variable marks setup's own re-exec and one leg of a machine-wide upgrade: either is already an update.
-    it("skips under the re-exec guard, so an updated agent never updates again", async () => {
-        const t = io();
-        await selfUpdateBeforeSetup(t.io, { [UPGRADE_ENV]: "1.3.0" }, ["device", "setup"], () => undefined);
-        expect(t.upgraded()).toBe(false);
-    });
-
-    it("never replaces a source build under whoever is dogfooding it", async () => {
-        const t = io({ installed: "0.0.0" });
-        await selfUpdateBeforeSetup(t.io, {}, ["device", "setup"], () => undefined);
-        expect(t.upgraded()).toBe(false);
-    });
-
-    it("leaves a dev run (node dist/cli.js, AGENT_BIN) entirely alone", async () => {
-        const t = io({ installedAgent: () => false });
-        await selfUpdateBeforeSetup(t.io, {}, ["device", "setup"], () => undefined);
-        expect(t.upgraded()).toBe(false);
-    });
+    const args = ["device", "setup", "--url", "https://s.example", "--pair", "p"];
 
     it("re-execs the new agent with the same argv after an actual update", async () => {
         const t = io({ outcome: { kind: "upgraded", from: "1.2.3", to: "1.3.0" } });
-        const args = ["device", "setup", "--url", "https://s.example", "--pair", "p"];
-        await expect(selfUpdateBeforeSetup(t.io, {}, args, () => undefined)).rejects.toThrow("reexec");
-        expect(t.reexeced()).toEqual(args);
-        // Carried to the re-exec, which is how that run knows to bring the rest of the PC to the same release.
-        expect(t.reexecedAs()).toBe("1.3.0");
+        await expect(selfUpdateBeforeSetup(t.io, {}, args, t.say)).rejects.toThrow("reexec");
+        // The version is carried to the re-exec, which is how that run knows to bring the rest of the PC to the same release.
+        expect(t.seen.reexec).toEqual({ args, version: "1.3.0" });
     });
 
-    it("notes a failed update and continues — the pairing token expires, the enrollment must not", async () => {
-        const installed = "1.2.3";
-        const reason = "the download failed";
-        const lines: string[] = [];
-        const t = io({ installed, outcome: { kind: "failed", reason } });
-        await selfUpdateBeforeSetup(t.io, {}, ["sync", "setup"], (line) => lines.push(line));
-        expect(t.reexeced()).toBeUndefined();
-        const joined = lines.join("\n");
-        expect(joined).toContain(installed);
-        expect(joined).toContain(reason);
+    // (2026-11-20, intentic#49) An updated build the PC would not start used to end the setup with nothing paired.
+    it("goes on with the build it has when the updated one cannot be started", async () => {
+        const t = io({ outcome: { kind: "upgraded", from: "1.2.3", to: "1.3.0" }, reexec: () => "spawn EACCES" });
+        await selfUpdateBeforeSetup(t.io, {}, args, t.say);
+        expect(t.seen.said.at(-1)).toContain("continuing with 1.2.3");
     });
 
-    // (2026-10-21) An EPERM thrown out of the agent's swap ended a folder's setup before it paired, though the agent
-    // already installed could pair it. A thrown update reads as a failed one.
-    it("notes an update that throws and continues with the installed agent", async () => {
-        const lines: string[] = [];
-        const t = io({
-            installed: "1.346.0",
-            upgrade: async () =>
-                await Promise.reject(new Error("EPERM: operation not permitted, rename 'intentic-launch.exe' -> 'intentic-launch.exe.previous'")),
-        });
-        await expect(selfUpdateBeforeSetup(t.io, {}, ["sync", "setup"], (line) => lines.push(line))).resolves.toBeUndefined();
-        expect(t.reexeced()).toBeUndefined();
-        expect(lines).toEqual([
-            "Couldn't update the agent first (EPERM: operation not permitted, rename 'intentic-launch.exe' -> 'intentic-launch.exe.previous'); continuing with 1.346.0.",
-        ]);
+    // The pairing token expires, the enrollment must not. (2026-10-21) An EPERM thrown out of the agent's swap ended a
+    // folder's setup before it paired, so a thrown update reads as a failed one.
+    it.each([
+        ["fails", async (): Promise<UpgradeOutcome> => ({ kind: "failed", reason: "the reason" })],
+        [
+            "throws",
+            async (): Promise<UpgradeOutcome> => {
+                throw new Error("the reason");
+            },
+        ],
+    ])("continues with the installed agent when the update %s", async (_how, upgrade) => {
+        const t = io({ upgrade });
+        await selfUpdateBeforeSetup(t.io, {}, args, t.say);
+        expect(t.seen.reexec).toBeUndefined();
+        expect(t.seen.said).toEqual(["Couldn't update the agent first (the reason); continuing with 1.2.3."]);
+    });
+
+    // UPGRADE_ENV marks setup's own re-exec and one leg of a machine-wide upgrade: either is already an update.
+    // (2026-10-22) The desktop app names its own release: an agent at it, or past it, sets up without asking anything.
+    it.each([
+        ["under the re-exec guard", {}, { [UPGRADE_ENV]: "1.3.0" }, false],
+        ["for a source build", { installed: "0.0.0" }, {}, false],
+        ["for a dev run", { installedAgent: () => false }, {}, false],
+        ["at the release its caller asks for", { installed: "1.349.0" }, { [AGENT_FLOOR_ENV]: "1.349.0" }, false],
+        ["past that release", { installed: "1.350.0" }, { [AGENT_FLOOR_ENV]: "1.349.0" }, false],
+        ["below that release", { installed: "1.348.0" }, { [AGENT_FLOOR_ENV]: "1.349.0" }, true],
+    ])("%s, updates or not", async (_when, overrides, env, updates) => {
+        const t = io(overrides);
+        await selfUpdateBeforeSetup(t.io, env, args, t.say);
+        expect(t.seen.upgraded).toBe(updates);
     });
 
     // (2026-10-21) `ic` runs sync setup and device setup back to back for every new sandbox: the second asks nothing when
-    // the first found this same release the newest moments ago, and an older finding, or another release's, is asked again.
+    // the first found this same release the newest moments ago.
     it("asks the release channel once for two setups minutes apart, and keeps what it found", async () => {
         let kept: CurrentCheck | undefined;
-        const t = io({
-            checkedCurrent: async () => await Promise.resolve(kept),
-            rememberCurrent: async (check) => {
+        const channel = {
+            checkedCurrent: async () => kept,
+            rememberCurrent: async (check: CurrentCheck) => {
                 kept = check;
-                await Promise.resolve();
             },
-        });
-        await selfUpdateBeforeSetup(t.io, {}, ["sync", "setup"], () => undefined, 1_000_000);
-        expect(t.upgraded()).toBe(true);
+        };
+        const first = io(channel);
+        await selfUpdateBeforeSetup(first.io, {}, args, first.say, 1_000_000);
+        expect(first.seen.upgraded).toBe(true);
         expect(kept).toEqual({ version: "1.2.3", at: 1_000_000 });
-        const second = io({ checkedCurrent: async () => await Promise.resolve(kept) });
-        await selfUpdateBeforeSetup(second.io, {}, ["device", "setup"], () => undefined, 1_000_000 + 60_000);
-        expect(second.upgraded()).toBe(false);
-    });
-
-    // (2026-10-22) The desktop app names its own release: an agent at it, or past it, sets up without asking anything.
-    it("asks nothing of an agent at or past the release its caller asks for, and updates one older than it", async () => {
-        const at = io({ installed: "1.349.0" });
-        await selfUpdateBeforeSetup(at.io, { [AGENT_FLOOR_ENV]: "1.349.0" }, ["sync", "setup"], () => undefined);
-        expect(at.upgraded()).toBe(false);
-        const past = io({ installed: "1.350.0" });
-        await selfUpdateBeforeSetup(past.io, { [AGENT_FLOOR_ENV]: "1.349.0" }, ["sync", "setup"], () => undefined);
-        expect(past.upgraded()).toBe(false);
-        const older = io({ installed: "1.348.0" });
-        await selfUpdateBeforeSetup(older.io, { [AGENT_FLOOR_ENV]: "1.349.0" }, ["sync", "setup"], () => undefined);
-        expect(older.upgraded()).toBe(true);
+        const second = io(channel);
+        await selfUpdateBeforeSetup(second.io, {}, args, second.say, 1_000_000 + 60_000);
+        expect(second.seen.upgraded).toBe(false);
     });
 
     it("reads only a release as a floor", () => {
@@ -155,64 +116,33 @@ describe("selfUpdateBeforeSetup", () => {
         expect(recentlyCurrent(check, "1.2.3", 999)).toBe(false);
         expect(recentlyCurrent(undefined, "1.2.3", 1_001)).toBe(false);
     });
-
-    it("says nothing and continues when already current", async () => {
-        const out = jest.fn();
-        const t = io();
-        await selfUpdateBeforeSetup(t.io, {}, ["sync", "setup"], out);
-        expect(t.upgraded()).toBe(true);
-        expect(out).not.toHaveBeenCalled();
-    });
 });
 
-describe("addToWindowsPathValue", () => {
-    it("appends a missing folder and keeps every existing entry, tokens included", () => {
-        expect(addToWindowsPathValue(String.raw`%USERPROFILE%\bin;C:\tools`, String.raw`C:\Users\a\.intentic\machine\bin`)).toBe(
-            String.raw`%USERPROFILE%\bin;C:\tools;C:\Users\a\.intentic\machine\bin`,
-        );
-    });
+const BIN = String.raw`C:\Users\a\.intentic\machine\bin`;
 
-    it("answers undefined when the folder is already there, comparing the way PowerShell's -contains did (case-insensitively)", () => {
-        expect(addToWindowsPathValue(String.raw`C:\USERS\A\.INTENTIC\MACHINE\BIN`, String.raw`C:\Users\a\.intentic\machine\bin`)).toBeUndefined();
-    });
+// Every existing entry stays as it was, tokens included; undefined writes nothing back.
+it.each<[string, string, string | undefined]>([
+    ["other entries", String.raw`%USERPROFILE%\bin;C:\tools`, String.raw`%USERPROFILE%\bin;C:\tools;${BIN}`],
+    ["the folder in another case", BIN.toUpperCase(), undefined],
+    ["empty entries, which are dropped", String.raw`C:\one;;C:\two;`, String.raw`C:\one;C:\two;${BIN}`],
+    ["nothing", "", BIN],
+])("adds the agent's folder to a PATH holding %s", (_what, path, written) => {
+    expect(addToWindowsPathValue(path, BIN)).toBe(written);
+});
 
-    it("drops empty entries left by doubled or trailing semicolons instead of writing them back", () => {
-        expect(addToWindowsPathValue(String.raw`C:\one;;C:\two;`, String.raw`C:\three`)).toBe(String.raw`C:\one;C:\two;C:\three`);
-    });
-
-    it("starts a PATH that was empty or unset", () => {
-        expect(addToWindowsPathValue("", String.raw`C:\bin`)).toBe(String.raw`C:\bin`);
-    });
+// The mirror `uninstall --purge` runs: the caller writes the answer back under the kind it read (windowsPathFrom).
+it.each<[string, string, string | undefined]>([
+    ["among others", String.raw`%USERPROFILE%\bin;${BIN};C:\tools`, String.raw`%USERPROFILE%\bin;C:\tools`],
+    ["twice, in another case and with a trailing backslash", `${BIN.toUpperCase()};C:\\tools;${BIN}\\`, String.raw`C:\tools`],
+    ["only as the start of longer paths", String.raw`${BIN}2;${BIN}\sub`, undefined],
+    ["not at all", String.raw`C:\one;;C:\two;`, undefined],
+    ["beside the user's own empty entries", String.raw`C:\one;;${BIN};C:\two;`, String.raw`C:\one;;C:\two;`],
+    ["alone", BIN, ""],
+])("removes the agent's folder from a PATH holding it %s", (_what, path, written) => {
+    expect(removeFromWindowsPathValue(path, BIN)).toBe(written);
 });
 
 // What is read here is written back whole, so every reading that is not the user's PATH as stored would replace it.
-// The mirror `uninstall --purge` runs: the caller writes the answer back under the kind it read (windowsPathFrom).
-describe("removeFromWindowsPathValue", () => {
-    const BIN = String.raw`C:\Users\a\.intentic\machine\bin`;
-
-    it("takes the folder out and keeps every other entry as it was, tokens included", () => {
-        expect(removeFromWindowsPathValue(String.raw`%USERPROFILE%\bin;C:\Users\a\.intentic\machine\bin;C:\tools`, BIN)).toBe(String.raw`%USERPROFILE%\bin;C:\tools`);
-    });
-
-    it("matches the whole entry case-insensitively, a trailing backslash not counting, and every copy of it", () => {
-        expect(removeFromWindowsPathValue(`${String.raw`C:\USERS\A\.INTENTIC\MACHINE\BIN;C:\tools;`}${BIN}\\`, BIN)).toBe(String.raw`C:\tools`);
-    });
-
-    it("leaves a longer path that only starts with the folder, and a folder inside it, alone", () => {
-        expect(removeFromWindowsPathValue(String.raw`C:\Users\a\.intentic\machine\bin2;C:\Users\a\.intentic\machine\bin\sub`, BIN)).toBeUndefined();
-    });
-
-    it("answers undefined when the folder is not there, so nothing is written back", () => {
-        expect(removeFromWindowsPathValue(String.raw`C:\one;;C:\two;`, BIN)).toBeUndefined();
-        expect(removeFromWindowsPathValue("", BIN)).toBeUndefined();
-    });
-
-    it("keeps the user's own empty entries where they were, and empties a PATH that held only the folder", () => {
-        expect(removeFromWindowsPathValue(String.raw`C:\one;;C:\Users\a\.intentic\machine\bin;C:\two;`, BIN)).toBe(String.raw`C:\one;;C:\two;`);
-        expect(removeFromWindowsPathValue(BIN, BIN)).toBe("");
-    });
-});
-
 describe("windowsPathFrom", () => {
     it("keeps the value as stored, unexpanded and in any language, and its kind", () => {
         expect(windowsPathFrom({ kind: "REG_EXPAND_SZ", data: "%USERPROFILE%\\bin;C:\\Użytkownicy\\Zażółć\\narzędzia" })).toEqual({

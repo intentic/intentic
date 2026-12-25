@@ -71,9 +71,9 @@ const planLines = (card: StatusCard): string[] => {
 };
 
 // One inline keyboard button: a callback (Stop) or a link.
-export type TelegramButton = { readonly text: string; readonly callback_data: string } | { readonly text: string; readonly url: string };
+type TelegramButton = { readonly text: string; readonly callback_data: string } | { readonly text: string; readonly url: string };
 
-export interface TelegramCardBody {
+interface TelegramCardBody {
     readonly text: string;
     readonly parse_mode: "HTML";
     // Always present, empty once no button applies: an edit without it would leave a finished card's Stop in place.

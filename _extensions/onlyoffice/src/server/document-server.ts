@@ -29,7 +29,7 @@ const HEALTH_TIMEOUT_MS = 3000;
 // image's entrypoint with each step turned off once it has been done, and a start after the first (a sandbox boot, the
 // open after an idle stop) takes seconds instead of minutes. A new image means a new container, which does it all once
 // more. nginx compresses what has no gzip beside it as it serves it (api.js, rewritten at every start).
-export const SETUP_ONCE = [
+const SETUP_ONCE = [
     `DS=/var/www/onlyoffice/documentserver`,
     // The font pass ends by gzipping the static files, so that gzip means fonts, themes and script caches were finished.
     // The script caches themselves (sdk-all.bin) ship in the image and say nothing.
@@ -71,7 +71,7 @@ export interface DocumentServerDeps {
 }
 
 // GET /healthcheck answers the literal `true` once every service inside is up.
-export const documentServerHealthy = (port: number): Promise<boolean> =>
+const documentServerHealthy = (port: number): Promise<boolean> =>
     new Promise((resolve) => {
         const req = http.get({ host: "127.0.0.1", port, path: "/healthcheck", timeout: HEALTH_TIMEOUT_MS }, (res) => {
             let body = "";
@@ -87,7 +87,7 @@ export const documentServerHealthy = (port: number): Promise<boolean> =>
     });
 
 // A loopback port nothing holds right now, for the container's published port.
-export const freeLoopbackPort = (): Promise<number> =>
+const freeLoopbackPort = (): Promise<number> =>
     new Promise((resolve, reject) => {
         const probe = net.createServer();
         probe.on("error", reject);
@@ -331,6 +331,10 @@ export class DocumentServer {
     }
 
     private launch(work: () => Promise<void>): void {
+        // Two asks that both looked before either launched: the first one's start is the one under way.
+        if (this.busy()) {
+            return;
+        }
         this.phase = { kind: "starting" };
         this.inFlight = work()
             .then(() => {

@@ -90,74 +90,34 @@ describe(`pull`, () => {
 });
 
 describe(`container answers`, () => {
-    it(`reads the running state, the published loopback port, the image and the environment out of an inspect`, () => {
-        const state = parseInspect(
-            JSON.stringify({
+    const stopped = { running: false, hostPort: undefined, image: `x`, env: [], labels: {}, restart: `no`, startedAt: 0, entrypoint: [] };
+    it.each<[string, object, object]>([
+        [
+            `a running container's published loopback port and environment`,
+            {
                 State: { Running: true },
-                Config: { Image: `onlyoffice/documentserver:9.4.0.1`, Env: [`JWT_SECRET=abc`, `PATH=/usr/bin`] },
+                Config: { Image: `x`, Env: [`JWT_SECRET=abc`, `PATH=/usr/bin`] },
                 NetworkSettings: { Ports: { "80/tcp": [{ HostIp: `127.0.0.1`, HostPort: `41231` }], "443/tcp": null } },
-            }),
-        );
-        expect(state).toEqual({
-            running: true,
-            hostPort: 41231,
-            image: `onlyoffice/documentserver:9.4.0.1`,
-            env: [`JWT_SECRET=abc`, `PATH=/usr/bin`],
-            labels: {},
-            restart: `no`,
-            startedAt: 0,
-            entrypoint: [],
-        });
-    });
-
-    it(`reads a stopped container's port from what it was created with, since its live bindings are empty`, () => {
-        const state = parseInspect(
-            JSON.stringify({
+            },
+            { running: true, hostPort: 41231, env: [`JWT_SECRET=abc`, `PATH=/usr/bin`] },
+        ],
+        [
+            `a stopped container's port from what it was created with, since its live bindings are empty`,
+            {
                 State: { Running: false, StartedAt: `2026-09-17T13:17:20.5Z` },
-                Config: { Image: `x` },
+                Config: { Image: `x`, Entrypoint: [`/bin/bash`, `-c`, `exec run`] },
                 NetworkSettings: { Ports: {} },
                 HostConfig: { PortBindings: { "80/tcp": [{ HostIp: `127.0.0.1`, HostPort: `43657` }] }, RestartPolicy: { Name: `unless-stopped` } },
-            }),
-        );
-        expect(state).toEqual({
-            running: false,
-            hostPort: 43657,
-            image: `x`,
-            env: [],
-            labels: {},
-            restart: `unless-stopped`,
-            startedAt: Math.floor(Date.parse(`2026-09-17T13:17:20.5Z`) / 1000),
-            entrypoint: [],
-        });
-    });
-
-    it(`reports no port for a container created without one, and the engine's zero time as never started`, () => {
-        expect(
-            parseInspect(
-                JSON.stringify({
-                    State: { Running: false, StartedAt: `0001-01-01T00:00:00Z` },
-                    Config: { Image: `x` },
-                    NetworkSettings: { Ports: {} },
-                }),
-            ),
-        ).toEqual({
-            running: false,
-            hostPort: undefined,
-            image: `x`,
-            env: [],
-            labels: {},
-            restart: `no`,
-            startedAt: 0,
-            entrypoint: [],
-        });
-    });
-
-    it(`reads the entrypoint a container was created with, in either form the engine answers`, () => {
-        const inspect = (entrypoint: unknown): readonly string[] =>
-            parseInspect(JSON.stringify({ State: {}, Config: { Image: `x`, Entrypoint: entrypoint } })).entrypoint;
-        expect(inspect([`/bin/bash`, `-c`, `exec run`])).toEqual([`/bin/bash`, `-c`, `exec run`]);
-        expect(inspect(`/app/ds/run-document-server.sh`)).toEqual([`/app/ds/run-document-server.sh`]);
-        expect(inspect(null)).toEqual([]);
+            },
+            { hostPort: 43657, restart: `unless-stopped`, startedAt: Date.parse(`2026-09-17T13:17:20Z`) / 1000, entrypoint: [`/bin/bash`, `-c`, `exec run`] },
+        ],
+        [
+            `no port for one created without, the engine's zero time as never started, and an entrypoint given as text`,
+            { State: { Running: false, StartedAt: `0001-01-01T00:00:00Z` }, Config: { Image: `x`, Entrypoint: `/run.sh` }, NetworkSettings: { Ports: {} } },
+            { entrypoint: [`/run.sh`] },
+        ],
+    ])(`reads %s`, (_what, inspected, read) => {
+        expect(parseInspect(JSON.stringify(inspected))).toEqual({ ...stopped, ...read });
     });
 
     it(`publishes port 80 on loopback only and names the sandbox for the container`, () => {

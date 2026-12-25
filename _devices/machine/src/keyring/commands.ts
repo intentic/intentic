@@ -226,13 +226,13 @@ const lock = buildCommand<JsonFlags>({
 // ---- list ----
 
 // What `list` says beside an entry whose askpass answer is remembered, in so many words: it is the weak spot.
-export const REMEMBERED_WARNING = "a remembered answer can be collected by any program of yours while it lasts, the agent's commands included";
+const REMEMBERED_WARNING = "a remembered answer can be collected by any program of yours while it lasts, the agent's commands included";
 
 const shareWords = (entry: EntryInfo): string =>
     entry.shares.length === 0 ? "shared with no sandbox" : entry.shares.map((share) => `${URL.parse(share.sandbox)?.host ?? share.sandbox} (${share.mode})`).join(", ");
 
 /** One entry's row in `keyring list`. Pure. */
-export const entryItem = (entry: EntryInfo): Item => ({
+const entryItem = (entry: EntryInfo): Item => ({
     tone: entry.askpassRememberMinutes > 0 ? "warn" : "ok",
     name: entry.name,
     meta: [

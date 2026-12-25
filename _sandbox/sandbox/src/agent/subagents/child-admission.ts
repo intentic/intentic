@@ -1,3 +1,5 @@
+import { opt } from "../../opt.js";
+
 /* ONE ADMISSION FOR EVERY MOVE A PARENT MAKES ON ITS CHILDREN.
 
    A spawn, a message, a move onto another provider and a fallback the sandbox makes by itself were each let through by
@@ -48,11 +50,12 @@ export const admitMove = async <Context>(
     move: { readonly kind: ChildMoveKind; readonly parent: string; readonly child?: string },
     log: AdmissionLog,
 ): Promise<AdmissionVerdict> => {
+    const about = { move: move.kind, parent: move.parent, ...opt("child", move.child) };
     let held: Extract<AdmissionVerdict, { readonly kind: "hold" }> | undefined;
     for (const gate of gates) {
         const answer = await gate.judge(context);
         if ("refuse" in answer) {
-            log.info({ ...describe(move), gate: gate.name, verdict: "refuse", why: answer.refuse }, "subagents: a move was refused");
+            log.info({ ...about, gate: gate.name, verdict: "refuse", why: answer.refuse }, "subagents: a move was refused");
             return { kind: "refuse", gate: gate.name, message: answer.refuse };
         }
         if ("hold" in answer && held === undefined) {
@@ -60,14 +63,11 @@ export const admitMove = async <Context>(
         }
     }
     if (held !== undefined) {
-        log.info({ ...describe(move), gate: held.gate, verdict: "hold", why: held.reason }, "subagents: a move waits on the owner");
+        log.info({ ...about, gate: held.gate, verdict: "hold", why: held.reason }, "subagents: a move waits on the owner");
         return held;
     }
     return { kind: "proceed" };
 };
-
-const describe = (move: { readonly kind: ChildMoveKind; readonly parent: string; readonly child?: string }): Record<string, string> =>
-    move.child === undefined ? { move: move.kind, parent: move.parent } : { move: move.kind, parent: move.parent, child: move.child };
 
 /* A START WAITING FOR A SEAT. A parent at its "at once" ceiling had its next spawn refused, and had to remember to spawn
    it again once a child ended; a fan-out wider than the ceiling (twenty-five reviewers under a ceiling of twenty) lost
@@ -87,19 +87,20 @@ export interface SeatLine {
     readonly withdraw: (parent: string, childId: string) => boolean;
     // A seat of this parent's freed: the oldest waiting start goes.
     readonly freed: (parent: string) => void;
-    readonly waiting: (parent: string) => number;
     readonly reset: () => void;
 }
 
 export const seatLine = (): SeatLine => {
     const lines = new Map<string, SeatWaiter[]>();
-    // One release at a time per parent, so two seats freeing together start two waiters rather than one twice.
-    const releasing = new Set<string>();
+    // One release at a time per parent, so two seats freeing together start two waiters rather than one twice; a seat that
+    // frees while one is under way is looked at again once it is done (`true`).
+    const releasing = new Map<string, boolean>();
     const release = async (parent: string): Promise<void> => {
         if (releasing.has(parent)) {
+            releasing.set(parent, true);
             return;
         }
-        releasing.add(parent);
+        releasing.set(parent, false);
         try {
             const line = lines.get(parent);
             for (let next = line?.shift(); next !== undefined; next = line?.shift()) {
@@ -112,7 +113,11 @@ export const seatLine = (): SeatLine => {
                 lines.delete(parent);
             }
         } finally {
+            const again = releasing.get(parent) === true;
             releasing.delete(parent);
+            if (again) {
+                void release(parent);
+            }
         }
     };
     return {
@@ -131,7 +136,6 @@ export const seatLine = (): SeatLine => {
             return true;
         },
         freed: (parent) => void release(parent),
-        waiting: (parent) => lines.get(parent)?.length ?? 0,
         reset: () => lines.clear(),
     };
 };

@@ -191,6 +191,10 @@ export const startWatcher = (
             await work();
         } catch (error) {
             const message = errorMessage(error);
+            // A poll the watcher was stopped under says nothing about the connection opened since.
+            if (!running) {
+                return;
+            }
             if (error instanceof GoogleApiError && (error.status === 401 || error.status === 403)) {
                 onFatal(message);
                 running = false;
@@ -265,7 +269,7 @@ export const startWatcher = (
                 maxResults: 20,
             },
         });
-        let announced: Readonly<Record<string, string>> = pruneAnnounced(mark.announced ?? {}, now, ANNOUNCED_KEEP_MS);
+        const announced = { ...pruneAnnounced(mark.announced ?? {}, now, ANNOUNCED_KEEP_MS) };
         for (const event of found.items ?? []) {
             const start = event.start?.dateTime;
             // All-day entries have no `dateTime` and never "start" at a moment worth waking for.
@@ -274,7 +278,7 @@ export const startWatcher = (
             }
             await ctx.daemon.dispatch(eventMessage(connection, event, start, now));
             // Kept as each is told, so a failure on a later one does not tell this one again.
-            announced = { ...announced, [event.id]: start };
+            announced[event.id] = start;
             await save({ ...mark, announced });
         }
         await save({ ...mark, announced });

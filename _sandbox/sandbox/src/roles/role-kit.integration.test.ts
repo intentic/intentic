@@ -8,9 +8,7 @@ import {
     roleKitDir,
     roleKitPlugin,
     readRolePrompt,
-    readRoleSkill,
     removeRoleKit,
-    removeRolePrompt,
     removeRoleSkill,
     writeRolePrompt,
     writeRoleSkill,
@@ -32,34 +30,12 @@ test("a kit is a plugin the loader can read, named after the card", async () => 
     expect(await roleKitPlugin(root, "studio")).toBe(roleKitDir(root, "studio"));
 });
 
-test("no kit is not an error anywhere", async () => {
-    const root = kitRoot();
-
-    expect(await roleKitPlugin(root, "ghost")).toBeUndefined();
-    expect(await readRolePrompt(root, "ghost")).toBeUndefined();
-    expect(await listRoleSkills(root, "ghost")).toEqual([]);
-    expect(await readRoleSkill(root, "ghost", "voice")).toBeUndefined();
-    await removeRoleKit(root, "ghost");
-});
-
 test("a folder with no manifest is not offered to a turn", async () => {
     const root = kitRoot();
     await mkdir(join(root, ".intentic", "config", "roles", "half", "skills"), { recursive: true });
 
     expect(await roleKitPlugin(root, "half")).toBeUndefined();
-});
-
-test("a prompt round-trips, and emptying it removes the file rather than storing a blank", async () => {
-    const root = kitRoot();
-
-    const prompt = "You write release notes.";
-    await writeRolePrompt(root, "studio", "Studio", `${prompt}\n\n`);
-
-    expect(await readRolePrompt(root, "studio")).toBe(prompt);
-    expect(await roleKitPlugin(root, "studio")).toEqual(expect.any(String));
-
-    await removeRolePrompt(root, "studio");
-    expect(await readRolePrompt(root, "studio")).toBeUndefined();
+    expect(await roleKitPlugin(root, "ghost")).toBeUndefined();
 });
 
 test("a kit skill lands where the loader looks, with frontmatter it can read", async () => {

@@ -1,16 +1,11 @@
 import { hostKeyringChangedUrl } from "@intentic/sandbox-contract/protocol/doors/host-protocol";
 import { type HostLink, readDeviceConfig } from "../device/config.js";
+import { sameSandbox } from "./flags.js";
 
 // Passwords on this computer answered a request or changed its entries: the sandbox reads this keyring at once instead
 // of on its minute refresh, which stays as the fallback (2026-10-20). Best-effort: a sandbox that does not answer in
 // time still reads it then, so a push never holds the app's answer up for long or fails it.
 const PUSH_TIMEOUT_MS = 3_000;
-
-const sameSandbox = (left: string, right: string): boolean => {
-    const a = URL.parse(left);
-    const b = URL.parse(right);
-    return a !== null && b !== null && a.origin === b.origin && a.pathname.replace(/\/+$/u, "") === b.pathname.replace(/\/+$/u, "");
-};
 
 /** The links to tell: the one sandbox a request came from, or every link when the change may concern any. Pure. */
 export const linksToTell = <Link extends Pick<HostLink, "sandboxUrl">>(links: readonly Link[], sandboxUrl: string | undefined): readonly Link[] =>

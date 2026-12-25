@@ -1,5 +1,5 @@
 import { sleep } from "@intentic/base/async";
-import { type PageCall, pageCall } from "../site-kit.js";
+import { type PageCall, type PageStep, pageCall } from "../site-kit.js";
 import type { ChatgptHost } from "./host.js";
 import { installActing, installAsking, installReading, installWatching, removeHelpers } from "./page-hands.js";
 import { CHATGPT_PAGE, CHATGPT_SITE } from "./site.js";
@@ -15,14 +15,20 @@ const HELPERS: readonly PageCall<boolean>[] = [
 ];
 const CLEANUP = pageCall(removeHelpers, []);
 
-// One step in the page: the helpers installed first (again, since the document may have been replaced since the last
-// step), then the step. Undefined when the page did not answer.
+// The helpers installed first (again, since the document may have been replaced since the last step), then the step.
+export const pageStep = <Args extends unknown[], Result>(func: (...args: Args) => Promise<Result | null> | Result | null, args: Args): PageStep<Result> => ({
+    helpers: HELPERS,
+    step: pageCall(func, args),
+    cleanup: CLEANUP,
+});
+
+// One step in the page. Undefined when the page did not answer.
 export const step = async <Args extends unknown[], Result>(
     host: ChatgptHost,
     page: number,
     func: (...args: Args) => Promise<Result | null> | Result | null,
     args: Args,
-): Promise<Result | undefined> => await host.run(page, { helpers: HELPERS, step: pageCall(func, args), cleanup: CLEANUP });
+): Promise<Result | undefined> => await host.run(page, pageStep(func, args));
 
 // Whether an address the host gave can be read at all ("" is one the browser hides).
 export const readable = (url: string | undefined): url is string => url !== undefined && url !== "";

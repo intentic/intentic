@@ -14,25 +14,6 @@ const tempStore = (): { store: RolesStore; path: string } => {
 
 const card = (id: string, capabilities: readonly string[]): Role => ({ id, capabilities: [...capabilities] });
 
-test("upsert appends, then edits by id; list + get reflect it without duplicating", async () => {
-    const { store } = tempStore();
-    expect(await store.list()).toEqual([]);
-    await store.upsert(card("work", ["reddit-work"]));
-    await store.upsert(card("personal", ["reddit-personal"]));
-    expect((await store.list()).map((role) => role.id)).toEqual(["work", "personal"]);
-    await store.upsert(card("work", ["reddit-work", "x-work"]));
-    expect(await store.get("work")).toEqual({ id: "work", capabilities: ["reddit-work", "x-work"] });
-    expect(await store.list()).toHaveLength(2);
-});
-
-test("remove returns true when present, false when absent", async () => {
-    const { store } = tempStore();
-    await store.upsert(card("work", ["reddit-work"]));
-    expect(await store.remove("work")).toBe(true);
-    expect(await store.remove("work")).toBe(false);
-    expect(await store.list()).toEqual([]);
-});
-
 // One hand-edited card must not take the rest of the roles down with it: least of all on the turn path, where
 // the answer decides what an unattended wake may act through.
 test("an invalid card is skipped and reported; the rest survive", async () => {

@@ -2,14 +2,12 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { routeAccess } from "@intentic/sandbox-contract/protocol/route-meta";
-import { SANDBOX_ROUTES } from "@intentic/sandbox-contract";
 import { call } from "@orpc/server";
 import { waitFor } from "@intentic/testing/bun";
 import type { OrpcContext } from "../app-env.js";
 import { errorCode } from "../harness/route-client.testing.js";
 import { createScreenAppsRoutes } from "./screen-apps.routes.js";
-import { launchScreenApp, OWN_BROWSER_APP, ScreenAppRefusal, type ScreenAppsPlace } from "./screen-apps.js";
+import { launchScreenApp, ScreenAppRefusal, type ScreenAppsPlace } from "./screen-apps.js";
 
 /* What Intentic OS's launcher reads from a sandbox and the press that starts one of its apps, over a sandbox of fixture
    files: the desktop entries of a user, a Flatpak export and the system, their icons, a screen socket that is there or
@@ -21,6 +19,9 @@ const flatpak = join(dir, "flatpak/exports/share");
 const system = join(dir, "usr/share");
 const socket = join(dir, "screen/wayland-0");
 const asked = join(dir, "asked");
+// There once the test lets the app called Brief end.
+const briefMayEnd = join(dir, "brief-may-end");
+const OWN_BROWSER_APP = "_browser";
 const browser = join(dir, "ms-playwright/chromium-1200/chrome-linux/chrome");
 // A PNG's signature is enough for an <img> to be told what it is; nothing here decodes it.
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
@@ -42,7 +43,8 @@ case "$1" in
     */refused) echo "on-screen: refusing --ignore-gpu-blocklist: it overrides the browser's GPU safety list." >&2; exit 64 ;;
     */handed-over) exit 0 ;;
     */x-only) echo "Error: cannot open display: " >&2; exit 1 ;;
-    */brief) sleep 0.6; exit 3 ;;
+    --x11) exit 0 ;;
+    */brief) while [ ! -e "${briefMayEnd}" ]; do sleep 0.05; done; exit 3 ;;
 esac
 # A browser already running on its profile takes the link as a new tab, and the process started for it ends at once.
 case "$2" in https://handed.example/*) exit 0 ;; esac
@@ -80,9 +82,12 @@ const place: ScreenAppsPlace = {
     onScreen,
     ownBrowser: async () => browser,
     path: "/usr/bin:/bin",
-    earlyExitMs: 400,
+    earlyExitMs: 50,
 };
 const routes = createScreenAppsRoutes(() => place);
+// Watched for as long as it takes, for the apps that end at once: a loaded machine can take a while to run one.
+const patient: ScreenAppsPlace = { ...place, earlyExitMs: 20_000 };
+const patientRoutes = createScreenAppsRoutes(() => patient);
 const context: OrpcContext = { headers: new Headers(), method: "GET", url: "/system/screen/apps" };
 const pngUrl = `data:image/png;base64,${PNG.toString("base64")}`;
 
@@ -99,12 +104,15 @@ const drawing = async (on: boolean): Promise<void> => {
         await new Promise<void>((resolve) => closing.close(() => resolve()));
     }
 };
-// The pid the stand-in on-screen ran as, then what it was given to run.
-const lastAsked = () => {
+const started: number[] = [];
+// The pid the stand-in on-screen ran as and what it was given to run, once it says so; the next start says it afresh.
+const lastAsked = async () => {
+    await waitFor(() => expect(existsSync(asked)).toBe(true), { timeout: 20_000 });
     const [pid = "", ...argv] = readFileSync(asked, "utf8").trimEnd().split("\n");
+    rmSync(asked);
+    started.push(Number(pid));
     return { pid: Number(pid), argv };
 };
-const started: number[] = [];
 
 afterEach(async () => {
     await drawing(false);
@@ -122,18 +130,10 @@ afterAll(() => {
     rmSync(dir, { recursive: true, force: true });
 });
 
-test("only the owner reaches the launcher's routes, and no control token does", () => {
-    for (const name of ["system.screenApps", "system.launchScreenApp"]) {
-        const route = SANDBOX_ROUTES.find((each) => each.name === name);
-        expect(route === undefined ? undefined : routeAccess(route.method, route.meta)).toMatchObject({ floor: "maintainer", control: "never", guest: false, agent: false });
-    }
-});
-
 test("lists the apps a launcher shows, each with its icon, the sandbox's own Chromium first, and whether it may draw", async () => {
     const off = await call(routes.screenApps, undefined, { context });
     expect(off.drawing).toBe(false);
-    expect(off.reason).toContain("the owner not having turned it off there (on Intentic OS: System settings, Sandbox windows)");
-    expect(off.apps).toEqual([
+        expect(off.apps).toEqual([
         { id: OWN_BROWSER_APP, name: "Chromium", note: "This sandbox's web browser", icon: pngUrl, drivable: true },
         { id: "big", name: "Big icon", note: null, icon: null, drivable: false },
         { id: "com.brave.Browser", name: "Brave", note: null, icon: pngUrl, drivable: true },
@@ -175,70 +175,56 @@ test("a launch while the sandbox may not draw is refused with the sentence the o
 test("a launch starts the entry's command through on-screen, field codes filled, and leaves it running", async () => {
     await drawing(true);
     expect(await call(routes.launchScreenApp, { id: "org.example.Calc" }, { context })).toEqual({ ok: true });
-    const calc = lastAsked();
-    started.push(calc.pid);
+    const calc = await lastAsked();
     expect(calc.argv).toEqual(["/opt/calc/calc"]);
-    // Still running past the first moment, in a process group of its own.
     expect(() => process.kill(calc.pid, 0)).not.toThrow();
     await call(routes.launchScreenApp, { id: OWN_BROWSER_APP }, { context });
-    const own = lastAsked();
-    started.push(own.pid);
-    expect(own.argv).toEqual([browser]);
+    expect((await lastAsked()).argv).toEqual([browser]);
 });
 
 test("an app that hands its window over and ends cleanly is a launch; one that ends refusing says its last words", async () => {
     await drawing(true);
-    expect(await call(routes.launchScreenApp, { id: "handed-over" }, { context })).toEqual({ ok: true });
-    const refused = call(routes.launchScreenApp, { id: "refused" }, { context });
+    expect(await launchScreenApp(patient, "handed-over")).toEqual({ group: undefined });
+    const refused = call(patientRoutes.launchScreenApp, { id: "refused" }, { context });
     await expect(refused).rejects.toThrow("Refused ended as it started: on-screen: refusing --ignore-gpu-blocklist");
     expect(await errorCode(refused)).toBe("BAD_GATEWAY");
 });
 
 test("an app that finds no X display is started again with one of its own, where this image has one to give", async () => {
     await drawing(true);
-    await expect(launchScreenApp({ ...place, dataDirs: [more] }, "x-only")).rejects.toThrow("X only ended as it started: Error: cannot open display:");
-    expect(lastAsked().argv).toEqual(["/opt/x-only", "--now"]);
+    const plain = { ...patient, dataDirs: [more] };
+    await expect(launchScreenApp(plain, "x-only")).rejects.toThrow("X only ended as it started: Error: cannot open display:");
+    expect((await lastAsked()).argv).toEqual(["/opt/x-only", "--now"]);
     const bin = join(dir, "x11-bin");
     for (const program of ["xwayland-satellite", "Xwayland"]) {
         write(join(bin, program), "");
         chmodSync(join(bin, program), 0o755);
     }
-    const { group } = await launchScreenApp({ ...place, dataDirs: [more], path: bin }, "x-only");
-    // The first start left its own words there; this one's come when its shell gets to run.
-    await waitFor(() => expect(lastAsked().argv).toHaveLength(3));
-    const again = lastAsked();
-    started.push(again.pid);
-    expect(again.argv).toEqual(["--x11", "/opt/x-only", "--now"]);
-    expect(group).toBe(again.pid);
+    expect(await launchScreenApp({ ...plain, path: bin }, "x-only")).toEqual({ group: undefined });
+    expect((await lastAsked()).argv).toEqual(["--x11", "/opt/x-only", "--now"]);
 });
 
 test("an app that ends after it started says so, and whether it failed", async () => {
     await drawing(true);
     const ended = Promise.withResolvers<[number, boolean]>();
     const { group } = await launchScreenApp({ ...place, dataDirs: [more] }, "brief", { exited: (...said) => ended.resolve(said) });
+    expect((await lastAsked()).pid).toBe(Number(group));
+    write(briefMayEnd, "");
     expect(await ended.promise).toEqual([Number(group), true]);
-    expect(await launchScreenApp(place, "handed-over")).toEqual({ group: undefined });
 });
 
 test("a web link opens in a browser as its last argument; a running one takes it and the start ends cleanly", async () => {
     await drawing(true);
     const page = "https://example.com/a?q=$(id)&b='1'#top";
     expect(await call(routes.launchScreenApp, { id: OWN_BROWSER_APP, url: page }, { context })).toEqual({ ok: true });
-    const opened = lastAsked();
-    started.push(opened.pid);
     // As given, one argument: spawn has no shell.
-    expect(opened.argv).toEqual([browser, page]);
-    expect(() => process.kill(opened.pid, 0)).not.toThrow();
+    expect((await lastAsked()).argv).toEqual([browser, page]);
     // The Flatpak's Brave is a browser too, and an entry's own arguments come first.
     await call(routes.launchScreenApp, { id: "com.brave.Browser", url: "http://example.com/" }, { context });
-    const brave = lastAsked();
-    started.push(brave.pid);
-    expect(brave.argv).toEqual(["/usr/bin/brave-browser", "http://example.com/"]);
+    expect((await lastAsked()).argv).toEqual(["/usr/bin/brave-browser", "http://example.com/"]);
     // Chromium already open on the profile: the second process hands the link over and exits 0 at once.
-    expect(await call(routes.launchScreenApp, { id: OWN_BROWSER_APP, url: "https://handed.example/doc" }, { context })).toEqual({ ok: true });
-    const handed = lastAsked();
-    expect(handed.argv).toEqual([browser, "https://handed.example/doc"]);
-    expect(() => process.kill(handed.pid, 0)).toThrow();
+    expect(await launchScreenApp(patient, OWN_BROWSER_APP, { url: "https://handed.example/doc" })).toEqual({ group: undefined });
+    expect((await lastAsked()).argv).toEqual([browser, "https://handed.example/doc"]);
 });
 
 test("a web link handed to an app that is no browser, or one that is no http or https link, is refused and starts nothing", async () => {

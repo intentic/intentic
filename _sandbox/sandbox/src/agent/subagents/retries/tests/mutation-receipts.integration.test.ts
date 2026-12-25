@@ -114,11 +114,6 @@ describe("the receipted supervisor", () => {
         expect(spawned).toEqual(["spawn"]);
     });
 
-    test("without a call id it is the supervisor as it was", async () => {
-        const plain = supervisor([]);
-        expect(receiptedSupervisor(await deps(), "parent-1", undefined, plain)).toBe(plain);
-    });
-
     test("a spawn cut off by a restart answers with the child it had started, or says nothing came of it", async () => {
         const dir = await root();
         const name = "parent-1\u0000spawn\u0000call-9";

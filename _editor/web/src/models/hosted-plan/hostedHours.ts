@@ -55,14 +55,14 @@ export const hoursMeter = (hours: HostedHoursMeter | undefined): HoursMeter | un
 };
 
 // Threshold for a low-hours warning: under 5h, or under an eighth of the allowance if the ceiling is smaller.
-export const LOW_HOURS_MINUTES = 5 * 60;
+const LOW_HOURS_MINUTES = 5 * 60;
 
-export const lowOnHours = (meter: HoursMeter | undefined): boolean =>
+const lowOnHours = (meter: HoursMeter | undefined): boolean =>
     meter !== undefined && meter.remainingMinutes > 0 && meter.remainingMinutes <= Math.min(LOW_HOURS_MINUTES, meter.allowanceMinutes / 8);
 
 // "12 h of 40 h left this month", the meter's one line, shared by every surface that states it. A new account's
 // ramp names the day the full month applies instead of "this month", since its ceiling changes before the month does.
-export const hoursLeftLine = (meter: HoursMeter): string => {
+const hoursLeftLine = (meter: HoursMeter): string => {
     const until = meter.rampUntil === undefined ? undefined : formatDayShort(meter.rampUntil);
     if (meter.remainingMinutes === 0) {
         if (meter.kind === `slot`) {
@@ -103,16 +103,6 @@ export const machineHours = (state: HostedPlanState | undefined, machine: Hosted
     }
     const sharing = (state?.hosted?.machines ?? []).filter((other) => other.hours.kind === `free`).length > 1;
     return { label: sharing ? t(`settings.hostedHours.freeHoursShared`) : t(`settings.hostedHours.freeHours`), line: hoursLeftLine(meter), meter };
-};
-
-/** The hours of the sandbox the reader is looking at, as one line; undefined where the reader holds no such machine. */
-export const sandboxHoursLine = (state: HostedPlanState | undefined, sandboxId: string | undefined): string | undefined => {
-    const machine = state?.hosted?.machines.find((row) => row.sandboxId === sandboxId);
-    if (machine === undefined) {
-        return undefined;
-    }
-    const { label, line } = machineHours(state, machine);
-    return t(`settings.hostedHours.labelledLine`, { label, line });
 };
 
 /** The chat strip's sentence once a machine's hours run low; undefined while they don't. */

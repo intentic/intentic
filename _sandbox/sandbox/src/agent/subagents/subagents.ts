@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { whenAborted } from "@intentic/base/async";
 import { createReadStream } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -16,7 +17,7 @@ import type { SpawnedChildMove } from "./child-move.js";
 import { childVerificationNote, forgetChild, resetChildVerification, settledChildVerification, stampChildVerification } from "./child-verification.js";
 import { LIVE, ROSTER, subagentRunning } from "../../conversations/actor/subagent-roster.js";
 import { type ParentActors, toParent } from "./parent-telling.js";
-import { opt } from "../../opt.js";
+import { opt, present } from "../../opt.js";
 import type { RunnerLinkLost } from "../../runners/held-turns/runner-relay.js";
 import { isSubagentTask, notifiedStatus, resumedRecord, statusOf, type SubagentTaskMessage, TASKS, taskRecordOf } from "./subagent-tasks.js";
 
@@ -87,7 +88,6 @@ export interface SubagentRecord {
 
 // Where the roster and everything kept beside it is held: each conversation's actor.
 type Actors = Pick<ConversationActors, "holdings">;
-// The same actors, with the door a frame raised outside a turn's own stream reaches its conversation by.
 
 // Drops the settled records past the newest KEEP_SETTLED; called on every list and every write.
 const sweep = (actors: Actors): void => {
@@ -133,35 +133,35 @@ export const noteSubagentSpawn = (actors: Actors, id: string, spawn: { readonly 
     if (spawn.background !== true && model === undefined) {
         return;
     }
-    actors
-        .holdings(SPAWNS)
-        .hold(undefined, id, { ...(spawn.background === true ? { background: true } : {}), ...(model !== undefined ? { model } : {}) });
+    actors.holdings(SPAWNS).hold(undefined, id, present({ background: spawn.background === true ? (true as const) : undefined, model }));
 };
 
 export const wire = (record: SubagentRecord): SubagentSession => ({
     id: record.id,
     kind: record.kind,
     conversationId: record.conversationId,
-    ...(record.agentType !== undefined ? { agentType: record.agentType } : {}),
-    ...(record.description !== undefined ? { description: record.description } : {}),
-    ...(record.model !== undefined ? { model: record.model } : {}),
-    ...(record.effort !== undefined ? { effort: record.effort } : {}),
-    ...(record.provider !== undefined ? { provider: record.provider } : {}),
-    ...(record.spawnDepth !== undefined ? { spawnDepth: record.spawnDepth } : {}),
-    ...(record.background !== undefined ? { background: record.background } : {}),
     status: record.status,
     startedAt: record.startedAt,
-    ...(record.endedAt !== undefined ? { endedAt: record.endedAt } : {}),
     activityAt: record.activityAt,
-    ...(record.tokens !== undefined ? { tokens: record.tokens } : {}),
-    ...(record.toolUses !== undefined ? { toolUses: record.toolUses } : {}),
-    ...(record.lastTool !== undefined ? { lastTool: record.lastTool } : {}),
-    ...(record.summary !== undefined ? { summary: record.summary } : {}),
-    ...(record.error !== undefined ? { error: record.error } : {}),
-    ...(record.verification !== undefined ? { verification: record.verification } : {}),
-    ...opt("linked", record.linked),
-    // Only while it waits: once it moves on, what it waited on is over.
-    ...opt("waits", record.status === "pending" ? record.waits : undefined),
+    ...present({
+        agentType: record.agentType,
+        description: record.description,
+        model: record.model,
+        effort: record.effort,
+        provider: record.provider,
+        spawnDepth: record.spawnDepth,
+        background: record.background,
+        endedAt: record.endedAt,
+        tokens: record.tokens,
+        toolUses: record.toolUses,
+        lastTool: record.lastTool,
+        summary: record.summary,
+        error: record.error,
+        verification: record.verification,
+        linked: record.linked,
+        // Only while it waits: once it moves on, what it waited on is over.
+        waits: record.status === "pending" ? record.waits : undefined,
+    }),
 });
 
 /** Every known subagent, live first then most recently active. */
@@ -246,11 +246,7 @@ const bornFrame = (record: SubagentRecord): AgentEvent => ({
     kind: "subagent",
     id: record.id,
     subagentKind: record.kind,
-    ...(record.agentType !== undefined ? { agentType: record.agentType } : {}),
-    ...(record.description !== undefined ? { description: record.description } : {}),
-    ...(record.model !== undefined ? { model: record.model } : {}),
-    ...(record.provider !== undefined ? { provider: record.provider } : {}),
-    ...(record.background !== undefined ? { background: record.background } : {}),
+    ...present({ agentType: record.agentType, description: record.description, model: record.model, provider: record.provider, background: record.background }),
 });
 
 // Applies a patch and reports it; reports nothing if the record is gone or nothing actually changed, so a repeated
@@ -281,18 +277,9 @@ const patch = (actors: Actors, id: string, fields: Partial<SubagentRecord>): Age
     // Only on real change; a status move skips the window progress ticks fold under (2026-10-20).
     (changed.some(([key]) => key === "status") ? publishRuntimeMilestone : publishRuntimeChange)("subagents");
     notifyChanged(actors);
-    const update: Extract<AgentEvent, { kind: "subagent_update" }> = { kind: "subagent_update", id };
-    return {
-        ...update,
-        ...(fields.status !== undefined ? { status: record.status } : {}),
-        ...(fields.tokens !== undefined ? { tokens: record.tokens } : {}),
-        ...(fields.toolUses !== undefined ? { toolUses: record.toolUses } : {}),
-        ...(fields.lastTool !== undefined ? { lastTool: record.lastTool } : {}),
-        ...(fields.summary !== undefined ? { summary: record.summary } : {}),
-        ...(fields.error !== undefined ? { error: record.error } : {}),
-        // Read off the record, not `fields`: verification is stamped by the ending logic above, not passed in.
-        ...(record.verification !== undefined ? { verification: record.verification } : {}),
-    };
+    const { status, tokens, toolUses, lastTool, summary, error } = fields;
+    // The verdict is read off the record: it is stamped by the ending above, not passed in.
+    return { kind: "subagent_update", id, ...present({ status, tokens, toolUses, lastTool, summary, error, verification: record.verification }) };
 };
 
 // Whichever of three racing sources arrives first ends the child; a later one may only turn a finished child into
@@ -339,46 +326,28 @@ export const noteSubagentTask = (turn: SubagentTurn, message: SubagentTaskMessag
         }
         return bornFrame(
             open(turn, id, "subagent", {
-                ...(message.subagent_type !== undefined ? { agentType: message.subagent_type } : {}),
-                ...(message.description !== undefined ? { description: message.description } : {}),
+                ...opt("agentType", message.subagent_type),
+                ...opt("description", message.description),
             }),
         );
     }
     const id = taskRecordOf(actors, message);
+    if (id === undefined) {
+        return undefined;
+    }
+    const used = { tokens: message.usage?.total_tokens, toolUses: message.usage?.tool_uses };
     if (message.subtype === "task_progress") {
-        return id === undefined
-            ? undefined
-            : patch(actors, id, {
-                  ...(message.usage?.total_tokens !== undefined ? { tokens: message.usage.total_tokens } : {}),
-                  ...(message.usage?.tool_uses !== undefined ? { toolUses: message.usage.tool_uses } : {}),
-                  ...(message.last_tool_name !== undefined ? { lastTool: message.last_tool_name } : {}),
-                  ...(message.summary !== undefined ? { summary: message.summary } : {}),
-              });
+        return patch(actors, id, { ...used, lastTool: message.last_tool_name, summary: message.summary });
     }
     if (message.subtype === "task_updated") {
-        const status = statusOf(message.patch?.status);
-        return id === undefined
-            ? undefined
-            : patch(actors, id, {
-                  ...(status !== undefined ? { status } : {}),
-                  ...(message.patch?.error !== undefined ? { error: message.patch.error } : {}),
-                  ...(message.patch?.is_backgrounded !== undefined ? { background: message.patch.is_backgrounded } : {}),
-              });
+        return patch(actors, id, { ...opt("status", statusOf(message.patch?.status)), error: message.patch?.error, background: message.patch?.is_backgrounded });
     }
     if (message.subtype === "task_notification") {
-        const record = id !== undefined ? records.get(id) : undefined;
+        const record = records.get(id);
         // Weakest of the three endings; routed through `ending` so a report already delivered wins over it.
         return record === undefined
             ? undefined
-            : patch(actors, record.id, {
-                  ...ending(record, {
-                      source: "notification",
-                      ...opt("status", notifiedStatus(message.status)),
-                      ...(message.summary !== undefined ? { summary: message.summary } : {}),
-                  }),
-                  ...(message.usage?.total_tokens !== undefined ? { tokens: message.usage.total_tokens } : {}),
-                  ...(message.usage?.tool_uses !== undefined ? { toolUses: message.usage.tool_uses } : {}),
-              });
+            : patch(actors, id, { ...ending(record, { source: "notification", ...opt("status", notifiedStatus(message.status)), ...opt("summary", message.summary) }), ...used });
     }
     return undefined;
 };
@@ -405,14 +374,8 @@ export const fileReportedSubagent = (turn: SubagentTurn, frame: Extract<AgentEve
         );
     }
     // The roster's own update goes out, not the adapter's: it is the one that carries the verdict once the subagent ends.
-    return patch(turn.conversations, frame.id, {
-        ...opt("status", frame.status),
-        ...opt("tokens", frame.tokens),
-        ...opt("toolUses", frame.toolUses),
-        ...opt("lastTool", frame.lastTool),
-        ...opt("summary", frame.summary),
-        ...opt("error", frame.error),
-    });
+    const { id, status, tokens, toolUses, lastTool, summary, error } = frame;
+    return patch(turn.conversations, id, { ...opt("status", status), tokens, toolUses, lastTool, summary, error });
 };
 
 // SubagentStart cannot read a child's meta file yet (written only once it resolves), so it just records the session's
@@ -610,7 +573,7 @@ export const pairLiveSubagents = async (actors: Actors): Promise<void> => {
 };
 
 /** Whether anything checked a child's work, once a shell scan still out at its end has landed; else its stamped verdict. */
-export const subagentVerification = async (actors: Actors, id: string): Promise<SubagentVerification | undefined> =>
+const subagentVerification = async (actors: Actors, id: string): Promise<SubagentVerification | undefined> =>
     (await settledChildVerification(actors, id)) ?? actors.holdings(ROSTER).get(id)?.verification;
 
 // `paired` hears each child SubagentStop pairs, which says where its record is (subagent-transcript.ts recordInto).
@@ -709,27 +672,23 @@ export interface SpawnedChildBirth {
  * the owner just allowed taking over the row that waited for them.
  */
 export const openSpawnedChild = (turn: SubagentTurn, birth: SpawnedChildBirth, replacing = false): void => {
-    const roster = turn.conversations.holdings(ROSTER);
-    const existing = roster.get(birth.id);
+    const existing = turn.conversations.holdings(ROSTER).get(birth.id);
     // A paused row is a turn that ended waiting for the sandbox's own re-run: the turn that opens now replaces it.
     if (existing !== undefined && subagentRunning(existing) && existing.status !== "paused" && !replacing) {
         return;
     }
-    roster.drop(birth.id);
-    const record = open(turn, birth.id, "spawned", {
-        background: true,
-        ...(birth.description !== undefined ? { description: birth.description } : {}),
-        ...(birth.agentType !== undefined ? { agentType: birth.agentType } : {}),
-        ...(birth.model !== undefined ? { model: birth.model } : {}),
-        ...(birth.effort !== undefined ? { effort: birth.effort } : {}),
-        ...(birth.provider !== undefined ? { provider: birth.provider } : {}),
-        ...(birth.spawnDepth !== undefined ? { spawnDepth: birth.spawnDepth } : {}),
-    });
-    // Counted once: a record already under this id is the same subagent, starting a follow-up or the start its owner
-    // just allowed, so its parent's actor hears that as the move it is rather than as another birth.
+    const { id, again, ...fields } = birth;
+    reopen(turn, id, "spawned", { background: true, ...fields }, again);
+};
+
+// Replaces whatever is on file under this id, and tells the parent. Counted once: a record already there is the same
+// subagent, starting a follow-up or the start its owner just allowed, so its parent's actor hears that as the move it is
+// rather than as another birth.
+const reopen = (turn: SubagentTurn, id: string, kind: "spawned" | "linked", fields: Partial<SubagentRecord>, again: true | undefined): void => {
+    const known = turn.conversations.holdings(ROSTER).drop(id) || again === true;
+    const record = open(turn, id, kind, fields);
     const born = bornFrame(record);
-    const counted = existing === undefined && birth.again !== true;
-    toParent(turn.conversations, turn.conversationId, born, counted ? born : { kind: "subagent_update", id: record.id, status: record.status });
+    toParent(turn.conversations, turn.conversationId, born, known ? { kind: "subagent_update", id, status: record.status } : born);
 };
 
 export interface LinkedChildBirth {
@@ -751,34 +710,19 @@ export interface LinkedChildBirth {
  * tray read it like any child; what it never has is a conversation here, so nothing about it is held by a child's actor.
  */
 export const openLinkedChild = (turn: SubagentTurn, birth: LinkedChildBirth): void => {
-    const roster = turn.conversations.holdings(ROSTER);
-    const existing = roster.get(birth.id);
+    const existing = turn.conversations.holdings(ROSTER).get(birth.id);
     if (existing !== undefined && subagentRunning(existing) && birth.again !== true) {
         return;
     }
-    roster.drop(birth.id);
-    const record = open(turn, birth.id, "linked", {
-        background: true,
-        status: birth.status,
-        agentType: birth.linked.sandbox,
-        linked: birth.linked,
-        ...opt("description", birth.description),
-        ...opt("spawnDepth", birth.spawnDepth),
-    });
-    const born = bornFrame(record);
-    const counted = existing === undefined && birth.again !== true;
-    toParent(turn.conversations, turn.conversationId, born, counted ? born : { kind: "subagent_update", id: record.id, status: record.status });
+    const { id, again, ...fields } = birth;
+    reopen(turn, id, "linked", { background: true, agentType: birth.linked.sandbox, ...fields }, again);
 };
 
 /**
  * A live move in the child's own turn: working, blocked with a reason, or running totals; dropped once the record is
  * settled.
  */
-export const noteSpawnedChild = (
-    actors: ParentActors,
-    id: string,
-    move: SpawnedChildMove,
-): void => {
+export const noteSpawnedChild = (actors: ParentActors, id: string, move: SpawnedChildMove): void => {
     const record = actors.holdings(ROSTER).get(id);
     if (record === undefined || !subagentRunning(record)) {
         return;
@@ -838,20 +782,7 @@ export const settleSpawnedChild = (
     if (subagentRunning(record)) {
         takeReportedAhead(record, outcome.status);
     }
-    toParent(
-        actors,
-        record.conversationId,
-        patch(
-            actors,
-            id,
-            ending(record, {
-                status: outcome.status,
-                source: "report",
-                ...opt("summary", summary),
-                ...(outcome.error !== undefined && outcome.error !== "" ? { error: outcome.error } : {}),
-            }),
-        ),
-    );
+    toParent(actors, record.conversationId, patch(actors, id, ending(record, { status: outcome.status, source: "report", ...opt("summary", summary), ...opt("error", outcome.error) })));
 };
 
 // Race-free wait primitive behind the wait tool (subagent-wait.ts): the listener is added before the first evaluation,
@@ -894,54 +825,67 @@ const waitMatch = (record: SubagentRecord, until: readonly SubagentWaitUntil[], 
     return undefined;
 };
 
-export const waitForSubagent = (actors: Actors, conversationId: string, options: SubagentWaitOptions): Promise<SubagentWaitOutcome> =>
+/**
+ * Parks until `look` answers, asked at once and again at every move of the roster: else `late` at the deadline, `aborted`
+ * on the caller's stop. The listener is up before the first look, the ordering that makes this race-free.
+ */
+export const parkOnRoster = <R>(
+    actors: Actors,
+    conversationId: string,
+    options: { readonly timeoutMs: number; readonly signal?: AbortSignal },
+    ask: { readonly look: () => R | undefined; readonly late: () => R; readonly aborted: () => R },
+): Promise<R> =>
     new Promise((resolve) => {
-        const records = actors.holdings(ROSTER);
+        if (options.signal?.aborted === true) {
+            resolve(ask.aborted());
+            return;
+        }
         const waiters = actors.holdings(WAITERS);
         const waiter = randomUUID();
-        const candidates = (): SubagentRecord[] =>
-            records.of(conversationId).filter((record) => options.target === undefined || (record.id === options.target || record.agentId === options.target));
-        // oxlint-disable-next-line prefer-const -- A later branch assigns and clears this binding.
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const settle = (result: SubagentWaitOutcome): void => {
+        const settle = (result: R): void => {
             waiters.drop(waiter);
-            options.signal?.removeEventListener("abort", onAbort);
-            if (timer !== undefined) {
-                clearTimeout(timer);
-            }
+            unlisten();
+            clearTimeout(timer);
             resolve(result);
         };
-        const onAbort = (): void => settle({ outcome: "aborted" });
+        const unlisten = whenAborted(options.signal, () => settle(ask.aborted()));
+        const timer = setTimeout(() => settle(ask.late()), options.timeoutMs);
+        timer.unref();
         const evaluate = (): void => {
+            const answer = ask.look();
+            if (answer !== undefined) {
+                settle(answer);
+            }
+        };
+        waiters.hold(conversationId, waiter, evaluate);
+        evaluate();
+    });
+
+export const waitForSubagent = (actors: Actors, conversationId: string, options: SubagentWaitOptions): Promise<SubagentWaitOutcome> => {
+    const candidates = (): SubagentRecord[] =>
+        actors.holdings(ROSTER).of(conversationId).filter((record) => options.target === undefined || record.id === options.target || record.agentId === options.target);
+    return parkOnRoster<SubagentWaitOutcome>(actors, conversationId, options, {
+        look: () => {
             const found = candidates();
             for (const record of found) {
                 const matched = waitMatch(record, options.until, options.target === undefined);
                 if (matched !== undefined) {
                     // Marked in the step that settles, before anything else can ask.
                     record.reported = record.status;
-                    settle({ outcome: matched, matched: wire(record) });
-                    return;
+                    return { outcome: matched, matched: wire(record) };
                 }
             }
             // No live candidate remains and none can appear mid-wait; answer unknown-target now, not after a timeout.
-            if (!found.some(subagentRunning)) {
-                settle({ outcome: "unknown-target", ...(found.length === 1 ? { matched: wire(found[0]!) } : {}) });
-            }
-        };
-        if (options.signal?.aborted === true) {
-            resolve({ outcome: "aborted" });
-            return;
-        }
-        options.signal?.addEventListener("abort", onAbort, { once: true });
-        timer = setTimeout(() => {
-            const snapshot = options.target !== undefined ? candidates()[0] : undefined;
-            settle({ outcome: "timeout", ...(snapshot !== undefined ? { matched: wire(snapshot) } : {}) });
-        }, options.timeoutMs);
-        timer.unref();
-        // Listener added before the first look, the ordering that makes this race-free.
-        waiters.hold(conversationId, waiter, evaluate);
-        evaluate();
+            const [only, ...others] = found;
+            return found.some(subagentRunning) ? undefined : { outcome: "unknown-target", ...opt("matched", only !== undefined && others.length === 0 ? wire(only) : undefined) };
+        },
+        late: () => {
+            const snapshot = options.target === undefined ? undefined : candidates()[0];
+            return { outcome: "timeout", ...opt("matched", snapshot && wire(snapshot)) };
+        },
+        aborted: () => ({ outcome: "aborted" }),
     });
+};
 
 /** Whether a wait already handed this child's ending to its parent. */
 export const subagentEndingReported = (actors: Actors, id: string): boolean => {

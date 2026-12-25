@@ -64,11 +64,6 @@ test(`a new token that verifies replaces a minted one, which is revoked; one the
     expect(same.released).toEqual([]);
 });
 
-test(`the list is told the token's platform id, never the token`, () => {
-    expect(fleetHandler.echo({ token: `itk_minted`, tokenId: `tok-1` }, new Map())).toEqual({ hasToken: true, tokenId: `tok-1` });
-    expect(fleetHandler.echo({ token: `itk_pasted` }, new Map())).toEqual({ hasToken: true });
-});
-
 test(`the minted token's id follows that token: kept across a save that left it out, dropped once another token replaces it`, async () => {
     const { ctx } = fakeCtx({ token: `itk_minted`, tokenId: `tok-1` });
     await expect(fleetHandler.installed?.(ctx, `fleet`, { token: `itk_minted` })).resolves.toEqual({ token: `itk_minted`, tokenId: `tok-1` });

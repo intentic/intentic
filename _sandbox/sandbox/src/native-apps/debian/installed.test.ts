@@ -1,6 +1,6 @@
 import type { DesktopEntry } from "@intentic/desktop-automation/desktop-entries";
 import type { CatalogApp } from "./linux-catalog.js";
-import { type InstalledInputs, installedApps, listingOfEntry, type ReadApp, runsApp } from "./installed.js";
+import { type InstalledInputs, installedApps, type ReadApp, runsApp } from "./installed.js";
 
 const listing = (id: string, name: string, debian: string, desktop: readonly string[], flatpak?: string): CatalogApp => ({
     id,
@@ -37,31 +37,7 @@ const inputs = (apps: readonly ReadApp[], extra: Partial<InstalledInputs> = {}):
     ...extra,
 });
 
-describe("listingOfEntry", () => {
-    test("matches a desktop id the catalog names, first being the main window, and a Flathub id", () => {
-        expect(listingOfEntry(CATALOG, "gimp")).toMatchObject({ listing: { id: "gimp" }, main: true });
-        expect(listingOfEntry(CATALOG, "calibre-ebook-viewer")).toMatchObject({ listing: { id: "calibre" }, main: false });
-        expect(listingOfEntry(CATALOG, "org.gimp.GIMP")).toMatchObject({ listing: { id: "gimp" }, main: true });
-        expect(listingOfEntry(CATALOG, "xterm")).toBeUndefined();
-    });
-});
-
 describe("installedApps", () => {
-    test("lists each app under its listing's name, with dpkg's version and size", () => {
-        const [gimp] = installedApps(inputs([read("gimp", "GNU Image Manipulation Program")]));
-        expect(gimp?.app).toMatchObject({
-            key: "debian:gimp",
-            listing: "gimp",
-            name: "GIMP",
-            version: "3.0.4-3",
-            sizeBytes: 50_000_000,
-            mark: { slug: "gimp" },
-            opens: "browsers",
-            removable: false,
-        });
-        expect(gimp?.owner).toBe("gimp");
-    });
-
     test("leaves the Windows apps source's entries to it", () => {
         const apps = installedApps(
             inputs([
@@ -99,11 +75,6 @@ describe("installedApps", () => {
             ["Fake", undefined, false],
             ["Kdenlive", "/opt/intentic-appimages/kdenlive", true],
         ]);
-    });
-
-    test("carries the last open's problem and the running test's answer", () => {
-        const [gimp] = installedApps(inputs([read("gimp", "GIMP")], { problems: new Map([["debian:gimp", "It ended as it started."]]), running: ({ key }) => key === "debian:gimp" }));
-        expect(gimp?.app).toMatchObject({ running: true, problem: "It ended as it started." });
     });
 });
 

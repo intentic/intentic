@@ -30,6 +30,22 @@ import { fileSshKeyStore } from "../ssh-key-store.js";
 // Fakes and the client are shared (route-services.testing.ts and its siblings); what lives here is what these routes
 // do.
 
+// Workspace files held in memory, by path.
+const memoryDisk = () => {
+    const disk = new Map<string, string>();
+    const files = fakeFiles({
+        read: async (path) => disk.get(path),
+        write: async (path, content) => void disk.set(path, String(content)),
+        remove: async (path) => void disk.delete(path),
+    });
+    return { disk, files };
+};
+
+// What `add` fails with, if it does: it streams, so its refusal arrives on the iteration rather than on the call.
+type Client = ReturnType<typeof clientFor>;
+const addFailureOf = (client: Client, input: Parameters<Client["capabilities"]["add"]>[0]): Promise<string | undefined> =>
+    errorCode((async () => collect(await client.capabilities.add(input)))());
+
 test("capabilities.list reports each capability with its status; a kind with no teardown can't be removed, unknown is NOT_FOUND", async () => {
     // Isolated workspace so recommendations depend on this test's tree, not whatever's checked out under /work.
     const docker = CapabilitySchema.parse({ id: "docker", kind: "docker", config: {} });
@@ -41,16 +57,6 @@ test("capabilities.list reports each capability with its status; a kind with no 
     // Docker has no teardown (de-privileging live engine state is too destructive): CONFLICT; an unknown id is NOT_FOUND.
     expect(await errorCode(client.capabilities.remove({ id: "docker" }))).toBe("CONFLICT");
     expect(await errorCode(client.capabilities.remove({ id: "ghost" }))).toBe("NOT_FOUND");
-});
-
-// Docker's own error ("Cannot connect to the Docker daemon") never names the capability; this is where that gets fixed.
-test("capabilities.list recommends docker when a repo in the workspace carries a compose file", async () => {
-    const workspace = tempWorkspace([{ name: "app" }]);
-    writeFileSync(join(workspace.root, "app", "docker-compose.yml"), "");
-    const client = clientFor(createApp(services({ workspace, capabilities: memoryCapabilitiesStore([]) })));
-    expect((await client.capabilities.list()).recommendations).toEqual([
-        { entry: "docker", evidence: "app/docker-compose.yml", reason: "your workspace has a compose stack to run", prefill: {} },
-    ]);
 });
 
 // Evidence is recorded daemon-side, not client-supplied, so the record matches what was actually on screen.
@@ -131,8 +137,7 @@ test("capabilities.add and rename refuse an id that collides with a daemon serve
             }),
         ),
     );
-    const addFailure = (id: string): Promise<string | undefined> =>
-        errorCode((async () => collect(await client.capabilities.add({ id, kind: "mcp", config: { url: "https://x.example.com/mcp" } })))());
+    const addFailure = (id: string) => addFailureOf(client, { id, kind: "mcp", config: { url: "https://x.example.com/mcp" } });
     for (const reserved of RESERVED_MCP_SERVER_NAMES) {
         expect(await addFailure(reserved), `add ${reserved}`).toBe("CONFLICT");
         expect(await errorCode(client.capabilities.rename({ id: "notes", to: reserved })), `rename to ${reserved}`).toBe("CONFLICT");
@@ -148,17 +153,22 @@ test("capabilities.add refuses an id another tile's connection holds, and still 
     const linux = { id: "z440", kind: "device", config: { ...scopes, platform: "linux" } } as const;
     const capabilities = memoryCapabilitiesStore([linux, { id: "notes", kind: "mcp", config: { url: "https://notes.example.com/mcp" } }]);
     const client = clientFor(createApp(services({ workspace: tempWorkspace([]), capabilities })));
-    const addFailure = (input: Parameters<typeof client.capabilities.add>[0]): Promise<string | undefined> =>
-        errorCode((async () => collect(await client.capabilities.add(input)))());
-
     // Another card of the same kind, and another kind altogether: both a different connection under a taken name.
-    expect(await addFailure({ id: "z440", kind: "device", config: { ...scopes, platform: "windows" } })).toBe("CONFLICT");
-    expect(await addFailure({ id: "z440", kind: "mcp", config: { url: "https://x.example.com/mcp" } })).toBe("CONFLICT");
+    expect(await addFailureOf(client, { id: "z440", kind: "device", config: { ...scopes, platform: "windows" } })).toBe("CONFLICT");
+    expect(await addFailureOf(client, { id: "z440", kind: "mcp", config: { url: "https://x.example.com/mcp" } })).toBe("CONFLICT");
     expect(await capabilities.get("z440")).toEqual(linux);
 
     // An edit is the same kind on the same card, and saves as it always did.
-    expect(await addFailure({ id: "notes", kind: "mcp", config: { url: "https://notes.example.org/mcp" } })).toBeUndefined();
+    expect(await addFailureOf(client, { id: "notes", kind: "mcp", config: { url: "https://notes.example.org/mcp" } })).toBeUndefined();
     expect((await capabilities.get("notes"))?.config).toEqual({ url: "https://notes.example.org/mcp" });
+});
+
+test("of two adds of one id sent together, one is saved and the other refused", async () => {
+    const client = clientFor(createApp(services({ workspace: tempWorkspace([]), capabilities: memoryCapabilitiesStore([]), files: memoryDisk().files })));
+    const add = (url: string) => addFailureOf(client, { id: "notes", kind: "mcp", config: { url } });
+    const answers = await Promise.all([add("https://one.example.com/mcp"), add("https://two.example.com/mcp")]);
+    expect(answers.filter((failure) => failure === "CONFLICT")).toHaveLength(1);
+    expect((await client.capabilities.list()).capabilities).toHaveLength(1);
 });
 
 // The connection manifest is committed as it is written (seams/config-commits/config-write-commits.ts): left uncommitted,
@@ -190,19 +200,10 @@ test("a connection added or removed on its page is committed on its own, leaving
 });
 
 test("capabilities.add composes the entry's image fragment into the overlay and nags for the rebuild; remove drops it", async () => {
-    const disk = new Map<string, string>();
-    const memoryFiles = fakeFiles({
-        read: async (path) => disk.get(path),
-        write: async (path, content) => {
-            disk.set(path, content as string);
-        },
-        remove: async (path) => {
-            disk.delete(path);
-        },
-    });
+    const { disk, files } = memoryDisk();
     // vpn writes ~/.wireguard on the real fs; point HOME at a temp dir, as vpn.handler.integration.test.ts does.
     process.env["HOME"] = mkdtempSync(join(tmpdir(), "app-vpn-home-"));
-    const client = clientFor(createApp(services({ files: memoryFiles, capabilities: memoryCapabilitiesStore() })));
+    const client = clientFor(createApp(services({ files, capabilities: memoryCapabilitiesStore() })));
 
     const events = await collect(
         // Auto-connect on with no VPN tooling yet: apply must still land in the manifest and prompt the install
@@ -227,23 +228,10 @@ test("capabilities.add composes the entry's image fragment into the overlay and 
 // Refusing a marker with nothing behind it matters too: letting it through writes the literal marker into a conf file.
 test("capabilities.add keeps a credential the sender never saw, and refuses to keep one that isn't there", async () => {
     process.env["HOME"] = mkdtempSync(join(tmpdir(), "app-vpn-edit-home-"));
-    const disk = new Map<string, string>();
-    const memoryFiles = fakeFiles({
-        read: async (path) => disk.get(path),
-        write: async (path, content) => {
-            disk.set(path, content as string);
-        },
-        remove: async (path) => {
-            disk.delete(path);
-        },
-    });
+    const { files } = memoryDisk();
     const store = memoryCapabilitiesStore();
-    const client = clientFor(createApp(services({ files: memoryFiles, capabilities: store })));
+    const client = clientFor(createApp(services({ files, capabilities: store })));
     const conf = "[Interface]\nPrivateKey = REAL\n";
-    // `add` streams, so its refusal arrives on the iteration rather than on the call: both are awaited here.
-    const addFailure = (input: Parameters<typeof client.capabilities.add>[0]): Promise<string | undefined> =>
-        errorCode((async () => collect(await client.capabilities.add(input)))());
-
     await collect(await client.capabilities.add({ id: "office", kind: "vpn", config: { provider: "wireguard", config: conf, autoConnect: "on" } }));
     // What a browser is told it holds: the shape and the names of its credentials, never the values.
     const [listed] = (await client.capabilities.list()).capabilities;
@@ -257,38 +245,19 @@ test("capabilities.add keeps a credential the sender never saw, and refuses to k
     expect((await store.get("office"))?.config).toEqual({ provider: "wireguard", config: conf, autoConnect: "off" });
 
     // Nothing stored behind the marker: a fresh id has no credential to keep.
-    expect(await addFailure({ id: "fresh", kind: "vpn", config: { provider: "wireguard", config: VAULTED } })).toBe("BAD_REQUEST");
-});
-
-// The one refusal this route can give without touching the network. It matters because the alternative is silent: git
-// asked for an unknown host key with no terminal to answer on would sit there until the form gave up.
-test("capabilities.refs refuses a remote git could only read by prompting someone", async () => {
-    const client = clientFor(createApp(services({ workspace: tempWorkspace([]), capabilities: memoryCapabilitiesStore([]) })));
-    expect(await errorCode(client.capabilities.refs({ url: "ssh://git@github.com/owner/repo.git" }))).toBe("BAD_REQUEST");
+    expect(await addFailureOf(client, { id: "fresh", kind: "vpn", config: { provider: "wireguard", config: VAULTED } })).toBe("BAD_REQUEST");
 });
 
 // The key the sandbox makes for an ssh form, over the wire: the answer is the public half and a token, never the private
 // half; the add trades the token for the key once; the list shows the public half again and withholds the rest.
 test("capabilities.sshKey answers a public key and a one-time token, which one add trades for the private half", async () => {
     process.env["HOME"] = mkdtempSync(join(tmpdir(), "app-ssh-key-home-"));
-    const disk = new Map<string, string>();
-    const memoryFiles = fakeFiles({
-        read: async (path) => disk.get(path),
-        write: async (path, content) => {
-            disk.set(path, String(content));
-        },
-        remove: async (path) => {
-            disk.delete(path);
-        },
-    });
+    const { files } = memoryDisk();
     const store = memoryCapabilitiesStore();
     const config = { ...testConfig, sandbox: { ...testConfig.sandbox, name: "Ada's box" } };
     // The key store sits in the auth root; the ssh card puts its private half there, never beside the alias.
     const sshKeys = fileSshKeyStore(join(mkdtempSync(join(tmpdir(), "app-ssh-key-auth-")), "ssh-keys"));
-    const client = clientFor(createApp(services({ files: memoryFiles, capabilities: store, config, sshKeys })));
-    const addFailure = (input: Parameters<typeof client.capabilities.add>[0]): Promise<string | undefined> =>
-        errorCode((async () => collect(await client.capabilities.add(input)))());
-
+    const client = clientFor(createApp(services({ files, capabilities: store, config, sshKeys })));
     const key = await client.capabilities.sshKey();
     // Only what the browser may hold: the line to authorize, and the token standing in for the rest.
     expect(Object.keys(key).toSorted()).toEqual(["publicKey", "token"]);
@@ -307,8 +276,8 @@ test("capabilities.sshKey answers a public key and a one-time token, which one a
     expect(listed?.secrets).toEqual(["privateKey"]);
 
     // The token has done its one job: a second add naming it is refused, as is a token never issued.
-    expect(await addFailure({ id: "again", kind: "ssh", config: form })).toBe("BAD_REQUEST");
-    expect(await addFailure({ id: "forged", kind: "ssh", config: { ...form, privateKey: stashedMarker("never-issued") } })).toBe("BAD_REQUEST");
+    expect(await addFailureOf(client, { id: "again", kind: "ssh", config: form })).toBe("BAD_REQUEST");
+    expect(await addFailureOf(client, { id: "forged", kind: "ssh", config: { ...form, privateKey: stashedMarker("never-issued") } })).toBe("BAD_REQUEST");
     expect(await store.get("again")).toBeUndefined();
 });
 

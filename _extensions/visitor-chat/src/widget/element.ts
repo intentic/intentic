@@ -48,7 +48,7 @@ const DISCLOSURE = {
     es: "Las respuestas las escribe un asistente de IA y pueden contener errores.",
 } satisfies Record<string, string>;
 
-export const disclosureText = (config: Pick<WebchatPublicConfig, "aiDisclosureText">, language: string): string =>
+const disclosureText = (config: Pick<WebchatPublicConfig, "aiDisclosureText">, language: string): string =>
     config.aiDisclosureText?.trim() || Object.entries(DISCLOSURE).find(([key]) => key === language.toLowerCase().split("-")[0])?.[1] || DISCLOSURE.en;
 
 interface Turn {
@@ -101,9 +101,12 @@ export class VisitorChatElement extends HTMLElement {
         this.displayName = storedDisplayName(this.config.automationId);
         this.cursor = storedCursor(this.config.automationId);
         this.spoke = storedSpoke(this.config.automationId);
-        this.root = this.attachShadow({ mode: "open" });
-        this.root.innerHTML = this.template();
-        this.bind();
+        // A page that moves its body's children around puts the same element back, and a shadow root attaches once.
+        if (this.shadowRoot === null) {
+            this.root = this.attachShadow({ mode: "open" });
+            this.root.innerHTML = this.template();
+            this.bind();
+        }
         // Before anything is opened: a reply written while this visitor was away is what the dot is for.
         void this.collect();
         document.addEventListener("visibilitychange", this.onSeen);
@@ -224,12 +227,18 @@ export class VisitorChatElement extends HTMLElement {
     private async collect(): Promise<void> {
         // A live reply owns the log while it streams; splicing a queued one in would cut its bubble in half.
         if (this.spoke && !this.sending) {
+            const { conversationId, cursor } = this;
             try {
-                const pending = await fetchPending(this.endpoint, this.conversationId, this.cursor);
+                const pending = await fetchPending(this.endpoint, conversationId, cursor);
                 this.pollFailures = 0;
-                this.cursor = pending.cursor;
-                storeCursor(this.config.automationId, pending.cursor);
-                if (pending.replies.length > 0) {
+                // Another pass already took these replies, or the visitor wrote or started a new chat meanwhile: what is
+                // still owed comes with the next pass, from the cursor as it now stands.
+                const overtaken = this.sending || this.conversationId !== conversationId || this.cursor !== cursor;
+                if (!overtaken) {
+                    this.cursor = pending.cursor;
+                    storeCursor(this.config.automationId, pending.cursor);
+                }
+                if (!overtaken && pending.replies.length > 0) {
                     this.primeGreeting();
                     for (const reply of pending.replies) {
                         this.appendTurn("agent", reply.text);
@@ -333,6 +342,12 @@ export class VisitorChatElement extends HTMLElement {
         this.schedulePoll();
         this.primeGreeting();
         this.composer.focus();
+        // The check was cleared for the thread just left, and the sandbox asks a new one for its own.
+        if (this.antiBotToken !== undefined) {
+            this.antiBotToken = undefined;
+            this.refreshSendState();
+            void this.openGates();
+        }
     }
 
     private autoGrow(): void {
@@ -397,6 +412,9 @@ export class VisitorChatElement extends HTMLElement {
         this.autoGrow();
         this.refreshSendState();
         this.appendTurn("visitor", content);
+        // "New chat" pressed while the answer streams leaves it to the thread it was for.
+        const { conversationId } = this;
+        const left = (): boolean => this.conversationId !== conversationId;
 
         // Placeholder that becomes the agent's bubble on the first delta.
         const bubble = document.createElement("div");
@@ -407,7 +425,7 @@ export class VisitorChatElement extends HTMLElement {
         const reply: Turn = { author: "agent", text: "" };
 
         const message: WebchatMessage = {
-            conversationId: this.conversationId,
+            conversationId,
             content,
             ...(this.displayName !== undefined ? { displayName: this.displayName } : {}),
             ...(this.idToken !== undefined ? { idToken: this.idToken } : {}),
@@ -428,7 +446,9 @@ export class VisitorChatElement extends HTMLElement {
                 },
                 pending: (notice) => {
                     bubble.remove();
-                    this.notice(notice, "notice");
+                    if (!left()) {
+                        this.notice(notice, "notice");
+                    }
                 },
                 // Empty replies surface here too; a silently dropped bubble would leave the visitor wondering if it
                 // sent. Text that did arrive stays, as it does in `turns`, with the notice under it.
@@ -436,9 +456,14 @@ export class VisitorChatElement extends HTMLElement {
                     if (reply.text === "") {
                         bubble.remove();
                     }
-                    this.notice(notice, "failed");
+                    if (!left()) {
+                        this.notice(notice, "failed");
+                    }
                 },
             });
+            if (left()) {
+                return;
+            }
             // Accepted, however it was answered: from here the thread can be owed a reply written after this stream
             // closed, which is what earns it a poll.
             this.spoke = true;
@@ -452,6 +477,9 @@ export class VisitorChatElement extends HTMLElement {
             }
         } catch (error) {
             bubble.remove();
+            if (left()) {
+                return;
+            }
             this.notice(messageOf(error), "failed");
             // A spent challenge can't be replayed; the visitor must re-clear the gate rather than retry the same
             // failure.

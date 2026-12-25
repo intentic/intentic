@@ -73,7 +73,7 @@ const restartAnswered = (subject: Pick<HostPowerNeed, "findings" | "dueAt">, pow
 };
 
 // The computer's own name, as the owner calls it: the card a connection key belongs to. Pure.
-const hostPowerDeviceName = (device: string): string => parseHostConnection(device).card;
+export const hostPowerDeviceName = (device: string): string => parseHostConnection(device).card;
 
 // The findings a person can make go away, whose going away the card watches for: the ones the agent's op changes, or,
 // where the card holds none of those, the ones a person runs a command for (a Linux suspend that needs root). Battery
@@ -118,7 +118,7 @@ type Ran = Refusal | { readonly lines: readonly string[]; readonly result: strin
 
 // One op, its frames read through: an `error` frame is the computer refusing, in its own words; a `result` frame is it
 // saying it finished; neither is the connection gone before it said (runDeviceAgentFlow's own line).
-const runFlow = async (deps: HostPowerNeedDeps, device: string, flow: DeviceAgentFlow): Promise<Ran> => {
+export const runFlow = async (deps: Pick<HostPowerNeedDeps, "runAgentFlow">, device: string, flow: DeviceAgentFlow): Promise<Ran> => {
     const lines: string[] = [];
     let result: string | undefined;
     try {
@@ -196,7 +196,7 @@ const approve = async (deps: HostPowerNeedDeps, now: () => number, subject: Host
         // one after another: each op changes the same computer's settings, and stay-on's lines read first
         const ran = await runFlow(deps, subject.device, flow);
         if ("refused" in ran) {
-            return { refused: ran.refused };
+            return ran;
         }
         lines.push(...ran.lines);
         result = ran.result ?? result;

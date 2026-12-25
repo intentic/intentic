@@ -19,8 +19,8 @@ const VALUELESS = new Set(["json", "all", "notify", "meet", "raw", "help", "h", 
 
 // Every flag some `gw` command reads, and the router's own. Anything else is refused before a command runs: a flag
 // nothing reads would be dropped in silence, and a misspelt `--attachh` would send the mail without its attachment.
-// args.test.ts reads every flag name the sources ask for and fails on one missing here.
-export const KNOWN_FLAGS: ReadonlySet<string> = new Set([
+// The readers below take only these names, so a command cannot ask for a flag that would be refused.
+const FLAGS = [
     // The router: which account, as whom, how to print.
     "account",
     "as",
@@ -78,7 +78,8 @@ export const KNOWN_FLAGS: ReadonlySet<string> = new Set([
     "range",
     "raw",
     "values",
-]);
+] as const;
+type FlagName = (typeof FLAGS)[number];
 
 // Edit distance, for naming the flag a typo probably meant.
 const distance = (a: string, b: string): number => {
@@ -95,13 +96,13 @@ const distance = (a: string, b: string): number => {
 
 const spelled = (name: string): string => (name.length === 1 ? `-${name}` : `--${name}`);
 
-// Refuses the first flag `known` does not hold, naming the closest one it does when there is a plausible one.
-export const rejectUnknownFlags = (args: Args, known: ReadonlySet<string> = KNOWN_FLAGS): void => {
+// Refuses the first flag nothing reads, naming the closest one that is read when there is a plausible one.
+export const rejectUnknownFlags = (args: Args): void => {
     for (const name of args.flags.keys()) {
-        if (known.has(name)) {
+        if ((FLAGS as readonly string[]).includes(name)) {
             continue;
         }
-        const [closest] = [...known].filter((candidate) => distance(name, candidate) <= 2).toSorted((a, b) => distance(name, a) - distance(name, b));
+        const [closest] = FLAGS.filter((candidate) => distance(name, candidate) <= 2).toSorted((a, b) => distance(name, a) - distance(name, b));
         throw new UsageError(`unknown flag ${spelled(name)}${closest === undefined ? "" : `; did you mean ${spelled(closest)}?`} (gw <group> lists each command's flags)`);
     }
 };
@@ -140,7 +141,7 @@ export const parseArgs = (argv: readonly string[]): Args => {
     return { positional, flags };
 };
 
-export const flag = (args: Args, ...names: readonly string[]): string | undefined => {
+export const flag = (args: Args, ...names: readonly FlagName[]): string | undefined => {
     for (const name of names) {
         const value = args.flags.get(name);
         if (typeof value === "string") {
@@ -150,9 +151,9 @@ export const flag = (args: Args, ...names: readonly string[]): string | undefine
     return undefined;
 };
 
-export const bool = (args: Args, ...names: readonly string[]): boolean => names.some((name) => args.flags.has(name));
+export const bool = (args: Args, ...names: readonly FlagName[]): boolean => names.some((name) => args.flags.has(name));
 
-export const required = (args: Args, ...names: readonly string[]): string => {
+export const required = (args: Args, ...names: readonly FlagName[]): string => {
     const value = flag(args, ...names);
     if (value === undefined || value === "") {
         throw new UsageError(`--${names[0]} is required`);
@@ -160,7 +161,7 @@ export const required = (args: Args, ...names: readonly string[]): string => {
     return value;
 };
 
-export const list = (args: Args, ...names: readonly string[]): string[] =>
+export const list = (args: Args, ...names: readonly FlagName[]): string[] =>
     (flag(args, ...names) ?? "")
         .split(",")
         .map((entry) => entry.trim())

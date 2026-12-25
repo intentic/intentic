@@ -58,10 +58,10 @@ const STDIN_MAX = 16 * 1024 * 1024;
 const VIA = "Passwords";
 
 // One JSON object on stdin, parsed with the verb's own schema.
-const readRequest = async <T>(schema: z.ZodType<T>, input: NodeJS.ReadableStream = process.stdin): Promise<T> => {
+const readRequest = async <T>(schema: z.ZodType<T>): Promise<T> => {
     const chunks: Buffer[] = [];
     let size = 0;
-    for await (const chunk of input) {
+    for await (const chunk of process.stdin) {
         const bytes = Buffer.from(chunk);
         size += bytes.byteLength;
         if (size > STDIN_MAX) {

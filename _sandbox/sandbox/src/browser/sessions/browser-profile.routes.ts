@@ -176,7 +176,12 @@ const createBrowserProfileRoute = (services: Services) =>
         // out of it.
         const open = async (ws: Socket): Promise<void> => {
             const params = new URL(c.req.url).searchParams;
-            unregisterAccess = admitWindow(services, params, ws, "browser-profile");
+            // Refused, or revoked later: deaf at once, since a caller that ignores the close frame keeps sending for a while.
+            const shut = (code: number, reason: string): void => {
+                void cleanup();
+                ws.close(code, reason);
+            };
+            unregisterAccess = admitWindow(services, params, { close: shut }, "browser-profile");
             if (unregisterAccess === undefined) {
                 return;
             }

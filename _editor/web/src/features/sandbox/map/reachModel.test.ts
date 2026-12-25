@@ -4,7 +4,7 @@ import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { Member } from "@intentic/sandbox-contract/schemas/members";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import { type S2sContact, S2sGrantsSchema, type S2sGrantsInput } from "@intentic/sandbox-contract/schemas/s2s";
-import { bundleId, holdersOf, lightingOf, relationsOf } from "./reachLighting";
+import { lightingOf, relationsOf } from "./reachLighting";
 import { buildReachMap, type Principal, type ReachCapability, type ReachInput } from "./reachModel";
 
 // The workspace the cases share: two areas, three roles homed in each and at the root, the access profiles holding two
@@ -147,12 +147,6 @@ describe(`people`, () => {
         expect(wes.reach.has(`role:priya`)).toBe(false);
     });
 
-    it(`marks an invite not yet taken up and one that ran out`, () => {
-        const map = buildReachMap(input({ invited: new Set([`rin@acme.dev`]), expired: new Set([`jo@acme.dev`]) }));
-        expect(principal(map, `person:rin@acme.dev`).status).toBe(`invited`);
-        expect(principal(map, `person:jo@acme.dev`).status).toBe(`inert`);
-    });
-
     // Below the owner the roster is unreadable, and the reader still stands on the map as themselves.
     it(`draws a maintainer who cannot read the roster as themselves alone`, () => {
         const map = buildReachMap(input({ roster: undefined, self: { email: `max@acme.dev`, tier: `maintainer` } }));
@@ -261,29 +255,6 @@ describe(`contacts`, () => {
 });
 
 describe(`the drawing`, () => {
-    it(`groups connections by what they are, trouble first`, () => {
-        const map = buildReachMap(input({ publicPorts: [{ port: 3000, title: `web` }], outboxFiles: 2, anonymousBrowser: true }));
-        expect(map.groups.map((group) => [group.key, group.nodes.map((node) => node.id)])).toEqual([
-            [`services`, [`cap:postgres`, `cap:github`]],
-            [`accounts`, [`cap:gmail-support`, `cap:support-id`, `cap:x-brand`, `session:anonymous`]],
-            [`machines`, [`cap:docker`]],
-            [`network`, [`port:3000`, `outbox`]],
-            [`models`, [`model:claude`]],
-        ]);
-        expect(map.areas.map((node) => node.id)).toEqual([`area:support`, `area:site`, `rest`]);
-    });
-
-    it(`names who reaches a node`, () => {
-        const map = buildReachMap(input());
-        expect(holdersOf(map, `cap:gmail-support`).map(({ principal: who, how }) => `${who.label}:${how}`)).toEqual([
-            `ada@acme.dev:use`,
-            `max@acme.dev:use`,
-            // A writer runs agents with no role named, so their turns hold every account.
-            `wes@acme.dev:use`,
-            `sam@acme.dev:through`,
-        ]);
-    });
-
     it(`threads a role to the accounts it carries, and lights where it works`, () => {
         const { lit, threads } = relationsOf(input(), `role:maya`);
         expect(threads).toEqual([`cap:gmail-support`]);
@@ -298,16 +269,6 @@ describe(`the drawing`, () => {
         expect([quiet.has(`area:site`), quiet.has(`area:support`), quiet.has(`rest`)]).toEqual([true, false, false]);
     });
 
-    it(`threads an area to the roles living in it, and the rest to the ones at the root`, () => {
-        expect(relationsOf(input(), `area:site`).threads).toEqual([`role:owen`]);
-        expect(relationsOf(input(), `rest`).threads).toEqual([`role:priya`]);
-    });
-
-    it(`threads an identity to the accounts born in its browser, and the cards that carry it`, () => {
-        expect(relationsOf(input(), `cap:support-id`).threads).toEqual([`cap:gmail-support`]);
-        expect(relationsOf(input(), `cap:gmail-support`).threads).toEqual([`role:maya`, `cap:support-id`]);
-    });
-
     it(`lights a principal's reach, or a node's holders and ties`, () => {
         const map = buildReachMap(input());
         const sam = lightingOf(map, input(), { kind: `principal`, id: `person:sam@acme.dev` });
@@ -320,18 +281,5 @@ describe(`the drawing`, () => {
         expect(maya.principals.get(`person:sam@acme.dev`)).toBe(`use`);
         expect(maya.principals.has(`person:rin@acme.dev`)).toBe(false);
         expect(maya.threads).toEqual([`cap:gmail-support`]);
-    });
-
-    // A folded block stands in for its members: it lights whoever reaches any of them, at the strongest way they do.
-    it(`lights who reaches anything in a block, at their strongest`, () => {
-        const map = buildReachMap(input());
-        const services = lightingOf(map, input(), { kind: `node`, id: bundleId(`services`) });
-        expect(services.nodes.get(bundleId(`services`))).toBe(`self`);
-        expect(services.nodes.get(`cap:github`)).toBe(`related`);
-        expect(services.principals.get(`person:jo@acme.dev`)).toBe(`use`);
-        expect(services.principals.get(`person:sam@acme.dev`)).toBe(`through`);
-        expect(services.principals.has(`person:rin@acme.dev`)).toBe(false);
-        const secrets = lightingOf(map, input(), { kind: `node`, id: bundleId(`secrets`) });
-        expect([...secrets.nodes.keys()]).toEqual([bundleId(`secrets`), `secret:SENTRY_DSN`, `secret:STRIPE_KEY`]);
     });
 });

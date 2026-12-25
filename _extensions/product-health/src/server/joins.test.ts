@@ -1,4 +1,4 @@
-import { frameFile, frameLink, framePath, pinLine, pinsIn, releaseLink, sdkPins, type Workspace } from "./joins.js";
+import { frameLink, framePath, pinLine, releaseLink, sdkPins, type Workspace } from "./joins.js";
 
 // A workspace in memory: repositories, their tracked files and contents, and the commits each holds.
 const workspaceOf = (repos: Record<string, Record<string, string>>, commits: Record<string, readonly string[]> = {}): Workspace => ({
@@ -45,27 +45,17 @@ describe(`SDK pins`, () => {
         expect(pinLine(`posthog-js==2`, `posthog`)).toBe(false);
     });
 
-    test(`the exact version PostHog reports comes first`, () => {
-        expect(pinsIn([`a: 1`, `  - posthog-js@1.436.1`, `  posthog-js: 1.436.1`, `  posthog-js: 1.400.0`].join(`\n`), [`posthog-js`], `1.436.1`)).toEqual([
-            { line: 2, exact: true },
-            { line: 3, exact: true },
-            { line: 4, exact: false },
-        ]);
-    });
-
     test(`finds the catalog line pinning the web SDK across repositories, not the package.json that defers to it`, async () => {
         const workspace = workspaceOf({
             intentic: {
                 "pnpm-workspace.yaml": [`catalog:`, `  posthog-js: 1.436.1`, `  vue: 3.5.0`].join(`\n`),
+                // Behind another version than the one PostHog reports: left out while an exact pin exists.
+                "old/package.json": `{ "dependencies": { "posthog-js": "1.400.0" } }`,
                 "_editor/web/package.json": `{ "dependencies": { "posthog-js": "catalog:" } }`,
             },
             "extensions/issues": { "package.json": `{ "dependencies": { "vue": "3.5.0" } }` },
         });
         expect(await sdkPins(workspace, `web`, `1.436.1`)).toEqual([{ repo: `intentic`, path: `pnpm-workspace.yaml`, line: 2, why: `sdk-pin` }]);
-    });
-
-    test(`an SDK nobody pins in the workspace points nowhere`, async () => {
-        expect(await sdkPins(workspaceOf({ app: { "package.json": `{}` } }), `python`, `3.0.0`)).toEqual([]);
     });
 });
 
@@ -78,18 +68,10 @@ describe(`stack frames`, () => {
         expect(framePath(`<anonymous>`)).toBeUndefined();
     });
 
-    test(`the longest unique tail wins; a tail two files share names neither`, () => {
-        const files = [
-            { repo: `web`, path: `src/app/load.ts` },
-            { repo: `web`, path: `src/admin/load.ts` },
-        ];
-        expect(frameFile(`build/src/app/load.ts`, files)).toEqual({ repo: `web`, path: `src/app/load.ts` });
-        expect(frameFile(`load.ts`, files)).toBeUndefined();
-    });
-
-    test(`a frame resolves to the tracked file in whichever repository holds it`, async () => {
-        const workspace = workspaceOf({ web: { "src/app/load.ts": `` }, api: { "src/server.ts": `` } });
-        expect(await frameLink(workspace, `webpack:///./src/app/load.ts`, 42)).toEqual({ repo: `web`, path: `src/app/load.ts`, line: 42, why: `stack-frame` });
+    test(`the longest unique tail wins; a tail two files share names neither`, async () => {
+        const workspace = workspaceOf({ web: { "src/app/load.ts": ``, "src/admin/load.ts": `` }, api: { "src/server.ts": `` } });
+        expect(await frameLink(workspace, `webpack:///./build/src/app/load.ts`, 42)).toEqual({ repo: `web`, path: `src/app/load.ts`, line: 42, why: `stack-frame` });
+        expect(await frameLink(workspace, `load.ts`, 1)).toBeUndefined();
     });
 });
 

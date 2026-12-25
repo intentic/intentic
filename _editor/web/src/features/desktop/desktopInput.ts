@@ -52,7 +52,7 @@ export const pointerMessage = (
 };
 
 // compat(daemon<1.468.0): one wheel notch, in pixels, as such a daemon divides a delta by it.
-export const WHEEL_NOTCH = 53;
+const WHEEL_NOTCH = 53;
 // A line is a third of a notch (Firefox scrolls three per notch); a page is the desktop's height.
 const LINE_PX = WHEEL_NOTCH / 3;
 const PAGE_PX = 800;

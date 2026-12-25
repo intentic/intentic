@@ -21,7 +21,6 @@ export interface FullscreenLock {
     readonly keysCaptured: Ref<boolean>;
     readonly pointerLocked: Ref<boolean>;
     readonly canFullscreen: boolean;
-    readonly canCaptureKeys: boolean;
     readonly enter: () => Promise<void>;
     readonly exit: () => void;
     readonly lockPointer: () => void;
@@ -80,7 +79,6 @@ export const useFullscreenLock = (root: Ref<HTMLElement | null>, stage: Ref<HTML
         keysCaptured,
         pointerLocked,
         canFullscreen: document.fullscreenEnabled,
-        canCaptureKeys: keyboardLock() !== undefined,
         enter: async () => {
             const element = root.value;
             if (element === null) {

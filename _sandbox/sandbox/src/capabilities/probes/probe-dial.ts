@@ -19,9 +19,9 @@ const DialErrorSchema = z.object({ code: z.string().optional(), message: z.strin
 export type DialError = z.infer<typeof DialErrorSchema>;
 export const dialError = DialErrorSchema.parse.bind(DialErrorSchema);
 
-// A dial's failure in the reader's terms, the same words the HTTP probe uses (probe.ts); ENOTFOUND usually means
+// A dial's failure in the reader's terms, for the HTTP probe too (probe.ts); ENOTFOUND usually means
 // localhost was typed for a service outside the container.
-const transportReason = ({ code, message }: DialError): string => {
+export const transportReason = ({ code, message }: DialError): string => {
     if (code === "ENOTFOUND" || code === "EAI_AGAIN") {
         return "that host does not resolve from this sandbox";
     }
@@ -36,6 +36,10 @@ const transportReason = ({ code, message }: DialError): string => {
     }
     if (code?.includes("CERT") === true || code === "ERR_TLS_CERT_ALTNAME_INVALID") {
         return "its certificate was refused";
+    }
+    // Refused by this sandbox before anything was sent: a pasted token carrying a line break or a stray character.
+    if (code === "ERR_INVALID_CHAR") {
+        return "the token contains a line break or a character a request cannot carry, so nothing was sent. Paste it again";
     }
     return message === "" ? "it failed without saying why" : message;
 };

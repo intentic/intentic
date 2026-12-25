@@ -18,26 +18,26 @@ const loading = sandboxRef(() => new Set<string>());
 const refused = sandboxRef(() => new Set<string>());
 
 const load = (path: string): void => {
-    // Taken before the fetch, checked after, or a stale sandbox's bytes could land under the new one's same path.
+    // Taken before the fetch, checked after, or a stale sandbox's bytes (or its refusal) could land under the new one's
+    // same path.
     const current = sandboxScopeGuard();
-    loading.value.add(path);
+    const inFlight = loading.value;
+    inFlight.add(path);
     void host()
         .sandbox.request(`/workspace/raw?path=${encodeURIComponent(path)}`)
         .then(async (response) => {
-            loading.value.delete(path);
-            if (!response.ok) {
-                if (response.status === 400 || response.status === 404 || response.status === 413) {
-                    refused.value.add(path);
-                }
-                return;
-            }
-            const blob = await response.blob();
+            const blob = response.ok ? await response.blob() : undefined;
             if (!current()) {
                 return;
             }
-            previews.value = { ...previews.value, [path]: URL.createObjectURL(blob) };
+            if (blob !== undefined) {
+                previews.value = { ...previews.value, [path]: URL.createObjectURL(blob) };
+            } else if (response.status === 400 || response.status === 404 || response.status === 413) {
+                refused.value.add(path);
+            }
         })
-        .catch(() => loading.value.delete(path));
+        .catch(() => undefined)
+        .finally(() => inFlight.delete(path));
 };
 
 // Cached object URL for an attachment, fetching on first ask. Undefined for a non-image, an in-flight fetch, or a

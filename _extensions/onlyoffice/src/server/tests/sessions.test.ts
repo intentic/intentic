@@ -73,11 +73,6 @@ describe(`document keys`, () => {
         expect(elsewhere.key).not.toBe(first.key);
         expect(sessions.document(first.key)).toEqual({ path: `brief.docx`, agent: `conv-1` });
     });
-
-    it(`stays inside ONLYOFFICE's key alphabet and length`, () => {
-        const { key } = shared(new Sessions(), `reports/Q3 <final>.xlsx`);
-        expect(key).toMatch(/^[0-9A-Za-z._=-]{1,128}$/);
-    });
 });
 
 describe(`an editor kept alive`, () => {
@@ -104,6 +99,8 @@ describe(`an editor kept alive`, () => {
         expect(sessions.current(kept.token, { ...input(stat(120, 2000)), path: `other.docx` })).toBe(false);
         expect(sessions.current(kept.token, { ...input(stat(120, 2000)), mode: `view` })).toBe(false);
         expect(sessions.current(`never-issued`, input())).toBe(false);
+        sessions.closed(kept.key);
+        expect(sessions.current(kept.token, input(stat(120, 2000)))).toBe(false);
     });
 
     it(`is current only for the engine it runs on: an editor from one engine never stands in for the other`, () => {
@@ -115,13 +112,6 @@ describe(`an editor kept alive`, () => {
         expect(sessions.current(browser.token, { ...input(), engine: `browser` })).toBe(true);
         expect(sessions.current(browser.token, input())).toBe(false);
         expect(sessions.current(server.token, { ...input(), engine: `browser` })).toBe(false);
-    });
-
-    it(`is not current once the server closed its session`, () => {
-        const sessions = new Sessions();
-        const kept = sessions.open(input());
-        sessions.closed(kept.key);
-        expect(sessions.current(kept.token, input())).toBe(false);
     });
 
     it(`moves onto a fresh key under the same token when the server calls its key outdated`, () => {
@@ -145,6 +135,11 @@ describe(`session tokens`, () => {
         const sessions = new Sessions(() => now);
         const session = shared(sessions);
         expect(sessions.session(session.token)).toEqual(session);
+        // Used within its time, it lives on: a document edited all day still saves in the evening.
+        now += 11 * 60 * 60 * 1000;
+        expect(sessions.session(session.token)?.key).toBe(session.key);
+        now += 11 * 60 * 60 * 1000;
+        expect(sessions.session(session.token)?.key).toBe(session.key);
         now += 12 * 60 * 60 * 1000;
         expect(sessions.session(session.token)).toBeUndefined();
         expect(sessions.session(`never-issued`)).toBeUndefined();

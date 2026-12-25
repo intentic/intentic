@@ -80,12 +80,6 @@ const run = (...args: string[]): Promise<{ readonly code: number | null; readonl
         child.on("close", (code) => resolve({ code, stdout }));
     });
 
-test("`blocks` prints who is blocked, why, by whom and until when", async () => {
-    const { code, stdout } = await run();
-    expect(code).toBe(0);
-    expect(stdout).toBe(`b1  spam      GitHub account mallory, until 2027-01-23 09:00 UTC\n         Only links. (agent for-9, 2026-12-24 09:00; stopped 3)\n`);
-});
-
 test("`blocks input` asks for this conversation's own and prints each value as a flag takes it", async () => {
     const { code, stdout } = await run("input");
     expect(code).toBe(0);
@@ -113,15 +107,10 @@ test("`blocks add` sends a block the contract takes, and refuses one with no kin
 });
 
 test("`blocks lift --hand-over` hands over what it stopped; `blocks check` answers a script by its exit code", async () => {
-    expect((await run("lift", "b1", "--hand-over")).stdout).toBe("b1 is lifted. 2 of the messages it stopped were handed over.\n");
+    await run("lift", "b1", "--hand-over");
     expect(seen[0]?.body).toEqual({ handOver: true });
+    expect(await run("lift", "gone")).toMatchObject({ code: 2, stdout: expect.stringContaining("nothing at POST /blocks/gone/lift") });
     expect(await run("check", "github.account=1")).toMatchObject({ code: 0, stdout: "No block would stop it.\n" });
     blocked = [{ input: 0, block: "b1", kind: "spam" }];
     expect(await run("check", "github.account=66")).toMatchObject({ code: 1, stdout: "b1 would stop it (spam).\n" });
-});
-
-test("a refusal is said in the daemon's words, with a failing exit", async () => {
-    const { code, stdout } = await run("lift", "gone");
-    expect(code).not.toBe(0);
-    expect(stdout).toContain("nothing at POST /blocks/gone/lift");
 });

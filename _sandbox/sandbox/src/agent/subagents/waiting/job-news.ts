@@ -9,7 +9,7 @@ import { steerTurn } from "../../checkpoints/agent-steering.js";
 import { type BackgroundJob, jobFinished, jobHandle, jobInputWait, jobOutputPath, JOBS, lastModelRequestAt } from "../../tools/jobs/background-jobs.js";
 import { OUTPUT_FILE } from "../../tools/jobs/job-files.js";
 import { readRunFile, readRunFileAt } from "../../tools/jobs/run-files.js";
-import { captureStart, type OutputMark, type OutputRead, readOutputOn, shownLine } from "./output-lines.js";
+import { captureStart, newlines, type OutputMark, type OutputRead, readOutputOn, shownLine } from "./output-lines.js";
 import { noteOutputLook, outputLookOf } from "./wait-progress.js";
 
 /* PROGRESS NEWS FOR A COMMAND THAT CAME BACK STILL RUNNING (2026-12-03). A foreground call that runs past bin/tmux-run's
@@ -131,11 +131,7 @@ const shownMarkOf = (dir: string): OutputMark => {
         }
         const head = readRunFileAt(dir, OUTPUT_FILE, 0, offset).data;
         const cut = head.lastIndexOf(10) + 1;
-        let lines = 0;
-        for (let at = head.indexOf(10); at !== -1 && at < cut; at = head.indexOf(10, at + 1)) {
-            lines += 1;
-        }
-        return { path: captureStart(dir).path, offset: cut, lines };
+        return { path: captureStart(dir).path, offset: cut, lines: newlines(head, cut) };
     } catch {
         // allow(silent-catch): an early return that wrote no size is read from the capture's start
         return captureStart(dir);

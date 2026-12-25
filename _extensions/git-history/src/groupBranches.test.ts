@@ -16,42 +16,21 @@ const remote = (name: string, at = 1000): GitRemoteBranch => {
 };
 
 describe(`groupBranches`, () => {
-    it(`pairs a local branch with the remotes of the same name into one row`, () => {
-        const groups = groupBranches([local(`main`)], [remote(`origin/main`), remote(`upstream/main`)]);
-        expect(groups).toHaveLength(1);
-        expect(groups[0]?.name).toBe(`main`);
-        expect(groups[0]?.local?.name).toBe(`main`);
-        expect(groups[0]?.remotes.map((entry) => entry.remote)).toEqual([`origin`, `upstream`]);
+    // Paired by name, not by the configured upstream; a branch's name may carry slashes, a remote's half ends at the first.
+    it(`makes one row of a local branch and the remotes' branches of its name, and keeps one only a side of it has`, () => {
+        const groups = groupBranches(
+            [local(`main`, { at: 9, upstream: `origin/main`, gone: true }), local(`scratch`, { at: 5 })],
+            [remote(`origin/main`), remote(`upstream/main`), remote(`origin/release/2024/q1`, 3)],
+        );
+        expect(groups.map((group) => [group.name, group.local?.name, group.remotes.map((entry) => entry.remote)])).toEqual([
+            [`main`, `main`, [`origin`, `upstream`]],
+            [`scratch`, `scratch`, []],
+            [`release/2024/q1`, undefined, [`origin`]],
+        ]);
     });
-
     /* A branch that exists only on a remote is the row "somebody pushed something you do not have": the one a view or an agent's start makes the local one for. */
-    it(`keeps a remote-only branch as a group with no local`, () => {
-        const groups = groupBranches([], [remote(`origin/feature/x`)]);
-        expect(groups[0]?.name).toBe(`feature/x`);
-        expect(groups[0]?.local).toBeUndefined();
-        expect(groups[0]?.remotes).toHaveLength(1);
-    });
-
-    it(`keeps a local branch that has never been pushed`, () => {
-        const groups = groupBranches([local(`scratch`)], []);
-        expect(groups[0]).toMatchObject({ name: `scratch` });
-        expect(groups[0]?.remotes).toEqual([]);
-    });
-
     /* PAIRED BY NAME, NOT BY THE CONFIGURED UPSTREAM. */
-    it(`groups a branch whose upstream is gone with the remote branch of the same name`, () => {
-        const groups = groupBranches([local(`main`, { upstream: `origin/main`, gone: true })], [remote(`origin/main`)]);
-        expect(groups).toHaveLength(1);
-        expect(groups[0]?.local?.gone).toBe(true);
-    });
-
     // A branch name may contain slashes; a remote name may not, so the split is on the FIRST slash only.
-    it(`splits a nested branch name from its remote correctly`, () => {
-        const groups = groupBranches([], [remote(`origin/release/2024/q1`)]);
-        expect(groups[0]?.name).toBe(`release/2024/q1`);
-        expect(groups[0]?.remotes[0]?.remote).toBe(`origin`);
-    });
-
     it(`puts the current branch first, then the newest tip`, () => {
         const groups = groupBranches([local(`old`, { at: 1 }), local(`new`, { at: 9 }), local(`checked-out`, { at: 5, current: true })], []);
         expect(groups.map((group) => group.name)).toEqual([`checked-out`, `new`, `old`]);

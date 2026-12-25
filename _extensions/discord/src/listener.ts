@@ -11,16 +11,15 @@ import {
     type ListenerStop,
     progressDetailOf,
     recentKeys,
-    type ReplyTiming,
     runRegistry,
     stopFromChat,
     stopTarget,
 } from "@intentic/connector-runtime";
 import { type ButtonInteraction, type Client, DiscordAPIError, type Guild, type Interaction, type Message, MessageFlags, type REST, Routes } from "discord.js";
-import { visibleChannel } from "./client.js";
+import { orNothing, visibleChannel } from "./client.js";
 import { postMessage } from "./discord-rest.js";
 import { inboundOf, type Route, routeOf } from "./inbound.js";
-import { createMessageReply, type ReplyDeps } from "./reply.js";
+import { createMessageReply } from "./reply.js";
 
 // Text side of the gateway: builds a normalized listener message from every human-authored message a subscribed bot
 // sees, and POSTs it to the daemon's dispatch route. A message addressed to us (inbound.ts) gets its answer back live,
@@ -43,7 +42,7 @@ export interface DispatchedMessage {
 // Who wrote it, as Discord vouches for them: the user id (what a sender rule names), the username for display, and in a
 // guild the member's role ids as `groups`, @everyone included, so a rule can name a role or the whole server. A DM has
 // no member and so no groups.
-export const authorOf = (message: Pick<DispatchedMessage, "author" | "member">): ListenerMessage["author"] => {
+const authorOf = (message: Pick<DispatchedMessage, "author" | "member">): ListenerMessage["author"] => {
     const groups = message.member === null ? [] : [...message.member.roles.cache.values()].map((role) => role.id);
     return { id: message.author.id, name: message.author.username, ...(groups.length > 0 ? { groups } : {}) };
 };
@@ -89,18 +88,12 @@ export const clientLookup =
 export const restLookup =
     (rest: Pick<REST, "get" | "post">): ChannelLookup =>
     async (channelId) => {
-        let found: unknown;
-        try {
-            found = await rest.get(Routes.channel(channelId));
-        } catch (error) {
-            if (error instanceof DiscordAPIError && (error.status === 400 || error.status === 403 || error.status === 404)) {
-                return null;
-            }
-            throw error;
-        }
         // SAFETY: discord.js types every REST answer as unknown; GET /channels/{id} answers a channel object, whose
         // guild_id is absent for a DM.
-        const channel = found as { readonly guild_id?: string };
+        const channel = await orNothing(rest.get(Routes.channel(channelId)) as Promise<{ readonly guild_id?: string }>);
+        if (channel === null) {
+            return null;
+        }
         return {
             guildId: channel.guild_id ?? null,
             // SAFETY: POST /channels/{id}/messages answers the message it created, which always carries its id.
@@ -108,7 +101,7 @@ export const restLookup =
         };
     };
 
-export const messageUrl = (guildId: string | null, channelId: string, messageId: string): string =>
+const messageUrl = (guildId: string | null, channelId: string, messageId: string): string =>
     `https://discord.com/channels/${guildId ?? "@me"}/${channelId}/${messageId}`;
 
 // Thrown inside a delivery attempt by a bot that cannot see the channel, so the next bot is tried.
@@ -165,7 +158,6 @@ export interface DiscordListener {
 // What the listener reads of a bot's connector: how much of the agent's work its threads show.
 export interface ListenerOptions {
     readonly progressOf: (client: Client) => string | undefined;
-    readonly timing?: ReplyTiming;
 }
 
 // The parts of a button press the Stop rule reads: who pressed it, and their roles in the server, which an interaction
@@ -212,7 +204,7 @@ export const payloadOf = (message: DispatchedMessage, route: Route, history: rea
     if (message.attachments.size > 0) {
         extra.attachments = message.attachments.map(({ name, url }) => ({ name, url }));
     }
-    let payload: ListenerMessage = {
+    return {
         provider: "discord",
         type: "message",
         id: message.id,
@@ -221,17 +213,10 @@ export const payloadOf = (message: DispatchedMessage, route: Route, history: rea
         content: message.content,
         timestamp: message.createdAt.toISOString(),
         extra,
+        ...(route.thread === undefined ? {} : { thread: route.thread }),
+        ...(route.addressed ? { mentioned: true } : {}),
+        ...(history === undefined || history.length === 0 ? {} : { history: [...history] }),
     };
-    if (route.thread !== undefined) {
-        payload = { ...payload, thread: route.thread };
-    }
-    if (route.addressed) {
-        payload = { ...payload, mentioned: true };
-    }
-    if (history !== undefined && history.length > 0) {
-        payload = { ...payload, history: [...history] };
-    }
-    return payload;
 };
 
 const welcomeText = (botId: string): string =>
@@ -259,19 +244,10 @@ export const createDiscordListener = (ctx: GatewayCtx, subscribed: Map<string, C
             await ctx.daemon.dispatch(payload);
             return;
         }
-        const replyDeps: ReplyDeps = {
-            rest: message.client.rest,
-            log: ctx.log,
-            detail: progressDetailOf(options.progressOf(message.client)),
-            registry: runs,
-            joined: joined.add,
-        };
-        const reply = createMessageReply(options.timing === undefined ? replyDeps : { ...replyDeps, timing: options.timing }, {
-            messageId: message.id,
-            channelId: message.channelId,
-            authorId: message.author.id,
-            route,
-        });
+        const reply = createMessageReply(
+            { rest: message.client.rest, log: ctx.log, detail: progressDetailOf(options.progressOf(message.client)), registry: runs, joined: joined.add },
+            { messageId: message.id, channelId: message.channelId, authorId: message.author.id, route },
+        );
         try {
             await ctx.daemon.dispatchStreaming(payload, reply.frame);
         } finally {

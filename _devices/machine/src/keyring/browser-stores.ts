@@ -259,7 +259,7 @@ export const parseUserDirs = (text: string, home: string): string | undefined =>
 };
 
 /** This user's Downloads folder, as the system names it. */
-const systemDownloads = async (home: BrowserHome = hereHome()): Promise<string> => {
+const systemDownloads = async (home: BrowserHome): Promise<string> => {
     if (home.platform === "win32") {
         // allow(silent-catch): no answer from the registry leaves Downloads in the home folder, where Windows puts it
         const read = await runBounded("reg.exe", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders", "/v", DOWNLOADS_GUID], { timeoutMs: 10_000 }).catch(() => undefined);
@@ -504,7 +504,7 @@ export const takeExportFile = async (file: string): Promise<TakenExport> => {
 // ---- the browser, opened ----
 
 /** Where the browser's program is: its install folders first, then App Paths on Windows, PATH on Linux. */
-const browserProgram = async (browser: BrowserPlace, home: BrowserHome = hereHome()): Promise<string | undefined> => {
+const browserProgram = async (browser: BrowserPlace, home: BrowserHome): Promise<string | undefined> => {
     if (home.platform === "win32") {
         const roots = [home.env["ProgramFiles"], home.env["ProgramFiles(x86)"], home.localAppData].filter((root): root is string => root !== undefined && root !== "");
         for (const root of roots) {

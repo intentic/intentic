@@ -30,22 +30,22 @@ export const FleetConfigSchema = z.object({
 });
 export type FleetConfig = z.infer<typeof FleetConfigSchema>;
 
-export const readFleetConfig = async (path: string = FLEET_CONFIG_PATH): Promise<FleetConfig> => {
+export const readFleetConfig = async (): Promise<FleetConfig> => {
     let text: string;
     try {
-        text = await readFile(path, "utf8");
+        text = await readFile(FLEET_CONFIG_PATH, "utf8");
     } catch (error) {
-        throw new Error(`could not read ${path} (${errorMessage(error)}): \`sudo $(command -v intentic-machine) ci-fleet install --user <you>\` writes it`, { cause: error });
+        throw new Error(`could not read ${FLEET_CONFIG_PATH} (${errorMessage(error)}): \`sudo $(command -v intentic-machine) ci-fleet install --user <you>\` writes it`, { cause: error });
     }
     let raw: unknown;
     try {
         raw = JSON.parse(text);
     } catch (error) {
-        throw new Error(`${path} is not JSON: ${errorMessage(error)}`, { cause: error });
+        throw new Error(`${FLEET_CONFIG_PATH} is not JSON: ${errorMessage(error)}`, { cause: error });
     }
     const parsed = FleetConfigSchema.safeParse(raw);
     if (!parsed.success) {
-        throw new Error(`${path} does not read as the fleet's settings: ${z.prettifyError(parsed.error)}`);
+        throw new Error(`${FLEET_CONFIG_PATH} does not read as the fleet's settings: ${z.prettifyError(parsed.error)}`);
     }
     return parsed.data;
 };

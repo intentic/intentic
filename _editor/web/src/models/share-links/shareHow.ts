@@ -60,7 +60,7 @@ export const defaultHow = (source: ShareSource | undefined, list: ShareLinksList
 const trimSlashes = (path: string): string => path.replace(/\/+$/u, ``);
 
 /** Where a file or folder lands in `public/` when shared live: its own name at the top, as `public.publish` copies it. */
-export const outboxPathOf = (path: string): string => {
+const outboxPathOf = (path: string): string => {
     const clean = trimSlashes(path);
     return inOutbox(clean) ? clean.slice(OUTBOX.length) : (clean.split(`/`).at(-1) ?? clean);
 };

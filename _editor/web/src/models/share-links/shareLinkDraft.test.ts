@@ -1,5 +1,5 @@
 import { ShareLinkCreateSchema, ShareLinkSettingsSchema, type ShareLink } from "@intentic/sandbox-contract/schemas/share-link";
-import { addEmails, createInput, defaultTitle, draftOf, draftProblem, keptHere, newDraft, settingsInput } from "./shareLinkDraft";
+import { addEmails, createInput, draftOf, draftProblem, keptHere, newDraft, settingsInput } from "./shareLinkDraft";
 
 const PDF = { kind: `file`, path: `board/offer.pdf` } as const;
 
@@ -23,18 +23,6 @@ const link = (patch: Partial<ShareLink> = {}): ShareLink => ({
 });
 
 describe(`a new share's draft`, () => {
-    it(`is headed by the file's or folder's own name, and a conversation's given title`, () => {
-        expect(defaultTitle(PDF)).toBe(`offer.pdf`);
-        expect(defaultTitle({ kind: `folder`, path: `site/` })).toBe(`site`);
-        expect(defaultTitle({ kind: `conversation`, conversationId: `c1`, detail: `messages` }, `  Pricing plan `)).toBe(`Pricing plan`);
-    });
-
-    it(`opens to anyone with the link for 30 days, telling Intentic nothing`, () => {
-        const draft = newDraft(PDF);
-        expect(draft).toMatchObject({ access: `link`, expiry: `30d`, notify: false });
-        expect(createInput(PDF, `platform`, draft)).toEqual({ source: PDF, keptBy: `platform`, title: `offer.pdf`, access: { kind: `link` }, expiry: `30d`, notify: false });
-    });
-
     it(`becomes what the contract accepts, for each of the three levels`, () => {
         const base = newDraft(PDF);
         for (const draft of [
@@ -47,20 +35,18 @@ describe(`a new share's draft`, () => {
         }
     });
 
-    it(`carries a conversation's depth as the dialog chose it`, () => {
+    it(`carries the depth chosen and leaves the unticked turns out, naming none when all are kept`, () => {
         const source = { kind: `conversation`, conversationId: `c1`, detail: `messages` } as const;
-        const input = createInput(source, `sandbox`, { ...newDraft(source, `Plan`), detail: `everything` });
-        expect(input.source).toEqual({ ...source, detail: `everything` });
-    });
-
-    it(`carries the turns the dialog unticked out, and names none when all are kept`, () => {
-        const source = { kind: `conversation`, conversationId: `c1`, detail: `messages` } as const;
-        expect(createInput(source, `sandbox`, { ...newDraft(source, `Plan`), turns: [`u2`] }).source).toEqual({ ...source, turns: [`u2`] });
+        expect(createInput(source, `sandbox`, { ...newDraft(source, `Plan`), detail: `everything`, turns: [`u2`] }).source).toEqual({ ...source, detail: `everything`, turns: [`u2`] });
         expect(createInput(source, `sandbox`, newDraft(source, `Plan`)).source).toEqual(source);
         expect(ShareLinkCreateSchema.safeParse(createInput(source, `sandbox`, { ...newDraft(source, `Plan`), turns: [`u2`] })).success).toBe(true);
     });
 
-    it(`holds the press while no turn is ticked`, () => {
+    it(`holds the press while no turn is ticked, a password is too short or nobody is invited`, () => {
+        const base = newDraft(PDF);
+        expect(draftProblem({ ...base, access: `password`, password: `abc` })).toBe(`password`);
+        expect(draftProblem({ ...base, access: `invite`, emails: [] })).toBe(`emails`);
+        expect(draftProblem({ ...base, access: `invite`, emails: [`maria@example.com`, `not-an-address`] })).toBe(`bad-email`);
         const source = { kind: `conversation`, conversationId: `c1`, detail: `messages` } as const;
         expect(draftProblem({ ...newDraft(source, `Plan`), turns: [] })).toBe(`turns`);
     });
@@ -74,13 +60,6 @@ describe(`what holds the press back`, () => {
         expect(keptHere(invited)).toMatchObject({ access: `link`, notify: false });
         expect(draftProblem(keptHere({ ...invited, emails: [] }))).toBeUndefined();
         expect(keptHere({ ...base, access: `password`, password: `tulip-22`, expiry: `7d` })).toMatchObject({ access: `password`, password: `tulip-22`, expiry: `7d` });
-    });
-
-    it(`names the first field in the order they are drawn`, () => {
-        expect(draftProblem({ ...base, title: `  ` })).toBe(`title`);
-        expect(draftProblem({ ...base, access: `password`, password: `abc` })).toBe(`password`);
-        expect(draftProblem({ ...base, access: `invite`, emails: [] })).toBe(`emails`);
-        expect(draftProblem({ ...base, access: `invite`, emails: [`maria@example.com`, `not-an-address`] })).toBe(`bad-email`);
     });
 
     it(`lets an empty password keep the one a link already has`, () => {

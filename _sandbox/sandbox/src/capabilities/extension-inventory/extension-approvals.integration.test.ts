@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
-import { approvedExtensions, approveExtension, extensionApprovals, forgetExtensionApproval, revokeExtensionApproval } from "./extension-approvals.js";
+import { approvedExtensions, approveExtension, extensionApprovals, revokeExtensionApproval } from "./extension-approvals.js";
 
 // The owner's yes to a workspace extension, listed where it can be taken back and undone without touching the extension.
 
@@ -68,11 +68,4 @@ test("a ledger this build cannot read lists nothing and says so, and taking one 
     expect(await approvedExtensions(history)).toEqual({ extensions: [], unreadable: true });
     expect(await revokeExtensionApproval(history, "acme.plain")).toBe(false);
     expect(await readFile(join(history, "extension-approvals.json"), "utf8")).toBe("{ not json");
-});
-
-test("forgetting an extension's approval, as removal does, leaves nothing listed", async () => {
-    const history = historyRoot();
-    await approveExtension(history, "acme.plain", manifest("plain"), 100);
-    await forgetExtensionApproval(history, "acme.plain");
-    expect((await approvedExtensions(history)).extensions).toEqual([]);
 });

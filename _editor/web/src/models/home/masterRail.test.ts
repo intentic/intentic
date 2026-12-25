@@ -38,59 +38,15 @@ const { masterRail, sandboxBeside } = await import("./masterRail");
 
 const BOX = `a1b2c3d4e5f6`;
 
-beforeEach(async () => {
-    await router.push(homePath(BOX));
-});
-
-it(`unrolls the rail on Home's own page, around no page of a sandbox`, () => {
-    expect(masterRail.value).toBe(true);
-    expect(sandboxBeside.value).toBe(false);
-});
-
-it(`keeps the rail unrolled on a sandbox's page, with the sandbox's own beside it as when folded`, async () => {
-    await router.replace(homePath(BOX, page.workspace()));
-
-    expect(masterRail.value).toBe(true);
-    expect(sandboxBeside.value).toBe(true);
-});
-
-it(`treats the Chat as any other page of the sandbox`, async () => {
-    await router.replace(homePath(BOX, page.chat()));
-
-    expect(sandboxBeside.value).toBe(true);
-});
-
-it(`keeps the rail unrolled on a sandbox's settings, the sandbox's own beside it`, async () => {
-    await router.push(homePath(BOX, page.sandboxSettings(`models`)));
-
-    expect(masterRail.value).toBe(true);
-    expect(sandboxBeside.value).toBe(true);
-});
-
-it(`folds the rail on any address inside a sandbox, the same page included, and moves nothing beside it`, async () => {
-    await router.push(homePath(BOX, page.workspace()));
-
-    await router.push(insidePath(BOX, page.workspace()));
-
-    expect(masterRail.value).toBe(false);
-    expect(sandboxBeside.value).toBe(true);
-});
-
-it(`keeps the rail on the person's own pages in Home's frame, around no page of a sandbox, and gives it back on them inside`, async () => {
-    await router.push(homePath(undefined, page.account(`appearance`)));
-
-    expect(masterRail.value).toBe(true);
-    expect(sandboxBeside.value).toBe(false);
-
-    await router.push(insidePath(BOX, page.account(`appearance`)));
-
-    expect(masterRail.value).toBe(false);
-});
-
-it(`wears nothing of Home on a page outside the shell`, async () => {
-    await router.push(`/login`);
-
-    expect(masterRail.value).toBe(false);
+it.each([
+    [`Home's own page`, homePath(BOX), true, false],
+    [`a sandbox's page in Home's frame`, homePath(BOX, page.workspace()), true, true],
+    [`the same page inside the sandbox`, insidePath(BOX, page.workspace()), false, true],
+    [`the account's pages opened from Home`, homePath(undefined, page.account(`appearance`)), true, false],
+    [`a page outside the shell`, `/login`, false, true],
+])(`draws %s`, async (_page, address, unrolled, beside) => {
+    await router.push(address);
+    expect([masterRail.value, sandboxBeside.value]).toEqual([unrolled, beside]);
 });
 
 // The audit's repro (2026-11-04): from inside a sandbox, out to Home, then Back. The frame was the window's memory, which

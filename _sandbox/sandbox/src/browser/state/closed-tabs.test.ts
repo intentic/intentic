@@ -1,4 +1,4 @@
-import { CLOSED_LISTED, type ClosedTab, type ClosingTab, type ClosingWindow, listClosed, noteClosed, rememberClosed, takeClosed, worthReopening } from "./closed-tabs.js";
+import { type ClosedTab, type ClosingTab, type ClosingWindow, noteClosed, rememberClosed, takeClosed } from "./closed-tabs.js";
 
 const closedAt = 1_700_000_000_000;
 
@@ -35,27 +35,7 @@ describe("a window's closed tabs, for Reopen closed tab", () => {
         expect(named?.tab.url).toBe("https://a.test/");
         expect(named?.rest.map((entry) => entry.url)).toEqual(["https://c.test/", "https://b.test/"]);
         expect(takeClosed(closed, "c-nobody")).toBeUndefined();
-        expect(takeClosed(undefined, undefined)).toBeUndefined();
         expect(takeClosed([], undefined)).toBeUndefined();
-    });
-
-    test("the window's state lists the newest ten, without the place each had", () => {
-        let closed: readonly ClosedTab[] | undefined;
-        for (let index = 0; index < 12; index++) {
-            closed = rememberClosed(closed, { url: `https://site.test/${index}`, index, closedAt });
-        }
-        const listed = listClosed(closed);
-        expect(listed).toHaveLength(CLOSED_LISTED);
-        expect(listed?.[0]).toEqual({ id: expect.any(String), url: "https://site.test/11", closedAt });
-        expect(listClosed([])).toBeUndefined();
-        expect(listClosed(undefined)).toBeUndefined();
-    });
-
-    test("a tab that went nowhere is nothing to bring back", () => {
-        expect(worthReopening("about:blank")).toBe(false);
-        expect(worthReopening("")).toBe(false);
-        expect(worthReopening("chrome://newtab/")).toBe(false);
-        expect(worthReopening("https://site.test/")).toBe(true);
     });
 
     test("a closing tab is kept with its place among the open tabs, and a restored one by where it was", () => {

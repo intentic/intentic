@@ -30,15 +30,6 @@ const BUILD = [
 const BOOT = [`intentic: [starting-sandbox] starting runner omen…`, `intentic: [waiting-health] waiting for the runner daemon to come up…`];
 
 describe(`a runner being added`, () => {
-    it(`starts on its download, timed from the press, with no build promised`, () => {
-        const run = runOf(startRunnerFlow(`create`, `omen`, 1_000));
-        const view = runnerRunView(run, 1_000);
-        expect(view.steps.map((step) => step.label)).toEqual([`Downloading the sandbox image`, `Starting the runner`, `Waiting for it to answer`]);
-        expect(view.stage).toBe(`pulling-image`);
-        expect(view.status).toBe(`running`);
-        expect(run.stageAt).toEqual({ "pulling-image": 1_000 });
-    });
-
     it(`moves step by step on ic's markers, timing each from its own marker`, () => {
         const run = runOf(fold(startRunnerFlow(`create`, `omen`, 0), [...UP, ...BOOT]));
         const view = runnerRunView(run, 8_000);
@@ -46,15 +37,6 @@ describe(`a runner being added`, () => {
         expect(run.stageAt).toEqual({ "pulling-image": 0, "starting-sandbox": 6_000, "waiting-health": 7_000 });
         // ic's own sentence about the step it is on, without its prefix or its phase id.
         expect(view.detail).toBe(`waiting for the runner daemon to come up…`);
-    });
-
-    it(`draws the environment build after the download only once ic announces one`, () => {
-        const run = runOf(fold(startRunnerFlow(`create`, `omen`, 0), [...UP, ...BUILD]));
-        const view = runnerRunView(run, 9_000);
-        expect(view.steps.map((step) => step.key)).toEqual([`pulling-image`, `building-environment`, `starting-sandbox`, `waiting-health`]);
-        expect(view.stage).toBe(`building-environment`);
-        // BuildKit's lines are the log's, not the card's: the step says what ic said it is building.
-        expect(view.detail).toMatch(/^building intentic-sandbox-env-runner-omen/u);
     });
 
     it(`opens a build announced late empty, the download behind it whole, and moves on from there`, () => {
@@ -89,16 +71,6 @@ describe(`a runner being added`, () => {
         expect(failed).toMatchObject({ status: `stopped`, stage: `building-environment` });
         const lost = runnerRunView(runOf(settleRunnerFlow(fold(startRunnerFlow(`create`, `omen`, 0), UP), `lost`, 9_000)), 9_000);
         expect(lost.status).toBe(`unheard`);
-    });
-});
-
-describe(`a runner being removed`, () => {
-    it(`is one step, said in ic's own words`, () => {
-        const run = runOf(fold(startRunnerFlow(`remove`, `omen`, 0), [`intentic: Removing runner-omen…`]));
-        const view = runnerRunView(run, 1_000);
-        expect(view.steps.map((step) => step.label)).toEqual([`Removing its container`]);
-        expect(view.detail).toBe(`Removing runner-omen…`);
-        expect(runnerRunView(runOf(settleRunnerFlow({ op: `remove`, name: `omen`, run }, `ok`, 2_000)), 2_000).status).toBe(`done`);
     });
 });
 

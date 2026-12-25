@@ -58,12 +58,10 @@ const passkeyFile = (storePath: string): JsonFile<PasskeyFile> =>
         mode: 0o600,
     });
 
-export const listPasskeys = async (storePath: string): Promise<readonly PasskeyCredential[]> => (await passkeyFile(storePath).read()).credentials;
-
 // Merges onto what's already stored, never replaces it: a dropped field (rpId especially) can never be plugged in
 // again.
 // rpId is optional to the CDP type but required by Chromium's addCredential, which otherwise refuses the credential.
-export const mergePasskey = (existing: PasskeyCredential | undefined, incoming: PasskeyCredential): PasskeyCredential => {
+const mergePasskey = (existing: PasskeyCredential | undefined, incoming: PasskeyCredential): PasskeyCredential => {
     if (existing === undefined) {
         return incoming;
     }

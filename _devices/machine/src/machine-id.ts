@@ -11,7 +11,7 @@ import { baseDir } from "./config.js";
 // whichever command first needs it on a machine installed before it existed. A WSL distro's agent is started by its
 // Windows side, which hands it the PC's own id: a distro is an environment of that computer, not a second computer.
 
-export const machineIdPath = join(baseDir, "machine-id");
+const machineIdPath = join(baseDir, "machine-id");
 
 // How the Windows side hands its id to the agents it starts in each distro (carried across by WSLENV).
 export const MACHINE_ID_ENV = "INTENTIC_MACHINE_ID";

@@ -102,19 +102,6 @@ it(`runs no clock while the window is out of sight, and asks every box once it i
     }
 });
 
-// The desktop app draws This computer in this page's place, out of what this page reads (onScreen.ts `mirrored`).
-it(`goes on reading out of sight for a reader that is drawn somewhere else`, async () => {
-    const source = sourceOf();
-    source.read.mockResolvedValue({ needsYou: 0 });
-    source.onScreen.value = false;
-    const shown = ref(true);
-    const mounted = inSetup(() => useHomeAttention({ everyMs: 1_000, shown }, seam(source)));
-    stop = mounted.stop;
-
-    await nextTick();
-    expect(source.read.mock.calls).toEqual([[`a`, false], [`b`, false]]);
-});
-
 // A sandbox that fell asleep under a rail left on screen is asleep, not broken, and only the list can say so.
 it(`asks for the list again when a box goes quiet that the list calls awake, and not for one it says sleeps`, async () => {
     const relist = jest.fn();

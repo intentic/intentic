@@ -13,7 +13,7 @@ import type { Conversation } from "../conversations/session/conversation";
 // how close that is, and may start fresh now or clear the history outright (agents.startFreshHome / clearHomeHistory).
 
 // From here the readout says the fresh start is near, so the next one does not arrive unannounced.
-export const FRESH_SOON_PERCENT = 80;
+const FRESH_SOON_PERCENT = 80;
 
 /**
  * What the readout says: the next message starts fresh (`pending`), or how much of the budget the context fills
@@ -23,7 +23,7 @@ export type HomeMemoryReading =
     | { readonly kind: `pending`; readonly why: NonNullable<AgentSummary["freshPending"]> }
     | { readonly kind: `fill`; readonly percent: number; readonly soon: boolean };
 
-export const homeMemoryReading = (card: Pick<AgentSummary, "contextTokens" | "freshPending"> | undefined, budget: number = HOME_FRESH_OVER): HomeMemoryReading | undefined => {
+const homeMemoryReading = (card: Pick<AgentSummary, "contextTokens" | "freshPending"> | undefined): HomeMemoryReading | undefined => {
     if (card === undefined) {
         return undefined;
     }
@@ -33,7 +33,7 @@ export const homeMemoryReading = (card: Pick<AgentSummary, "contextTokens" | "fr
     if (card.contextTokens === undefined) {
         return undefined;
     }
-    const percent = Math.min(100, Math.round((card.contextTokens / budget) * 100));
+    const percent = Math.min(100, Math.round((card.contextTokens / HOME_FRESH_OVER) * 100));
     return { kind: `fill`, percent, soon: percent >= FRESH_SOON_PERCENT };
 };
 

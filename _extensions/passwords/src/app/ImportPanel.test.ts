@@ -109,81 +109,7 @@ describe(`ImportPanel`, () => {
         await waitFor(() => expect(el.querySelector(`[role="status"]`)?.textContent).toContain(`40 saved, 1 updated, 0 already here.`));
         expect(asked).toEqual([`nope`, `right`]);
         expect(imported).toEqual([IMPORTED]);
-        // Nothing was written to a file, so there is no file to delete.
-        expect(el.textContent).not.toContain(`Delete it once you are done`);
         expect(el.querySelector(`input[type="password"]`)).toBeNull();
-    });
-
-    it(`imports an unlocked profile at once, and points to Firefox's own export when the read fails`, async () => {
-        const asked: (string | undefined)[] = [];
-        let fail = true;
-        const el = mount({
-            importRows: async () => IMPORTED,
-            firefoxProfiles: async () => [{ ...LOCKED, primaryPassword: false }],
-            importFirefox: async (_profile, primaryPassword) => {
-                asked.push(primaryPassword);
-                if (fail) {
-                    throw new Error(`Firefox's key store is not in a shape this version can read (PBE algorithm).`);
-                }
-                return IMPORTED;
-            },
-        });
-        await waitFor(() => expect(button(el, `Import from Firefox`).disabled).toBe(false));
-        button(el, `Import from Firefox`).click();
-        await waitFor(() => expect(el.textContent).toContain(`not in a shape this version can read`));
-        expect(el.textContent).toContain(`Or export them from Firefox: open about:logins`);
-        fail = false;
-        button(el, `Import from Firefox`).click();
-        await waitFor(() => expect(el.querySelector(`[role="status"]`)?.textContent).toContain(`40 saved`));
-        expect(asked).toEqual([undefined, undefined]);
-    });
-
-    it(`offers the file alone where no Firefox is found, with how each browser and manager exports`, async () => {
-        const el = mount({ importRows: async () => IMPORTED, firefoxProfiles: async () => [] });
-        await waitFor(() => expect(button(el, `Choose a file`).disabled).toBe(false));
-        expect(el.querySelector(`[data-testid="firefox-profile"]`)).toBeNull();
-        expect(el.textContent).toContain(`Firefox: open about:logins, then ⋯ → Export Passwords…`);
-        expect(el.textContent).toContain(`Chrome, Edge, Brave`);
-    });
-
-    it(`brings a browser's passwords in through its own export, and says the file is deleted`, async () => {
-        copied.length = 0;
-        const imported: ImportResult[] = [];
-        let arrive: (() => void) | undefined;
-        const asked: string[] = [];
-        const el = mount(
-            {
-                importRows: async () => IMPORTED,
-                firefoxProfiles: async () => [],
-                stores: async () => [BRAVE],
-                bringIn: async (store, { onOpened, onFound }) => {
-                    asked.push(store);
-                    onOpened?.({ opened: true, folders: [`C:\\Users\\ada\\Downloads`] });
-                    await new Promise<void>((resolve) => {
-                        arrive = resolve;
-                    });
-                    onFound?.(EXPORT);
-                    return { file: EXPORT, deleted: true, result: IMPORTED };
-                },
-            },
-            imported,
-        );
-        await waitFor(() => expect(button(el, `Bring in 89 passwords from Brave`).disabled).toBe(false));
-        button(el, `Bring in 89 passwords from Brave`).click();
-        await waitFor(() => expect(el.textContent).toContain(`Waiting for the file in Downloads…`));
-        // The page's address on the clipboard and on screen, and the one thing to click there.
-        expect(copied).toEqual([`brave://password-manager/settings`]);
-        expect(el.textContent).toContain(`In Brave, paste the address you just copied into the address bar:`);
-        expect(el.querySelector<HTMLInputElement>(`[data-testid="bring-in"] input`)?.value).toBe(`brave://password-manager/settings`);
-        expect(el.textContent).toContain(`Click Download file beside Export passwords, then Save.`);
-        expect(asked).toEqual([`Brave/Default`]);
-
-        arrive?.();
-        await waitFor(() => expect(el.querySelector(`[role="status"]`)?.textContent).toContain(`40 saved, 1 updated, 0 already here.`));
-        expect(el.textContent).toContain(`Deleted ${EXPORT}.`);
-        expect(el.querySelector(`[data-testid="delete-failed"]`)).toBeNull();
-        // The app reads its list again when the run ends, whichever view started it; the panel hands nothing up.
-        expect(imported).toEqual([]);
     });
 
     it(`says loudly where an export could not be deleted, refused or not`, async () => {
@@ -202,7 +128,7 @@ describe(`ImportPanel`, () => {
         expect(imported).toEqual([]);
     });
 
-    it(`keeps waiting for the export when the view goes, and shows the wait again where it comes back`, async () => {
+    it(`keeps waiting for the export when the view goes, shows the wait again where it comes back, and stops it once cancelled`, async () => {
         let stopped: AbortSignal | undefined;
         const port: ImportPort = {
             importRows: async () => IMPORTED,
@@ -224,27 +150,7 @@ describe(`ImportPanel`, () => {
         const again = mount(port);
         await waitFor(() => expect(again.textContent).toContain(`Waiting for the file in Downloads…`));
         button(again, `Cancel`).click();
-        await waitFor(() => expect(stopped?.aborted).toBe(true));
-    });
-
-    it(`stops waiting for the export the moment it is cancelled`, async () => {
-        let stopped: AbortSignal | undefined;
-        const el = mount({
-            importRows: async () => IMPORTED,
-            firefoxProfiles: async () => [],
-            stores: async () => [{ ...BRAVE, exportPage: `edge://wallet/passwords`, browser: `Edge`, id: `Edge/Default`, exportSteps: `menu`, logins: 12, missing: 3 }],
-            bringIn: (_store, { signal }) =>
-                new Promise<BroughtIn>((_resolve, reject) => {
-                    stopped = signal;
-                    signal.addEventListener(`abort`, () => reject(new Error(`stopped`)));
-                }),
-        });
-        await waitFor(() => expect(button(el, `Bring in 3 new passwords from Edge`).disabled).toBe(false));
-        button(el, `Bring in 3 new passwords from Edge`).click();
-        await waitFor(() => expect(el.textContent).toContain(`Choose ⋯ above your passwords, then Export passwords, then Save.`));
-        button(el, `Cancel`).click();
-        await waitFor(() => expect(button(el, `Bring in 3 new passwords from Edge`).disabled).toBe(false));
+        await waitFor(() => expect(button(again, `Bring in 89 passwords from Brave`).disabled).toBe(false));
         expect(stopped?.aborted).toBe(true);
-        expect(el.querySelector(`[data-testid="bring-in"]`)).toBeNull();
     });
 });

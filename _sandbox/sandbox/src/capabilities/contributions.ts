@@ -148,9 +148,9 @@ export const contributionFor = (
 // value, `${field:uri}` percent-encodes it, and an absent field yields "".
 const FIELD_TEMPLATE = /\$\{([a-zA-Z][a-zA-Z0-9]*)(:uri)?\}/g;
 
-export const expandFieldTemplate = (template: string, config: Readonly<Record<string, string>>): string =>
+export const expandFieldTemplate = (template: string, config: Readonly<Record<string, unknown>>): string =>
     template.replace(FIELD_TEMPLATE, (_match, field: string, uri: string | undefined) => {
-        const value = config[field] ?? "";
+        const value = String(config[field] ?? "");
         return uri === undefined ? value : encodeURIComponent(value);
     });
 
@@ -239,9 +239,10 @@ export const contributedSkill = async (
     // Order matters: `${tools}` before `${id}` lets a tools note reference the id; only declared fields substitute.
     const secrets = contributionSecretFields(contribution.spec);
     const fields = contribution.spec.fields.map((field) => field.key).filter((key) => key !== "tools" && key !== "id");
-    let rendered = source.replaceAll("${tools}", tools).replaceAll("${id}", id);
+    // Each value is given by a function: as a string, a `$&` in it would be read as a replacement pattern.
+    let rendered = source.replaceAll("${tools}", () => tools).replaceAll("${id}", id);
     for (const key of fields) {
-        rendered = rendered.replaceAll(`\${${key}}`, secrets.has(key) ? "" : (config[key] ?? ""));
+        rendered = rendered.replaceAll(`\${${key}}`, () => (secrets.has(key) ? "" : (config[key] ?? "")));
     }
     return rendered.replace(/^name: .*$/m, `name: ${id}`);
 };

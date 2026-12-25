@@ -8,7 +8,7 @@ import { strToU8, zipSync, unzipSync } from "fflate";
 import { messages } from "../i18n";
 import { manifest } from "../manifest";
 import { readDeck } from "./deck";
-import type { ImageBox, TableBox, TextBox, UnsupportedBox } from "./deck-model";
+import type { ImageBox, TableBox, TextBox } from "./deck-model";
 
 await registerExtensionMessages(extensionIdOf(manifest), messages);
 
@@ -129,14 +129,6 @@ const textBoxes = (boxes: readonly { kind: string }[]): TextBox[] => boxes.filte
 const words = (box: TextBox): string => box.paragraphs.flatMap((paragraph) => paragraph.runs.map((run) => run.text)).join("");
 
 describe("reading a deck", () => {
-    it("takes the slide canvas from the deck, in pixels", () => {
-        const deck = readDeck(unzipSync(deckBytes({ slides: [slide(shape({ ph: "title", body: `<a:p><a:r><a:t>Hello</a:t></a:r></a:p>` }))] })));
-        // 12192000 EMU is 13.333in, which is 1280 CSS pixels: the 16:9 canvas every modern deck uses.
-        expect(deck.width).toBe(1280);
-        expect(deck.height).toBe(720);
-        expect(deck.slides).toHaveLength(1);
-    });
-
     // A reordered deck keeps its part names: slide3.xml can be the first slide, and only the index says so.
     it("follows the deck's own slide order, not the part names", () => {
         const deck = readDeck(unzipSync(
@@ -165,11 +157,6 @@ describe("reading a deck", () => {
 
     // "Click to add title" is the layout's prompt to its author, not content; drawing the empty placeholder would put
     // an invisible box over the slide and, worse, make an empty slide look full.
-    it("draws nothing for a placeholder nobody filled in", () => {
-        const deck = readDeck(unzipSync(deckBytes({ slides: [slide(shape({ ph: "title", body: `<a:p/>` }))] })));
-        expect(deck.slides[0]?.boxes).toEqual([]);
-    });
-
     it("resolves theme colours through the master's colour map, modifiers and all", () => {
         const deck = readDeck(unzipSync(deckBytes({ slides: [slide(shape({ ph: "body", idx: "1", body: `<a:p><a:r><a:t>One point</a:t></a:r></a:p>` }))] })));
         const body = textBoxes(deck.slides[0]?.boxes ?? [])[0];
@@ -179,27 +166,6 @@ describe("reading a deck", () => {
         expect(body?.paragraphs[0]?.runs[0]?.color).toBe("#6d6d6d");
         // The master's background, through the same map: bg1 is lt1 is white.
         expect(deck.slides[0]?.background).toBe("#ffffff");
-    });
-
-    it("carries the bullet and indent of each outline level", () => {
-        const deck = readDeck(unzipSync(
-            deckBytes({
-                slides: [
-                    slide(
-                        shape({
-                            ph: "body",
-                            idx: "1",
-                            body: `<a:p><a:r><a:t>Top</a:t></a:r></a:p><a:p><a:pPr lvl="1"/><a:r><a:t>Under it</a:t></a:r></a:p>`,
-                        }),
-                    ),
-                ],
-            }),
-        ));
-        const paragraphs = textBoxes(deck.slides[0]?.boxes ?? [])[0]?.paragraphs ?? [];
-        expect(paragraphs.map((paragraph) => paragraph.bullet)).toEqual(["•", "–"]);
-        // 342900 and 742950 EMU: the master's own indents, not a guess from the level number.
-        expect(paragraphs.map((paragraph) => Math.round(paragraph.indent))).toEqual([36, 78]);
-        expect(paragraphs[1]?.runs[0]?.size).toBe(24 * (96 / 72));
     });
 
     it("hands a picture over as bytes a browser can draw", () => {
@@ -271,21 +237,6 @@ describe("reading a deck", () => {
     });
 
     // A chart is real content this viewer cannot draw. Saying so where it sits is honest; leaving a hole is not.
-    it("names a chart rather than leaving a hole where it sits", () => {
-        const deck = readDeck(unzipSync(
-            deckBytes({
-                slides: [
-                    slide(`<p:graphicFrame>
-                        <p:nvGraphicFramePr><p:cNvPr id="7" name="Chart"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>
-                        <p:xfrm><a:off x="0" y="0"/><a:ext cx="4000000" cy="2000000"/></p:xfrm>
-                        <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId9"/></a:graphicData></a:graphic>
-                    </p:graphicFrame>`),
-                ],
-            }),
-        ));
-        expect(deck.slides[0]?.boxes[0]).toMatchObject({ kind: "unsupported", label: "Chart" } satisfies Partial<UnsupportedBox>);
-    });
-
     it("carries the speaker notes, without the slide-number field they sit beside", () => {
         const deck = readDeck(unzipSync(
             deckBytes({

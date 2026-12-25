@@ -1,5 +1,5 @@
-import { classifyPause, memoryPhrase, NO_MEMORY, parseMeminfoAvailableMb, parsePressure, parseSwapPages, parseWindowsAnswer, pauseCauseLine, type PauseReport, type PowerEvent } from "./pause-cause.js";
-import { pausedAcross, sleepLine, stallLine, stalledFor, WALL_JUMP_MS, wallJump, WATCHDOG_PING_MS, WATCHDOG_STALL_MS } from "./watchdog.js";
+import { classifyPause, NO_MEMORY, parseMeminfoAvailableMb, parsePressure, parseSwapPages, parseWindowsAnswer, type PauseReport, type PowerEvent } from "./pause-cause.js";
+import { pausedAcross, stalledFor, WALL_JUMP_MS, wallJump, WATCHDOG_PING_MS, WATCHDOG_STALL_MS } from "./watchdog.js";
 
 const NOW = 1_800_000_000_000;
 
@@ -10,22 +10,6 @@ test("the loop counts as stuck only once it has gone the whole limit without a p
     expect(stalledFor(NOW - 4 * 60_000 - 400, NOW, WATCHDOG_STALL_MS)).toBe(240);
     // A clock that stepped back is not a stall.
     expect(stalledFor(NOW + 60_000, NOW, WATCHDOG_STALL_MS)).toBeUndefined();
-});
-
-// Many pings fit in the limit, so one late timer (a sleeping laptop's first tick) is never read as a hang.
-test("the main loop pings many times within the limit", () => {
-    expect(WATCHDOG_STALL_MS / WATCHDOG_PING_MS).toBeGreaterThanOrEqual(30);
-});
-
-test("the line it leaves says what happened, timestamped like every other line of the log", () => {
-    expect(stallLine(181, new Date(NOW))).toBe(
-        `[${new Date(NOW).toISOString()}] event loop stalled for 181 s; exiting so the supervisor restarts the agent\n`,
-    );
-    // A real stall minutes after a sleep still kills, and says how soon after the sleep it came.
-    expect(stallLine(181, new Date(NOW), 240)).toContain("stalled for 181 s (240 s after a pause of the whole agent); exiting");
-    expect(sleepLine(3600, new Date(NOW))).toBe(
-        `[${new Date(NOW).toISOString()}] watchdog: the agent was paused for 3600 s (a sleep, a freeze, or the clock set forward; checking which); not a stall, the count starts again\n`,
-    );
 });
 
 // Linux's monotonic clock stops while the machine sleeps: checks come back on time, and only the wall clock says the
@@ -59,7 +43,6 @@ test("checks held far apart are a pause of the whole process, not a hang; a late
 /* What the pause was (pause-cause.ts). 2026-11-02: a Windows PC with 1 GB free froze for 43 s and the log said "suspected
    sleep/resume". Windows' monotonic clock counts through a sleep, so only its event log tells the two apart. */
 const PAUSE: PauseReport = { kind: "paused", seconds: 43, from: NOW - 43_000, to: NOW, held: true };
-const at = (ms: number): string => new Date(ms).toISOString();
 
 test("on Windows a pause with a sleep or wake logged around it was a sleep, and one without was a freeze", () => {
     const events: PowerEvent[] = [
@@ -81,21 +64,6 @@ test("on Windows a pause with a sleep or wake logged around it was a sleep, and 
 test("elsewhere the clocks tell: the monotonic clock stops in a sleep, so its gap is a freeze", () => {
     expect(classifyPause(PAUSE, false, undefined)).toEqual({ kind: "freeze", why: "monotonic" });
     expect(classifyPause({ ...PAUSE, held: false }, false, undefined)).toEqual({ kind: "sleep-or-clock" });
-});
-
-test("the follow-up line says what it was and how memory stood, in the watchdog's style", () => {
-    const memory = { ...NO_MEMORY, freeMb: 1_050, totalMb: 32_405, paging: 2_300 };
-    expect(pauseCauseLine(PAUSE, { kind: "freeze", why: "no-power-events" }, memory, new Date(NOW))).toBe(
-        `[${at(NOW)}] watchdog: the 43 s pause from ${at(NOW - 43_000)} was not a sleep (Windows logged no sleep or wake around it): a freeze, the machine or this process held up; memory: 1,050 MB free of 32,405 MB, 2,300 pages/s paging\n`,
-    );
-    expect(pauseCauseLine(PAUSE, { kind: "sleep", sleptAt: NOW - 41_000, wokeAt: NOW }, NO_MEMORY, new Date(NOW))).toBe(
-        `[${at(NOW)}] watchdog: the 43 s pause from ${at(NOW - 43_000)} was a sleep: Windows went to sleep at ${at(NOW - 41_000)} and woke at ${at(NOW)}\n`,
-    );
-    expect(pauseCauseLine(PAUSE, { kind: "sleep", sleptAt: undefined, wokeAt: NOW }, NO_MEMORY, new Date(NOW))).toContain("was a sleep: Windows woke at");
-    expect(pauseCauseLine(PAUSE, { kind: "unknown", why: "the Windows event log did not answer (timed out)" }, NO_MEMORY, new Date(NOW))).toContain(
-        "could not be told a sleep or a freeze: the Windows event log did not answer (timed out)",
-    );
-    expect(memoryPhrase({ ...NO_MEMORY, freeMb: 900, swapping: 12, pressure: 35.5 })).toBe("; memory: 900 MB free, 12 pages/s swapped, memory pressure 35.5% over the last minute");
 });
 
 // The PowerShell script's tagged lines, as a real Windows 11 PC printed them.

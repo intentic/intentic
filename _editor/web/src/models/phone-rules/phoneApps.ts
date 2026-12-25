@@ -53,7 +53,7 @@ export const toldApps = (facts: PhoneFacts | undefined, signals: readonly PhoneS
         }
     };
     // Oldest first, so an app renamed since is called what it was called last.
-    for (const signal of [...signals].reverse()) {
+    for (const signal of signals.toReversed()) {
         for (const use of signal.usage ?? []) {
             say(use.package, use.label);
         }

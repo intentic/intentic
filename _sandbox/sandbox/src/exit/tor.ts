@@ -2,11 +2,11 @@ import { spawn } from "node:child_process";
 import { mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { sleep } from "@intentic/base/async";
-import { type ExitPoint, ExitPointSchema } from "@intentic/sandbox-contract/schemas/exit";
+import { type ExitPoint, ExitPointSchema, TOR_EXIT_COUNTRIES } from "@intentic/sandbox-contract/schemas/exit";
 import type { IntenticLine } from "@intentic/sandbox-contract/events/system-events";
 import { halt as haltClient, livePid as livePidOf, logTail, toolMissing } from "../tunnel/net-probe.js";
 import { providerCatalog } from "./exit-catalog.js";
-import { rankCountries, TOR_FALLBACK } from "./exit-countries.js";
+import { rankCountries } from "./exit-countries.js";
 import type { ExitDriver, ExitProbe } from "./exit-driver.js";
 import { observeThroughSocks } from "./exit-observe.js";
 import {
@@ -172,7 +172,7 @@ const fetchCatalog = async (): Promise<ExitPoint[] | undefined> => {
 
 const cachedCatalog = async (): Promise<{ countries: readonly ExitPoint[]; live: boolean }> => {
     const { entries, live } = await providerCatalog("tor", "countries", ExitPointSchema, CATALOG_TTL_MS, fetchCatalog);
-    return { countries: entries ?? TOR_FALLBACK, live };
+    return { countries: entries ?? TOR_EXIT_COUNTRIES, live };
 };
 
 const launch = async (id: string, country: string | undefined): Promise<void> => {

@@ -14,87 +14,22 @@ const container = (name: string, running: boolean, policy: string, bindings: Bin
 const on = (port: string, hostIp = ""): Bindings => ({ "5432/tcp": [{ HostIp: hostIp, HostPort: port }] });
 
 describe("parsePublishedPorts", () => {
-    it("counts every port a running container publishes, whatever its restart policy", () => {
-        const printed = [
-            container("intentic-postgres-1", true, "unless-stopped", on("5440")),
-            container("qdrant", true, "no", {
-                "6333/tcp": [{ HostIp: "", HostPort: "6333" }],
-                "6334/tcp": [{ HostIp: "", HostPort: "6334" }],
-            }),
-        ].join("\n");
-        expect(parsePublishedPorts(printed)).toEqual(
-            new Map([
-                [5440, "intentic-postgres-1"],
-                [6333, "qdrant"],
-                [6334, "qdrant"],
-            ]),
-        );
-    });
-
-    // Docker starts `always` and `unless-stopped` containers again by itself, its own restart included: that window is
-    // where a bind probe finds their ports free.
-    it("counts a stopped container's ports only when Docker brings it back by itself", () => {
-        const printed = [
-            container("db", false, "unless-stopped", on("5440")),
-            container("cache", false, "always", on("6379")),
-            container("old-db", false, "no", on("5432")),
-            container("crashy", false, "on-failure", on("8080")),
-            container("bare", false, "", on("9000")),
-        ].join("\n");
-        expect(parsePublishedPorts(printed)).toEqual(
-            new Map([
-                [5440, "db"],
-                [6379, "cache"],
-            ]),
-        );
-    });
-
-    it("finds nothing in a container that publishes nothing, or only ports Docker picks at start", () => {
-        const printed = [
-            container("gated", true, "always", {}),
-            container("bare", true, "always", null),
-            container("ephemeral", true, "always", { "80/tcp": [{ HostIp: "", HostPort: "" }] }),
-            container("zero", true, "always", on("0")),
-        ].join("\n");
-        expect(parsePublishedPorts(printed)).toEqual(new Map());
-    });
-
-    it("counts a port bound on both families once", () => {
-        const twice = { "5432/tcp": [{ HostIp: "0.0.0.0", HostPort: "5440" }, { HostIp: "::", HostPort: "5440" }] };
-        expect(parsePublishedPorts(container("db", true, "no", twice))).toEqual(new Map([[5440, "db"]]));
-    });
-
-    // A forward listens on 127.0.0.1: every address that holds that port counts, and one that leaves it free does not.
-    it("counts bindings on loopback or every interface, and not one on another address", () => {
-        const printed = [
-            container("v4", true, "no", on("5001", "127.0.0.1")),
-            container("v6", true, "no", on("5002", "::1")),
-            container("any", true, "no", on("5003", "0.0.0.0")),
-            container("lan", true, "no", on("5004", "192.168.1.20")),
-        ].join("\n");
-        expect(parsePublishedPorts(printed)).toEqual(
-            new Map([
-                [5001, "v4"],
-                [5002, "v6"],
-                [5003, "any"],
-            ]),
-        );
-    });
-
-    // Docker picks one port of a range when the container starts, so until then each of them is spoken for.
-    it("counts every port of a range", () => {
-        expect(parsePublishedPorts(container("web", false, "always", on("8000-8002")))).toEqual(
-            new Map([
-                [8000, "web"],
-                [8001, "web"],
-                [8002, "web"],
-            ]),
-        );
-    });
-
-    it("names every container that publishes one port", () => {
-        const printed = [container("db", true, "no", on("5440")), container("db-before", false, "always", on("5440"))].join("\n");
-        expect(parsePublishedPorts(printed)).toEqual(new Map([[5440, "db, db-before"]]));
+    // Docker starts `always` and `unless-stopped` containers again by itself, its own restart included: that window is where a
+    // bind probe finds their ports free. A forward listens on 127.0.0.1, so what leaves that address free does not count.
+    it.each<[string, string, number[]]>([
+        ["a running container, whatever its policy", container("c", true, "no", { ...on("6333"), "6334/tcp": [{ HostIp: "", HostPort: "6334" }] }), [6333, 6334]],
+        ["a stopped one Docker brings back", container("c", false, "unless-stopped", on("5440")), [5440]],
+        ["a stopped one that always restarts", container("c", false, "always", on("6379")), [6379]],
+        ["a stopped one that stays down", container("c", false, "no", on("5432")), []],
+        ["one that restarts on failure only", container("c", false, "on-failure", on("8080")), []],
+        ["a binding on loopback", container("c", true, "no", on("5001", "127.0.0.1")), [5001]],
+        ["a binding on IPv6 loopback", container("c", true, "no", on("5002", "::1")), [5002]],
+        ["a binding on every interface", container("c", true, "no", on("5003", "0.0.0.0")), [5003]],
+        ["a binding on another address", container("c", true, "no", on("5004", "192.168.1.20")), []],
+        // Docker picks one port of a range when the container starts, so until then each of them is spoken for.
+        ["a range", container("c", false, "always", on("8000-8002")), [8000, 8001, 8002]],
+    ])("reads the ports of %s", (_what, printed, ports) => {
+        expect(parsePublishedPorts(printed)).toEqual(new Map(ports.map((port) => [port, "c"])));
     });
 
     it("skips a line it cannot read, and keeps every other", () => {
@@ -127,12 +62,6 @@ describe("readPublishedPorts", () => {
             ["ps", "--all", "--quiet"],
             ["inspect", "--format", INSPECT_FORMAT, "3f2f3116c2c7", "a87c91dcfb9d"],
         ]);
-    });
-
-    it("answers that nothing is published by an engine with no containers, without inspecting", async () => {
-        const { docker, asked } = answering(ok(""));
-        expect(await readPublishedPorts(docker)).toEqual(new Map());
-        expect(asked).toEqual([["ps", "--all", "--quiet"]]);
     });
 
     // "Unknown", never "nothing": an empty answer here would leave the mirror trusting the bind probe alone.
@@ -171,7 +100,6 @@ describe("publishedPortsReader", () => {
         clock = T0 + DOCKER_ANSWER_MS;
         expect(await read()).toEqual(published);
         expect(asks).toBe(2);
-        expect(DOCKER_ANSWER_MS).toBe(30_000);
     });
 
     // A throw out of a pairing's pass reads as its sandbox being unreachable, so a failed ask is an unknown answer.

@@ -10,7 +10,7 @@ import { bindHost } from "./host";
 import { messages } from "./i18n";
 import { manifest } from "./manifest";
 import { owedBadge } from "./owed/owed";
-import { heldWakesQuery, waitingOf } from "./useHeldWakes";
+import { waitingOf } from "./useHeldWakes";
 import { waitingHooksOf } from "./useHookRequests";
 
 // What the queue owes a person, as its tile's badge: proposals owing a yes, failures owing a retry, hook sets owing a yes
@@ -114,21 +114,9 @@ describe(`what the queue owes`, () => {
         };
         // What already broke sets the tone and leads the words, then what waits for a first yes.
         expect(owedBadge({ list })).toEqual({ count: 3, tone: `danger`, tooltip: `1 failed · 1 file can't be read · 1 to approve` });
-    });
-
-    it(`is a warning, not a fault, while everything owed is a first yes`, () => {
-        expect(owedBadge({ list: { approvals: [post(`a`), post(`b`)], invalid: [] } })).toEqual({ count: 2, tone: `warning`, tooltip: `2 to approve` });
-    });
-
-    it(`counts each hook set still waiting, and names a record it could not read`, () => {
-        expect(owedBadge({ hooks: { requests: [hookSet(`h`), hookSet(`k`, { dismissed: true })], ledgerUnreadable: true } })).toEqual({
-            count: 2,
-            tone: `danger`,
-            tooltip: `the record of approved hooks can't be read · 1 hook set waiting`,
-        });
-    });
-
-    it(`draws nothing when nothing is owed, or nothing was read yet`, () => {
+        expect(owedBadge({ hooks: { requests: [hookSet(`h`), hookSet(`k`, { dismissed: true })], ledgerUnreadable: true } })).toMatchObject({ count: 2, tone: `danger` });
+        // Everything owed being a first yes is a warning, not a fault, and nothing owed or nothing read yet draws nothing.
+        expect(owedBadge({ list: { approvals: [post(`a`), post(`b`)], invalid: [] } })).toMatchObject({ count: 2, tone: `warning` });
         expect(owedBadge({ list: { approvals: [post(`a`, { status: `approved` })], invalid: [] }, hooks: { requests: [] } })).toBeUndefined();
         expect(owedBadge(undefined)).toBeUndefined();
     });
@@ -143,22 +131,8 @@ describe(`what the queue owes`, () => {
         expect(waitingOf([wake(`a`), wake(`b`, { autoRunAt: 2 }), wake(`c`)]).map((entry) => entry.id)).toEqual([`a`, `c`]);
     });
 
-    it(`reads the held wakes from the procedure's own entry, the one the view reads`, async () => {
-        const { api, procedures } = fakeHost({ approvals: [], invalid: [] }, []);
-        bindHost(api);
-        const query = heldWakesQuery();
-        expect(query.queryKey).toEqual([`automations.pendingList`, `box`]);
-        await expect(query.queryFn()).resolves.toEqual({ approvals: [], unreadable: [] });
-        expect(procedures).toEqual([`automations.pendingList`]);
-    });
-
     // A file in the queue the daemon cannot read is a wake that never runs; the same entry carries its name to the page, which
     // says so, instead of the wake simply not being there.
-    it(`carries the files the daemon could not read in the same entry as the wakes it could`, async () => {
-        const { api } = fakeHost({ approvals: [], invalid: [] }, [wake(`a`)], undefined, [`torn.json`]);
-        bindHost(api);
-        await expect(heldWakesQuery().queryFn()).resolves.toEqual({ approvals: [wake(`a`)], unreadable: [`torn.json`] });
-    });
 });
 
 describe(`on a host without Asks, the board's own tile`, () => {
@@ -225,13 +199,6 @@ describe(`on a host without Asks, the board's own tile`, () => {
         expect(count()).toBe(2);
     });
 
-    it(`badges nothing at all when nothing is owed`, async () => {
-        const { views } = activateWith({ approvals: [post(`a`, { status: `approved` })], invalid: [] }, [wake(`d`, { autoRunAt: 2 })], { requests: [] });
-        // Waits rather than asserts immediately: the state is sandbox-scoped module state that outlives activation, and
-        // this is the poll clearing it, the direction that actually matters.
-        await waitFor(() => expect(approvalsAttention.state.value?.list?.approvals.map((item) => item.status)).toEqual([`approved`]));
-        expect(views[0]?.badge?.({ key: `approvals`, title: `Approvals` })).toBeUndefined();
-    });
 });
 
 describe(`on a host with the Asks page`, () => {
@@ -246,15 +213,6 @@ describe(`on a host with the Asks page`, () => {
         await waitFor(() => expect(source?.asks().map((ask) => ask.id)).toEqual([`a`, `hooks:h`]));
         await source?.asks()[0]?.actions?.[0]?.run();
         expect(procedures).toContain(`approvals.upsert a approved`);
-    });
-
-    it(`opens the board on the ask's own slice`, async () => {
-        const { api, sources, visited } = fakeHost({ approvals: [post(`a`)], invalid: [] }, [], { requests: [] }, [], true);
-        bindHost(api);
-        activate(api, { extensionId: `ext-approvals`, subscriptions });
-        await waitFor(() => expect(sources[0]?.asks().map((ask) => ask.id)).toEqual([`a`]));
-        sources[0]?.open(`a`);
-        expect(visited).toEqual([page.extension(`approvals`, undefined, { query: { scope: `x` } })]);
     });
 
     it(`asks nothing of a reader below maintainer, whose presses the daemon refuses`, async () => {

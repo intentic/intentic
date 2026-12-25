@@ -1,8 +1,9 @@
-import type { Need } from "@intentic/sandbox-contract/schemas/needs";
+import type { Need, NeedAnswer } from "@intentic/sandbox-contract/schemas/needs";
 import { t } from "@intentic/ui/i18n";
 import { computed, type MaybeRefOrGetter, toValue } from "vue";
 import type { NoticeModel } from "@intentic/ui";
 import type { ConnectRun } from "../../models/capabilities/connect/connectRun";
+import { useNeeds } from "../../models/needs/useNeeds";
 import { type OperationReport, useOperationProgress, useOperations } from "../../workbench/operations/operations";
 
 // A NEED IS ANSWERED ONCE, WHEREVER IT IS DRAWN. Its chat card and the inbox's detail draw the same answer and the daemon
@@ -12,12 +13,12 @@ import { type OperationReport, useOperationProgress, useOperations } from "../..
 // can be pressed while the other runs.
 
 /** The kind's yes, or the decline beside it. */
-export type NeedAct = `answer` | `decline`;
+type NeedAct = `answer` | `decline`;
 
 /** What a running yes tells its card: its output, and for one that connects something, which step it is on. */
-export type NeedReport = OperationReport<ConnectRun>;
+type NeedReport = OperationReport<ConnectRun>;
 
-export interface NeedAnswerOptions {
+interface NeedAnswerOptions {
     readonly failed: string | ((caught: unknown) => NoticeModel);
     readonly task: (report: NeedReport) => Promise<unknown>;
     /** Present tense for the receipt if it ends unwatched; the need's own title by default. */
@@ -64,4 +65,22 @@ export const useNeedAnswer = (need: MaybeRefOrGetter<Pick<Need, `id` | `title`>>
         answer: (options: NeedAnswerOptions) => run(`answer`, options),
         decline: (options: NeedAnswerOptions) => run(`decline`, options),
     };
+};
+
+/**
+ * The yes most kinds have, told to the daemon: `reply` is the answer, or what makes it. What the yes has to do first (a
+ * contact made, a payment approved) happens in there, so a failure of it answers nothing and stays on the card.
+ */
+export const useNeedYes = (need: MaybeRefOrGetter<Pick<Need, `id` | `title`>>) => {
+    const needs = useNeeds();
+    const { busy, notice, answer } = useNeedAnswer(need);
+    const yes = async (reply: NeedAnswer | (() => Promise<NeedAnswer>) = { kind: `approve` }, tag?: string): Promise<void> => {
+        const { id } = toValue(need);
+        await answer({
+            tag,
+            failed: t(`needs.card.couldNotAnswer`),
+            task: async () => needs.answer.mutateAsync({ id, answer: typeof reply === `function` ? await reply() : reply }),
+        });
+    };
+    return { busy, notice, yes };
 };

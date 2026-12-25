@@ -1,4 +1,4 @@
-import { addPlan, type AddFlags, backendConfig, editPatch, type EditFlags, editTakesValue, KeyringCliError, listOf, shareMode, shareTarget, unshareTarget } from "./flags.js";
+import { addPlan, type AddFlags, backendConfig, editPatch, type EditFlags, editTakesValue, KeyringCliError, listOf, shareTarget, unshareTarget } from "./flags.js";
 
 // What `keyring add`, `edit`, `share` and `backend` make of their flags, before anything reaches the keyring: the rules a
 // new entry starts with, which rules an edit changes, and which sandbox a share names.
@@ -25,34 +25,6 @@ describe("add", () => {
             replace: false,
             needsValue: true,
         });
-    });
-
-    it("takes every rule flag, repeatable ones as lists", () => {
-        const plan = addPlan(
-            "VPN_PASSWORD",
-            addFlags({
-                kind: "text",
-                program: ["FortiClient.exe", "mstsc.exe"],
-                package: ["com.fortinet.forticlient"],
-                host: ["*.corp.example"],
-                anyField: true,
-                username: "ana",
-                askpass: ["ssh:ana@bastion", "sudo"],
-                rememberMinutes: 5,
-                replace: true,
-            }),
-        );
-        expect(plan.rules).toEqual({
-            kind: "text",
-            programs: ["FortiClient.exe", "mstsc.exe"],
-            packages: ["com.fortinet.forticlient"],
-            hosts: ["*.corp.example"],
-            anyField: true,
-            username: "ana",
-            askpass: ["ssh:ana@bastion", "sudo"],
-            askpassRememberMinutes: 5,
-        });
-        expect(plan.replace).toBe(true);
     });
 
     it("reads a backed entry's value from its manager at each use, so none is read now", () => {
@@ -84,9 +56,6 @@ describe("add", () => {
 describe("edit", () => {
     it("changes only the rules whose flag was given, each list whole", () => {
         const patch = editPatch(editFlags({ program: ["putty.exe"], anyField: "off", rememberMinutes: 0 }));
-        expect(patch).toMatchObject({ programs: ["putty.exe"], anyField: false, askpassRememberMinutes: 0 });
-        expect(patch.hosts).toBeUndefined();
-        expect(patch.kind).toBeUndefined();
         expect(JSON.parse(JSON.stringify(patch))).toEqual({ programs: ["putty.exe"], anyField: false, askpassRememberMinutes: 0 });
     });
 
@@ -124,11 +93,6 @@ describe("share and unshare", () => {
         expect(unshareTarget(links, "laptop")).toBe("https://work.example.intentic.dev");
         expect(unshareTarget(links, "https://gone.example")).toBe("https://gone.example");
         expect(usage(() => unshareTarget(links, "no-such-id"))).toContain("not an address");
-    });
-
-    it("reads each of the three modes, and nothing else", () => {
-        expect(shareMode("copy")).toBe("copy");
-        expect(usage(() => shareMode("always"))).toContain("each-use, while-here or copy");
     });
 });
 

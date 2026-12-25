@@ -18,7 +18,7 @@ export interface ScreenBadge {
 const rate = (kbps: number): string => (kbps >= 1000 ? `${(kbps / 1000).toFixed(1)} Mb/s` : `${Math.round(kbps)} kb/s`);
 
 /** The stream's numbers in reading order: how late, how smooth, how much. */
-export const statsLine = (stats: MediaStats | undefined): string | undefined => {
+const statsLine = (stats: MediaStats | undefined): string | undefined => {
     if (stats === undefined) {
         return undefined;
     }

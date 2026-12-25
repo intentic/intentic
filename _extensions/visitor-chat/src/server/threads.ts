@@ -9,10 +9,10 @@ import { z } from "zod";
 // passed, and it counts the messages the chat's per-conversation ceiling holds.
 
 // How long a quiet thread keeps its conversation when the chat names no time of its own.
-export const THREAD_TTL_DEFAULT_MS = 24 * 60 * 60 * 1000;
+const THREAD_TTL_DEFAULT_MS = 24 * 60 * 60 * 1000;
 // The longest a thread keeps its conversation, whatever the chat says: the daemon's listener lets a thread's session go
 // after a week of quiet, so a longer one here would resume a conversation the agent no longer has, without the history.
-export const THREAD_TTL_MAX_MS = 7 * 24 * 60 * 60 * 1000;
+const THREAD_TTL_MAX_MS = 7 * 24 * 60 * 60 * 1000;
 // Threads kept at once; past it the least recently spoken go first.
 const THREADS_MAX = 2_000;
 

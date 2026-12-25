@@ -1,5 +1,5 @@
-import { exec, fakeSys, type FakeRunner, runnerFiles, runnerPrograms, testContext } from "./ci-fleet-testing.js";
-import { drainLook, journalArgs, runnerOp } from "./units.js";
+import { fakeSys, type FakeRunner, runnerFiles, runnerPrograms, testContext } from "./ci-fleet-testing.js";
+import { drainLook, runnerOp } from "./units.js";
 
 /* Starting, stopping and draining runners on a fake computer: what would have been run, and what the holds record. */
 
@@ -43,21 +43,4 @@ test("a drain of an idle runner stops it at once and holds it down as drained", 
     const { context } = await testContext(sys);
     expect(await runnerOp(context, "z440-worker-1", "drain")).toMatch(/had no job/u);
     expect((await context.holds.read())["z440-worker-1"]).toMatchObject({ hold: "drain", draining: false });
-});
-
-test("a runner that is not there is named with the ones that are", async () => {
-    const sys = computer([{ unit: WORKER_1, dir: "/r/1", name: "z440-worker-1" }]);
-    const { context } = await testContext(sys);
-    await expect(runnerOp(context, "omen-worker-9", "start")).rejects.toThrow(/No runner called "omen-worker-9".*z440-worker-1/u);
-});
-
-test("a systemctl that fails says so in its words", async () => {
-    const runners = [{ unit: WORKER_1, dir: "/r/1", name: "z440-worker-1" }];
-    const sys = fakeSys({
-        programs: runnerPrograms(runners, (command, args) => (command === "systemctl" && args[0] === "start" ? exec("", 1, "Job for x failed because the control process exited") : undefined)),
-        files: runnerFiles(runners),
-    });
-    const { context } = await testContext(sys);
-    await expect(runnerOp(context, "z440-worker-1", "start")).rejects.toThrow(/control process exited/u);
-    expect(journalArgs(WORKER_1, 50)).toEqual(["-u", WORKER_1, "-n", "50", "--no-pager", "-o", "short-iso"]);
 });

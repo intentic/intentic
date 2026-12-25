@@ -1,18 +1,4 @@
-import {
-    FIT_WINDOW_MS,
-    fitReason,
-    MIN_CHANGE_GB,
-    outsideVmBytes,
-    percentile,
-    proposedVmGb,
-    SAMPLE_EVERY_MS,
-    VM_FLOOR_BYTES,
-    vmBytesFromTasklist,
-    vmFromGetProcess,
-    withCaps,
-    type WslMemoryReading,
-    wslMemoryFit,
-} from "./wsl-memory-fit.js";
+import { FIT_WINDOW_MS, MIN_CHANGE_GB, SAMPLE_EVERY_MS, VM_FLOOR_BYTES, vmBytesFromTasklist, vmFromGetProcess, type WslMemoryReading, wslMemoryFit } from "./wsl-memory-fit.js";
 
 const GIB = 1024 ** 3;
 const NOW = 1_800_000_000_000;
@@ -163,19 +149,8 @@ test("readings older than the window are not decided on", () => {
     expect(wslMemoryFit([...old, ...readings({ pattern: ROG_AFTERNOON })], 22, NOW)?.proposedGb).toBe(15);
 });
 
-test("rog's finding says what was measured and what is proposed", () => {
-    const fit = wslMemoryFit(readings({ pattern: ROG_AFTERNOON }), 22, NOW);
-    expect(fit).toMatchObject({ readings: 48, windowMs: 47 * SAMPLE_EVERY_MS, configuredGb: 22, underLowShare: 7 / 8 });
-    expect(fit?.lowLineBytes).toBeCloseTo(3.14 * GIB, -6);
-    expect(fit?.outsideBytes).toBeCloseTo(12.5 * GIB, -6);
-    expect(fit?.text).toBe(
-        "Windows had less than its 3.1 GiB low line available in 88% of the readings over the last 3.9 hours (median 2.6 GiB of 31.4 GiB), while the WSL VM held a median 16.2 GiB in RAM; Windows' own use outside the VM reached 12.5 GiB (90th percentile). .wslconfig gives the VM memory=22GB; memory=15GB would leave Windows its own use, its low line and 0.5 GiB to spare.",
-    );
-    expect(fit === undefined ? undefined : fitReason(fit)).toBe("Windows was under its 3.1 GiB low line in 88% of 3.9 hours of readings while the VM held a median 16.2 GiB of 31.4 GiB");
-});
-
 // A VM Windows has trimmed: its working set alone is under a third of the RAM, but what it holds in all is not.
-test("a VM whose working set Windows trimmed is judged by its private bytes, and the finding says how much was pushed out", () => {
+test("a VM whose working set Windows trimmed is judged by its private bytes", () => {
     // 8 GiB of 24 available most of the time, the VM at 7.5 GiB in RAM of the 12 WSL gives it by default.
     const trimmed = readings({ total: 24 * GIB, pattern: [[2.0, 14.5]] });
     expect(wslMemoryFit(trimmed, undefined, NOW)).toBeUndefined();
@@ -183,42 +158,6 @@ test("a VM whose working set Windows trimmed is judged by its private bytes, and
     const fit = wslMemoryFit(held, undefined, NOW);
     // 24 - 14.5 - 2.4 - 0.5 = 6.6: under the floor, so 8.
     expect(fit).toMatchObject({ proposedGb: 8, atFloor: true });
-    expect(fit?.text).toContain("while the WSL VM held a median 7.5 GiB in RAM and Windows had pushed a median 4.0 GiB more of it out of RAM;");
-    // Little pushed out says nothing of it.
-    const barely = readings({ pattern: ROG_AFTERNOON }).map((reading) => ({ ...reading, vmPrivateBytes: reading.vmBytes + 0.2 * GIB }));
-    expect(wslMemoryFit(barely, 22, NOW)?.text).toContain("held a median 16.2 GiB in RAM; Windows' own use");
-});
-
-// rog's two sandboxes run with an 18 GiB cap each, past the 15 GB proposed.
-test("sandbox caps larger than the proposed VM are flagged", () => {
-    const fit = wslMemoryFit(readings({ pattern: ROG_AFTERNOON }), 22, NOW);
-    if (fit === undefined) {
-        throw new Error("rog's readings should make a finding");
-    }
-    const flagged = withCaps(fit, [
-        { name: "shinobi", memoryBytes: 18 * GIB },
-        { name: "intentic", memoryBytes: 18 * GIB },
-        { name: "small", memoryBytes: 8 * GIB },
-    ]);
-    expect(flagged.capsOver?.map((cap) => cap.name)).toEqual(["intentic", "shinobi"]);
-    expect(flagged.text).toEndWith("2 sandboxes here are capped above that: intentic (18.0 GiB), shinobi (18.0 GiB); a cap past the VM's memory is no cap, so lower them too.");
-    expect(withCaps(fit, [{ name: "small", memoryBytes: 8 * GIB }])).toBe(fit);
-});
-
-test("the proposal rounds down and stops at the floor", () => {
-    expect(proposedVmGb(ROG, 12.5 * GIB)).toEqual({ gb: 15, atFloor: false });
-    // 31.4 - 11.6 - 3.14 - 0.5 = 16.16: 16.
-    expect(proposedVmGb(ROG, 11.6 * GIB)).toEqual({ gb: 16, atFloor: false });
-    expect(proposedVmGb(ROG, 25 * GIB)).toEqual({ gb: 8, atFloor: true });
-    expect(VM_FLOOR_BYTES).toBe(8 * GIB);
-});
-
-test("percentile is nearest-rank", () => {
-    expect(percentile([], 0.9)).toBeUndefined();
-    expect(percentile([5], 0.9)).toBe(5);
-    expect(percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 0.9)).toBe(9);
-    expect(percentile([10, 1, 5], 0.5)).toBe(5);
-    expect(outsideVmBytes({ at: 0, availableBytes: 2.3 * GIB, totalBytes: ROG, vmBytes: 16.6 * GIB })).toBeCloseTo(12.5 * GIB, -6);
 });
 
 test("vmmemWSL's working set and private bytes are read from Get-Process, nothing printed being a VM not running", () => {

@@ -54,7 +54,7 @@ import { catalogWatchKinds } from "../automations/watch/watch-kinds.js";
 import { grantNeed } from "./kinds/grant-need.js";
 import { hostPowerNeed, type HostPowerNeedDeps } from "./kinds/host-power-need.js";
 import { phoneRulesNeed } from "./kinds/phone-rules-need.js";
-import { wslMemoryNeed, type WslMemoryNeedDeps } from "./kinds/wsl-memory-need.js";
+import { wslMemoryNeed } from "./kinds/wsl-memory-need.js";
 import { runDeviceAgentFlow } from "../hosts/device-reports.js";
 import { releaseNeed } from "./kinds/release-need.js";
 import { keepOnDevice } from "./kinds/secret-keep-on.js";
@@ -196,7 +196,7 @@ const environmentNeedOf = (whole: NeedsSliceDeps["whole"]) =>
 // The needs about the owner's own devices. A computer's two read its facts as the hub holds them and run their agent op as
 // the Devices view does; a change to a phone's rules is raised only about a phone everyone its conversation acts for may see.
 const deviceNeedsOf = (whole: NeedsSliceDeps["whole"]): Pick<NeedKinds, "host-power" | "wsl-memory" | "phone-rules"> => {
-    const computer: HostPowerNeedDeps & WslMemoryNeedDeps = {
+    const computer: HostPowerNeedDeps = {
         facts: (device) => whole().hostHub.state(device).facts,
         online: (device) => whole().hostHub.online(device),
         runAgentFlow: (device, flow) => runDeviceAgentFlow(whole(), device, flow),

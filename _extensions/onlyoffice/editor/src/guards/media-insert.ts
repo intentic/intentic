@@ -81,7 +81,7 @@ export const insertsMedia = (config: Pick<EditorPageConfig, "documentType" | "mo
     config.documentType === `slide` && config.mode === `edit` && config.saveable && MEDIA_FILE_TYPES.includes(config.fileType.toLowerCase());
 
 // A file's extension, lower case; empty for a name without one.
-export const extensionOf = (name: string): string => {
+const extensionOf = (name: string): string => {
     const dot = name.lastIndexOf(`.`);
     return dot <= 0 ? `` : name.slice(dot + 1).toLowerCase();
 };
@@ -95,7 +95,7 @@ export const refusalOf = (kind: MediaKind, file: { readonly name: string; readon
 };
 
 // A size scaled down, never up, so its longest edge fits `max`.
-export const fitWithin = (width: number, height: number, max: number): PixelSize => {
+const fitWithin = (width: number, height: number, max: number): PixelSize => {
     const scale = Math.min(1, max / Math.max(width, height, 1));
     return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 };

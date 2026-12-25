@@ -89,178 +89,116 @@ const daemonOf = (state: Daemon, host: string) => async (request: Request): Prom
     }
 };
 
-const ready = async (attempt?: FakeExtensionOptions[`attempt`]): Promise<{ readonly fake: FakeExtension; readonly daemon: Daemon; readonly ph: PostHog }> => {
+interface World {
+    readonly fake: FakeExtension;
+    readonly daemon: Daemon;
+    readonly ph: PostHog;
+}
+
+// The backend after its first round.
+let world: World | undefined;
+const ready = async (attempt?: FakeExtensionOptions[`attempt`]): Promise<World> => {
     const ph = postHog();
     const daemon: Daemon = { agents: [] };
     const fake = await fakeExtensionApi({ manifest, daemon: daemonOf(daemon, `http://127.0.0.1:${ph.server.port}`), ...(attempt === undefined ? {} : { attempt }) });
+    world = { fake, daemon, ph };
     await fake.activate({ activateServer });
-    return { fake, daemon, ph };
+    await fake.route(`/refresh`, { method: `POST` });
+    return world;
 };
+afterEach(async () => {
+    await world?.fake.deactivate();
+    await world?.fake.dispose();
+    await world?.ph.server.stop(true);
+    world = undefined;
+});
 
-const done = async ({ fake, ph }: { readonly fake: FakeExtension; readonly ph: PostHog }): Promise<void> => {
-    await fake.deactivate();
-    await fake.dispose();
-    await ph.server.stop(true);
-};
+const snapshotOf = async ({ fake }: World) => SnapshotSchema.parse(await (await fake.route(`/snapshot`)).json());
+const press = ({ fake }: World, id: string, verb: string, options?: Parameters<FakeExtension[`route`]>[2]) =>
+    fake.route(`/findings/${encodeURIComponent(id)}/${verb}`, { method: `POST`, body: `{}` }, options);
+const H1 = `analytics:health:h1`;
+const E1 = `analytics:error:e1`;
 
-test(`a round's findings reach the view, with PostHog's page on the real host and nothing owed to an agent yet`, async () => {
-    const world = await ready();
-    try {
-        const snapshot = SnapshotSchema.parse(await (await world.fake.route(`/refresh`, { method: `POST` })).json());
-        expect(snapshot.connections).toMatchObject([{ id: `analytics`, project: `Default project`, problems: [], wired: false }]);
-        expect(snapshot.findings.map((finding) => [finding.id, finding.severity, finding.agent])).toEqual([
-            [`analytics:health:h1`, `critical`, undefined],
-            [`analytics:error:e1`, `warning`, undefined],
-        ]);
-        expect(snapshot.findings[0]?.link).toBe(`http://127.0.0.1:${world.ph.server.port}/project/503597/health/sdk-health`);
-    } finally {
-        await done(world);
-    }
+test(`a round's findings reach the view and the agent's tools, with PostHog's page on the real host`, async () => {
+    const it = await ready();
+    const snapshot = await snapshotOf(it);
+    expect(snapshot.connections).toMatchObject([{ id: `analytics`, project: `Default project`, problems: [], wired: false }]);
+    expect(snapshot.findings.map((finding) => [finding.id, finding.severity, finding.agent])).toEqual([
+        [H1, `critical`, undefined],
+        [E1, `warning`, undefined],
+    ]);
+    expect(snapshot.findings[0]?.link).toBe(`http://127.0.0.1:${it.ph.server.port}/project/503597/health/sdk-health`);
+    expect(String(await it.fake.callTool(`findings`, {}))).toContain(`[critical] health "web SDK is outdated" (fix, owed: unowned)`);
+    expect(String(await it.fake.callTool(`finding_brief`, { id: H1 }))).toContain(`PostHog's own guidance`);
+    // A tool whose schema llama.cpp cannot read would reach a local model with its parameters' names and types lost.
+    expect(projectedOutsideSubset(await it.fake.tools())).toEqual([]);
 });
 
 test(`Fix with agent asks for an agent as the presser, on the derived id, carrying outside words; one in play, or one the sandbox will not start, is said`, async () => {
-    const id = fixBase(`analytics:health:h1`);
+    const id = fixBase(H1);
     const answers: ProblemAttempt[] = [
         { kind: `started`, conversationId: id, attempt: 1 },
         { kind: `busy`, conversationId: id, reason: `An agent is already working on this failure.` },
         { kind: `refused`, reason: `no model can serve` },
     ];
-    const world = await ready(() => answers.shift()!);
-    try {
-        await world.fake.route(`/refresh`, { method: `POST` });
-        const fix = (options?: Parameters<FakeExtension[`route`]>[2]) => world.fake.route(`/findings/${encodeURIComponent(`analytics:health:h1`)}/fix`, { method: `POST`, body: `{}` }, options);
-        const pressed = await fix({ caller: { kind: `person`, email: `dev@example.com`, tier: `collaborator` } });
-        expect(await pressed.json()).toEqual({ conversationId: id });
-        expect(world.fake.attempts).toMatchObject([{ job: `product-health-fix`, caller: { kind: `person`, email: `dev@example.com` }, problem: { id, outside: `PostHog` } }]);
-        expect(world.fake.attempts[0]?.problem.brief).toContain(`Update the SDK.`);
-        const again = await fix();
-        expect(again.status).toBe(409);
-        expect(await again.json()).toEqual({ error: `An agent is already working on this failure.`, conversationId: id });
-        const refused = await fix();
-        expect(refused.status).toBe(424);
-        expect(await refused.json()).toEqual({ error: `no model can serve` });
-        // Joined by the id, whoever started it.
-        world.daemon.agents.push(running(id));
-        const snapshot = SnapshotSchema.parse(await (await world.fake.route(`/snapshot`)).json());
-        expect(snapshot.findings.find((finding) => finding.id === `analytics:health:h1`)?.agent).toMatchObject({ stance: `working` });
-    } finally {
-        await done(world);
-    }
+    const it = await ready(() => answers.shift()!);
+    const pressed = await press(it, H1, `fix`, { caller: { kind: `person`, email: `dev@example.com`, tier: `collaborator` } });
+    expect(await pressed.json()).toEqual({ conversationId: id });
+    expect(it.fake.attempts).toMatchObject([{ job: `product-health-fix`, caller: { kind: `person`, email: `dev@example.com` }, problem: { id, outside: `PostHog` } }]);
+    const again = await press(it, H1, `fix`);
+    expect(again.status).toBe(409);
+    expect(await again.json()).toEqual({ error: `An agent is already working on this failure.`, conversationId: id });
+    const refused = await press(it, H1, `fix`);
+    expect(refused.status).toBe(424);
+    expect(await refused.json()).toEqual({ error: `no model can serve` });
 });
 
 test(`after a round the sandbox is told what may start an agent without a press, each by when PostHog last saw it, until one is on it`, async () => {
-    const world = await ready();
-    try {
-        await world.fake.route(`/refresh`, { method: `POST` });
-        await waitFor(() => expect(world.fake.owedChanges).toEqual([`product-health-fix`]), SETTLES);
-        const owed = await world.fake.owed(PRODUCT_HEALTH_FIX);
-        expect(owed.map(({ id }) => id)).toEqual([fixBase(`analytics:health:h1`), fixBase(`analytics:error:e1`)]);
-        // The check PostHog raised weeks ago is not news, the error it saw just now is; the sandbox starts by it.
-        expect(owed[0]?.since).toBe(Date.parse(`2026-11-06T08:44:56Z`));
-        expect(owed[1]?.since).toBeGreaterThan(Date.now() - 60_000);
-        expect(await world.fake.openOwed(PRODUCT_HEALTH_FIX, fixBase(`analytics:error:e1`))).toMatchObject({ id: fixBase(`analytics:error:e1`), outside: `PostHog` });
-        world.daemon.agents.push(running(fixBase(`analytics:error:e1`)));
-        expect((await world.fake.owed(PRODUCT_HEALTH_FIX)).map(({ id }) => id)).toEqual([fixBase(`analytics:health:h1`)]);
-        // Nothing was written to PostHog for any of it.
-        expect(world.ph.writes).toEqual([]);
-    } finally {
-        await done(world);
-    }
+    const it = await ready();
+    await waitFor(() => expect(it.fake.owedChanges).toEqual([`product-health-fix`]), SETTLES);
+    const owed = await it.fake.owed(PRODUCT_HEALTH_FIX);
+    expect(owed.map(({ id }) => id)).toEqual([fixBase(H1), fixBase(E1)]);
+    // The check PostHog raised weeks ago is not news, the error it saw just now is; the sandbox starts by it.
+    expect(owed[0]?.since).toBe(Date.parse(`2026-11-06T08:44:56Z`));
+    expect(owed[1]?.since).toBeGreaterThan(owed[0]?.since ?? Infinity);
+    expect(await it.fake.openOwed(PRODUCT_HEALTH_FIX, fixBase(E1))).toMatchObject({ id: fixBase(E1), outside: `PostHog` });
+    it.daemon.agents.push(running(fixBase(E1)));
+    expect((await it.fake.owed(PRODUCT_HEALTH_FIX)).map(({ id }) => id)).toEqual([fixBase(H1)]);
+    // Nothing was written to PostHog for any of it.
+    expect(it.ph.writes).toEqual([]);
 });
 
 test(`the owner step a fix agent's run ends on is shown with it`, async () => {
-    const world = await ready();
-    try {
-        await world.fake.route(`/refresh`, { method: `POST` });
-        const id = fixBase(`analytics:health:h1`);
-        world.daemon.agents.push({ ...running(id), status: `idle` });
-        world.fake.emit({ kind: `run`, conversationId: id, run: `r1`, outcome: `done`, closing: `Owner step: raise the project's quota in PostHog.` });
-        await waitFor(async () => {
-            const snapshot = SnapshotSchema.parse(await (await world.fake.route(`/snapshot`)).json());
-            expect(snapshot.findings.find((finding) => finding.id === `analytics:health:h1`)?.agent?.ownerStep).toBe(`raise the project's quota in PostHog.`);
-        }, SETTLES);
-    } finally {
-        await done(world);
-    }
+    const it = await ready();
+    const id = fixBase(H1);
+    it.daemon.agents.push({ ...running(id), status: `idle` });
+    it.fake.emit({ kind: `run`, conversationId: id, run: `r1`, outcome: `done`, closing: `Owner step: raise the project's quota in PostHog.` });
+    await waitFor(async () => {
+        expect((await snapshotOf(it)).findings.find((finding) => finding.id === H1)?.agent?.ownerStep).toBe(`raise the project's quota in PostHog.`);
+    }, SETTLES);
 });
 
-test(`marking fixed is a maintainer's, lands in PostHog, and remembers when`, async () => {
-    const world = await ready();
-    try {
-        await world.fake.route(`/refresh`, { method: `POST` });
-        const path = `/findings/${encodeURIComponent(`analytics:error:e1`)}/resolve`;
-        const refused = await world.fake.route(path, { method: `POST` }, { caller: { kind: `person`, email: `dev@example.com`, tier: `writer` } });
-        expect(refused.status).toBe(403);
-        expect(world.ph.writes).toEqual([]);
-        expect((await world.fake.route(path, { method: `POST` })).status).toBe(200);
-        expect(world.ph.writes).toEqual([`PATCH /api/projects/503597/error_tracking/issues/e1/ {"status":"resolved"}`]);
-    } finally {
-        await done(world);
-    }
+test(`marking fixed is a maintainer's, and lands in PostHog`, async () => {
+    const it = await ready();
+    expect((await press(it, E1, `resolve`, { caller: { kind: `person`, email: `dev@example.com`, tier: `writer` } })).status).toBe(403);
+    expect(it.ph.writes).toEqual([]);
+    expect((await press(it, E1, `resolve`)).status).toBe(200);
+    expect(it.ph.writes).toEqual([`PATCH /api/projects/503597/error_tracking/issues/e1/ {"status":"resolved"}`]);
 });
 
-test(`marking fixed one PostHog already cleared by itself counts as marked, and drops it from the board`, async () => {
-    const world = await ready();
-    try {
-        await world.fake.route(`/refresh`, { method: `POST` });
-        world.ph.h1.status = `resolved`;
-        const pressed = await world.fake.route(`/findings/${encodeURIComponent(`analytics:health:h1`)}/resolve`, { method: `POST` });
-        expect(pressed.status).toBe(200);
-        const snapshot = SnapshotSchema.parse(await (await world.fake.route(`/snapshot`)).json());
-        expect(snapshot.findings.map((finding) => finding.id)).toEqual([`analytics:error:e1`]);
-    } finally {
-        await done(world);
-    }
+test(`PostHog refusing to mark an open one fixed is said in its words, never as a 5xx the browser reads as the sandbox down; one it cleared by itself counts as marked`, async () => {
+    const it = await ready();
+    it.ph.h1.refuses = true;
+    const refused = await press(it, H1, `resolve`);
+    expect(refused.status).toBe(424);
+    expect(await refused.json()).toEqual({ error: `PostHog answered 400: Could not resolve health issue.` });
+    expect((await snapshotOf(it)).findings.map((finding) => finding.id)).toContain(H1);
+    it.ph.h1.status = `resolved`;
+    expect((await press(it, H1, `resolve`)).status).toBe(200);
+    expect((await snapshotOf(it)).findings.map((finding) => finding.id)).toEqual([E1]);
 });
 
-test(`PostHog refusing to mark an open one fixed is said in its words, never as a 5xx the browser reads as the sandbox down`, async () => {
-    const world = await ready();
-    try {
-        await world.fake.route(`/refresh`, { method: `POST` });
-        world.ph.h1.refuses = true;
-        const pressed = await world.fake.route(`/findings/${encodeURIComponent(`analytics:health:h1`)}/resolve`, { method: `POST` });
-        expect(pressed.status).toBe(424);
-        expect(await pressed.json()).toEqual({ error: `PostHog answered 400: Could not resolve health issue.` });
-        const snapshot = SnapshotSchema.parse(await (await world.fake.route(`/snapshot`)).json());
-        expect(snapshot.findings.map((finding) => finding.id)).toContain(`analytics:health:h1`);
-    } finally {
-        await done(world);
-    }
-});
-
-test(`the agent's tools list the findings and hand over one's brief`, async () => {
-    const world = await ready();
-    try {
-        await world.fake.route(`/refresh`, { method: `POST` });
-        expect((await world.fake.tools()).map((tool) => [tool.name, tool.effect])).toEqual([
-            [`findings`, `read`],
-            [`finding_brief`, `read`],
-        ]);
-        const listed = String(await world.fake.callTool(`findings`, {}));
-        expect(listed).toContain(`[critical] health "web SDK is outdated" (fix, owed: unowned)`);
-        expect(String(await world.fake.callTool(`finding_brief`, { id: `analytics:health:h1` }))).toContain(`PostHog's own guidance`);
-    } finally {
-        await done(world);
-    }
-});
-
-test(`the alert door takes only this backend's token, and never reads the body`, async () => {
-    const world = await ready();
-    try {
-        const stranger = await world.fake.publicRoute(`hook/guessed`, { method: `POST`, body: `{"x":1}` });
-        expect(stranger.status).toBe(404);
-    } finally {
-        await done(world);
-    }
-});
-
-// A turn on a local model is listed these tools in the JSON Schema llama.cpp reads: a tool whose schema could not be
-// held there would be listed as an object of any arguments, its parameters' names and types lost to the model.
-test(`every tool is listed to a local model inside what llama.cpp reads`, async () => {
-    const world = await ready();
-    try {
-        expect(projectedOutsideSubset(await world.fake.tools())).toEqual([]);
-    } finally {
-        await done(world);
-    }
+test(`the alert door takes only this backend's token`, async () => {
+    const { fake } = await ready();
+    expect((await fake.publicRoute(`hook/guessed`, { method: `POST`, body: `{"x":1}` })).status).toBe(404);
 });

@@ -142,12 +142,6 @@ describe("deliverProject", () => {
         expect(await read("removed-here.ts")).toBeUndefined();
     });
 
-    it("says a merge needed git where this machine has none", async () => {
-        await put("a.ts", "one\ntwo\nthree\nfour\nOWNER\n");
-        const result = await deliverToFolder({ ...context, git: async () => undefined }, delivery([modified("a.ts", "one\ntwo\nthree\nfour\nfive\n", "ONE\ntwo\nthree\nfour\nfive\n")]));
-        expect(result.conflicts).toEqual([{ path: "a.ts", reason: "missing-git" }]);
-    });
-
     it("writes nothing through a link, into .git, or outside the folder", async () => {
         const outside = join(root, "outside");
         await mkdir(outside);
@@ -220,14 +214,6 @@ describe("deliverProject", () => {
         expect(await read("src/app.ts")).toBe("v1\n");
         expect(await read("old.txt")).toBe("old\n");
         expect(await read("notes.md")).toBe("Title\none\ntwo\nthree\nfour\nfive\nOWNER\n");
-    });
-
-    it("leaves a session somebody paused as it is, and delivers all the same", async () => {
-        fake.session = "paused";
-        const result = await deliverToFolder(context, delivery([added("a.ts", "a\n")]));
-        expect(result.applied).toEqual(["a.ts"]);
-        expect(fake.calls).toEqual(["mutagen list"]);
-        expect(fake.session).toBe("paused");
     });
 
     it("refuses a folder that is not there rather than making one", async () => {

@@ -26,7 +26,7 @@ export interface WindowGpu {
     readonly args: readonly string[];
 }
 
-export const WINDOW_GPU: WindowGpu = {
+const WINDOW_GPU: WindowGpu = {
     env: { LD_LIBRARY_PATH: WSL_GPU_LIBRARIES, GALLIUM_DRIVER: "d3d12", MESA_D3D12_DEFAULT_ADAPTER_NAME: "NVIDIA" },
     args: ["--use-gl=angle", "--use-angle=gl", "--enable-gpu-rasterization"],
 };

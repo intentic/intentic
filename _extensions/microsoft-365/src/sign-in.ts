@@ -40,12 +40,9 @@ const SIGNED_IN = "Signed in. The sign-in is stored on the Microsoft 365 card; t
 export const createSignIns = (deps: SignInDeps): SignIns => {
     const running = new Map<string, Running>();
     const begin = (account: Account): Running => {
-        let show: (line: string) => void = () => undefined;
-        const line = new Promise<string>((resolve) => {
-            show = resolve;
-        });
+        const line = Promise.withResolvers<string>();
         const entry: Running = {
-            line,
+            line: line.promise,
             done: deviceLogin(
                 account,
                 async (refreshToken, previous, login) => {
@@ -53,7 +50,7 @@ export const createSignIns = (deps: SignInDeps): SignIns => {
                     const current = (await deps.current(account.id).catch(() => undefined)) ?? previous;
                     await deps.store({ id: account.id, binding: bindingOf(account), previous: current, refreshToken, login: login === true });
                 },
-                (text) => show(text),
+                line.resolve,
                 { http: deps.http, pause: deps.pause },
             ).then(
                 () => {
@@ -69,10 +66,7 @@ export const createSignIns = (deps: SignInDeps): SignIns => {
     return {
         start: async (account) => {
             const known = running.get(account.id);
-            if (known !== undefined && known.settled === undefined) {
-                return known.line;
-            }
-            const entry = begin(account);
+            const entry = known !== undefined && known.settled === undefined ? known : begin(account);
             running.set(account.id, entry);
             const first = await Promise.race([entry.line, entry.done.then(() => undefined)]);
             if (first !== undefined) {

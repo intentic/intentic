@@ -1,9 +1,8 @@
-import type { AccountState, AccountUsage, ProviderRefusal, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, ProviderRefusal, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { flappingAccounts, type ServiceFacts, serviceStates, type SwitchOffs } from "@intentic/sandbox-contract/models/plan-pools";
+import { flappingAccounts, type ServiceFacts, type SwitchOffs } from "@intentic/sandbox-contract/models/plan-pools";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { CapacityAccount, ProviderCapacity, ProviderDegraded } from "@intentic/sandbox-contract/schemas/providers/capacity";
-import { watch } from "vue";
 import { sandboxNow } from "../../agent-status/sandboxClock";
 import { lookupUsage, providerAccounts, providerCapacities, providerRefusals, providerSwitchOffs, translatorAccounts } from "../providerAccounts";
 import { verdictNow } from "./verdictClock";
@@ -13,7 +12,7 @@ import { verdictNow } from "./verdictClock";
    before it, the four stores that arrive apart (the native rows, the routed credentials, the readings pushed one account
    at a time, the refusals and switch-offs on file). Either way the verdict is the contract's rule (plan-pools.ts
    serviceStates), asked by the door at the sandbox's clock, never a verdict carried over from an earlier instant: a
-   capacity's own `state` is what the daemon reached at `judgedAt`, and only the parity check below reads it.
+   capacity's own `state` is what the daemon reached at `judgedAt`, and nothing here reads it.
    2026-11-19: each surface used to build its own picture from those four stores with its own account filter and its own
    clock, and several never asked again as the clock moved; rejected for this one door, which every surface asks with only
    its own filter. */
@@ -113,74 +112,3 @@ export const withRow = (facts: readonly AccountFacts[], account: string, patch: 
     facts.some((entry) => entry.account === account)
         ? facts.map((entry) => (entry.account === account ? { ...entry, ...patch } : entry))
         : [...facts, { ...patch, account }];
-
-/* A DEVELOPMENT BUILD CHECKS THAT THE TWO SOURCES AGREE. Where this window holds a provider's capacity and the four stores
-   as well, each account's verdict with no model named is judged again from the stores, at the instant the daemon judged
-   the capacity, and a disagreement is warned once, naming the account and both verdicts: a fact one side reads and the
-   other does not, which the switch to the daemon's picture would otherwise hide. Never in a shipped build. */
-
-/** One account whose verdict the daemon's capacity and this window's own stores disagree on. */
-export interface ParityMismatch {
-    readonly provider: string;
-    readonly account: string;
-    readonly judged: AccountState;
-    readonly assembled: AccountState;
-}
-
-// What a disagreement is told by: the verdict's kind, and for a blocked account who has to act. The room and instants
-// move with a reading taken a moment apart, which is not a disagreement about the rule.
-const verdictWords = (state: AccountState): string => (state.kind === `blocked` ? `blocked:${state.fix}` : state.kind);
-
-/** Every account the held capacity and the stores judge differently, at the capacity's own instant. */
-export const capacityMismatches = (capacity: ProviderCapacity): readonly ParityMismatch[] => {
-    const assembled = assembledFacts(capacity.provider);
-    if (assembled.length === 0) {
-        return [];
-    }
-    const states = serviceStates(assembled, providerRefusals.value[capacity.provider] ?? [], undefined, capacity.judgedAt);
-    return capacity.accounts.flatMap((entry) => {
-        const own = states.get(entry.account);
-        return own === undefined || verdictWords(own) === verdictWords(entry.state)
-            ? []
-            : [{ provider: capacity.provider, account: entry.account, judged: entry.state, assembled: own }];
-    });
-};
-
-// Each disagreement warned once per page, however many capacities repeat it.
-const warned = new Set<string>();
-
-/** Warns each new disagreement between a capacity and the stores; what a development build runs as capacities land. */
-export const checkCapacityParity = (capacity: ProviderCapacity): void => {
-    for (const mismatch of capacityMismatches(capacity)) {
-        const key = `${mismatch.provider}:${mismatch.account}:${verdictWords(mismatch.judged)}:${verdictWords(mismatch.assembled)}`;
-        if (warned.has(key)) {
-            continue;
-        }
-        warned.add(key);
-        console.warn(`capacity parity: ${mismatch.provider} account ${mismatch.account} is judged differently`, {
-            daemon: mismatch.judged,
-            window: mismatch.assembled,
-        });
-    }
-};
-
-// The reading or refusal a capacity was judged on arrives on its own frame, a moment before or after it: compared once
-// both have landed, not the instant the capacity does.
-const PARITY_SETTLE_MS = 3_000;
-
-// Armed only while a capacity is held: with none there is nothing to compare, and a timer armed on every change (a
-// sandbox's scope emptying it included) is a timer every other wait in the window then shares its instants with.
-if (import.meta.env.DEV) {
-    let due: ReturnType<typeof setTimeout> | undefined;
-    watch(providerCapacities, (held) => {
-        clearTimeout(due);
-        if (Object.keys(held).length === 0) {
-            return;
-        }
-        due = setTimeout(() => {
-            for (const capacity of Object.values(providerCapacities.value)) {
-                checkCapacityParity(capacity);
-            }
-        }, PARITY_SETTLE_MS);
-    });
-}

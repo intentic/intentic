@@ -136,7 +136,7 @@ export const outcomeNews = (outcome: UpdateOutcome | undefined, latest: string |
 };
 
 /** "Version 1.316.0 was withdrawn: <why>." */
-export const withdrawnSentence = (withdrawn: NonNullable<Info[`withdrawn`]>): string =>
+const withdrawnSentence = (withdrawn: NonNullable<Info[`withdrawn`]>): string =>
     withdrawn.reason === undefined || withdrawn.reason.trim() === ``
         ? t(`sandbox.updateOutcome.withdrawn`, { version: withdrawn.version })
         : t(`sandbox.updateOutcome.withdrawnBecause`, { version: withdrawn.version, reason: withdrawn.reason.trim() });

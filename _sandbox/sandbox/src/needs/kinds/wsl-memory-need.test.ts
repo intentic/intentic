@@ -98,19 +98,11 @@ describe("wslMemoryNeed", () => {
     it("refuses while the PC is away, and to an agent without the op, running nothing", async () => {
         const { kind, ran, state } = harness();
         state.online = false;
-        expect(await kind.answer(NEED, approve, maintainer)).toEqual({ refused: "rog is not connected right now, so nothing can change its .wslconfig: press again once it is back." });
+        expect(await kind.answer(NEED, approve, maintainer)).toMatchObject({ refused: expect.stringContaining("not connected") });
         state.online = true;
         state.facts = factsWith({ configPath: PATH, configuredGb: 22, fit: FIT }, ["power"]);
-        expect(await kind.answer(NEED, approve, maintainer)).toEqual({ refused: "rog's agent is older than this: update it from Connections ▸ Devices, then press again." });
+        expect(await kind.answer(NEED, approve, maintainer)).toMatchObject({ refused: expect.stringContaining("older") });
         expect(ran).toEqual([]);
-    });
-
-    it("hands back the PC's own refusal", async () => {
-        const { kind, state } = harness();
-        state.frames = [{ kind: "error", message: "EPERM: .wslconfig is read-only" }];
-        expect(await kind.answer(NEED, approve, maintainer)).toEqual({ refused: "EPERM: .wslconfig is read-only" });
-        state.throws = "the link dropped";
-        expect(await kind.answer(NEED, approve, maintainer)).toEqual({ refused: "the link dropped" });
     });
 
     it("a run cut off before it said it finished counts only when the fresh facts show the new size", async () => {

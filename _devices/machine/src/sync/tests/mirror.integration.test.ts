@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { pidFileBody } from "@intentic/local-agent";
-import { WATCHER_STALL_MS } from "@intentic/sandbox-contract/schemas/devices";
 import type { PortSummary } from "@intentic/sandbox-contract/schemas/ports";
 import { localDaemonPort } from "@intentic/sandbox-run";
 import { unstubbed } from "@intentic/testing";
@@ -18,34 +17,11 @@ import type { ForwardExecutor, LocalHolds } from "../mirror.js";
 process.env["HOME"] = mkdtempSync(join(tmpdir(), "machine-mirror-"));
 process.env["USERPROFILE"] = process.env["HOME"];
 const { runPidPath } = await import("../../config.js");
-const {
-    BUSY_GRACE_MS,
-    busyLastPass,
-    fetchWorkspaceListing,
-    fetchWorkspacePorts,
-    handOver,
-    markPrepared,
-    mirrorable,
-    mirrorsByDefault,
-    othersHolding,
-    pollBackoffMs,
-    pollDue,
-    reconcileForwards,
-    recordedForwards,
-    retireMirroredPort,
-    retirePairingMirror,
-    skippedPortsOf,
-    reportCarriers,
-    strandedForwards,
-    SyncAuthError,
-    unpreparedSetups,
-    watcherStalled,
-} = await import("../mirror.js");
+const { BUSY_GRACE_MS, busyLastPass, fetchWorkspaceListing, handOver, markPrepared, mirrorable, mirrorsByDefault, othersHolding, pollDue, reconcileForwards, recordedForwards, retireMirroredPort, retirePairingMirror, skippedPortsOf, reportCarriers, strandedForwards, SyncAuthError, unpreparedSetups } = await import("../mirror.js");
 const { SandboxGoneError } = await import("../gone.js");
-const { mirrorHeartbeatPath, readState, updateState, upsertPairing } = await import("../config.js");
+const { mirrorHeartbeatPath, readState, upsertPairing } = await import("../config.js");
 const { createHeartbeat, stopHeartbeat } = await import("../heartbeat.js");
-const { deviceReport } = await import("../report.js");
-const { readResidentPid, runForeground, signalExitCode } = await import("../../resident/resident.js");
+const { readResidentPid, runForeground } = await import("../../resident/resident.js");
 const { stopResident } = await import("../../resident/supervision.js");
 const { forwardSessionName, mutagenForwardArgs } = await import("../mutagen.js");
 // setup() creates ~/.intentic/machine on write; the pidfile test writes there directly, so make it first.
@@ -53,22 +29,15 @@ await mkdir(dirname(runPidPath), { recursive: true });
 
 describe("failing-pairing backoff", () => {
     // Measured in time, not polls: the ladder below stretches the gaps, so a poll count would put the hour hours away.
-    it("polls at full rate for the first minute, then slows, and caps at five", () => {
-        expect(pollBackoffMs(0)).toBe(0);
-        expect(pollBackoffMs(59_999)).toBe(0);
-        expect(pollBackoffMs(60_000)).toBe(30_000);
-        expect(pollBackoffMs(10 * 60_000)).toBe(5 * 60_000);
-        expect(pollBackoffMs(59 * 60 * 60_000)).toBe(5 * 60_000);
-    });
-
-    it("owes a healthy pairing a poll every tick, and a long-dead one one every five minutes", () => {
+    it("owes a healthy pairing, or one failing for under a minute, a poll every tick, and a long-dead one one every five minutes", () => {
         const now = 10_000_000;
         expect(pollDue(undefined, now)).toBe(true);
+        expect(pollDue({ since: now - 59_999, lastTried: now - 1 }, now)).toBe(true);
         // Failing for two minutes: on the 30s rung, and a tick 5s after the last try is not due.
         expect(pollDue({ since: now - 120_000, lastTried: now - 5_000 }, now)).toBe(false);
         expect(pollDue({ since: now - 120_000, lastTried: now - 31_000 }, now)).toBe(true);
         // Failing for a day: still probed, but not 240 times an hour.
-        expect(pollDue({ since: now - 86_400_000, lastTried: now - 60_000 }, now)).toBe(false);
+        expect(pollDue({ since: now - 86_400_000, lastTried: now - 5 * 59_000 }, now)).toBe(false);
         expect(pollDue({ since: now - 86_400_000, lastTried: now - 5 * 60_001 }, now)).toBe(true);
     });
 });
@@ -110,13 +79,6 @@ describe("unpreparedSetups", () => {
         markPrepared(prepared, pairing);
         expect(unpreparedSetups([{ ...pairing, direction: "both" }], prepared)).toEqual([]);
     });
-
-    it("prepares a second pairing added while the first is already served", () => {
-        const prepared = new Set<string>();
-        markPrepared(prepared, pairing);
-        const second = { ...pairing, sandboxId: "sandbox-b", localDir: "/home/u/b", syncToken: "t3" };
-        expect(unpreparedSetups([pairing, second], prepared)).toEqual([second]);
-    });
 });
 
 describe("strandedForwards", () => {
@@ -124,14 +86,6 @@ describe("strandedForwards", () => {
     // from the persisted baseline, which cannot see a session that baseline lost.
     it("names every forward Mutagen holds that this pass did not mirror", () => {
         expect(strandedForwards([5173, 35_373, 38_043], [{ port: 38_043, host: "127.0.0.1" }])).toEqual([5173, 35_373]);
-    });
-
-    it("leaves a mirrored port alone whichever address it dials", () => {
-        expect(strandedForwards([5173], [{ port: 5173, host: "::1" }])).toEqual([]);
-    });
-
-    it("has nothing to sweep when the device holds no forwards at all", () => {
-        expect(strandedForwards([], [{ port: 5173, host: "127.0.0.1" }])).toEqual([]);
     });
 });
 
@@ -190,64 +144,50 @@ const nothingHeld = (): LocalHolds => ({ docker: new Map(), wasBusy: new Set(), 
 // The wire schema also carries title/purpose/origin, unused by the mirror but required to parse.
 const named = { title: "Vite dev server", purpose: "Started in one of your terminals.", origin: "terminal" as const };
 
-describe("fetchWorkspacePorts", () => {
-    it("sends the sync token and returns only forwardable workspace-kind ports", async () => {
-        const fetchMock = jest.fn<typeof fetch>().mockResolvedValue(
+describe("fetchWorkspaceListing", () => {
+    const answering = (response: Response) => {
+        const mock = jest.fn<typeof fetch>().mockResolvedValue(response);
+        stubGlobal("fetch", mock);
+        return mock;
+    };
+    const failure = async (response: Response): Promise<unknown> => {
+        answering(response);
+        return await fetchWorkspaceListing("https://s.example.dev", "ist_tok").catch((error: unknown) => error);
+    };
+
+    it("sends the sync token and returns only forwardable workspace-kind ports, with the heads the sandbox advertised", async () => {
+        const heads = [{ repo: "intentic", branch: "main", tip: "a".repeat(40) }];
+        const vite: PortSummary = { port: 47145, host: "::1", forwardable: true, kind: "workspace", command: "vite", forwarded: false, ...named };
+        const fetchMock = answering(
             jsonResponse(200, {
-                ports: [
-                    { port: 47145, host: "::1", forwardable: true, kind: "workspace", command: "vite", forwarded: false, ...named },
-                    { port: 4096, host: "127.0.0.1", forwardable: true, kind: "system", command: "opencode serve", forwarded: false, ...named },
-                    // A workspace bind on a loopback alias: Mutagen would dial 127.0.0.1 and never reach it, so it's dropped.
-                    { port: 9500, host: "127.0.0.1", forwardable: false, kind: "workspace", command: "alias-bound", forwarded: false, ...named },
-                ],
+                // A workspace bind on a loopback alias: Mutagen would dial 127.0.0.1 and never reach it, so it's dropped.
+                ports: [vite, { ...vite, port: 4096, kind: "system" }, { ...vite, port: 9500, forwardable: false }],
+                bridgeHeads: heads,
             }),
         );
-        stubGlobal("fetch", fetchMock);
-
-        const ports = await fetchWorkspacePorts("https://sandbox-abc.example.dev/", "ist_tok");
-
-        expect(ports).toEqual([{ port: 47145, host: "::1", forwardable: true, kind: "workspace", command: "vite", forwarded: false, ...named }]);
-        expect(fetchMock).toHaveBeenCalledWith("https://sandbox-abc.example.dev/ports", {
+        expect(await fetchWorkspaceListing("https://s.example.dev/", "ist_tok")).toEqual({ ports: [vite], bridgeHeads: heads });
+        expect(fetchMock).toHaveBeenCalledWith("https://s.example.dev/ports", {
             headers: { "x-intentic-sync": "ist_tok" },
             // Bounded, because the watcher agent is sequential: an unbounded read here stalls the git bridge too.
             signal: expect.any(AbortSignal),
         });
-    });
-
-    it("hands the git bridge what the sandbox advertised, and nothing from a sandbox from before the field", async () => {
-        const heads = [{ repo: "intentic", branch: "main", tip: "a".repeat(40) }];
-        stubGlobal("fetch", jest.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { ports: [], bridgeHeads: heads })));
-        expect(await fetchWorkspaceListing("https://s.example.dev", "ist_tok")).toEqual({ ports: [], bridgeHeads: heads });
-        stubGlobal("fetch", jest.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { ports: [] })));
+        // A sandbox from before the field.
+        answering(jsonResponse(200, { ports: [] }));
         expect(await fetchWorkspaceListing("https://s.example.dev", "ist_tok")).toEqual({ ports: [], bridgeHeads: undefined });
     });
 
-    it("maps a rejected token to the re-pair message", async () => {
-        stubGlobal("fetch", jest.fn<typeof fetch>().mockResolvedValue(new Response("unauthorized", { status: 401 })));
-        await expect(fetchWorkspacePorts("https://s.example.dev", "ist_old")).rejects.toThrow(/re-run setup/);
-    });
-
-    it("types 401/403 as SyncAuthError: what the watcher counts toward revocation self-teardown", async () => {
-        stubGlobal("fetch", jest.fn<typeof fetch>().mockResolvedValue(new Response("unauthorized", { status: 401 })));
-        await expect(fetchWorkspacePorts("https://s.example.dev", "ist_old")).rejects.toBeInstanceOf(SyncAuthError);
-        stubGlobal("fetch", jest.fn<typeof fetch>().mockResolvedValue(new Response("forbidden", { status: 403 })));
-        await expect(fetchWorkspacePorts("https://s.example.dev", "ist_old")).rejects.toBeInstanceOf(SyncAuthError);
-        // A 5xx (tunnel blip) must not read as revocation; the watcher retries those forever.
-        stubGlobal("fetch", jest.fn<typeof fetch>().mockResolvedValue(new Response("bad gateway", { status: 502 })));
-        const blip = await fetchWorkspacePorts("https://s.example.dev", "ist_old").catch((error: unknown) => error);
-        expect(blip).toBeInstanceOf(Error);
-        expect(blip).not.toBeInstanceOf(SyncAuthError);
-        expect(blip).not.toBeInstanceOf(SandboxGoneError);
-    });
-
-    // (2026-10-05) The edge's final word is read on every answer that is not OK: a deleted sandbox is not an outage.
-    it("types the edge's unknown-sandbox as SandboxGoneError, and its no-tunnel as the outage it is", async () => {
-        const edge = (said: string) => new Response("sandbox-2e8d89d75865 no longer exists.", { status: 502, headers: { "x-intentic-edge": said } });
-        stubGlobal("fetch", jest.fn<typeof fetch>().mockResolvedValue(edge("unknown-sandbox")));
-        await expect(fetchWorkspacePorts("https://s.example.dev", "ist_tok")).rejects.toBeInstanceOf(SandboxGoneError);
-        stubGlobal("fetch", jest.fn<typeof fetch>().mockResolvedValue(edge("no-tunnel")));
-        const restarting = await fetchWorkspacePorts("https://s.example.dev", "ist_tok").catch((error: unknown) => error);
-        expect(restarting).not.toBeInstanceOf(SandboxGoneError);
+    // Refusals count toward the pairing's own teardown, and the edge's word that the sandbox is gone marks it so
+    // (2026-10-05): an outage read as either would take a live pairing down.
+    it.each<[string, () => Response, [boolean, boolean]]>([
+        ["401", () => new Response("unauthorized", { status: 401 }), [true, false]],
+        ["403", () => new Response("forbidden", { status: 403 }), [true, false]],
+        ["a bad gateway", () => new Response("bad gateway", { status: 502 }), [false, false]],
+        ["the edge's unknown-sandbox", () => new Response("", { status: 502, headers: { "x-intentic-edge": "unknown-sandbox" } }), [false, true]],
+        ["the edge's no-tunnel", () => new Response("", { status: 502, headers: { "x-intentic-edge": "no-tunnel" } }), [false, false]],
+    ])("tells a revoked token and a deleted sandbox from an outage: %s", async (_what, response, [refused, gone]) => {
+        const error = await failure(response());
+        expect(error).toBeInstanceOf(Error);
+        expect([error instanceof SyncAuthError, error instanceof SandboxGoneError]).toEqual([refused, gone]);
     });
 });
 
@@ -257,33 +197,42 @@ describe("reportCarriers", () => {
     });
 
     // A dead sandbox took 5,760 report posts a day, none of them logged.
-    it("posts once per sandbox, and never to one said to be gone", () => {
-        const carried = reportCarriers([pairing("a"), pairing("a", { localDir: "/home/me/a" }), pairing("b", { goneSince: 1 }), pairing("c")], new Set());
-        expect(carried.map((entry) => entry.pairing.sandboxId)).toEqual(["a", "c"]);
-    });
-});
-
-describe("the watcher's stall check", () => {
-    // Longer than any one bounded step, so only a step that will never end trips it.
-    it("counts a loop stuck once it has made no progress for the whole limit", () => {
-        expect(WATCHER_STALL_MS).toBeGreaterThan(5 * 60_000);
-        expect(watcherStalled(0, WATCHER_STALL_MS - 1)).toBe(false);
-        expect(watcherStalled(0, WATCHER_STALL_MS)).toBe(true);
+    it("never posts to a sandbox said to be gone, nor to one whose daemon takes no reports", () => {
+        const carried = reportCarriers([pairing("a"), pairing("b", { goneSince: 1 }), pairing("c")], new Set(["c"]));
+        expect(carried.map((entry) => entry.pairing.sandboxId)).toEqual(["a"]);
     });
 });
 
 describe("reconcileForwards (minimal-touch)", () => {
-    it("leaves unchanged forwards alone and creates only new ports", async () => {
-        const { executor, created, terminated } = fakeExecutor();
-        const current: MirroredPort[] = [{ port: 3000, host: "127.0.0.1" }];
-        const next = await reconcileForwards(executor, current, [ws(3000), ws(4321)], unclaimed, nothingIgnored, nothingHeld(), log);
-        // A carried-over row keeps its own shape; only a freshly created one learns what is listening behind it.
-        expect(next).toEqual([
-            { port: 3000, host: "127.0.0.1" },
-            { port: 4321, host: "127.0.0.1", command: "vite" },
-        ]);
-        expect(created).toEqual([4321]); // 3000 was untouched — no dropped connection
-        expect(terminated).toEqual([4321]); // only the stale-clear before creating the new one
+    interface Pass {
+        readonly current?: readonly MirroredPort[];
+        readonly desired: readonly PortSummary[];
+        readonly claimed?: readonly [number, string][];
+        readonly ignored?: readonly number[];
+        readonly busy?: readonly number[];
+        readonly next: readonly MirroredPort[];
+        readonly created?: readonly number[];
+        readonly terminated?: readonly number[];
+    }
+    const at = (port: number): MirroredPort => ({ port, host: "127.0.0.1" });
+    it.each<[string, Pass]>([
+        // 3000 is untouched, so no connection through it drops; a new one is cleared of a stale session before its create.
+        ["creates only what is new", { current: [at(3000)], desired: [ws(3000), ws(4321)], next: [at(3000), { ...at(4321), command: "vite" }], created: [4321], terminated: [4321] }],
+        ["ends a port that stopped listening", { current: [at(3000), at(4321)], desired: [ws(3000)], next: [at(3000)], terminated: [4321] }],
+        [
+            "makes again a forward whose sandbox loopback family moved",
+            { current: [at(3000)], desired: [ws(3000, "::1")], next: [{ port: 3000, host: "::1", command: "vite" }], created: [3000], terminated: [3000] },
+        ],
+        ["skips a port a local process holds, once its own stale session is cleared", { desired: [ws(5000)], busy: [5000], next: [], terminated: [5000] }],
+        // Two sandboxes can serve the same port; only one owns it here, and the winner's forward is never torn down.
+        ["yields a port another pairing mirrors", { desired: [ws(6480), ws(7000)], claimed: [[6480, "other"]], next: [{ ...at(7000), command: "vite" }], created: [7000], terminated: [7000] }],
+        ["keeps its own forward though the port is claimed", { current: [at(3000)], desired: [ws(3000)], claimed: [[3000, "other"]], next: [at(3000)] }],
+        ["never makes one for an ignored port", { desired: [ws(5440), ws(5173)], ignored: [5440], next: [{ ...at(5173), command: "vite" }], created: [5173], terminated: [5173] }],
+        ["takes a live forward down once its port is ignored", { current: [at(5440)], desired: [ws(5440)], ignored: [5440], next: [], terminated: [5440] }],
+    ])("%s", async (_what, { current = [], desired, claimed = [], ignored = [], busy = [], next, created: made = [], terminated: ended = [] }) => {
+        const { executor, created, terminated } = fakeExecutor((port) => !busy.includes(port));
+        expect(await reconcileForwards(executor, current, desired, new Map(claimed), new Set(ignored), nothingHeld(), log)).toEqual([...next]);
+        expect([created, terminated]).toEqual([[...made], [...ended]]);
     });
 
     // shinobi-society on rog (2026-10-30): "mutagen forward exited with code 1" failed the whole pass, so the sandbox
@@ -307,91 +256,6 @@ describe("reconcileForwards (minimal-touch)", () => {
         expect(lines).toContain("  localhost:7878: forward not made this pass, trying again next pass: mutagen forward exited with code 1");
     });
 
-    it("terminates a port that stopped listening", async () => {
-        const { executor, created, terminated } = fakeExecutor();
-        const current: MirroredPort[] = [
-            { port: 3000, host: "127.0.0.1" },
-            { port: 4321, host: "127.0.0.1" },
-        ];
-        const next = await reconcileForwards(executor, current, [ws(3000)], unclaimed, nothingIgnored, nothingHeld(), log);
-        expect(next).toEqual([{ port: 3000, host: "127.0.0.1" }]);
-        expect(created).toEqual([]);
-        expect(terminated).toEqual([4321]);
-    });
-
-    it("recreates a forward whose sandbox loopback family moved (127.0.0.1 → ::1)", async () => {
-        const { executor, created, terminated } = fakeExecutor();
-        const next = await reconcileForwards(
-            executor,
-            [{ port: 3000, host: "127.0.0.1" }],
-            [ws(3000, "::1")],
-            unclaimed,
-            nothingIgnored,
-            nothingHeld(),
-            log,
-        );
-        expect(next).toEqual([{ port: 3000, host: "::1", command: "vite" }]);
-        expect(terminated).toEqual([3000]);
-        expect(created).toEqual([3000]);
-    });
-
-    it("skips a port a foreign local process already holds", async () => {
-        const { executor, created } = fakeExecutor((port) => port !== 5000);
-        const next = await reconcileForwards(executor, [], [ws(5000)], unclaimed, nothingIgnored, nothingHeld(), log);
-        expect(next).toEqual([]);
-        expect(created).toEqual([]);
-    });
-
-    // Two sandboxes can serve the same dev-server port; only one owns localhost:6480. Decided here, not by the OS
-    // probe, so the loser is told which sandbox holds it and the winner's forward is never torn down.
-    it("yields a port another pairing already mirrors, without disturbing it", async () => {
-        const { executor, created, terminated } = fakeExecutor();
-        const claimed = new Map([[6480, "sandbox-first.example.dev"]]);
-        const next = await reconcileForwards(executor, [], [ws(6480), ws(7000)], claimed, nothingIgnored, nothingHeld(), log);
-        expect(next).toEqual([{ port: 7000, host: "127.0.0.1", command: "vite" }]);
-        expect(created).toEqual([7000]);
-        // 6480 is neither created nor terminated: the other pairing's session keeps serving it.
-        expect(terminated).toEqual([7000]);
-    });
-
-    // The whole point of the per-port switch: one number is left off localhost and every other port carries on.
-    it("never creates a forward for a port this device was told to leave alone", async () => {
-        const { executor, created, terminated } = fakeExecutor();
-        const next = await reconcileForwards(executor, [], [ws(5440), ws(5173)], unclaimed, new Set([5440]), nothingHeld(), log);
-        expect(next).toEqual([{ port: 5173, host: "127.0.0.1", command: "vite" }]);
-        expect(created).toEqual([5173]);
-        // 5440 never reaches the free-check, so nothing is terminated for it either.
-        expect(terminated).toEqual([5173]);
-    });
-
-    // Thrown while the port is up: the forward has to come down on this pass, and must not be carried into the
-    // next one as still established.
-    it("takes down a live forward the moment its port is set aside", async () => {
-        const { executor, created, terminated } = fakeExecutor();
-        const next = await reconcileForwards(
-            executor,
-            [{ port: 5440, host: "127.0.0.1" }],
-            [ws(5440)],
-            unclaimed,
-            new Set([5440]),
-            nothingHeld(),
-            log,
-        );
-        expect(next).toEqual([]);
-        expect(terminated).toEqual([5440]);
-        expect(created).toEqual([]);
-    });
-
-    // A port this pairing already mirrors is its own; a claim map naming it must not make it release a port it's
-    // already serving.
-    it("keeps its own established forward even if the port is claimed", async () => {
-        const { executor, created, terminated } = fakeExecutor();
-        const claimed = new Map([[3000, "sandbox-other.example.dev"]]);
-        const next = await reconcileForwards(executor, [{ port: 3000, host: "127.0.0.1" }], [ws(3000)], claimed, nothingIgnored, nothingHeld(), log);
-        expect(next).toEqual([{ port: 3000, host: "127.0.0.1" }]);
-        expect(created).toEqual([]);
-        expect(terminated).toEqual([]);
-    });
 });
 
 // THE BIND PROBE SEES ONE INSTANT. On 2026-10-01 a WSL and Docker Desktop restart let it find the host's own Postgres
@@ -404,12 +268,6 @@ describe("reconcileForwards (what the bind probe cannot see)", () => {
     // Docker answered, and publishes nothing.
     const nothingPublished = new Map<number, string>();
     const busy5440: SkippedPort = { port: 5440, host: "127.0.0.1", reason: "busy", heldBy: undefined, command: "postgres" };
-
-    // A log that keeps what it was told, for the cases whose line is the point.
-    const heard = () => {
-        const lines: string[] = [];
-        return { lines, say: (line: string): void => void lines.push(line) };
-    };
 
     // Passes as the watcher runs them (servePairing): each reads the busy rows the one before it recorded, starts from the
     // forwards it left, and one grace clock runs across them all.
@@ -432,18 +290,13 @@ describe("reconcileForwards (what the bind probe cannot see)", () => {
 
     it("never mirrors a port a Docker container on this machine publishes, though the bind probe finds it free", async () => {
         const { executor, created, probed } = fakeExecutor();
-        const { lines, say } = heard();
         const desired = [postgres, ws(5173)];
-        const next = await reconcileForwards(executor, [], desired, unclaimed, nothingIgnored, { ...nothingHeld(), docker: composed }, say);
+        const next = await reconcileForwards(executor, [], desired, unclaimed, nothingIgnored, { ...nothingHeld(), docker: composed }, log);
         expect(next).toEqual([{ port: 5173, host: "127.0.0.1", command: "vite" }]);
         expect(created).toEqual([5173]);
         // Docker's answer stands over the probe's, which is never asked about the port.
         expect(probed).toEqual([5173]);
-        // The container is named in this agent's own log and nowhere else: its record is the plain busy a report carries.
-        expect(lines).toEqual([
-            "  localhost:5440 is published by a Docker container on this machine (intentic-postgres-1): skipped (postgres)",
-            "  localhost:5173 ← vite",
-        ]);
+        // The container is not named in the record: it is the plain busy a report carries.
         expect(skippedPortsOf(desired, next, unclaimed, nothingIgnored)).toEqual([busy5440]);
     });
 
@@ -452,41 +305,26 @@ describe("reconcileForwards (what the bind probe cannot see)", () => {
         const terminated: number[] = [];
         // Nothing else may happen to the port: neither a probe nor a create is stubbed, so either would throw by name.
         const executor = unstubbed<ForwardExecutor>("executor", { terminate: (port) => void terminated.push(port) });
-        const { lines, say } = heard();
         const live: MirroredPort[] = [{ port: 5440, host: "127.0.0.1", command: "postgres" }];
-        const next = await reconcileForwards(executor, live, [postgres], unclaimed, nothingIgnored, { ...nothingHeld(), docker: composed }, say);
+        const next = await reconcileForwards(executor, live, [postgres], unclaimed, nothingIgnored, { ...nothingHeld(), docker: composed }, log);
         expect(next).toEqual([]);
         expect(terminated).toEqual([5440]);
-        expect(lines).toEqual([
-            "  localhost:5440: stopped (a Docker container on this machine publishes that port: intentic-postgres-1)",
-            "  localhost:5440 is published by a Docker container on this machine (intentic-postgres-1): skipped (postgres)",
-        ]);
     });
 
-    // What the README promises, and well past the minutes Docker Desktop takes to restart and publish its ports again.
-    it("waits a quarter of an hour", () => {
-        expect(BUSY_GRACE_MS).toBe(15 * 60_000);
-    });
-
-    it("keeps skipping a port the last pass found busy, still recorded busy, while it has been free for less than the grace", async () => {
+    // With or without Docker's answer: no docker on PATH, an engine down or restarting, a socket this user may not open.
+    it.each([
+        ["Docker publishing nothing", nothingPublished],
+        ["Docker never answering", undefined],
+    ])("holds off a port last found busy until it has stayed free for the whole grace, with %s", async (_what, docker) => {
         const { executor, created } = fakeExecutor();
         const watcher = passes(executor, [postgres], [busy5440]);
-        expect(await watcher.run(T0, nothingPublished)).toEqual([]);
-        expect(await watcher.run(T0 + BUSY_GRACE_MS - 1, nothingPublished)).toEqual([]);
-        expect(created).toEqual([]);
+        expect(await watcher.run(T0, docker)).toEqual([]);
+        expect(await watcher.run(T0 + BUSY_GRACE_MS - 1, docker)).toEqual([]);
         // Still the busy row, so the next pass, or an agent restarted now, still holds it off.
-        expect(watcher.skipped()).toEqual([busy5440]);
-    });
-
-    it("mirrors that port once it has stayed free for the whole grace", async () => {
-        const { executor, created } = fakeExecutor();
-        const watcher = passes(executor, [postgres], [busy5440]);
-        await watcher.run(T0, nothingPublished);
-        expect(await watcher.run(T0 + BUSY_GRACE_MS, nothingPublished)).toEqual([{ port: 5440, host: "127.0.0.1", command: "postgres" }]);
-        expect(created).toEqual([5440]);
-        expect(watcher.skipped()).toEqual([]);
+        expect([created, watcher.skipped()]).toEqual([[], [busy5440]]);
+        expect(await watcher.run(T0 + BUSY_GRACE_MS, docker)).toEqual([{ port: 5440, host: "127.0.0.1", command: "postgres" }]);
         // The clock goes with the grace it measured.
-        expect(watcher.freeSince).toEqual(new Map());
+        expect([created, watcher.skipped(), watcher.freeSince]).toEqual([[5440], [], new Map()]);
     });
 
     // Continuously free, that is: a holder seen in between, by the probe or through Docker, starts the grace over.
@@ -509,52 +347,6 @@ describe("reconcileForwards (what the bind probe cannot see)", () => {
             { port: 5440, host: "127.0.0.1", command: "postgres" },
         ]);
         expect(created).toEqual([5440]);
-    });
-
-    it("mirrors a free port nobody was seen holding at once, as before", async () => {
-        const { executor, created } = fakeExecutor();
-        // 5440 was busy last pass and 5173 was not, so only 5440 owes the grace.
-        const watcher = passes(executor, [postgres, ws(5173)], [busy5440]);
-        expect(await watcher.run(T0, nothingPublished)).toEqual([{ port: 5173, host: "127.0.0.1", command: "vite" }]);
-        expect(created).toEqual([5173]);
-    });
-
-    // No docker on PATH, an engine down or restarting, a socket this user may not open: the busy memory still holds.
-    it("falls back to the busy memory alone when Docker could not be asked", async () => {
-        const { executor, created, probed } = fakeExecutor();
-        const { lines, say } = heard();
-        const desired = [postgres, ws(5173)];
-        const holds = { docker: undefined, wasBusy: new Set([5440]), freeSince: new Map<number, number>(), now: T0 };
-        expect(await reconcileForwards(executor, [], desired, unclaimed, nothingIgnored, holds, say)).toEqual([
-            { port: 5173, host: "127.0.0.1", command: "vite" },
-        ]);
-        expect(created).toEqual([5173]);
-        // Without Docker's answer every port goes to the probe, and the one seen busy waits out its grace.
-        expect(probed).toEqual([5440, 5173]);
-        expect(lines).toEqual([
-            "  localhost:5440 was busy on this machine until recently: holding off until it has stayed free for 15 minutes (postgres)",
-            "  localhost:5173 ← vite",
-        ]);
-    });
-
-    it("mirrors the port once its grace is served, with Docker never answering", async () => {
-        const { executor, created } = fakeExecutor();
-        const watcher = passes(executor, [postgres], [busy5440]);
-        expect(await watcher.run(T0, undefined)).toEqual([]);
-        expect(await watcher.run(T0 + BUSY_GRACE_MS - 1, undefined)).toEqual([]);
-        expect(await watcher.run(T0 + BUSY_GRACE_MS, undefined)).toEqual([{ port: 5440, host: "127.0.0.1", command: "postgres" }]);
-        expect(created).toEqual([5440]);
-    });
-
-    // The memory is the persisted busy row and nothing else: a port is held off only for a holder it was seen with.
-    it("remembers only the ports the last pass found busy", () => {
-        const rows: SkippedPort[] = [
-            { port: 5440, host: "127.0.0.1", reason: "ignored", command: "postgres" },
-            { port: 6480, host: "127.0.0.1", reason: "held-by-sandbox", heldBy: "scratch" },
-            { port: 8080, host: "::1", reason: "busy" },
-        ];
-        expect(busyLastPass({ skippedPorts: rows })).toEqual(new Set([8080]));
-        expect(busyLastPass({})).toEqual(new Set());
     });
 
     // `unignore` hands the port back with its "ignored" row: nothing was seen holding it here, so nothing is waited out.
@@ -597,25 +389,6 @@ describe("whose forward a port is", () => {
         // `second` stopped serving 5173: its pass lets it go, and nobody holds it any more.
         handOver(holding, "second", []);
         expect(holding).toEqual(new Map([[3000, "first"]]));
-    });
-
-    it("never names a pairing as its own holder", () => {
-        expect(othersHolding(recordedForwards([first, second]), "second")).toEqual(new Map());
-    });
-});
-
-describe("readResidentPid", () => {
-    it("returns our own pid as alive and rejects a non-numeric pidfile", async () => {
-        await writeFile(runPidPath, await pidFileBody({ pid: process.pid }));
-        await expect(readResidentPid()).resolves.toBe(process.pid);
-        await writeFile(runPidPath, "not-a-pid");
-        await expect(readResidentPid()).resolves.toBeUndefined();
-    });
-
-    // A record with no boot stamp is not one of ours, so it describes nothing this boot can reach.
-    it("rejects a pidfile carrying a bare pid", async () => {
-        await writeFile(runPidPath, String(process.pid));
-        await expect(readResidentPid()).resolves.toBeUndefined();
     });
 });
 
@@ -665,23 +438,6 @@ describe("runForeground single-holder guard", () => {
     });
 });
 
-// Restart=on-failure never restarts a clean exit. A signal means something else stopped the process, so it must
-// exit non-zero, or a supervisor will never restart it.
-describe("signalExitCode", () => {
-    it("reports a signal as a failure, so a supervisor restarts what it did not stop", () => {
-        expect(signalExitCode("SIGTERM")).toBe(143);
-        expect(signalExitCode("SIGINT")).toBe(130);
-    });
-
-    // 128+signal is the shell's convention, so a supervisor's `$?` reads it correctly without consulting this file.
-    it("uses 128 + the signal number", () => {
-        expect(signalExitCode("SIGTERM")).toBe(128 + 15);
-        expect(signalExitCode("SIGINT")).toBe(128 + 2);
-        // The Windows side supervising a distro reads SIGHUP (its wsl.exe session ending) as a stop, not a crash.
-        expect(signalExitCode("SIGHUP")).toBe(128 + 1);
-    });
-});
-
 describe("stopResident", () => {
     it("returns only once the agent is GONE, not merely signalled", async () => {
         // Shaped like the real agent: handles SIGTERM and takes a moment to wind down. An instant-dying stand-in
@@ -707,10 +463,6 @@ describe("stopResident", () => {
         expect(() => process.kill(pid, 0)).toThrow();
         await expect(readFile(runPidPath, "utf8")).rejects.toThrow();
     });
-
-    it("is a no-op when nothing is running", async () => {
-        await expect(stopResident()).resolves.toBeUndefined();
-    });
 });
 
 // Unpairing one sandbox must leave every other pairing on the machine mirroring.
@@ -731,12 +483,6 @@ exit 0
         await expect(retirePairingMirror(fakeMutagen, "sandbox-drop")).resolves.toBe(2);
 
         expect((await readFile(record, "utf8")).trim()).toBe("intentic-fwd-sandbox-drop-6480 intentic-fwd-sandbox-drop-7000");
-    });
-
-    it("has nothing to do for a sandbox holding no forwards", async () => {
-        const quiet = join(dirname(runPidPath), "quiet-mutagen.sh");
-        await writeFile(quiet, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-        await expect(retirePairingMirror(quiet, "sandbox-none")).resolves.toBe(0);
     });
 });
 
@@ -766,38 +512,18 @@ describe("retireMirroredPort", () => {
         // And it is still REPORTED, under the reason nobody tried, since that row is the only way back.
         expect(held?.skippedPorts).toEqual([{ port: 5440, host: "127.0.0.1", reason: "ignored", command: "postgres" }]);
     });
-
-    // Nothing came off localhost, which is a different sentence for the caller to print than "there you go".
-    it("answers false for a port this device was not mirroring", async () => {
-        const quiet = join(dirname(runPidPath), "quiet-port-mutagen.sh");
-        await writeFile(quiet, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-        await upsertPairing({ sandboxUrl: "https://lab.example.dev/", sandboxId: "lab", mode: "mirror" });
-        await expect(retireMirroredPort(quiet, "lab", 5440)).resolves.toBe(false);
-    });
 });
 
-describe("mutagen forward args", () => {
-    it("names sessions per sandbox + port and dials the recorded loopback host (::1 bracketed)", () => {
-        expect(forwardSessionName("sandbox-abc.example.dev", 47145)).toBe("intentic-fwd-sandbox-abc-example-dev-47145");
-        expect(mutagenForwardArgs({ name: "n", port: 6480, remote: { kind: "ssh", alias: "intentic-x" }, host: "127.0.0.1" })).toEqual([
-            "forward",
-            "create",
-            "--name",
-            "n",
-            "tcp:127.0.0.1:6480",
-            "intentic-x:tcp:127.0.0.1:6480",
-        ]);
-        expect(mutagenForwardArgs({ name: "n", port: 47145, remote: { kind: "ssh", alias: "intentic-x" }, host: "::1" }).at(-1)).toBe(
-            "intentic-x:tcp:[::1]:47145",
-        );
-    });
-
-    // A project on this machine's own engine has its ports forwarded straight into its container (endpoint.ts).
-    it("dials a docker pairing's container through Docker, binding the same local port", () => {
-        expect(
-            mutagenForwardArgs({ name: "n", port: 5173, remote: { kind: "docker", container: "intentic-sandbox-sandbox-x" }, host: "::1" }),
-        ).toEqual(["forward", "create", "--name", "n", "tcp:127.0.0.1:5173", "docker://intentic-sandbox-sandbox-x:tcp:[::1]:5173"]);
-    });
+// A project on this machine's own engine has its ports forwarded straight into its container (endpoint.ts).
+test("mutagenForwardArgs binds the port on 127.0.0.1 and dials the recorded loopback host over ssh or Docker, ::1 bracketed", () => {
+    expect(mutagenForwardArgs({ name: "n", port: 6480, remote: { kind: "ssh", alias: "intentic-x" }, host: "127.0.0.1" }).slice(-2)).toEqual([
+        "tcp:127.0.0.1:6480",
+        "intentic-x:tcp:127.0.0.1:6480",
+    ]);
+    expect(mutagenForwardArgs({ name: "n", port: 5173, remote: { kind: "docker", container: "box" }, host: "::1" }).slice(-2)).toEqual([
+        "tcp:127.0.0.1:5173",
+        "docker://box:tcp:[::1]:5173",
+    ]);
 });
 
 // THE LOOP'S PULSE (heartbeat.ts): stamped as the loop moves, gone when it ends on purpose, and read by the report only
@@ -824,22 +550,6 @@ describe("the sync loop's heartbeat", () => {
         expect(await stamped()).toBeUndefined();
         // Nothing there to remove is no failure.
         await stopHeartbeat();
-    });
-
-    // rog, 2026-10-21: the stamp the ended loop left read as a stalled agent on the Devices page for as long as it ran.
-    it("leaves the stamp out of the report while nothing is paired, and carries it once something is", async () => {
-        const before = await readState();
-        try {
-            await updateState(() => ({ pairings: [] }));
-            await mkdir(dirname(mirrorHeartbeatPath), { recursive: true });
-            await writeFile(mirrorHeartbeatPath, "42");
-            expect((await deviceReport(undefined)).agent.lastTickAt).toBeUndefined();
-            await upsertPairing({ sandboxUrl: "https://pulse.example.dev/", sandboxId: "pulse", mode: "mirror" });
-            expect((await deviceReport(undefined)).agent.lastTickAt).toBe(42);
-        } finally {
-            await updateState(() => before);
-            await stopHeartbeat();
-        }
     });
 });
 

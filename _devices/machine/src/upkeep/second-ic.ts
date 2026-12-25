@@ -32,7 +32,7 @@ const canonical = async (path: string, platform: NodeJS.Platform): Promise<strin
 };
 
 // The skip line for a shadowing ic, both versions named so a person can tell a harmless twin from a stale one. Pure.
-export const shadowLine = (path: string, version: string, own: string): string =>
+const shadowLine = (path: string, version: string, own: string): string =>
     `a second ic at ${path} (version ${version}) shadows the agent's (${own}); it cannot be updated from here without sudo`;
 
 const secondIc: UpkeepEntry = {

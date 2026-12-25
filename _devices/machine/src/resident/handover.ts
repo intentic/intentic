@@ -13,12 +13,12 @@ import { LINK_STAMP_MS } from "../device/config.js";
    instead would end it mid-tick with none of that done. The request carries its writer's pid and when, so one left by
    an agent that died before taking over is not obeyed by the next boot agent. */
 
-export const handoverPath = join(baseDir, "handover.json");
+const handoverPath = join(baseDir, "handover.json");
 
 // Long enough to outlast the wait below; a request older than this was abandoned.
 export const HANDOVER_FRESH_MS = 60_000;
 // Four of the boot agent's ticks, the most it should take to read the request and leave.
-export const HANDOVER_WAIT_MS = 4 * LINK_STAMP_MS;
+const HANDOVER_WAIT_MS = 4 * LINK_STAMP_MS;
 
 const HandoverSchema = z.object({ pid: z.int().positive(), at: z.number() });
 type Handover = z.infer<typeof HandoverSchema>;

@@ -27,12 +27,6 @@ beforeEach(() => {
 });
 
 describe("readWatermark", () => {
-    it("reads back exactly what a running watcher wrote", async () => {
-        const path = watermarkPath(root, "google");
-        await writeWatermark(path, { historyId: "998877", told: ["m1"], announced: { evt1: "2026-08-09T12:00:00Z" } });
-        expect(await readWatermark(path, report)).toEqual({ historyId: "998877", told: ["m1"], announced: { evt1: "2026-08-09T12:00:00Z" } });
-    });
-
     /* A missing mark means "start from now", which dispatches nothing. */
     it("reads a first run as no cursor at all", async () => {
         expect(await readWatermark(watermarkPath(root, "never-run"), report)).toEqual({});
@@ -61,17 +55,12 @@ describe("readWatermark", () => {
         expect(await readWatermark(path, report)).toEqual({});
     });
 
-    it("makes the directory it needs on the way", async () => {
+    it("reads back the mark last written, with nothing staged beside it", async () => {
         const path = watermarkPath(join(root, "deep", "nested"), "google");
-        await writeWatermark(path, { historyId: "5" });
-        expect(await readWatermark(path, report)).toEqual({ historyId: "5" });
-    });
-
-    it("leaves nothing staged beside the mark it wrote", async () => {
-        const path = watermarkPath(root, "google");
+        const mark = { historyId: "998877", told: ["m1"], announced: { evt1: "2026-08-09T12:00:00Z" } };
         await writeWatermark(path, { historyId: "1" });
-        await writeWatermark(path, { historyId: "2" });
+        await writeWatermark(path, mark);
         expect(await readdir(join(path, ".."))).toEqual(["watch.json"]);
-        expect(await readWatermark(path, report)).toEqual({ historyId: "2" });
+        expect(await readWatermark(path, report)).toEqual(mark);
     });
 });

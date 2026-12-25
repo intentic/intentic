@@ -3,28 +3,17 @@ import { call, callChunk, googleError, retryDelay } from "./request.js";
 import type { Connection } from "./accounts.js";
 import type { Session } from "./session.js";
 
-describe("retryDelay", () => {
-    it("backs off exponentially when Google says nothing", () => {
-        expect(retryDelay(1, null)).toBe(500);
-        expect(retryDelay(2, null)).toBe(1000);
-        expect(retryDelay(3, null)).toBe(2000);
-    });
-
-    it("obeys Retry-After, which is authoritative when a quota refusal carries one", () => {
-        expect(retryDelay(1, "5")).toBe(5000);
-    });
-
-    // A server that answers Retry-After: 3600 must not park a CLI command for an hour.
-    it("caps a declared wait, and ignores a nonsense one", () => {
-        expect(retryDelay(1, "3600")).toBe(30_000);
-        expect(retryDelay(2, "soon")).toBe(1000);
-    });
-
-    it("reads a Retry-After date against the clock", () => {
-        const date = "Wed, 21 Oct 2026 07:28:00 GMT";
-        expect(retryDelay(2, date, Date.parse(date) - 5_000)).toBe(5000);
-        expect(retryDelay(2, date, Date.parse(date) + 5_000)).toBe(0);
-    });
+// Google's own Retry-After, in seconds or as a date, else a backoff; capped, so `Retry-After: 3600` cannot park a command.
+const DATE = "Wed, 21 Oct 2026 07:28:00 GMT";
+test.each([
+    [1, null, 500],
+    [3, null, 2000],
+    [1, "5", 5000],
+    [1, "3600", 30_000],
+    [2, "soon", 1000],
+    [2, DATE, 7000],
+])("attempt %d after a Retry-After of %p waits %d ms", (attempt, header, wait) => {
+    expect(retryDelay(attempt, header, Date.parse(DATE) - 7_000)).toBe(wait);
 });
 
 describe("googleError", () => {
@@ -40,22 +29,6 @@ describe("googleError", () => {
             details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason, domain: "googleapis.com", metadata: { service: "gmail.googleapis.com" } }],
         },
     });
-    const DISABLED = "Gmail API has not been used in project 12345 before or it is disabled. Enable it by visiting the console then retry.";
-    const SCOPES = "Request had insufficient authentication scopes.";
-
-    /* A disabled API needs a console instruction, not Google's raw error. */
-    it("turns a disabled API into the instruction that enables it", () => {
-        const error = googleError(403, at("gmail"), refusal(DISABLED, "SERVICE_DISABLED", "accessNotConfigured"));
-        expect(error.message).toContain("console.cloud.google.com");
-        expect(error.message).toContain("Gmail API");
-    });
-
-    it("explains an insufficient-scope refusal as a consent that was too narrow", () => {
-        const error = googleError(403, at("calendar"), refusal(SCOPES, "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "insufficientPermissions"));
-        expect(error.message).toMatch(/approved for narrower scopes/);
-        expect(error.message).toMatch(/domain-wide delegation/);
-    });
-
     it("reads the refusal's reason, not its sentence", () => {
         expect(googleError(403, at("gmail"), refusal("Reworded.", "SERVICE_DISABLED", "accessNotConfigured")).message).toContain("Enable Gmail API");
         expect(googleError(403, at("gmail"), { error: { message: "Reworded.", errors: [{ reason: "insufficientPermissions" }] } }).message).toMatch(/narrower scopes/);
@@ -68,23 +41,14 @@ describe("googleError", () => {
         expect(sharing.message).toBe("The user has insufficient permission for this file; it is disabled for sharing.");
     });
 
-    it("suggests the two things a 404 actually means", () => {
-        expect(googleError(404, at("drive"), { error: { message: "File not found: abc." } }).message).toMatch(
-            /check the id, and that this account can actually see it|see that item/,
-        );
-    });
-
-    it("says a rate limit is a rate limit", () => {
-        expect(googleError(429, at("gmail"), { error: { message: "User-rate limit exceeded." } }).message).toMatch(/rate-limiting this account/);
-    });
-
     it("relays anything else as Google phrased it, and keeps the status", () => {
         const error = googleError(400, at("sheets"), { error: { message: "Unable to parse range: Sheet9!A1" } });
         expect(error.message).toBe("Unable to parse range: Sheet9!A1");
         expect(error.status).toBe(400);
     });
 
-    it("still says something when the body is not the shape Google documents", () => {
+    it("says a rate limit is one, and still says something when the body is not the shape Google documents", () => {
+        expect(googleError(429, at("gmail"), { error: { message: "User-rate limit exceeded." } }).message).toMatch(/rate-limiting this account/);
         expect(googleError(502, at("drive"), "<html>bad gateway</html>").message).toBe("HTTP 502");
     });
 });

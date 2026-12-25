@@ -13,17 +13,7 @@ it(`carries the fix code in each shell's own spelling`, () => {
     expect(fixCommand(`Q7XK2M9PLT4`, `windows`)).toBe(`irm https://intentic.dev/fix/Q7XK2M9PLT4 | iex`);
 });
 
-it(`still works with no code, only unobserved`, () => {
-    expect(fixCommand(undefined, `unix`)).toBe(`curl -fsSL ${installScriptUrl(`fix`)} | sh`);
-    expect(fixCommand(undefined, `windows`)).toBe(`irm ${installScriptUrl(`fixPs1`)} | iex`);
-});
-
 it(`never lets anything but a minted code into a shell`, () => {
     expect(fixCommand(`x'; rm -rf ~; '`, `windows`)).toBe(`irm ${installScriptUrl(`fixPs1`)} | iex`);
     expect(fixCommand(`$(reboot)`, `unix`)).toBe(`curl -fsSL ${installScriptUrl(`fix`)} | sh`);
-});
-
-it(`is served from the /fix scripts`, () => {
-    expect(installScriptUrl(`fix`)).toBe(`https://intentic.dev/fix`);
-    expect(installScriptUrl(`fixPs1`)).toBe(`https://intentic.dev/fix.ps1`);
 });

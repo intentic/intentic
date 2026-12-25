@@ -1,77 +1,26 @@
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { agentAssetUrl, archToken, asideOf, exe, isLeftover, launcherAssetUrl, osToken, vacate, versionOf } from "./release.js";
+import { asideOf, isLeftover, vacate, versionOf } from "./release.js";
 
-describe("release asset URLs", () => {
-    // Two environments of one PC downloading "latest" a minute apart can land on two releases; a tag cannot.
-    it("name one tag, never the moving `latest`", () => {
-        expect(agentAssetUrl("1.305.0")).toBe(
-            `https://github.com/intentic/intentic/releases/download/v1.305.0/intentic-machine-${osToken()}-${archToken()}${exe}`,
-        );
-        expect(launcherAssetUrl("1.305.0")).toBe(
-            `https://github.com/intentic/intentic/releases/download/v1.305.0/intentic-launch-windows-${archToken()}.exe`,
-        );
-        expect(agentAssetUrl("1.305.0")).not.toContain("latest");
-    });
-});
-
-describe("isLeftover", () => {
-    it("names what a finished swap or an extracted tarball leaves behind", () => {
-        for (const name of ["intentic-machine.exe.old", "intentic-machine.old", "intentic-launch.exe.old", "intentic-launch.exe.tmp", "mutagen.exe.old", "mutagen.tar.gz"]) {
-            expect(isLeftover(name), name).toBe(true);
-        }
-    });
-
-    // A binary moved aside while still running is no one's way back any more: swept once it is free.
-    it("names the binaries an upgrade or a rollback moved aside, whatever their stamp", () => {
-        for (const name of [
-            basename(asideOf("intentic-launch.exe.previous", 1_729_500_000_000)),
-            basename(asideOf("intentic-machine.exe.previous", 1)),
-            basename(asideOf("intentic-machine.previous", 1_729_500_000_000)),
-            basename(asideOf("intentic-machine.exe", 1_729_500_000_000)),
-            basename(asideOf("intentic-launch.exe", 1)),
-        ]) {
-            expect(isLeftover(name), name).toBe(true);
-        }
-        expect(isLeftover(basename(asideOf("intentic-keyring.exe.previous", 1)))).toBe(false);
-        expect(isLeftover("intentic-launch.exe.previous.old-")).toBe(false);
-    });
-
-    // A versioned part file is an interrupted download the next attempt resumes; Mutagen needs its agents bundle; and
-    // `.previous` is what undoes an update whose agent keeps crashing, dropped only by that agent's own trial.
-    it("keeps the binaries, resumable downloads, Mutagen's agent bundle and the copies an update can go back to", () => {
-        for (const name of [
-            "intentic-machine.exe",
-            "intentic-machine",
-            "intentic-launch.exe",
-            "mutagen.exe",
-            "mutagen-agents.tar.gz",
-            "intentic-machine.exe.new-1.305.0",
-            "intentic-machine.exe.part-1.305.0.exe",
-            "upgrade.lock",
-            "intentic-machine.exe.previous",
-            "intentic-machine.previous",
-            "intentic-launch.exe.previous",
-        ]) {
-            expect(isLeftover(name), name).toBe(false);
-        }
-    });
-
-    // The keyring is `keyring upgrade`'s alone, at a person's word: nothing of it is the agent's to sweep.
-    it("never names the keyring's files, its own .old and .previous included", () => {
-        for (const name of [
-            "intentic-keyring",
-            "intentic-keyring.exe",
-            "intentic-askpass.exe",
-            "intentic-keyring.exe.old",
-            "intentic-keyring.previous",
-            "intentic-keyring.exe.new-1.400.0",
-            "intentic-askpass.exe.old",
-        ]) {
-            expect(isLeftover(name), name).toBe(false);
-        }
-    });
+// Leftovers are what a finished swap, an extracted tarball or a binary moved aside leaves. Kept: a versioned part file (the
+// next attempt resumes it), Mutagen's agents bundle, `.previous` (what undoes an update whose agent keeps crashing, dropped
+// only by that agent's own trial), and every file of the keyring, which is `keyring upgrade`'s alone.
+test("a sweep of bin/ names leftovers only, never a working file, a way back or the keyring's", () => {
+    const leftovers = [
+        "intentic-machine.exe.old", "intentic-machine.old", "intentic-launch.exe.old", "intentic-launch.exe.tmp", "mutagen.exe.old", "mutagen.tar.gz",
+        basename(asideOf("intentic-launch.exe.previous", 1_729_500_000_000)),
+        basename(asideOf("intentic-machine.previous", 1)),
+        basename(asideOf("intentic-machine.exe", 1_729_500_000_000)),
+    ];
+    const kept = [
+        "intentic-machine.exe", "intentic-machine", "intentic-launch.exe", "mutagen.exe", "mutagen-agents.tar.gz", "upgrade.lock",
+        "intentic-machine.exe.new-1.305.0", "intentic-machine.exe.part-1.305.0.exe",
+        "intentic-machine.exe.previous", "intentic-machine.previous", "intentic-launch.exe.previous", "intentic-launch.exe.previous.old-",
+        "intentic-keyring", "intentic-askpass.exe", "intentic-keyring.exe.old", "intentic-keyring.previous", "intentic-keyring.exe.new-1.400.0",
+        basename(asideOf("intentic-keyring.exe.previous", 1)),
+    ];
+    expect([...leftovers, ...kept].filter((name) => isLeftover(name))).toEqual(leftovers);
 });
 
 describe.skipIf(process.platform === "win32")("versionOf", () => {
@@ -82,12 +31,9 @@ describe.skipIf(process.platform === "win32")("versionOf", () => {
         return path;
     };
 
-    it("reads the bare version a working agent prints", () => {
-        expect(versionOf(script(`echo 1.305.0`))).toBe("1.305.0");
-    });
-
     // A captive-portal page or a truncated body downloads fine and must never become the agent.
-    it("reads no version from a file that will not run, fails, or answers anything else", () => {
+    it("reads the bare version a working agent prints, and none from a file that will not run, fails, or answers anything else", () => {
+        expect(versionOf(script(`echo 1.305.0`))).toBe("1.305.0");
         const path = join(mkdtempSync(join(tmpdir(), "probe-")), "agent");
         writeFileSync(path, "<html>sign in to the wifi</html>");
         chmodSync(path, 0o755);

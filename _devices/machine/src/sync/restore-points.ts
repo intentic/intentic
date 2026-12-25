@@ -20,7 +20,7 @@ const POINT_ID = /^\d{8}T\d{6}\.\d{3}Z$/;
 
 export const pointId = (at: Date): string => at.toISOString().replace(/[-:]/g, "");
 
-export const pointTime = (id: string): number | undefined =>
+const pointTime = (id: string): number | undefined =>
     POINT_ID.test(id) ? Date.parse(`${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 11)}:${id.slice(11, 13)}:${id.slice(13)}`) : undefined;
 
 // A manifest is read back by every later release, so its fields are only ever added. Beyond the three every entry
@@ -105,8 +105,8 @@ export const listPoints = async (stateDir: string, key: string, dir: string): Pr
 // whatever their number. A point that holds nothing (a bring-back that wrote nothing, or one cut off before its
 // manifest, which is written before anything in the folder changes) is never counted, and goes at the next bring-back;
 // until then it is what that bring-back answered with.
-export const RETAINED_NEWEST = 20;
-export const RETAINED_MS = 30 * 24 * 60 * 60_000;
+const RETAINED_NEWEST = 20;
+const RETAINED_MS = 30 * 24 * 60 * 60_000;
 
 // What a point directory holds, as retention reads it. A manifest this build cannot read (a later release's) counts as
 // holding something: it is aged out by the rules above, never cleared as empty.

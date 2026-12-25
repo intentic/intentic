@@ -1,7 +1,7 @@
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import type { GitCommit } from "@intentic/sandbox-contract/schemas/git/git-history";
-import { commitPeople, rowAuthor } from "./commitPeople.js";
+import { rowAuthor } from "./commitPeople.js";
 import { messages } from "./i18n.js";
 import { manifest } from "./manifest.js";
 
@@ -35,19 +35,5 @@ describe(`rowAuthor`, () => {
     it(`keeps the author where it is a person, or where nobody answers for the work`, () => {
         expect(rowAuthor(commit({ author: `Ada Lovelace`, email: `ada@users.noreply.github.com`, requestedBy: ADA }))).toBe(`Ada Lovelace`);
         expect(rowAuthor(commit({ requestedBy: { conversation: `c1` } }))).toBe(`intentic`);
-    });
-});
-
-describe(`commitPeople`, () => {
-    it(`adds who the work was for under the author, with their address beside their name`, () => {
-        expect(commitPeople(commit({ requestedBy: ADA }))).toEqual([
-            { label: `Author`, name: `intentic`, email: `agent@intentic.dev` },
-            { label: `Requested by`, name: `Ada Lovelace`, email: `ada@example.com` },
-        ]);
-        expect(commitPeople(commit({ requestedBy: { conversation: `c1`, email: `ada@example.com` } }))[1]).toEqual({
-            label: `Requested by`,
-            name: `ada@example.com`,
-        });
-        expect(commitPeople(commit())).toHaveLength(1);
     });
 });

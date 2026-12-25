@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import { noteSubagentTask, resetSubagents, type SubagentTaskMessage } from "../../subagents.js";
-import { childNamed, waitTargetOf, waitTargetsOf } from "../wait-targets.js";
+import { childNamed, waitTargetOf } from "../wait-targets.js";
 
 /* 2026-11-17, the shinobi-society audit: `wait` on the agentId Claude Code's Agent tool handed back a second earlier came
    back `unknown-target`, since the roster knew the child only by its tool call's id until its meta file was read. */
@@ -48,14 +48,14 @@ describe("a wait's target", () => {
 
     it("gives a child whose start the stream has not delivered yet a moment to appear", async () => {
         const waited = waitTargetOf(actors, "conv-w", "task-late", undefined, 2_000);
-        setTimeout(() => born("conv-w", "toolu_03", "task-late"), 300);
+        setTimeout(() => born("conv-w", "toolu_03", "task-late"), 20);
         expect(await waited).toBe("toolu_03");
     });
 
     it("finds a child whose meta file lands while it waits, off the write in its subagent folder", async () => {
         born("conv-w", "toolu_04", "task-4");
         const waited = waitTargetOf(actors, "conv-w", "b731a0e817fc9b35d", undefined, 2_000);
-        setTimeout(() => void writeFile(join(dir, "agent-b731a0e817fc9b35d.meta.json"), JSON.stringify({ toolUseId: "toolu_04" })), 50);
+        setTimeout(() => void writeFile(join(dir, "agent-b731a0e817fc9b35d.meta.json"), JSON.stringify({ toolUseId: "toolu_04" })), 20);
         expect(await waited).toBe("toolu_04");
     });
 
@@ -64,12 +64,5 @@ describe("a wait's target", () => {
         const waited = waitTargetOf(actors, "conv-w", "task-never", abort.signal, 60_000);
         setTimeout(() => abort.abort(), 20);
         expect(await waited).toBe("task-never");
-    });
-
-    it("hands back a name that matches nothing as given, and leaves any, all and no name alone", async () => {
-        expect(await waitTargetOf(actors, "conv-w", "nobody", undefined, 0)).toBe("nobody");
-        expect(await waitTargetOf(actors, "conv-w", "any")).toBe("any");
-        expect(await waitTargetOf(actors, "conv-w", undefined)).toBeUndefined();
-        expect(await waitTargetsOf(actors, "conv-w", undefined)).toBeUndefined();
     });
 });

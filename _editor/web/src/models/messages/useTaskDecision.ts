@@ -4,12 +4,9 @@ import { useOperation } from "../../workbench/operations/operations";
 import { useMessagesApi } from "./messagesApi";
 import { tasksChanged } from "./useMessages";
 
-/** A task's key among every contact's: its contact and the asking side's own id for it. */
-export const taskKey = (task: Pick<S2sContactTask, `contact` | `requestId`>): string => `${task.contact}/${task.requestId}`;
-
 export const useTaskDecision = (task: () => S2sContactTask) => {
     const api = useMessagesApi();
-    const work = useOperation(() => `messages/task/${taskKey(task())}`);
+    const work = useOperation(() => `messages/task/${task().contact}/${task().requestId}`);
     const decide = async (approve: boolean): Promise<boolean> => {
         const { contact, requestId } = task();
         const result = await work.run({

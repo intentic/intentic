@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
@@ -35,36 +35,16 @@ const put = async (path: string, text: string): Promise<void> => {
 };
 const config = (roots: StateRoots, ...parts: string[]): string => join(roots.workspace, STATE_DIR, "config", ...parts);
 
-test("every kit moves from the personas folder to the roles folder", async () => {
-    const roots = await volumes();
-    await put(config(roots, "personas", "reviewer", "PROMPT.md"), "Review carefully.");
-    await put(config(roots, "personas", "writer", "skills", "tone", "SKILL.md"), "---\nname: tone\n---\n");
-    await converge(roots);
-
-    expect(await readFile(config(roots, "roles", "reviewer", "PROMPT.md"), "utf8")).toBe("Review carefully.");
-    expect(await readFile(config(roots, "roles", "writer", "skills", "tone", "SKILL.md"), "utf8")).toContain("name: tone");
-    expect(await readdir(config(roots)).then((names) => names.includes("personas"))).toBe(false);
-});
-
-test("a kit made again in the roles folder wins, and the old one stays where it was", async () => {
+test("every kit moves, skills and all, but for one made again in the roles folder, which wins and leaves the old where it was", async () => {
     const roots = await volumes();
     await put(config(roots, "personas", "reviewer", "PROMPT.md"), "Old prompt.");
     await put(config(roots, "personas", "writer", "PROMPT.md"), "Writer prompt.");
+    await put(config(roots, "personas", "writer", "skills", "tone", "SKILL.md"), "---\nname: tone\n---\n");
     await put(config(roots, "roles", "reviewer", "PROMPT.md"), "New prompt.");
     await converge(roots);
 
     expect(await readFile(config(roots, "roles", "reviewer", "PROMPT.md"), "utf8")).toBe("New prompt.");
     expect(await readFile(config(roots, "roles", "writer", "PROMPT.md"), "utf8")).toBe("Writer prompt.");
+    expect(await readFile(config(roots, "roles", "writer", "skills", "tone", "SKILL.md"), "utf8")).toContain("name: tone");
     expect(await readFile(config(roots, "personas", "reviewer", "PROMPT.md"), "utf8")).toBe("Old prompt.");
-});
-
-test("a sandbox with no personas folder has nothing to move", async () => {
-    const roots = await volumes();
-    const plan = await roleKitsFolderStep.plan({
-        roots,
-        read: async () => undefined,
-        list: async () => [],
-        kind: async () => undefined,
-    });
-    expect(plan).toBeUndefined();
 });

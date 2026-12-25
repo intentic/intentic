@@ -1,20 +1,5 @@
 import type { AppFit, AppJob, AppListing, AppPlaceInfo, AppsState, InstalledApp } from "@intentic/sandbox-contract/schemas/native-apps";
-import { SANDBOX } from "../runRows";
-import {
-    acceptedFiles,
-    appPlaceOfLane,
-    checkedFit,
-    dockOf,
-    downloadSize,
-    jobShare,
-    opensFor,
-    placeRows,
-    placesWithApps,
-    recommendedPlace,
-    rowAsks,
-    shelvesOf,
-    tileAnswer,
-} from "./nativeApps";
+import { dockOf, opensFor, placeRows, recommendedPlace, rowAsks, tileAnswer } from "./nativeApps";
 
 // The Apps view's programs with a window, read from one GET /apps answer: docks, Get apps' tiles and an app's page.
 
@@ -85,10 +70,6 @@ const state = (over: Partial<AppsState> = {}): AppsState => ({
 });
 
 describe(`a lane's dock`, () => {
-    it(`names the sandbox lane and a computer's lane as the contract names their places`, () => {
-        expect([appPlaceOfLane(SANDBOX), appPlaceOfLane(`pc`)]).toEqual([`sandbox`, `device:pc`]);
-    });
-
     it(`draws what is installed, then the installs on their way, then those that failed; a finished one is gone`, () => {
         const dock = dockOf(
             state({
@@ -110,31 +91,9 @@ describe(`a lane's dock`, () => {
         ]);
     });
 
-    it(`counts a place as docked while an install is on its way there`, () => {
-        const places = placesWithApps(state({ jobs: [job({ id: `1`, place: `device:pc`, phase: `queued` }), job({ id: `2`, place: `device:mac`, phase: `failed` })] }));
-        expect([...places]).toEqual([`device:pc`]);
-        expect([...placesWithApps(undefined)]).toEqual([]);
-    });
-
-    it(`measures a download by its bytes, and nothing else`, () => {
-        expect(jobShare(job({ id: `1`, place: `sandbox`, phase: `download`, progress: { done: 25, total: 100 } }))).toBe(0.25);
-        expect(jobShare(job({ id: `1`, place: `sandbox`, phase: `download`, progress: { done: 25 } }))).toBeUndefined();
-        expect(jobShare(job({ id: `1`, place: `sandbox`, phase: `install` }))).toBeUndefined();
-    });
 });
 
 describe(`Get apps`, () => {
-    it(`shelves listings in the contract's category order, each found by any of its words`, () => {
-        const listings = [listing(`krita`, { category: `design`, summary: `Painting` }), listing(`discord`, { category: `chat` }), listing(`zim`, { category: `office`, publisher: `Zim team` })];
-        expect(shelvesOf(listings, ``).map((shelf) => [shelf.category, shelf.listings.map((entry) => entry.id)])).toEqual([
-            [`chat`, [`discord`]],
-            [`office`, [`zim`]],
-            [`design`, [`krita`]],
-        ]);
-        expect(shelvesOf(listings, `ZIM team`).flatMap((shelf) => shelf.listings.map((entry) => entry.id))).toEqual([`zim`]);
-        expect(shelvesOf(listings, `nothing`)).toEqual([]);
-    });
-
     it(`answers a tile with the first way that runs: a foreign build marked, issues marked, a block, or no way at all`, () => {
         const wine = fit({ listing: `npp`, place: `sandbox`, source: `intentic.windows-apps`, build: `windows`, how: `Windows build, in Wine`, verdict: `issues` });
         const blocked = fit({ listing: `resolve`, place: `sandbox`, verdict: `blocked`, note: `Needs a GPU` });
@@ -147,21 +106,13 @@ describe(`Get apps`, () => {
         expect(tileAnswer(answers, listing(`npp`, { builds: [`windows`] }), PC)).toEqual({ kind: `none`, build: true });
     });
 
-    it(`takes every file kind any source installs`, () => {
-        const sources = [
-            { source: `debian`, label: `Linux apps`, files: [`.deb`] },
-            { source: `device`, label: `Your computers`, files: [`.msi`, `.exe`] },
-            { source: `intentic.windows-apps`, label: `Windows apps`, files: [`.exe`, `.zip`] },
-        ];
-        expect(acceptedFiles(state({ sources }))).toEqual([`.deb`, `.exe`, `.msi`, `.zip`]);
-    });
 });
 
 describe(`an app's page`, () => {
     const discord = [
-        fit({ listing: `discord`, place: `sandbox`, recommended: false, source: `intentic.windows-apps`, build: `windows`, checked: { at: `2026-12-21`, on: `Wine 11` }, downloadBytes: 157 }),
-        fit({ listing: `discord`, place: `sandbox`, downloadBytes: 98 }),
-        fit({ listing: `discord`, place: `device:pc`, source: `device`, build: `windows`, how: `From winget`, downloadBytes: 120 }),
+        fit({ listing: `discord`, place: `sandbox`, recommended: false, source: `intentic.windows-apps`, build: `windows` }),
+        fit({ listing: `discord`, place: `sandbox` }),
+        fit({ listing: `discord`, place: `device:pc`, source: `device`, build: `windows`, how: `From winget` }),
         fit({ listing: `discord`, place: `device:mac`, source: `device`, build: `macos` }),
     ];
 
@@ -194,13 +145,6 @@ describe(`an app's page`, () => {
         expect(recommendedPlace(pcOnly, undefined)).toBe(`device:pc`);
     });
 
-    it(`sizes the download asked about, and finds the run that set a verdict`, () => {
-        const answers = state({ fits: discord });
-        expect(downloadSize(answers, `discord`, `device:pc`)).toBe(120);
-        expect(downloadSize(answers, `discord`, `sandbox`)).toBe(98);
-        expect(downloadSize(answers, `discord`, undefined)).toBe(157);
-        expect(checkedFit(answers, `discord`)?.build).toBe(`windows`);
-    });
 });
 
 describe(`the page's one accent`, () => {

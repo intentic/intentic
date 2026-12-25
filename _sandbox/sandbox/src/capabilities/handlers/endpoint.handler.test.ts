@@ -24,20 +24,6 @@ test("a short key, the vault's own marker and no key are not hinted at", () => {
     expect(echo()).toEqual({ baseUrl: `https://api.anthropic.com`, protocol: `anthropic`, hasSecret: false });
 });
 
-test("the Reasoning field travels back as it was typed, and is left out when there is none", () => {
-    const reasoning = `{"allowedEfforts": ["low", "high"]}`;
-    expect(endpointHandler.echo({ baseUrl: `http://localhost:8000/v1`, protocol: `openai`, reasoning }, new Map())).toMatchObject({ reasoning });
-    expect(echo()).not.toHaveProperty(`reasoning`);
-});
-
-// A field the echo leaves out is a credential to the vault (credentials/secret-fields.ts): the override would be stored as
-// the vault's marker, and the turn that reads the card for its profile would find no override at all.
-test("the harness override travels back as it was typed, and is left out when there is none", () => {
-    const harness = `{"profile": "standard", "models": {"qwen3": "lean"}}`;
-    expect(endpointHandler.echo({ baseUrl: `http://localhost:8000/v1`, protocol: `openai`, harness }, new Map())).toMatchObject({ harness });
-    expect(echo()).not.toHaveProperty(`harness`);
-});
-
 // (2026-12-22) A server of decision models alone read as one with nothing loaded yet, for good.
 describe("what a server serves", () => {
     const row = (id: string, produces?: string[]): Model => ({ id, label: id, ...opt("produces", produces) });

@@ -16,10 +16,9 @@ import { useCapabilities } from "../../../../models/capabilities/useCapabilities
 import { useAudioSources } from "../../../../models/sandbox/audio/audioSources";
 import { sessionsByRef, sourcesOf } from "../../../../models/sandbox/audio/hearing";
 import { useListening } from "../../../../models/sandbox/audio/listeningWatch";
-import { hostEntry } from "../../../../models/sandbox/devices/deviceFacts";
-import { capabilityRoute } from "../../../../models/sandbox/devices/deviceLinks";
 import type { MachineRow } from "../../../../models/sandbox/devices/deviceRows";
 import { useSessionStop } from "../../audio/sessionStop";
+import { machineCard, machineCardForm, machineNames } from "../machineEnvironments";
 import SoundExplainer from "./SoundExplainer.vue";
 import SoundSourceRow from "./SoundSourceRow.vue";
 
@@ -28,13 +27,7 @@ const { machine } = defineProps<{ machine: MachineRow }>();
 const t = useT();
 const { canShip, isGuest } = useTier();
 
-// The names the sandbox hears this computer by: its connections, and its card.
-const names = computed(
-    () =>
-        new Set(
-            machine.environments.flatMap((environment) => [environment.device.hostId, environment.device.card].filter((name) => name !== undefined)),
-        ),
-);
+const names = computed(() => machineNames(machine));
 const served = computed(() => !isGuest.value && supportsRoute(`audio.sources`) && names.value.size > 0);
 const query = useAudioSources(served);
 const sources = computed(() => sourcesOf(query.data.value?.sources ?? [], names.value));
@@ -49,18 +42,13 @@ const readersOf = (ref: string): number => {
 
 // The computer's card form, where its hearing switches live: a maintainer's link only, since below that the form is
 // read-only and each source already says what is off.
-const cardDevice = computed(() => machine.environments.find((environment) => environment.device.card !== undefined)?.device);
-const card = computed(() => {
-    const device = cardDevice.value;
-    const entry = hostEntry(device?.platform);
-    return canShip.value && device?.card !== undefined && entry !== undefined ? capabilityRoute(entry, { edit: device.card }) : undefined;
-});
+const card = computed(() => (canShip.value ? machineCardForm(machine) : undefined));
 
 // Read again when a session starts or stops (the watch's frame) or a hearing switch flips on the card, rather than at
 // the next slow read.
 const { capabilities } = useCapabilities();
 const switches = computed(() => {
-    const config = capabilities.value.find((entry) => entry.id === cardDevice.value?.card)?.config;
+    const config = capabilities.value.find((entry) => entry.id === machineCard(machine))?.config;
     return `${String(config?.[`hearOutput`])}/${String(config?.[`hearMic`])}`;
 });
 watch([frame, switches], () => {

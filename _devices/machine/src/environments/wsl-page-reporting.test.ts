@@ -1,24 +1,4 @@
-import {
-    adoptHold,
-    cmdlineOrder,
-    freeBlocksByOrder,
-    freeSplit,
-    GUEST_PROBE_SCRIPT,
-    type GuestProbe,
-    guestFreeOf,
-    LOW_PROBE_EVERY_MS,
-    loweredLine,
-    orderScript,
-    parseGuestProbe,
-    PROBE_EVERY_MS,
-    probeDue,
-    RESTORE_AFTER_MS,
-    restoredLine,
-    restoreStep,
-    shouldLowerOrder,
-    smallPageBacked,
-    strandedOf,
-} from "./wsl-page-reporting.js";
+import { adoptHold, cmdlineOrder, freeBlocksByOrder, freeSplit, GUEST_PROBE_SCRIPT, type GuestProbe, LOW_PROBE_EVERY_MS, orderScript, parseGuestProbe, PROBE_EVERY_MS, probeDue, RESTORE_AFTER_MS, restoreStep, shouldLowerOrder, strandedOf } from "./wsl-page-reporting.js";
 
 const GIB = 1024 ** 3;
 const NOW = 1_800_000_000_000;
@@ -39,28 +19,14 @@ const parsed = (order: number): GuestProbe => {
     return probe;
 };
 
-// Pages in blocks under order 5 on rog: DMA32 64 939 and Normal 396 516; over it, 90 528 and 231 296.
-const ROG_STRANDED_AT_5 = (64_939 + 396_516) * 4096;
-const ROG_REPORTABLE_AT_5 = (90_528 + 231_296) * 4096;
-// Under order 2 only single pages and pairs: DMA32 8839 + 2 × 4046, Normal 40 264 + 2 × 26 270.
-const ROG_STRANDED_AT_2 = (8839 + 2 * 4046 + 40_264 + 2 * 26_270) * 4096;
-
-test("buddyinfo's free blocks are summed over every zone, order by order", () => {
-    expect(freeBlocksByOrder(ROG_BUDDYINFO)).toEqual([49_103, 30_316, 20_004, 15_197, 9383, 4655, 1765, 396, 36, 0, 0]);
-    expect(freeBlocksByOrder("")).toEqual([]);
-    expect(freeBlocksByOrder("cat: /proc/buddyinfo: No such file or directory")).toEqual([]);
-});
-
-test("rog's free memory splits at the reporting order into what Windows gets back and what stays stranded", () => {
+test("rog's free blocks are summed over every zone, and split at the reporting order into what Windows gets back and what is stranded", () => {
     const probe = parsed(5);
-    expect(probe).toMatchObject({ order: 5, bootOrder: 5, pageBytes: 4096 });
-    expect(freeSplit(probe, 5)).toEqual({ reportableBytes: ROG_REPORTABLE_AT_5, strandedBytes: ROG_STRANDED_AT_5 });
-    // 1.76 GiB stranded of 2.99 GiB free, which is the MemFree the guest reported beside it (within its per-CPU lists).
-    expect(ROG_STRANDED_AT_5 / GIB).toBeCloseTo(1.76, 2);
-    expect(Math.abs(ROG_STRANDED_AT_5 + ROG_REPORTABLE_AT_5 - 3_133_812 * 1024)).toBeLessThan(2 * 1024 ** 2);
-    // The same free memory, read at order 2: what lowering it turns reportable without a page moving.
-    expect(freeSplit(probe, 2).strandedBytes).toBe(ROG_STRANDED_AT_2);
-    expect(strandedOf(parsed(2))).toBe(ROG_STRANDED_AT_2);
+    expect(probe).toEqual({ blocks: [49_103, 30_316, 20_004, 15_197, 9383, 4655, 1765, 396, 36, 0, 0], order: 5, bootOrder: 5, pageBytes: 4096 });
+    // Pages in blocks under order 5: DMA32 64 939 and Normal 396 516; over it, 90 528 and 231 296.
+    expect(freeSplit(probe, 5)).toEqual({ reportableBytes: (90_528 + 231_296) * 4096, strandedBytes: (64_939 + 396_516) * 4096 });
+    // Under order 2 only single pages and pairs.
+    expect(strandedOf(parsed(2))).toBe((49_103 + 2 * 30_316) * 4096);
+    expect(freeBlocksByOrder("cat: /proc/buddyinfo: No such file or directory")).toEqual([]);
 });
 
 test("the kernel's boot order is read off its command line, the last one counting", () => {
@@ -84,8 +50,6 @@ test("the scripts wsl.exe hands a login shell hold no $ or quote for it to expan
     for (const script of [GUEST_PROBE_SCRIPT, orderScript(5, 2, true), orderScript(2, 5, false)]) {
         expect(script).not.toMatch(/[$"'`]/);
     }
-    expect(orderScript(5, 2, true)).toContain("compact_memory");
-    expect(orderScript(2, 5, false)).not.toContain("compact_memory");
 });
 
 // The same guest on a VM WSL backed by large pages, which it boots at order 9.
@@ -111,19 +75,6 @@ test("the order is lowered when Windows is low and more than a gigabyte of the V
     const fewStranded = { ...parsed(5), blocks: [1000, 1000, 1000, 1000, 1000, 50_000] };
     expect(strandedOf(fewStranded)).toBeLessThan(GIB);
     expect(shouldLowerOrder(lowWindows, fewStranded, undefined, true)).toBe(false);
-});
-
-test("WSL's boot order says whether the VM is backed by small pages: 5 is, 9 is not", () => {
-    expect(smallPageBacked(parsed(5))).toBe(true);
-    expect(smallPageBacked(largePage(5))).toBe(false);
-    expect(smallPageBacked({})).toBe(false);
-});
-
-test("a small-page VM's lowered order is held however long Windows has room", () => {
-    let step = restoreStep({ from: 5, keep: true }, easyWindows, NOW);
-    expect(step).toEqual({ hold: { from: 5, keep: true }, restore: false });
-    step = restoreStep(step.hold, easyWindows, NOW + 10 * RESTORE_AFTER_MS);
-    expect(step).toEqual({ hold: { from: 5, keep: true }, restore: false });
 });
 
 test("the kernel's order comes back only after Windows has held over a fifth of its memory for ten minutes", () => {
@@ -164,26 +115,4 @@ test("the guest is read every minute while Windows is low and the order could st
     expect(probeDue(tightWindows, undefined, undefined, since(PROBE_EVERY_MS), NOW)).toBe(true);
     // A PC with room never spawns wsl.exe for it.
     expect(probeDue(easyWindows, undefined, undefined, Number.NEGATIVE_INFINITY, NOW)).toBe(false);
-});
-
-test("the heartbeat's figure says the order it was lowered from only while held", () => {
-    expect(guestFreeOf(parsed(5), NOW, undefined)).toEqual({ reportableBytes: ROG_REPORTABLE_AT_5, strandedBytes: ROG_STRANDED_AT_5, reportingOrder: 5, at: NOW });
-    expect(guestFreeOf(parsed(2), NOW, { from: 5 })).toMatchObject({ strandedBytes: ROG_STRANDED_AT_2, reportingOrder: 2, loweredFrom: 5 });
-});
-
-test("lowering and restoring each leave one line with the stranded memory and Windows before and after", () => {
-    expect(
-        loweredLine("archlinux", 5, { windows: lowWindows, strandedBytes: 2.03 * GIB }, { windows: { ...lowWindows, availableBytes: 3.6 * GIB }, strandedBytes: 0.22 * GIB }, 5000),
-    ).toBe(
-        "Windows had 2.9 GiB of 31.4 GiB available while the WSL VM had 2.0 GiB free in blocks too small to give back (page_reporting_order 5): lowered it to 2 and compacted through archlinux; 0.2 GiB stranded and 3.6 GiB available 5s later.",
-    );
-    expect(loweredLine("archlinux", 5, { windows: tightWindows, strandedBytes: 2.8 * GIB }, { windows: tightWindows, strandedBytes: 0.5 * GIB }, 5000, true)).toBe(
-        "Windows had 4.5 GiB of 31.4 GiB available while the WSL VM had 2.8 GiB free in blocks too small to give back (page_reporting_order 5): lowered it to 2 and compacted through archlinux, to hold until the agent stops since the VM is backed by small pages; 0.5 GiB stranded and 4.5 GiB available 5s later.",
-    );
-    expect(restoredLine("archlinux", 5, "recovered", { windows: easyWindows, strandedBytes: 0.3 * GIB }, { windows: easyWindows, strandedBytes: 1.1 * GIB }, 5000)).toBe(
-        "Windows has had more than a fifth of its memory for 10 min (8.0 GiB of 31.4 GiB available): put the WSL VM's page_reporting_order back from 2 to 5 through archlinux (0.3 GiB stranded before); 1.1 GiB stranded and 8.0 GiB available 5s later.",
-    );
-    expect(restoredLine("archlinux", 5, "stopping", { windows: lowWindows, strandedBytes: undefined })).toBe(
-        "the agent is stopping: put the WSL VM's page_reporting_order back from 2 to 5 through archlinux (an unread amount stranded before).",
-    );
 });

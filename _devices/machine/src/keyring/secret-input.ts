@@ -6,7 +6,7 @@ import { KeyringCliError } from "./flags.js";
 // its history. Nothing here writes the value anywhere but back to its caller.
 
 // What a value may be at most: a sealed box carries 64 KiB of base64, and a value sealed is a little larger than itself.
-export const VALUE_MAX_BYTES = 32 * 1024;
+const VALUE_MAX_BYTES = 32 * 1024;
 
 // The terminal as this file uses it: Node's own stdin and stderr, or a test's.
 export interface SecretTerminal {
@@ -21,7 +21,7 @@ const CTRL_D = "\u0004";
 const BACKSPACE = new Set(["\u007f", "\b"]);
 
 /** One line typed with echo off. Ctrl-C cancels; Backspace takes back the last character. */
-export const readHidden = async (prompt: string, terminal: SecretTerminal = realTerminal()): Promise<string> => {
+export const readHidden = async (prompt: string, terminal: SecretTerminal): Promise<string> => {
     const { input, output } = terminal;
     if (input.isTTY !== true || input.setRawMode === undefined) {
         throw new KeyringCliError("usage", "There is no terminal here to type it into without it showing: pipe it in and pass --stdin.");

@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
 import type { RefreshTokenStored, RefreshTokenWrite } from "@intentic/connector-runtime";
-import { type Account, bindingOf, DEFAULT_AUTHORITY } from "./accounts.js";
+import { type Account, bindingOf, connectionKey } from "./accounts.js";
 import { type Http, tokenSession } from "./auth.js";
 
 // The backend's access tokens, one session per card, in memory only. A session lives while the card signs in as it did
@@ -23,23 +22,11 @@ export interface Sessions {
 // Stores a rotated refresh token on the card through the daemon (storeRefreshToken).
 export type StoreToken = (write: RefreshTokenWrite) => Promise<RefreshTokenStored>;
 
-const keyOf = (account: Account): string =>
-    JSON.stringify([
-        account.tenantId,
-        account.clientId,
-        account.authority || DEFAULT_AUTHORITY,
-        account.access ?? "",
-        createHash("sha256")
-            .update(account.clientSecret ?? "")
-            .digest("hex"),
-        account.signedInAt ?? "",
-    ]);
-
 export const createSessions = (store: StoreToken, http: Http): Sessions => {
     const sessions = new Map<string, Session>();
     return {
         tokenFor: (account) => {
-            const key = keyOf(account);
+            const key = connectionKey(account);
             const current = account.refreshToken ?? "";
             const known = sessions.get(account.id);
             if (known !== undefined && known.key === key && known.tokens.has(current)) {

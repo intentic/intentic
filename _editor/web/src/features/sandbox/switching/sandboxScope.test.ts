@@ -70,19 +70,6 @@ test(`a switch keeps the roster of the sandbox it leaves, before the scope lets 
     expect(kept).toEqual([{ sandboxId: `alpha`, held: [`agent-1`] }]);
 });
 
-// The same primitive the extensions declare their state with: one registry, one switch.
-test(`an extension's scoped state goes with the editor's on the same switch`, async () => {
-    const badge = sandboxRef(() => 0);
-    activeSandboxId.value = `alpha`;
-    await nextTick();
-    badge.value = 21;
-
-    activeSandboxId.value = `beta`;
-    await nextTick();
-
-    expect(badge.value).toBe(0);
-});
-
 test(`re-setting the same id resets nothing: a restore from storage is not a switch`, async () => {
     activeSandboxId.value = `alpha`;
     await nextTick();

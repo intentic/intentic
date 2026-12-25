@@ -21,6 +21,12 @@ export const listen = async (server: Server) => {
 export const httpServer = (handler: (request: IncomingMessage, response: ServerResponse) => Promise<void>) =>
     listen(
         createServer((request, response) => {
+            // A sandbox running these suites asks every new port `GET /` (ports/port-probe.ts); recorded, it read as a
+            // request that reached the service without its credential.
+            if (request.url === "/") {
+                response.writeHead(404).end();
+                return;
+            }
             void handler(request, response).catch((error: Error) => {
                 response.writeHead(500, { "content-type": "text/plain" });
                 response.end(error.message);

@@ -39,18 +39,18 @@ export const wallJump = (previousCheck: number, now: number, previousWall: numbe
 export const WALL_JUMP_MS = 10_000;
 
 // How long after a pause a real stall still names it: the minutes a machine spends waking (Docker, WSL, the network).
-export const AFTER_SLEEP_MS = 10 * 60_000;
+const AFTER_SLEEP_MS = 10 * 60_000;
 
 // The line a pause or a clock jump leaves at once. `seconds` is how long the agent was away, as far as either clock can
 // say. It names no cause: on Windows a sleep and a freeze look alike to both clocks, and the main thread finds out which
 // and says so in the line after (pause-cause.ts; 2026-11-02, a freeze of a PC paging itself to a standstill was logged
 // as a "suspected sleep/resume").
-export const sleepLine = (seconds: number, at: Date): string =>
+const sleepLine = (seconds: number, at: Date): string =>
     `[${at.toISOString()}] watchdog: the agent was paused for ${seconds} s (a sleep, a freeze, or the clock set forward; checking which); not a stall, the count starts again\n`;
 
 // The line the Worker writes before it ends the process, with the timestamp every other line of the log carries, and how
 // long after a pause it came when one was seen in the last minutes.
-export const stallLine = (seconds: number, at: Date, sinceSleepSeconds?: number): string =>
+const stallLine = (seconds: number, at: Date, sinceSleepSeconds?: number): string =>
     `[${at.toISOString()}] event loop stalled for ${seconds} s${sinceSleepSeconds === undefined ? "" : ` (${sinceSleepSeconds} s after a pause of the whole agent)`}; exiting so the supervisor restarts the agent\n`;
 
 // The Worker's whole program, as source text: a compiled binary has no second file to load, and nothing here may depend
@@ -113,7 +113,6 @@ export interface WatchdogRecord {
 }
 
 export interface Watchdog {
-    readonly stop: () => void;
     // Hand the Worker this run's exit record, once the agent holds its environment and has started one.
     readonly record: (record: WatchdogRecord) => void;
 }
@@ -123,13 +122,11 @@ export interface Watchdog {
 export const startWatchdog = ({
     pingMs = WATCHDOG_PING_MS,
     limitMs = WATCHDOG_STALL_MS,
-    jumpMs = WALL_JUMP_MS,
-}: { readonly pingMs?: number; readonly limitMs?: number; readonly jumpMs?: number } = {}): Watchdog => {
+}: { readonly pingMs?: number; readonly limitMs?: number } = {}): Watchdog => {
     const worker = new Worker(WORKER_SOURCE, {
         eval: true,
-        workerData: { limitMs, checkMs: Math.min(pingMs, limitMs), jumpMs, afterSleepMs: AFTER_SLEEP_MS },
+        workerData: { limitMs, checkMs: Math.min(pingMs, limitMs), jumpMs: WALL_JUMP_MS, afterSleepMs: AFTER_SLEEP_MS },
     });
-    worker.unref();
     // What a pause was, asked one at a time: a second pause while the first is being asked about (a machine still
     // paging) is said by its own line above and not asked about again.
     let asking = false;
@@ -148,15 +145,14 @@ export const startWatchdog = ({
                 asking = false;
             });
     });
+    // After the listener: under Bun attaching one refs the Worker again, and an agent that returns early (rolled back, or
+    // another one already running here) then never exits.
+    worker.unref();
     // allow(product-polling): the heartbeat the watchdog Worker waits for: its absence is the stall
     // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a Worker's postMessage, which takes no origin
     const ping = setInterval(() => worker.postMessage(0), pingMs);
     ping.unref();
     return {
-        stop: () => {
-            clearInterval(ping);
-            void worker.terminate();
-        },
         // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a Worker's postMessage, which takes no origin
         record: (record) => worker.postMessage(record),
     };

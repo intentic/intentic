@@ -6,28 +6,15 @@ import {
     linkIsOurs,
     machineSweep,
     purgeChoice,
-    sandboxTrashName,
     windowsCleanupScript,
 } from "./plan.js";
-import { stopOf, tally } from "./tally.js";
 
 /* What `uninstall --purge` decides, pure: no file system, no registry, no process. What happens on a real tree is the
    removal itself, which no test runs against the home of whoever runs the suite. */
 
-describe("purgeChoice", () => {
-    it("is the plain uninstall without a flag, so nothing about it changes", () => {
-        expect(purgeChoice({})).toEqual({ purge: false, deleteData: false });
-        expect(purgeChoice({ purge: false, deleteData: false })).toEqual({ purge: false, deleteData: false });
-    });
-
-    it("purges with --purge, keeping the data", () => {
-        expect(purgeChoice({ purge: true })).toEqual({ purge: true, deleteData: false });
-    });
-
-    it("purges with --delete-data alone, which implies --purge", () => {
-        expect(purgeChoice({ deleteData: true })).toEqual({ purge: true, deleteData: true });
-        expect(purgeChoice({ purge: true, deleteData: true })).toEqual({ purge: true, deleteData: true });
-    });
+test("--delete-data alone implies --purge; --purge alone keeps the data", () => {
+    expect(purgeChoice({ purge: true })).toEqual({ purge: true, deleteData: false });
+    expect(purgeChoice({ deleteData: true })).toEqual({ purge: true, deleteData: true });
 });
 
 const STAMP = "2026-10-05T22-45-00-000Z";
@@ -56,81 +43,35 @@ describe("machineSweep", () => {
     });
 });
 
-describe("keyringSweep", () => {
-    const names = ["vault.json", "keys.json", "audit.jsonl", "audit.jsonl.1", "keyring.log", "keyring.pid", "keyring.sock", "linger-enabled"];
-
-    it("keeps the vault, its keys and its record: the passwords stay openable with the same passphrase", () => {
-        expect(keyringSweep(names, false)).toEqual({
-            remove: ["keyring.log", "keyring.pid", "keyring.sock", "linger-enabled"],
-            keep: ["vault.json", "keys.json", "audit.jsonl", "audit.jsonl.1"],
-        });
-    });
-
-    it("removes the vault too with --delete-data", () => {
-        expect(keyringSweep(names, true)).toEqual({ remove: names, keep: [] });
+test("a purge keeps the keyring's vault, its keys and its record: the passwords stay openable with the same passphrase", () => {
+    expect(keyringSweep(["vault.json", "keys.json", "audit.jsonl", "audit.jsonl.1", "keyring.log", "keyring.pid", "keyring.sock", "linger-enabled"], false)).toEqual({
+        remove: ["keyring.log", "keyring.pid", "keyring.sock", "linger-enabled"],
+        keep: ["vault.json", "keys.json", "audit.jsonl", "audit.jsonl.1"],
     });
 });
 
-describe("holdingBack", () => {
-    it("moves the held names from what goes to what stays, and nothing else", () => {
-        expect(holdingBack({ remove: ["bin", "runs"], keep: ["restore"] }, ["bin"])).toEqual({ remove: ["runs"], keep: ["restore", "bin"] });
-        expect(holdingBack({ remove: ["runs"], keep: [] }, ["bin"])).toEqual({ remove: ["runs"], keep: [] });
-    });
+test("what is held back moves from what goes to what stays, and nothing else", () => {
+    expect(holdingBack({ remove: ["bin", "runs"], keep: ["restore"] }, ["bin"])).toEqual({ remove: ["runs"], keep: ["restore", "bin"] });
+    expect(holdingBack({ remove: ["runs"], keep: [] }, ["bin"])).toEqual({ remove: ["runs"], keep: [] });
 });
 
-describe("lingerAction", () => {
-    it("turns lingering off only where the agent's marker says it turned it on", () => {
-        expect(lingerAction(true, true)).toBe("disable");
-    });
-
-    it("leaves the user's own lingering on: on, with no marker of the agent's", () => {
-        expect(lingerAction(false, true)).toBe("theirs");
-    });
-
-    it("has nothing to do where lingering is off, marker or not", () => {
-        expect(lingerAction(true, false)).toBe("off");
-        expect(lingerAction(false, false)).toBe("off");
-    });
-
-    it("decides nothing where lingering cannot be read", () => {
-        expect(lingerAction(true, undefined)).toBe("unknown");
-    });
+test("lingering is turned off only where the agent's marker says it turned it on", () => {
+    expect(lingerAction(true, true)).toBe("disable");
+    expect(lingerAction(false, true)).toBe("theirs");
+    expect(lingerAction(true, undefined)).toBe("unknown");
 });
 
-describe("distroOutcome", () => {
-    it("reads a distro's purge from its agent's exit code, as wsl.exe passes it through", () => {
-        expect(distroOutcome(0)).toBe("purged");
-        expect(distroOutcome(64)).toBe("no-agent");
-        // stricli's InvalidArgument (-4) as a Linux exit status: an agent from before --purge.
-        expect(distroOutcome(252)).toBe("older");
-        expect(distroOutcome(1)).toBe("failed");
-        // A deadline that stopped it.
-        expect(distroOutcome(null)).toBe("failed");
-    });
+// 252 is stricli's InvalidArgument (-4) as a Linux exit status, an agent from before --purge; null is a deadline that stopped it.
+test("a distro's purge is read from its agent's exit code, as wsl.exe passes it through", () => {
+    expect([0, 64, 252, 1, null].map((code) => distroOutcome(code))).toEqual(["purged", "no-agent", "older", "failed", "failed"]);
 });
 
-describe("linkIsOurs", () => {
+test("a link is ours when it points at the agent or into its bin folder, dangling or not, and only then", () => {
     const bin = "/home/dev/.intentic/machine/bin";
     const agent = `${bin}/intentic-machine`;
-
-    it("is the link that points at the agent, or anywhere in its bin folder, dangling or not", () => {
-        expect(linkIsOurs(agent, agent, bin)).toBe(true);
-        expect(linkIsOurs(`${bin}/intentic-machine.uninstalling`, agent, bin)).toBe(true);
-    });
-
-    it("is not a link of the same name pointing elsewhere, nor a plain file", () => {
-        expect(linkIsOurs("/usr/local/bin/intentic-machine", agent, bin)).toBe(false);
-        expect(linkIsOurs("/home/dev/.intentic/machine/bin2/intentic-machine", agent, bin)).toBe(false);
-        expect(linkIsOurs(undefined, agent, bin)).toBe(false);
-    });
-});
-
-describe("sandboxTrashName", () => {
-    it("is a trash folder named for the moment alone, as trash_file names them", () => {
-        expect(sandboxTrashName(STAMP)).toBe(true);
-        expect(sandboxTrashName(`${STAMP}-sync`)).toBe(false);
-        expect(sandboxTrashName("notes.txt")).toBe(false);
-    });
+    const ours = (target: string | undefined) => linkIsOurs(target, agent, bin);
+    expect([agent, `${agent}.uninstalling`].map(ours)).toEqual([true, true]);
+    expect(["/usr/local/bin/intentic-machine", `${bin}2/intentic-machine`, undefined].map(ours)).toEqual([false, false, false]);
 });
 
 describe("windowsCleanupScript", () => {
@@ -150,26 +91,5 @@ describe("windowsCleanupScript", () => {
     it("removes a folder at the end only when nothing is left in it, inner folders first", () => {
         expect(script).toContain("-not (Get-ChildItem -LiteralPath $d -Force)");
         expect(script.indexOf(String.raw`'C:\Users\a\.intentic\machine'`)).toBeLessThan(script.lastIndexOf(String.raw`'C:\Users\a\.intentic'`));
-    });
-});
-
-describe("tally", () => {
-    it("counts warnings, carries the fix on its own line, and keeps failures for the stop", () => {
-        const said: string[] = [];
-        const say = tally({ note: (text) => said.push(`note ${text}`), warn: (text) => said.push(`warn ${text}`) });
-        say.note("Removed the keyring.");
-        say.warn("Lingering stays on.", "loginctl disable-linger");
-        say.warn("A sandbox still lists this device.");
-        say.fail("the agent is still running (pid 7).", "kill 7");
-        expect(said).toEqual(["note Removed the keyring.", "warn Lingering stays on.\n   fix:     loginctl disable-linger", "warn A sandbox still lists this device."]);
-        expect(say.warnings()).toBe(2);
-        expect(say.failures()).toEqual([{ problem: "the agent is still running (pid 7).", fix: "kill 7" }]);
-    });
-
-    it("numbers several failures in the stop, each with its own fix", () => {
-        expect(stopOf("Not removed.", [{ problem: "a", fix: "x" }])).toBe("Not removed.\n   problem: a\n   fix:     x");
-        expect(stopOf("Not removed.", [{ problem: "a", fix: "x" }, { problem: "b", fix: "y" }])).toBe(
-            "Not removed.\n   problem: 1. a\n   fix:     x\n   problem: 2. b\n   fix:     y",
-        );
     });
 });

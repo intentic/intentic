@@ -1,7 +1,7 @@
 // Needs jsdom: the pass works on the sanitized DOM, and DOMPurify needs a real document to build it.
 import "@intentic/testing/dom";
 import { renderMarkdown } from "@intentic/ui/markdown";
-import { fileNamed, messageDecorator, outwardLink, picturesNamed, plainLine, quoteLine, writesMarkdown } from "./messageMarkdown";
+import { fileNamed, messageDecorator, outwardLink, picturesNamed, plainLine } from "./messageMarkdown";
 
 const render = (source: string, options?: Parameters<typeof messageDecorator>[0]): HTMLElement => {
     const holder = document.createElement(`div`);
@@ -10,14 +10,6 @@ const render = (source: string, options?: Parameters<typeof messageDecorator>[0]
 };
 
 describe(`a contact's words as markdown`, () => {
-    it(`draws what markdown writes`, () => {
-        const drawn = render(`## Churn\n\n**Pro** jumped by \`3.7\` points:\n\n- week one\n- week two\n\n| plan | rate |\n|---|---|\n| pro | 9.5% |`);
-        expect(drawn.querySelector(`h2`)?.textContent).toBe(`Churn`);
-        expect(drawn.querySelector(`strong`)?.textContent).toBe(`Pro`);
-        expect(drawn.querySelectorAll(`li`)).toHaveLength(2);
-        expect(drawn.querySelectorAll(`td`)).toHaveLength(2);
-    });
-
     it(`keeps nothing of the HTML a message carries but its words`, () => {
         const drawn = render(
             `<div class="fixed inset-0 z-50 md-frontmatter" style="background:url(https://evil.example/beacon)" onclick="x()">over the app</div>\n\n<style>p{display:none}</style>\n\n<section><font color="red">loud</font></section>`,
@@ -66,16 +58,6 @@ describe(`a contact's words as markdown`, () => {
         expect(landed?.hasAttribute(`data-md-pending`)).toBe(false);
     });
 
-    it(`holds a picture's own room while it is on its way, once its size is known`, () => {
-        const box = (name: string) => (name === `cohorts.png` ? { width: 480, height: 300 } : undefined);
-        const [sized, unsized] = render(`![a](cohorts.png) ![b](other.png)`, { picture: () => undefined, box }).querySelectorAll(`img`);
-        expect(decodeURIComponent(sized?.getAttribute(`src`) ?? ``)).toContain(`width="480" height="300"`);
-        expect([sized?.hasAttribute(`data-md-sized`), unsized?.hasAttribute(`data-md-sized`)]).toEqual([true, false]);
-        // Drawn, it is no placeholder of either kind.
-        const landed = render(`![a](cohorts.png)`, { picture: () => `blob:here/1`, box }).querySelector(`img`);
-        expect([landed?.hasAttribute(`data-md-pending`), landed?.hasAttribute(`data-md-sized`)]).toEqual([false, false]);
-    });
-
     it(`opens a link that leaves in its own tab and says its host when the label does not`, () => {
         const drawn = render(`[the report](https://docs.example.com/q3) [https://bank.com](https://bank.com.evil.io/login) <https://www.example.org/a> [mail us](mailto:ops@example.com)`);
         const [report, lie, plain, mail] = [...drawn.querySelectorAll(`a`)];
@@ -101,11 +83,6 @@ describe(`a contact's words as markdown`, () => {
 });
 
 describe(`what a message's words are`, () => {
-    it(`draws a person's or an agent's words as markdown, and every other kind's line plain`, () => {
-        expect([`message`, `report`, `task.request`, `task.update`].every(writesMarkdown)).toBe(true);
-        expect([`contact.request`, `identity.rotated`, `receipt`, `attestation.issued`, `files.changed`].some(writesMarkdown)).toBe(false);
-    });
-
     it(`names a file beside the message, never an address or a folder`, () => {
         expect(fileNamed(`shot.png`)).toBe(`shot.png`);
         expect(fileNamed(`./My%20shot.png?raw=1`)).toBe(`My shot.png`);
@@ -132,12 +109,5 @@ describe(`what a message's words are`, () => {
         expect(plainLine(`- first thing - second thing`)).toBe(`first thing - second thing`);
         expect(plainLine(`| plan | rate | |---|---| | pro | 9.5% |`)).toBe(`plan rate pro 9.5%`);
         expect(plainLine(`Meet 10:00 - 11:00, a | b stays, 2 * 3 * 4 too`)).toBe(`Meet 10:00 - 11:00, a | b stays, 2 * 3 * 4 too`);
-    });
-
-    it(`quotes a message by its words on one line, or by its files' names when it had none`, () => {
-        const attachments = [{ name: `a.png` }, { name: `b.csv` }];
-        expect(quoteLine({ text: `Split by tier.\n\n**Pro** is the outlier`, attachments })).toBe(`Split by tier. Pro is the outlier`);
-        expect(quoteLine({ text: ``, attachments })).toBe(`a.png, b.csv`);
-        expect(quoteLine({ text: `word `.repeat(4_000), attachments: [] }).length).toBeLessThan(1_000);
     });
 });

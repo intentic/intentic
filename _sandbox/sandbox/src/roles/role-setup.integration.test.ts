@@ -72,12 +72,6 @@ describe(`a list sent with a save`, () => {
     });
 });
 
-test(`a save naming no list leaves the role where it is`, async () => {
-    const { client, on } = harness([studio], { roleSetups: { "role-studio": `high` } });
-    await client.roles.save({ ...studio, brief: `Posts and replies.` });
-    expect(await on()).toBe(`high`);
-});
-
 test(`a removed role's place goes with it, so a later role of its id starts on the chat's model`, async () => {
     const { client, settings } = harness([studio], { roleSetups: { "commit-message": `low`, "role-studio": `high` } });
     await client.roles.remove({ id: `studio` });

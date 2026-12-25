@@ -1,42 +1,27 @@
 import { indexAmong, moveEntry } from "./tab-order.js";
 
-const tabs = (...entries: readonly (readonly [string, boolean])[]): Map<string, { open: boolean }> =>
-    new Map(entries.map(([id, open]) => [id, { open }]));
 const isOpen = (tab: { open: boolean }): boolean => tab.open;
+// A strip as its ids in order, a closed tab the window still holds in capitals.
+const strip = (ids: string): Map<string, { open: boolean }> => new Map([...ids].map((id) => [id, { open: id === id.toLowerCase() }]));
 
-describe("a window's tabs in its strip's order", () => {
-    test("a tab moves to the place asked for, the others keeping their order", () => {
-        const order = tabs(["a", true], ["b", true], ["c", true], ["d", true]);
-        expect(moveEntry(order, "d", 1)).toBe(true);
-        expect([...order.keys()]).toEqual(["a", "d", "b", "c"]);
-        expect(moveEntry(order, "a", 3)).toBe(true);
-        expect([...order.keys()]).toEqual(["d", "b", "c", "a"]);
-        expect(moveEntry(order, "c", 0)).toBe(true);
-        expect([...order.keys()]).toEqual(["c", "d", "b", "a"]);
-    });
+test.each<[string, string, number, string]>([
+    ["abcd", "d", 1, "adbc"],
+    ["abcd", "a", 3, "bcda"],
+    ["abcd", "c", 0, "cabd"],
+    // A place past the end is the end, and before the start is the start.
+    ["abc", "a", 99, "bca"],
+    ["bca", "a", -4, "abc"],
+    // Places count only the open tabs: a closed one is stepped over.
+    ["aXbc", "c", 1, "aXcb"],
+    // To where it already is, or a tab not there: nothing changes.
+    ["ab", "b", 1, "ab"],
+    ["ab", "z", 0, "ab"],
+])("in the strip %s, moving %s to %i leaves %s", (before, id, place, after) => {
+    const order = strip(before);
+    expect(moveEntry(order, id, place, isOpen)).toBe(before !== after);
+    expect([...order.keys()].join("")).toBe(after);
+});
 
-    test("a place past the end is the end, and before the start is the start", () => {
-        const order = tabs(["a", true], ["b", true], ["c", true]);
-        expect(moveEntry(order, "a", 99)).toBe(true);
-        expect([...order.keys()]).toEqual(["b", "c", "a"]);
-        expect(moveEntry(order, "a", -4)).toBe(true);
-        expect([...order.keys()]).toEqual(["a", "b", "c"]);
-    });
-
-    test("places count only the open tabs: a closed one the window still holds is stepped over", () => {
-        const order = tabs(["a", true], ["x", false], ["b", true], ["c", true]);
-        expect(moveEntry(order, "c", 1, isOpen)).toBe(true);
-        expect([...order.keys()]).toEqual(["a", "x", "c", "b"]);
-        expect(indexAmong(order, "c", isOpen)).toBe(1);
-        expect(indexAmong(order, "b", isOpen)).toBe(2);
-        expect(indexAmong(order, "x", isOpen)).toBe(-1);
-    });
-
-    test("a move to where it already is, or of a tab not there, changes nothing", () => {
-        const order = tabs(["a", true], ["b", true]);
-        expect(moveEntry(order, "b", 1)).toBe(false);
-        expect(moveEntry(order, "nobody", 0)).toBe(false);
-        expect([...order.keys()]).toEqual(["a", "b"]);
-        expect(indexAmong(order, "nobody")).toBe(-1);
-    });
+test("a tab's place is counted among the open ones", () => {
+    expect(["b", "X", "z"].map((id) => indexAmong(strip("aXbc"), id, isOpen))).toEqual([1, -1, -1]);
 });

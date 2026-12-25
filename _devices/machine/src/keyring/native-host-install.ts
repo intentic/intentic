@@ -122,7 +122,7 @@ const launcherFile = (place: NativeHostPlace): string => join(place.bin, place.p
 const linuxManifest = (place: NativeHostPlace, browser: BrowserPlace): string => join(place.home, ".config", browser.linuxConfig, "NativeMessagingHosts", `${KEYRING_NATIVE_HOST}.json`);
 
 /** The browsers this user has run here. */
-const installedBrowsers = (place: NativeHostPlace = herePlace()): BrowserPlace[] =>
+const installedBrowsers = (place: NativeHostPlace): BrowserPlace[] =>
     BROWSERS.filter((browser) => existsSync(place.platform === "win32" ? join(place.localAppData, browser.windowsData) : join(place.home, ".config", browser.linuxConfig)));
 
 const reg = async (args: readonly string[]): Promise<{ readonly ok: boolean; readonly out: string }> => {

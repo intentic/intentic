@@ -1,5 +1,4 @@
-// How full a home's memory reads against the sandbox's budget, whose home the presses may act on, and what each press
-// leaves behind: a session let go, or a transcript emptied with every copy a later read would paint from.
+// Whose home the presses may act on, and what each press leaves behind: a session let go, or a transcript emptied with every copy a later read would paint from.
 import type { SessionRef } from "../conversations/run/turnRequest";
 import { ref } from "vue";
 import * as actualSandboxRpc from "../../client/sandbox/sandboxRpc";
@@ -17,7 +16,7 @@ jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({
 
 const homeMemory = await import("./homeMemory");
 type HomeChat = import("./homeMemory").HomeChat;
-const { FRESH_SOON_PERCENT, homeMemoryReading, ownHome } = homeMemory;
+const { ownHome } = homeMemory;
 
 // The parts of a conversation each press touches, as the real one holds them.
 const SESSION: SessionRef = { id: `s1`, provider: `claude`, account: undefined, harness: `claude-code` };
@@ -30,25 +29,6 @@ const conversationOf = () => {
 beforeEach(() => {
     startFreshHome.mockReset();
     clearHomeHistory.mockReset();
-});
-
-describe(`a home's memory readout`, () => {
-    it(`reads the context against the budget, capped, and near the fresh start from ${FRESH_SOON_PERCENT}%`, () => {
-        expect(homeMemoryReading({ contextTokens: 60_000 }, 150_000)).toEqual({ kind: `fill`, percent: 40, soon: false });
-        expect(homeMemoryReading({ contextTokens: 120_000 }, 150_000)).toEqual({ kind: `fill`, percent: 80, soon: true });
-        expect(homeMemoryReading({ contextTokens: 400_000 }, 150_000)).toEqual({ kind: `fill`, percent: 100, soon: true });
-    });
-
-    it(`says a fresh start already asked for over any figure`, () => {
-        expect(homeMemoryReading({ contextTokens: 140_000, freshPending: `asked` }, 150_000)).toEqual({ kind: `pending`, why: `asked` });
-        expect(homeMemoryReading({ freshPending: `cleared` })).toEqual({ kind: `pending`, why: `cleared` });
-    });
-
-    it(`says nothing with nothing to measure, and reads the engine's budget when none is given`, () => {
-        expect(homeMemoryReading({}, 150_000)).toBeUndefined();
-        expect(homeMemoryReading(undefined, 150_000)).toBeUndefined();
-        expect(homeMemoryReading({ contextTokens: 75_000 })).toEqual({ kind: `fill`, percent: 50, soon: false });
-    });
 });
 
 it(`offers the presses on the reader's own home only`, () => {

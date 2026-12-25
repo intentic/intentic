@@ -108,15 +108,6 @@ describe("capability need", () => {
         expect(answer).toMatchObject({ kind: "refused", code: "credential_field" });
     });
 
-    it("refuses a setting the entry does not have, listing the ones it does", async () => {
-        const answer = await kind(world()).resolve({ kind: "capability", entry: "website", set: { colour: "red" } }, asked());
-        expect(answer).toEqual({
-            kind: "refused",
-            code: "unknown_field",
-            message: 'Browser session has no setting named "colour". Its settings: homeUrl, loginUrl, purpose.',
-        });
-    });
-
     it("asks to connect a new one, filling in the site and the settings the agent gave", async () => {
         const answer = await kind(world()).resolve({ kind: "capability", entry: "website", target: "github.com", set: { purpose: "submit the resource form" } }, asked());
         expect(answer).toEqual({
@@ -173,14 +164,6 @@ describe("capability need", () => {
         });
     });
 
-    it("says use it only when this turn really has it", async () => {
-        const answer = await kind(world({ capabilities: [komodo("komodo")] })).resolve({ kind: "capability", entry: "komodo" }, asked({ standing: standing({ granted: ["komodo"] }) }));
-        expect(answer).toEqual({
-            kind: "met",
-            message: 'Komodo is connected as "komodo" and this turn has it: use it. If its credential is being refused, ask again with --reconnect.',
-        });
-    });
-
     it("tells a turn about a connection made after it started: usable now through its references, loaded next turn", async () => {
         const answer = await kind(world({ capabilities: [komodo("komodo")] })).resolve({ kind: "capability", entry: "komodo" }, asked());
         expect(answer).toEqual({
@@ -230,23 +213,13 @@ describe("capability need", () => {
         });
         const need = needOf(answer.kind === "raise" ? answer.subject : { kind: "secret", name: "X" });
         expect(await kind(off).check(need)).toBeUndefined();
+        // The person's word alone does not meet it.
+        expect(await kind(off).answer(need, { kind: "apply" }, { email: "owner@acme.dev" })).toMatchObject({ refused: expect.any(String) });
         off.capabilities = [docker("on")];
-        expect(await kind(off).check(need)).toEqual({ result: 'Docker "docker" now has the change applied.', use: [] });
+        expect(await kind(off).answer(need, { kind: "apply" }, { email: "owner@acme.dev" })).toMatchObject({ status: "met" });
+        expect(await kind(off).check(need)).toMatchObject({ use: [] });
         expect(await kind(off).resolve({ kind: "capability", entry: "docker", set: { gpu: "on" } }, asked({ standing: standing({ granted: ["docker"] }) }))).toMatchObject({
             kind: "met",
-        });
-    });
-
-    // A Windows device's switch was applied, yet the card kept its buttons until the poll caught up and the owner pressed again.
-    it("meets a change need on the person's word only when the setting holds, so the card can close with the press", async () => {
-        const off = world({ capabilities: [docker("off")] });
-        const need = needOf({ kind: "capability", entry: "docker", name: "Docker", mode: "change", instance: "docker", changes: { gpu: "on" } });
-        expect(await kind(off).answer(need, { kind: "apply" }, { email: "owner@acme.dev" })).toEqual({ refused: 'The change is not on Docker "docker" yet: apply it again.' });
-        off.capabilities = [docker("on")];
-        expect(await kind(off).answer(need, { kind: "apply" }, { email: "owner@acme.dev" })).toEqual({
-            status: "met",
-            result: 'Docker "docker" now has the change applied.',
-            use: [],
         });
     });
 

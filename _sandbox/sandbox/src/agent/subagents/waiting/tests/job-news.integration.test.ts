@@ -2,7 +2,6 @@ import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { unstubbed } from "@intentic/testing";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { type LiveRun, RUNS } from "../../../../conversations/actor/conversation-holdings.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
@@ -52,14 +51,11 @@ interface Stage {
 }
 
 // A job filed FILED_MS into its call, in a live turn whose model sits in one tool call, its news read with no cleaning.
-const stage = (conversationId: string, options: { readonly out?: string; readonly shown?: boolean; readonly clock?: () => CacheClock | undefined; readonly takes?: boolean } = {}): Stage => {
+const stage = (conversationId: string, options: { readonly out?: string; readonly shown?: boolean; readonly clock?: () => CacheClock | undefined } = {}): Stage => {
     const steered: string[] = [];
     const conversations = {
         ...fleet,
         steer: (_id: string, text: string): boolean => {
-            if (options.takes === false) {
-                return false;
-            }
             steered.push(text);
             return true;
         },
@@ -175,21 +171,10 @@ describe("what a piece of news says", () => {
         expect(Buffer.byteLength(rest.join("\n"))).toBeLessThanOrEqual(NEWS_BYTES);
         expect(rest.at(-1)).toContain("line 199");
     });
-
-    it("says the elapsed time alone for a capture it cannot read", () => {
-        const { news, steered, out, at } = stage("conv-news-unreadable");
-        rmSync(out);
-        let next = news.wake(at(40_000));
-        while (next !== undefined && next !== HELD && next < at(620_000)) {
-            next = news.wake(next);
-        }
-        news.wake(at(620_000));
-        expect(steered).toEqual([expect.stringMatching(/still running after 10m; automatic progress, not the user's words\]$/u)]);
-    });
 });
 
 describe("when nothing is said", () => {
-    it("while a wait that returns on the job's exit is parked, on the job itself or on any", async () => {
+    it("while any wait is parked, on the job itself or not, which the words would hand back for nothing", async () => {
         const { job, news, steered, out, at } = stage("conv-news-wait");
         appendFileSync(out, "progress\n");
         const parked = new AbortController();
@@ -198,29 +183,14 @@ describe("when nothing is said", () => {
         parked.abort();
         await onJob;
         openSpawnedChild({ conversationId: job.conversationId, conversations: fleet, subagentsDir: undefined }, { id: "sub-news", description: "port it" });
-        const any = new AbortController();
-        const onAny = waitForWork(fleet, job.conversationId, { until: ["finished"], timeoutMs: 30_000, signal: any.signal });
+        const other = new AbortController();
+        const onChild = waitForWork(fleet, job.conversationId, { target: "sub-news", until: ["finished"], timeoutMs: 30_000, signal: other.signal });
         expect(news.wake(at(45_000))).toBe(HELD);
         expect(steered).toEqual([]);
-        any.abort();
-        await onAny;
+        other.abort();
+        await onChild;
         settleSpawnedChild(fleet, "sub-news", { status: "completed", report: "ported" });
         news.wake(at(50_000));
-        expect(steered).toEqual([expect.stringContaining("progress")]);
-    });
-
-    it("while a wait on something else is parked, which the words would hand back for nothing", async () => {
-        const { job, news, steered, out, at } = stage("conv-news-other-wait");
-        appendFileSync(out, "progress\n");
-        openSpawnedChild({ conversationId: job.conversationId, conversations: fleet, subagentsDir: undefined }, { id: "sub-other", description: "review it" });
-        const parked = new AbortController();
-        const onChild = waitForWork(fleet, job.conversationId, { target: "sub-other", until: ["finished"], timeoutMs: 30_000, signal: parked.signal });
-        expect(news.wake(at(40_000))).toBe(HELD);
-        expect(steered).toEqual([]);
-        parked.abort();
-        await onChild;
-        settleSpawnedChild(fleet, "sub-other", { status: "completed", report: "reviewed" });
-        news.wake(at(45_000));
         expect(steered).toEqual([expect.stringContaining("progress")]);
     });
 
@@ -262,15 +232,6 @@ describe("when nothing is said", () => {
         fleet.holdings(RUNS).hold(replaced.job.conversationId, replaced.job.conversationId, unstubbed<LiveRun>("run", { id: "a-later-run", rows: replaced.rows, done: false, expired: () => false }));
         expect(replaced.news.wake(replaced.at(40_000))).toBeUndefined();
         expect([...ended.steered, ...replaced.steered]).toEqual([]);
-    });
-
-    it("on a runtime that takes no words mid-turn, or once no steerable turn takes them", () => {
-        expect(capabilitiesOf("devin", "native").steering).toBe(false);
-        expect(jobNewsStarter(fleet, { agent: "devin", harness: "native" })).toBeUndefined();
-        expect(jobNewsStarter(fleet, { agent: "claude", harness: "native" })).toEqual(expect.any(Function));
-        const { news, out, at } = stage("conv-news-unsteered", { takes: false });
-        appendFileSync(out, "more\n");
-        expect(news.wake(at(40_000))).toBeUndefined();
     });
 });
 

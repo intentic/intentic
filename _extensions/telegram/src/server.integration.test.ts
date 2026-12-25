@@ -49,27 +49,21 @@ describe("the wake door", () => {
         expect(extension.calls.map(({ line }) => line).filter((line) => line.includes("/listeners/"))).toEqual(["GET /listeners/telegram/state"]);
     });
 
-    test("refuses a secret the bot's token did not make, and a call with no secret at all", async () => {
+    test("refuses a secret the bot's token did not make, a call with none, and a time it cannot tell which bots it serves", async () => {
         const extension = await withCards([TOKEN]);
         await extension.activate({ activateServer });
         expect((await deliver(extension, webhookSecret("123456789:a-replaced-token"))).status).toBe(403);
-        expect((await deliver(extension, "123456789_guessed")).status).toBe(403);
         expect((await deliver(extension)).status).toBe(401);
+        const down = await fakeExtensionApi({ manifest, daemon: () => new Response("down", { status: 502 }) });
+        opened.push(down);
+        await down.activate({ activateServer });
+        expect((await deliver(down, webhookSecret(TOKEN))).status).toBe(503);
     });
 
     test("tells Telegram to stop calling for a bot no card here holds any more", async () => {
         const extension = await withCards([TOKEN]);
         await extension.activate({ activateServer });
-        const answered = await deliver(extension, webhookSecret("555:a-removed-bot"));
-        expect(answered.status).toBe(200);
-        expect(await answered.json()).toEqual({ method: "deleteWebhook" });
-    });
-
-    test("asks Telegram to try again when it cannot tell which bots it serves", async () => {
-        const extension = await fakeExtensionApi({ manifest, daemon: () => new Response("down", { status: 502 }) });
-        opened.push(extension);
-        await extension.activate({ activateServer });
-        expect((await deliver(extension, webhookSecret(TOKEN))).status).toBe(503);
+        expect(await (await deliver(extension, webhookSecret("555:a-removed-bot"))).json()).toEqual({ method: "deleteWebhook" });
     });
 });
 

@@ -1,3 +1,4 @@
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEV_VERSION } from "@intentic/sandbox-contract/state/versions";
@@ -58,8 +59,7 @@ test("the restart waits for the pass under way", async () => {
     await Promise.resolve();
     expect(exits()).toBe(0);
     release();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(exits()).toBe(1);
+    await waitFor(() => expect(exits()).toBe(1), SETTLES);
 });
 
 // What systemd does with a service that keeps stopping, start by start: the process it starts is the one asking here.
@@ -84,8 +84,7 @@ test("a release that keeps stopping is put back to the copy kept, and never take
     await again.updater.check();
     expect(again.fetched).toEqual([]);
     again.updater.heard("1.470.0");
-    await Bun.sleep(20);
-    expect(readFileSync(again.binary, "utf8")).toBe("v1.470.0");
+    await waitFor(() => expect(readFileSync(again.binary, "utf8")).toBe("v1.470.0"), SETTLES);
 });
 
 test("a service systemd stopped three times is no crash", async () => {

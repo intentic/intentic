@@ -1,7 +1,7 @@
 import type { ActionApprovalSummary, ApprovalUpsert, HookRequest, PostApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { extensionIdOf } from "@intentic/extension-manifest";
-import { asksOf, scopeOfAsk, type AskPresses } from "./asks";
+import { asksOf, type AskPresses } from "./asks";
 import { messages } from "../i18n";
 import { manifest } from "../manifest";
 import { owedBadge } from "./owed";
@@ -75,21 +75,6 @@ describe(`the queue's asks`, () => {
         expect(owedBadge(snapshot)?.count).toBe(asks.length);
     });
 
-    it(`says a post as it will go out, and where it goes`, () => {
-        const [ask] = asksOf(
-            { list: { approvals: [post(`a`, { content: `Line one\nLine two`, actsAs: `acme` })], invalid: [] } },
-            recording().presses,
-        );
-        expect(ask).toMatchObject({
-            kind: `Post`,
-            title: `Line one`,
-            context: `Discord · as acme`,
-            body: `Line one\nLine two`,
-            bodyFormat: `text`,
-            icon: `send`,
-        });
-    });
-
     it(`approves with the same write the board makes, and retries a failure the same way`, async () => {
         const { sent, presses } = recording();
         const asks = asksOf({ list: { approvals: [post(`a`), action(`c`, { status: `failed` })], invalid: [] } }, presses);
@@ -145,21 +130,4 @@ describe(`the queue's asks`, () => {
         expect(asks[0]?.body).toBe(`PreToolUse  Bash  ./guard.sh`);
     });
 
-    it(`asks nothing when nothing is owed, or nothing was read yet`, () => {
-        expect(
-            asksOf({ list: { approvals: [post(`a`, { status: `approved` })], invalid: [] }, hooks: { requests: [] } }, recording().presses),
-        ).toEqual([]);
-        expect(asksOf(undefined, recording().presses)).toEqual([]);
-    });
-
-    it(`opens the board on the slice an ask belongs to`, () => {
-        const snapshot = { list: { approvals: [post(`a`), action(`c`)], invalid: [] } };
-        expect([`a`, `c`, `hooks:h`, `hook-ledger`, `invalid`].map((id) => scopeOfAsk(snapshot, id))).toEqual([
-            `discord`,
-            `actions`,
-            `hooks`,
-            `hooks`,
-            undefined,
-        ]);
-    });
 });

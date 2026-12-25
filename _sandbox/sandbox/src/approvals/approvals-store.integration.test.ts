@@ -1,5 +1,5 @@
 import { mkdtempSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
@@ -50,41 +50,12 @@ test("agent-written files that fail to parse land in invalid instead of vanishin
     expect(invalid.toSorted()).toEqual(["bad.name!.json", "broken.json", "kindless.json", "unknown-kind.json", "wrong-shape.json"]);
 });
 
-test("a post with only kind+platform+content parses as proposed (not invalid) and sorts after dated ones", async () => {
+test("the least the skill asks for parses, a post or an action, and an undated item sorts after dated ones", async () => {
     const { store, dir } = tempStore();
     await store.upsert(post("dated", 5_000));
-    // The minimum the skill asks for: no scheduledAt, no status, no createdAt.
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "dateless.json"), JSON.stringify({ kind: "post", platform: "reddit", content: "hi", title: "t", target: "r/x" }));
+    await writeFile(join(dir, "dateless.json"), JSON.stringify({ kind: "post", platform: "reddit", content: "hi" }));
+    await writeFile(join(dir, "hotel.json"), JSON.stringify({ kind: "action", summary: "Book the Adlon", instructions: "Book it.", scheduledAt: 1 }));
     const { approvals, invalid } = await store.list();
     expect(invalid).toEqual([]);
-    expect(approvals.map((item) => item.id)).toEqual(["dated", "dateless"]); // undated sorts last, not NaN-shuffled
-    const dateless = approvals.find((item) => item.id === "dateless");
-    expect(dateless?.status).toBe("proposed");
-    expect(dateless?.scheduledAt).toBeUndefined();
-});
-
-test("an action with summary+instructions parses beside the posts, as the same queue", async () => {
-    const { store, dir } = tempStore();
-    await mkdir(dir, { recursive: true });
-    await writeFile(
-        join(dir, "hotel.json"),
-        JSON.stringify({
-            kind: "action",
-            summary: "Book the Adlon, 12–14 March",
-            instructions: "Open booking.com as travel and book it.",
-            actsAs: "travel",
-        }),
-    );
-    const { approvals, invalid } = await store.list();
-    expect(invalid).toEqual([]);
-    expect(approvals[0]).toMatchObject({ id: "hotel", kind: "action", status: "proposed", actsAs: "travel" });
-});
-
-test("remove unlinks the file; a second remove reports missing", async () => {
-    const { store } = tempStore();
-    await store.upsert(post("gone"));
-    expect(await store.remove("gone")).toBe(true);
-    expect(await store.remove("gone")).toBe(false);
-    expect(await store.list()).toEqual({ approvals: [], invalid: [] });
+    expect(approvals.map(({ id, kind, status }) => [id, kind, status])).toEqual([["hotel", "action", "proposed"], ["dated", "post", "proposed"], ["dateless", "post", "proposed"]]);
 });

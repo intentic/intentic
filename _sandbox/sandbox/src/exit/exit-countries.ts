@@ -1,7 +1,7 @@
-import { type ExitPoint, TOR_EXIT_COUNTRIES, VPNGATE_EXIT_COUNTRIES } from "@intentic/sandbox-contract/schemas/exit";
+import type { ExitPoint } from "@intentic/sandbox-contract/schemas/exit";
 
-// What a country code means here: a name to render, a timezone/locale to dress a browser in, and a baked per-provider
-// fallback list. Names and locale come from ICU (ships with Node); no hand-written tables for either.
+// What a country code means here: a name to render, and a timezone/locale to dress a browser in. Names and locale come
+// from ICU (ships with Node); no hand-written tables for either.
 
 // `fallback: "none"` makes an unassigned code answer undefined, not echoed back, which isCountryCode relies on.
 const regionNames = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
@@ -85,22 +85,13 @@ export const countryLocale = (code: string): CountryLocale => {
     };
 };
 
-// Re-exported from the contract's own catalogs, not duplicated, so the add form's picker and every driver read the same
-// lists a driver can actually dial.
-export const TOR_FALLBACK = TOR_EXIT_COUNTRIES;
-export const VPNGATE_FALLBACK = VPNGATE_EXIT_COUNTRIES;
-
 // Countries to ranked ExitPoints from a bare per-country server count; shared by every driver that builds a catalog by
 // tallying, so ranking and naming are defined once.
 export const rankCountries = (counts: ReadonlyMap<string, number>): ExitPoint[] => {
     const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
     const points: ExitPoint[] = [];
     for (const [country, servers] of counts) {
-        points.push(
-            total > 0
-                ? { country, countryName: countryName(country), servers, share: servers / total }
-                : { country, countryName: countryName(country), servers },
-        );
+        points.push({ country, countryName: countryName(country), servers, ...(total > 0 ? { share: servers / total } : {}) });
     }
     return points.toSorted((a, b) => b.servers - a.servers || a.country.localeCompare(b.country));
 };

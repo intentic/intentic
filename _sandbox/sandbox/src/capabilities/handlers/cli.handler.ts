@@ -130,14 +130,10 @@ export const cliHandler: CapabilityHandler = {
         if (invalid !== undefined) {
             throw new Error(invalid);
         }
-        // Longest keys first, so one env var name can't corrupt another's shared prefix.
         const suffix = envSuffix(id);
         // A broker's route variables are suffixed like the connector's own `env`, so they are rewritten with them.
         const routeVars = (brokerOf(connector.spec)?.routes ?? []).flatMap((route) => (route.env === undefined ? [] : [route.env]));
-        const keys =
-            connector.spec.kind === "cli"
-                ? [...new Set([...Object.keys(connector.spec.env), ...routeVars])].toSorted((a, b) => b.length - a.length)
-                : [];
+        const keys = new Set(connector.spec.kind === "cli" ? [...Object.keys(connector.spec.env), ...routeVars] : []);
         // No `${tools}` slot for cli: a connector's cheatsheet is only about its own tool.
         let skill = await contributedSkill(connector, id, "");
         if (skill === undefined) {
@@ -147,9 +143,8 @@ export const cliHandler: CapabilityHandler = {
             }
             throw new Error(`the extension declaring "${provider}" has no readable skill file: reinstall it`);
         }
-        for (const key of keys) {
-            skill = skill.replaceAll(`$${key}`, `$${key}_${suffix}`);
-        }
+        // Each variable read whole and once, so a name that begins another ($X_KEY in $X_KEY_SECRET) never rewrites it.
+        skill = skill.replaceAll(/\$([A-Za-z_]\w*)/g, (variable, key: string) => (keys.has(key) ? `${variable}_${suffix}` : variable));
         skill = withGatewayNote(skill, connector.spec, cliConfig, suffix);
         await writeLoadedSkill(ctx.files, ctx.workspace.root, id, skill, "cli");
         // Hook runs visibly in the job session only when it shells out; its return value is a non-fatal warning.

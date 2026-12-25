@@ -37,7 +37,7 @@ const id = z.union([z.number(), z.string()]).transform(String);
 const ProjectSchema = z.looseObject({ id, name: maybe(z.string()) });
 const MeSchema = z.looseObject({ team: maybe(z.looseObject({ id })) });
 
-export const HealthIssueSchema = z.looseObject({
+const HealthIssueSchema = z.looseObject({
     id: z.string(),
     kind: z.string(),
     severity: z.string(),
@@ -52,7 +52,7 @@ export type HealthIssue = z.infer<typeof HealthIssueSchema>;
 
 // The detail adds PostHog's own headline, summary, page and guidance. Its `title` and `summary` may embed values a
 // project or an event supplied; `remediation` is the one part PostHog authored itself.
-export const HealthIssueDetailSchema = HealthIssueSchema.extend({
+const HealthIssueDetailSchema = HealthIssueSchema.extend({
     title: maybe(z.string()),
     summary: maybe(z.string()),
     link: maybe(z.string()),
@@ -62,7 +62,7 @@ export type HealthIssueDetail = z.infer<typeof HealthIssueDetailSchema>;
 
 const AggregationsSchema = z.looseObject({ occurrences: maybe(z.number()), users: maybe(z.number()), sessions: maybe(z.number()) });
 
-export const ErrorIssueSchema = z.looseObject({
+const ErrorIssueSchema = z.looseObject({
     id: z.string(),
     name: maybe(z.string()),
     description: maybe(z.string()),
@@ -77,7 +77,7 @@ export const ErrorIssueSchema = z.looseObject({
 });
 export type ErrorIssue = z.infer<typeof ErrorIssueSchema>;
 
-export const ErrorIssueDetailSchema = ErrorIssueSchema.extend({
+const ErrorIssueDetailSchema = ErrorIssueSchema.extend({
     function: maybe(z.string()),
     top_in_app_frame: maybe(
         z.looseObject({ function: maybe(z.string()), source: maybe(z.string()), line: maybe(z.number()), in_app: maybe(z.boolean()) }),
@@ -122,7 +122,7 @@ export const ReportSchema = z.looseObject({
 });
 export type Report = z.infer<typeof ReportSchema>;
 
-export const RecommendationSchema = z.looseObject({
+const RecommendationSchema = z.looseObject({
     id: z.string(),
     type: z.string(),
     completed: maybe(z.boolean()),
@@ -174,12 +174,7 @@ export const ERROR_TRACKING_EVENTS = [`$error_tracking_issue_created`, `$error_t
 // A request body: JSON this module builds itself.
 type Body = Readonly<Record<string, z.core.util.JSONType>>;
 
-export interface ReportClaim {
-    readonly claimId?: string | undefined;
-    readonly release?: boolean | undefined;
-}
-
-export interface WebhookAlert {
+interface WebhookAlert {
     readonly name: string;
     readonly url: string;
     readonly event: string;
@@ -202,12 +197,10 @@ export interface PostHogClient {
     readonly resolveHealth: (issueId: string) => Promise<void>;
     readonly snoozeHealth: (issueId: string, until: Date) => Promise<void>;
     readonly dismissRecommendation: (recommendationId: string) => Promise<void>;
-    readonly claimReport: (reportId: string, claim: ReportClaim) => Promise<string | undefined>;
+    readonly claimReport: (reportId: string, claimId: string | undefined) => Promise<string | undefined>;
     readonly resolveReport: (reportId: string) => Promise<void>;
     readonly createWebhookAlert: (alert: WebhookAlert) => Promise<void>;
 }
-
-export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 const refusalOf = async (response: Response): Promise<string> => {
     // allow(silent-catch): a refusal whose body cannot be read is said by its status and status text below.
@@ -232,13 +225,7 @@ const headersFor = (apiKey: string, body: boolean): Headers => {
     return headers;
 };
 
-// A claim names the attempt it continues once PostHog handed one out; the first claim of a report names none.
-const claimBody = (claim: ReportClaim): Body =>
-    claim.claimId === undefined
-        ? { takeover: false, release: claim.release === true }
-        : { takeover: false, release: claim.release === true, claim_id: claim.claimId };
-
-export const postHogClient = (connection: PostHogConnection, fetchFn: Fetch = fetch): PostHogClient => {
+export const postHogClient = (connection: PostHogConnection): PostHogClient => {
     const base = baseOf(connection.host);
     let projectId = connection.projectId.trim();
 
@@ -247,7 +234,7 @@ export const postHogClient = (connection: PostHogConnection, fetchFn: Fetch = fe
         if (body !== undefined) {
             init.body = JSON.stringify(body);
         }
-        const response = await fetchFn(`${base}${path}`, init);
+        const response = await fetch(`${base}${path}`, init);
         if (!response.ok) {
             throw new PostHogError(response.status, `PostHog answered ${response.status}: ${await refusalOf(response)}`);
         }
@@ -311,7 +298,9 @@ export const postHogClient = (connection: PostHogConnection, fetchFn: Fetch = fe
         resolveHealth: (issueId) => write(`POST`, `/health_issues/${one(issueId)}/resolve/`, {}),
         snoozeHealth: (issueId, until) => write(`PATCH`, `/health_issues/${one(issueId)}/`, { snoozed_until: until.toISOString() }),
         dismissRecommendation: (recommendationId) => write(`POST`, `/error_tracking/recommendations/${one(recommendationId)}/dismiss/`, {}),
-        claimReport: async (reportId, claim) => (await post(ClaimSchema, `/signals/reports/${one(reportId)}/claim/`, claimBody(claim))).assignee?.claim_id,
+        // A claim names the attempt it continues once PostHog handed one out; the first claim of a report names none.
+        claimReport: async (reportId, claimId) =>
+            (await post(ClaimSchema, `/signals/reports/${one(reportId)}/claim/`, { takeover: false, release: false, ...(claimId === undefined ? {} : { claim_id: claimId }) })).assignee?.claim_id,
         resolveReport: (reportId) => write(`POST`, `/signals/reports/${one(reportId)}/state/`, { state: `resolved`, dismissal_reason: `fixed_outside_posthog` }),
         createWebhookAlert: (alert) =>
             write(`POST`, `/hog_functions/`, {

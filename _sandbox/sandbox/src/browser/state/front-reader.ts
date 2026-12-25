@@ -29,8 +29,6 @@ export interface FrontReaderDeps {
     readonly watched: () => boolean;
     // Hears each time someone starts or stops watching the window; answers how to stop hearing.
     readonly onWatchers?: ((changed: () => void) => () => void) | undefined;
-    readonly backstopMs?: number;
-    readonly backstopMaxMs?: number;
 }
 
 // A read that threw is one Chromium did not answer: the last answer stands, and the next ask tries again. The reader
@@ -48,9 +46,9 @@ interface Backstop {
     readonly clear: () => void;
 }
 
-const slowBackstop = (floor: number, ceiling: number, watched: () => boolean, ask: () => void): Backstop => {
+const slowBackstop = (watched: () => boolean, ask: () => void): Backstop => {
     let timer: NodeJS.Timeout | undefined;
-    let wait = floor;
+    let wait = FRONT_BACKSTOP_MS;
     const clear = (): void => {
         clearTimeout(timer);
         timer = undefined;
@@ -70,11 +68,11 @@ const slowBackstop = (floor: number, ceiling: number, watched: () => boolean, as
             timer.unref();
         },
         reset: () => {
-            wait = floor;
+            wait = FRONT_BACKSTOP_MS;
             clear();
         },
         heard: (same) => {
-            wait = same ? Math.min(wait * 2, ceiling) : floor;
+            wait = same ? Math.min(wait * 2, FRONT_BACKSTOP_MAX_MS) : FRONT_BACKSTOP_MS;
         },
         clear,
     };
@@ -129,7 +127,7 @@ export const frontReader = (deps: FrontReaderDeps): FrontReader => {
         }
     };
 
-    const backstop = slowBackstop(deps.backstopMs ?? FRONT_BACKSTOP_MS, deps.backstopMaxMs ?? FRONT_BACKSTOP_MAX_MS, deps.watched, () => void run(true));
+    const backstop = slowBackstop(deps.watched, () => void run(true));
 
     const schedule = (delayMs = 0): void => {
         if (stopped) {

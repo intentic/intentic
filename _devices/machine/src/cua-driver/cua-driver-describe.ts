@@ -15,7 +15,7 @@ const OWNER_INSTALLS = `Installing it is the owner's: \`intentic-machine cua-dri
 const MAC_GRANTS = `On macOS it works only with two switches on in System Settings › Privacy & Security, both for "CuaDriver" (${CUA_DRIVER_MAC_APP}): Accessibility, and Screen Recording (Screen & System Audio Recording on macOS 15 and later). They are the owner's to turn on; a tool refused for want of one names it. Untested by Intentic on a Mac.`;
 
 // Pure: the found copy (the one desktop-automation would run) and the platform.
-export const cuaDriverLines = (found: CuaDriverFound | undefined, platform: NodeJS.Platform): string[] => {
+const cuaDriverLines = (found: CuaDriverFound | undefined, platform: NodeJS.Platform): string[] => {
     if (platform === "win32") {
         return [];
     }

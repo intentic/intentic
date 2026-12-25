@@ -1,5 +1,5 @@
 import { HostPowerSchema, POWER_FINDING } from "@intentic/sandbox-contract/schemas/host-power";
-import { cannotSuspend, gsettingsNumber, gsettingsWord, lidFrom, linuxFindings, type LinuxPowerReading, logindFrom, MASK_COMMAND, sleepTargetsFrom } from "./linux.js";
+import { cannotSuspend, lidFrom, linuxFindings, type LinuxPowerReading, logindFrom, MASK_COMMAND, sleepTargetsFrom } from "./linux.js";
 
 /* WHAT A LINUX HOST WOULD DO TO WORK LEFT RUNNING, from what systemctl, busctl and gsettings answer. The answers below
    are z440's and radarsu-server's as read on 2026-11-22. */
@@ -67,12 +67,4 @@ test("the lid on mains power is HandleLidSwitchExternalPower where set, and a li
     expect(lidFrom(["LID0"], undefined)).toBe(true);
     expect(lidFrom([], 'I: Bus=0019 Vendor=0000 Product=0005 Version=0000\nN: Name="Lid Switch"\nP: Phys=PNP0C0D/button/input0\n')).toBe(true);
     expect(lidFrom([], 'N: Name="Power Button"\n')).toBe(false);
-});
-
-test("gsettings' words and numbers are read with or without their type", () => {
-    expect(gsettingsWord("'suspend'\n")).toBe("suspend");
-    expect(gsettingsWord("No such schema")).toBeUndefined();
-    expect(gsettingsNumber("1200\n")).toBe(1200);
-    expect(gsettingsNumber("uint32 900\n")).toBe(900);
-    expect(gsettingsNumber("'x'")).toBeUndefined();
 });

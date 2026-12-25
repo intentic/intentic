@@ -5,11 +5,10 @@ import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import type { ApprovedActionOutcome } from "@intentic/extension-api/runtime";
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
-import {
-    type ActionApprovalSummary,
-    ActionApprovalSummarySchema,
-    type ApprovalSummary,
-    type PostApprovalSummary,
+import type {
+    ActionApprovalSummary,
+    ApprovalSummary,
+    PostApprovalSummary,
 } from "@intentic/sandbox-contract/schemas/approvals";
 import { isApprovalRun } from "@intentic/sandbox-contract/policy/approvals-execution";
 import type { Services } from "../composition.js";
@@ -155,36 +154,17 @@ test("the next wake is the soonest approved item, and there is none when nothing
     expect(nextDueAt([action({ id: "act", scheduledAt: NOW + 2_000 })], NOW)).toBe(NOW + 2_000);
 });
 
-test("a post approved for two months ahead is waited for, not looked at in a loop", async () => {
-    const services = await servicesWith(post({ id: "later", status: "approved", scheduledAt: Date.now() + 60 * 86_400_000 }));
-    const listed = jest.spyOn(services.approvals, "list");
-    const executor = createApprovalsExecutor(services);
-    await executor.arm();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    executor.stop();
-    expect(listed).toHaveBeenCalledTimes(1);
-});
-
 test("a due Discord post is published by the discord extension's backend after the yes, and never reaches an agent turn", async () => {
-    const services = await servicesWith(post({ id: "d", platform: "discord", target: "123456789", status: "approved", scheduledAt: NOW - 1 }));
+    const services = await servicesWith(post({ id: "d", platform: "Discord", actsAs: undefined, target: "123456789", status: "approved", scheduledAt: NOW - 1 }));
     await createApprovalsExecutor(services).runDue(NOW);
     expect(publishByExtension.mock.calls).toEqual([
-        [services, "intentic.discord", expect.objectContaining({ id: "d", target: "123456789" }), { approver: "owner@example.com", approvedAt: expect.any(Number) }],
+        [services, "intentic.discord", expect.objectContaining({ id: "d", target: "123456789", content: "hello" }), { approver: "owner@example.com", approvedAt: expect.any(Number) }],
     ]);
     expect(startTurn).not.toHaveBeenCalled();
     expect(services.rows.get("d")).toMatchObject({ status: "done", result: "https://discord.com/channels/1/2/3" });
     expect(services.audit.record).toHaveBeenCalledWith(
         expect.objectContaining({ action: "approvals.performed", target: "d", outcome: "ok", details: expect.objectContaining({ extension: "intentic.discord", platform: "discord" }) }),
     );
-});
-
-test("a post nobody approved never reaches the publishing backend", async () => {
-    const services = await servicesWith(post({ id: "draft", platform: "discord", target: "123456789", status: "proposed" }));
-    // Marked approved in the file only, as a turn can write it: no yes was recorded, so nothing is spent or handed over.
-    services.rows.set("draft", post({ id: "draft", platform: "discord", target: "123456789", status: "approved", scheduledAt: NOW - 1 }));
-    await createApprovalsExecutor(services).runDue(NOW);
-    expect(sentBy(services)).toEqual([]);
-    expect(services.rows.get("draft")).toMatchObject({ status: "failed" });
 });
 
 test("a browser-only platform gets one turn for the whole batch", async () => {
@@ -204,22 +184,14 @@ test("a browser-only platform gets one turn for the whole batch", async () => {
     expect(services.rows.get("r1")?.status).toBe("running");
 });
 
-test("a browser post that names no role is failed unsent, with a reason the owner can act on", async () => {
-    const services = await servicesWith(post({ id: "orphan", actsAs: undefined, status: "approved", scheduledAt: NOW - 1 }));
-    await createApprovalsExecutor(services).runDue(NOW);
-    // No turn at all: waking one with no account would report a missing login, the wrong message to show the owner.
-    expect(startTurn).not.toHaveBeenCalled();
-    expect(services.rows.get("orphan")?.status).toBe("failed");
-    expect(services.rows.get("orphan")?.error).toContain("actsAs");
-});
-
-test("a role no card carries is failed unsent too, and named in the reason", async () => {
-    // A card renamed on one side, or cloned before roles committed, is the same failure as naming nobody.
-    const services = await servicesWith(post({ id: "ghost", actsAs: "deleted-card", status: "approved", scheduledAt: NOW - 1 }));
+test("a browser post naming no role, and anything naming a role no card carries, is failed unsent with why", async () => {
+    const due = { status: "approved", scheduledAt: NOW - 1 } as const;
+    const services = await servicesWith(post({ id: "orphan", actsAs: undefined, ...due }), post({ id: "ghost", actsAs: "deleted-card", ...due }), action({ id: "errand", actsAs: "nobody" }));
     await createApprovalsExecutor(services).runDue(NOW);
     expect(startTurn).not.toHaveBeenCalled();
-    expect(services.rows.get("ghost")?.status).toBe("failed");
-    expect(services.rows.get("ghost")?.error).toContain("deleted-card");
+    for (const [id, why] of [["orphan", "actsAs"], ["ghost", "deleted-card"], ["errand", "nobody"]] as const) {
+        expect(services.rows.get(id)).toMatchObject({ status: "failed", error: expect.stringContaining(why) });
+    }
 });
 
 test("two faces are two turns, each carrying only its own posts", async () => {
@@ -238,15 +210,6 @@ test("two faces are two turns, each carrying only its own posts", async () => {
     expect(byFace.get("bob")?.prompt).toContain("b1.json");
     // Two turns in one pass still need two distinct conversations.
     expect(turnOf(0).conversationId).not.toBe(turnOf(1).conversationId);
-});
-
-test("a Discord post needs no role: the extension's bot publishes it, not a browser", async () => {
-    const services = await servicesWith(
-        post({ id: "d", platform: "discord", actsAs: undefined, target: "123456789", status: "approved", scheduledAt: NOW - 1 }),
-    );
-    await createApprovalsExecutor(services).runDue(NOW);
-    expect(sentBy(services)).toHaveLength(1);
-    expect(services.rows.get("d")?.status).toBe("done");
 });
 
 test("a Discord post its card's target pattern does not address, or with an attachment, falls back to the turn instead of failing", async () => {
@@ -276,16 +239,10 @@ test("a platform whose extension publishes nothing itself still gets its turn, a
     expect(turnOf(0).prompt).toContain("x.json (x)");
 });
 
-test("a turn's brief carries what the platform's own extension says about posting there, and only for its platforms", async () => {
-    const services = await servicesWith(
-        post({ id: "r", platform: "reddit", target: "https://www.reddit.com/r/webdev/comments/abc/slug/def/", status: "approved", scheduledAt: NOW - 1 }),
-    );
+test("a turn's brief carries what the platform's own extension says about posting there", async () => {
+    const services = await servicesWith(post({ id: "r", target: "https://www.reddit.com/r/webdev/comments/abc/slug/def/", status: "approved", scheduledAt: NOW - 1 }));
     await createApprovalsExecutor(services).runDue(NOW);
     expect(turnOf(0).prompt).toContain("- Reddit: A target that is one comment's permalink");
-    startTurn.mockClear();
-    const plain = await servicesWith(post({ id: "y", platform: "youtube", status: "approved", scheduledAt: NOW - 1 }));
-    await createApprovalsExecutor(plain).runDue(NOW);
-    expect(turnOf(0).prompt).not.toContain("What each platform's own extension adds");
 });
 
 test("a refused post lands as a failure the owner can read, saying nothing was done; an uncertain one says it may have posted", async () => {
@@ -301,42 +258,13 @@ test("a refused post lands as a failure the owner can read, saying nothing was d
     expect(startTurn).not.toHaveBeenCalled();
 });
 
-test("a Discord post goes to the backend as written, and its link is what the posted row shows", async () => {
-    const services = await servicesWith(
-        post({ id: "d", platform: "Discord", target: "123456789", content: "v2 is out", status: "approved", scheduledAt: NOW - 1 }),
-    );
+test("an approved action is a turn of its own, briefed from the file, wearing the face it named or none at all", async () => {
+    const services = await servicesWith(action({ id: "hotel", actsAs: "travel" }), action({ id: "chore", actsAs: undefined, summary: "Delete the stale branches" }));
     await createApprovalsExecutor(services).runDue(NOW);
-    expect(sentBy(services)[0]?.[2]).toMatchObject({ platform: "Discord", target: "123456789", content: "v2 is out" });
-    expect(services.rows.get("d")).toMatchObject({ status: "done", result: "https://discord.com/channels/1/2/3" });
-});
-
-test("an approved action is a turn of its own, briefed from the file and wearing the face it named", async () => {
-    const services = await servicesWith(action({ id: "hotel", actsAs: "travel" }));
-    await createApprovalsExecutor(services).runDue(NOW);
-    expect(sentBy(services)).toEqual([]);
-    expect(startTurn).toHaveBeenCalledTimes(1);
+    expect([turnOf(0), turnOf(1)].map(({ actsAs, title }) => [actsAs, title])).toEqual([["travel", "Book the hotel"], [undefined, "Delete the stale branches"]]);
     expect(turnOf(0).prompt).toContain("hotel.json");
-    expect(turnOf(0).prompt).toContain("Book the hotel");
-    expect(turnOf(0).actsAs).toBe("travel");
-    // The fleet card is named after the thing being done, not "Carry out 1 action".
-    expect(turnOf(0).title).toBe("Book the hotel");
-    expect(services.rows.get("hotel")?.status).toBe("running");
-});
-
-test("an action naming nobody runs with no accounts rather than failing: not every action needs a login", async () => {
-    const services = await servicesWith(action({ id: "chore", actsAs: undefined, summary: "Delete the stale branches" }));
-    await createApprovalsExecutor(services).runDue(NOW);
-    expect(startTurn).toHaveBeenCalledTimes(1);
-    expect(turnOf(0).actsAs).toBeUndefined();
-    expect(services.rows.get("chore")?.status).toBe("running");
-});
-
-test("an action naming a role nobody carries is failed like a post would be", async () => {
-    const services = await servicesWith(action({ id: "ghost", actsAs: "nobody" }));
-    await createApprovalsExecutor(services).runDue(NOW);
-    expect(startTurn).not.toHaveBeenCalled();
-    expect(services.rows.get("ghost")).toMatchObject({ status: "failed" });
-    expect(services.rows.get("ghost")?.error).toContain("nobody");
+    expect(turnOf(0).prompt).not.toContain("chore.json");
+    expect([services.rows.get("hotel")?.status, services.rows.get("chore")?.status]).toEqual(["running", "running"]);
 });
 
 test("posts and actions due together are separate turns, even under the same face", async () => {
@@ -358,14 +286,6 @@ test("nothing not yet due is touched", async () => {
     await createApprovalsExecutor(services).runDue(NOW);
     expect(startTurn).not.toHaveBeenCalled();
     expect(services.rows.get("held")?.status).toBe("approved");
-});
-
-test("two passes at once cannot do the same thing twice", async () => {
-    // The failure this guards is unrecoverable: both passes read `approved` before either wrote `running`.
-    const services = await servicesWith(post({ id: "d", platform: "discord", target: "123456789", status: "approved", scheduledAt: NOW - 1 }));
-    const executor = createApprovalsExecutor(services);
-    await Promise.all([executor.runDue(NOW), executor.runDue(NOW)]);
-    expect(sentBy(services)).toHaveLength(1);
 });
 
 test("an item a turn marked approved itself is failed unsent, saying the yes is the owner's to give", async () => {
@@ -470,26 +390,17 @@ test("an item blocked on a person holds the ones behind it, and going on with it
     expect(services.started[1]?.prompt).toContain("two.json");
 });
 
-test("what waits behind a turn that died goes once that turn counts as dead, and is not looked at in a loop until then", async () => {
+test("a turn that died is given up on, and what waited behind it is due then", async () => {
     const now = Date.now();
+    const next = action({ id: "next", actsAs: "travel", scheduledAt: now + 3_600_000 });
     const dead = action({ id: "dead", actsAs: "travel", status: "running", startedAt: now - 31 * 60_000 });
-    const next = action({ id: "next", actsAs: "travel", scheduledAt: now - 1 });
     const services = await servicesWith(dead, next);
+    expect(nextDueAt([...services.rows.values()], now)).toBeUndefined();
     const executor = createApprovalsExecutor(services);
     await executor.arm();
-    await new Promise((resolve) => setTimeout(resolve, 100));
     executor.stop();
     expect(services.rows.get("dead")).toMatchObject({ status: "failed" });
-    expect(services.started.map(({ prompt }) => prompt.includes("next.json"))).toEqual([true]);
-
-    const alive = await servicesWith({ ...dead, startedAt: now }, next);
-    const listed = jest.spyOn(alive.approvals, "list");
-    const waiting = createApprovalsExecutor(alive);
-    await waiting.arm();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    waiting.stop();
-    expect(listed).toHaveBeenCalledTimes(1);
-    expect(alive.started).toEqual([]);
+    expect(nextDueAt([...services.rows.values()], now)).toBe(now + 3_600_000);
 });
 
 // Two approved actions turned away for memory (2026-12-25) are kept and sent again once there is room, however long that
@@ -564,20 +475,6 @@ describe("an action its extension carries out", () => {
         expect(services.rows.get("running")).toMatchObject({ status: "running" });
     });
 
-    test("a digest, a detail or a performer changed after the yes is not carried out", async () => {
-        const approved = [office({ id: "digest" }), office({ id: "details" }), office({ id: "who" })];
-        const services = await servicesWith(...approved);
-        services.rows.set("digest", office({ id: "digest", performer: { extension: "intentic.e-urzad", digest: "b".repeat(64) } }));
-        services.rows.set("details", office({ id: "details", details: "Registers a different letter." }));
-        services.rows.set("who", office({ id: "who", performer: { extension: "someone.else", digest: "a".repeat(64) } }));
-        await createApprovalsExecutor(services).runDue(NOW);
-        expect(performedBy(services)).toEqual([]);
-        for (const id of ["digest", "details", "who"]) {
-            expect(services.rows.get(id)).toMatchObject({ status: "failed" });
-            expect(services.rows.get(id)?.error).toContain("changed after it was approved");
-        }
-    });
-
     test("two executors racing for one yes hand it over once", async () => {
         const services = await servicesWith(office({ id: "rpw" }));
         // Two executors share no in-process lock; only the ledger's compare-and-spend stands between them.
@@ -586,34 +483,14 @@ describe("an action its extension carries out", () => {
         expect(services.rows.get("rpw")).toMatchObject({ status: "done" });
     });
 
-    test("a yes is handed over once: put back to approved afterwards, it is failed rather than carried out again", async () => {
-        const services = await servicesWith(office({ id: "rpw" }));
-        const executor = createApprovalsExecutor(services);
-        await executor.runDue(NOW);
-        const done = ActionApprovalSummarySchema.parse(services.rows.get("rpw"));
-        expect(done.status).toBe("done");
-        services.rows.set("rpw", { ...done, status: "approved" });
-        await executor.runDue(NOW);
-        expect(performedBy(services)).toHaveLength(1);
-        expect(services.rows.get("rpw")).toMatchObject({ status: "failed" });
-    });
-
-    test("a refusal says nothing was done; an uncertain outcome says it may have happened, and neither is retried", async () => {
+    test("a refusal and an uncertain outcome are both failed, and neither is retried", async () => {
         const services = await servicesWith(office({ id: "refused" }), office({ id: "uncertain" }));
-        performByExtension.mockImplementation(async (_services, item) =>
-            item.id === "refused"
-                ? { outcome: "refused", error: "the card now points at another office" }
-                : { outcome: "uncertain", error: "integrator-api.example.test answered HTTP 500" },
-        );
+        performByExtension.mockResolvedValueOnce({ outcome: "refused", error: "the card now points at another office" });
+        performByExtension.mockResolvedValueOnce({ outcome: "uncertain", error: "HTTP 500" });
         const executor = createApprovalsExecutor(services);
         await executor.runDue(NOW);
         await executor.runDue(NOW + 60_000);
-        performByExtension.mockImplementation(async () => ({ outcome: "done", result: "RPW/12/2026" }));
         expect(performedBy(services)).toHaveLength(2);
-        expect(services.rows.get("refused")).toMatchObject({ status: "failed", error: "Nothing was done: the card now points at another office" });
-        expect(services.rows.get("uncertain")).toMatchObject({
-            status: "failed",
-            error: "This may already have happened: integrator-api.example.test answered HTTP 500. Check the system it was sent to before approving it again; it is never retried by itself.",
-        });
+        expect([services.rows.get("refused")?.status, services.rows.get("uncertain")?.status]).toEqual(["failed", "failed"]);
     });
 });

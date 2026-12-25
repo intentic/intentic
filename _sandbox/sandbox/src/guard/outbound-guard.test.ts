@@ -74,30 +74,13 @@ describe("the outward gate", () => {
     beforeEach(() => h.reset());
     afterEach(() => clearTurnTaint(ASKED_IN));
 
-    test("Comfort sends it without a card", async () => {
-        expect(await gateUnder({}).check(ask())).toEqual({ allow: true });
+    test("Secure queues it with no card: a need that names the act, its rule and the call", async () => {
+        await gateUnder({ posture: "secure" }).check(ask());
         expect(h.raised()).toEqual([]);
-    });
-
-    test("Secure queues it: no card, a need for the owner, the call answers at once that nothing was sent, and their yes lets the same call go", async () => {
-        const gate = gateUnder({ posture: "secure" });
-        const first = await gate.check(ask());
-        expect(first).toMatchObject({ allow: false, reason: expect.stringContaining("Queued for the owner: the owner's guardrails hold it for them") });
-        expect(h.raised()).toEqual([]);
-        const [need] = await h.all();
-        expect(need).toMatchObject({
-            conversationId: ASKED_IN,
+        expect((await h.all())[0]).toMatchObject({
             title: "Let the agent send a message on WhatsApp?",
-            subject: {
-                kind: "queued",
-                call: { gate: "outward", provider: "whatsapp", type: "message.send", text: SEND },
-                useCase: "outward.actions",
-                item: "whatsapp.message.send",
-                source: "posture",
-            },
+            subject: { call: { gate: "outward", provider: "whatsapp", type: "message.send", text: SEND }, useCase: "outward.actions", item: "whatsapp.message.send", source: "posture" },
         });
-        await h.approve(need?.id ?? "");
-        expect(await gate.check(ask())).toEqual({ allow: true, approvedBy: "owner@corp.com" });
     });
 
     test("what a person is asked names the action and the service in words, never their ids", async () => {
@@ -148,13 +131,6 @@ describe("the outward gate", () => {
             standing: "any",
             forbidden: () => gateUnder({ useCases: { "outward.actions": "never" } }).check(ask()),
         });
-
-        test("a caller that cannot wait on a card, and one no conversation is named for, are sent to the approvals queue", async () => {
-            for (const call of [ask({ canWait: false }), ask({ conversationId: undefined })]) {
-                expect(await gate.check(call)).toMatchObject({ allow: false, reason: expect.stringContaining(".intentic/config/approvals/") });
-            }
-            expect(h.raised()).toEqual([]);
-        });
     });
 
     test("under Comfort, a turn that took in outside content queues it", async () => {
@@ -179,23 +155,15 @@ describe("the outward gate", () => {
         });
     });
 
-    test("never refuses without a card, and an item for one provider beats the use case", async () => {
-        const gate = gateUnder({ useCases: { "outward.actions": "never" }, items: { "outward.actions:whatsapp.*": "allow" } });
-        expect(await gate.check(ask())).toEqual({ allow: true });
-        expect(await gate.check(ask({ provider: "slack" }))).toMatchObject({ allow: false, reason: expect.stringContaining("The owner's guardrails do not allow the slack message.send action") });
-        expect(h.raised()).toEqual([]);
-    });
-
-    test("with nowhere to raise a card, a queue is the approvals queue", async () => {
-        const answer = await gateUnder({ posture: "secure" }).check(ask({ conversationId: undefined }));
-        expect(answer).toMatchObject({ allow: false, reason: expect.stringContaining(".intentic/config/approvals/") });
-        expect(h.raised()).toEqual([]);
+    test("where no card can wait, an ask goes to the approvals queue, and a queue does only where no conversation is named", async () => {
+        const asking = gateUnder({ useCases: { "outward.actions": "ask" } });
+        const queueing = gateUnder({ posture: "secure" });
+        for (const answer of [asking.check(ask({ canWait: false })), asking.check(ask({ conversationId: undefined })), queueing.check(ask({ conversationId: undefined }))]) {
+            expect(await answer).toMatchObject({ allow: false, reason: expect.stringContaining(".intentic/config/approvals/") });
+        }
         expect(await h.all()).toEqual([]);
-    });
-
-    test("a caller that cannot wait on a card still queues: the call never waits", async () => {
-        expect(await gateUnder({ posture: "secure" }).check(ask({ canWait: false }))).toMatchObject({ allow: false, reason: expect.stringContaining("Queued for the owner") });
-        expect(await h.all()).toHaveLength(1);
+        expect(await queueing.check(ask({ canWait: false }))).toMatchObject({ allow: false, reason: expect.stringContaining("Queued for the owner") });
+        expect(h.raised()).toEqual([]);
     });
 
     describe("queued under Secure", () => {

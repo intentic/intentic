@@ -30,11 +30,7 @@ export const viewQuery = (view: Pick<RunnerView, `query`>, extra: Readonly<Recor
     return query.toString();
 };
 
-/** A view's socket as a ws(s) URL on this sandbox's base. */
-export const viewSocketUrl = (base: string, view: RunnerView, extra: Readonly<Record<string, string | undefined>> = {}): string =>
-    `${base.replace(/^http/u, `ws`)}${view.path}?${viewQuery(view, extra)}`;
-
-/** Asks for a fresh ticket and answers the socket's URL; undefined while this sandbox is unreachable. */
+/** Asks for a fresh ticket and answers the socket's ws(s) URL on this sandbox's base; undefined while it is unreachable. */
 export const runnerSocketUrl = async (
     input: RunnerOpenViewInput,
     extra: Readonly<Record<string, string | undefined>> = {},
@@ -44,5 +40,6 @@ export const runnerSocketUrl = async (
     if (base === undefined) {
         return undefined;
     }
-    return viewSocketUrl(base, await seams.openView(input), extra);
+    const view = await seams.openView(input);
+    return `${base.replace(/^http/u, `ws`)}${view.path}?${viewQuery(view, extra)}`;
 };

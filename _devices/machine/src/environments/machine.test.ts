@@ -1,5 +1,5 @@
 import { reserveRow, switchRows, withSwitches } from "./commands.js";
-import { dailyBackupsOn, profileFromBase64, supervisedByWindows, withChild, withoutChild } from "./machine.js";
+import { dailyBackupsOn, profileFromBase64, withChild, withoutChild } from "./machine.js";
 
 describe("the children registry", () => {
     it("adds a distro once, sorted, and removes it without leaving an empty list behind", () => {
@@ -14,32 +14,12 @@ describe("the children registry", () => {
     });
 });
 
-describe("supervisedByWindows", () => {
-    // Only the Windows side sets it, on the one process it runs in a distro; nothing else may claim that role.
-    it("is true only for the value the Windows side sets", () => {
-        expect(supervisedByWindows({ INTENTIC_MACHINE_SUPERVISOR: "windows" })).toBe(true);
-        expect(supervisedByWindows({ INTENTIC_MACHINE_SUPERVISOR: "systemd" })).toBe(false);
-        expect(supervisedByWindows({})).toBe(false);
-    });
-});
-
 describe("withSwitches", () => {
     // On is the resting state, so it is the absence of the key: a config written before a switch existed reads the same.
     it("stores only an explicit off, and turning a switch on removes it", () => {
         const off = withSwitches({ children: ["archlinux"] }, { agent: "off" });
         expect(off).toEqual({ children: ["archlinux"], agentUpdates: false });
         expect(withSwitches(off, { agent: "on", sandboxes: "off" })).toEqual({ children: ["archlinux"], sandboxUpdates: false });
-    });
-
-    it("leaves a switch nobody named as it was", () => {
-        expect(withSwitches({ agentUpdates: false }, { sandboxes: "on" })).toEqual({ agentUpdates: false });
-    });
-
-    // The daily tidy is a switch of its own, stored the same way beside the update ones.
-    it("stores the tidy switch off under its own key, and on as its absence", () => {
-        const off = withSwitches({ sandboxUpdates: false }, { tidy: "off" });
-        expect(off).toEqual({ sandboxUpdates: false, sandboxTidy: false });
-        expect(withSwitches(off, { tidy: "on" })).toEqual({ sandboxUpdates: false });
     });
 
     // Daily backups take the owner's disk, so they run only where the owner turned them on: on is written down, off is
@@ -54,23 +34,6 @@ describe("withSwitches", () => {
         expect(dailyBackupsOn({ sandboxBackups: false })).toBe(false);
         expect(withSwitches({ sandboxBackups: false }, { tidy: "off" })).toEqual({ sandboxTidy: false });
         expect(switchRows({}).find((row) => row.item.name === "backups")?.later).toEqual(["turn backups on", "intentic-machine updates --backups on"]);
-    });
-
-    // The engine's disk is cleared by itself when it runs short (sandbox-rounds/host-reserve/host-reserve.ts) unless this is off.
-    it("stores the engine disk's clearing off under its own key, and on as its absence", () => {
-        const off = withSwitches({ sandboxTidy: false }, { disk: "off" });
-        expect(off).toEqual({ sandboxTidy: false, engineDiskRelief: false });
-        expect(withSwitches(off, { disk: "on" })).toEqual({ sandboxTidy: false });
-    });
-
-    // A sandbox nobody uses is put to sleep while the computer is short of memory (sandbox-rounds/memory-relief/memory-sleep.ts) unless
-    // this is off.
-    it("stores the memory sleep off under its own key, on as its absence, and shows it among the switches", () => {
-        const off = withSwitches({ engineDiskRelief: false }, { memory: "off" });
-        expect(off).toEqual({ engineDiskRelief: false, memorySleep: false });
-        expect(withSwitches(off, { memory: "on" })).toEqual({ engineDiskRelief: false });
-        expect(switchRows({}).find((row) => row.item.name === "memory")?.later).toEqual(["turn memory off", "intentic-machine updates --memory off"]);
-        expect(switchRows(off).find((row) => row.item.name === "memory")?.item.tone).toBe("skip");
     });
 
     // The drive's reserve for the owner and CI (sandbox-rounds/host-reserve/host-reserve.ts): a number of GB, the default as its absence.

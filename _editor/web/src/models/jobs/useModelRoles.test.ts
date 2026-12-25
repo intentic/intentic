@@ -1,5 +1,5 @@
 import "@intentic/testing/dom";
-import { coreModelRoleEntries, type ModelRoleEntry, RunRoleSchema } from "@intentic/sandbox-contract/models/model-roles";
+import { type ModelRoleEntry, RunRoleSchema } from "@intentic/sandbox-contract/models/model-roles";
 import { effectScope, ref } from "vue";
 import * as routesOriginal from "../../client/sandbox/useDaemonRoutes";
 
@@ -38,12 +38,6 @@ const read = (): readonly ModelRoleEntry[] | undefined => readBoth()?.roles;
 afterEach(() => {
     supported.value = true;
     queryClient.clear();
-});
-
-test(`a daemon that serves the list is read as it serves it, a switched-off extension's job included`, () => {
-    const served = [...coreModelRoleEntries(), AUDIT];
-    queryClient.setQueryData(rpcKey(`settings.modelRoles`), { roles: served });
-    expect(read()).toEqual(served);
 });
 
 test(`a daemon older than the list gets its original jobs in order, with extension ownership`, () => {

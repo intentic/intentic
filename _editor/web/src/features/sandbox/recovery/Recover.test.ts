@@ -55,7 +55,7 @@ jest.doMock(`./recoveryDeps`, () => ({
 }));
 
 const { default: Recover } = await import(`./Recover.vue`);
-const { forgetAccount, rememberListed } = await import(`../../../client/directory/deviceDirectory`);
+const { forgetAccount } = await import(`../../../client/directory/deviceDirectory`);
 const { sandboxSummary } = await import(`../../../testing/sandboxSummary`);
 
 let app: App | undefined;
@@ -98,24 +98,13 @@ it(`offers back a sandbox intentic lost track of, and reconnects it with one pre
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/`));
 });
 
-it(`says the records were reset when the platform answered from another database`, async () => {
-    const row = sandboxSummary({ id: `s1`, daemonUrl: intentic.daemonUrl, lastSeenAt: intentic.lastSeenAt });
-    rememberListed(owner, [row], `id-1`);
-    rememberListed(owner, [], `id-2`);
-    const el = await mount();
-    await waitFor(() => expect(el.textContent).toContain(`intentic's records were reset`));
-});
-
-// Home's first run, where a first sandbox is made on a press (app/environments/nothingToOpen.ts).
-it(`sends the reader to Home's first run when there is nothing to bring back and no workspace`, async () => {
+// Home's first run is where a first sandbox is made on a press (app/environments/nothingToOpen.ts).
+it.each([
+    { listed: 0, to: `/home` },
+    { listed: 1, to: `/` },
+])(`sends the reader to $to when there is nothing to bring back and $listed to open`, async ({ listed, to }) => {
     candidates.value = [];
+    sandboxes.value = [sandboxSummary({ id: `s9`, lastSeenAt: `2026-10-02T00:00:00.000Z` })].slice(0, listed);
     await mount();
-    await waitFor(() => expect(replace).toHaveBeenCalledWith(`/home`));
-});
-
-it(`sends the reader to the workspace when there is nothing to bring back but one to open`, async () => {
-    candidates.value = [];
-    sandboxes.value = [sandboxSummary({ id: `s9`, lastSeenAt: `2026-10-02T00:00:00.000Z` })];
-    await mount();
-    await waitFor(() => expect(replace).toHaveBeenCalledWith(`/`));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(to));
 });

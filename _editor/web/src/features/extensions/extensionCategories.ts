@@ -12,7 +12,7 @@ export interface PurposeSection<T> {
     readonly label: string;
     readonly entries: readonly T[];
 }
-export type ExtensionSection = PurposeSection<ExtensionEntry>;
+type ExtensionSection = PurposeSection<ExtensionEntry>;
 
 /** The section for what declares nothing, or a category this build doesn't know; a real section, not a silent drop. */
 export const OTHER = `other`;

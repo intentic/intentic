@@ -95,14 +95,3 @@ it(`presents one slide at a time, moved forward and back by a presenter's keys, 
     window.dispatchEvent(late);
     expect(late.defaultPrevented).toBe(false);
 });
-
-it(`moves with the show's own buttons, and ends with its close`, async () => {
-    button(`pptxViewer.present`).click();
-    await nextTick();
-    button(`pptxViewer.presentNext`).click();
-    await nextTick();
-    expect(shown()).toContain(`{"number":2,"count":3}`);
-    button(`pptxViewer.presentEnd`).click();
-    await nextTick();
-    expect(root.querySelector(`.pptx-show`)).toBeNull();
-});

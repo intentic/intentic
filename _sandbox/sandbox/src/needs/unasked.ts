@@ -18,7 +18,7 @@ import { conversationTaintSource, conversationTainted } from "../guard/turn-tain
 // The needs the guardrails may answer: what an agent proposes adding to how the sandbox works. Every other kind stays a
 // person's: a connection, a secret, a grant, a release and the rest each hand over reach or a credential, and some are
 // steps only a person can do.
-export const PROPOSAL_KINDS: ReadonlySet<NeedKind> = new Set(["environment", "automation", "instruction"]);
+const PROPOSAL_KINDS: ReadonlySet<NeedKind> = new Set(["environment", "automation", "instruction"]);
 
 /**
  * Whether the owner's guardrails say yes to this need without a card: a proposal, `capabilities.proposals` allowed, and

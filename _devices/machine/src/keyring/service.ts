@@ -68,7 +68,6 @@ export interface StepProgress {
 }
 /** A stage reached, then again as it moves (`progress`), at most once per whole percent. */
 export type StepReport = (step: KeyringStep, progress?: StepProgress) => void;
-const noSteps: StepReport = () => undefined;
 
 // The download's bytes as `download` progress, once per whole percent (or per MB without a length): a line per chunk
 // would be thousands of lines for the desktop app to read.
@@ -117,10 +116,10 @@ const waitForKeyring = async (): Promise<KeyringStateAnswer | undefined> => {
 // A from-source agent (0.0.0) has no release to download from; a keyring built in the same checkout stands in, where
 // `build-agent-binaries.sh _devices/keyring intentic-keyring <target>` left one. Found in this file's own checkout, never
 // on PATH.
-export const localKeyringBuild = (from: string = import.meta.url): string | undefined => {
+const localKeyringBuild = (): string | undefined => {
     let root: string;
     try {
-        root = repoRoot(from);
+        root = repoRoot(import.meta.url);
     } catch {
         // allow(silent-catch): a compiled agent has no checkout around it, so there is no local build to find
         return undefined;
@@ -149,7 +148,7 @@ const sweepStaged = async (keep: string): Promise<void> => {
  * from-source agent, a copy of the checkout's own build. Throws, saying why, with nothing left behind but a resumable
  * part file.
  */
-export const stageKeyring = async (version: string, log: Log, onProgress?: (received: number, total: number) => void): Promise<string> => {
+const stageKeyring = async (version: string, log: Log, onProgress?: (received: number, total: number) => void): Promise<string> => {
     const staged = stagingOf(version);
     if (version === DEV_VERSION) {
         const local = localKeyringBuild();
@@ -198,7 +197,7 @@ export const stageKeyring = async (version: string, log: Log, onProgress?: (rece
  * always the same bytes; a copy where the filesystem will not link. Made again after every swap, since a link made
  * before it still names the old file.
  */
-export const linkAskpass = async (): Promise<"linked" | "copied"> => {
+const linkAskpass = async (): Promise<"linked" | "copied"> => {
     // An askpass mid-prompt cannot be deleted on Windows, but can be renamed out of the way; the link below says if not.
     // allow(silent-catch): the delete's failure is answered by the rename, whose own failure throws
     await rm(askpassPath, { force: true }).catch(async () => await renameIfPresent(askpassPath, `${askpassPath}.old`));
@@ -222,12 +221,9 @@ export const linkAskpass = async (): Promise<"linked" | "copied"> => {
 export const serviceHere = async (): Promise<boolean> => await serviceInstalledHere(realRunner);
 
 /** What setup says when the administrator's yes is not given, or cannot be. */
-export const NEEDS_ADMIN = "Passwords needs an administrator's approval once, to install its protected service. Nothing was changed.";
+const NEEDS_ADMIN = "Passwords needs an administrator's approval once, to install its protected service. Nothing was changed.";
 
 /** The command that runs the keyring binary as an administrator (elevated.ts): UAC on Windows, pkexec on Linux. Pure. */
-export const elevatedCommand = (args: readonly string[], platform: NodeJS.Platform = process.platform): ElevatedCommand =>
-    elevatedRun(keyringPath, args, platform);
-
 /** `elevated` run, its failure read as the administrator's yes not given or as `what` not finishing. */
 const elevatedOrRefused = async (elevated: ElevatedCommand, what: string): Promise<void> => {
     const outcome = await runAsAdministrator(elevated);
@@ -248,7 +244,7 @@ const elevatedOrRefused = async (elevated: ElevatedCommand, what: string): Promi
 
 /** The keyring binary run as an administrator, through the one prompt the system shows for it. */
 const runElevated = async (args: readonly string[]): Promise<void> => {
-    await elevatedOrRefused(elevatedCommand(args), `\`intentic-keyring ${args.join(" ")}\``);
+    await elevatedOrRefused(elevatedRun(keyringPath, args, process.platform), `\`intentic-keyring ${args.join(" ")}\``);
 };
 
 // ---- running it ----
@@ -291,7 +287,7 @@ const reviveRunning = async (log: Log): Promise<KeyringStateAnswer | undefined> 
  * Registers the session helper's login entry and starts it through that entry, or directly where the entry cannot start
  * one, then waits for its pipe. Answers which entry keeps it running, and its first answer.
  */
-export const startKeyring = async (log: Log): Promise<{ readonly autostart: AutostartKind; readonly state: KeyringStateAnswer }> => {
+const startKeyring = async (log: Log): Promise<{ readonly autostart: AutostartKind; readonly state: KeyringStateAnswer }> => {
     const spec = KEYRING_AUTOSTART;
     const helper = entry(log);
     const kind = await helper.register();
@@ -328,7 +324,7 @@ export const serviceDown = (state: KeyringStateAnswer | KeyringUnavailable): boo
  * Where Passwords' protected service is installed, waits for the session helper to reach it, and answers the helper's
  * state once it does; `undefined` when it never did. Without a service there is nothing behind the helper to wait for.
  */
-export const awaitService = async (first: KeyringStateAnswer): Promise<KeyringStateAnswer | undefined> => {
+const awaitService = async (first: KeyringStateAnswer): Promise<KeyringStateAnswer | undefined> => {
     if (!serviceDown(first)) {
         return first;
     }
@@ -347,7 +343,7 @@ export const awaitService = async (first: KeyringStateAnswer): Promise<KeyringSt
 const SERVICE_SILENT = `Passwords' service was started but does not answer, so nothing can reach your passwords yet. Restarting the computer starts it again; updating Passwords repairs it.`;
 
 /** Stops the running keyring, if one runs; answers its pid. Its login entry stays, and starts it again at the next sign-in. */
-export const stopKeyring = async (): Promise<number | undefined> => {
+const stopKeyring = async (): Promise<number | undefined> => {
     const pid = await keyringPid();
     if (pid !== undefined) {
         await stopProcess(pid, STOP_TIMEOUT_MS);
@@ -390,7 +386,7 @@ const previousOf = (path: string): string => `${path}.previous`;
  * said the person agreed (`consent-upgrade`). The binary replaced stays as `.previous`, and comes back if the new one
  * does not answer.
  */
-export const upgradeKeyring = async (version: string, log: Log, step: StepReport = noSteps): Promise<KeyringUpgrade> => {
+export const upgradeKeyring = async (version: string, log: Log, step: StepReport = () => undefined): Promise<KeyringUpgrade> => {
     if (!keyringInstalled()) {
         throw new KeyringCliError("no-keyring", "No keyring is installed on this computer: `intentic-machine keyring setup` installs one.");
     }
@@ -518,12 +514,12 @@ export const ensureService = async (log: Log): Promise<{ readonly autostart: Aut
  * service's vault set aside inside its own folder (never deleted: its old recovery key still opens it) and the service
  * started with none, ready for `keyring setup` to make a new vault and a new key. Answers where the old one went.
  */
-export const resetKeyring = async (log: Log, at: Date = new Date()): Promise<{ readonly setAside: string; readonly state: KeyringStateAnswer }> => {
+export const resetKeyring = async (log: Log): Promise<{ readonly setAside: string; readonly state: KeyringStateAnswer }> => {
     if (!(await serviceHere())) {
         throw new KeyringCliError("no-keyring", "Passwords' protected service is not installed on this computer, so there is nothing to start over from.");
     }
     const id = await serviceUserId(realRunner);
-    const aside = setAsideName(at);
+    const aside = setAsideName(new Date());
     const plan =
         process.platform === "win32"
             ? { script: windowsResetScript(windowsServicePaths(id), aside), setAside: join(windowsServicePaths(id).vaultDir, aside) }

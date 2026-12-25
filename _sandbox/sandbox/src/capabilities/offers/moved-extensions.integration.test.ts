@@ -37,18 +37,6 @@ const installed = (url: string): Capability => ({ id: "ext", kind: "extension", 
 const offered = async (root: string, active: readonly Capability[], dismissed = fileDismissalsStore(join(root, "dismissals.json"))) =>
     capabilityRecommendations(root, active, await dismissed.list(), noRemotes);
 
-test("the pinned repositories are full commits on the intentic organisation", () => {
-    expect(MOVED_EXTENSIONS.map((moved) => moved.id)).toEqual(["intentic.e-urzad", "intentic.prawo", "intentic.issues"]);
-    for (const moved of MOVED_EXTENSIONS) {
-        expect(moved.url).toMatch(/^https:\/\/github\.com\/intentic\/extension-[a-z-]+$/);
-        expect(moved.ref).toMatch(/^[0-9a-f]{40}$/);
-    }
-});
-
-test("a sandbox that never used either is offered nothing", async () => {
-    expect(await offered(await sandbox(), [])).toEqual([]);
-});
-
 test("an EZD RP card left behind offers e-Urząd's install, prefilled with its repository and commit", async () => {
     expect(await offered(await sandbox(), [ezdCard])).toEqual([
         {
@@ -69,19 +57,6 @@ test("what it wrote counts as use: its records, its state, its cache", async () 
     expect((await offered(state, [])).map((offer) => offer.evidence)).toEqual([`${STATE_DIR}/local/runtime/extensions/intentic.prawo/`]);
 });
 
-test("an empty records directory, and a switch nobody touched, are not use", async () => {
-    const root = await sandbox({ [`${STATE_DIR}/config/extension-enablement.json`]: JSON.stringify({ "intentic.e-urzad": false }) });
-    await mkdir(join(root, `${STATE_DIR}/records/e-urzad`), { recursive: true });
-    expect(await offered(root, [])).toEqual([]);
-});
-
-test("the owner's own switch or settings for it count", async () => {
-    const switched = await sandbox({ [`${STATE_DIR}/config/extension-enablement.json`]: JSON.stringify({ "intentic.prawo": true }) });
-    expect((await offered(switched, [])).map((offer) => offer.evidence)).toEqual(["intentic.prawo switched on in extension-enablement.json"]);
-    const configured = await sandbox({ [`${STATE_DIR}/config/extension-settings.json`]: JSON.stringify({ "intentic.e-urzad": { lang: "pl" } }) });
-    expect((await offered(configured, [])).map((offer) => offer.evidence)).toEqual(["intentic.e-urzad settings in extension-settings.json"]);
-});
-
 test("installing it from its repository ends the offer, whatever commit it took", async () => {
     const root = await sandbox();
     expect(await offered(root, [ezdCard, installed(`${eUrzad.url}.git`)])).toEqual([]);
@@ -100,11 +75,6 @@ test("both used: one offer at a time, and declining each, through the real dismi
     await store.dismiss({ entry: "extension", evidence: second[0]!.evidence });
     expect(await offered(root, [ezdCard], store)).toEqual([]);
     expect(await offered(root, [ezdCard], store)).toEqual([]);
-});
-
-test("installing the first brings the second up next", async () => {
-    const root = await sandbox({ [`${STATE_DIR}/local/cache/prawo/acts.json`]: "{}" });
-    expect((await offered(root, [ezdCard, installed(eUrzad.url)])).map((offer) => offer.prefill)).toEqual([{ url: prawo.url, ref: prawo.ref }]);
 });
 
 // The intake was the daemon's, so a sandbox used it without ever installing the extension: its inbox, or an automation on

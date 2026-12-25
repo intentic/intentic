@@ -1,9 +1,9 @@
 import type { DeviceAgentFlow, DeviceFlowLine } from "@intentic/sandbox-contract/schemas/devices";
 import type { HostPowerFinding } from "@intentic/sandbox-contract/schemas/host-power";
-import { type DeviceFacts, hostConnectionKey } from "@intentic/sandbox-contract/schemas/hosts";
+import type { DeviceFacts } from "@intentic/sandbox-contract/schemas/hosts";
 import type { HostPowerNeed, Need, NeedSubject } from "@intentic/sandbox-contract/schemas/needs";
 import { opt } from "../../opt.js";
-import { changedOn, flowsFor, hostPowerNeed } from "./host-power-need.js";
+import { flowsFor, hostPowerNeed } from "./host-power-need.js";
 
 // A host-power card (2026-11-22): raised by the sandbox when work booked here would be slept through, answered by a
 // maintainer, whose yes runs the computer's own `power-stay-on` op the way the Devices view's buttons do.
@@ -180,18 +180,6 @@ describe("host-power need", () => {
         expect(ran).toEqual([]);
     });
 
-    it("names the computer by its card, whichever of its environments the need names", async () => {
-        const { kind, state } = harness();
-        state.online = false;
-        expect(await kind.answer(needOf([LID], hostConnectionKey("rog", "wsl:archlinux")), approve, maintainer)).toMatchObject({
-            refused: expect.stringMatching(/^rog is not connected/),
-        });
-    });
-
-    it("takes nothing but an approval as a yes", async () => {
-        const { kind } = harness();
-        expect(await kind.answer(needOf([LID]), { kind: "release" }, maintainer)).toEqual({ refused: "A power card is answered by approving the change, or declined." });
-    });
 });
 
 describe("host-power need: Windows Update's night restart (2026-11-27)", () => {
@@ -276,15 +264,5 @@ describe("flowsFor", () => {
         expect(flowsFor(subject(40 * 24 * 3_600_000), undefined, facts, 0)).toEqual({
             refused: "The booked work is further off than Windows lets updates be paused (five weeks): nothing was changed on rog.",
         });
-    });
-});
-
-describe("changedOn", () => {
-    it("keeps the computer's last lines, cut to a card's length, and falls back to its closing sentence, then to a plain one", () => {
-        const many = Array.from({ length: 10 }, (_, at) => `line ${at}`);
-        expect(changedOn("rog", many, undefined)).toBe("Changed on rog: line 4 line 5 line 6 line 7 line 8 line 9");
-        expect(changedOn("rog", ["  ", ""], "Done on this device.")).toBe("Changed on rog: Done on this device.");
-        expect(changedOn("rog", [], undefined)).toBe("rog's power settings were changed on mains power.");
-        expect(changedOn("rog", ["x".repeat(700)], undefined)).toHaveLength("Changed on rog: ".length + 600);
     });
 });

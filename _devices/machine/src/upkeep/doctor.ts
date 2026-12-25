@@ -35,7 +35,7 @@ const DONE: Readonly<Record<UpkeepItem["action"], string>> = {
 };
 
 // One row per thing found: the thing, and what is (or would be) done with it. Pure.
-export const doctorItem = (item: UpkeepItem): Item => {
+const doctorItem = (item: UpkeepItem): Item => {
     switch (item.outcome) {
         case "fixed":
             return { tone: "ok", name: item.what, meta: DONE[item.action] };
@@ -47,7 +47,7 @@ export const doctorItem = (item: UpkeepItem): Item => {
 };
 
 // Why each kind of thing goes, said once per entry that found something. Pure.
-export const reasonLines = (items: readonly UpkeepItem[]): string[] =>
+const reasonLines = (items: readonly UpkeepItem[]): string[] =>
     MANIFEST.filter((entry) => items.some((item) => item.id === entry.id)).map((entry) => `${entry.id}: ${entry.reason}`);
 
 export const doctor = buildCommand<DoctorFlags>({

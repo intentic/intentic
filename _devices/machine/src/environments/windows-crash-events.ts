@@ -2,6 +2,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { execBounded } from "@intentic/base/process";
 import { HOST_CRASH_LOOKBACK_MS, HOST_CRASHES_MAX, type HostCrashEvent } from "@intentic/sandbox-contract/schemas/hosts";
 import { z } from "zod";
+import { encodedCommand } from "../power/windows-reading.js";
 import { WINDOWS_SIDE } from "./wsl.js";
 
 /* WINDOWS' OWN RECORD OF A GPU RESET OR A CRASH (2026-11-03). On 2026-11-02 a sandbox agent's browser rendered on rog's
@@ -166,7 +167,7 @@ export interface CrashMarks {
 // last one seen, the last day, and for WER only the reports whose event data names a LiveKernelEvent. The old query took
 // every Application 1001 of the day and rendered each one's `.Message` to find those, and WER logs every application
 // crash on the machine there. The time bound is `timediff`, in ms before now, so no date format of the locale is parsed.
-export const crashXPaths = (lookbackMs: number, after: CrashMarks = {}) => {
+const crashXPaths = (lookbackMs: number, after: CrashMarks) => {
     const since = `TimeCreated[timediff(@SystemTime) <= ${Math.round(lookbackMs)}]`;
     const from = (mark: number | undefined): string => (mark === undefined ? "" : ` and EventRecordID > ${Math.trunc(mark)}`);
     return {
@@ -179,7 +180,7 @@ export const crashXPaths = (lookbackMs: number, after: CrashMarks = {}) => {
 // (crashEventOf says why), each with the time in its dump's name (`WATCHDOG-20261102-2030.dmp`, Windows' local time) and
 // only the head of its message: a day of re-logged reports ran to 700 KB whole. `last` is the newest record each log
 // answered with, which the next query starts after.
-export const crashScript = (lookbackMs: number, after: CrashMarks = {}): string => {
+const crashScript = (lookbackMs: number, after: CrashMarks): string => {
     const paths = crashXPaths(lookbackMs, after);
     return [
         "$ErrorActionPreference = 'Stop'",
@@ -221,9 +222,6 @@ export const crashAnswerFrom = (json: string): CrashAnswer => {
     const rows = answer.data.rows ?? [];
     return { events: crashEventsFrom(JSON.stringify(rows)), last: answer.data.last };
 };
-
-// PowerShell's -EncodedCommand (UTF-16LE, base64): the script's quotes reach it untouched by any command-line quoting.
-const encodedCommand = (script: string): string => Buffer.from(script, "utf16le").toString("base64");
 
 // Reading the logs takes a second or two; the deadline is for an event log service that hangs.
 const QUERY_TIMEOUT_MS = 30_000;

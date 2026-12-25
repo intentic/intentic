@@ -101,8 +101,9 @@ test.skipIf(!chromium.runs)(
                 throw new Error(`the daemon holds no page ${waiting?.id ?? "(none listed)"} in ${name!}`);
             }
             await stopLoading(daemonPage);
-            // Its title is read again once it rests: one read on the way would have been Playwright's "Loading <url>".
-            const stopped = await pageWhen(name!, (listed) => listed.loading !== true && listed.title !== undefined);
+            // Its title is read again once it rests: one read on the way would have been Playwright's "Loading <url>", or
+            // the host Chromium names a page by until its own title is parsed.
+            const stopped = await pageWhen(name!, (listed) => listed.loading !== true && listed.title === "Arrived");
             expect(stopped).toEqual({ id: "p1", url: `${origin}/start`, title: "Arrived", active: true, canGoBack: true, canGoForward: false });
 
             // A port nobody listens on: Chromium's error page, listed under the address that failed and why.
@@ -113,7 +114,7 @@ test.skipIf(!chromium.runs)(
 
             // Arriving anywhere else forgets the failure.
             await page.goto(`${origin}/again`);
-            const arrived = await pageWhen(name!, (listed) => listed.url === `${origin}/again` && listed.loading !== true && listed.title !== undefined);
+            const arrived = await pageWhen(name!, (listed) => listed.url === `${origin}/again` && listed.loading !== true && listed.title === "Arrived");
             // At rest, nothing in the daemon asks for the page's own requests, which Playwright would keep for it.
             // SAFETY: Playwright's client objects are event emitters, which their types leave out.
             expect((daemonPage as unknown as EventEmitter).listenerCount("request")).toBe(0);

@@ -1,7 +1,7 @@
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import { CHILDREN } from "../../child-records.js";
 import type { ChildRecord, ChildSpawnSpec } from "../../children.js";
-import { brokenChain, CHAIN_FAILURES_MOST, chainOf, retryLink } from "../retry-chains.js";
+import { retryLink } from "../retry-chains.js";
 import { openSpawnedChild, resetSubagents, settleSpawnedChild } from "../../subagents.js";
 
 /* 2026-11-24: a parent retried a failing task again and again, and nothing linked a respawn to the child it replaced. */
@@ -49,8 +49,6 @@ test("after three failures in a row the chain refuses another retry, telling the
     child("sub-a", ask(), "failed");
     retry("sub-b", "sub-a", "failed");
     retry("sub-c", "sub-b", "failed");
-    expect(CHAIN_FAILURES_MOST).toBe(3);
-    expect(brokenChain(actors, "parent-1", "sub-a")).toEqual(["sub-c", "sub-b", "sub-a"]);
     const refused = retryLink(actors, "parent-1", ask({ retryOf: "sub-c" }));
     // Read before any asymmetric matcher touches it: bun's toMatchObject writes its matchers into what it received.
     const words = "refused" in refused ? refused.refused : "";
@@ -66,11 +64,10 @@ test("a completed child clears the streak; a cancelled one neither counts nor cl
     retry("sub-b", "sub-a", "completed");
     retry("sub-c", "sub-b", "failed");
     retry("sub-d", "sub-c", "failed");
-    expect(brokenChain(actors, "parent-1", "sub-a")).toBeUndefined();
     retry("sub-e", "sub-d", "killed");
-    expect(brokenChain(actors, "parent-1", "sub-a")).toBeUndefined();
+    // Two failures and a cancel since the one that completed: still open, and the third breaks it.
     retry("sub-f", "sub-e", "failed");
-    expect(brokenChain(actors, "parent-1", "sub-a")).toEqual(["sub-f", "sub-d", "sub-c"]);
+    expect(retryLink(actors, "parent-1", ask({ retryOf: "sub-f" }))).toMatchObject({ refused: expect.stringContaining("failed 3 times") });
 });
 
 test("a spawn that leaves retryOf out but reads as a broken chain's task is started with a warning", () => {
@@ -91,9 +88,4 @@ test("refuses a retry of no child of this parent's, or of one still under way; a
     expect(retryLink(actors, "parent-1", ask({ retryOf: "sub-nope" }))).toMatchObject({ refused: expect.stringContaining("no subagent of yours") });
     expect(retryLink(actors, "parent-1", ask({ retryOf: "sub-live" }))).toMatchObject({ refused: expect.stringContaining("still running") });
     expect(retryLink(actors, "parent-1", ask({ prompt: "other", taskId: "sub-forged" }))).toEqual({ spec: ask({ prompt: "other" }) });
-});
-
-test("a chain's first child names the chain by its own id", () => {
-    expect(chainOf("sub-a", { spec: ask() })).toBe("sub-a");
-    expect(chainOf("sub-b", { spec: ask({ taskId: "sub-a" }) })).toBe("sub-a");
 });

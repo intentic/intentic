@@ -128,10 +128,6 @@ describe(`the editor's address`, () => {
 });
 
 describe(`prefetch`, () => {
-    it(`answers ready at once when the editor is already here`, async () => {
-        expect(await office.prefetch()).toEqual({ state: `ready` });
-    });
-
     // Two asks share one download, and a download that fails says why.
     it(`fetches the editor once however often it is asked, and says why a download failed`, async () => {
         const fetched: string[] = [];

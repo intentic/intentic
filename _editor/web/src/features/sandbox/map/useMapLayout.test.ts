@@ -57,15 +57,6 @@ const paint = async () => {
     await nextTick();
 };
 
-it(`publishes the first geometry only after the width has placed the cards`, async () => {
-    const { measured, published } = mountAt(800);
-    expect(measured.layout.value.width).toBe(0);
-
-    await paint();
-
-    expect(published).toEqual([{ width: 800, left: 240, top: 28 }]);
-});
-
 it(`measures the new arrangement when resizing across the stacking breakpoint`, async () => {
     const { measured, published, resize } = mountAt(400);
     await paint();

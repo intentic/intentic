@@ -20,5 +20,4 @@ The tools are `chatgpt_send` and `chatgpt_read`. The engine in [src/kit](src/kit
 - [src/served-tools.ts](src/served-tools.ts): the tools and where each call goes.
 - [src/where.ts](src/where.ts): which browser a call runs in, and the refusals.
 - [src/sandbox/account-host.ts](src/sandbox/account-host.ts): the engine in a sandbox account's browser.
-- [src/owner.ts](src/owner.ts): a call in your own browser.
 - [src/kit/chatgpt/engine.ts](src/kit/chatgpt/engine.ts): the chat itself.

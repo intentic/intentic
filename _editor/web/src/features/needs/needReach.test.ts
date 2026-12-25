@@ -39,6 +39,7 @@ const PAYMENT = need({
     call: { gate: `payment`, amountUsd: `12.50`, payTo: `0x8f3cA2b19e`, host: `api.datafeed.dev`, network: `base`, method: `GET`, url: `https://api.datafeed.dev/v1/fx` },
 });
 const SEND = need({ ...QUEUED, useCase: `outward.actions`, call: { gate: `outward`, provider: `messages`, type: `message.send`, text: `To ops` } });
+const STACK = need({ kind: `deploy`, repo: `shop`, stack: `web`, device: `rog`, secrets: [`DB_URL`], ungranted: [`DB_URL`] });
 
 afterEach(() => {
     known.value = true;
@@ -47,45 +48,28 @@ afterEach(() => {
     tier.value = undefined;
 });
 
-describe(`useNeedReach`, () => {
-    it(`lets a maintainer answer, and anyone below read it as waiting on a maintainer`, () => {
-        const reach = useNeedReach();
-        expect(reach.mayAnswer(SECRET)).toBe(true);
+it(`refuses nothing while the reader's access is not known yet`, () => {
+    known.value = false;
+    expect(useNeedReach().mayAnswer(SECRET)).toBe(true);
+});
 
-        refused.value = { kind: `tier`, floor: `maintainer` };
-        expect(reach.mayAnswer(SECRET)).toBe(false);
-        expect(reach.waiter(SECRET)).toBe(`maintainer`);
-    });
+it(`leaves anyone below maintainer waiting on one, a release aside: its approvers answer it whatever their tier`, () => {
+    refused.value = { kind: `tier`, floor: `maintainer` };
+    const reach = useNeedReach();
+    expect([reach.mayAnswer(SECRET), reach.waiter(SECRET), reach.mayAnswer(RELEASE)]).toEqual([false, `maintainer`, true]);
+    email.value = `someone@acme.dev`;
+    expect(reach.mayAnswer(RELEASE)).toBe(false);
+});
 
-    // The daemon refuses anyone else's answer; drawing them Allow would only end in that refusal.
-    it(`leaves a queued payment to the owner alone, and tells a maintainer it waits on the owner`, () => {
-        const reach = useNeedReach();
-        tier.value = `maintainer`;
-        expect([reach.mayAnswer(PAYMENT), reach.waiter(PAYMENT)]).toEqual([false, `owner`]);
-        expect([reach.mayAnswer(SEND), reach.waiter(SEND)]).toEqual([true, `maintainer`]);
-
-        tier.value = `owner`;
-        expect(reach.mayAnswer(PAYMENT)).toBe(true);
-    });
-
-    it(`lets someone who manages the sandbox's secrets answer for a stack's, and nothing else`, () => {
-        tier.value = `writer`;
-        const reach = useNeedReach();
-        const STACK = need({ kind: `deploy`, repo: `shop`, stack: `web`, device: `rog`, secrets: [`DB_URL`], ungranted: [`DB_URL`] });
-        expect([reach.mayAnswer(STACK), reach.mayAnswer(SECRET), reach.waiter(SECRET)]).toEqual([true, false, `maintainer`]);
-    });
-
-    it(`refuses nothing while the reader's access is not known yet`, () => {
-        known.value = false;
-        expect(useNeedReach().mayAnswer(SECRET)).toBe(true);
-    });
-
-    it(`leaves a release to the approvers its gate names, whatever their tier`, () => {
-        refused.value = { kind: `tier`, floor: `maintainer` };
-        const reach = useNeedReach();
-        expect(reach.mayAnswer(RELEASE)).toBe(true);
-
-        email.value = `someone@acme.dev`;
-        expect(reach.mayAnswer(RELEASE)).toBe(false);
-    });
+// Who the daemon lets answer each; drawing anyone else Allow would only end in its refusal.
+it.each<[MemberTier, boolean, boolean, boolean, boolean]>([
+    [`owner`, true, true, true, true],
+    [`maintainer`, false, true, true, true],
+    // Whoever manages the sandbox's secrets answers for a stack's, and nothing else.
+    [`writer`, false, false, false, true],
+])(`as %s: a payment %p, a send %p, a secret %p, a stack's secrets %p`, (as, payment, send, secret, stack) => {
+    tier.value = as;
+    const reach = useNeedReach();
+    expect([PAYMENT, SEND, SECRET, STACK].map(reach.mayAnswer)).toEqual([payment, send, secret, stack]);
+    expect([PAYMENT, SEND].map(reach.waiter)).toEqual([`owner`, `maintainer`]);
 });

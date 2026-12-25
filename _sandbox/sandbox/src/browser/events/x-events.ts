@@ -43,7 +43,7 @@ export const xevReader = (heard: (event: XEvent) => void): ((line: string) => vo
     };
 };
 
-export const xevArgs = (target: "root" | string, masks: readonly XEventMask[]): string[] => [
+const xevArgs = (target: "root" | string, masks: readonly XEventMask[]): string[] => [
     ...(target === "root" ? ["-root"] : ["-id", target]),
     ...masks.flatMap((mask) => ["-event", mask]),
 ];

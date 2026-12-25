@@ -25,15 +25,8 @@ export const DEFAULT_EFFORT = `xhigh`;
 // Claude reasons unless told not to, so ON is what a turn carrying no thinking field actually does.
 export const DEFAULT_THINKING = true;
 
-/* THE STATE A SELECTION IS BORN AT, and the only place those defaults are spent. */
-export const defaultRunSettings = (): { effort: string; thinking: boolean; fast: boolean } => ({
-    effort: DEFAULT_EFFORT,
-    thinking: DEFAULT_THINKING,
-    fast: false,
-});
-
 // Extended thinking is a Claude knob; nothing else publishes one to turn off.
-export const thinkingOfferedFor = (provider: AgentProvider): boolean => providerHas(provider, `thinkingToggle`);
+const thinkingOfferedFor = (provider: AgentProvider): boolean => providerHas(provider, `thinkingToggle`);
 
 const badgesFor = (provider: AgentProvider, modelId: string | undefined) =>
     (providerModels.value[provider] ?? []).find((option) => option.value === modelId)?.badges;
@@ -46,12 +39,10 @@ const pinsEffort = (provider: AgentProvider, harness: AgentHarness): boolean =>
 export const defaultPinRunSettings = (
     provider: AgentProvider,
     harness: AgentHarness,
-): Partial<Pick<ModelPin, `effort` | `thinking` | `fast`>> => {
-    return {
-        ...(pinsEffort(provider, harness) ? { effort: DEFAULT_EFFORT } : {}),
-        ...(thinkingOfferedFor(provider) ? { thinking: DEFAULT_THINKING } : {}),
-    };
-};
+): Partial<Pick<ModelPin, `effort` | `thinking` | `fast`>> => ({
+    ...(pinsEffort(provider, harness) ? { effort: DEFAULT_EFFORT } : {}),
+    ...(thinkingOfferedFor(provider) ? { thinking: DEFAULT_THINKING } : {}),
+});
 
 // Cross-provider re-point: carry only knobs the new provider can run.
 export const carryPinKnobs = (
@@ -177,13 +168,7 @@ export const usePickerRunSettings = (
 
     // Fast speed exists only where the runtime, the route AND the model's own catalog row allow it, so the
     // control appears and disappears with the model instead of sitting greyed under an explanation nobody reads.
-    const fastOffered = computed(() =>
-        fastAllowed(
-            capabilities.value,
-            provider.value,
-            (providerModels.value[provider.value] ?? []).find((option) => option.value === model.value)?.badges,
-        ),
-    );
+    const fastOffered = computed(() => fastAllowed(capabilities.value, provider.value, badgesFor(provider.value, model.value)));
 
     // Exactly what the component will draw, row for row — see `effortRow` above for why the switch is counted.
     const effortShown = computed(() => effortRow && efforts.value.length > 0);

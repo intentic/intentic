@@ -10,7 +10,7 @@ import type { NetdProbe } from "./diagnose";
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 // Well inside the connection watchdog, and far above what netd needs: it answers vitals without asking its daemon.
-export const VITALS_TIMEOUT_MS = 4000;
+const VITALS_TIMEOUT_MS = 4000;
 // The opaque probe only asks "does anything answer this address"; the edge answers at once when it holds no tunnel.
 const REACH_TIMEOUT_MS = 6000;
 

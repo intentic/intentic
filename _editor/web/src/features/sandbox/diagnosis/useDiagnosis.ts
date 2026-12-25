@@ -133,6 +133,9 @@ const probe = async (): Promise<void> => {
             const still = outageNow();
             if (still?.sandboxId === now.sandboxId && still.outage === now.outage) {
                 held.value = { sandboxId: now.sandboxId, outage: now.outage, evidence };
+            } else {
+                // The outage under way now, if any, has not been asked about yet: at once, not a cadence after this one.
+                lastProbeAt = 0;
             }
         })
         .catch((cause: unknown) => {

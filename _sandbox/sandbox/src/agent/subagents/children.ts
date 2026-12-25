@@ -1,10 +1,11 @@
 import { within } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { WorkPlace } from "../../workload/resource-budget.js";
-import { conversationProfile, worktreeOf } from "../../conversations/registry/agents-store.js";
+import { worktreeOf } from "../../conversations/registry/agents-store.js";
 import { parentOfActor } from "../../auth/principal.js";
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import type { SubagentWait } from "@intentic/sandbox-contract/schemas/subagent-wait";
 import type { AgentHarness, AgentProvider, FreshOf } from "@intentic/sandbox-contract/schemas/agent";
 import type { AskQuestion, ChildAgentAsk, ChildMove, ChildRun } from "@intentic/sandbox-contract/events/requests";
 import { turnBreaksOf } from "@intentic/sandbox-contract/schemas/sandbox-mode";
@@ -43,12 +44,11 @@ import {
     type SubagentTurn,
     type SubagentWaitOptions,
 } from "./subagents.js";
-import { childLandingWords, runnerParentWords, sayToParent } from "../../conversations/land/child-lands.js";
+import { childLandingWords, runnerParentWords, sayToParent, wakeParent } from "../../conversations/land/child-lands.js";
 import { runnerOfParent } from "../../conversations/land/land-target.js";
 import { pauseChild, pausedOn } from "./paused-children.js";
 import { FAN_OUT, type Lane, sameLane, siblingNewsWords } from "./fan-out-governor.js";
-import { waitForWork, type WorkWaitOutcome } from "./waiting/work-wait.js";
-import { deliverWake } from "../../seams/wake-delivery.js";
+import { type ChildLookups, waitForWork, type WorkWaitOutcome } from "./waiting/work-wait.js";
 import { spokenBy } from "../../seams/turn-speaker.js";
 import type { ConversationTurn } from "../../seams/turn-starter.js";
 import type { DomainEventMap } from "../../seams/domain-events.js";
@@ -63,14 +63,14 @@ import { LINKED_MERGE, LINKED_REHOME, NOT_STARTED, START_SUMMARY, carryOnWords, 
 import { childEnding, takeServedModel } from "./child-listing.js";
 import { type HeldChild, heldChildrenOf, mergeChild, noSuchChild, settleHeldChild } from "./child-held.js";
 import type { ResultSchema, ResultValue } from "./child-result.js";
-import { briefOf, opensWithBrief, takeBriefRead, withBrief } from "./starting/child-brief.js";
+import { briefOf, isAnswer, opensWithBrief, takeBriefRead, withBrief } from "./starting/child-brief.js";
 import { resetRoomLineForTest, wakeParentUnstarted } from "./starting/child-room.js";
 import { admitAndStart, type StartedChildTurn } from "./starting/child-start.js";
 import type { FirstRoom } from "./starting/child-room.js";
 import type { StartHold } from "./spawned-children.js";
 import { resetChildDiskRoomLineForTest } from "../run/placement/child-disk-room.js";
 import { AFTER_SKIPPED, afterDue, afterMoved, afterRefusal, afterSummary, resetAfterForTest, startAfterNow, waitForSiblings } from "./starting/child-after.js";
-import { calledOff, CHILDREN, childOf, childResultOf, closeUnstarted, endedTurnResult, keepChild, newStartHold, parentOf, PERSON_RUNS, refundReservedSeat, SEAT_LINE, SEATS, settleChild } from "./child-records.js";
+import { calledOff, CHILDREN, childOf, childResultOf, type ChildSettlement, closeUnstarted, endedTurnResult, keepChild, newStartHold, parentOf, PERSON_RUNS, refundReservedSeat, SEAT_LINE, SEATS, settleChild } from "./child-records.js";
 import { ALL_CHILDREN, cancelChild, endUnstarted } from "./family/child-cancel.js";
 import { haltOf, liftHalt, liftHaltOnStart } from "../../conversations/actor/conversation-halt.js";
 import { type Admission, admit, askOwner, HELD_MOVES, labelOf, notYet, parentTaint, refusedByRules, restoredStartAnswer, TURN_GRANTS, unanswerableWhy, unmovable } from "./child-gates.js";
@@ -212,6 +212,8 @@ export interface ChildRecord {
     oomKillsAtStart: number | undefined;
     // Its last settled turn's whole closing message: what a wait hands over where the roster row's summary cut it.
     report: string | undefined;
+    // How its last turn ended, kept past its roster row, which newer endings push out (child-records.ts childStatusOf).
+    ended?: ChildSettlement["status"] | undefined;
     // What its last settled turn handed back against `spec.result`: the value, or why there was none.
     result: { readonly value: ResultValue } | { readonly error: string } | undefined;
     // The value its `result` tool took during its last turn, which that turn's ending and its report read (child-result.ts).
@@ -378,13 +380,11 @@ export interface DrivenTurn {
 
 // The first frame the provider itself produced proves the child's lane, and starts whatever waited on it.
 const takeAnswer = (childId: string, turn: DrivenTurn, event: AgentEvent): void => {
-    if (turn.answered || !ANSWERS.has(event.kind) || ("parentToolUseId" in event && event.parentToolUseId !== undefined)) {
-        return;
+    if (!turn.answered && isAnswer(event)) {
+        turn.answered = true;
+        FAN_OUT.answered(childId);
     }
-    turn.answered = true;
-    FAN_OUT.answered(childId);
 };
-const ANSWERS: ReadonlySet<AgentEvent["kind"]> = new Set(["delta", "thinking", "tool_call"]);
 
 // The child's own prose, top level only: a sub-delegation's words are not its report.
 const takeProse = (turn: DrivenTurn, event: Extract<AgentEvent, { kind: "delta" | "text_end" }>): void => {
@@ -403,41 +403,11 @@ const takeProse = (turn: DrivenTurn, event: Extract<AgentEvent, { kind: "delta" 
 // Wakes the parent with a question its child parked on, where no wait of the parent's took it: a parent with no live turn
 // hears of nothing else until the child ends, so the child would sit blocked until a person happened to look. Said
 // through the door a child's report takes (child-report.ts): into the parent's live turn, else a turn of its own.
-// `reported` files the move as handed over once the parent has it, so a later wait does not return it again. Never
-// throws: it runs off a frame of the child's turn, which must not fail with it.
-const askParent = async (
-    services: Services,
-    childId: string,
-    kid: ChildRecord,
-    questions: readonly AskQuestion[],
-    reported: () => void,
-): Promise<void> => {
+// `reported` files the move as handed over once the parent has it, so a later wait does not return it again.
+const askParent = async (services: Services, childId: string, kid: ChildRecord, questions: readonly AskQuestion[], reported: () => void): Promise<void> => {
     const parent = parentOf(services.conversations, childId);
-    const entry = parent === undefined ? undefined : services.agents.entry(parent);
-    if (parent === undefined || entry === undefined || entry.archivedAt !== undefined) {
-        return;
-    }
-    try {
-        const receipt = await deliverWake(
-            { turns: services.turns },
-            {
-                conversationId: parent,
-                prompt: questionWords(childId, kid.spec, questions),
-                voice: "sandbox",
-                source: "subagents",
-                profile: conversationProfile(entry),
-            },
-        );
-        if ("invalid" in receipt || "why" in receipt) {
-            services.logger.info(
-                { child: childId, parent, receipt },
-                "child question: its parent took nothing, it waits on a wait or the owner",
-            );
-            return;
-        }
+    if (parent !== undefined && (await wakeParent(services, parent, questionWords(childId, kid.spec, questions))) !== "none") {
         reported();
-    } catch (error) {
-        services.logger.warn({ err: error, child: childId }, "child question: could not be said to its parent");
     }
 };
 
@@ -861,29 +831,12 @@ const admitChildTurn = async (
 
 // A reservation already counted in SEATS, also used for a lane hold restored at boot.
 const reservedSeat = (services: Services, parent: string, limitPolicy: LimitPolicy): Seat => {
-    let refunded = false;
-    return {
-        ok: true,
-        limitPolicy,
-        release: (): void => {
-            if (refunded) {
-                return;
-            }
-            refunded = true;
-            refundReservedSeat(services.conversations, parent);
-        },
-    };
+    return { ok: true, limitPolicy, release: onceOnly(() => refundReservedSeat(services.conversations, parent)) };
 };
 
 // What the gate's card says about a child: its run, task and machine off the call's spec or the child's own record,
 // never the parent's prose about them.
-const childAsk = (move: ChildMove, spec: ChildSpawnSpec): ChildAgentAsk => {
-    const ask: ChildAgentAsk = { move, ...childRunOf(spec), task: taskLine(spec) };
-    if (spec.on !== undefined) {
-        ask.on = spec.on;
-    }
-    return ask;
-};
+const childAsk = (move: ChildMove, spec: ChildSpawnSpec): ChildAgentAsk => ({ move, ...childRunOf(spec), task: taskLine(spec), ...opt("on", spec.on) });
 
 // The parent's words as the card carries them: the quote, and the section names of the whole, where it has sections.
 const wordsAsk = (words: string): Pick<ChildAgentAsk, "message" | "headings"> => ({ message: quoted(words), ...opt("headings", headingsOf(words)) });
@@ -929,14 +882,26 @@ interface ChildStart {
     readonly outside?: string;
 }
 
-// Rebuilding a wait keeps its original ordering token instead of moving it behind newer starts.
-const fileHeldStart = (services: Services, parent: ChildParent, start: ChildStart, kind: StartHold["kind"], spec: ChildSpawnSpec, reason?: string): void => {
+// Files a start that waits as a child already, so `wait` parks on it and `send` says why it has not started: its record,
+// its row saying what it waits on, and its file. Rebuilding a wait keeps its original ordering token instead of moving it
+// behind newer starts.
+const fileWaiting = (
+    services: Services,
+    parent: ChildParent,
+    start: ChildStart & { readonly spec: ChildSpawnSpec },
+    kind: StartHold["kind"],
+    row: { readonly summary: string; readonly waits: SubagentWait },
+    reason?: string,
+): void => {
     const records = services.conversations.holdings(CHILDREN);
     const before = records.get(start.id)?.startHold;
-    const kid = Object.assign(childRecordOf(spec, start.depth), opt("after", start.after));
+    const kid = Object.assign(childRecordOf(start.spec, start.depth), opt("after", start.after));
     kid.turn = drivenTurn(true);
     kid.startHold = { ...(before ?? newStartHold(kind, start.after)), kind, ...opt("reason", reason) };
     records.hold(parent.conversationId, start.id, kid, start.id);
+    openSpawnedChild(rosterHandle(services, parent.conversationId), childBirth(start.id, start.spec, start.depth), true);
+    noteSpawnedChild(services.conversations, start.id, { status: "pending", ...row });
+    keepChild(services, start.id);
 };
 
 // A seat reserved for a child's turn (admitChildTurn): what a start held by the governor keeps while it waits, so a held
@@ -966,12 +931,9 @@ const governedStart = async (services: Services, parent: ChildParent, start: Gov
     return heldResult(start.id, gate.held, lane);
 };
 
-// Filed as a waiting child, so `wait` parks on it and `send` says why it has not started; the governor starts it.
+// Filed as a waiting child, which the governor starts.
 const holdOnLane = (services: Services, parent: ChildParent, start: GovernedStart & { readonly seat: Seat }, lane: Lane, hold: Pick<BudgetHeld, "held" | "waits">): void => {
-    fileHeldStart(services, parent, start, "lane", start.spec);
-    openSpawnedChild(rosterHandle(services, parent.conversationId), childBirth(start.id, start.spec, start.depth), true);
-    noteSpawnedChild(services.conversations, start.id, { status: "pending", summary: `Held: ${hold.held}.`, waits: hold.waits });
-    keepChild(services, start.id);
+    fileWaiting(services, parent, start, "lane", { summary: `Held: ${hold.held}.`, waits: hold.waits });
     const giveUp = async (why: string): Promise<void> => {
         start.seat.release();
         await abandonChildStart(services, parent.conversationId, start.id, why);
@@ -999,7 +961,7 @@ const holdOnLane = (services: Services, parent: ChildParent, start: GovernedStar
                     start.seat.release();
                     endUnstarted(services, start.id);
                 } else if (!started.ok) {
-                    await giveUp(`Not started, and nothing spent on it: ${started.message}`);
+                    await giveUp(unspent(started.message));
                 }
                 return started.ok;
             } catch (error) {
@@ -1017,9 +979,8 @@ const seatFree = (services: Services, parent: string): boolean =>
     (services.conversations.holdings(SEATS).get(parent)?.live ?? 0) < delegationLimits(services.conversations).atOnce;
 
 /**
- * A start past its parent's "at once" ceiling, filed as a waiting child so `wait` parks on it and `send` says why it has
- * not started; the seat line starts it, oldest first, when one of its parent's children ends (child-admission.ts). Before
- * this it was refused, and a fan-out wider than the ceiling lost whatever its parent did not think to spawn again.
+ * A start past its parent's "at once" ceiling, filed as a waiting child; the seat line starts it, oldest first, when one
+ * of its parent's children ends (child-admission.ts). Before this it was refused, and a fan-out wider than the ceiling lost whatever its parent did not think to spawn again.
  */
 const waitForSeat = (
     services: Services,
@@ -1027,11 +988,8 @@ const waitForSeat = (
     start: GovernedStart,
     full: { readonly live: number; readonly ceiling: number },
 ): ChildSpawnResult => {
-    fileHeldStart(services, parent, start, "seat", start.spec);
-    openSpawnedChild(rosterHandle(services, parent.conversationId), childBirth(start.id, start.spec, start.depth), true);
-    const reason = `${full.live} of your children are running, the most that may run at once (${full.ceiling}), so it starts by itself when one of them ends`;
-    noteSpawnedChild(services.conversations, start.id, { status: "pending", summary: `Waiting for a seat: ${reason}.`, waits: { on: "seat", running: full.live, most: full.ceiling } });
-    keepChild(services, start.id);
+    const summary = `Waiting for a seat: ${full.live} of your children are running, the most that may run at once (${full.ceiling}), so it starts by itself when one of them ends.`;
+    fileWaiting(services, parent, start, "seat", { summary, waits: { on: "seat", running: full.live, most: full.ceiling } });
     SEAT_LINE.wait(parent.conversationId, {
         childId: start.id,
         start: async () => {
@@ -1044,8 +1002,12 @@ const waitForSeat = (
             }
             try {
                 const started = await startChild(services, parent, { ...start, fromLine: true });
+                // Another start took the seat while this one was being let in: back to the head of the line.
+                if (!started.ok && !seatFree(services, parent.conversationId)) {
+                    return false;
+                }
                 if (!started.ok) {
-                    await abandonChildStart(services, parent.conversationId, start.id, `Not started, and nothing spent on it: ${started.message}`);
+                    await abandonChildStart(services, parent.conversationId, start.id, unspent(started.message));
                 }
             } catch (error) {
                 await abandonChildStart(services, parent.conversationId, start.id, errorMessage(error));
@@ -1053,7 +1015,9 @@ const waitForSeat = (
             return true;
         },
     });
-    return { ok: true, id: start.id, held: true, note: `Waiting for a seat: ${reason}.` };
+    // A child that ended between the refusal and this one joining the line freed its seat for nobody.
+    SEAT_LINE.freed(parent.conversationId);
+    return { ok: true, id: start.id, held: true, note: summary };
 };
 
 // Starts a child the gate let through: on the owner's pick when they re-pointed it (`repointed`), else as asked. `seat`
@@ -1144,10 +1108,8 @@ const startOrAfter = (services: Services, parent: ChildParent, start: GovernedSt
     start.after === undefined || afterDue(services, start.after) ? startChild(services, parent, start) : Promise.resolve(waitAfter(services, parent, start, start.after, answering));
 
 const waitAfter = (services: Services, parent: ChildParent, start: GovernedStart, after: readonly string[], answering: boolean): ChildSpawnResult => {
-    fileHeldStart(services, parent, start, "after", start.spec);
-    openSpawnedChild(rosterHandle(services, parent.conversationId), childBirth(start.id, start.spec, start.depth), true);
-    noteSpawnedChild(services.conversations, start.id, { status: "pending", summary: afterSummary(after), waits: { on: "siblings", ids: [...after] } });
-    keepChild(services, start.id);
+    const summary = afterSummary(after);
+    fileWaiting(services, parent, start, "after", { summary, waits: { on: "siblings", ids: [...after] } });
     const { after: _waited, ...early } = start;
     const stuck = waitForSiblings(
         services,
@@ -1166,23 +1128,17 @@ const waitAfter = (services: Services, parent: ChildParent, start: GovernedStart
                         : startChild(services, parent, { ...early, message, ...opt("outside", early.outside ?? outside) });
                 const started = await go.catch((error: Error) => ({ ok: false as const, message: errorMessage(error) }));
                 if (!started.ok) {
-                    await abandonChildStart(services, parent.conversationId, start.id, `Not started, and nothing spent on it: ${started.message}`);
+                    await abandonChildStart(services, parent.conversationId, start.id, unspent(started.message));
                 }
                 return started;
             },
         },
         !answering,
     );
-    return { ok: true, id: start.id, held: true, note: stuck === undefined ? afterSummary(after) : `${afterSummary(after)} Already: ${stuck}.` };
+    return { ok: true, id: start.id, held: true, note: stuck === undefined ? summary : `${summary} Already: ${stuck}.` };
 };
 
-// A start waiting on the owner, filed as a child already, so `wait` parks on it and `send` refuses it with the reason.
-const holdChildStart = (services: Services, parent: ChildParent, start: ChildStart, reason: string): void => {
-    fileHeldStart(services, parent, start, "start", start.asked, reason);
-    openSpawnedChild(rosterHandle(services, parent.conversationId), childBirth(start.id, start.asked, start.depth));
-    noteSpawnedChild(services.conversations, start.id, { status: "pending", summary: START_SUMMARY, waits: { on: "owner" } });
-    keepChild(services, start.id);
-};
+const unspent = (why: string): string => `Not started, and nothing spent on it: ${why}`;
 
 // A held start that will not run: its waiting row ends failed with why, and a parent in its turn is told, unless its wait
 // already took the ending.
@@ -1249,7 +1205,6 @@ export const resumeHeldChild = async (services: Services, id: string, kid: Child
     if (hold.kind === "seat") {
         const live = services.conversations.holdings(SEATS).get(parentId)?.live ?? 0;
         waitForSeat(services, parent, start, { live, ceiling: delegationLimits(services.conversations).atOnce });
-        SEAT_LINE.freed(parentId);
         return;
     }
     const seat = reservedSeat(services, parentId, turnBreaksOf(await services.sandboxSettings.get()).limit);
@@ -1318,7 +1273,7 @@ const spawnLinked = async (services: Services, parent: ChildParent, { after: nam
     if (run === undefined) {
         return { ok: false, message: nowhereToAsk(verdict.reason) };
     }
-    holdChildStart(services, parent, start, verdict.reason);
+    fileWaiting(services, parent, { ...start, spec: asked }, "start", { summary: START_SUMMARY, waits: { on: "owner" } }, verdict.reason);
     void askOwner(services, parent.conversationId, run, startAsk(asked), verdict.reason, start.id).then((admission) =>
         startAllowed(services, parent, start, admission),
     );
@@ -1657,9 +1612,26 @@ export interface ChildSupervisor {
     readonly delegate: (ask: DelegateAsk) => Promise<ChildSpawnResult>;
 }
 
+/** What is read of a child beyond its roster row, a linked one's from its follower. */
+export const childLookupsOf = (services: Services): Required<ChildLookups> => {
+    const linked = services.linkedChildren;
+    const actors = services.conversations;
+    return {
+        pendingQuestion: (childId) => (linked.owns(childId) ? linked.pendingQuestion(childId) : pendingQuestionOf(actors, childId)),
+        report: (childId) => (linked.owns(childId) ? linked.report(childId) : childReportOf(actors, childId)),
+        landing: (childId) => (linked.owns(childId) ? linked.landing(childId) : childLandingWords(services.agents, childId)),
+        result: (childId) => (linked.owns(childId) ? undefined : childResultOf(actors, childId)),
+        machine: (childId) => (linked.owns(childId) ? undefined : worktreeOf(services.agents.entry(childId))?.runner),
+    };
+};
+
 export const childSupervisor = (services: Services, parent: ChildParent): ChildSupervisor => {
     const linked = services.linkedChildren;
-    const ownChild = (childId: string): boolean => childOf(services.conversations, parent.conversationId, childId) !== undefined;
+    const lookups = childLookupsOf(services);
+    const ofParent =
+        <T>(look: (childId: string) => T | undefined) =>
+        (childId: string): T | undefined =>
+            linked.owns(childId) || childOf(services.conversations, parent.conversationId, childId) !== undefined ? look(childId) : undefined;
     return {
         spawn: (ask) => {
             const spec = onOwnLane(ask, parentLaneOf(services.agents, parent.conversationId, parent.lane));
@@ -1674,26 +1646,11 @@ export const childSupervisor = (services: Services, parent: ChildParent): ChildS
         },
         answer: (childId, answers) =>
             linked.owns(childId) ? linked.answer(parent, childId, answers) : answerChild(services, parent, childId, answers),
-        pendingQuestion: (childId) => {
-            if (linked.owns(childId)) {
-                return linked.pendingQuestion(childId);
-            }
-            return ownChild(childId) ? pendingQuestionOf(services.conversations, childId) : undefined;
-        },
-        report: (childId) => {
-            if (linked.owns(childId)) {
-                return linked.report(childId);
-            }
-            return ownChild(childId) ? childReportOf(services.conversations, childId) : undefined;
-        },
-        result: (childId) => (linked.owns(childId) || !ownChild(childId) ? undefined : childResultOf(services.conversations, childId)),
-        landing: (childId) => {
-            if (linked.owns(childId)) {
-                return linked.landing(childId);
-            }
-            return ownChild(childId) ? childLandingWords(services.agents, childId) : undefined;
-        },
-        machine: (childId) => (ownChild(childId) ? worktreeOf(services.agents.entry(childId))?.runner : undefined),
+        pendingQuestion: ofParent(lookups.pendingQuestion),
+        report: ofParent(lookups.report),
+        result: ofParent(lookups.result),
+        landing: ofParent(lookups.landing),
+        machine: ofParent(lookups.machine),
         // Work brought in may be what a child waiting after this one was held for (child-after.ts).
         merge: (childId) => (linked.owns(childId) ? Promise.resolve(LINKED_MERGE) : mergeChild(services, parent, childId).then(afterMoved(childId))),
         settle: (childId) => (linked.owns(childId) ? Promise.resolve(LINKED_MERGE) : settleHeldChild(services, parent, childId).then(afterMoved(childId))),

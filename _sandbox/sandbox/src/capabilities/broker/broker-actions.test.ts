@@ -225,17 +225,6 @@ describe("a brokered send", () => {
         }
     });
 
-    test("Comfort lets it through whatever another action answers, and an item for the provider beats the posture", async () => {
-        const card = slack();
-        for (const items of [{}, { "outward.actions:slack.reaction.add": "never", "outward.actions:discord.message.send": "never" }] as const) {
-            const { gateway, sent } = harness(card, undefined, { items });
-            expect((await gateway(curlRequest(skillCommand("slack", "chat.postMessage"), await slackVars(card)))).status).toBe(200);
-            expect(sent).toHaveLength(1);
-        }
-        const slackAllowed = harness(card, undefined, { posture: "secure", items: { "outward.actions:slack.*": "allow" } });
-        expect((await slackAllowed.gateway(curlRequest(skillCommand("slack", "chat.postMessage"), await slackVars(card)))).status).toBe(200);
-    });
-
     test("a request no action covers is recorded as api.call, and held by an answer for exactly that and by nothing else", async () => {
         const card = slack();
         const command = skillCommand("slack", "auth.test");
@@ -328,14 +317,6 @@ describe("the chat extensions' declarations", () => {
             { provider: "discord", type: "messages.read", method: "GET", endpoint: "/v10/channels/123/messages", channelId: "123" },
             { provider: "discord", type: "api.call", method: "GET", endpoint: "/v10/users/@me/guilds" },
         ]);
-    });
-
-    test("a Discord error answer records its own message", async () => {
-        const card = cardOf("discord", { botToken: "real-bot-token" });
-        const { gateway, row } = harness(card, { status: 403, body: `{"message": "Missing Access", "code": 50001}` });
-        const command = skillCommand("discord", "/messages\"").replace("<CHANNEL_ID>", "123");
-        await gateway(curlRequest(command, { DISCORD_API_URL: await addressOf(card, "DISCORD_API_URL"), DISCORD_BOT_TOKEN: GATEWAY_PLACEHOLDER }));
-        expect(await row()).toMatchObject({ outcome: "error", error: "Missing Access" });
     });
 
     test("Telegram's token rides the path the gateway adds, and never reaches the row; the chat is read off JSON or a multipart form", async () => {

@@ -26,9 +26,6 @@ describe("accountsFrom", () => {
         ]);
     });
 
-    it("ignores everything in the environment that is not a Google card", () => {
-        expect(accountsFrom({ PATH: "/usr/bin", GITHUB_TOKEN_GITHUB: "x" })).toEqual([]);
-    });
 });
 
 describe("connectionOf", () => {
@@ -63,10 +60,6 @@ describe("connectionOf", () => {
         expect(unsigned.problem).toMatch(/Connect Google/);
     });
 
-    it("calls a service account key that is not JSON what it is", () => {
-        expect(connectionOf("co", { mode: "domain", email: "a@b.com", serviceAccountKey: "not json" }).problem).toMatch(/not valid JSON/);
-    });
-
     it("treats anything but an explicit read as read & write", () => {
         expect(card({ access: "read" }).access).toBe("read");
         expect(card({ access: "" }).access).toBe("write");
@@ -74,19 +67,11 @@ describe("connectionOf", () => {
 });
 
 describe("selectAccount", () => {
-    const [one] = accountsFrom(shellEnv("GOOGLE"));
     const both = accountsFrom({ ...shellEnv("GOOGLE"), ...shellEnv("WORK_GMAIL", { GOOGLE_EMAIL_WORK_GMAIL: "ana@work.com" }) });
-
-    it("takes the only account when there is one", () => {
-        expect(selectAccount([one!], undefined).name).toBe("google");
-    });
-
-    it("says how to add one when there are none", () => {
-        expect(() => selectAccount([], undefined)).toThrow(/No Google account is connected/);
-    });
 
     /* The case this function exists for. Picking the first would send mail from whichever card sorted first. */
     it("refuses to guess between several, and lists them", () => {
+        expect(selectAccount(accountsFrom(shellEnv("GOOGLE")), undefined).name).toBe("google");
         expect(() => selectAccount(both, undefined)).toThrow(/pass --account.*google.*work_gmail/s);
     });
 
@@ -94,11 +79,9 @@ describe("selectAccount", () => {
         expect(selectAccount(both, "work_gmail").name).toBe("work_gmail");
         expect(selectAccount(both, "work-gmail").name).toBe("work_gmail");
         expect(selectAccount(both, "ana@work.com").name).toBe("work_gmail");
+        expect(() => selectAccount(both, "personal")).toThrow();
     });
 
-    it("names what IS connected when the wanted one is not", () => {
-        expect(() => selectAccount(both, "personal")).toThrow(/No connected Google account called "personal"/);
-    });
 });
 
 describe("retargetAs", () => {

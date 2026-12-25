@@ -36,8 +36,8 @@ export interface PowerIo {
 }
 
 // The snapshot, or undefined where there is none. Throws where one is there and cannot be read.
-export const readPowerSnapshot = async (path = powerBeforePath): Promise<PowerSnapshot | undefined> => {
-    const text = await readTextIfExists(path);
+export const readPowerSnapshot = async (): Promise<PowerSnapshot | undefined> => {
+    const text = await readTextIfExists(powerBeforePath);
     if (text === undefined) {
         return undefined;
     }
@@ -53,8 +53,8 @@ export const readPowerSnapshot = async (path = powerBeforePath): Promise<PowerSn
         throw new Error(
             explain(
                 "The power settings saved before an earlier stay-on cannot be read.",
-                `${path} is not what stay-on writes, so nothing was changed: writing over it would lose the values it holds.`,
-                `look at ${path}, then move it aside and run the same command again`,
+                `${powerBeforePath} is not what stay-on writes, so nothing was changed: writing over it would lose the values it holds.`,
+                `look at ${powerBeforePath}, then move it aside and run the same command again`,
             ),
         );
     }

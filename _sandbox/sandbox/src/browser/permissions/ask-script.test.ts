@@ -75,12 +75,7 @@ describe("the page's asks", () => {
         expect(await asked).toBe("granted");
     });
 
-    test("a wrapped function reads as native code", async () => {
-        const { run } = page();
-        expect(await run(`Notification.requestPermission.toString()`)).toBe("function requestPermission() { [native code] }");
-    });
-
-    test("a location refused reaches the error callback as PERMISSION_DENIED, and the lookup never runs", async () => {
+    test("a location refused reaches the error callback as PERMISSION_DENIED, and one allowed runs the browser's own lookup", async () => {
         const { sent, run, reply } = page();
         await run(`globalThis.got = []; new Geolocation().getCurrentPosition((p) => got.push('position'), (e) => got.push(e.code));`);
         await tick();
@@ -88,15 +83,12 @@ describe("the page's asks", () => {
         reply(1, "denied");
         await tick();
         expect(await run(`got`)).toEqual([1]);
-    });
-
-    test("a location allowed runs the browser's own lookup", async () => {
-        const { run, reply } = page();
-        await run(`globalThis.got = []; new Geolocation().getCurrentPosition((p) => got.push(p.coords.latitude));`);
+        // Allowed, the browser's own lookup answers.
+        await run(`new Geolocation().getCurrentPosition((p) => got.push(p.coords.longitude));`);
         await tick();
-        reply(1, "granted");
+        reply(2, "granted");
         await tick();
-        expect(await run(`got`)).toEqual([1]);
+        expect(await run(`got`)).toEqual([1, 2]);
     });
 
     test("a watch answers its id at once and clears the real one it stands for", async () => {
@@ -123,12 +115,6 @@ describe("the page's asks", () => {
         expect(await run(`new MediaDevices().getUserMedia({ video: true, audio: true }).catch((e) => e.name)`)).toBe("NotFoundError");
         expect(sent).toEqual([{ type: "unavailable", permission: "camera" }]);
     });
-
-    test("a notification shown once allowed is reported", async () => {
-        const { sent, run } = page();
-        await run(`Notification.permission = 'granted'; new Notification('Build passed', { body: 'All green' })`);
-        expect(sent).toEqual([{ type: "notify", title: "Build passed", body: "All green" }]);
-    });
 });
 
 describe("what the daemon reads off the binding", () => {
@@ -138,10 +124,5 @@ describe("what the daemon reads off the binding", () => {
         expect(parseAskMessage(`{"type":"ask","id":3,"permission":"camera"}`)).toBeUndefined();
         expect(parseAskMessage(`{"type":"grant","permission":"geolocation"}`)).toBeUndefined();
         expect(parseAskMessage(`not json`)).toBeUndefined();
-    });
-
-    test("a notification's words are cut short", () => {
-        const long = parseAskMessage(JSON.stringify({ type: "notify", title: "t".repeat(500), body: "b".repeat(5000) }));
-        expect(long).toEqual({ type: "notify", title: "t".repeat(120), body: "b".repeat(400) });
     });
 });

@@ -41,22 +41,12 @@ test("a flag names the block, its end and the way to take it back, and the next 
     expect((await flag(blocks, "for-9", { parameter: "github.account=66", kind: "spam", why: "Only links." })).text).toStartWith("Blocked already");
 });
 
-test("a value the conversation did not come in as, a place alone and somebody who works here are refused in words", async () => {
-    const blocks = memoryBlocks();
-    await onPull(blocks);
-    for (const parameter of ["github.account=77", "github.repository=acme/web", "github.account=1"]) {
-        const { text, isError } = await flag(blocks, "for-9", { parameter, kind: "harmful", why: "x" });
-        expect({ parameter, isError }).toEqual({ parameter, isError: true });
-        expect(text).toStartWith("Not flagged. ");
-    }
-    expect(await blocks.list()).toEqual([]);
-});
-
-test("a flag without its kind, its reason or a readable value says what one takes and changes nothing", async () => {
+test("a flag that is refused, or lacks its kind, its reason or a readable value, says so as an error and changes nothing", async () => {
     const blocks = memoryBlocks();
     await onPull(blocks);
     for (const args of [{ parameter: "github.account=66" }, { parameter: "github.account=66", kind: "spam", why: "  " }, { parameter: "mallory", kind: "spam", why: "x" }]) {
         expect(await flag(blocks, "for-9", args)).toMatchObject({ isError: true, text: expect.stringContaining("github.account=66") });
     }
+    expect(await flag(blocks, "for-9", { parameter: "github.account=1", kind: "harmful", why: "x" })).toMatchObject({ isError: true, text: expect.stringMatching(/^Not flagged\. /) });
     expect(await blocks.list()).toEqual([]);
 });

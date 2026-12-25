@@ -37,7 +37,7 @@ const WHY = {
 } satisfies Record<WalkedRoot, string>;
 
 /** What a refused walk is told: why, and where to look instead. */
-export const walkRefusal = (hazard: Extract<SharedHazard, { kind: "walk" }>): string =>
+const walkRefusal = (hazard: Extract<SharedHazard, { kind: "walk" }>): string =>
     [
         `Refused: \`${hazard.program} ${hazard.path}\` walks ${WALKED[hazard.root](hazard.resolved)}.`,
         WHY[hazard.root],
@@ -48,7 +48,7 @@ export const walkRefusal = (hazard: Extract<SharedHazard, { kind: "walk" }>): st
     ].join(" ");
 
 /** What a refused stash is told: why, and the patch to save instead. */
-export const stashRefusal = (hazard: Extract<SharedHazard, { kind: "stash" }>): string =>
+const stashRefusal = (hazard: Extract<SharedHazard, { kind: "stash" }>): string =>
     [
         `Refused: \`${hazard.command}\` changes the stash, and every conversation's checkout of a repository shares that one stash (\`refs/stash\` in the common git dir):`,
         "a push lands on top of other conversations' entries, a pop or apply can bring back another conversation's work, and a drop or clear deletes it.",

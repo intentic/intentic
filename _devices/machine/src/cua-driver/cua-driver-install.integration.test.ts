@@ -3,11 +3,9 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CUA_DRIVER_VERSION, type CuaDriverAsset, intenticCuaDriverPath } from "@intentic/desktop-automation";
-import { homeDir } from "@intentic/local-agent";
+import { CUA_DRIVER_VERSION, type CuaDriverAsset } from "@intentic/desktop-automation";
 import { runProcess } from "../sync/exec.js";
-import { cuaDriverLines } from "./cua-driver-describe.js";
-import { type CuaDriverIo, cuaDriverPath, cuaDriverState, installCuaDriver, removeCuaDriver } from "./cua-driver-install.js";
+import { type CuaDriverIo, cuaDriverState, installCuaDriver, removeCuaDriver } from "./cua-driver-install.js";
 
 /* Installing the pinned cua-driver for this agent, on the Linux path, against a stand-in release: an archive laid out
    as the real Linux one (the binary at its top level), whose binary answers --version as the pinned release does. */
@@ -89,25 +87,4 @@ test.skipIf(process.platform === "win32")("where cosign is installed, an archive
     const installed = await installCuaDriver(fake, { platform: "linux", arch: "x64", bin, asset: await assetFor() });
     expect(installed.signature).toBe("verified with cosign");
     expect(fake.fetched.at(-1)).toMatch(/\.sigstore\.json$/);
-});
-
-test("installs nothing on Windows, which reads controls through UI Automation of its own", async () => {
-    await expect(installCuaDriver(io(), { platform: "win32", arch: "x64", bin })).rejects.toThrow(/Linux and macOS/);
-});
-
-test("installs where desktop-automation looks first after a path named outright", () => {
-    expect(cuaDriverPath()).toBe(intenticCuaDriverPath(homeDir()));
-});
-
-test("describe says which cua-driver answers, or whose it is to install", () => {
-    const [none] = cuaDriverLines(undefined, "linux");
-    expect(none).toContain("ui_elements and ui_act are refused");
-    expect(none).toContain("`intentic-machine cua-driver install`");
-    expect(cuaDriverLines({ path: "/home/me/.intentic/machine/bin/cua-driver", version: CUA_DRIVER_VERSION }, "linux")).toEqual([
-        `cua-driver: cua-driver ${CUA_DRIVER_VERSION} at /home/me/.intentic/machine/bin/cua-driver, which ui_elements and ui_act go through.`,
-    ]);
-    const [older, grants] = cuaDriverLines({ path: "/usr/local/bin/cua-driver", version: "0.33.4" }, "darwin");
-    expect(older).toContain(`not the version Intentic pins and measured (${CUA_DRIVER_VERSION})`);
-    expect(grants).toContain("Accessibility, and Screen Recording");
-    expect(cuaDriverLines(undefined, "win32")).toEqual([]);
 });

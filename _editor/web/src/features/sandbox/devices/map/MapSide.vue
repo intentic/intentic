@@ -4,7 +4,7 @@
      the Windows side, as it is (the slot), and one this sandbox holds no door into is a dim region with its way to
      connect. Pressing the side opens it in the inspector, where its agent, its errands and its screen and terminals are. -->
 <script setup lang="ts">
-import { BrandMark, Icon, toneInk, type StatusVariant } from "@intentic/ui";
+import { BrandMark, Icon, type StatusVariant, toneDot, toneInk } from "@intentic/ui";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -39,14 +39,6 @@ const emit = defineEmits<{ press: [] }>();
 
 const mark = computed(() => osMark(side.device));
 const tone = computed<StatusVariant>(() => deviceTone(side.device, readAt));
-const DOT = {
-    success: `bg-success`,
-    warning: `bg-warning`,
-    danger: `bg-danger`,
-    info: `bg-info`,
-    neutral: `bg-subtle`,
-    primary: `bg-primary`,
-} as const satisfies Record<StatusVariant, string>;
 
 // The shells open on it now, from any browser: what this side is doing for a person, said where the side is.
 const query = useRemoteStatus(() => (statusWanted(side) ? side.device.hostId : undefined));
@@ -71,7 +63,7 @@ const terminals = computed(() => {
                 <BrandMark :size="16" :name="environmentTitle(side)" :icon="mark.icon" :tint="mark.tint" :plain="true" :idle="tone === `neutral`" />
                 <span class="min-w-0 truncate text-xs font-medium text-content" data-select-title>{{ environmentTitle(side) }}</span>
                 <Icon v-if="working" name="spinner" spin class="shrink-0 text-2xs text-info" aria-hidden="true" />
-                <span v-else class="size-1.5 shrink-0 rounded-full" :class="DOT[tone]" aria-hidden="true" />
+                <span v-else :class="toneDot(tone, `size-1.5 shrink-0 rounded-full`)" aria-hidden="true" />
                 <span v-if="tone !== `success`" class="shrink-0 text-2xs" :class="tone === `neutral` ? `text-subtle` : toneInk(`warning`)">{{
                     deviceState(side.device, readAt)
                 }}</span>

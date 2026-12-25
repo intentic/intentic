@@ -281,7 +281,7 @@ const WINDOWS_SSH_SEARCH_PATHS = [
 
 // The ssh binary Mutagen will invoke, which on Windows is not just whatever `ssh` means on PATH.
 // MUTAGEN_SSH_PATH overrides the search everywhere; plain `ssh` is the fallback guess.
-export const mutagenSshPath = (platform: NodeJS.Platform, override: string | undefined): string => {
+export const mutagenSshPath = (platform: NodeJS.Platform = process.platform, override: string | undefined = process.env["MUTAGEN_SSH_PATH"]): string => {
     const dirs = override === undefined || override === "" ? (platform === "win32" ? WINDOWS_SSH_SEARCH_PATHS : []) : [override];
     return dirs.map((dir) => join(dir, platform === "win32" ? "ssh.exe" : "ssh")).find((candidate) => existsSync(candidate)) ?? "ssh";
 };

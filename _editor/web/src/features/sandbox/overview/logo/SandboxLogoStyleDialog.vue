@@ -11,9 +11,9 @@ import {
     readLogoStyle,
     SandboxLogo,
 } from "@intentic/ui";
-import { messageOr } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
+import { useLogoSave } from "./logoSave";
 
 // Mounted for one sandbox and one editing session. Only Save writes; cancelling drops the draft. The glyph's colour is
 // the logo's own, read back from a preset logo being restyled (on its nearest swatch, so the picker can say which one is
@@ -32,24 +32,11 @@ const preview = computed(() => logoStyleImage(style.value));
 const icons = computed(() =>
     LOGO_ICONS.map((icon) => ({ icon, label: t(`sandbox.logoStyle.icons.${icon}`), image: logoStyleImage({ icon, color: style.value.color }) })),
 );
-const saving = ref(false);
-const error = ref<string>();
-
-const save = async (): Promise<void> => {
-    if (saving.value) {
-        return;
-    }
-    saving.value = true;
-    error.value = undefined;
-    try {
-        await write(preview.value);
-        emit(`close`);
-    } catch (cause) {
-        error.value = messageOr(cause, t(`sandbox.sandboxOverview.couldntSaveLogo`));
-    } finally {
-        saving.value = false;
-    }
-};
+const { saving, error, save } = useLogoSave(
+    (next) => write(next),
+    () => preview.value,
+    () => emit(`close`),
+);
 </script>
 
 <template>

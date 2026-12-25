@@ -33,8 +33,9 @@ interface Picture {
     readonly css: Css;
 }
 
-// A frame's own picture is its direct child; a picture deeper inside belongs to whatever contains it.
-const frameImage = (element: XmlElement, context: Context): Picture | undefined => {
+// A frame's own picture is its direct child; a picture deeper inside belongs to whatever contains it (one in a table's
+// cell would otherwise be stretched across the whole frame).
+export const frameImage = (element: XmlElement, context: Context): Picture | undefined => {
     const href = attr(child(element, `draw:image`), `xlink:href`);
     const src = href === undefined ? undefined : context.image(href);
     if (src === undefined) {
@@ -92,7 +93,7 @@ const INLINES: Readonly<Record<string, InlineHandler>> = {
 };
 
 /** A paragraph's children as inlines. An unknown element contributes its text, so nothing is silently dropped. */
-export const inlinesOf = (element: XmlElement, css: Css, context: Context): Inline[] => {
+const inlinesOf = (element: XmlElement, css: Css, context: Context): Inline[] => {
     const out: Inline[] = [];
     for (const node of element.children) {
         if (!isElement(node)) {
@@ -211,6 +212,9 @@ const frameBlock = (element: XmlElement, context: Context): Block | undefined =>
 
 type BlockHandler = (element: XmlElement, context: Context, out: Block[], depth: number, listStyle: string | undefined) => void;
 
+// A wrapper that holds ordinary text: read through it rather than past it.
+const through: BlockHandler = (element, context, out, depth, listStyle) => out.push(...blocksOf(element, context, undefined, depth, listStyle));
+
 const BLOCKS: Readonly<Record<string, BlockHandler>> = {
     "text:p": (element, context, out) => out.push(paragraphOf(element, context)),
     [HEADING_TAG]: (element, context, out) => out.push(paragraphOf(element, context)),
@@ -222,12 +226,11 @@ const BLOCKS: Readonly<Record<string, BlockHandler>> = {
             out.push(block);
         }
     },
-    // Wrappers that hold ordinary text: read through them rather than past them.
-    "text:section": (element, context, out, depth, listStyle) => out.push(...blocksOf(element, context, undefined, depth, listStyle)),
-    "text:index-body": (element, context, out, depth, listStyle) => out.push(...blocksOf(element, context, undefined, depth, listStyle)),
-    "text:table-of-content": (element, context, out, depth, listStyle) => out.push(...blocksOf(element, context, undefined, depth, listStyle)),
-    "text:illustration-index": (element, context, out, depth, listStyle) => out.push(...blocksOf(element, context, undefined, depth, listStyle)),
-    "text:alphabetical-index": (element, context, out, depth, listStyle) => out.push(...blocksOf(element, context, undefined, depth, listStyle)),
+    "text:section": through,
+    "text:index-body": through,
+    "text:table-of-content": through,
+    "text:illustration-index": through,
+    "text:alphabetical-index": through,
     "office:annotation": () => {},
     "text:tracked-changes": () => {},
     "text:sequence-decls": () => {},

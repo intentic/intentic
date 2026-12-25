@@ -17,9 +17,6 @@ export type RemoteKeyMessage = KeyMessage | { readonly type: `releaseAll` };
 export interface RemoteKeysOptions {
     readonly send: (message: RemoteKeyMessage) => void;
     readonly isMac: boolean;
-    // How long a paste chord waits for the paste event that carries the clipboard before it goes without it.
-    readonly pasteWaitMs?: number;
-    readonly later?: (run: () => void, ms: number) => () => void;
 }
 
 export interface RemoteKeys {
@@ -37,6 +34,7 @@ export interface RemoteKey {
     readonly code: string;
 }
 
+// How long a paste chord waits for the paste event that carries the clipboard before it goes without it.
 export const PASTE_WAIT_MS = 200;
 
 // Named chords a browser cannot send itself, or that this computer would act on instead (outside full screen).
@@ -77,15 +75,9 @@ const physical = (event: KeyboardEvent, isMac: boolean): RemoteKey => {
 const pasteChord = (event: KeyboardEvent, isMac: boolean): boolean =>
     event.code === `KeyV` && (isMac ? event.metaKey : event.ctrlKey) && !event.altKey && !event.shiftKey;
 
-const timeout = (run: () => void, ms: number): (() => void) => {
-    const timer = setTimeout(run, ms);
-    return () => clearTimeout(timer);
-};
-
 export const remoteKeys = (options: RemoteKeysOptions): RemoteKeys => {
-    const later = options.later ?? timeout;
     const held = new Map<string, RemoteKey>();
-    let pasteWait: (() => void) | undefined;
+    let pasteWait: ReturnType<typeof setTimeout> | undefined;
 
     const down = (key: RemoteKey): void => {
         held.set(key.code, key);
@@ -104,13 +96,12 @@ export const remoteKeys = (options: RemoteKeysOptions): RemoteKeys => {
             // Left to the browser, so its paste event reads this computer's clipboard; the V follows it (`pasted`), or
             // goes alone if no paste comes (nothing on the clipboard this page may read).
             if (pasteChord(event, options.isMac)) {
-                pasteWait?.();
+                clearTimeout(pasteWait);
                 const key = physical(event, options.isMac);
-                pasteWait = later(() => {
-                    pasteWait = undefined;
+                pasteWait = setTimeout(() => {
                     down(key);
                     up(key);
-                }, options.pasteWaitMs ?? PASTE_WAIT_MS);
+                }, PASTE_WAIT_MS);
                 return;
             }
             event.preventDefault();
@@ -124,13 +115,9 @@ export const remoteKeys = (options: RemoteKeysOptions): RemoteKeys => {
                 up(key);
             }
         },
-        pasted: () => {
-            pasteWait?.();
-            pasteWait = undefined;
-        },
+        pasted: () => clearTimeout(pasteWait),
         releaseAll: () => {
-            pasteWait?.();
-            pasteWait = undefined;
+            clearTimeout(pasteWait);
             held.clear();
             options.send({ type: `releaseAll` });
         },

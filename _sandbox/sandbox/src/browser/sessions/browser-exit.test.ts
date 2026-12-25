@@ -11,34 +11,14 @@ const identity = (id: string, exit?: string): Capability =>
 const account = (id: string, config: Record<string, string>): Capability =>
     ({ id, kind: "browser", config: { platform: "reddit", ...config } }) as Capability;
 
-test("a standalone account is bound by its own field", () => {
-    const capabilities = [account("reddit-solo", { exit: "berlin" })];
-    expect(profileOwner(capabilities[0] as Capability)).toBe("reddit-solo");
-    expect(boundExitId(capabilities, "reddit-solo")).toBe("berlin");
-});
-
-test("an identity's accounts are bound by the identity, not by themselves", () => {
-    // Account names one exit, its identity names another; profileOwner resolves to the identity, not the account.
-    const capabilities = [identity("work", "osaka"), account("reddit-work", { identity: "work", exit: "berlin" })];
-    const owner = profileOwner(capabilities[1] as Capability);
-    expect(owner).toBe("work");
-    expect(boundExitId(capabilities, owner)).toBe("osaka");
-});
-
-test("an unbound profile resolves to nothing, and browses from the sandbox's own connection", () => {
-    expect(boundExitId([account("plain", {})], "plain")).toBeUndefined();
-    expect(boundExitId([identity("work")], "work")).toBeUndefined();
-    // An id nobody added has no profile and therefore no exit.
-    expect(boundExitId([], "ghost")).toBeUndefined();
-});
-
-test("an account's own exit field is inert while it belongs to an identity", () => {
-    // Checks the account's own id directly, which profileOwner never returns for it anyway; stated both ways.
-    const capabilities = [identity("work"), account("reddit-work", { identity: "work", exit: "berlin" })];
-    expect(boundExitId(capabilities, "reddit-work")).toBeUndefined();
-});
-
-test("a kind that owns no browser profile is never bound", () => {
-    const capabilities = [{ id: "berlin", kind: "exit", config: { provider: "tor", autoStart: "off" } } as Capability];
-    expect(boundExitId(capabilities, "berlin")).toBeUndefined();
+test("an account signed in through an identity browses from the identity's exit, one of its own from its own", () => {
+    const linked = account("reddit-work", { identity: "work", exit: "berlin" });
+    const solo = account("reddit-solo", { exit: "berlin" });
+    const capabilities = [identity("work", "osaka"), linked, solo, account("plain", {})];
+    expect(boundExitId(capabilities, profileOwner(linked))).toBe("osaka");
+    expect(boundExitId(capabilities, profileOwner(solo))).toBe("berlin");
+    // The linked account's own field is inert, whether or not its identity names an exit.
+    expect(boundExitId([identity("work"), linked], profileOwner(linked))).toBeUndefined();
+    expect(boundExitId([identity("work"), linked], "reddit-work")).toBeUndefined();
+    expect(boundExitId(capabilities, "plain")).toBeUndefined();
 });

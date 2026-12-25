@@ -1,3 +1,4 @@
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { spawn } from "node:child_process";
 import {
     copyFileSync,
@@ -6,6 +7,7 @@ import {
     mkdtempSync,
     readdirSync,
     readFileSync,
+    readlinkSync,
     realpathSync,
     rmSync,
     symlinkSync,
@@ -104,7 +106,8 @@ test("a retired folder a program still runs from is left, with the pid, until it
     copyFileSync("/bin/sleep", join(bin, "intentic-host"));
     const child = spawn(join(bin, "intentic-host"), ["30"], { stdio: "ignore" });
     try {
-        await new Promise((resolve) => setTimeout(resolve, 200));
+        // Until its exec is through, the child still runs from this test's own binary.
+        await waitFor(() => expect(readlinkSync(`/proc/${child.pid}/exe`)).toBe(join(bin, "intentic-host")), SETTLES);
         const items = await reconcile([entry(RETIRED_ENTRIES, "retired-generations")], context, { fix: true });
         expect(items).toEqual([
             {

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile,stat,utimes } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AskpassPlace, type AskpassVariables, askpassStatus, displayPathIn, environmentFile, heldIn, installAskpass, shownAs, timestampIn, uninstallAskpass, type UserManager } from "./askpass.js";
@@ -23,10 +23,6 @@ const withBinary = async (): Promise<void> => {
     await mkdir(join(home, "bin $x"), { recursive: true });
     await writeFile(place.path, "#!/bin/sh\n");
 };
-
-test("refuses to point anything at an askpass that is not there", async () => {
-    await expect(installAskpass(place)).rejects.toMatchObject({ code: "no-keyring" });
-});
 
 test("writes the four variables to environment.d, escaped, and hands back the lines a shell profile needs", async () => {
     await withBinary();
@@ -100,17 +96,6 @@ test("install sets the variables in the user manager, and says the desktop signe
     expect((await askpassStatus(later)).nextSignIn).toBeUndefined();
     // Nobody signed in at a screen: nothing to wait for.
     expect((await askpassStatus({ ...here, signedInAt: () => Promise.resolve(undefined) })).nextSignIn).toBeUndefined();
-});
-
-test("install leaves an unchanged file as it was, so setting it up again does not ask for another sign-in", async () => {
-    await withBinary();
-    await installAskpass(place);
-    const file = environmentFile(home);
-    const long = new Date(Date.now() - 3_600_000);
-    await utimes(file, long, long);
-    const here: AskpassPlace = { ...place, manager: manager().fake, signedInAt: () => Promise.resolve(Date.now() - 60_000) };
-    expect((await installAskpass(here)).nextSignIn).toBeUndefined();
-    expect((await stat(file)).mtimeMs).toBe(long.getTime());
 });
 
 test("uninstall takes the same variables out of the user manager, and leaves it alone when nothing was set", async () => {

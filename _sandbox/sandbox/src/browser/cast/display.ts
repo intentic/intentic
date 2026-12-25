@@ -1,6 +1,8 @@
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SingleFlight } from "@intentic/base/async";
 import { spawnAs } from "../../workload/workload-class.js";
 import { freeScreensLeft, freeWithServer } from "./screen-memory.js";
@@ -76,7 +78,8 @@ const CASTD_XVFB = "/opt/castd/bin/Xvfb";
 
 // A claim file beside the X socket names which key owns it, so a restarted daemon adopts its own display (browsers and
 // all) instead of leaking one per restart; an exit handler can't cover a SIGKILL or a container stop.
-const claimPath = (number: number): string => `/tmp/.intentic-display-${number}`;
+// In the temp folder, so a run with one of its own (a test's) never adopts, clicks on or ends this daemon's display.
+const claimPath = (number: number): string => join(tmpdir(), `.intentic-display-${number}`);
 
 // The claim's first line is the key; its second the screen's size, for a display started at a size of its own (the
 // agent desktop's), so the one adopted after a restart is described at the size it really has.

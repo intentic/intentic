@@ -107,24 +107,19 @@ describe("withMediaRelay", () => {
         expect(bad.startsWith("HTTP/1.1 404 Not Found")).toBe(true);
     });
 
-    test("every other upgrade reaches the server's own listener, as before the relay", async () => {
-        const answer = await exchange(upgradeHead("/system/browser-view?session=browser-own"), "x-served-by: daemon");
-        expect(answer).toContain("x-served-by: daemon");
-    });
-
-    test("a target no URL parses is another listener's to answer, never a throw that leaves the socket hanging", async () => {
-        for (const target of ["//", "//:99999", "/\\\\"]) {
-            const answer = await exchange(upgradeHead(target), "x-served-by: daemon");
-            expect(answer).toContain("x-served-by: daemon");
-        }
-    });
-
-    test("only the media path as written is relayed, as netd matches it: a path that merely normalises to it is not", async () => {
+    // Only the media path as written is relayed, as netd matches it: not one that merely normalises to it. One no URL
+    // parses is another listener's to answer too, never a throw that leaves the socket hanging.
+    test.each([
+        "/system/browser-view?session=browser-own",
+        "/./system/browser-media/cast-_own",
+        "/x/../system/browser-media/cast-_own",
+        "//x/system/browser-media/cast-_own",
+        "//",
+        "//:99999",
+        "/\\\\",
+    ])("%s reaches the server's own listener", async (target) => {
         const heads = await castdAt("cast-_own");
-        for (const target of ["/./system/browser-media/cast-_own", "/x/../system/browser-media/cast-_own", "//x/system/browser-media/cast-_own"]) {
-            const answer = await exchange(upgradeHead(target), "x-served-by: daemon");
-            expect(answer).toContain("x-served-by: daemon");
-        }
+        expect(await exchange(upgradeHead(target), "x-served-by: daemon")).toContain("x-served-by: daemon");
         expect(heads).toEqual([]);
     });
 });

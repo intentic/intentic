@@ -16,11 +16,11 @@ import { trashDirOf, trashedAt } from "./trash.js";
 
 // How long something stays in this agent's trash, from the day it went there: long enough for a person who misses a
 // folder to come looking. omen held 169 MB there from 2026-09-25 with no end.
-export const TRASH_KEEP_MS = 30 * 24 * 60 * 60_000;
+const TRASH_KEEP_MS = 30 * 24 * 60 * 60_000;
 
 // The trash entries past their keeping, oldest first, and the ones whose name carries no date, which are never guessed
 // at. Pure over the names.
-export const expiredTrash = (names: readonly string[], now: number): { readonly expired: readonly string[]; readonly undated: readonly string[] } => {
+const expiredTrash = (names: readonly string[], now: number): { readonly expired: readonly string[]; readonly undated: readonly string[] } => {
     const dated = names.map((name) => ({ name, at: trashedAt(name) }));
     return {
         expired: dated
@@ -69,8 +69,8 @@ const auditRotate: UpkeepEntry = {
 // A half download is resumed by the shim that started it, the same day; one a day old belongs to an install nobody
 // finished. The shims name them `<binary>.part-<release>` or `<binary>.part` (device.sh, sync.sh), which bin/'s own sweep
 // keeps on purpose (release.ts, isLeftover).
-export const PART_KEEP_MS = 24 * 60 * 60_000;
-export const isShimPart = (name: string): boolean => /\.part(?:-[^/\\]+)?$/.test(name);
+const PART_KEEP_MS = 24 * 60 * 60_000;
+const isShimPart = (name: string): boolean => /\.part(?:-[^/\\]+)?$/.test(name);
 
 const shimParts: UpkeepEntry = {
     id: "bin-part-files",

@@ -15,14 +15,14 @@ import type {
 // (messagesView.test.ts).
 
 /** Threads with something unread in them: what the tab's badge and the sandbox's attention count, not the messages. */
-export const unreadThreads = (threads: readonly S2sThreadSummary[]): number => threads.filter((thread) => thread.unread > 0).length;
+const unreadThreads = (threads: readonly S2sThreadSummary[]): number => threads.filter((thread) => thread.unread > 0).length;
 
 /** Tasks contacts handed this sandbox that wait for the owner's Allow, oldest first: the longest kept waiting leads. */
 export const waitingTasks = (tasks: readonly S2sContactTask[]): S2sContactTask[] =>
     tasks.filter((task) => task.state === `held`).toSorted((a, b) => a.askedAt - b.askedAt);
 
 /** The Contacts part's badge: contact requests waiting on a person here, and contact tasks waiting for the owner. */
-export const contactsBadge = (requests: number, tasks: readonly S2sContactTask[]): number => requests + waitingTasks(tasks).length;
+const contactsBadge = (requests: number, tasks: readonly S2sContactTask[]): number => requests + waitingTasks(tasks).length;
 
 /** The tab's badge: threads with something unread, contact requests waiting on a person here, and contact tasks waiting. */
 export const messagesBadge = (list: S2sThreadsList | undefined, tasks: readonly S2sContactTask[] = []): number =>
@@ -59,21 +59,9 @@ export const deliveryMark = (message: S2sThreadMessage): DeliveryMark => (messag
 export const givenToAgent = (message: Pick<S2sThreadMessage, `direction` | `kind`>): boolean =>
     message.direction === `in` && (message.kind === `message` || message.kind === `report`);
 
-export interface ContactSections {
-    readonly waiting: S2sContact[];
-    readonly known: S2sContact[];
-    readonly blocked: S2sContact[];
-}
-
-/** Contact requests waiting on a person here, oldest first, then every other contact, by name; blocked ones last. */
-export const contactSections = (contacts: readonly S2sContact[]): ContactSections => {
-    const byName = (a: S2sContact, b: S2sContact): number => a.name.localeCompare(b.name) || a.address.localeCompare(b.address);
-    return {
-        waiting: contacts.filter((contact) => contact.state === `pending-in`).toSorted((a, b) => a.createdAt - b.createdAt),
-        known: contacts.filter((contact) => contact.state !== `pending-in` && contact.state !== `blocked`).toSorted(byName),
-        blocked: contacts.filter((contact) => contact.state === `blocked`).toSorted(byName),
-    };
-};
+/** The blocked contacts, by name. */
+export const blockedContacts = (contacts: readonly S2sContact[]): S2sContact[] =>
+    contacts.filter((contact) => contact.state === `blocked`).toSorted((a, b) => a.name.localeCompare(b.name) || a.address.localeCompare(b.address));
 
 /** The notices a person has not read, newest first: what a contact's row raises. */
 export const unseenNotices = (contact: S2sContact): S2sContactNotice[] => contact.notices.filter((notice) => !notice.seen).toSorted((a, b) => b.at - a.at);
@@ -96,12 +84,6 @@ export const fingerprintGroups = (fingerprint: string): FingerprintGroups => {
     }
     const body = fingerprint.slice(colon + 1);
     return { prefix: fingerprint.slice(0, colon + 1), groups: body.match(/.{1,4}/gu) ?? [] };
-};
-
-/** The short form a row names a key by: the prefix and the first two groups, enough to tell two apart at a glance. */
-export const shortFingerprint = (fingerprint: string): string => {
-    const { prefix, groups } = fingerprintGroups(fingerprint);
-    return groups.length <= 2 ? fingerprint : `${prefix}${groups.slice(0, 2).join(` `)}…`;
 };
 
 /** Grants with a change laid over them, as the daemon applies one: each field given replaced, `task: null` and `files: null` taking those away. */

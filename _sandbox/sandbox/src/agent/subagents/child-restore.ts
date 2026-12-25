@@ -28,7 +28,7 @@ const RESTARTED_SUMMARY = "The sandbox restarted during its turn: waiting to see
 const RESTARTED = "The sandbox restarted during its turn.";
 
 // Why a restored child whose turn did not come back stays stopped, as its row and its parent read it.
-export const RESTART_CUT = "The sandbox restarted during its turn and did not pick the turn back up. Its work so far stays in its worktree: send it a message to carry on, or cancel it.";
+const RESTART_CUT = "The sandbox restarted during its turn and did not pick the turn back up. Its work so far stays in its worktree: send it a message to carry on, or cancel it.";
 const restartCutPause = (failure: string): string =>
     `${failure} The sandbox restarted before the re-run it had booked, so it is not coming back by itself: send it a message to carry on, or cancel it.`;
 
@@ -39,6 +39,7 @@ const restoredRecord = (entry: SpawnedChild): ChildRecord => {
     kid.opened = entry.opened;
     kid.briefRead = entry.briefRead ?? entry.opened;
     kid.report = entry.report;
+    kid.ended = entry.ending?.status;
     kid.result = entry.result;
     kid.turns = entry.turns;
     kid.startHold = entry.startHold;
@@ -149,6 +150,13 @@ export const spawnedChildrenInFlight = defineInFlight({
     },
 });
 
+// A child whose turn did not come back, settled as failed and said to its parent.
+const staysStopped = (services: Services, childId: string, parent: string, kid: ChildRecord, error: string): void => {
+    settleChild(services.conversations, childId, { status: "failed", report: kid.report ?? "", error });
+    keepChild(services, childId);
+    void sayToParent(services, parent, stoppedWords({ child: childId, title: taskLine(kid.spec) }, error));
+};
+
 // One child a restart cut: its resumed turn is followed; one whose re-run the sandbox still has booked is paused, on the
 // same watch its turn's ending would have put it on, so the pause ends as failed if the re-run never comes; the rest stay
 // stopped, said on their rows and to a parent with a live turn. A held start is left for the second pass below.
@@ -177,10 +185,7 @@ const settleCutChild = (services: Services, childId: string): void => {
         void startAgain(services, childId, parent, kid);
         return;
     }
-    const error = wall === undefined ? RESTART_CUT : restartCutPause(wall);
-    settleChild(services.conversations, childId, { status: "failed", report: kid.report ?? "", error });
-    keepChild(services, childId);
-    void sayToParent(services, parent, stoppedWords({ child: childId, title: taskLine(kid.spec) }, error));
+    staysStopped(services, childId, parent, kid, wall === undefined ? RESTART_CUT : restartCutPause(wall));
 };
 
 // A child a restart cut before any model read its brief, started again on it; one that cannot start stays stopped.
@@ -190,10 +195,7 @@ const startAgain = async (services: Services, childId: string, parent: string, k
         void sayToParent(services, parent, restartedWords({ child: childId, title: taskLine(kid.spec) }));
         return;
     }
-    const error = `${RESTART_CUT} ${started.message}`;
-    settleChild(services.conversations, childId, { status: "failed", report: kid.report ?? "", error });
-    keepChild(services, childId);
-    void sayToParent(services, parent, stoppedWords({ child: childId, title: taskLine(kid.spec) }, error));
+    staysStopped(services, childId, parent, kid, `${RESTART_CUT} ${started.message}`);
 };
 
 /**

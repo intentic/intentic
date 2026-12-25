@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { readFile, rename, rm, stat } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
 import { basename, dirname, extname, join, posix } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { errnoCode, errorMessage } from "@intentic/base/errors";
+import { renameOver } from "@intentic/base/fs";
 import type { DocsState, OpenRequest, OpenResult } from "../contract.js";
 import { documentTypeOf, extensionOf, READ_ONLY_IN_BROWSER } from "../formats.js";
 import type { EditorPageConfig } from "../protocol.js";
@@ -59,7 +60,7 @@ export const SCRATCH_MARK = ".onlyoffice-";
 export const scratchBeside = (target: string): string => join(dirname(target), `.${basename(target)}${SCRATCH_MARK}${randomBytes(4).toString("hex")}.tmp`);
 
 // Why a copy is not written beside a document opened on its own: the window may write that document and nothing else.
-export const NO_COPY_HERE = "Only the document itself can be saved from this window, so a copy can't be kept beside it.";
+const NO_COPY_HERE = "Only the document itself can be saved from this window, so a copy can't be kept beside it.";
 
 // How the listener serves the bundle, which can change while the pinned tree does not: each revision is a new URL, since
 // every file goes out cacheable for a year. 2: translations filled from English (locale-fallback.ts), where the
@@ -123,7 +124,7 @@ const stateOfBundle = (bundle: BundleState): DocsState => {
 };
 
 // The first free name beside `path` for a copy: "brief (copy).docx", then "brief (copy 2).docx" and on.
-export const copyNameFor = async (root: string, path: string): Promise<string> => {
+const copyNameFor = async (root: string, path: string): Promise<string> => {
     const extension = extname(path);
     const stem = posix.join(posix.dirname(path), basename(path, extension));
     for (let attempt = 1; ; attempt++) {
@@ -183,25 +184,6 @@ export const createBrowserEngine = (deps: BrowserEngineDeps): BrowserEngine => {
         return state.state === "ready" ? { id: servedIdOf(bundle.pinId), root: staticRootOf(state.dir) } : undefined;
     };
 
-    const openFile = async (session: Session): Promise<OpenedFile | undefined> => {
-        if (session.agent !== undefined) {
-            const response = await deps.scopedRaw(session.path, session.agent);
-            // SAFETY: fetch's body is a web ReadableStream of bytes; the DOM and node typings of it only disagree in name.
-            return response.ok && response.body !== null ? { stream: Readable.fromWeb(response.body as never), version: undefined } : undefined;
-        }
-        const file = join(workspaceRoot, session.path);
-        let found: FileStat;
-        try {
-            found = await stat(file);
-        } catch (error) {
-            if (errnoCode(error) === "ENOENT") {
-                return undefined;
-            }
-            throw error;
-        }
-        return { stream: createReadStream(file), version: versionOfStat(found) };
-    };
-
     const currentVersion = async (file: string): Promise<string | undefined> => {
         try {
             return versionOfStat(await stat(file));
@@ -211,6 +193,17 @@ export const createBrowserEngine = (deps: BrowserEngineDeps): BrowserEngine => {
             }
             throw error;
         }
+    };
+
+    const openFile = async (session: Session): Promise<OpenedFile | undefined> => {
+        if (session.agent !== undefined) {
+            const response = await deps.scopedRaw(session.path, session.agent);
+            // SAFETY: fetch's body is a web ReadableStream of bytes; the DOM and node typings of it only disagree in name.
+            return response.ok && response.body !== null ? { stream: Readable.fromWeb(response.body as never), version: undefined } : undefined;
+        }
+        const file = join(workspaceRoot, session.path);
+        const version = await currentVersion(file);
+        return version === undefined ? undefined : { stream: createReadStream(file), version };
     };
 
     // Streams the body beside the file first, so the file is only ever the old bytes or the new ones, and checks the
@@ -223,7 +216,12 @@ export const createBrowserEngine = (deps: BrowserEngineDeps): BrowserEngine => {
         const target = join(workspaceRoot, session.path);
         const temporary = scratchBeside(target);
         try {
-            await pipeline(body, createWriteStream(temporary));
+            // As private as the file it replaces, or is a copy of.
+            const mode = await stat(target).then(
+                (found) => found.mode & 0o777,
+                () => undefined,
+            );
+            await pipeline(body, createWriteStream(temporary, mode === undefined ? {} : { mode }));
             if (write.kind === "save" && (await currentVersion(target)) !== write.expected) {
                 await rm(temporary, { force: true });
                 return { conflict: true };
@@ -232,7 +230,7 @@ export const createBrowserEngine = (deps: BrowserEngineDeps): BrowserEngine => {
             if (write.kind !== "copy") {
                 await deps.beforeOverwrite?.(session.path);
             }
-            await rename(temporary, join(workspaceRoot, path));
+            await renameOver(temporary, join(workspaceRoot, path));
             const written = await stat(join(workspaceRoot, path));
             if (write.kind !== "copy") {
                 // The kept editor holds these bytes now: the next open of them is still its session.

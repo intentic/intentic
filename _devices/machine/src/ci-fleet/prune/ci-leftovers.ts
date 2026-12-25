@@ -28,7 +28,7 @@ const rowsOf = (stdout: string): string[][] =>
         .map((line) => line.split("\t"));
 
 /** docker's CreatedAt, "2026-11-17 10:27:39 -0500 EST" (a network's with a fraction), in ms; undefined when it does not read. */
-export const createdAtMs = (text: string): number | undefined => {
+const createdAtMs = (text: string): number | undefined => {
     const match = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)(?:\.\d+)? ([+-])(\d\d)(\d\d)\b/u.exec(text.trim());
     if (match === null) {
         return undefined;

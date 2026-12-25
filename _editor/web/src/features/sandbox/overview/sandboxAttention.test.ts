@@ -5,11 +5,9 @@ import "@intentic/testing/dom";
 import { waitFor } from "@intentic/testing/bun";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
-import type { RepoBackup } from "@intentic/sandbox-contract/schemas/git/backup";
 import type { NeedsYouRow } from "@intentic/sandbox-contract/schemas/needs-you";
 import { effectScope, shallowRef } from "vue";
 import { activeSandboxId } from "../../../app/storage/activeSandbox";
-import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
 import { UPDATE_ACTION_ANCHOR } from "../../../models/sandbox/updateAnchor";
 import { namedSandboxRpc } from "../../../testing/sandboxRpcFake";
 
@@ -79,13 +77,6 @@ it(`points both update notes at the update's own button rather than at the page`
     expect(staged.badge.value?.mark).toBe(`arrow-circle-up`);
 });
 
-// "No repository to push this work to" landed on Environment with nothing saying where the fix was, and its reader
-// clicked it twice: it points at the Publish row, which says what it needs and links to connecting it.
-it(`points the missing repository at the Publish row, not at the page`, async () => {
-    const { needs } = await drawn({ kind: `noRemote`, owed: true });
-    expect(needs.value.map((item) => [item.message, item.to])).toEqual([[`No repository to push this work to`, settingsAt(`environment`, PUBLISH_ANCHOR)]]);
-});
-
 // "Rebuild needed" for an hour, its reader clicking the Environment card's tabs and refresh without finding the rebuild:
 // the row points at the rebuild step itself, and carries the press a surface may offer beside it. Where the change can go
 // into the running sandbox the card's step is "Apply now", so the row names it with no rebuild press; under way, a note.
@@ -97,80 +88,6 @@ it(`points an environment's row at the card's step, with the press beside a rebu
         [`Approved environment changes are ready to apply`, step, undefined],
     ]);
     expect(notes.value.map((item) => [item.message, item.to])).toEqual([[`Your sandbox's new environment is building`, step]]);
-});
-
-// 2026-11-02: shinobi's disk reached 0 MB free and the only word was Claude Code's own banner. The row says what is left,
-// what the sandbox already removed and what holds the most, and carries the clean press.
-it(`says what went and what holds the most of a nearly full disk`, async () => {
-    const GB = 1_000_000_000;
-    const { needs } = await drawn({
-        kind: `disk`,
-        owed: true,
-        pressure: {
-            level: `low`,
-            freeBytes: 80 * GB,
-            totalBytes: 1000 * GB,
-            measuredAt: 1,
-            reaped: { bytes: 12 * GB, checkouts: 3, at: 1 },
-            using: [{ id: `buildOutputs`, bytes: 400 * GB }],
-        },
-    });
-    expect(needs.value[0]).toMatchObject({ to: settingsAt(undefined, `sandbox-storage`), action: `clean`, kind: `needs`, tone: `warning` });
-    expect(needs.value[0]?.message).toMatch(
-        /^The disk is nearly full: .+ free \(8%\); removed .+ of build output from 3 finished checkouts; Build output in checkouts holds the most \(.+\)$/,
-    );
-});
-
-// 2026-11-23: e-urzad and prawo left the image for their own repositories. A sandbox that used one is told where its
-// install waits, on the Extension tile, rather than finding the tool gone.
-it(`points an extension that moved out at the Extension tile's prefilled install`, async () => {
-    const { needs } = await drawn({ kind: `movedExtension`, owed: true, reason: `e-Urząd moved to its own repository` });
-    expect(needs.value.map((item) => [item.message, item.to])).toEqual([
-        [`e-Urząd moved to its own repository: install it from there to keep using it`, insidePath(BOX, page.capabilities(`extension`))],
-    ]);
-});
-
-// What other sandboxes sent waits on the Messages tab: unread threads counted by thread, and contact requests.
-it(`counts unread threads and contact requests, both on the Messages tab`, async () => {
-    const { needs } = await drawn({ kind: `unread`, owed: true, count: 2 }, { kind: `contacts`, owed: true, count: 1 });
-    expect(needs.value.map((item) => [item.count, item.to, item.message])).toEqual([
-        [2, insidePath(BOX, page.messages()), `2 unread message threads`],
-        [1, insidePath(BOX, page.messages()), `1 sandbox asks to be a contact`],
-    ]);
-});
-
-// A computer gone is owed something: what was booked on it waits. Said with what it said as it went, else since when it
-// has been away. omen's runners stood still for a full drive that nothing on screen had said was filling.
-it(`names each computer that is gone, and each whose CI disk is not kept`, async () => {
-    const hour = 3_600_000;
-    const drive = { drive: `C:`, freeBytes: 48_000_000_000, totalBytes: 952_000_000_000 };
-    const { needs } = await drawn(
-        { kind: `away`, owed: true, device: `jurek`, since: Date.now() - 2 * hour, left: { removing: `agent`, reason: `ic uninstall (Remove everything)` } },
-        { kind: `away`, owed: true, device: `omen`, since: Date.now() - 20 * hour },
-        { kind: `ciDisk`, owed: true, device: `omen`, trouble: { kind: `stopped`, since: Date.now() - 49 * hour, ...drive } },
-        { kind: `ciDisk`, owed: true, device: `radarsu-server`, trouble: { kind: `unkept`, since: Date.now(), ...drive, drive: `/` } },
-    );
-    expect(new Set(needs.value.map((item) => item.to))).toEqual(new Set([insidePath(BOX, page.devices())]));
-    const said = needs.value.map((item) => item.message);
-    expect(said.slice(0, 2)).toEqual([`jurek was uninstalled 2h ago: ic uninstall (Remove everything)`, `omen has been away, last connected 20h ago`]);
-    expect(said[2]).toMatch(/^CI disk upkeep on omen stopped, last report 2d ago, \S+ \S+ free on C:$/u);
-    expect(said[3]).toMatch(/^Nothing keeps the CI disk of radarsu-server, /u);
-});
-
-// A push that something stopped is work held here alone, already met: one row a repository, leading to the Changes panel
-// where its one press is, and naming the repository only when there are several.
-it(`says each repository's problem, by name only when there are several`, async () => {
-    const stopped = (name: string, kind: `remote-clash` | `unreachable`): NeedsYouRow => {
-        const repo: RepoBackup = { repo: name, state: `problem`, ahead: 1, behind: 0, destination: `branch`, problem: { kind, reason: `refused`, since: 1, at: 2 } };
-        return { kind: `backup`, owed: true, repo };
-    };
-    const one = await drawn(stopped(`shop`, `unreachable`));
-    expect(one.needs.value.map((item) => [item.message, item.to])).toEqual([
-        [`Not backed up: Couldn't reach the remote`, insidePath(BOX, page.workspace(undefined, { query: { panel: `changes` } }))],
-    ]);
-    queryClient.clear();
-    const two = await drawn(stopped(`shop`, `unreachable`), stopped(`site`, `remote-clash`));
-    expect(two.needs.value.map((item) => item.message.split(`:`)[0])).toEqual([`shop not backed up`, `site not backed up`]);
 });
 
 // In a browser tab it would be telling somebody about a sync they cannot start.

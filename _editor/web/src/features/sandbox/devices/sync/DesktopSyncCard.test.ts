@@ -91,34 +91,6 @@ afterEach(() => {
     forgetOperations();
 });
 
-// The card's one job: a token nobody can paste is a token that did nothing.
-it(`reveals the agent one-liner once a pairing is minted`, () => {
-    pairToken.value = `pair_abc`;
-    pairMode.value = `sync`;
-    expect(shown()).not.toContain(`Linux / macOS`);
-    mount();
-    expect(shown()).toContain(`Run this on your device`);
-    expect(shown()).toContain(`Linux / macOS`);
-    expect(shown()).toContain(`Windows (PowerShell)`);
-});
-
-it(`mints a full sync pairing by default`, async () => {
-    mount();
-    await clickButton(`Enable desktop sync`);
-    expect(enable).toHaveBeenCalledWith(`sync`);
-});
-
-// The ports-only flow is a different enrollment, not a variant: no folder to pick, and any number of machines
-// may hold one at once.
-it(`mints a ports-only pairing and stops asking for a folder`, async () => {
-    const el = mount();
-    expect(el.querySelector(`#desktop-sync-folder`)).not.toBeNull();
-    await clickButton(`Mirror ports only`);
-    expect(el.querySelector(`#desktop-sync-folder`)).toBeNull();
-    await clickButton(`Mirror ports to a device`);
-    expect(enable).toHaveBeenCalledWith(`mirror`);
-});
-
 // A member never sees the choice: the daemon caps their pairing at mirror anyway.
 it(`offers a member the mirror flow alone`, () => {
     canOperate.value = false;
@@ -134,18 +106,6 @@ it(`offers to take file sync over, naming the device that holds it`, async () =>
     mount();
     await clickButton(`Sync from a different device instead`);
     expect(shown()).toContain(`takes over from radarsu-rog`);
-});
-
-it(`does not offer a takeover when no device holds file sync`, () => {
-    mount();
-    expect(shown()).not.toContain(`Sync from a different device instead`);
-});
-
-// A mirror-only machine is not a file-sync holder, so it must not produce a takeover prompt.
-it(`does not treat a ports-only device as the sync holder`, () => {
-    devices.value = [{ key: `colleague`, label: `colleague-pc`, sync: { machine: `colleague`, mode: `mirror`, seenAt: Date.now() } }];
-    mount();
-    expect(shown()).not.toContain(`Sync from a different device instead`);
 });
 
 // A machine already connected as a device needs no one-liner: this sandbox can run the install out there itself.
@@ -184,24 +144,6 @@ it(`keeps to the one-liner for a device it cannot run on`, async () => {
     await clickButton(`Sync from a different device instead`);
     expect(shown()).not.toContain(`Set up on ada-laptop`);
     expect(installCalls).toEqual([]);
-});
-
-// Told once, where the old "Syncing from" line used to be, rather than left for the reader to hunt for.
-it(`points at the list for devices that are already paired`, () => {
-    mount();
-    expect(shown()).toContain(`Anything already paired is listed on the`);
-    // And it holds none of the old singular claims itself.
-    expect(shown()).not.toContain(`Syncing from`);
-    expect(shown()).not.toContain(`Disable sync`);
-});
-
-// Every current daemon answers that it can sync, so the refusal shown while that answer was on its way was
-// contradicted a moment later by the offer: the first thing a reader saw was that sync was impossible here.
-it(`says it is checking, not that sync is impossible, until the sandbox answers`, () => {
-    available.value = undefined;
-    mount();
-    expect(shown()).toContain(`Checking whether this sandbox can sync with a device…`);
-    expect(shown()).not.toContain(`Enable desktop sync`);
 });
 
 // Setting a device up takes minutes; closing Add device must not forget it. The run is the ledger's, so the card

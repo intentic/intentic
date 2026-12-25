@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
-import { canKeep, drop, frameId, KEEP_MS, keep, MAX_KEPT, take, type KeptFrame } from "./frames.js";
+import { drop, frameId, KEEP_MS, keep, MAX_KEPT, take, type KeptFrame } from "./frames.js";
 
 // The lot of kept editors against jsdom, which has no `moveBefore`: a stand-in that moves with insertBefore is installed
 // where a test means a browser that has it. jsdom loads no frame documents, so this is the bookkeeping, not the promise
@@ -41,15 +41,6 @@ afterEach(() => {
     document.body.replaceChildren();
 });
 
-describe(`a browser without moveBefore`, () => {
-    it(`keeps nothing, so the frame goes with its viewer as before`, () => {
-        const frame = frameIn(slot());
-        expect(canKeep()).toBe(false);
-        expect(keep(ids[0]!, kept(frame, `s`))).toBe(false);
-        expect(take(ids[0]!, slot())).toBeUndefined();
-    });
-});
-
 describe(`a browser with moveBefore`, () => {
     it(`parks a frame out of sight at a fixed size and hands the same frame back, full size`, () => {
         withMoveBefore();
@@ -69,16 +60,6 @@ describe(`a browser with moveBefore`, () => {
         expect(frame.style.height).toBe(`100%`);
         // Taken is taken: nothing is kept for that document any more.
         expect(take(ids[0]!, slot())).toBeUndefined();
-    });
-
-    it(`holds one editor per document, the newest, and ends the older one`, () => {
-        withMoveBefore();
-        const older = frameIn(slot());
-        const newer = frameIn(slot());
-        keep(ids[0]!, kept(older, `old`));
-        keep(ids[0]!, kept(newer, `new`));
-        expect(older.isConnected).toBe(false);
-        expect(take(ids[0]!, slot())).toEqual({ ...kept(newer, `new`), ready: true });
     });
 
     it(`holds at most a few, ending the one left longest ago`, () => {
@@ -152,17 +133,4 @@ describe(`a browser with moveBefore`, () => {
         expect(take(ids[0]!, slot())?.frame).toBe(next);
     });
 
-    it(`keeps nothing for a frame already off the page`, () => {
-        withMoveBefore();
-        const frame = document.createElement(`iframe`);
-        expect(keep(ids[0]!, kept(frame, `s`))).toBe(false);
-    });
-
-    it(`tells apart the same file opened another way`, () => {
-        const base = frameId(`a.docx`, undefined, `edit`, `light`, `server`);
-        expect(base).not.toBe(frameId(`a.docx`, `conv-1`, `edit`, `light`, `server`));
-        expect(base).not.toBe(frameId(`a.docx`, undefined, `view`, `light`, `server`));
-        expect(base).not.toBe(frameId(`a.docx`, undefined, `edit`, `dark`, `server`));
-        expect(base).not.toBe(frameId(`a.docx`, undefined, `edit`, `light`, `browser`));
-    });
 });

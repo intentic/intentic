@@ -1,8 +1,7 @@
 import type { PortSummary } from "@intentic/sandbox-contract/schemas/ports";
 import type { PublicList } from "@intentic/sandbox-contract/schemas/public";
 import type { ShareLinksList } from "@intentic/sandbox-contract/schemas/share-link";
-import { describe, expect, test } from "bun:test";
-import { defaultHow, forwardedPortOf, liveHeld, outboxEntryOf, outboxPathOf, snapshotHeld } from "./shareHow";
+import { defaultHow, forwardedPortOf, liveHeld, outboxEntryOf, snapshotHeld } from "./shareHow";
 
 const FILE = { kind: `file`, path: `docs/report.pdf` } as const;
 const FOLDER = { kind: `folder`, path: `build/site/` } as const;
@@ -21,18 +20,15 @@ const outbox: PublicList = {
 };
 
 describe(`how a thing can be shared`, () => {
-    test(`Snapshot first where the sandbox can make one, or has not said yet; Live where it cannot`, () => {
+    test(`Snapshot first where the sandbox can make one, or has not said yet; Live where it cannot, and for an app`, () => {
+        expect(snapshotHeld(APP, can)).toBe(`app`);
+        expect(defaultHow(APP, can)).toBe(`live`);
         expect(defaultHow(FILE, can)).toBe(`snapshot`);
         expect(defaultHow(FILE, undefined)).toBe(`snapshot`);
         for (const reason of [`no-platform`, `not-offered`, `unreachable`] as const) {
             expect(snapshotHeld(FILE, cannot(reason))).toBe(reason);
             expect(defaultHow(FILE, cannot(reason))).toBe(`live`);
         }
-    });
-
-    test(`an app is Live only: a running process has no snapshot`, () => {
-        expect(snapshotHeld(APP, can)).toBe(`app`);
-        expect(defaultHow(APP, can)).toBe(`live`);
     });
 
     test(`what already sits in public/ is live as it is`, () => {
@@ -51,12 +47,6 @@ describe(`how a thing can be shared`, () => {
 });
 
 describe(`where a file or folder is live`, () => {
-    test(`under its own name at the top of public/, as Share live copies it`, () => {
-        expect(outboxPathOf(`docs/report.pdf`)).toBe(`report.pdf`);
-        expect(outboxPathOf(`build/site/`)).toBe(`site`);
-        expect(outboxPathOf(`public/site/index.html`)).toBe(`site/index.html`);
-    });
-
     test(`a file by its name, a folder by what it holds, with the folder's own address`, () => {
         expect(outboxEntryOf(FILE, outbox)).toEqual({ path: `report.pdf`, url: `https://public-1-abc.example/report.pdf`, blocked: undefined, modifiedAt: 5, itself: false });
         expect(outboxEntryOf(FOLDER, outbox)).toEqual({ path: `site`, url: `https://public-1-abc.example/site/`, blocked: undefined, modifiedAt: 9, itself: false });

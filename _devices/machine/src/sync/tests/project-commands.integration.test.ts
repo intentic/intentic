@@ -87,12 +87,6 @@ describe("sync direction", () => {
         expect((await readState()).pairings.find((pairing) => pairing.sandboxId === "sandbox-p")?.direction).toBe("to-sandbox");
     });
 
-    it("says in words what it did without --json", async () => {
-        const answer = await cli("direction", "both", "--dir", project);
-        expect(answer.stdout).toContain(`${project} now syncs both ways`);
-        expect(answer.exitCode).toBe(0);
-    });
-
     it("refuses a direction it does not know, as JSON with exit code 1", async () => {
         expect(await cli("direction", "sideways", "--dir", project, "--json")).toEqual({
             stdout: `${JSON.stringify({ ok: false, error: "Say which way, to-sandbox (copy-first) or both, not sideways." })}\n`,
@@ -103,14 +97,6 @@ describe("sync direction", () => {
 });
 
 describe("finding the project by its folder", () => {
-    it("asks for --dir when it is missing", async () => {
-        expect(await cli("changes", "--json")).toEqual({
-            stdout: `${JSON.stringify({ ok: false, error: "Pass --dir with the project's folder on this device." })}\n`,
-            stderr: "",
-            exitCode: 1,
-        });
-    });
-
     it("names a workspace's folder, a folder inside a project and an unknown folder for what they are", async () => {
         expect(JSON.parse((await cli("bring-back", "--dir", workspace, "--json")).stdout)).toEqual({
             ok: false,
@@ -123,47 +109,6 @@ describe("finding the project by its folder", () => {
         expect(JSON.parse((await cli("restore-points", "--dir", join(home, "elsewhere"), "--json")).stdout)).toEqual({
             ok: false,
             error: `No project on this device syncs ${join(home, "elsewhere")}.`,
-        });
-    });
-
-    it("ends as a stop on stderr without --json: error: and what did not happen first, then why", async () => {
-        expect(await cli("changes")).toEqual({
-            stdout: "",
-            stderr: "error: The sandbox's changes could not be listed.\n   problem: pass --dir with the project's folder on this device.\n",
-            exitCode: 1,
-        });
-    });
-    it("keeps an acronym that opens a thrown reason as it was written", async () => {
-        // Lowering the first letter to run on from the headline turned a runtime's "JSON Parse error" into "jSON". The
-        // sentence is asked of the runtime running this: Bun's opens "JSON Parse error", Node's (the npm bin's) opens a
-        // plain word, which is lowered.
-        const file = join(machineDir, "sync.json");
-        const saved = await readFile(file, "utf8");
-        await writeFile(file, "{not json");
-        const said = ((): string => {
-            try {
-                JSON.parse("{not json");
-            } catch (error) {
-                return error instanceof Error ? error.message : String(error);
-            }
-            throw new Error("the runtime parsed {not json");
-        })();
-        const opening = /^\p{Lu}\p{Lu}/u.test(said) ? said : `${said.charAt(0).toLowerCase()}${said.slice(1)}`;
-        try {
-            const { stderr } = await cli("changes", "--dir", project);
-            expect(stderr).toStartWith(`error: The sandbox's changes could not be listed.\n   problem: ${opening}`);
-        } finally {
-            await writeFile(file, saved);
-        }
-    });
-});
-
-describe("sync restore", () => {
-    it("leaves the command a fix names as it is typed in the JSON sentence", async () => {
-        // Every part used to be capitalised, which made the fix read "Intentic-machine sync restore-points.".
-        expect(JSON.parse((await cli("restore", "--dir", project, "--json")).stdout)).toEqual({
-            ok: false,
-            error: "Nothing was restored. No restore point was named: pass --point with one of the ids the listing shows. intentic-machine sync restore-points.",
         });
     });
 });

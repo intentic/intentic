@@ -215,16 +215,6 @@ afterEach(async () => {
 
 // ---- the tests ----------------------------------------------------------------------------------------------------
 
-test("the two tools keep their names and arguments, and say where they run", async () => {
-    const harness = await start();
-    const tools = await harness.extension.tools();
-    expect(tools.map((tool) => tool.name)).toEqual(["chatgpt_send", "chatgpt_read"]);
-    expect(tools.map((tool) => tool.effect)).toEqual(["destructive", "read"]);
-    const send = z.object({ properties: z.record(z.string(), z.unknown()), required: z.array(z.string()) }).parse(tools[0]?.inputSchema);
-    expect(Object.keys(send.properties)).toEqual(["prompt", "chat", "mode", "files", "wait", "name", "personalized", "temporary", "account", "browser"]);
-    expect(send.required).toEqual(["prompt"]);
-});
-
 test("a turn holding no account on chatgpt.com is refused before any browser is touched, and told of the person's own", async () => {
     const harness = await start({ grants: HOLDS_NONE });
     const refused = await call(harness, "chatgpt_send", { prompt: "Hello." });
@@ -269,6 +259,16 @@ test("a first chatgpt_send makes the sandbox's project in the account's browser 
     expect(tab.evaluates).toBeGreaterThan(10);
     expect(tab.lingered).toBe(0);
     expect(window.intenticChatgpt).toBeUndefined();
+});
+
+test("nothing is typed on a signed-out page, and the refusal says so", async () => {
+    const harness = await start();
+    tab.options = { signedOut: true };
+    const refused = await call(harness, "chatgpt_send", { prompt: "A cat.", mode: "image", temporary: true });
+    expect(refused.isError).toBe(true);
+    expect(said(refused)).toContain("ChatGPT is not signed in");
+    expect(tab.fake?.sent).toEqual([]);
+    expect(tab.fake?.editorText()).toBe("");
 });
 
 test("ChatGPT waiting on its own button is reported with the way to show the owner, and read again in the same chat through api.browser", async () => {

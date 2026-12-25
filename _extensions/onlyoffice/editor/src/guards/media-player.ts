@@ -43,7 +43,7 @@ export type PlayerAction =
 
 const PLAY_FROM = /^playFrom\((\d+(?:\.\d+)?)\)$/;
 
-export const actionOf = (command: string): PlayerAction => {
+const actionOf = (command: string): PlayerAction => {
     switch (command) {
         case `hideMediaControl`:
             return { kind: `hide` };
@@ -64,11 +64,11 @@ export const actionOf = (command: string): PlayerAction => {
 };
 
 // The medium's own transform: its rotation (radians) and flips, about its centre.
-export const transformOf = (data: Pick<PlayerData, "Rotation" | "FlipH" | "FlipV">): string =>
+const transformOf = (data: Pick<PlayerData, "Rotation" | "FlipH" | "FlipV">): string =>
     `rotate(${data.Rotation ?? 0}rad) scale(${data.FlipH === true ? -1 : 1}, ${data.FlipV === true ? -1 : 1})`;
 
 // A volume between 0 and 1 from the editor's thousandths of a percent; full where it gives none.
-export const volumeOf = (volume: number | null | undefined): number => (volume === null || volume === undefined ? 1 : Math.min(1, Math.max(0, volume / 100_000)));
+const volumeOf = (volume: number | null | undefined): number => (volume === null || volume === undefined ? 1 : Math.min(1, Math.max(0, volume / 100_000)));
 
 // While the player is showing, how often it asks the editor where the medium is now: the editor says so on scroll and
 // zoom, but not when the slideshow moves on or the shape is dragged.
@@ -95,7 +95,7 @@ export interface Slide {
 }
 
 // The first video on a slide, groups included, in the slide's own order.
-export const firstVideoOf = (slide: Slide | undefined): MediaData | undefined => {
+const firstVideoOf = (slide: Slide | undefined): MediaData | undefined => {
     const find = (drawings: readonly SlideDrawing[]): MediaData | undefined => {
         for (const drawing of drawings) {
             const found = drawing.spTree === undefined ? (drawing.isVideo?.() === true ? (drawing.getMediaData?.() ?? undefined) : undefined) : find(drawing.spTree);

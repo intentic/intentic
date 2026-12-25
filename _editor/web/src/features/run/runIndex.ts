@@ -1,5 +1,5 @@
 import { deviceOfPlace, SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
-import { appPlaceOfLane, type DockItem } from "./apps/nativeApps";
+import { appPlaceOfLane, type DockItem, matcher } from "./apps/nativeApps";
 import type { RunItem, RunLane } from "./runLanes";
 import { SANDBOX } from "./runRows";
 
@@ -70,22 +70,11 @@ const keep = (place: RunPlace, runs: (item: RunItem) => boolean, programs: (item
 });
 const holds = ({ lane, dock }: RunPlace): boolean => lane.active.length + lane.idle.length + dock.length > 0;
 
-// Every word of the search in what a row says of itself: its name, its description, its repository.
-const matcher = (query: string): ((...said: readonly (string | undefined)[]) => boolean) => {
-    const words = query
-        .toLocaleLowerCase()
-        .split(/\s+/u)
-        .filter((word) => word !== ``);
-    return (...said) => {
-        const text = said.join(` `).toLocaleLowerCase();
-        return words.every((word) => text.includes(word));
-    };
-};
-
 // What the page draws. A search answers across every place, whatever the index stands on: typed words are a new question.
 export const viewOf = (places: readonly RunPlace[], scope: RunScope, query: string): RunPlace[] => {
     if (query.trim() !== ``) {
         const says = matcher(query);
+        // What a row says of itself: its name, its description, its repository.
         const item = ({ row, run, repo }: RunItem): boolean => says(row?.name, run?.name, row?.description, repo);
         return places
             .map(({ lane, dock }): RunPlace => ({

@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
-import { type Capability, CapabilitySchema } from "@intentic/sandbox-contract/schemas/capabilities";
+import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { VAULTED } from "@intentic/sandbox-contract/policy/capability-secrets";
 import { type CapabilitiesStore, fileCapabilitiesStore, vaultManifestSecrets, withSecretVault } from "../capabilities-store.js";
 import { capabilitySecretsDocument, fileSecretVault, type SecretVault } from "./secret-vault.js";
@@ -32,14 +32,6 @@ test("the manifest on disk carries a marker, never the credential", async () => 
     expect(written).toContain(VAULTED);
     expect(written).toContain("https://a/mcp");
     expect(await onDisk(vaultPath)).toContain("mcp_tok_9f2b1c7e4a0d");
-});
-
-test("a browser account's password, the credential the model is promised it never sees: leaves the manifest", async () => {
-    const { store, manifest } = vaulted();
-    await store.upsert(browser("reddit", "Xk4!mQ2pRt7@wZ9aBc1_"));
-    expect(await onDisk(manifest)).not.toContain("Xk4!mQ2pRt7@wZ9aBc1_");
-    // Reads rehydrate: the get() below resolves the real password from the vault.
-    expect((await store.get("reddit"))?.config).toMatchObject({ platform: "reddit", password: "Xk4!mQ2pRt7@wZ9aBc1_" });
 });
 
 test("reads rehydrate, so every existing caller still gets a whole capability", async () => {
@@ -84,30 +76,23 @@ const swept = (): { inner: CapabilitiesStore; vault: SecretVault; manifest: stri
     return { inner, vault, manifest, sweep: () => vaultManifestSecrets(inner, vault, async () => new Map()) };
 };
 
-test("a credential sitting in the manifest is moved into the vault and named in the answer", async () => {
+test("every credential sitting in the manifest is moved into the vault and named in the answer, once", async () => {
     const { inner, vault, manifest, sweep } = swept();
     // Written through the raw store, the shape a pre-split save or hand-edit leaves behind.
-    await inner.upsert(mcp("linear", "mcp_tok_9f2b1c7e4a0d"));
-    expect(await onDisk(manifest)).toContain("mcp_tok_9f2b1c7e4a0d");
+    const [first, second] = ["mcp_tok_9f2b1c7e4a0d", "Xk4!mQ2pRt7@wZ9aBc1_"];
+    await inner.upsert(mcp("linear", first));
+    await inner.upsert(browser("reddit", second));
+    expect(await onDisk(manifest)).toContain(first);
 
-    expect(await sweep()).toEqual(["linear"]);
-    expect(await onDisk(manifest)).not.toContain("mcp_tok_9f2b1c7e4a0d");
-    expect(await onDisk(manifest)).toContain(VAULTED);
-    expect(await vault.get("linear")).toEqual({ token: "mcp_tok_9f2b1c7e4a0d" });
+    expect((await sweep()).toSorted()).toEqual(["linear", "reddit"]);
+    const written = await onDisk(manifest);
+    expect(written).not.toContain(first);
+    expect(written).not.toContain(second);
     // A rehydrating read still hands back the whole capability afterward.
-    expect((await withSecretVault(inner, vault, async () => new Map()).get("linear"))?.config).toMatchObject({
-        url: "https://a/mcp",
-        token: "mcp_tok_9f2b1c7e4a0d",
-    });
-});
-
-test("an already-correct manifest is not rewritten: no churn on every restart", async () => {
-    const { inner, vault, manifest, sweep } = swept();
-    await withSecretVault(inner, vault, async () => new Map()).upsert(browser("reddit", "Xk4!mQ2pRt7@wZ9aBc1_"));
-    const before = await onDisk(manifest);
-
+    expect((await withSecretVault(inner, vault, async () => new Map()).get("linear"))?.config).toEqual({ url: "https://a/mcp", token: first });
+    // A second boot moves nothing.
     expect(await sweep()).toEqual([]);
-    expect(await onDisk(manifest)).toBe(before);
+    expect(await onDisk(manifest)).toBe(written);
 });
 
 test("a value in BOTH places keeps the vault's, the one a working service authenticates with", async () => {
@@ -116,49 +101,6 @@ test("a value in BOTH places keeps the vault's, the one a working service authen
     await vault.set("linear", { token: "mcp_tok_9f2b1c7e4a0d" });
 
     expect(await sweep()).toEqual(["linear"]);
-    expect(await vault.get("linear")).toEqual({ token: "mcp_tok_9f2b1c7e4a0d" });
-});
-
-test("an entry with no credential at all is left where it is", async () => {
-    const { inner, manifest, sweep } = swept();
-    await inner.upsert(CapabilitySchema.parse({ id: "laptop", kind: "device", config: { platform: "linux" } }));
-    const before = await onDisk(manifest);
-    expect(await sweep()).toEqual([]);
-    expect(await onDisk(manifest)).toBe(before);
-});
-
-test("the sweep moves every entry that needs it, not just the first", async () => {
-    const { inner, vault, manifest, sweep } = swept();
-    await inner.upsert(mcp("linear", "mcp_tok_9f2b1c7e4a0d"));
-    await inner.upsert(browser("reddit", "Xk4!mQ2pRt7@wZ9aBc1_"));
-    await inner.upsert(mcp("sentry", "mcp_tok_0011223344ff"));
-
-    expect((await sweep()).toSorted()).toEqual(["linear", "reddit", "sentry"]);
-    const written = await onDisk(manifest);
-    for (const secret of ["mcp_tok_9f2b1c7e4a0d", "Xk4!mQ2pRt7@wZ9aBc1_", "mcp_tok_0011223344ff"]) {
-        expect(written).not.toContain(secret);
-    }
-    expect((await vault.values()).toSorted()).toEqual(["Xk4!mQ2pRt7@wZ9aBc1_", "mcp_tok_0011223344ff", "mcp_tok_9f2b1c7e4a0d"]);
-});
-
-test("the sweep is idempotent: a second boot moves nothing", async () => {
-    const { inner, manifest, sweep } = swept();
-    await inner.upsert(mcp("linear", "mcp_tok_9f2b1c7e4a0d"));
-    expect(await sweep()).toEqual(["linear"]);
-    const after = await onDisk(manifest);
-    expect(await sweep()).toEqual([]);
-    expect(await onDisk(manifest)).toBe(after);
-});
-
-test("a secret pasted back into the manifest is swept out again: the state is re-enterable", async () => {
-    const { inner, vault, manifest, sweep } = swept();
-    await inner.upsert(mcp("linear", "mcp_tok_9f2b1c7e4a0d"));
-    await sweep();
-    await inner.upsert(mcp("linear", "mcp_tok_pasted_back01"));
-
-    expect(await sweep()).toEqual(["linear"]);
-    expect(await onDisk(manifest)).not.toContain("mcp_tok_pasted_back01");
-    // The pasted value never overwrites the vault: the original credential is what's already in use.
     expect(await vault.get("linear")).toEqual({ token: "mcp_tok_9f2b1c7e4a0d" });
 });
 

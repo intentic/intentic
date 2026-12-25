@@ -74,7 +74,6 @@ const FORMATS: readonly ImportFormat[] = [
     },
 ];
 
-/** The labels the import step names, in the order it lists them. */
 /**
  * Where an exported login is used, from its address: a site by its host, an Android app by the package Chrome writes as
  * `android://…@com.example.app/`. Undefined for an address that names neither.

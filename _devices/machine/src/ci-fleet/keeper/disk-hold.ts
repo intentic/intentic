@@ -33,8 +33,8 @@ export const insideWsl = (binfmt: readonly string[] | undefined, distroEnv: stri
     (distroEnv ?? "").trim() !== "" || (binfmt ?? []).some((name) => name.startsWith("WSLInterop"));
 
 /** The filesystem the hold watches: the one the settings name, else C: inside WSL and `/` on a native host. */
-export const watchedDrive = async (config: KeeperDiskConfig, sys: Pick<FleetSys, "list">, distroEnv: string | undefined = process.env["WSL_DISTRO_NAME"]): Promise<string> =>
-    config.path ?? (insideWsl(await sys.list(BINFMT_DIR), distroEnv) ? WSL_DRIVE : "/");
+export const watchedDrive = async (config: KeeperDiskConfig, sys: Pick<FleetSys, "list">): Promise<string> =>
+    config.path ?? (insideWsl(await sys.list(BINFMT_DIR), process.env["WSL_DISTRO_NAME"]) ? WSL_DRIVE : "/");
 
 // The drive as the person knows it: `/mnt/c` is C:.
 export const driveName = (path: string): string => {

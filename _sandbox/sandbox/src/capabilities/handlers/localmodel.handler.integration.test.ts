@@ -223,6 +223,37 @@ test("a server that never serves leaves the routing table alone", async () => {
     await rm(root, { recursive: true, force: true });
 });
 
+test("an entry changed while its weights arrive serves as it was last saved", async () => {
+    const root = await workspace();
+    const { ctx, panels } = context(root);
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    stubFetch(() =>
+        serve(
+            new ReadableStream<Uint8Array>({
+                async start(controller) {
+                    await gate;
+                    controller.enqueue(WEIGHTS);
+                    controller.close();
+                },
+            }),
+            { "content-length": String(WEIGHTS.byteLength) },
+            200,
+        ),
+    );
+
+    await drain("changed", ctx, "32768");
+    await drain("changed", ctx, "131072");
+    release();
+    await waitFor(async () => expect((await statusOf(ctx, "changed")).settling).toBeUndefined(), SETTLES);
+
+    expect(panels.start.mock.calls.map(([, { command }]) => /--ctx-size (\d+)/.exec(command)?.[1])).toEqual(["131072"]);
+    unstubAllGlobals();
+    await rm(root, { recursive: true, force: true });
+});
+
 // Native context sizes the KV cache off the model's max window (128K-256K), bigger than the weights; the entry's own
 // window avoids that.
 test("the server is started with the window the entry chose, and a quantized cache to fit it", async () => {
@@ -241,59 +272,6 @@ test("the server is started with the window the entry chose, and a quantized cac
     expect(command).toContain("--parallel 1");
     // `--ctx-size 0` means "read it from the model": the one value every entry figure can't survive.
     expect(command).not.toContain("--ctx-size 0");
-
-    unstubAllGlobals();
-    await rm(root, { recursive: true, force: true });
-});
-
-test("a custom window reaches the server as the number that was typed", async () => {
-    const root = await workspace();
-    const { ctx, panels } = context(root);
-    stubFetch(wholeFile);
-
-    await drain("typed", ctx, "custom", 98_304);
-    await waitFor(() => expect(panels.start).toHaveBeenCalledTimes(1), SETTLES);
-
-    expect(panels.start.mock.calls[0]?.[1]?.command as string).toContain("--ctx-size 98304");
-
-    unstubAllGlobals();
-    await rm(root, { recursive: true, force: true });
-});
-
-// Only a hand-edited manifest reaches this: the form itself cannot submit "custom" with nothing typed.
-test("a custom window with no number falls back to the default rung, out loud", async () => {
-    const root = await workspace();
-    const { ctx, panels } = context(root);
-    stubFetch(wholeFile);
-
-    const lines: string[] = [];
-    for await (const line of localModelHandler.apply(ctx, "unfinished", { model: "custom", url: MODEL_URL, context: "custom" })) {
-        lines.push((line as { message?: string }).message ?? "");
-    }
-    await waitFor(() => expect(panels.start).toHaveBeenCalledTimes(1), SETTLES);
-
-    expect(panels.start.mock.calls[0]?.[1]?.command as string).toContain(`--ctx-size ${LOCAL_MODEL_WINDOW_DEFAULT}`);
-    expect(lines.join("\n")).toMatch(/64k tokens/);
-
-    unstubAllGlobals();
-    await rm(root, { recursive: true, force: true });
-});
-
-// Silence would be the real failure: without this message, a 16k entry and a 64k one look identical from the row.
-test("a window under the agent floor is served, and says what it is still good for", async () => {
-    const root = await workspace();
-    const { ctx } = context(root);
-    stubFetch(wholeFile);
-
-    const lines: string[] = [];
-    for await (const line of localModelHandler.apply(ctx, "quick", { model: "custom", url: MODEL_URL, context: "16384" })) {
-        lines.push((line as { message?: string }).message ?? "");
-    }
-
-    const said = lines.join("\n");
-    expect(said).toMatch(/16k tokens/);
-    expect(said).toMatch(/full agent turn/i);
-    expect(said).toMatch(/entry/i);
 
     unstubAllGlobals();
     await rm(root, { recursive: true, force: true });

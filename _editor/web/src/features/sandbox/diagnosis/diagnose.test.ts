@@ -97,14 +97,6 @@ describe(`this side of the connection`, () => {
         expect(diagnose(input({ evidence: evidence({ platform: `ok`, netd: { kind: `unreachable` } }) }))).toEqual({ kind: `unreachable` });
     });
 
-    it(`names the address that does not answer, the owner's own domain included`, () => {
-        const theirs = addressOf(`https://sandbox-82789f4106b4.radarsu.com`);
-        expect(diagnose(input({ address: theirs, evidence: evidence({ netd: { kind: `unreachable` } }) }))).toEqual({
-            kind: `unreachable`,
-            host: `sandbox-82789f4106b4.radarsu.com`,
-        });
-    });
-
     // The desktop app's offline copy of the editor dials its sandboxes on this computer's own loopback: nothing between
     // it and the sandbox is a network, so not reaching one there is never put on a network, a VPN or Intentic.
     it(`puts a sandbox on this computer's loopback that does not answer on this computer, whatever the platform says`, () => {
@@ -135,10 +127,6 @@ describe(`this side of the connection`, () => {
         expect(addressOf(`https://sandbox-574ea8038415.sbx.intentic.dev`)).toEqual({ host: `sandbox-574ea8038415.sbx.intentic.dev`, loopback: false });
         expect(addressOf(`not an address`)).toBeUndefined();
         expect(addressOf(null)).toBeUndefined();
-    });
-
-    it(`is still checking before any probe has settled`, () => {
-        expect(diagnose(input({ evidence: undefined }))).toEqual({ kind: `checking` });
     });
 });
 

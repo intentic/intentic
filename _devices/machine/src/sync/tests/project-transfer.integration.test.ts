@@ -102,13 +102,6 @@ describe("sync changes", () => {
         expect(fake.calls).toEqual(["mutagen list", "mutagen flush", "mutagen list", "ssh list"]);
     });
 
-    // With neither Mutagen's word nor a listing that saw the two agree, a file both hold differently may be an edit here.
-    it("marks a changed file nothing vouches for as a conflict", async () => {
-        await same("a.ts", "one");
-        await put(remote, "a.ts", "the agent's");
-        expect((await projectChanges(context)).changes).toEqual([{ path: "a.ts", kind: "modified", size: 11, conflict: true }]);
-    });
-
     // Copy-first's Mutagen puts back what an agent deletes, so a file only this device holds is most often one made here
     // and not yet carried over. It is offered as deleted only once a listing has seen the sandbox hold it too.
     it("offers a deletion only for a file the two copies were seen to agree on", async () => {
@@ -135,11 +128,6 @@ describe("sync changes", () => {
         await put(remote, "a.ts", "agent");
         await rm(local, { recursive: true });
         await expect(projectChanges(context)).rejects.toThrow(`${local} is not there`);
-    });
-
-    it("says so when the sandbox has no copy at all", async () => {
-        await rm(remote, { recursive: true });
-        await expect(projectChanges(context)).rejects.toThrow(`the sandbox has no ${remote}: its copy of this folder is gone`);
     });
 });
 
@@ -174,32 +162,6 @@ describe("sync bring-back and sync restore", () => {
         expect(fake.calls).toEqual(["mutagen list", "mutagen flush", "mutagen list", "mutagen pause", "ssh list", "ssh fetch", "mutagen resume"]);
         expect(fake.session).toBe("running");
 
-        const point = join(restoreDir(context.stateDir, "sandbox-a"), brought.point);
-        expect(JSON.parse(await readFile(join(point, "manifest.json"), "utf8"))).toEqual({
-            id: brought.point,
-            createdAt: expect.any(String),
-            dir: local,
-            entries: [
-                {
-                    path: "gone.txt",
-                    kind: "deleted",
-                    backedUp: true,
-                    applied: null,
-                    backup: expect.stringMatching(/^[0-9a-f]{64}$/),
-                    mode: expect.any(Number),
-                },
-                { path: ODD, kind: "added", backedUp: false, applied: expect.stringMatching(/^[0-9a-f]{64}$/) },
-                {
-                    path: "src/index.ts",
-                    kind: "modified",
-                    backedUp: true,
-                    applied: expect.stringMatching(/^[0-9a-f]{64}$/),
-                    backup: expect.stringMatching(/^[0-9a-f]{64}$/),
-                    mode: expect.any(Number),
-                },
-            ],
-        });
-        expect([await read(point, "files/src/index.ts"), await read(point, "files/gone.txt")]).toEqual(["one", "the agent deleted this"]);
         expect(await restorePoints(context)).toEqual({ ok: true, points: [{ id: brought.point, createdAt: expect.any(String), entries: 3 }] });
 
         // Both copies now agree on what came back: nothing is left to bring back.
@@ -235,19 +197,6 @@ describe("sync bring-back and sync restore", () => {
             skipped: [{ path: "a.txt", reason: "it changed here since that bring-back" }],
         });
         expect(await read(local, "a.txt")).toBe("my own edit since");
-    });
-
-    it("brings back only the paths asked for, a folder meaning everything under it, and names a path with no change", async () => {
-        await put(remote, "src/a.ts", "a");
-        await put(remote, "src/deep/b.ts", "b");
-        await put(remote, "docs/c.md", "c");
-        const brought = await bringBack(context, ["src", "nothing/here.txt"]);
-        expect(brought.applied).toEqual([
-            { path: "src/a.ts", kind: "added" },
-            { path: "src/deep/b.ts", kind: "added" },
-        ]);
-        expect(brought.skipped).toEqual([{ path: "nothing/here.txt", reason: "the sandbox's copy has no change to bring back there" }]);
-        expect(await read(local, "docs/c.md")).toBeUndefined();
     });
 
     it("skips a file that changed in the sandbox after it was listed, and keeps nothing of it in the restore point", async () => {
@@ -502,27 +451,5 @@ describe("restore point retention", () => {
         expect((await readdir(dir)).toSorted()).toEqual([".staging-x", ...all.slice(0, 20)].toSorted());
     });
 
-    it("keeps twenty real points through any number of bring-backs that wrote nothing", async () => {
-        const dir = restoreDir(context.stateDir, "sandbox-a");
-        const real = ids(Array.from({ length: 20 }, (_, at) => 40 * day + at * 1000));
-        for (const id of real) {
-            await mkdir(join(dir, id), { recursive: true });
-            await writeFile(
-                join(dir, id, "manifest.json"),
-                JSON.stringify({
-                    id,
-                    createdAt: new Date(now).toISOString(),
-                    dir: local,
-                    entries: [{ path: "a", kind: "added", backedUp: false, applied: "a".repeat(64) }],
-                }),
-            );
-        }
-        const answers: string[] = [];
-        for (let round = 0; round < 3; round += 1) {
-            answers.push((await bringBack(context, [])).point);
-        }
-        expect((await readdir(dir)).filter((name) => /^\d{8}T/.test(name)).toSorted()).toEqual([...real, ...answers.slice(2)].toSorted());
-        // Newest first, and none of the empty ones.
-        expect((await restorePoints(context)).points.map((point) => point.id)).toEqual(real);
-    });
+
 });

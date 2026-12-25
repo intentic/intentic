@@ -144,13 +144,10 @@ const restartHosted = async (): Promise<void> => {
 const rollbackTo = computed(() => info.value?.previousImage);
 const channel = computed(() => info.value?.channel);
 // The machine said the version before its last swap is still parked and ready: a way back of its own, and the one
-// thing on this card that stops being true with time. The clock runs only while it holds, read by the minute.
-const parkedReady = computed(() => {
-    const until = info.value?.lastUpdate?.keepUntil;
-    return until !== undefined && until > Date.now();
-});
-const clock = useNow(parkedReady, 60_000);
-const minute = computed(() => Math.floor(clock.value / 60_000));
+// thing on this card that stops being true with time, so it is held against the minute rather than the last reading.
+const keptUntil = computed(() => info.value?.lastUpdate?.keepUntil);
+const clock = useNow(true, 60_000);
+const parkedReady = computed(() => keptUntil.value !== undefined && keptUntil.value > clock.value);
 // Whether there is a way back from here at all: the platform's word for a hosted sandbox; for one on the owner's own,
 // the image the last swap replaced or the version it parked, and a machine to run the rollback on.
 const canRollBack = computed(() =>
@@ -166,7 +163,7 @@ const plan = computed(() =>
         hosted: hosted.value !== undefined,
         canRollBack: canRollBack.value,
         skipServed: skipServed.value,
-        now: parkedReady.value ? minute.value * 60_000 : Date.now(),
+        now: clock.value,
     }),
 );
 
@@ -306,7 +303,7 @@ const quietBody = computed(
         newsNotice.value !== undefined ||
         plan.value.skipped !== undefined ||
         skipNotice.value !== undefined ||
-        (slug.value !== undefined && (localImage.value !== undefined || planRefused.value)) ||
+        (slug.value !== undefined && localImage.value !== undefined) ||
         planRefused.value ||
         rollbackShown.value,
 );

@@ -85,7 +85,7 @@ const NO_ACCOUNT = (id: string): string =>
 
 // Site an account is on, as a person would say it: platform alone is just the card name ("website" for the generic
 // session), so the host wins when there is one.
-export const siteLabel = (config: BrowserConfig): string => {
+const siteLabel = (config: BrowserConfig): string => {
     const url = config["homeUrl"] ?? config["loginUrl"];
     if (url === undefined || url === "") {
         return config.platform;
@@ -98,7 +98,7 @@ export const siteLabel = (config: BrowserConfig): string => {
 };
 
 // One account's roster line: what, where, signed-in state, and what it's for and when, to decide whether to reuse it.
-export const accountLine = (root: string, capability: Capability): string => {
+const accountLine = (root: string, capability: Capability): string => {
     const config = capability.config as BrowserConfig;
     const notes = [
         hasSession(root, capability.id) ? "signed in" : "not signed in yet",

@@ -95,7 +95,8 @@ export const sendMessage = async (endpoint: EmbedEndpoint, message: WebchatMessa
         return false;
     };
     for (;;) {
-        const { done, value } = await reader.read();
+        // A connection dropped mid-answer (a restart, a phone changing networks) ends it like a stream that just closed.
+        const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
         if (done) {
             break;
         }

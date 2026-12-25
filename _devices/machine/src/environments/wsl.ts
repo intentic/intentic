@@ -20,7 +20,7 @@ const WSL_KERNEL = /microsoft/i;
 const registeredFrom = (wslRoot: string | undefined): string => /^\\\\wsl(?:\.localhost|\$)\\([^\\]+)/.exec((wslRoot ?? "").trim())?.[1] ?? "";
 
 // The registration name alone, from the two sources that carry it; what `wsl.exe -d` needs, so never a pretty one.
-export const registeredNameFrom = (distroEnv: string | undefined, wslRoot: string | undefined): string | undefined =>
+const registeredNameFrom = (distroEnv: string | undefined, wslRoot: string | undefined): string | undefined =>
     [registeredFrom(wslRoot), (distroEnv ?? "").trim()].find((name) => name !== "");
 
 // Pure over what was read, so the rules are testable without a filesystem. Three sources, best first: the

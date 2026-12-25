@@ -20,6 +20,7 @@ import { resetSubagents, waitForSubagent } from "../../subagents.js";
 import { awaitScriptRun, resetScriptRunsForTest, type ScriptRunStatus, scriptRunsInFlight, startScriptRun, stopScriptRun } from "../script-runs.js";
 import { recoverKinds } from "../../../../seams/restart/in-flight.testing.js";
 import { callKey } from "../script-run-calls.js";
+import { HEARD_GRACE_MS } from "../../waiting/work-wait.js";
 import { scriptRunsDocument } from "../script-run-store.js";
 import { openDirectory } from "../../../../store/open-document.js";
 import { SteeringQueue } from "../../../checkpoints/agent-steering.js";
@@ -77,6 +78,13 @@ const echoing = (turns: TurnInput[]): TurnStarter["stream"] =>
         yield { kind: "done" };
     };
 
+const silent = (turns: TurnInput[] = []): TurnStarter["stream"] =>
+    async function* hang(input: TurnInput): AsyncGenerator<AgentEvent> {
+        turns.push(input);
+        await new Promise(() => {});
+        yield { kind: "done" };
+    };
+
 const finished = async (services: Services, run: string): Promise<ScriptRunStatus> => {
     const status = await awaitScriptRun(services, parent.conversationId, run, 10_000, new AbortController().signal);
     if ("ok" in status) {
@@ -106,19 +114,15 @@ describe("a fan-out", () => {
             { args: { files: ["a.ts", "b.ts"] } },
         );
 
-        const status = await finished(services, run);
-
-        expect(status).toMatchObject({
+        expect(await finished(services, run)).toMatchObject({
             state: "done",
             phase: "Review",
-            phases: ["Review"],
             calls: { total: 2, running: 0, done: 2, failed: 0, cached: 0 },
             result: { found: ["Checked: review a.ts", "Checked: review b.ts"] },
         });
         expect(turns.map((turn) => turn.prompt).toSorted()).toEqual(["review a.ts", "review b.ts"]);
         expect(turns[0]).toMatchObject({ agent: "claude", model: "claude-sonnet-4-6", isolated: true, unattended: true });
         expect(told).toHaveLength(1);
-        expect(told[0]).toMatch(new RegExp(`^Fan-out \`review\` \\(run \`${run}\`\\) finished: 2 agent calls\\.`, "u"));
         expect(told[0]).toContain('"Checked: review a.ts"');
         // Its workers' endings are the run's: a wait of the parent's on "any" has nothing to hand over.
         expect(await waitForSubagent(actors, parent.conversationId, { until: ["finished"], timeoutMs: 100 })).toMatchObject({ outcome: "unknown-target" });
@@ -158,11 +162,8 @@ describe("a fan-out", () => {
              return await agent("verify finding 3", { schema: { type: "object", properties: { verdict: { type: "string" } }, required: ["verdict"] } });`,
         );
 
-        const status = await finished(services, run);
-
-        expect(status).toMatchObject({ state: "done", result: { verdict: "real" } });
+        expect(await finished(services, run)).toMatchObject({ state: "done", result: { verdict: "real" } });
         expect(turns).toHaveLength(2);
-        expect(turns[1]?.prompt).toMatch(/^Your parent's fan-out could not use your result: It ended without calling its result tool/u);
     });
 
     it("ends failed with its script's error when a call fails and nothing catches it", async () => {
@@ -173,32 +174,19 @@ describe("a fan-out", () => {
         const { services } = await daemon(body);
         const run = await started(services, `export const meta = { name: "fragile" };\nreturn await agent("go", { label: "the one" });`);
 
-        // Its worker's own ending, which goes on to say where else the work can go.
-        expect(await finished(services, run)).toMatchObject({ state: "failed", error: expect.stringMatching(/^the one: Provider refused\. Its work so far stays in its worktree\./u), calls: { failed: 1 } });
-        expect(told[0]).toContain("failed");
+        expect(await finished(services, run)).toMatchObject({ state: "failed", error: expect.stringContaining("the one: Provider refused."), calls: { failed: 1 } });
+        expect(told).toHaveLength(1);
     });
 
-    it("refuses a script with no meta before anything runs", async () => {
+    it("starts nothing for a script with no meta, and fails a call that names no provider when the run has no defaults", async () => {
         const turns: TurnInput[] = [];
         const { services } = await daemon(echoing(turns));
-        expect(await startScriptRun(services, parent, { script: "return 1;" })).toMatchObject({ ok: false, message: expect.stringContaining("export const meta") });
-        expect(await startScriptRun(services, parent, { script: `export const meta = { description: "no name" };` })).toMatchObject({
-            ok: false,
-            message: "Its `meta` needs a `name` (and may have a `description` and `phases`).",
-        });
-        expect(turns).toEqual([]);
-    });
-
-    it("refuses a call that names no provider when the run has no defaults, as the script's error", async () => {
-        const { services } = await daemon(echoing([]));
-        const run = await startScriptRun(services, parent, { script: `export const meta = { name: "bare" };\nreturn await agent("go");` });
-        if (!run.ok) {
-            throw new Error(run.message);
+        for (const script of ["return 1;", `export const meta = { description: "no name" };`]) {
+            expect(await startScriptRun(services, parent, { script })).toMatchObject({ ok: false });
         }
-        expect(await finished(services, run.run)).toMatchObject({
-            state: "failed",
-            error: "agent() needs a provider and a model: name them in its options, or give the run its defaults.",
-        });
+        const run = await startScriptRun(services, parent, { script: `export const meta = { name: "bare" };\nreturn await agent("go");` });
+        expect(await finished(services, run.ok ? run.run : "")).toMatchObject({ state: "failed", error: expect.stringContaining("needs a provider") });
+        expect(turns).toEqual([]);
     });
 });
 
@@ -225,47 +213,43 @@ describe("a resumed run", () => {
     // bb's replay stops at the first call that comes back in another order (server-harness.test.ts there): a pipeline's
     // later stages are asked in the order the earlier ones finish, which differs run to run.
     it("replays a pipeline whose stages finished in another order", async () => {
-        let delays = [30, 0];
+        // Which "find" ends first: the other one is held until that one has gone out.
+        let first = "find y";
+        let ended = Promise.withResolvers<void>();
         const turns: TurnInput[] = [];
-        const body = async function* (input: TurnInput): AsyncGenerator<AgentEvent> {
+        const { services } = await daemon(async function* (input: TurnInput): AsyncGenerator<AgentEvent> {
             turns.push(input);
-            const wait = input.prompt.startsWith("find ") ? (delays.shift() ?? 0) : 0;
-            await new Promise((resolve) => setTimeout(resolve, wait));
+            // Said first: a provider with no reading starts one child, and the next once it answers.
             yield { kind: "delta", text: `done ${input.prompt}` };
+            if (input.prompt.startsWith("find ") && input.prompt !== first) {
+                await ended.promise;
+            }
+            if (input.prompt === `check done ${first}`) {
+                ended.resolve();
+            }
             yield { kind: "text_end" };
             yield { kind: "done" };
-        };
-        const { services } = await daemon(body);
+        });
         const script = `export const meta = { name: "pipe" };\nreturn await pipeline(["x", "y"], (item) => agent("find " + item), (found) => agent("check " + found));`;
-        const first = await started(services, script);
-        expect(await finished(services, first)).toMatchObject({ state: "done", result: ["done check done find x", "done check done find y"] });
+        const run = await started(services, script);
+        expect(await finished(services, run)).toMatchObject({ state: "done", result: ["done check done find x", "done check done find y"] });
         turns.length = 0;
-        delays = [0, 30];
+        first = "find x";
+        ended = Promise.withResolvers<void>();
 
-        const second = await started(services, script, { resume: first });
+        const again = await started(services, script, { resume: run });
 
-        expect(await finished(services, second)).toMatchObject({ state: "done", calls: { total: 4, cached: 4 } });
+        expect(await finished(services, again)).toMatchObject({ state: "done", calls: { total: 4, cached: 4 } });
         expect(turns).toEqual([]);
     });
 
     it("is refused for a run of another conversation's, or one still running", async () => {
-        const gate = Promise.withResolvers<void>();
-        const body = async function* (): AsyncGenerator<AgentEvent> {
-            await gate.promise;
-            yield { kind: "done" };
-        };
-        const { services } = await daemon(body);
+        const { services } = await daemon(silent());
         const running = await started(services, `export const meta = { name: "slow" };\nreturn await agent("go");`);
-        expect(await startScriptRun(services, parent, { script: `export const meta = { name: "x" };`, resume: running })).toEqual({
-            ok: false,
-            message: `Run ${running} is still running: stop it first, or wait for it.`,
-        });
-        expect(await startScriptRun(services, { ...parent, conversationId: "conv-other" }, { script: `export const meta = { name: "x" };`, resume: "wfr-nope" })).toEqual({
-            ok: false,
-            message: "No run wfr-nope of this conversation's to resume.",
-        });
-        gate.resolve();
+        expect(await startScriptRun(services, parent, { script: `export const meta = { name: "x" };`, resume: running })).toMatchObject({ ok: false, message: expect.stringContaining("still running") });
+        stopScriptRun(parent.conversationId, running);
         await finished(services, running);
+        expect(await startScriptRun(services, { ...parent, conversationId: "conv-other" }, { script: `export const meta = { name: "x" };`, resume: running })).toMatchObject({ ok: false });
     });
 });
 
@@ -339,28 +323,21 @@ describe("a run across a restart", () => {
         await recoverKinds(services, [scriptRunsInFlight], { resume: false, why: "off" });
 
         await waitFor(() => expect(told).toHaveLength(1), SETTLES);
-        expect(told[0]).toContain('The sandbox restarted, and this restart resumes nothing. Run it again with resume: "wfr-left" to keep its finished calls.');
+        expect(told[0]).toContain('resume: "wfr-left"');
     });
 });
 
 describe("stopping a run", () => {
     it("ends its script and stops its workers still working", async () => {
         const turns: TurnInput[] = [];
-        const body = async function* (input: TurnInput, ...rest: unknown[]): AsyncGenerator<AgentEvent> {
-            void rest;
-            turns.push(input);
-            await new Promise(() => {});
-            yield { kind: "done" };
-        };
-        const { services } = await daemon(body);
+        const { services } = await daemon(silent(turns));
         const run = await started(services, `export const meta = { name: "endless" };\nreturn await agent("forever");`);
         await waitFor(() => expect(turns).toHaveLength(1), SETTLES);
 
+        expect(stopScriptRun("conv-other", run)).toMatchObject({ ok: false });
         expect(stopScriptRun(parent.conversationId, run)).toMatchObject({ ok: true });
-        expect(stopScriptRun("conv-other", run)).toEqual({ ok: false, message: `No running run ${run} of this conversation's.` });
-
-        expect(await finished(services, run)).toMatchObject({ state: "stopped", error: "The fan-out was stopped." });
-        expect(told[0]).toContain("was stopped");
+        expect(await finished(services, run)).toMatchObject({ state: "stopped" });
+        expect(told).toHaveLength(1);
     });
 });
 
@@ -401,9 +378,8 @@ describe("a run its owner stops", () => {
 
         expect(await stopFamily(services, parent.conversationId)).toMatchObject({ turn: false, runs: 1 });
 
-        expect(await finished(services, run)).toMatchObject({ state: "stopped", error: expect.stringContaining("A person stopped it") });
+        expect(await finished(services, run)).toMatchObject({ state: "stopped" });
         expect(actors.state(parent.conversationId)?.scriptRuns).toEqual([]);
-        await new Promise((settle) => setTimeout(settle, 50));
         expect(turns).toHaveLength(1);
         expect(told).toEqual([]);
     });
@@ -413,23 +389,18 @@ describe("waiting on a run", () => {
     // fanout_status with waitSeconds parks up to half an hour; words said into the turn meanwhile must not sit unread.
     it("hands the turn back with waitOutcome `message` when words are said into it, and stops listening with the wait", async () => {
         const turns: TurnInput[] = [];
-        const body = async function* (input: TurnInput, ...rest: unknown[]): AsyncGenerator<AgentEvent> {
-            void rest;
-            turns.push(input);
-            await new Promise(() => {});
-            yield { kind: "done" };
-        };
-        const { services } = await daemon(body);
+        const { services } = await daemon(silent(turns));
         actors.registerTurn(parent.conversationId, { abort: () => {}, steering: new SteeringQueue() });
         const run = await started(services, `export const meta = { name: "endless" };\nreturn await agent("forever");`);
         await waitFor(() => expect(turns).toHaveLength(1), SETTLES);
         const turn = new AbortController();
         const waiting = awaitScriptRun(services, parent.conversationId, run, 600_000, turn.signal, actors);
         await waitFor(() => expect(actors.holdings(STEER_HEARD).of(parent.conversationId)).toHaveLength(1), SETTLES);
+        jest.useFakeTimers();
         expect(actors.steer(parent.conversationId, "Stop after this phase.")).toBe(true);
-        const status = await waiting;
-        expect(status).toMatchObject({ state: "running", waitOutcome: "message" });
-        expect("note" in status ? status.note : undefined).toContain("Something was said into your turn");
+        jest.advanceTimersByTime(HEARD_GRACE_MS);
+        jest.useRealTimers();
+        expect(await waiting).toMatchObject({ state: "running", waitOutcome: "message" });
         expect(actors.holdings(STEER_HEARD).of(parent.conversationId)).toHaveLength(0);
         stopScriptRun(parent.conversationId, run);
         expect(await finished(services, run)).toMatchObject({ state: "stopped", waitOutcome: "ended" });

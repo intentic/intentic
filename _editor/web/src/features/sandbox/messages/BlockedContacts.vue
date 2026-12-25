@@ -5,7 +5,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
-import { contactSections } from "../../../models/messages/messagesView";
+import { blockedContacts } from "../../../models/messages/messagesView";
 import { contactsChanged, useContacts } from "../../../models/messages/useMessages";
 import BlockedExplainer from "./BlockedExplainer.vue";
 
@@ -16,7 +16,7 @@ import BlockedExplainer from "./BlockedExplainer.vue";
 const t = useT();
 const api = useMessagesApi();
 const { contacts, loaded } = useContacts();
-const blocked = computed(() => contactSections(contacts.value).blocked);
+const blocked = computed(() => blockedContacts(contacts.value));
 
 const removals = useOperations(`messages/unblock`);
 const notice = computed(() => removals.all.value.at(-1)?.failure);

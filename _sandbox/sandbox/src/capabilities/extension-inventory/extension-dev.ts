@@ -89,23 +89,19 @@ export interface DevPlace {
     readonly conversation?: string;
 }
 
-// Inside a tree root and not one of the places that hold no source: the sandbox's own state (the pinned clone itself
-// among it), the read-only reference shelf, the outbox.
-const placeIn = (base: string, real: string): string | undefined => insideRel(base, real);
-
 // A root not there yet (no conversation has had a worktree) holds no place.
 const resolvedRoot = (path: string): Promise<string | undefined> => realpath(path).catch(undefinedIfMissing);
 
 // Where a real path sits, or why it is no place to run an extension from.
 const placeOf = async (roots: DevRoots, real: string): Promise<DevPlace | { readonly refused: string }> => {
     const workspace = await resolvedRoot(roots.root);
-    const inWorkspace = workspace === undefined ? undefined : placeIn(workspace, real);
+    const inWorkspace = workspace === undefined ? undefined : insideRel(workspace, real);
     let place: DevPlace | undefined;
     if (inWorkspace !== undefined) {
         place = { path: inWorkspace };
     } else {
         const worktrees = await resolvedRoot(worktreesRootOf(roots.historyRoot));
-        const inWorktrees = worktrees === undefined ? undefined : placeIn(worktrees, real);
+        const inWorktrees = worktrees === undefined ? undefined : insideRel(worktrees, real);
         const [conversation, ...rest] = (inWorktrees ?? "").split("/");
         if (inWorktrees !== undefined && conversation !== undefined && conversation !== "") {
             place = { path: rest.join("/"), conversation };
@@ -143,7 +139,7 @@ export interface DevRoots {
 const staysWithin = async (base: string, path: string): Promise<boolean> => {
     // allow(silent-catch): a link that cannot be followed (a loop, a refusal) is not shown to stay inside, so it is held
     const resolved = await realpath(path).catch(() => undefined);
-    return resolved !== undefined && placeIn(base, resolved) !== undefined;
+    return resolved !== undefined && insideRel(base, resolved) !== undefined;
 };
 
 const listed = (items: readonly string[]): string => items.join("; ");

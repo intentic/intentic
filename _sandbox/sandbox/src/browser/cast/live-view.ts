@@ -1,3 +1,4 @@
+import { clamp } from "@intentic/base/format";
 import type { BrowserViewClientMessage, PictureRect, PictureSize } from "@intentic/sandbox-contract/browser-wire";
 import type { BrowserContext, CDPSession, Page } from "playwright";
 import sharp from "sharp";
@@ -57,8 +58,6 @@ export interface LiveViewOptions {
     // The browser's DevTools HTTP endpoint (http://127.0.0.1:<port>), asked each second (front-tab.ts) where there is no
     // `front` to follow. Without either the picture follows only what the view itself opens, binds and loses.
     readonly endpoint?: string | undefined;
-    // The viewer may watch and not drive: its media token says so, and castd ignores its input.
-    readonly readOnly?: boolean | undefined;
 }
 
 // Why a window has no live picture, in words for whoever opened it: sent as the socket's `error`, which every editor
@@ -153,8 +152,6 @@ const keepScreen = (window: CastWindow, shown: () => Shown | undefined): Screen 
     };
 };
 
-const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value));
-
 // What a pointed-at part of the picture is encoded at: an agent reads it once and closely.
 const CAPTURE_QUALITY = 95;
 
@@ -212,7 +209,7 @@ const viewOf = (context: BrowserContext, window: CastWindow, display: string, si
     const shown = (): Shown | undefined => (current === undefined || session === undefined ? undefined : { page: current, session });
     const screen = keepScreen(window, shown);
 
-    const tokens = handOutTokens(window, castdMediaKey(), (text) => sink.send(text), () => options.readOnly === true);
+    const tokens = handOutTokens(window, castdMediaKey(), (text) => sink.send(text), () => false);
     const watched = whileSeen(window, async () => {
         await screen.cover();
         await followFront();

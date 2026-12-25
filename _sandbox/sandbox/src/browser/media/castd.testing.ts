@@ -56,7 +56,7 @@ export const fakeCastd = (overrides: Partial<CastdDeps> = {}): FakeCastd => {
     const deps: CastdDeps = {
         dir: "/fake/cast",
         binary: () => "/fake/castd",
-        spawn: (_workload, _command, args, env) => {
+        spawn: (_command, args, env) => {
             const emitter = new EventEmitter();
             const pid = nextPid++;
             const session = args[args.indexOf("--session") + 1] ?? "";

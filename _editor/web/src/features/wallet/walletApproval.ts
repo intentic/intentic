@@ -55,10 +55,10 @@ const BROWSER: WalletApprovalDoors = {
 export const WALLET_APPROVAL_DOORS: InjectionKey<WalletApprovalDoors> = Symbol(`walletApprovalDoors`);
 
 /** Refused before the platform was asked, in words a person reads. */
-export class WalletApprovalRefused extends Error {}
+class WalletApprovalRefused extends Error {}
 
 /** The CAIP-2 network a card or a need names, whichever spelling it uses ("eip155:8453" or x402 v1's "base", "solana"). */
-export const walletNetworkOf = (network: string): WalletNetwork | undefined => {
+const walletNetworkOf = (network: string): WalletNetwork | undefined => {
     const known = WALLET_USDC.find((entry) => entry.network === network || entry.v1Network === network);
     const parsed = WalletNetworkSchema.safeParse(known?.network);
     return parsed.success ? parsed.data : undefined;

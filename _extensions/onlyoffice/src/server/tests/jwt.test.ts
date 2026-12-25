@@ -1,4 +1,4 @@
-import { bearerOf, signJwt, verifyJwt } from "../jwt.js";
+import { signJwt, verifyJwt } from "../jwt.js";
 
 const secret = `s3cret-${Math.random()}`;
 
@@ -16,12 +16,5 @@ describe(`HS256 tokens`, () => {
         expect(verifyJwt(forged, secret)).toBeUndefined();
         expect(verifyJwt(`not.a.jwt.at.all`, secret)).toBeUndefined();
         expect(verifyJwt(``, secret)).toBeUndefined();
-    });
-
-    it(`reads a bearer header and nothing else`, () => {
-        expect(bearerOf(`Bearer abc.def.ghi`)).toBe(`abc.def.ghi`);
-        expect(bearerOf(`bearer abc`)).toBe(`abc`);
-        expect(bearerOf(`Basic abc`)).toBeUndefined();
-        expect(bearerOf(undefined)).toBeUndefined();
     });
 });

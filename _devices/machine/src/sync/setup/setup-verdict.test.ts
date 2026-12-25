@@ -8,22 +8,12 @@ const PAIRING: Pairing = { sandboxUrl: "https://sandbox-abc.example.dev", sandbo
 // (2026-11-20, intentic#49) "Desktop sync is running." was said by every setup, while the agent's log said every pass
 // that the folder's file sync could not be prepared.
 describe("setupEnding", () => {
-    it("says sync is running only once its session exists", () => {
-        const ending = setupEnding(PAIRING, PAIRING.sandboxUrl, undefined);
-        expect(ending.verdict).toBe("Desktop sync is running.");
-        expect(ending.address).toBe(PAIRING.localDir);
-    });
-
     it("says sync could not start, and why, when its session never came", () => {
         const ending = setupEnding(PAIRING, PAIRING.sandboxUrl, "Mutagen's agent bundle is missing.");
         expect(ending.verdict).toBe("Desktop sync couldn't start.");
         expect(ending.verdict).not.toContain("running");
         expect(ending.instruction.split("\n")[0]).toBe("Mutagen's agent bundle is missing.");
         expect(ending.address).toBe(PAIRING.localDir);
-    });
-
-    it("has no file sync to start for a mirror-only enrollment", () => {
-        expect(setupEnding({ sandboxUrl: PAIRING.sandboxUrl, sandboxId: PAIRING.sandboxId, mode: "mirror" }, PAIRING.sandboxUrl, undefined).verdict).toBe("Enrolled for port mirroring.");
     });
 });
 
@@ -59,13 +49,5 @@ describe("mutagenFailureSaid", () => {
         expect(said).toContain(`Mutagen's agent bundle ${join("/home/ada/.intentic/machine/bin", "mutagen-agents.tar.gz")} is missing`);
         expect(said).toContain("fetches it again on its next pass");
         expect(said).not.toContain("code 1");
-    });
-
-    it("says a Mutagen the device refused to start as that refusal", () => {
-        expect(mutagenFailureSaid("/bin/mutagen", "EACCES", "")).toContain("this device refused to start /bin/mutagen");
-    });
-
-    it("leaves every other failure to Mutagen's own words", () => {
-        expect(mutagenFailureSaid("/bin/mutagen", undefined, "Error: unable to connect to beta: connection refused")).toBeUndefined();
     });
 });

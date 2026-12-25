@@ -8,12 +8,7 @@ import {
     type EntryPatch,
     type EntryRules,
 } from "@intentic/keyring";
-import {
-    KeyringSecretNameSchema,
-    type KeyringRefusalCode,
-    KeyringShareModeSchema,
-    type KeyringShareMode,
-} from "@intentic/sandbox-contract/schemas/keyring";
+import { KeyringSecretNameSchema, type KeyringRefusalCode } from "@intentic/sandbox-contract/schemas/keyring";
 import type { z } from "zod";
 
 // WHAT `intentic-machine keyring add|edit|share|backend` TAKE, read into the keyring's own requests (protocol.ts) before
@@ -208,14 +203,6 @@ export const editTakesValue = (flags: EditFlags, patch: EntryPatch): "stdin" | "
     return Object.values(patch).every((rule) => rule === undefined) ? "terminal" : "none";
 };
 
-export const shareMode = (mode: string): KeyringShareMode => {
-    const result = KeyringShareModeSchema.safeParse(mode);
-    if (!result.success) {
-        throw usage(`--mode is each-use, while-here or copy, not "${mode}".`);
-    }
-    return result.data;
-};
-
 // A sandbox linked to this computer, as `device.json` holds it: its address and the card this computer is known by there.
 export interface LinkedSandbox {
     readonly sandboxUrl: string;
@@ -223,7 +210,7 @@ export interface LinkedSandbox {
 }
 
 // Two spellings of one sandbox's address read the same: a trailing slash, a host's case.
-const sameUrl = (a: string, b: string): boolean => {
+export const sameSandbox = (a: string, b: string): boolean => {
     const left = URL.parse(a);
     const right = URL.parse(b);
     return left !== null && right !== null && left.origin === right.origin && left.pathname.replace(/\/+$/u, "") === right.pathname.replace(/\/+$/u, "");
@@ -231,7 +218,7 @@ const sameUrl = (a: string, b: string): boolean => {
 
 /** The link `--sandbox` names, by its address or by its id (the device card this computer is known by there). */
 export const linkNamed = (links: readonly LinkedSandbox[], named: string): LinkedSandbox | undefined =>
-    links.find((link) => link.id === named) ?? links.find((link) => sameUrl(link.sandboxUrl, named));
+    links.find((link) => link.id === named) ?? links.find((link) => sameSandbox(link.sandboxUrl, named));
 
 /**
  * The sandbox `share` shares with: one linked to this computer, since the keyring records which device card it is shared

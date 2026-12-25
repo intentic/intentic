@@ -1,17 +1,9 @@
 // Needs jsdom: a page is built by parsing its document.
 import "@intentic/testing/dom";
 import { PAGE_FALLBACK_THEMES, SEALED_PAGE_POLICY } from "@intentic/sandbox-contract/text/pages";
-import { buildMessagePage, isPageFile, PAGE_FILE_MAX } from "./messagePages";
-
-const file = (name: string, size = 2_000) => ({ name, size });
+import { buildMessagePage } from "./messagePages";
 
 describe(`a page a message carries`, () => {
-    it(`is a web page among its files, small enough to hold whole`, () => {
-        expect([`report.html`, `Dashboard.HTM`].map((name) => isPageFile(file(name)))).toEqual([true, true]);
-        expect([`report.pdf`, `chart.svg`, `notes.md`, `.html`].map((name) => isPageFile(file(name)))).toEqual([false, false, false, false]);
-        expect(isPageFile(file(`huge.html`, PAGE_FILE_MAX + 1))).toBe(false);
-    });
-
     it(`is sealed, themed and carries only the message's own files`, async () => {
         const asked: string[] = [];
         const load = (path: string): Promise<Blob | undefined> => {

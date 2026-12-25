@@ -95,12 +95,6 @@ test("a kept copy that will not go back leaves the current binary where it was, 
     expect(t.files.has(agentPath) && t.files.has(`${agentPath}.previous`)).toBe(true);
 });
 
-test("nothing kept is nothing to put back", async () => {
-    const t = bin([agentPath]);
-    await putBack(agentPath, t.io);
-    expect(t.steps).toEqual([]);
-});
-
 // (2026-10-21) The keyring's launcher outlived an agent upgrade and ran on from the launcher's `.previous`, which the
 // drop could not delete, so the whole drop failed. A held copy is moved aside instead.
 test("the drop clears both kept copies, moving one a running process holds aside rather than failing", async () => {

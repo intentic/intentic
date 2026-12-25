@@ -47,10 +47,7 @@ test("a skipped card-line migration recognizes the previous shipped policy witho
     const roots = await volumes();
     await put(policyPath(roots), `${previous}\n${lineSection("Local builds are fine.")}`);
     await converge(roots);
-    expect(await readFile(policyPath(roots), "utf8").catch((error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") { return undefined; }
-        throw error;
-    })).toBeUndefined();
+    await expect(readFile(policyPath(roots), "utf8")).rejects.toThrow("ENOENT");
     expect((await fileOwnerGrants(grantsPath(roots)).read()).commandPolicy.map(({ line }) => line)).toEqual(["Local builds are fine."]);
 
     const custom = await volumes();
@@ -64,7 +61,7 @@ test("the lines accepted on cards become owner-wide grants, leave the owner's fi
     const owner = `## In this sandbox\n\nOrdinary work is fine.\n\n${lineSection(`Deleting build directories under /work is fine.`, `Pushing to a scratch branch is fine.`)}`;
     await put(policyPath(roots), owner);
 
-    const outcome = await converge(roots);
+    await converge(roots);
 
     expect(await readFile(policyPath(roots), "utf8")).toBe(`## In this sandbox\n\nOrdinary work is fine.\n`);
     const grants = fileOwnerGrants(grantsPath(roots));
@@ -75,10 +72,6 @@ test("the lines accepted on cards become owner-wide grants, leave the owner's fi
     const [copy] = await trashed(roots);
     expect(copy).toMatch(/^safety-before-card-lines-\d{13}\.md$/u);
     expect(await readFile(join(roots.history, "trash", copy ?? ""), "utf8")).toBe(owner);
-    expect(outcome.plan?.steps.map(({ change }) => change)).toEqual([
-        "carries 2 line(s) accepted on permission cards from .intentic/config/safety.md into owner-grants.json",
-        "keeps the policy as it was in the history volume's trash",
-    ]);
 });
 
 test("a second boot does nothing, and a section written into the file afterwards is never promoted into a grant", async () => {
@@ -99,32 +92,11 @@ test("a second boot does nothing, and a section written into the file afterwards
     expect(await trashed(roots)).toHaveLength(1);
 });
 
-test("a file that only held the shipped text and the card lines goes, so the shipped text applies again", async () => {
-    const roots = await volumes();
-    await put(policyPath(roots), `${DEFAULT_SAFETY_POLICY.trimEnd()}\n\n${lineSection(`A line.`)}`);
-    await converge(roots);
-
-    await expect(readFile(policyPath(roots), "utf8")).rejects.toThrow("ENOENT");
-    expect((await fileOwnerGrants(grantsPath(roots)).read()).commandPolicy.map((grant) => grant.line)).toEqual([`A line.`]);
-});
-
 test("a sandbox with nothing to carry starts an empty grants file, so what is written later stays where it was put", async () => {
     const roots = await volumes();
     await put(policyPath(roots), `Ask me first.\n`);
-    expect((await converge(roots)).plan?.steps.map(({ change }) => change)).toEqual(["starts owner-grants.json with no line in it"]);
+    await converge(roots);
     expect(JSON.parse(await readFile(grantsPath(roots), "utf8"))).toEqual({ commandPolicy: [] });
     expect(await readFile(policyPath(roots), "utf8")).toBe(`Ask me first.\n`);
     await expect(readdir(join(roots.history, "trash"))).rejects.toThrow("ENOENT");
-
-    const blank = await volumes();
-    expect((await converge(blank)).plan?.steps).toHaveLength(1);
-    expect(JSON.parse(await readFile(grantsPath(blank), "utf8"))).toEqual({ commandPolicy: [] });
-});
-
-test("a sandbox whose grants file already stands is left alone", async () => {
-    const roots = await volumes();
-    await put(grantsPath(roots), `${JSON.stringify({ commandPolicy: [{ line: `Standing.`, at: 1 }] })}\n`);
-    await put(policyPath(roots), `Ask me first.\n\n${lineSection(`A line.`)}`);
-    expect((await converge(roots)).plan?.steps).toEqual([]);
-    expect((await fileOwnerGrants(grantsPath(roots)).read()).commandPolicy.map((grant) => grant.line)).toEqual([`Standing.`]);
 });

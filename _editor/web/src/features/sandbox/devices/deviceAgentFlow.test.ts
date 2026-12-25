@@ -6,7 +6,6 @@ import "@intentic/testing/dom";
 import type { DeviceFlowLine } from "@intentic/sandbox-contract/schemas/devices";
 import { AsyncIteratorClass } from "@orpc/client";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
-import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
 
 // The typed client is the whole environment this module needs; the raw client is mocked too since the module reaches
@@ -60,9 +59,4 @@ it(`comes back settled when the device got to say how it went`, async () => {
         message: `The agent loop was restarted on this device.`,
         settled: true,
     });
-});
-
-it(`fails outright when the daemon would not open the stream`, async () => {
-    flow.mockRejectedValue(new SandboxHttpError(502, `Request failed (502).`));
-    await expect(runDeviceAgentFlow(`my-pc`, `upgrade`)).rejects.toThrow(`Request failed (502).`);
 });

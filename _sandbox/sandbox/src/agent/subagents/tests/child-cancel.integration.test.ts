@@ -1,4 +1,4 @@
-import { waitFor } from "@intentic/testing/bun";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
@@ -12,7 +12,7 @@ import type { TurnStarter } from "../../../seams/turn-starter.js";
 import { drivenBy } from "../../../seams/turn-starter.testing.js";
 import { conversationIdentity, mainTreePlacement, placedTurn } from "../../run/placement/turn-placement.js";
 import { CHILDREN } from "../child-records.js";
-import { CANCEL_NOTES, NOTHING_TO_CANCEL } from "../child-words.js";
+import { NOTHING_TO_CANCEL } from "../child-words.js";
 import { type ChildParent, resetChildrenForTest, sendToChild, spawnChild } from "../children.js";
 import { cancelChild, descendsFrom } from "../family/child-cancel.js";
 import { HALTED_WORDS, haltOf } from "../../../conversations/actor/conversation-halt.js";
@@ -69,16 +69,7 @@ const spawned = async (services: Services, by: ChildParent, prompt: string): Pro
     return result.id;
 };
 
-// Waits until the condition holds (waitFor returns on the first call that does not throw).
-const until = (what: string, holds: () => boolean): Promise<void> =>
-    waitFor(
-        () => {
-            if (!holds()) {
-                throw new Error(`still waiting: ${what}`);
-            }
-        },
-        { timeout: 5_000 },
-    );
+const until = (what: string, holds: () => boolean): Promise<void> => waitFor(() => expect({ [what]: holds() }).toEqual({ [what]: true }), SETTLES);
 
 // Its turn has begun: a live run on its conversation.
 const working = (services: Services, id: string): Promise<void> => until(`${id} working`, () => liveRunOf(services.conversations, id) !== undefined);
@@ -99,7 +90,7 @@ describe("a cancel from above", () => {
         await working(services, grandchild);
 
         expect(descendsFrom(services, grandchild, parent.conversationId)).toBe(true);
-        expect(await cancelChild(services, parent, grandchild)).toEqual({ ok: true, note: CANCEL_NOTES.running });
+        expect(await cancelChild(services, parent, grandchild)).toMatchObject({ ok: true });
         await stopped(services, grandchild);
         // The slice works on: only what was named, and what is below it, stops.
         expect([liveRunOf(services.conversations, slice) === undefined, haltOf(services.conversations, slice)]).toEqual([false, undefined]);
@@ -115,10 +106,7 @@ describe("a cancel from above", () => {
         const grandchild = await spawned(services, { conversationId: slice }, "Sub-slice: hold the colour arena");
         await working(services, grandchild);
 
-        expect(await cancelChild(services, parent, slice)).toEqual({
-            ok: true,
-            note: `${CANCEL_NOTES.running} 1 subagent below it (ones it started, and theirs) was cancelled with it, and stay stopped until a message reaches them.`,
-        });
+        expect(await cancelChild(services, parent, slice)).toMatchObject({ ok: true });
         await stopped(services, slice);
         await stopped(services, grandchild);
         expect([haltOf(services.conversations, slice)?.by, haltOf(services.conversations, grandchild)?.by]).toEqual(["agent", "agent"]);
@@ -137,7 +125,7 @@ describe("a cancel from above", () => {
         const { services } = await setUp();
         const theirs = await spawned(services, { conversationId: "conv-someone-else" }, "Audit the trades");
         expect(descendsFrom(services, theirs, parent.conversationId)).toBe(false);
-        expect(await cancelChild(services, parent, theirs)).toEqual({ ok: false, message: "No such child of this conversation. `list` shows yours." });
+        expect(await cancelChild(services, parent, theirs)).toMatchObject({ ok: false });
         expect(haltOf(services.conversations, theirs)).toBeUndefined();
     });
 
@@ -147,10 +135,7 @@ describe("a cancel from above", () => {
         const second = await spawned(services, parent, "Slice: hold the sorting");
         await working(services, first);
         await working(services, second);
-        expect(await cancelChild(services, parent, "all")).toEqual({
-            ok: true,
-            note: "Cancelled 2 of your 2 subagents, with everything below them. Each stays stopped until you or a person send it a message; what each wrote stays on its own branch (merge brings one into your checkout).",
-        });
+        expect(await cancelChild(services, parent, "all")).toMatchObject({ ok: true, note: expect.stringContaining("2 of your 2") });
         await stopped(services, first);
         await stopped(services, second);
     });

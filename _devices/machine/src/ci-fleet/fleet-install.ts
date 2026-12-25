@@ -26,7 +26,7 @@ export interface InstallOptions {
     readonly binary?: string | undefined;
 }
 
-export const fleetUnitText = (): string =>
+const fleetUnitText = (): string =>
     [
         "[Unit]",
         "Description=Intentic CI fleet: keeps this computer's GitHub Actions runners, their caches and the test-memory pool",

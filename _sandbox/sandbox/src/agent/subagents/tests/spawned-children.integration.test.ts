@@ -1,6 +1,6 @@
 import { SETTLES } from "@intentic/testing/bun";
 import { WORKSPACE_ROOT } from "@intentic/constants";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -63,115 +63,68 @@ const facts = (over: { child?: RestoredFacts["child"] | null; parent?: RestoredF
 });
 const quiet = { warn: () => {} };
 
-describe("what the boot does with a child on file", () => {
-    it("brings back a child its parent still supervises", () => {
-        expect(restoredFate(child(), facts(), NOW)).toEqual({ kind: "restore" });
-    });
-
-    it("strikes off one whose parent is gone or archived, naming which", () => {
-        expect(restoredFate(child(), facts({ parent: null }), NOW)).toEqual({ kind: "drop", why: "the parent's conversation is gone" });
-        expect(restoredFate(child(), facts({ parent: { archived: true } }), NOW)).toEqual({ kind: "drop", why: "the parent is archived" });
-    });
-
-    it("strikes off one whose own conversation is gone, or that the registry says another conversation started", () => {
-        expect(restoredFate(child(), facts({ child: null }), NOW)).toEqual({ kind: "drop", why: "the child's conversation is gone" });
-        expect(restoredFate(child(), facts({ child: { parent: "conv-other" } }), NOW)).toEqual({ kind: "drop", why: "the registry names another parent" });
-    });
-
+const LONG_AGO = NOW - SETTLED_KEPT_MS - 1;
+const RUNNING = { state: "running", ending: undefined } as const;
+test.each<[string, Partial<SpawnedChild>, Parameters<typeof facts>[0], "restore" | "keep" | "drop"]>([
+    ["its parent still supervises", {}, {}, "restore"],
+    ["whose parent is gone", {}, { parent: null }, "drop"],
+    ["whose parent is archived", {}, { parent: { archived: true } }, "drop"],
+    ["whose own conversation is gone", {}, { child: null }, "drop"],
+    ["the registry says another conversation started", {}, { child: { parent: "conv-other" } }, "drop"],
+    ["settled over a fortnight ago", { ending: { status: "completed", at: LONG_AGO } }, {}, "drop"],
+    ["settled just within a fortnight", { ending: { status: "completed", at: LONG_AGO + 2 } }, {}, "restore"],
+    ["running since before that", { ...RUNNING, at: LONG_AGO }, {}, "restore"],
     // 2026-11-07: a booked Continue made glad-falcon-puep's record unreadable to one build, whose boot struck off its four
     // subagents as orphans; the next build read the parent again and found none of them its own.
-    it("leaves on file, unrestored, one whose parent or own record this build cannot read", () => {
-        expect(restoredFate(child({ state: "running", ending: undefined }), facts({ parent: UNREADABLE }), NOW)).toEqual({
-            kind: "keep",
-            why: "this build cannot read the parent's record",
-        });
-        expect(restoredFate(child(), facts({ child: UNREADABLE }), NOW)).toEqual({ kind: "keep", why: "this build cannot read the child's record" });
-    });
-
-    it("still strikes off what an unreadable record cannot save: a gone parent, an archived one, a fortnight-old ending", () => {
-        expect(restoredFate(child(), facts({ parent: null, child: UNREADABLE }), NOW)).toEqual({ kind: "drop", why: "the parent's conversation is gone" });
-        expect(restoredFate(child(), facts({ parent: { archived: true }, child: UNREADABLE }), NOW)).toEqual({ kind: "drop", why: "the parent is archived" });
-        expect(restoredFate(child(), facts({ parent: UNREADABLE, child: null }), NOW)).toEqual({ kind: "drop", why: "the child's conversation is gone" });
-        expect(restoredFate(child({ ending: { status: "completed", at: NOW - SETTLED_KEPT_MS - 1 } }), facts({ parent: UNREADABLE }), NOW)).toEqual({
-            kind: "drop",
-            why: "it settled long ago",
-        });
-    });
-
-    it("lets a settled one go a fortnight after its ending, and never a running one", () => {
-        const old = NOW - SETTLED_KEPT_MS - 1;
-        expect(restoredFate(child({ ending: { status: "completed", at: old } }), facts(), NOW)).toEqual({ kind: "drop", why: "it settled long ago" });
-        expect(restoredFate(child({ ending: { status: "completed", at: old + 2 } }), facts(), NOW)).toEqual({ kind: "restore" });
-        expect(restoredFate(child({ state: "running", ending: undefined, at: old }), facts(), NOW)).toEqual({ kind: "restore" });
-    });
+    ["whose parent's record this build cannot read", RUNNING, { parent: UNREADABLE }, "keep"],
+    ["whose own record this build cannot read", {}, { child: UNREADABLE }, "keep"],
+    ["unreadable, its parent gone", {}, { parent: null, child: UNREADABLE }, "drop"],
+    ["gone, its parent unreadable", {}, { parent: UNREADABLE, child: null }, "drop"],
+])("the boot decides for a child %s", (_what, over, read, kind) => {
+    expect(restoredFate(child(over), facts(read), NOW).kind).toBe(kind);
 });
 
 describe("a child's file", () => {
-    it("is one file per child under the history volume, read back as written", async () => {
+    it("keeps its writes in order, its report cut where a wait cuts it, and is struck off whole", async () => {
         const root = await mkdtemp(join(tmpdir(), "spawned-children-"));
         const ledger = spawnedChildren(root, quiet);
-        ledger.write("sub-a", child({ result: { value: { tests: 12 } } }));
-        ledger.write("sub-b", child({ state: "running", ending: undefined }));
-        expect((await ledger.list()).toSorted((left, right) => left.id.localeCompare(right.id))).toEqual([
-            { id: "sub-a", ...child({ result: { value: { tests: 12 } } }) },
-            { id: "sub-b", ...child({ state: "running", ending: undefined }) },
-        ]);
-        expect(JSON.parse(await readFile(join(root, spawnedChildrenDocument.path, "sub-b.json"), "utf8"))).toMatchObject({ state: "running" });
-    });
-
-    it("keeps its writes in order, and is struck off whole", async () => {
-        const root = await mkdtemp(join(tmpdir(), "spawned-children-"));
-        const ledger = spawnedChildren(root, quiet);
-        ledger.write("sub-a", child({ state: "running", ending: undefined }));
-        ledger.write("sub-a", child());
-        expect(await ledger.list()).toEqual([{ id: "sub-a", ...child() }]);
+        ledger.write("sub-a", child(RUNNING));
+        ledger.write("sub-a", child({ result: { value: { tests: 12 } }, report: "x".repeat(KEPT_REPORT_CHARS + 50) }));
+        expect(await ledger.list()).toEqual([{ id: "sub-a", ...child({ result: { value: { tests: 12 } }, report: "x".repeat(KEPT_REPORT_CHARS) }) }]);
         ledger.forget("sub-a");
         expect(await ledger.list()).toEqual([]);
     });
 
-    it("cuts a report where a wait cuts it", async () => {
-        const root = await mkdtemp(join(tmpdir(), "spawned-children-"));
-        const ledger = spawnedChildren(root, quiet);
-        ledger.write("sub-a", child({ report: "x".repeat(KEPT_REPORT_CHARS + 50) }));
-        const [onFile] = await ledger.list();
-        expect(onFile?.report?.length).toBe(KEPT_REPORT_CHARS);
-    });
-
     // Written by 1.467.0 and before, whose files named the session and the parent's checkout themselves.
-    it("from before children read their session off the registry says whether one was opened, whatever state the update caught it in", async () => {
+    it("from before children read their session off the registry says whether one was opened", async () => {
         const root = await mkdtemp(join(tmpdir(), "spawned-children-"));
         const dir = join(root, spawnedChildrenDocument.path);
         await mkdir(dir, { recursive: true });
         const { opened: _new, ...before } = child({ cwd: WORKSPACE_ROOT });
-        const running = { ...before, state: "running", ending: undefined, sessionId: "sess-1" };
-        const paused = { ...before, state: "paused", ending: undefined, pausedOn: "You've hit your usage limit.", sessionId: "sess-2" };
+        const running = { ...before, ...RUNNING, sessionId: "sess-1" };
         const waiting = { ...before, state: "held", ending: undefined, turns: 0, startHold: { kind: "seat", order: 7 } };
-        await writeFile(join(dir, "sub-paused.json"), JSON.stringify(paused));
         await writeFile(join(dir, "sub-running.json"), JSON.stringify(running));
         await writeFile(join(dir, "sub-waiting.json"), JSON.stringify(waiting));
         const read = await spawnedChildren(root, quiet).list();
         expect(read.toSorted((left, right) => left.id.localeCompare(right.id)).map(({ id, state, opened }) => ({ id, state, opened }))).toEqual([
-            { id: "sub-paused", state: "paused", opened: true },
             { id: "sub-running", state: "running", opened: true },
             { id: "sub-waiting", state: "held", opened: false },
         ]);
     });
 });
 
-describe("a spawn on file", () => {
-    it("comes back as the spawn it was, every knob only where it was named", () => {
-        const spawn = {
-            prompt: "go",
-            provider: "cursor",
-            model: "composer-2.5",
-            effort: "high",
-            paths: ["FIRMA/KADRY/Umowy"],
-            fallbacks: [{ provider: "claude", model: "claude-sonnet-4-6" }],
-            result: { schema: { type: "string" } },
-        };
-        expect(specFromFile(specOnFile(spawn))).toEqual(spawn);
-        expect(Object.keys(specOnFile({ prompt: "go", provider: "claude", model: "claude-sonnet-4-6" }))).toEqual(["prompt", "provider", "model"]);
-    });
+test("a spawn on file comes back as the spawn it was, every knob only where it was named", () => {
+    const spawn = {
+        prompt: "go",
+        provider: "cursor",
+        model: "composer-2.5",
+        effort: "high",
+        paths: ["FIRMA/KADRY/Umowy"],
+        fallbacks: [{ provider: "claude", model: "claude-sonnet-4-6" }],
+        result: { schema: { type: "string" } },
+    };
+    expect(specFromFile(specOnFile(spawn))).toEqual(spawn);
+    expect(Object.keys(specOnFile({ prompt: "go", provider: "claude", model: "claude-sonnet-4-6" }))).toEqual(["prompt", "provider", "model"]);
 });
 
 // Restart the actual fleet, not just the child index: none of the old holdings or card waiters can answer these tests.
@@ -246,8 +199,8 @@ describe("starts held across a restart", () => {
         expect((await spawnedChildren(kit.root, quiet).list()).map((entry) => entry.state)).toEqual(["held", "held", "held"]);
         const restored = await kit.reboot(recordTurns(turns));
         expect(restored.cut.count).toBe(3);
-        expect(await sendToChild(restored.services, parent, first, "hello")).toEqual({ ok: false, message: "It has not started: it waits for one of your running children to end, since you are at the most that may run at once. Wait for it, then send again." });
-        expect(await answerChild(restored.services, parent, first, {})).toEqual({ ok: false, message: "It is not waiting on anything right now." });
+        expect(await sendToChild(restored.services, parent, first, "hello")).toMatchObject({ ok: false, message: expect.stringContaining("It has not started") });
+        expect(await answerChild(restored.services, parent, first, {})).toMatchObject({ ok: false });
         expect(await cancelChild(restored.services, parent, cancelled)).toMatchObject({ ok: true });
         await spawnedChildren(kit.root, quiet).list();
         // Crash again before the boot has re-armed the waiters: the cancelled child must stay cancelled.
@@ -258,7 +211,7 @@ describe("starts held across a restart", () => {
         expect(await endedIn(again.fleet, last)).toMatchObject({ outcome: "finished", matched: { status: "completed" } });
         expect(turns).toEqual(["first", "last"]);
         expect(again.fleet.conversations.holdings(SEATS).get(parent.conversationId)).toEqual({ live: 0, total: 2 });
-        expect(await spawnChild(again.services, parent, spec("past budget"))).toEqual({ ok: false, message: "This conversation has started 2 child turns, its lifetime budget." });
+        expect(await spawnChild(again.services, parent, spec("past budget"))).toMatchObject({ ok: false, message: expect.stringContaining("lifetime budget") });
     });
 
     it("restores lane reservations, refunds a cancelled one, and starts the others in their original order", async () => {
@@ -272,7 +225,7 @@ describe("starts held across a restart", () => {
         const restored = await kit.reboot(recordTurns(turns));
         expect(restored.cut.count).toBe(3);
         expect(restored.fleet.conversations.holdings(SEATS).get(parent.conversationId)).toEqual({ live: 3, total: 3 });
-        expect(await sendToChild(restored.services, parent, last, "hello")).toEqual({ ok: false, message: "It has not started: it waits for a sibling on its provider to be answered first, or for a seat on it to free. Wait for it, then send again." });
+        expect(await sendToChild(restored.services, parent, last, "hello")).toMatchObject({ ok: false, message: expect.stringContaining("It has not started") });
         expect(await cancelChild(restored.services, parent, cancelled)).toMatchObject({ ok: true });
         expect(restored.fleet.conversations.holdings(SEATS).get(parent.conversationId)).toEqual({ live: 2, total: 2 });
         await restored.cut.recover(RESUMES);

@@ -26,16 +26,6 @@ const request = (cwd: string): Parameters<typeof runRuleCommand>[1] => ({
     outputBytes: 500,
 });
 
-// A fake runner's turn: `waitMs` queued in the session, then `runMs` of a command that dies with its signal.
-const queuedThenRuns =
-    (waitMs: number, runMs: number): TerminalRunner["tryRun"] =>
-    async (_session, _command, options) => {
-        await sleep(waitMs);
-        options.onStarted?.();
-        await sleep(runMs, undefined, options.signal === undefined ? {} : { signal: options.signal });
-        return { code: 0, output: "" };
-    };
-
 test("a check on the main tree holds its repo's window open while it runs, not while it waits, and closes it on the way out", async () => {
     const during: boolean[] = [];
     const run = await runRuleCommand(
@@ -54,13 +44,18 @@ test("a check on the main tree holds its repo's window open while it runs, not w
 
 // Every conversation's turn checks share one session; charging the wait behind the others to the ceiling killed checks
 // that had barely started and told their agents the check itself had run out of time.
-test("the ceiling counts the command's own run, never its wait in the session's queue", async () => {
-    const run = await runRuleCommand(deps(queuedThenRuns(300, 50)), { ...request(`${ROOT}/app`), timeoutMs: 200 });
-    expect(run.status).toBe("passed");
-});
-
-test("a command that outruns its ceiling once started is killed and reported as timed out", async () => {
-    const run = await runRuleCommand(deps(queuedThenRuns(0, 5_000)), { ...request(`${ROOT}/app`), timeoutMs: 100 });
+test("the ceiling counts the command's own run, never its wait in the session's queue, and is reported as timed out", async () => {
+    const waited: boolean[] = [];
+    const run = await runRuleCommand(
+        deps(async (_session, _command, { signal, onStarted }) => {
+            await sleep(20);
+            waited.push(signal?.aborted === true);
+            onStarted?.();
+            return new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(new Error("killed"))));
+        }),
+        { ...request(`${ROOT}/app`), timeoutMs: 5 },
+    );
+    expect(waited).toEqual([false]);
     expect(run).toEqual({ status: "failed", timedOut: true, output: "" });
     expect(checkRunningIn("app")).toBe(false);
 });

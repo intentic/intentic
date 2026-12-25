@@ -55,15 +55,12 @@ import { pageIsUnreleased } from "./pageRelease";
 const {
     updateBeside = false,
     rebuilding = false,
-    pageUnreleased = pageIsUnreleased(),
 } = defineProps<{
     /** The card these rows stand in offers the update itself, so the line pointing at one is not drawn. */
     updateBeside?: boolean;
     /** A rebuild from the checkout is under way beside these rows. It ends by restarting the sandbox onto the code it
      *  just built, so it is this gap's fix already, and a second one offered over it would race it. */
     rebuilding?: boolean;
-    /** This page is built from code no release holds (pageRelease.ts beside this card); its build says so unless a caller knows better. */
-    pageUnreleased?: boolean;
 }>();
 
 const t = useT();
@@ -161,7 +158,7 @@ const releasedSandbox = computed(() => {
     return version !== undefined && version !== DEV_VERSION ? version : undefined;
 });
 const pageAhead = computed(
-    () => daemonBehind.value && !appBehind.value && !contractUncompiled.value && releasedSandbox.value !== undefined && pageUnreleased,
+    () => daemonBehind.value && !appBehind.value && !contractUncompiled.value && releasedSandbox.value !== undefined && pageIsUnreleased(),
 );
 
 // Six diagnoses, most specific first. An uncompiled contract explains missing routes and drifted ones alike — the

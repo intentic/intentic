@@ -69,13 +69,13 @@ const escaped = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/g,
 // elsewhere, so it is not one.
 export const pinLine = (line: string, name: string): boolean => new RegExp(`(^|[^A-Za-z0-9_-])${escaped(name)}([^A-Za-z0-9_-]|$)`).test(line) && /\d/.test(line);
 
-export interface PinMatch {
+interface PinMatch {
     readonly line: number;
     readonly exact: boolean;
 }
 
 // Every pin of the package in one manifest's text, and whether it pins the version PostHog says is in use.
-export const pinsIn = (text: string, names: readonly string[], version: string | undefined): PinMatch[] =>
+const pinsIn = (text: string, names: readonly string[], version: string | undefined): PinMatch[] =>
     text.split(`\n`).flatMap((line, index) =>
         names.some((name) => pinLine(line, name)) ? [{ line: index + 1, exact: version !== undefined && line.includes(version) }] : [],
     );
@@ -129,7 +129,7 @@ export const framePath = (source: string): string | undefined => {
 };
 
 // The tracked file a frame's path ends in. The longest matching tail wins; a tail several files share names none.
-export const frameFile = (path: string, files: readonly { readonly repo: string; readonly path: string }[]): { readonly repo: string; readonly path: string } | undefined => {
+const frameFile = (path: string, files: readonly { readonly repo: string; readonly path: string }[]): { readonly repo: string; readonly path: string } | undefined => {
     const segments = path.split(`/`);
     for (let take = segments.length; take >= 1; take -= 1) {
         const tail = segments.slice(-take).join(`/`);

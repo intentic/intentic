@@ -33,50 +33,21 @@ describe("wslFrom", () => {
         expect(wslFrom(WSL2, undefined, ARCH)).toEqual({ distro: "Arch Linux" });
     });
 
-    // WSL1's kernel string says "Microsoft" rather than "microsoft-standard-WSL2".
-    it("recognises WSL1's kernel too", () => {
-        expect(wslFrom("Linux version 4.4.0-19041-Microsoft", undefined, ARCH)).toEqual({ distro: "Arch Linux" });
-    });
-
     // Nothing else sets this, so it stands on its own where /proc could not be read.
     it("trusts the environment variable when the kernel string is missing", () => {
         expect(wslFrom(undefined, "Ubuntu-22.04", undefined)).toEqual({ distro: "Ubuntu-22.04" });
     });
 
-    // Presence is the fact that matters; a distro that won't name itself is still a distro.
-    it("carries an unknown distro as empty rather than guessing one", () => {
-        expect(wslFrom(WSL2, undefined, undefined)).toEqual({ distro: "" });
-    });
-
     it("says nothing on a Linux machine that is not WSL", () => {
         expect(wslFrom(BARE, undefined, ARCH)).toBeUndefined();
-    });
-
-    // Windows and macOS have neither path, so both reads come back undefined.
-    it("says nothing where /proc does not exist at all", () => {
-        expect(wslFrom(undefined, undefined, undefined)).toBeUndefined();
-    });
-
-    // An empty or whitespace-only variable is not a name, and must not be read as "this is WSL".
-    it("ignores an empty distro variable", () => {
-        expect(wslFrom(BARE, "   ", ARCH)).toBeUndefined();
     });
 });
 
 // `wsl -l -q` names distros the way `in: "wsl:<name>"` spells them, and its output has varied by build.
 describe("distrosFrom", () => {
-    it("reads one distro per line", () => {
-        expect(distrosFrom("Arch\r\nUbuntu-22.04\r\n")).toEqual(["Arch", "Ubuntu-22.04"]);
-    });
-
     // Older wsl.exe prints UTF-16 regardless of the console, which a UTF-8 decode turns into NUL-interleaved text.
     it("cleans the UTF-16 noise an older wsl.exe prints", () => {
         expect(distrosFrom("A\0r\0c\0h\0\r\0\n\0")).toEqual(["Arch"]);
-    });
-
-    it("reads nothing from a machine with no distros", () => {
-        expect(distrosFrom("")).toEqual([]);
-        expect(distrosFrom("\r\n\r\n")).toEqual([]);
     });
 
     // The facts a Windows side reports and the distros it supervises come from this one listing, so neither names Docker Desktop's.

@@ -1,12 +1,11 @@
-import { errorMessage } from "@intentic/base/errors";
 import { isRecord } from "@intentic/base/escape";
 import type { Capability, CapabilityProbe } from "@intentic/sandbox-contract/schemas/capabilities";
 import { parseSseText, sseJson } from "@intentic/sandbox-contract/protocol/sse";
 import { versionedBase } from "../endpoints/endpoint-config.js";
 import { nodeRequest } from "../system/tls/node-request.js";
 import { type OAuthExchange, type OAuthProbeTarget, probeOAuth } from "./probe-oauth.js";
-import { contributionFor, type ResolvedContribution } from "./contributions.js";
-import { type DatabaseClients, dialProbe, dialTargetOf } from "./probes/probe-dial.js";
+import { contributionFor, expandFieldTemplate, type ResolvedContribution } from "./contributions.js";
+import { type DatabaseClients, dialError, dialProbe, dialTargetOf, transportReason } from "./probes/probe-dial.js";
 import { DATABASE_CLIENTS } from "./probes/probe-databases.js";
 import { parseJsonOr } from "@intentic/base/json";
 import { z } from "zod";
@@ -21,12 +20,6 @@ const PROBE_TIMEOUT_MS = 10_000;
 // Enough to name who answered; a probe should not pull a large body.
 const MAX_BODY_BYTES = 64 * 1024;
 
-const template = (source: string, config: Record<string, unknown>): string =>
-    source.replace(/\$\{([a-zA-Z][a-zA-Z0-9]*)(:uri)?\}/g, (_match, field: string, uri: string | undefined) => {
-        const value = String(config[field] ?? "");
-        return uri === undefined ? value : encodeURIComponent(value);
-    });
-
 // Digs the caller's name out of the JSON body via the entry's declared dotted path; missing is ordinary.
 const identityIn = (body: unknown, path: string): string | undefined => {
     let node: unknown = body;
@@ -40,29 +33,6 @@ const identityIn = (body: unknown, path: string): string | undefined => {
         return node;
     }
     return typeof node === "number" ? String(node) : undefined;
-};
-
-// Maps a raw error code to the reader's terms; ENOTFOUND usually means localhost was typed for a service outside the
-// container.
-const transportReason = (error: unknown): string => {
-    const code = (error as { code?: string } | undefined)?.code;
-    if (code === "ENOTFOUND" || code === "EAI_AGAIN") {
-        return "that host does not resolve from this sandbox";
-    }
-    if (code === "ECONNREFUSED") {
-        return "nothing is listening there";
-    }
-    if (code === "ETIMEDOUT" || code === "ECONNRESET") {
-        return "it did not answer in time";
-    }
-    if (code?.includes("CERT") === true || code === "ERR_TLS_CERT_ALTNAME_INVALID") {
-        return "its certificate was refused";
-    }
-    // Refused by this sandbox before anything was sent: a pasted token carrying a line break or a stray character.
-    if (code === "ERR_INVALID_CHAR") {
-        return "the token contains a line break or a character a request cannot carry, so nothing was sent. Paste it again";
-    }
-    return errorMessage(error);
 };
 
 // What each HTTP status means for a credential, said once so every entry refuses in the same words. A bearer the test
@@ -169,7 +139,7 @@ const runHttpProbe = async (probe: HttpProbe, request: typeof nodeRequest): Prom
     try {
         answer = await send(url, probe, request);
     } catch (error) {
-        return { checked: true, ok: false, message: `Could not reach ${url.host}: ${transportReason(error)}.` };
+        return { checked: true, ok: false, message: `Could not reach ${url.host}: ${transportReason(dialError(error))}.` };
     }
     if (answer.status < 200 || answer.status >= 300) {
         return { checked: true, ok: false, message: `${probe.subject} answered ${answer.status}: ${httpReason(answer.status, probe.traded === true)}.` };
@@ -233,20 +203,20 @@ const contributionProbe = (contribution: ResolvedContribution | undefined, confi
     }
     const declared = spec.probe;
     return {
-        url: template(declared.url, config),
+        url: expandFieldTemplate(declared.url, config),
         oauth:
             declared.oauth === undefined
                 ? undefined
                 : {
-                      tokenUrl: template(declared.oauth.tokenUrl, config),
+                      tokenUrl: expandFieldTemplate(declared.oauth.tokenUrl, config),
                       form: Object.fromEntries(
                           Object.entries(declared.oauth.form)
-                              .map(([key, value]) => [key, template(value, config)])
+                              .map(([key, value]) => [key, expandFieldTemplate(value, config)])
                               .filter(([, value]) => value !== ""),
                       ),
                   },
         method: declared.method,
-        headers: Object.fromEntries(Object.entries(declared.headers ?? {}).map(([key, value]) => [key, template(value, config)])),
+        headers: Object.fromEntries(Object.entries(declared.headers ?? {}).map(([key, value]) => [key, expandFieldTemplate(value, config)])),
         identity: declared.identity,
         ok: declared.ok,
         insecure: declared.insecure,

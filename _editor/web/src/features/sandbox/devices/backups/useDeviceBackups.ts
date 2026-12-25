@@ -3,7 +3,7 @@ import type { NoticeModel } from "@intentic/ui";
 import { messageOr, noticeFrom } from "@intentic/ui/async";
 import { formatBinaryBytes } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
-import { computed, type ComputedRef, reactive } from "vue";
+import { computed, type ComputedRef, reactive, watch } from "vue";
 import { backupFolderKey, storedValue, storeValue } from "../../../../app/storage/browserStorage";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { rpcKey } from "../../../../lib/queryKeys";
@@ -155,6 +155,16 @@ const useDailySwitch = (machine: () => MachineRow, door: ComputedRef<BackupDoor 
     const said = (): boolean | undefined => door.value?.device.facts?.sandboxBackups;
     const daily = computed(() => dailyAsked.get(machine().key) ?? said());
     const dailyRun = useOperation<void>(() => `devices/${machine().key}/backups/daily`);
+    // Once the computer says what was asked, its own reading speaks again, however long after the press that is.
+    watch(
+        () => !dailyRun.busy.value && dailyAsked.get(machine().key) === said(),
+        (agreed) => {
+            if (agreed) {
+                dailyAsked.delete(machine().key);
+            }
+        },
+        { immediate: true },
+    );
     const setDaily = async (on: boolean): Promise<void> => {
         const { key, label } = machine();
         await dailyRun.run({
@@ -167,10 +177,6 @@ const useDailySwitch = (machine: () => MachineRow, door: ComputedRef<BackupDoor 
                 try {
                     await sandboxRpc.sandboxBackups.daily({ hostId: hostId(), on });
                     await refreshDevices();
-                    // Once the computer says what was asked, its own reading speaks again.
-                    if (dailyAsked.get(key) === said()) {
-                        dailyAsked.delete(key);
-                    }
                 } catch (error) {
                     dailyAsked.delete(key);
                     throw error;

@@ -42,21 +42,11 @@ test("a member's service runs inside the areas both the member and the profile h
     await expect(serviceStanding(deps, "bob-plain")).resolves.toEqual({ ok: true, service: BOB_PLAIN, areas: ["site", "docs"] });
 });
 
-test("a service that is gone, a steward who left or does not run agents, and a lost profile are each refused with why", async () => {
-    await expect(serviceStanding(deps, "ghost")).resolves.toEqual({
-        ok: false,
-        reason: `It runs as the bot "ghost", which this sandbox no longer has: point it at another bot, or write that one again on Sandbox ▸ Access ▸ Bots.`,
-    });
-    await expect(serviceStanding(deps, "orphan")).resolves.toEqual({
-        ok: false,
-        reason: `It runs as the bot "Orphan", which acts for gone@example.com, who no longer has access to this sandbox: pick who it acts for on Sandbox ▸ Access ▸ Bots.`,
-    });
-    await expect(serviceStanding(deps, "viewers")).resolves.toEqual({
-        ok: false,
-        reason: `It runs as the bot "viewers", which acts for vic@example.com, who does not run agents here: have it act for someone who does on Sandbox ▸ Access ▸ Bots.`,
-    });
-    await expect(serviceStanding(deps, "lost")).resolves.toEqual({
-        ok: false,
-        reason: `It runs as the bot "Lost", whose shared access "deleted" no longer exists: give the bot another on Sandbox ▸ Access ▸ Bots.`,
-    });
+test.each([
+    ["a service that is gone", "ghost", `the bot "ghost", which this sandbox no longer has`],
+    ["a steward who left", "orphan", "gone@example.com, who no longer has access"],
+    ["a steward who does not run agents", "viewers", "vic@example.com, who does not run agents here"],
+    ["a profile that is gone", "lost", `whose shared access "deleted" no longer exists`],
+])("%s is refused with why", async (_what, id, reason) => {
+    await expect(serviceStanding(deps, id)).resolves.toEqual({ ok: false, reason: expect.stringContaining(reason) });
 });

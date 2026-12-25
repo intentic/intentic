@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { errorMessage } from "@intentic/base/errors";
 import type { ExtensionServerApi, ExtensionServerContext, ServerActivation } from "@intentic/extension-api";
 import { daemonOf } from "./daemon.js";
 import { doorOf } from "./door.js";
@@ -52,7 +53,9 @@ export const activateServer = (api: ExtensionServerApi, context?: ExtensionServe
     api.routes.mount(routesOf(service, (request) => api.caller(request)));
     api.tools.serve(() => toolsOf(service, Date.now));
     api.publicRoutes.serve(doorOf(async () => (await state.read()).hookToken, service.nudge));
-    const settled = api.events.onRunSettled((run) => void service.settled(run));
+    const settled = api.events.onRunSettled((run) => {
+        service.settled(run).catch((error: Error) => api.log(`could not keep the owner step ${run.conversationId} ended on: ${errorMessage(error)}`));
+    });
     service.start();
     return {
         deactivate: () => {

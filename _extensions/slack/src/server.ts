@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { readGatewayUrl } from "@intentic/connector-runtime";
@@ -49,7 +49,6 @@ export interface SlackBackendDeps {
 // keeps Socket Mode and the card's own link.
 const writeSetup = async (api: ExtensionServerApi): Promise<void> => {
     const requestUrl = await api.sleep.wakeUrl(EVENTS_ROUTE);
-    await mkdir(api.stateDir, { recursive: true });
     await writeFile(join(api.stateDir, SETUP_FILE), `${JSON.stringify({ requestUrl, createApp: createAppLink(slackAppManifest(requestUrl)) }, null, 4)}\n`);
 };
 

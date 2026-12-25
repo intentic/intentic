@@ -51,7 +51,6 @@ const listen = (): void => {
     });
 };
 
-
 /** Stops waiting on a worker whose call nobody reads any more. */
 export const forgetWorker = (childId: string): void => void WAITING.delete(childId);
 
@@ -73,13 +72,13 @@ const settlementOf = (services: Services, childId: string): Promise<ChildSettlem
         }
     });
 
-// One worker at a time per free place: at most `size` calls of the run have a worker at once.
 // The places a run's workers take: one each, handed back as the call ends.
 export interface Places {
     // Resolves once a place is free, with the call that gives it back.
     readonly take: () => Promise<() => void>;
 }
 
+/** At most `size` calls of the run have a worker at once. */
 export const placesFor = (size: number): Places => {
     let free = size;
     const queue: (() => void)[] = [];
@@ -152,8 +151,10 @@ export interface RunContext {
 
 // The provider, model and the rest a call runs on, and the shape of what it hands back: what its key is made of.
 const routeOf = (options: AgentOptions, defaults: ScriptDefaults | undefined): { readonly route: ScriptDefaults; readonly schema: ResultSchema | undefined } | { readonly fault: string } => {
-    const provider = options.provider ?? defaults?.provider;
-    const model = options.model ?? (options.provider === undefined ? defaults?.model : undefined);
+    // The run's defaults are one provider's: a call naming its own takes none of them.
+    const own = options.provider === undefined ? defaults : undefined;
+    const provider = options.provider ?? own?.provider;
+    const model = options.model ?? own?.model;
     if (provider === undefined || model === undefined) {
         return { fault: "agent() needs a provider and a model: name them in its options, or give the run its defaults." };
     }
@@ -161,9 +162,16 @@ const routeOf = (options: AgentOptions, defaults: ScriptDefaults | undefined): {
     if (fault !== undefined) {
         return { fault };
     }
-    const harness = options.harness ?? (options.provider === undefined ? defaults?.harness : undefined);
-    const effort = options.effort ?? (options.provider === undefined ? defaults?.effort : undefined);
-    return { route: { provider, model, ...opt("harness", harness), ...opt("effort", effort) }, schema: options.schema };
+    return { route: { provider, model, ...opt("harness", options.harness ?? own?.harness), ...opt("effort", options.effort ?? own?.effort) }, schema: options.schema };
+};
+
+/** Stops a worker nobody will read; one that could not be stopped is said, and its run ends regardless. */
+export const cancelWorker = async (services: Services, parent: ChildParent, child: string): Promise<void> => {
+    try {
+        await cancelChild(services, parent, child);
+    } catch (error) {
+        services.logger.warn({ err: error, child }, "workflow run: a worker the run no longer reads could not be stopped");
+    }
 };
 
 // What a call the run's stop overtook answers; the script has already ended, so nobody reads it.
@@ -193,11 +201,7 @@ const workCall = async (context: RunContext, call: ScriptCall, prompt: string, o
             throw new Error(`${call.label}: ${spawned.message}`);
         }
         if (live.stop.signal.aborted) {
-            try {
-                await cancelChild(services, parent, spawned.id);
-            } catch (error) {
-                services.logger.warn({ err: error, child: spawned.id }, "workflow run: a worker started as the run stopped could not be stopped");
-            }
+            await cancelWorker(services, parent, spawned.id);
             throw new Error(OVERTAKEN);
         }
         call.child = spawned.id;
@@ -253,58 +257,36 @@ const askedCall = (context: RunContext, prompt: string, raw: ResultValue): Asked
     return { key, occurrence, label, options, route: routed.route, schema: routed.schema };
 };
 
-// What the call answers without a worker: this run's own finished call (a restart re-ran the script), or an earlier run's
-// for the same asking (a resume), filed as handed back. Undefined where it needs one.
-const answeredBefore = (context: RunContext, asked: AskedCall, known: ScriptCall | undefined): { readonly value: ResultValue } | undefined => {
-    if (known?.state === "done") {
-        return { value: known.value ?? null };
-    }
-    const cached = context.cache.get(`${asked.key}#${asked.occurrence}`);
-    if (known !== undefined || cached === undefined) {
-        return undefined;
-    }
-    const { live } = context;
-    live.record.calls.push({
-        key: asked.key,
-        occurrence: asked.occurrence,
-        label: asked.label,
-        ...opt("phase", asked.options.phase ?? live.record.phase),
-        state: "done",
-        cached: true,
-        value: cached.value ?? null,
-        repairs: 0,
-    });
-    keepRun(context.services, live);
-    return { value: cached.value ?? null };
-};
-
 // One agent() call: handed back from the cache, waited on where this run's worker already has it, or started.
 export const agentCall = async (context: RunContext, prompt: string, raw: ResultValue): Promise<ResultValue> => {
     const { live } = context;
-    const asked = askedCall(context, prompt, raw);
-    const known = live.record.calls.find((call) => call.key === asked.key && call.occurrence === asked.occurrence);
-    const before = answeredBefore(context, asked, known);
-    if (before !== undefined) {
-        return before.value;
+    const { key, occurrence, label, options, route, schema } = askedCall(context, prompt, raw);
+    const known = live.record.calls.find((call) => call.key === key && call.occurrence === occurrence);
+    // This run's own finished call: a restart re-ran the script.
+    if (known?.state === "done") {
+        return known.value ?? null;
+    }
+    const filed = (state: Pick<ScriptCall, "state" | "cached" | "value">): ScriptCall => {
+        const call: ScriptCall = { key, occurrence, label, ...opt("phase", options.phase ?? live.record.phase), ...state, repairs: 0 };
+        live.record.calls.push(call);
+        return call;
+    };
+    // An earlier run's for the same asking: a resume.
+    const cached = known === undefined ? context.cache.get(`${key}#${occurrence}`) : undefined;
+    if (cached !== undefined) {
+        const value = cached.value ?? null;
+        filed({ state: "done", cached: true, value });
+        keepRun(context.services, live);
+        return value;
     }
     if (known === undefined && live.record.calls.length >= MAX_CALLS) {
         throw new Error(`This fan-out has made ${MAX_CALLS} agent calls, the most one run may make.`);
     }
-    const call: ScriptCall = known ?? {
-        key: asked.key,
-        occurrence: asked.occurrence,
-        label: asked.label,
-        ...opt("phase", asked.options.phase ?? live.record.phase),
-        state: "running",
-        repairs: 0,
-    };
-    if (known === undefined) {
-        live.record.calls.push(call);
-    }
+    const call = known ?? filed({ state: "running" });
     call.state = "running";
     const release = await context.places.take();
     try {
-        return await workCall(context, call, prompt, asked.options, asked.route, asked.schema);
+        return await workCall(context, call, prompt, options, route, schema);
     } finally {
         release();
     }

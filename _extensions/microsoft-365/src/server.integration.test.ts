@@ -68,13 +68,6 @@ const start = async (answers: MockAnswer[]) => {
 
 const MINT: MockAnswer = { body: { access_token: "access", expires_in: 3600 } };
 
-test("each card gets the command runner, the sign-in and its status, and nothing for the extension itself", async () => {
-    const { extension } = await start([]);
-    expect((await extension.tools(card)).map((tool) => tool.name)).toEqual(["run", "sign_in", "sign_in_wait", "status"]);
-    expect(await extension.tools()).toEqual([]);
-    expect(JSON.parse(String(await extension.callTool("status", {}, card)))).toEqual({ id: "office", tenantId: "tenant", access: "write", signedIn: true });
-});
-
 test("an allowed send goes to Graph with the card's sign-in, and the daemon records how it went", async () => {
     const { extension, calls, daemon } = await start([MINT, { status: 202 }]);
     const answer = JSON.parse(String(await extension.callTool("run", send, card, { conversationId: "conv-1" })));

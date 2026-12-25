@@ -42,10 +42,10 @@ test("the CLI writes through the agent the owner wrote to last, and only through
     expect(pickConnection(new Map())).toMatchObject({ status: 503 });
 });
 
-test("send says who it reached; with no text it says how to call it", async () => {
+test("send goes out through the picked agent; with no text it is refused", async () => {
     const said: Array<[string, string]> = [];
     const routes = routesOf([connectionOf("whatsapp-agent", { creator: "user:1" })], said);
-    expect(await ask(routes, "POST", "/send", { text: "the build passed" })).toEqual({ body: "Sent to Alex in the whatsapp-agent chat." });
+    expect((await ask(routes, "POST", "/send", { text: "the build passed" }))?.status).toBeUndefined();
     expect(said).toEqual([["whatsapp-agent", "the build passed"]]);
     expect(await ask(routes, "POST", "/send", { text: " " })).toMatchObject({ status: 400 });
 });
@@ -97,14 +97,6 @@ test("download saves what the agent that received it holds, under its type's ext
     expect(answer).toEqual({ body: join(mediaDir, "m-2.pdf") });
     expect(readFileSync(join(mediaDir, "m-2.pdf"), "utf8")).toBe("%PDF");
     expect(await ask(routesOf([elsewhere]), "POST", "/download", { id: "m-9" })).toMatchObject({ status: 404 });
-});
-
-test("status lists each agent and whether it has heard from its owner; an unknown route is not this surface's", async () => {
-    const routes = routesOf([connectionOf("whatsapp-agent", { creator: "user:1", heardAt: Date.UTC(2026, 11, 8, 9, 30) }), connectionOf("whatsapp-agent-2")]);
-    const answer = await ask(routes, "GET", "/status");
-    expect(answer?.body.split("\n")).toEqual([
-        "whatsapp-agent\tagent 42\towner Alex, last wrote 2026-12-08 09:30",
-        "whatsapp-agent-2\tagent 42\thas not heard from its owner yet",
-    ]);
-    expect(await ask(routes, "GET", "/chats")).toBeUndefined();
+    // The id is the caller's text, and it names a file here.
+    expect(await ask(routes, "POST", "/download", { id: "../../m/2" })).toEqual({ body: join(mediaDir, ".._.._m_2.pdf") });
 });

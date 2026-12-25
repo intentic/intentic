@@ -140,7 +140,7 @@ const NAME_MAX = 80;
 const TEXT_CUT = 60;
 
 // Chromium's role as an ARIA role getByRole takes, or undefined for one that names nothing.
-export const ariaRole = (role: string | undefined): string | undefined => {
+const ariaRole = (role: string | undefined): string | undefined => {
     const aria = role === `image` ? `img` : role;
     return aria !== undefined && ROLES.has(aria) ? aria : undefined;
 };

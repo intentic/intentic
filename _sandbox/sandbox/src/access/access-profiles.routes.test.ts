@@ -67,24 +67,18 @@ test("saving a profile rewrites its holders' rows, closes their connections and 
 
 test("whoever runs people and access writes a profile, never the one they hold, and nobody here writes an organisation's", async () => {
     const { profiles } = routes();
-    await expect(call(profiles.save, { id: "readers" }, { context: contextAs("collaborator") })).rejects.toThrow(
-        "only someone who runs people and access decides what a shared access lets its holders reach",
-    );
+    await expect(call(profiles.save, { id: "readers" }, { context: contextAs("collaborator") })).rejects.toThrow("only someone who runs people and access");
     await expect(call(profiles.save, { id: "readers", agents: "off" }, { context: contextAs("maintainer") })).resolves.toMatchObject({ ok: true });
     await expect(call(profiles.save, { id: "readers", agents: "off" }, { context: contextAs("collaborator", ["people"]) })).resolves.toMatchObject({ ok: true });
     await expect(call(profiles.save, { id: "readers", agents: "off" }, { context: contextAs("viewer", ["people"], "fay@example.com") })).rejects.toThrow(
         `"readers" is the profile your own access comes from`,
     );
-    await expect(call(profiles.save, { id: "clerk" }, { context: contextAs("owner") })).rejects.toThrow(
-        `"clerk" is your organisation's profile: it is changed on the organisation's console, not here`,
-    );
+    await expect(call(profiles.save, { id: "clerk" }, { context: contextAs("owner") })).rejects.toThrow(`"clerk" is your organisation's profile`);
 });
 
 test("a profile no grant could make, or naming an area nobody wrote, is refused", async () => {
     const { profiles } = routes();
-    await expect(call(profiles.save, { id: "chat", agents: "chat" }, { context: contextAs("owner") })).rejects.toThrow(
-        "chatting with assistants needs at least one area: the assistants that work there are the ones they talk to",
-    );
+    await expect(call(profiles.save, { id: "chat", agents: "chat" }, { context: contextAs("owner") })).rejects.toThrow("needs at least one area");
     await expect(call(profiles.save, { id: "lost", areas: ["nowhere"] }, { context: contextAs("owner") })).rejects.toThrow("no such area: nowhere");
     await expect(call(profiles.save, { id: "guests", agents: "chat", areas: ["support"], assistants: ["nobody"] }, { context: contextAs("owner") })).rejects.toThrow(
         "no such assistant: nobody",

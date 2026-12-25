@@ -6,7 +6,7 @@ import { z } from "zod";
 
 // Where in PostHog a finding came from.
 const FINDING_SOURCES = [`error`, `alert`, `health`, `report`, `setup`, `experiment`] as const;
-export const FindingSourceSchema = z.enum(FINDING_SOURCES);
+const FindingSourceSchema = z.enum(FINDING_SOURCES);
 export type FindingSource = z.infer<typeof FindingSourceSchema>;
 
 // What a finding asks of somebody, which decides its section and whether it counts on the badge:
@@ -16,12 +16,12 @@ export type FindingSource = z.infer<typeof FindingSourceSchema>;
 export const FindingLaneSchema = z.enum([`fix`, `step`, `decide`, `watch`, `setup`]);
 export type FindingLane = z.infer<typeof FindingLaneSchema>;
 
-export const FindingSeveritySchema = z.enum([`critical`, `warning`, `info`]);
+const FindingSeveritySchema = z.enum([`critical`, `warning`, `info`]);
 export type FindingSeverity = z.infer<typeof FindingSeveritySchema>;
 
 // Where in the workspace a finding points, and how the backend knows: a manifest line pinning the SDK PostHog says is
 // outdated, the file of an error's top application frame, or the repository holding the commit a release was built from.
-export const CodeLinkSchema = z.object({
+const CodeLinkSchema = z.object({
     repo: z.string(),
     path: z.string(),
     line: z.number().int().positive().optional(),
@@ -30,7 +30,7 @@ export const CodeLinkSchema = z.object({
 export type CodeLink = z.infer<typeof CodeLinkSchema>;
 
 // What PostHog measured, in its own numbers: an error's occurrences, users and sessions; a check's share of events.
-export const ImpactSchema = z.object({
+const ImpactSchema = z.object({
     occurrences: z.number().optional(),
     users: z.number().optional(),
     sessions: z.number().optional(),
@@ -40,7 +40,7 @@ export type Impact = z.infer<typeof ImpactSchema>;
 
 // The agent on a finding, as the contract's `fixStance` reads the latest attempt (its conversation, from the derived id).
 const FIX_STANCES = [`working`, `needs-you`, `ready`, `landed`, `waiting`, `ended`] as const;
-export const FindingAgentSchema = z.object({
+const FindingAgentSchema = z.object({
     conversationId: z.string(),
     attempt: z.number().int().positive(),
     stance: z.enum(FIX_STANCES),
@@ -95,7 +95,7 @@ export const FindingSchema = z.object({
 export type Finding = z.infer<typeof FindingSchema>;
 
 // A source this backend could not read on its last poll, in words, with the source it was about.
-export const ConnectionProblemSchema = z.object({
+const ConnectionProblemSchema = z.object({
     source: z.union([FindingSourceSchema, z.literal(`connection`)]),
     message: z.string(),
 });

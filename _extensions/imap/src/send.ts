@@ -153,6 +153,8 @@ const runCurl = async (args: string[], mime: Buffer): Promise<void> => {
         child.on("close", (code) =>
             code === 0 ? resolve() : reject(new DeliveryError(`SMTP delivery failed (${code}): ${error}`, !NOT_SENT_CODES.has(code ?? -1))),
         );
+        // curl refused early leaves the mail unread, and the pipe then breaks; the exit code above says what happened.
+        child.stdin?.on("error", () => undefined);
         child.stdin?.end(mime);
     });
 };

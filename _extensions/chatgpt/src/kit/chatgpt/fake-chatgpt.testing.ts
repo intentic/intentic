@@ -28,8 +28,8 @@ const projectPath = (project: Pick<FakeProject, "id" | "name">): string =>
     `/g/g-p-${project.id}-${project.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}/project`;
 
 export interface FakeOptions {
-    // How the browser's own insertText behaves: as Chrome's (raising beforeinput), or missing.
-    readonly execCommand?: "chrome" | "missing";
+    // How the browser's own insertText behaves: as Chrome's (raising beforeinput) unless missing.
+    readonly execCommand?: "missing";
     // The Personalized button keeps its label after a choice, so only the menu's checked radio tells.
     readonly staticLabel?: boolean;
     // A page without the temporary chat's menu.

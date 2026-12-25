@@ -2,7 +2,7 @@ import type { SandboxEvacuateAsk, SandboxEvacuatePlan, SandboxMoveLine } from "@
 import type { NoticeModel } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
-import { type ComputedRef, type Ref, shallowRef } from "vue";
+import type { ComputedRef, Ref } from "vue";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { rpcKey } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
@@ -10,7 +10,7 @@ import { acquireStreamSlot } from "../../../lib/streamBudget";
 import type { PlacedSandbox } from "../../../models/sandbox/devices/placement/devicePlacement";
 import { type EvacuationProgress, evacuationStarted, foldEvacuationLine, goingSlugs } from "../../../models/sandbox/devices/placement/evacuation";
 import { type Operation, type OperationReport, useOperations } from "../../../workbench/operations/operations";
-import { followMove, type HandoverPlan, type MoveAsk, type MoveEnd, type MoveRunProgress, startMoveRun, useMoveRuns } from "./useSandboxMove";
+import { followMove, type HandoverPlan, type MoveAsk, type MoveEnd, type MoveRunProgress, type PlanRead, startMoveRun, useMoveRuns, useStaged } from "./useSandboxMove";
 
 // "MOVE ALL TO…" (2026-12-15): every sandbox on one computer carried to another, before an OS reinstall, a disk swap or
 // retiring it. Staged from a column of the placement board, its plan read (`sandboxMoves.evacuatePlan`: each one's own
@@ -27,10 +27,7 @@ export interface EvacuationAsk {
     readonly sandboxes: readonly PlacedSandbox[];
 }
 
-export type EvacuationPlanRead =
-    | { readonly state: `reading` }
-    | { readonly state: `ready`; readonly plan: SandboxEvacuatePlan }
-    | { readonly state: `failed`; readonly message: string };
+export type EvacuationPlanRead = PlanRead<SandboxEvacuatePlan>;
 
 /** How emptying a computer ended: its summary, or the page's own sandbox handed over on its way. */
 export type EvacuationOutcome =
@@ -180,44 +177,15 @@ export interface Evacuation {
 export function useEvacuation(): Evacuation {
     const runs = useOperations<EvacuationOutcome, NoticeModel, EvacuationProgress>(EVACUATIONS_SCOPE);
     const moves = useMoveRuns();
-    const staged = shallowRef<EvacuationAsk | undefined>(undefined);
-    const plan = shallowRef<EvacuationPlanRead | undefined>(undefined);
-    // A newer stage or a cancel outdates the plan an older one asked for.
-    let asked = 0;
-
-    const readPlan = async (ask: EvacuationAsk, mine: number): Promise<void> => {
-        try {
-            const answer = await sandboxRpc.sandboxMoves.evacuatePlan(askOf(ask));
-            if (mine === asked) {
-                plan.value = { state: `ready`, plan: namedAsOnBoard(answer, ask) };
-            }
-        } catch (error) {
-            if (mine === asked) {
-                plan.value = { state: `failed`, message: messageOr(error, t(`sandbox.placement.planFailed`)) };
-            }
-        }
-    };
-
-    const stage = (ask: EvacuationAsk): void => {
-        asked += 1;
-        staged.value = ask;
-        plan.value = { state: `reading` };
-        void readPlan(ask, asked);
-    };
-
-    const cancel = (): void => {
-        asked += 1;
-        staged.value = undefined;
-        plan.value = undefined;
-    };
+    const { staged, plan, stage, cancel } = useStaged(async (ask: EvacuationAsk) => namedAsOnBoard(await sandboxRpc.sandboxMoves.evacuatePlan(askOf(ask)), ask));
 
     const confirm = (): void => {
         const ask = staged.value;
         const read = plan.value;
-        if (ask === undefined || read?.state !== `ready` || !read.plan.fits || !read.plan.sandboxes.some((sandbox) => sandbox.plan.ok)) {
+        if (ask === undefined || read?.state !== `ready` || !read.answer.fits || !read.answer.sandboxes.some((sandbox) => sandbox.plan.ok)) {
             return;
         }
-        const planned = read.plan;
+        const planned = read.answer;
         cancel();
         void runs.run(ask.from.key, {
             what: t(`sandbox.placement.evacuate.what`, { from: ask.from.name, to: ask.to.name }),

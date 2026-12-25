@@ -383,17 +383,15 @@ export const capabilityNeed = (deps: CapabilityNeedDeps): NeedKindHandler => {
             if (answer.kind !== "apply") {
                 return { refused: "A capability need is answered by setting it up, or declined." };
             }
-            // A setting change is met by the stored setting alone, checked now rather than on the next poll: the card
+            // A change or a removal is met by the stored settings alone, checked now rather than on the next poll: the card
             // says so right after it saves, so its buttons go at once instead of inviting a second press.
-            if (subject.mode === "change") {
+            if (subject.mode === "change" || subject.mode === "remove") {
                 const met = await check(need);
-                return met === undefined
-                    ? { refused: `The change is not on ${subject.name} "${subject.instance ?? ""}" yet: apply it again.` }
-                    : { status: "met", ...met };
-            }
-            if (subject.mode === "remove") {
-                const met = await check(need);
-                return met === undefined ? { refused: `"${subject.instance ?? ""}" is still connected: remove it again.` } : { status: "met", ...met };
+                if (met !== undefined) {
+                    return { status: "met", ...met };
+                }
+                const named = `"${subject.instance ?? ""}"`;
+                return { refused: subject.mode === "change" ? `The change is not on ${subject.name} ${named} yet: apply it again.` : `${named} is still connected: remove it again.` };
             }
             // The person says it is done: a working connection meets it, a reconnect included.
             const entry = (await deps.entries()).find((candidate) => candidate.id === subject.entry);

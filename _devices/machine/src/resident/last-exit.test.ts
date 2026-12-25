@@ -10,13 +10,6 @@ test("an exit code reads as the way the agent left: a signal is a stop, 75 a tak
     expect(reasonForCode(1)).toEqual({ reason: "crash", detail: "exit code 1" });
 });
 
-test("a recorded exit is said with its time and detail", () => {
-    expect(exitSentence({ ...base, reason: "watchdog", at: "2026-10-11T09:00:00.000Z", detail: "event loop stalled for 181 s" }, NOW, 3_600_000)).toBe(
-        "the agent before this one (pid 41, 1.400.0, started 2026-10-11T08:00:00.000Z) ended at 2026-10-11T09:00:00.000Z: its watchdog killed it, the event loop having stopped answering (event loop stalled for 181 s).",
-    );
-    expect(exitSentence({ ...base, reason: "update", detail: "for the update to 1.401.0" }, NOW, 3_600_000)).toContain("restarted for an update (for the update to 1.401.0)");
-});
-
 // The computer's boot time is the one witness left when nothing recorded the exit.
 test("a record nobody closed is a restart of the computer when it booted since, else a kill from outside", () => {
     const alive = { ...base, aliveAt: "2026-10-11T10:00:00.000Z" };

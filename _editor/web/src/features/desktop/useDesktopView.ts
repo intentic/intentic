@@ -15,7 +15,7 @@ import { desktopSocketUrl } from "./runnerDesktops";
 
 // compat(daemon<1.468.0): how long such a daemon's hold outlives the owner's last input. It announces a hold when it
 // starts and never when it lapses, so the view lets it lapse by the same clock rather than show one that is gone.
-export const HOLD_MS = 20_000;
+const HOLD_MS = 20_000;
 // What the daemon closes with when the ticket is not enough to drive the desktop: a policy refusal, not a drop.
 const CLOSE_REFUSED = 1008;
 
@@ -86,12 +86,9 @@ export interface DesktopViewOptions {
 }
 
 // The owner's hands onto whichever socket carries the picture: castd's media socket in its own vocabulary while it is
-// live (mediaHands.ts), the daemon's otherwise. Nothing goes unless driving; each input renews the hold. Exported for
-// its test, which hands it a screencast of only what it reads.
-export const desktopHands = (
-    cast: Pick<Screencast<DesktopPointerAction, DesktopMouse, Outgoing>, `pointerAt` | `width` | `height`> & {
-        readonly media: Pick<MediaPicture, `live` | `send`> | undefined;
-    },
+// live (mediaHands.ts), the daemon's otherwise. Nothing goes unless driving; each input renews the hold.
+const desktopHands = (
+    cast: Screencast<DesktopPointerAction, DesktopMouse, Outgoing>,
     driving: Ref<boolean>,
     sendInput: (message: DesktopMouse | DesktopKey | DesktopText) => void,
     renew: () => void,

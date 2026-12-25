@@ -5,20 +5,15 @@ import type { GrantNeed, Need } from "@intentic/sandbox-contract/schemas/needs";
 import { Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ChatDecisionButton from "../../components/ChatDecisionButton.vue";
-import { useNeedAnswer } from "./needAnswer";
-import { useNeeds } from "../../models/needs/useNeeds";
+import { useNeedYes } from "./needAnswer";
 
 const t = useT();
 
 const props = defineProps<{ need: Need; subject: GrantNeed }>();
 
-const needs = useNeeds();
 // The need's answer, wherever it is drawn (needAnswer.ts).
-const { busy, notice, answer } = useNeedAnswer(() => props.need);
-const switchTo = async (role: string): Promise<void> => {
-    const id = props.need.id;
-    await answer({ tag: role, failed: t(`needs.card.couldNotAnswer`), task: () => needs.answer.mutateAsync({ id, answer: { kind: `grant`, role } }) });
-};
+const { busy, notice, yes } = useNeedYes(() => props.need);
+const switchTo = (role: string): Promise<void> => yes({ kind: `grant`, role }, role);
 </script>
 
 <template>

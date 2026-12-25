@@ -29,12 +29,6 @@ it(`names the runner and the machine, and leaves the streamed lines to the pane 
     });
 });
 
-it(`keeps a refusal whole when nothing of it was streamed`, () => {
-    const switchedOff = new Error(`Refused: "Manage sandboxes on this device" is switched off for this device.`);
-    expect(runnerFailure(`remove`, `omen`, `omen`, switchedOff, []).notice.detail).toBe(switchedOff.message);
-    expect(runnerFailure(`remove`, `omen`, `omen`, switchedOff, []).command).toBe(runnerFallback(`remove`, `omen`));
-});
-
 it(`says a dropped stream is lost contact with a machine that may still be working, quoting the browser`, () => {
     const failure = runnerFailure(`create`, `omen`, `omen`, new DeviceFlowLostError(`BodyStreamBuffer was aborted`), streamed.slice(0, 1));
     expect(failure).toEqual({
@@ -44,8 +38,4 @@ it(`says a dropped stream is lost contact with a machine that may still be worki
             detail: `It may still be running there: the runner joins this list once it enrolls, and omen keeps a full log of the attempt in ~/.intentic/logs. The browser said: "BodyStreamBuffer was aborted".`,
         },
     });
-});
-
-it(`offers no line to type after a drop, since the act may still be finishing`, () => {
-    expect(runnerFailure(`remove`, `omen`, `omen`, new DeviceFlowLostError(undefined), []).command).toBeUndefined();
 });

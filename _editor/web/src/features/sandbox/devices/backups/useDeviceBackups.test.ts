@@ -4,6 +4,7 @@
 // (`devices/<machine>/backups/daily`, `devices/<machine>/backups/delete/<slug>`), as backups and restores already were.
 import type { BackupDeleted } from "@intentic/sandbox-contract/schemas/device-backups";
 import type { Device } from "@intentic/sandbox-contract/schemas/devices";
+import { nextTick, shallowRef } from "vue";
 import * as actualSandboxRpc from "../../../../client/sandbox/sandboxRpc";
 import { machineRows } from "../../../../models/sandbox/devices/deviceRows";
 import { inSetup } from "../../../../testing/inSetup";
@@ -47,15 +48,12 @@ jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({
 const { useDeviceBackups } = await import("./useDeviceBackups");
 
 const stops: (() => void)[] = [];
-const page = () => {
-    if (machine === undefined) {
-        throw new Error(`no machine row`);
-    }
-    const { result, stop } = inSetup(() => useDeviceBackups(() => machine));
+const page = (reading = shallowRef(machine)) => {
+    const { result, stop } = inSetup(() => useDeviceBackups(() => reading.value!));
     return { backups: result, stop };
 };
-const open = () => {
-    const mounted = page();
+const open = (reading = shallowRef(machine)) => {
+    const mounted = page(reading);
     stops.push(mounted.stop);
     return mounted.backups;
 };
@@ -115,4 +113,22 @@ it(`holds the daily switch in every view while one press is out, and sends it on
     expect(second.dailyRun.failure.value?.detail).toBe(`the agent is switched off`);
     // Refused: the switch reads what the computer says again.
     expect(second.daily.value).toBe(false);
+});
+
+it(`lets the computer's own reading speak again once it says what was pressed, however late that reading comes`, async () => {
+    const saying = (sandboxBackups: boolean) => machineRows([{ ...device, facts: { ...device.facts!, sandboxBackups } }], undefined, Date.now())[0];
+    const reading = shallowRef(saying(false));
+    const backups = open(reading);
+    void backups.setDaily(true);
+    answerDaily?.(undefined);
+    await settle();
+    // The agent has not described itself again yet: the switch stays where it was pressed.
+    expect(backups.daily.value).toBe(true);
+
+    reading.value = saying(true);
+    await nextTick();
+    // Turned off from somewhere else since.
+    reading.value = saying(false);
+    await nextTick();
+    expect(backups.daily.value).toBe(false);
 });

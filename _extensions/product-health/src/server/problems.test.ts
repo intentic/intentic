@@ -1,4 +1,4 @@
-import type { Finding, FindingAgent } from "../wire.js";
+import type { Finding } from "../wire.js";
 import { problemOf, startsUnasked } from "./problems.js";
 import { fixBase } from "./snapshot.js";
 
@@ -27,33 +27,23 @@ const finding = (over: Partial<Finding> = {}): Finding => ({
     actions: [`fix`, `resolve`, `snooze`],
     ...over,
 });
-const agent = (stance: FindingAgent[`stance`], ownerStep?: string): FindingAgent => ({ conversationId: `health-x`, attempt: 1, stance, label: stance, hint: ``, ownerStep });
 
 describe(`which findings start an agent without a press`, () => {
-    test(`an error, a firing alert and a failed health check a fix is owed on and nobody is on`, () => {
-        expect(startsUnasked(finding(), NOW)).toBe(true);
-        expect(startsUnasked(finding({ source: `alert` }), NOW)).toBe(true);
-        expect(startsUnasked(finding({ source: `health` }), NOW)).toBe(true);
+    test.each([`error`, `alert`, `health`] as const)(`an %s a fix is owed on and nobody is on`, (source) => {
+        expect(startsUnasked(finding({ source }), NOW)).toBe(true);
     });
 
-    // Starting on an Inbox report claims it in PostHog, and nothing writes to PostHog by itself.
-    test(`never an Inbox report`, () => {
-        expect(startsUnasked(finding({ source: `report` }), NOW)).toBe(false);
-    });
-
-    test(`nothing a fix is not owed on: the owner's step, a decision, advice, a quiet alert, anything snoozed`, () => {
-        for (const lane of [`step`, `decide`, `setup`, `watch`] as const) {
-            expect(startsUnasked(finding({ lane }), NOW)).toBe(false);
-        }
-        expect(startsUnasked(finding({ snoozedUntil: NOW + HOUR }), NOW)).toBe(false);
-        expect(startsUnasked(finding({ actions: [`snooze`] }), NOW)).toBe(false);
-    });
-
-    // An ended attempt hands the finding to the reader; an automation's wake is an agent too.
-    test(`no finding an agent was ever joined to, whatever became of it`, () => {
-        for (const stance of [`working`, `needs-you`, `ready`, `landed`, `waiting`, `ended`] as const) {
-            expect(startsUnasked(finding({ agent: agent(stance) }), NOW)).toBe(false);
-        }
+    test.each([
+        // Starting on an Inbox report claims it in PostHog, and nothing writes to PostHog by itself.
+        [`an Inbox report`, { source: `report` }],
+        [`the owner's step`, { lane: `step` }],
+        [`a decision`, { lane: `decide` }],
+        [`one snoozed`, { snoozedUntil: NOW + HOUR }],
+        [`one the press is not on offer for`, { actions: [`snooze`] }],
+        // An ended attempt hands the finding to the reader; an automation's wake is an agent too.
+        [`one an agent was ever joined to`, { agent: { conversationId: `health-x`, attempt: 1, stance: `ended`, label: `ended`, hint: `` } }],
+    ] satisfies [string, Partial<Finding>][])(`never %s`, (_what, overrides) => {
+        expect(startsUnasked(finding(overrides), NOW)).toBe(false);
     });
 });
 

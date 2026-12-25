@@ -8,9 +8,9 @@ import { keyringPath } from "../release.js";
 // refresh, so the answer is kept for a while: a keyring that just started is offered within half a minute.
 
 // How long the keyring may take to say its state before it counts as not answering: describe must stay quick.
-export const KEYRING_PROBE_TIMEOUT_MS = 1_500;
+const KEYRING_PROBE_TIMEOUT_MS = 1_500;
 // How long one answer is believed.
-export const KEYRING_PROBE_TTL_MS = 30_000;
+const KEYRING_PROBE_TTL_MS = 30_000;
 
 export interface KeyringProbeDeps {
     readonly installed: () => boolean;

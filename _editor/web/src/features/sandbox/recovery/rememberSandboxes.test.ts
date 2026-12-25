@@ -80,6 +80,9 @@ it(`never remembers a list this window seeded itself while open directly`, async
     await waitFor(() => expect(remembered()).toEqual([[`s1`, `listed`]]));
     directMode.value = true;
     answer([]);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(remembered()).toEqual([[`s1`, `listed`]]);
+    // The next answer is remembered, and by then the seeded one would have been.
+    directMode.value = false;
+    answer([intentic, notes]);
+    await waitFor(() => expect(remembered()).toEqual([[`s1`, `listed`], [`s2`, `listed`]]));
+    expect(lookup).not.toHaveBeenCalled();
 });

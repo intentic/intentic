@@ -51,7 +51,7 @@ export const pauseOf = (params: NonNullable<RpcMessage["params"]>): number | und
 const TimedOutSchema = z.object({ isError: z.literal(true), content: z.array(z.looseObject({ text: z.string() })) });
 
 /** Whether a backend answer is a text wait that ran out of time, the one failure worth sending the wait again for. */
-export const waitTimedOut = (answer: RpcMessage): boolean => {
+const waitTimedOut = (answer: RpcMessage): boolean => {
     const result = TimedOutSchema.safeParse(answer.result);
     return result.success && result.data.content.some((block) => /Timeout \d+ms exceeded/.test(block.text));
 };

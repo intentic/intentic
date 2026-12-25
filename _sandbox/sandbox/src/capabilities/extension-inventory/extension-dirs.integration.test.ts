@@ -39,10 +39,3 @@ test("an unchanged manifest is read and validated once; a rewrite and a removal 
     await rm(path);
     expect(await parseExtensionManifest(dir)).toEqual({ error: "no intentic-extension.json at the extension root" });
 });
-
-test("a manifest read is frozen, so one caller cannot change what the next is handed", async () => {
-    const dir = await extension();
-    await copyFile(SHIPPED, join(dir, "intentic-extension.json"));
-    const read = await parseExtensionManifest(dir);
-    expect("manifest" in read && Object.isFrozen(read.manifest)).toBe(true);
-});

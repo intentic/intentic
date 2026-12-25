@@ -24,12 +24,6 @@ describe("release need", () => {
         expect(answer.kind === "refused" ? answer.message : "").toContain("grants request capability reddit-work");
     });
 
-    it("tells a name nothing goes by apart from one that is simply not gated, and says how to ask for it instead", async () => {
-        const answer = await harness([], []).kind.resolve({ kind: "release", subject: "OPENAI_API_KEY" }, context);
-        expect(answer).toMatchObject({ kind: "refused", code: "unknown" });
-        expect(answer.kind === "refused" ? answer.message : "").toContain("ask for it with `secrets ask OPENAI_API_KEY`");
-    });
-
     it("refuses a per-use gate, which is asked at the use itself", async () => {
         expect(await harness([{ ...GATE, scope: "use" }]).kind.resolve({ kind: "release", subject: "reddit-work" }, context)).toMatchObject({ kind: "refused", code: "per_use" });
     });

@@ -33,7 +33,7 @@ const SHARED_KEY =
 
 // What is written down per agent, keyed by a fingerprint of its key (never the key itself): a new key starts afresh,
 // since an offset only means something on the agent it came from.
-export const AgentRecordSchema = z.object({
+const AgentRecordSchema = z.object({
     offset: z.string(),
     agentId: z.string().optional(),
     // `user:<id>` of the agent's creator, the only account it may write to, as the last message from them named it.
@@ -118,20 +118,12 @@ const agentMemory = (records: RecordsDocument, fingerprint: string, stored: Agen
             const latest = page.messages.at(-1);
             const creator = latest?.from ?? record?.creator;
             const creatorName = (creator === undefined ? undefined : page.names.get(creator)) ?? record?.creatorName;
-            let change: Partial<AgentRecord> = {};
-            if (page.agentId !== undefined) {
-                change = { ...change, agentId: page.agentId };
-            }
-            if (creator !== undefined) {
-                change = { ...change, creator };
-            }
-            if (creatorName !== undefined) {
-                change = { ...change, creatorName };
-            }
-            if (latest !== undefined) {
-                change = { ...change, heardAt: now() };
-            }
-            save(change);
+            save({
+                ...(page.agentId === undefined ? {} : { agentId: page.agentId }),
+                ...(creator === undefined ? {} : { creator }),
+                ...(creatorName === undefined ? {} : { creatorName }),
+                ...(latest === undefined ? {} : { heardAt: now() }),
+            });
         },
     };
 };

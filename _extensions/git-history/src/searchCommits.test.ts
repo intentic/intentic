@@ -18,38 +18,20 @@ const commit = (over: Partial<GitCommit> = {}): GitCommit => ({
 const find = (term: string, target = commit()): boolean => matchesSearch(target, searchWords(term));
 
 describe(`matchesSearch`, () => {
-    it(`matches everything when nothing has been typed`, () => {
-        expect(find(``)).toBe(true);
-        expect(find(`   `)).toBe(true);
-    });
-
-    /* EVERY WORD MUST MATCH, BUT ANY FIELD MAY BE THE ONE THAT MATCHES IT. */
-    it(`requires every word, across any mix of fields`, () => {
-        expect(find(`lane colours`)).toBe(true); // both in the subject
-        expect(find(`lane renee`)).toBe(true); // one subject, one author
-        expect(find(`lane nonsense`)).toBe(false); // one word with nowhere to match
-    });
-
-    it(`ignores accents on both sides, so a plain keyboard finds an accented name`, () => {
-        expect(find(`renee`)).toBe(true);
-        expect(find(`Renée`)).toBe(true);
-    });
-
-    // Punctuation becomes a word break rather than vanishing, so `feat(graph)` is reachable as two words, and
-    // typing the punctuation back in still works.
-    it(`treats punctuation as a separator in both the term and the text`, () => {
-        expect(find(`feat graph`)).toBe(true);
-        expect(find(`feat(graph)`)).toBe(true);
-    });
-
-    it(`matches a sha by its prefix, which is how one gets pasted in`, () => {
-        expect(find(`a1b2c3d`)).toBe(true);
-        expect(find(`ffffff`)).toBe(false);
-    });
-
-    it(`searches the body and the ref decorations too`, () => {
-        expect(find(`hotfix`, commit({ body: `cherry-picked from hotfix` }))).toBe(true);
-        expect(find(`release`, commit({ refs: [`origin/release-2`] }))).toBe(true);
+    it.each([
+        [`   `, true],
+        // Every word must match, but any field may be the one that matches it.
+        [`LANE renee`, true],
+        [`lane nonsense`, false],
+        [`Renée`, true],
+        [`feat graph`, true],
+        [`feat(graph)`, true],
+        [`a1b2c3d`, true],
+        [`ffffff`, false],
+        [`hotfix`, true],
+        [`release`, true],
+    ])(`%s: %p`, (term, found) => {
+        expect(find(term, commit({ body: `cherry-picked from hotfix`, refs: [`origin/release-2`] }))).toBe(found);
     });
 
     // An agent's commit names intentic, so the person it was for is found by the name the sandbox read off its trailer.
@@ -64,7 +46,4 @@ describe(`matchesSearch`, () => {
         expect(find(`grace`, agentWork)).toBe(false);
     });
 
-    it(`is case-insensitive`, () => {
-        expect(find(`LANE COLOURS`)).toBe(true);
-    });
 });

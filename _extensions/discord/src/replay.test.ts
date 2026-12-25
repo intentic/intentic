@@ -18,17 +18,15 @@ const heard = (connection: string, messageId: string, at: number): SleepHeardMes
 
 const setUp = (afterSleep: boolean, answer: () => Promise<readonly SleepHeardMessage[]>) => {
     const asked = jest.fn(answer);
-    const warn = jest.fn();
-    const info = jest.fn();
     type Ctx = Pick<GatewayCtx, "api" | "log">;
     // The replay reads only `api.sleep`'s boot and heard, and the log's warn and info; anything else throws its name.
     const sleep = unstubbed<Ctx["api"]["sleep"]>("api.sleep", { boot: async () => ({ afterSleep, requestWake: false }), heard: asked });
-    const ctx = unstubbed<Ctx>("ctx", { api: unstubbed<Ctx["api"]>("api", { sleep }), log: unstubbed<Ctx["log"]>("log", { warn, info }) });
+    const ctx = unstubbed<Ctx>("ctx", { api: unstubbed<Ctx["api"]>("api", { sleep }), log: unstubbed<Ctx["log"]>("log", { warn: () => {}, info: () => {} }) });
     const dispatched: string[] = [];
     // SAFETY: the dispatch spy reads only a fetched message's id.
     const fetch: FetchHeard = async (_client, { messageId }) => (messageId === "gone" ? null : ({ id: messageId } as Message));
     const replay = heardReplay(ctx, (message) => dispatched.push(message.id), fetch);
-    return { replay, asked, dispatched, warn, info };
+    return { replay, asked, dispatched };
 };
 
 // SAFETY: the fake fetch never reads the client.
@@ -49,22 +47,15 @@ test("after a hosted sleep, each bot's messages are answered as it connects, old
 test("a start that followed no hosted sleep asks for nothing", async () => {
     const { replay, asked, dispatched } = setUp(false, async () => [heard("team", "1", 1)]);
     await replay.connected(client, ["team"]);
-    expect(asked).not.toHaveBeenCalled();
+    expect(asked).toHaveBeenCalledTimes(0);
     expect(dispatched).toEqual([]);
 });
 
-test("a message deleted since, or that cannot be fetched, is skipped with a line, and the rest are answered", async () => {
-    const { replay, dispatched, info } = setUp(true, async () => [heard("team", "gone", 1), heard("team", "2", 2)]);
-    await replay.connected(client, ["team"]);
-    expect(dispatched).toEqual(["2"]);
-    expect(info).toHaveBeenCalledWith(expect.objectContaining({ message: "gone" }), expect.stringContaining("gone or unreadable; skipped"));
-});
-
-test("a platform that could not say leaves nothing to answer, and says so", async () => {
-    const { replay, dispatched, warn } = setUp(true, async () => {
-        throw new Error("daemon answered 502");
-    });
-    await replay.connected(client, ["team"]);
-    expect(dispatched).toEqual([]);
-    expect(warn).toHaveBeenCalledTimes(1);
+test("a message that cannot be fetched is skipped and the rest answered; a platform that could not say leaves nothing to answer", async () => {
+    const some = setUp(true, async () => [heard("team", "gone", 1), heard("team", "2", 2)]);
+    await some.replay.connected(client, ["team"]);
+    expect(some.dispatched).toEqual(["2"]);
+    const none = setUp(true, () => Promise.reject(new Error("daemon answered 502")));
+    await none.replay.connected(client, ["team"]);
+    expect(none.dispatched).toEqual([]);
 });

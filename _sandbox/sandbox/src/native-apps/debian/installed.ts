@@ -79,7 +79,7 @@ export const appImageFolderOf = (places: AppImagePlaces, file: string, text: str
 };
 
 /** The listing whose desktop ids (or Flathub id) name this entry, and whether the entry is its main window. Pure. */
-export const listingOfEntry = (catalog: readonly CatalogApp[], id: string): { readonly listing: CatalogApp; readonly main: boolean } | undefined => {
+const listingOfEntry = (catalog: readonly CatalogApp[], id: string): { readonly listing: CatalogApp; readonly main: boolean } | undefined => {
     for (const listing of catalog) {
         const ids = listing.sandbox?.desktop ?? [];
         const at = ids.indexOf(id);

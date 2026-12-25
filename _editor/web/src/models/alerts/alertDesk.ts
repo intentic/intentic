@@ -7,7 +7,7 @@ import { type Alert, isOpenAlert, isSendingAlert } from "@intentic/sandbox-contr
 const ALERT_LAST_PART = 0.2;
 
 /** An alert this page sees for the first time rings only while it is this young: one met on opening the app has rung. */
-export const ALERT_NEWS_MS = 60_000;
+const ALERT_NEWS_MS = 60_000;
 
 /** With less than this left, typing asks for the sandbox's extra time (`hold`), so nothing is posted under the reader's hands. */
 export const ALERT_HOLD_UNDER_MS = 90_000;

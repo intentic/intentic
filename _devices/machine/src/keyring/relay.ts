@@ -26,6 +26,7 @@ import type {
 } from "@intentic/sandbox-contract/schemas/keyring";
 import { ORPCError } from "@orpc/server";
 import type { z } from "zod";
+import { sameSandbox } from "./flags.js";
 
 // The sync schemas' types, which the contract exports as schemas only.
 type SyncPair = z.infer<typeof KeyringSyncPairSchema>;
@@ -77,13 +78,6 @@ const ask = async <R extends KeyringRequest>(link: KeyringLink, request: R): Pro
 // rather than an empty answer it would act on. `data.code` is the keyring's refusal code.
 const refusedAsError = (answer: Refused): ORPCError<"SERVICE_UNAVAILABLE", { code: KeyringRefusalCode }> =>
     new ORPCError("SERVICE_UNAVAILABLE", { message: answer.refusal, data: { code: answer.code } });
-
-// Two hosts for one sandbox read the same: a trailing slash or a letter's case must not turn the sandbox's own item away.
-const sameSandbox = (a: string, b: string): boolean => {
-    const left = URL.parse(a);
-    const right = URL.parse(b);
-    return left !== null && right !== null && left.origin === right.origin && left.pathname.replace(/\/+$/u, "") === right.pathname.replace(/\/+$/u, "");
-};
 
 // The keyring's state and what is shared with this sandbox. A keyring that is not there, or not set up, is a reason in
 // words beside an empty list, never a failure: the sandbox shows it on the device's card.

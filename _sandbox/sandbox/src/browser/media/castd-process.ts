@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createBackoff, pollUntil } from "@intentic/base/async";
 import { untilReady } from "../events/until-ready.js";
 import { signalGroup } from "../../workload/process-group.js";
-import { spawnAs, type Workload } from "../../workload/workload-class.js";
+import { spawnAs } from "../../workload/workload-class.js";
 import { type Ask, castControl, type CastControl, type CropRect } from "./castd-control.js";
 import type { MediaKey } from "./media-token.js";
 
@@ -33,14 +33,12 @@ export interface CastdSpec {
     readonly maxSize?: { readonly width: number; readonly height: number } | undefined;
     // The PulseAudio source castd sends as sound (the window's sink's monitor, cast-audio.ts), on `server`.
     readonly audio?: { readonly source: string; readonly server: string } | undefined;
-    // The class the display's browser runs as, which castd shares: it is as essential to that window as its Chromium.
-    readonly workload?: Workload | undefined;
 }
 
 export interface CastdDeps {
     readonly dir: string;
     readonly binary: () => string | undefined;
-    readonly spawn: (workload: Workload, command: string, args: readonly string[], env: NodeJS.ProcessEnv, logPath: string) => ChildProcess;
+    readonly spawn: (command: string, args: readonly string[], env: NodeJS.ProcessEnv, logPath: string) => ChildProcess;
     readonly ask: Ask;
     // Whether castd's display still answers; a castd whose display is gone is not started again.
     readonly displayUp: (display: string) => Promise<boolean>;
@@ -80,10 +78,11 @@ export const pidFilesOnDisk: PidFiles = {
 
 // castd's stderr goes to a log beside its socket, replaced each start: the only account of a window whose picture
 // stopped, and a file outlives the daemon that started it, as castd does.
-export const spawnDetached: CastdDeps["spawn"] = (workload, command, args, env, logPath) => {
+export const spawnDetached: CastdDeps["spawn"] = (command, args, env, logPath) => {
     const log = openSync(logPath, "w", 0o600);
     try {
-        const child = spawnAs(workload, command, args, { detached: true, stdio: ["ignore", "ignore", log], env });
+        // The class the display's browser runs as: castd is as essential to that window as its Chromium.
+        const child = spawnAs({ class: "service" }, command, args, { detached: true, stdio: ["ignore", "ignore", log], env });
         // Seen as the exit that follows: a binary that cannot run is a castd that never answered.
         child.on("error", () => undefined);
         child.unref();
@@ -338,7 +337,8 @@ export class CastdProcess {
         this.restartTimer = setTimeout(() => {
             this.restartTimer = undefined;
             void this.deps.displayUp(this.spec.display).then((up) => {
-                if (this.stopped) {
+                // A crop moved meanwhile started one already (applyCrop): a second would run beside it untracked.
+                if (this.stopped || this.child !== undefined) {
                     return;
                 }
                 if (up) {
@@ -366,12 +366,14 @@ export class CastdProcess {
             this.readyNow = Promise.resolve(false);
             return;
         }
+        clearTimeout(this.restartTimer);
+        this.restartTimer = undefined;
         const args = castdArgs({ ...this.spec, framing: this.framingNow }, this.session, this.socket, this.deps.mediaKey().path, {
             recordDir: this.deps.recordDir,
             notBefore: this.deps.droppedAt(),
         });
         const startedAt = Date.now();
-        const started = this.deps.spawn(this.spec.workload ?? { class: "service" }, binary, args, this.environment(), join(this.deps.dir, `${this.session}.log`));
+        const started = this.deps.spawn(binary, args, this.environment(), join(this.deps.dir, `${this.session}.log`));
         this.child = started;
         this.pid = started.pid;
         if (started.pid !== undefined) {
@@ -400,7 +402,6 @@ export class CastdProcess {
                 return up;
             }
             if (up) {
-                this.backoff.reset();
                 this.announce();
             } else {
                 this.deps.log({ session: this.session, display: this.spec.display }, "castd: did not answer in time");

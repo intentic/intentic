@@ -8,15 +8,14 @@ import { z } from "zod";
 import type { RpcMessage } from "../../../agent/tools/turn-mounts.js";
 import { browserOutputDir } from "../../cast/browser-artifacts.js";
 import { displayOf, releaseDisplay } from "../../cast/display.js";
+import { ownDisplays } from "../../cast/own-displays.testing.js";
 import { type BrowserRouter, createBrowserRouter } from "../browser-router.js";
 import { ANONYMOUS_BROWSER_SERVER, browserToolSchemas, prepareBrowserOwner } from "../browser-tools.js";
 
 // The credential-free browser acting on what a screenshot shows, end to end through the real @playwright/mcp backend:
-// the coordinate tools are listed, a point read off a screenshot is where a click lands on a canvas (at a pixel ratio
+// a point read off a screenshot is where a click lands on a canvas (at a pixel ratio
 // of 2 as at 1), and a numbered screenshot's legend names refs and centres that click the elements they say, inside an
 // iframe too, without the page's DOM being touched. Needs Chromium and Xvfb; skipped without them.
-
-const VISION_TOOLS = ["browser_mouse_click_xy", "browser_mouse_move_xy", "browser_mouse_drag_xy", "browser_mouse_down", "browser_mouse_up", "browser_mouse_wheel"];
 
 // A canvas at 50,80 with a red square drawn at 90..110 × 50..70 of it: its centre is page pixel 150,140.
 const CANVAS_PAGE = `<!doctype html><title>canvas</title>
@@ -41,7 +40,6 @@ const FORM_PAGE = `<!doctype html><title>form</title>
 
 const BlockSchema = z.looseObject({ type: z.string(), text: z.string().optional(), data: z.string().optional() });
 const ResultSchema = z.object({ content: z.array(BlockSchema), isError: z.boolean().optional() });
-const ToolListSchema = z.object({ tools: z.array(z.looseObject({ name: z.string(), description: z.string().optional(), inputSchema: z.looseObject({ properties: z.record(z.string(), z.unknown()) }) })) });
 
 const textOf = (answer: RpcMessage | undefined): string =>
     ResultSchema.parse(answer?.result)
@@ -123,9 +121,10 @@ beforeAll(async () => {
     await handle({ method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } } });
 });
 
+ownDisplays();
+
 // The display is released once the backend's process has gone, which is after close() returns: waited for, so this
-// process does not end before the release it deferred, leaving an X server behind. An adopted display (another
-// process's `web`) is only forgotten, never stopped (display.ts releaseDisplay).
+// process does not end before the release it deferred, leaving an X server behind.
 afterAll(async () => {
     router?.close();
     server?.close();
@@ -138,19 +137,6 @@ afterAll(async () => {
         },
         { timeout: 5_000 },
     );
-});
-
-test("the web browser lists the coordinate tools, and a screenshot that says it can be acted on and numbered", async () => {
-    if (router === undefined) {
-        return;
-    }
-    const { tools } = ToolListSchema.parse((await handle({ method: "tools/list" }))?.result);
-    const names = tools.map((tool) => tool.name);
-    expect(names).toEqual(expect.arrayContaining(VISION_TOOLS));
-    const screenshot = tools.find((tool) => tool.name === "browser_take_screenshot");
-    expect(screenshot?.description).not.toContain("can't perform actions");
-    expect(screenshot?.description).toContain("browser_mouse_click_xy");
-    expect(screenshot?.inputSchema.properties["annotate"]).toMatchObject({ type: "boolean" });
 });
 
 test("a point read off a screenshot is where a click lands on a canvas, at a pixel ratio of 2 as at 1", async () => {

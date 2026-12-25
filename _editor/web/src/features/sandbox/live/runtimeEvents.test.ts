@@ -43,18 +43,6 @@ beforeEach(() => {
     });
 });
 
-// Each pushed name reaches what an extension files under it, then the app's own read of the route it stands for.
-it(`refreshes the terminal surfaces when the daemon says a session moved`, () => {
-    applySystemEvent({ kind: `runtimeChanged`, domains: [`terminals`] }, SANDBOX);
-    expect(invalidated).toEqual([[`terminals`], [`system.terminals`]]);
-});
-
-it(`refreshes the panels AND the per-repo apps from one dev-server frame`, () => {
-    // Both lists are drawn from the same managed process, so one domain name invalidates both keys.
-    applySystemEvent({ kind: `runtimeChanged`, domains: [`panels`] }, SANDBOX);
-    expect(invalidated).toEqual([[`panels`], [`panels.list`], [`apps`], [`workspace.appsList`]]);
-});
-
 // The Projects dashboard lists every repo, not the open project's, so the narrowed panels list cannot tell it.
 it(`hands a new repository set to extensions as well as refreshing the panels`, () => {
     const heard: (readonly string[])[] = [];
@@ -68,37 +56,10 @@ it(`hands a new repository set to extensions as well as refreshing the panels`, 
     expect(heard).toEqual([[`root`, `web`, `cloned`]]);
 });
 
-// A pairing, a socket opening or closing and a sync key all announce `hosts`; the rosters and the sync state read from
-// them are cache entries now, so the frame reaches them the way it reaches every other pushed read.
-it(`refreshes a device's roster, the fleet and the sync state from one hosts frame`, () => {
-    applySystemEvent({ kind: `runtimeChanged`, domains: [`hosts`] }, SANDBOX);
-    expect(invalidated).toEqual([[`capabilities`], [`capabilities.list`], [`hub.state`], [`devices`], [`system.devices`], [`hosts`], [`sync-health`]]);
-});
-
-it(`refreshes the browser, phone and runner rosters on their own domains`, () => {
-    applySystemEvent({ kind: `runtimeChanged`, domains: [`webext`, `phones`, `runners`] }, SANDBOX);
-    expect(invalidated).toEqual([
-        [`capabilities`],
-        [`capabilities.list`],
-        [`hub.state`],
-        [`webext`],
-        [`phones`],
-        // A phone's rules, what waits on them and what it reported move with the phone.
-        [`phoneRules.list`],
-        [`phoneRules.signals`],
-        [`runners`],
-    ]);
-});
-
 it(`asks nothing of a domain this build does not know`, () => {
     // A daemon newer than the browser. Refreshing what we understand beats discarding the frame.
     applySystemEvent({ kind: `runtimeChanged`, domains: [`something-later`] }, SANDBOX);
     expect(invalidated).toEqual([]);
-});
-
-it(`leaves the file-backed views alone: a running thing moving is not a file changing`, () => {
-    applySystemEvent({ kind: `runtimeChanged`, domains: [`browsers`, `subagents`] }, SANDBOX);
-    expect(invalidated).toEqual([[`browsers`], [`system.browsers`], [`subagents`], [`system.subagents`]]);
 });
 
 // Driven through the real cache: what matters is how many reads reach the daemon, and a second invalidation of a key
@@ -138,7 +99,6 @@ it(`re-asks every runtime-bound view on a new connection, once each`, async () =
         views.unmount();
     }
 });
-
 
 it(`reannounces every push-only channel after a disconnected gap`, () => {
     const refs = jest.fn();

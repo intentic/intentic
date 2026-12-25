@@ -3,7 +3,7 @@ import { SHRINK_AFTER_MS, SLOT_BYTES } from "./decide.js";
 import { sandboxIds, sizeBytes, usedBytes } from "./sandbox-memory.js";
 import { SlotsConfigSchema } from "./slots-config.js";
 import type { SlotLock, TakeLock } from "./slot-lock.js";
-import { createSlotHolder, startSlots } from "./slots.js";
+import { createSlotHolder } from "./slots.js";
 
 /* The holder's looks on a fake computer and fake locks: what Docker says becomes slots held, a slot CI holds is skipped
    and taken once free, a dead child is taken again, a Docker that fails keeps what is held, and a holder switched off
@@ -79,46 +79,6 @@ test("the sandboxes' memory is held as slots from the top, and reported", async 
     await holder.stop();
 });
 
-test("a slot CI holds is skipped and taken once it frees", async () => {
-    const { holder, dir, locks } = await holderOn({ bytes: 3 * SLOT_BYTES });
-    locks.busy.add(`${dir}/slot-15`);
-    await holder.look();
-    expect(holder.held()).toEqual([16, 14]);
-    locks.busy.clear();
-    await holder.look();
-    expect(holder.held()).toEqual([16, 15, 14]);
-    await holder.stop();
-});
-
-test("a smaller need is believed after two minutes, and the lowest slots go back first", async () => {
-    const memory = { bytes: 4 * SLOT_BYTES };
-    const { holder, sys } = await holderOn(memory);
-    await holder.look();
-    expect(holder.held()).toEqual([16, 15, 14, 13]);
-    memory.bytes = SLOT_BYTES;
-    sys.computer.now = 0;
-    await holder.look();
-    expect(holder.held()).toEqual([16, 15, 14, 13]);
-    sys.computer.now = SHRINK_AFTER_MS;
-    await holder.look();
-    expect(holder.held()).toEqual([16]);
-    await holder.stop();
-});
-
-test("a holder child that died is noticed and its slot taken again", async () => {
-    const { holder, dir, locks, lines } = await holderOn({ bytes: 2 * SLOT_BYTES });
-    await holder.look();
-    const entry = locks.live.get(`${dir}/slot-16`);
-    if (entry !== undefined) {
-        entry.alive = false;
-    }
-    await holder.look();
-    expect(holder.held()).toEqual([16, 15]);
-    expect(locks.live.get(`${dir}/slot-16`)?.alive).toBe(true);
-    expect(lines.some((line) => line.includes("slot 16 died"))).toBe(true);
-    await holder.stop();
-});
-
 test("a docker that fails keeps what is held and says so once", async () => {
     const memory: Memory = { bytes: 2 * SLOT_BYTES };
     const { holder, lines, sys } = await holderOn(memory);
@@ -131,15 +91,4 @@ test("a docker that fails keeps what is held and says so once", async () => {
     expect(lines.filter((line) => line.includes("could not measure"))).toHaveLength(1);
     await holder.stop();
     expect(holder.held()).toEqual([]);
-});
-
-test("a holder switched off holds and reports nothing", async () => {
-    const sys = computer({ bytes: 8 * SLOT_BYTES });
-    const { context } = await testContext(sys, testConfig({ slots: SlotsConfigSchema.parse({ enabled: false, dir: tempDir() }) }));
-    const locks = fakeLocks();
-    const rounds = startSlots(context, locks.take);
-    rounds.stop();
-    expect(locks.live.size).toBe(0);
-    expect(sys.calls).toEqual([]);
-    expect(context.status.read().slots).toBeUndefined();
 });

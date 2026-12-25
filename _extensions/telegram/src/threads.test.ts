@@ -1,5 +1,5 @@
 import type { TelegramMessage } from "./client.js";
-import { decodeThread, encodeThread, routeOf, type StoredThreads, THREAD_MEMORY_MAX, threadMemory } from "./threads.js";
+import { routeOf, type StoredThreads, type TelegramRoute, THREAD_MEMORY_MAX, threadMemory } from "./threads.js";
 
 // Where a Telegram message's conversation lives: a private chat, or a request's reply chain in a group.
 
@@ -8,28 +8,14 @@ const group = { id: -100123, type: "supergroup", title: "eng" };
 
 const message = (over: Partial<TelegramMessage> = {}): TelegramMessage => ({ message_id: 11, chat: group, date: 0, from: { id: 42 }, text: "hi", ...over });
 
-test("a thread id carries its root and, in a forum, its topic, and reads back the same", () => {
-    expect(encodeThread({ root: 11 })).toBe("11");
-    expect(encodeThread({ root: 11, topic: 5 })).toBe("5/11");
-    expect(decodeThread("5/11")).toEqual({ root: 11, topic: 5 });
-    expect(decodeThread("11")).toEqual({ root: 11 });
-    expect(decodeThread("C1/11")).toBeUndefined();
-});
-
-test("a private chat is one conversation, always addressed", () => {
-    expect(routeOf(message({ chat: { id: 42, type: "private" } }), ours, threadMemory())).toEqual({ addressed: true });
-});
-
-test("in a group a mention roots a chain at itself, inside its forum topic, and points replies at itself", () => {
-    expect(routeOf(message({ text: "@acme_bot look" }), ours, threadMemory())).toEqual({ addressed: true, thread: "11", anchor: 11 });
-    expect(routeOf(message({ text: "@acme_bot look", message_thread_id: 5, is_topic_message: true }), ours, threadMemory())).toEqual({
-        addressed: true,
-        thread: "5/11",
-        anchor: 11,
-        topic: 5,
-    });
-    // A plain message in the group is not for us, and belongs to no thread.
-    expect(routeOf(message(), ours, threadMemory())).toEqual({ addressed: false, anchor: 11 });
+test.each<[string, Partial<TelegramMessage>, TelegramRoute]>([
+    ["a private chat is one conversation, always addressed", { chat: { id: 42, type: "private" } }, { addressed: true }],
+    ["a plain message in a group is not for us, and belongs to no thread", {}, { addressed: false, anchor: 11 }],
+    ["a mention, in any case, roots a chain at itself", { text: "hey @ACME_bot look" }, { addressed: true, thread: "11", anchor: 11 }],
+    ["a command naming the bot does too, inside its forum topic", { text: "/status@acme_bot", message_thread_id: 5, is_topic_message: true }, { addressed: true, thread: "5/11", anchor: 11, topic: 5 }],
+    ["a reply to somebody else is not for us", { reply_to_message: message({ message_id: 9 }) }, { addressed: false, anchor: 11 }],
+])("%s", (_, over, route) => {
+    expect(routeOf(message(over), ours, threadMemory())).toEqual(route);
 });
 
 test("a reply into a remembered chain joins it without a mention; one to a forgotten post of ours roots there", () => {

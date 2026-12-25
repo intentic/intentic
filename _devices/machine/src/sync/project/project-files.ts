@@ -27,7 +27,7 @@ export type ChangeKind = ProjectChangeKind;
 export type ProjectChange = Readonly<Omit<PrintedChange, "conflict">> & { readonly held?: string };
 
 // The first this many changes are listed; the rest are counted out as `truncated`.
-export const CHANGES_MAX = 5_000;
+const CHANGES_MAX = 5_000;
 
 // Mutagen's own scratch files (staging, atomic writes, capability probes) carry this prefix and it never syncs them; a
 // listing taken mid-cycle must not offer one either.
@@ -55,7 +55,7 @@ const runExpression = (run: string): string =>
 const noTraversal = (pattern: string): boolean => pattern.split("/").every((segment) => segment !== "." && segment !== "..");
 
 // The pattern as a regular expression over a whole relative path, which the sandbox's walk runs as it is (project-remote.ts).
-export const ignoreExpression = (pattern: string): string => {
+const ignoreExpression = (pattern: string): string => {
     if (DEEP_PATH.test(pattern) && noTraversal(pattern)) {
         return `(?:^|/)${runExpression(pattern.slice("**/".length))}(?:/|$)`;
     }

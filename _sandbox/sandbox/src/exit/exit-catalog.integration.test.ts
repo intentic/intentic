@@ -1,9 +1,8 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ExitConfigSchema } from "@intentic/sandbox-contract/schemas/exit";
+import { ExitConfigSchema, TOR_EXIT_COUNTRIES, VPNGATE_EXIT_COUNTRIES } from "@intentic/sandbox-contract/schemas/exit";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
-import { TOR_FALLBACK, VPNGATE_FALLBACK } from "./exit-countries.js";
 import { catalogPath } from "./exit-paths.js";
 import { torDriver } from "./tor.js";
 import { vpngateDriver } from "./vpngate.js";
@@ -35,8 +34,8 @@ test("a malformed cache inside its TTL reads as nothing cached, so the baked lis
     offline();
     await writeFile(catalogPath("tor"), JSON.stringify({ at: Date.now(), countries: "garbage" }));
     await writeFile(catalogPath("vpngate"), JSON.stringify({ at: Date.now(), servers: [{ host: 1 }] }));
-    expect(await torDriver.catalog("berlin", TOR)).toEqual({ countries: TOR_FALLBACK, live: false });
-    expect(await vpngateDriver.catalog("tokyo", VPNGATE)).toEqual({ countries: VPNGATE_FALLBACK, live: false });
+    expect(await torDriver.catalog("berlin", TOR)).toEqual({ countries: TOR_EXIT_COUNTRIES, live: false });
+    expect(await vpngateDriver.catalog("tokyo", VPNGATE)).toEqual({ countries: VPNGATE_EXIT_COUNTRIES, live: false });
 });
 
 test("a fresh catalog is written atomically, 0600, under its provider's key, and served from there inside its TTL", async () => {

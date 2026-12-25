@@ -6,7 +6,7 @@ import { inSetup, provided } from "../../testing/inSetup";
 import { receiveDesktopShown } from "../../workbench/window/onScreen";
 import { MESSAGES_API, type MessagesApi } from "./messagesApi";
 import { showTimeline, startMessageReads } from "./messageReads";
-import { chatList, findPartners, firstUnreadOf, replyThread, takesMessages, timelineOf, unreadThreadsOf } from "./conversations";
+import { chatList, firstUnreadOf, replyThread, takesMessages, timelineOf, unreadThreadsOf } from "./conversations";
 
 // The Messages page as a messenger: one row per contact, the most recent first, and one timeline per contact merging its
 // threads and the tasks it handed this sandbox.
@@ -99,11 +99,6 @@ describe(`chatList`, () => {
         expect(list.partners[0]?.last?.preview).toBe(`said at 300`);
     });
 
-    it(`keeps a conversation with a sender that is no contact`, () => {
-        const list = chatList([], [summary(`t1`, `legacy-box`, 50, { contactName: `Old box` })], []);
-        expect(list.partners).toMatchObject([{ id: `legacy-box`, name: `Old box`, contact: undefined, gone: true, lastAt: 50 }]);
-    });
-
     it(`calls nobody gone until the contacts are read, and leaves each one open to write to`, () => {
         const threads = [summary(`t1`, `alpha`, 50), summary(`t2`, `removed`, 40)];
         const standing = (contacts: readonly S2sContact[] | undefined) =>
@@ -136,15 +131,6 @@ describe(`chatList`, () => {
     });
 });
 
-describe(`findPartners`, () => {
-    it(`matches the name or the address, ignoring case`, () => {
-        const { partners } = chatList([contact(`alpha`), contact(`beta`, { name: `Research` })], [], []);
-        expect(findPartners(partners, `RESEAR`).map((partner) => partner.id)).toEqual([`beta`]);
-        expect(findPartners(partners, `alpha.example`).map((partner) => partner.id)).toEqual([`alpha`]);
-        expect(findPartners(partners, `  `)).toHaveLength(2);
-    });
-});
-
 describe(`timelineOf`, () => {
     it(`merges threads by time, with a topic line where a thread with a subject takes over`, () => {
         const plain = thread(`t1`, [message(`t1`, `in`, NOON), message(`t1`, `out`, NOON + 30 * MIN)]);
@@ -160,19 +146,12 @@ describe(`timelineOf`, () => {
         ]);
     });
 
-    it(`heads a thread without a subject only where it follows one with`, () => {
-        const plain = thread(`t1`, [message(`t1`, `in`, NOON), message(`t1`, `in`, NOON + 20 * MIN)]);
-        const topical = thread(`t2`, [message(`t2`, `in`, NOON + 10 * MIN)], `Invoices`);
-        const topics = timelineOf([plain, topical], []).flatMap((entry) => (entry.kind === `topic` ? [entry.subject] : []));
-        expect(topics).toEqual([`Invoices`, undefined]);
-    });
-
     it(`places a task at the moment it was asked, breaking the run around it`, () => {
         const entries = timelineOf([thread(`t1`, [message(`t1`, `in`, NOON), message(`t1`, `in`, NOON + 2 * MIN)])], [task(`c1`, `r1`, NOON + MIN)]);
         expect(entries.map((entry) => (entry.kind === `message` ? [entry.kind, entry.opens] : [entry.kind]))).toEqual([[`day`], [`message`, true], [`task`], [`message`, true]]);
     });
 
-    it(`opens a new run on another side, another sender, or ten minutes later`, () => {
+    it(`opens a new run on another side, another sender, or ten minutes later, and closes the one before`, () => {
         const agent = { kind: `conversation`, id: `brave-otter` } as const;
         const entries = timelineOf(
             [
@@ -186,12 +165,13 @@ describe(`timelineOf`, () => {
             ],
             [],
         );
-        expect(entries.flatMap((entry) => (entry.kind === `message` ? [entry.opens] : []))).toEqual([true, false, true, true, true]);
-    });
-
-    it(`closes a run at its last message, where how it stands is said`, () => {
-        const entries = timelineOf([thread(`t1`, [message(`t1`, `out`, NOON), message(`t1`, `out`, NOON + MIN), message(`t1`, `in`, NOON + 2 * MIN)])], []);
-        expect(entries.flatMap((entry) => (entry.kind === `message` ? [entry.closes] : []))).toEqual([false, true, true]);
+        expect(entries.flatMap((entry) => (entry.kind === `message` ? [[entry.opens, entry.closes]] : []))).toEqual([
+            [true, false],
+            [false, true],
+            [true, true],
+            [true, true],
+            [true, true],
+        ]);
     });
 
     it(`names what a message answers, unless that is the one right above it`, () => {
@@ -211,12 +191,6 @@ describe(`timelineOf`, () => {
         expect(kinds(second.id)).toEqual([[`day`], [`message`, true], [`unread`], [`message`, true]]);
         expect(kinds(first.id)).toEqual([[`day`], [`message`, true], [`message`, false]]);
         expect(kinds(undefined)).toEqual([[`day`], [`message`, true], [`message`, false]]);
-    });
-
-    it(`parts a thread without a subject from one with by the day or the unread line already between them`, () => {
-        const plain = message(`t1`, `in`, NOON + 10 * MIN);
-        const threads = [thread(`t2`, [message(`t2`, `in`, NOON)], `Invoices`), thread(`t1`, [plain])];
-        expect(timelineOf(threads, [], plain.id).map((entry) => entry.kind)).toEqual([`day`, `topic`, `message`, `unread`, `message`]);
     });
 
     it(`heads each day, and says which sent messages were read`, () => {

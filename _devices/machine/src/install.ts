@@ -111,7 +111,7 @@ const currentCheckPath = join(baseDir, "setup-current.json");
 
 const CurrentCheckSchema = z.object({ version: z.string(), at: z.number() });
 
-export const realSelfUpdateIo = (out: Log): SelfUpdateIo => ({
+const realSelfUpdateIo = (out: Log): SelfUpdateIo => ({
     installed: MACHINE_VERSION,
     installedAgent: runningAsInstalledAgent,
     upgrade: async () => await upgradeHereToMachine(out),

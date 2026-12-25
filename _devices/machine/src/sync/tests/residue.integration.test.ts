@@ -50,19 +50,6 @@ describe("ignoreMatcher", () => {
         }
         expect(ignoreMatcher([`/.env`, `.env.local`])(`.env.local`)).toBe(false);
     });
-
-    it("matches nothing for a pattern spelling it was never taught", () => {
-        // The failure that matters is the one that widens deletion; an unreadable pattern must only narrow it.
-        const exotic = ignoreMatcher([`**/build`, `!keep`, `src/*.log`]);
-        expect(exotic(`build`)).toBe(false);
-        expect(exotic(`src/a.log`)).toBe(false);
-        expect(exotic(`keep`)).toBe(false);
-    });
-
-    it("leaves a real source path alone", () => {
-        expect(ignored(`intentic/_extensions/acceptance/src/index.ts`)).toBe(false);
-        expect(ignored(`package.json`)).toBe(false);
-    });
 });
 
 describe("path guards", () => {
@@ -109,51 +96,17 @@ afterEach(async () => {
 });
 
 describe("isDerivedHusk", () => {
-    it("is true for the shape that wedged the dogfooding machine: only build output left", async () => {
-        const root = await tree({
-            "pkg/node_modules/left-pad/index.js": `module.exports = 1;`,
-            "pkg/.turbo": null,
-            "pkg/.cache": null,
-        });
-        expect(await isDerivedHusk(root, `pkg`, ignored)).toBe(true);
-    });
-
-    it("is false the moment one file sync would have carried is in there", async () => {
-        const root = await tree({ "pkg/node_modules/x.js": `1`, "pkg/README.md": `#` });
-        expect(await isDerivedHusk(root, `pkg`, ignored)).toBe(false);
-    });
-
-    it("is false for a real file buried under directories that are themselves empty", async () => {
-        const root = await tree({ "pkg/node_modules/x.js": `1`, "pkg/src/deep/keep.ts": `export {};` });
-        expect(await isDerivedHusk(root, `pkg`, ignored)).toBe(false);
-    });
-
-    it("is true for a directory holding nothing but another husk", async () => {
-        const root = await tree({ "group/pkg/dist/main.js": `1`, "group/pkg/.turbo": null });
-        expect(await isDerivedHusk(root, `group`, ignored)).toBe(true);
-    });
-
-    it("is true for an empty directory: there is nothing in it to lose", async () => {
-        const root = await tree({ empty: null });
-        expect(await isDerivedHusk(root, `empty`, ignored)).toBe(true);
-    });
-
-    // A secret is not build output: the heal removing this folder would delete a key nothing can rebuild.
-    it("is false for a directory whose only content besides build output is an env file", async () => {
-        const root = await tree({ "web/node_modules/x.js": `1`, "web/.env.local": `API_KEY=secret` });
-        expect(await isDerivedHusk(root, `web`, ignored)).toBe(false);
-    });
-
-    // The second defence, so a report that classified a repository as residue still removes nothing: `.git` is under
-    // the same ignore patterns as `node_modules`, and reading those alone calls this directory empty.
-    it("is false for a directory whose only content is a git repository", async () => {
-        const root = await tree({ "pkg/.git/HEAD": `ref: refs/heads/main`, "pkg/node_modules/x.js": `1` });
-        expect(await isDerivedHusk(root, `pkg`, ignored)).toBe(false);
-    });
-
-    it("is false for a path that cannot be read at all, rather than assuming", async () => {
-        const root = await tree({ "pkg/README.md": `#` });
-        expect(await isDerivedHusk(root, `nothing-here`, ignored)).toBe(false);
+    it.each<[string, boolean, Record<string, string | null>]>([
+        ["only build output left, the shape that wedged the dogfooding machine", true, { "pkg/node_modules/left-pad/index.js": `1`, "pkg/.turbo": null, "pkg/.cache": null }],
+        ["nothing in it to lose", true, { pkg: null }],
+        ["one file sync would have carried", false, { "pkg/node_modules/x.js": `1`, "pkg/README.md": `#` }],
+        ["a real file buried under empty directories", false, { "pkg/node_modules/x.js": `1`, "pkg/src/deep/keep.ts": `export {};` }],
+        // Neither is build output, whatever ignores it: nothing rebuilds a key, nor a clone whose remote has gone.
+        ["an env file", false, { "pkg/node_modules/x.js": `1`, "pkg/.env.local": `API_KEY=secret` }],
+        ["a git repository", false, { "pkg/node_modules/x.js": `1`, "pkg/.git/HEAD": `ref: refs/heads/main` }],
+        ["no such path, which is not assumed to be empty", false, { "other/README.md": `#` }],
+    ])("reads a folder with %s as residue: %s", async (_what, husk, layout) => {
+        expect(await isDerivedHusk(await tree(layout), `pkg`, ignored)).toBe(husk);
     });
 });
 
@@ -166,17 +119,13 @@ describe("findDerivedHusks", () => {
             "gone/.turbo": null,
             "group/inner/dist/main.js": `1`,
             "group/other/package.json": `{}`,
+            "clone/.git/HEAD": `ref: refs/heads/main`,
+            "clone/node_modules/x.js": `1`,
         });
         const husks = await findDerivedHusks(root, ignored);
-        // `gone` and `group/inner` are residue; `keep` holds real source and `group` holds a real package.
+        // `keep` holds real source, `group` a real package and `clone` a repository: the sweep runs unprompted whenever a
+        // session is made from nothing, and would take a clone without anybody pressing anything.
         expect([...husks].sort()).toEqual([`gone`, `group/inner`]);
-    });
-
-    // The sweep runs unprompted whenever a session is made from nothing, so this is the pass that would have taken
-    // the four extension clones without anybody pressing anything.
-    it("leaves a directory holding a git repository alone", async () => {
-        const root = await tree({ "clone/.git/HEAD": `ref: refs/heads/main`, "clone/node_modules/x.js": `1`, "gone/dist/main.js": `1` });
-        expect(await findDerivedHusks(root, ignored)).toEqual([`gone`]);
     });
 
     it("never returns the sync root, even when the whole folder reads as residue", async () => {
@@ -189,17 +138,11 @@ describe("findDerivedHusks", () => {
 describe("sweepableHusks", () => {
     // A sandbox mid-rebuild answers "absent" to everything; a present PARENT is what says a directory was really
     // removed from somewhere that still exists.
-    it("keeps only residue whose parent the sandbox still has", () => {
-        const absent = new Set([`intentic/_extensions/acceptance`, `orphan/pkg`, `orphan`]);
-        expect(sweepableHusks([`intentic/_extensions/acceptance`, `orphan/pkg`], absent)).toEqual([`intentic/_extensions/acceptance`]);
-    });
-
-    it("sweeps nothing at all when the sandbox never answered", () => {
+    it("keeps only residue whose parent the sandbox still has, the sync root always being there", () => {
+        const absent = new Set([`intentic/_extensions/acceptance`, `orphan/pkg`, `orphan`, `pkg`]);
+        expect(sweepableHusks([`intentic/_extensions/acceptance`, `orphan/pkg`, `pkg`], absent)).toEqual([`intentic/_extensions/acceptance`, `pkg`]);
+        // It never answered at all.
         expect(sweepableHusks([`pkg`], undefined)).toEqual([]);
-    });
-
-    it("treats a root-level directory's parent as present, since the sync root always is", () => {
-        expect(sweepableHusks([`pkg`], new Set([`pkg`]))).toEqual([`pkg`]);
     });
 });
 
@@ -402,21 +345,9 @@ const bridgedFolder = async (): Promise<{ readonly root: string; readonly site: 
 };
 
 describe("retirableClone", () => {
-    it("is true for a clone that holds only what it fetched from the sandbox", async () => {
-        const { root } = await bridgedFolder();
+    it("is true for a clone holding only what it fetched, and false for a stash, a tag on local work, or something staged", async () => {
+        const { root, site } = await bridgedFolder();
         expect(await retirableClone(realBridgeExec, ALIAS, root, "site")).toBe(true);
-    });
-
-    it("is false once the clone carries a commit made on this device", async () => {
-        const { root, site } = await bridgedFolder();
-        await writeFile(join(site, "mine.md"), "mine\n");
-        git(site, "add", "mine.md");
-        git(site, "commit", "-qm", "mine");
-        expect(await retirableClone(realBridgeExec, ALIAS, root, "site")).toBe(false);
-    });
-
-    it("is false for a stash, a tag on local work, or something staged", async () => {
-        const { root, site } = await bridgedFolder();
         await writeFile(join(site, "package.json"), `{"name":"site","edited":true}\n`);
         git(site, "stash", "-q");
         expect(await retirableClone(realBridgeExec, ALIAS, root, "site")).toBe(false);

@@ -1,4 +1,7 @@
+import type { ExitObservation } from "@intentic/sandbox-contract/schemas/exit";
 import { interfaceAddress } from "../tunnel/net-probe.js";
+import type { ExitProbe } from "./exit-driver.js";
+import { observeThroughAddress } from "./exit-observe.js";
 import { exitInterface, exitProxyPort } from "./exit-paths.js";
 import { awaitInterfaceAddress, bareAddress, installExitRoute, removeExitRoute } from "./exit-routing.js";
 import { type SocksHandle, startSocks } from "./exit-socks.js";
@@ -9,6 +12,7 @@ import { type SocksHandle, startSocks } from "./exit-socks.js";
 
 // Not the tunnel's pushed resolver (the relay operator's own); queried from the tunnel address, so they see it.
 const PUBLIC_RESOLVERS = ["1.1.1.1", "8.8.8.8", "9.9.9.9"] as const;
+const tunnelResolver = (address: string) => ({ servers: PUBLIC_RESOLVERS, localAddress: address });
 
 // Shorter than the dial timeout: by now the client already reported success, so only the address is outstanding.
 const ADDRESS_TIMEOUT_MS = 30_000;
@@ -31,7 +35,7 @@ export const ensureProxy = async (id: string): Promise<string> => {
     const handle = await startSocks({
         port: exitProxyPort(id),
         localAddress: address,
-        resolver: { servers: PUBLIC_RESOLVERS, localAddress: address },
+        resolver: tunnelResolver(address),
     });
     proxies.set(id, handle);
     return address;
@@ -45,10 +49,27 @@ export const dropProxy = async (id: string): Promise<void> => {
     await removeExitRoute(id);
 };
 
-// The tunnel's current address, or undefined once the interface is gone; used by a driver's `observe`.
-export const tunnelAddress = async (id: string): Promise<string | undefined> => {
+// The tunnel's current address, or undefined once the interface is gone.
+const tunnelAddress = async (id: string): Promise<string | undefined> => {
     const address = await interfaceAddress(exitInterface(id));
     return address === undefined ? undefined : bareAddress(address);
 };
 
-export const tunnelResolver = (address: string) => ({ servers: PUBLIC_RESOLVERS, localAddress: address });
+// Where an exit whose client is alive stands.
+export const probeTunnel = async (id: string): Promise<ExitProbe> => {
+    const name = exitInterface(id);
+    if ((await tunnelAddress(id)) === undefined) {
+        return { state: "starting", interface: name };
+    }
+    // Client up and addressed but no proxy bound means a restart happened under a live tunnel; reported as starting
+    // until the boot restore's ensureProxy closes the gap.
+    return proxyBound(id) ? { state: "up", interface: name } : { state: "starting", interface: name, detail: "re-publishing the proxy" };
+};
+
+export const observeTunnel = async (id: string): Promise<ExitObservation> => {
+    const address = await tunnelAddress(id);
+    if (address === undefined) {
+        throw new Error(`${id} has no tunnel address, so there is nothing to check.`);
+    }
+    return await observeThroughAddress(address, tunnelResolver(address));
+};

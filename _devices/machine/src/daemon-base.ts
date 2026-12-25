@@ -54,7 +54,7 @@ const ProbeAnswerSchema = z.object({ sandboxId: z.string().optional().catch(unde
 // challenge each time, so an answer seen once is worth nothing again. Every failure (nothing listening, wrong daemon,
 // a daemon from before the proof, mid-boot, hung socket, bad body) collapses to false: they all mean the same thing,
 // try the next address.
-export const probeDaemonBase = async (base: string, expectedId: string, token: string, fetchImpl: FetchImpl = fetch): Promise<boolean> => {
+const probeDaemonBase = async (base: string, expectedId: string, token: string, fetchImpl: FetchImpl): Promise<boolean> => {
     const digest = credentialDigest(token);
     const challenge = randomBytes(32).toString("hex");
     const query = new URLSearchParams({ [PROOF_CHALLENGE_PARAM]: challenge, [PROOF_KEY_PARAM]: proofKeyOf(digest) });
@@ -78,23 +78,13 @@ export interface DaemonBase {
     readonly local: boolean;
 }
 
-// First candidate that proves itself the sandbox's daemon for `token`, the credential the caller is about to send it;
-// the floor last and taken on trust (never probed). With no token there is nothing to prove with, so the answer is the
-// floor. Every probe failure is absorbed, so this cannot reject.
+// The loopback shortcut when it proves itself the sandbox's daemon for `token`, the credential the caller is about to send
+// it; else the public address, taken on trust (never probed). Every probe failure is absorbed, so this cannot reject.
 export const resolveDaemonBase = async (sandboxUrl: string, token: string | undefined, fetchImpl: FetchImpl = fetch): Promise<DaemonBase> => {
-    const candidates = candidateBases(sandboxUrl);
-    const expected = daemonIdOf(sandboxUrl);
-    for (const [index, candidate] of candidates.entries()) {
-        if (index === candidates.length - 1) {
-            return { base: candidate, local: false }; // The floor: the registry's own answer, taken on trust.
-        }
-        // Candidate order is the fallback order.
-        if (expected !== undefined && token !== undefined && (await probeDaemonBase(candidate, expected, token, fetchImpl))) {
-            return { base: candidate, local: true };
-        }
-    }
-    // Unreachable while the floor is always last; only here to satisfy the compiler.
-    return { base: sandboxUrl.replace(/\/$/, ""), local: false };
+    const id = daemonIdOf(sandboxUrl);
+    const [first = sandboxUrl, floor = first] = candidateBases(sandboxUrl);
+    const local = id !== undefined && token !== undefined && first !== floor && (await probeDaemonBase(first, id, token, fetchImpl));
+    return { base: local ? first : floor, local };
 };
 
 export interface WarmingAsk {
@@ -116,11 +106,10 @@ const REDEEM_ATTEMPT_TIMEOUT_MS = 30_000;
 export const postWhileWarming = async (sandboxUrl: string, path: string, init: RequestInit, ask: WarmingAsk): Promise<Response> => {
     const { doing, expired, say = () => undefined, attempts = 10, delayMs = 3000 } = ask;
     const outcome = await redeemWhileWarming(
-        async (_attempt, signal) => {
+        (_attempt, signal) => {
             // Always the public address: a pairing token is not yet anything a daemon could prove it holds, and one a
             // stranger on the loopback port took would enroll the stranger.
-            const { base } = await resolveDaemonBase(sandboxUrl, undefined);
-            return fetch(`${base}${path}`, { ...init, method: "POST", signal: anySignal(signal, init.signal ?? undefined) });
+            return fetch(`${sandboxUrl.replace(/\/$/, "")}${path}`, { ...init, method: "POST", signal: anySignal(signal, init.signal ?? undefined) });
         },
         {
             attempts,

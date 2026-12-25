@@ -112,7 +112,7 @@ const get = (socket: Socket, host: string, path: string, useTls: boolean): Promi
 
 // Tries every probe in turn, returns the first that answers. An exit that can't reach Cloudflare is often just
 // relay-blocked, not broken; giving up there would report a working exit as failed.
-export const observeThrough = async (dial: ExitDialer): Promise<ExitObservation> => {
+const observeThrough = async (dial: ExitDialer): Promise<ExitObservation> => {
     const failures: string[] = [];
     for (const probe of PROBES) {
         try {

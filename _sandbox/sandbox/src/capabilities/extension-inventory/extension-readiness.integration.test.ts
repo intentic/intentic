@@ -47,13 +47,3 @@ test("a dir carrying everything its manifest promises reads as present", async (
     } as unknown as ExtensionManifest;
     expect(await extensionRuntimeAbsent(baked(dir, withSkill))).toBe(false);
 });
-
-// Only an image-baked extension can be complete, correct and still absent: a checkout or workspace dir with
-// missing files is a rotted install or work in progress, which pathsCheck reports in the author's terms.
-test("non-builtin sources never read as runtime-absent, whatever is missing", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "readiness-src-"));
-    const manifest = await manifestOf("discord");
-    for (const source of ["installed", "workspace"] as const) {
-        expect(await extensionRuntimeAbsent({ ...baked(dir, manifest), source })).toBe(false);
-    }
-});

@@ -34,7 +34,7 @@ export const labelOf = (entry: DirectoryEntry): string =>
     entry.name ?? entry.chatName ?? entry.notify ?? entry.verified ?? entry.username ?? phoneOf(entry) ?? entry.jid;
 
 // One line per person: where to send, number, saved name, and what they call themselves when that differs.
-export const contactLine = (entry: DirectoryEntry): string => {
+const contactLine = (entry: DirectoryEntry): string => {
     const own = entry.notify !== undefined && entry.notify !== labelOf(entry) ? `\t~${entry.notify}` : "";
     return `${entry.jid}\t${entry.kind}\t${labelOf(entry)}\t${phoneOf(entry) ?? "-"}${own}`;
 };

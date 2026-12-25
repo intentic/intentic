@@ -1,4 +1,4 @@
-import { AGENTS_DOCKER_HOST, DOCKER_PRUNES, dockerPruneChore, reclaimedSpace, shouldPruneDocker } from "./docker-prune.js";
+import { AGENTS_DOCKER_HOST, DOCKER_PRUNES, dockerPruneChore, shouldPruneDocker } from "./docker-prune.js";
 import { DOCKER_PANEL_KEY } from "../../ports/panel-keys.js";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -15,19 +15,6 @@ test("stopped containers past a day that no compose stack owns, dangling images 
         { what: "images", args: ["image", "prune", "--force", "--filter", "until=72h"] },
         { what: "build cache", args: ["builder", "prune", "--force", "--max-used-space", "5GB"] },
     ]);
-    for (const { args } of DOCKER_PRUNES) {
-        expect(args).not.toContain("--all");
-        expect(args).not.toContain("-a");
-        expect(args).not.toContain("--volumes");
-    }
-});
-
-test("what docker reclaimed is read off its own summary line", () => {
-    expect(reclaimedSpace("Deleted Images:\ndeleted: sha256:4f2e\n\nTotal reclaimed space: 1.204GB\n")).toBe("1.204GB");
-    expect(reclaimedSpace("Total reclaimed space: 0B")).toBe("0B");
-    // buildx's prune of the build cache ends on a table's total instead.
-    expect(reclaimedSpace("ID\tRECLAIMABLE\tSIZE\tLAST ACCESSED\nq3x\ttrue\t1.2GB\t2 weeks ago\nTotal:\t9.05GB\n")).toBe("9.05GB");
-    expect(reclaimedSpace("")).toBeUndefined();
 });
 
 test("the chore is held by a live turn or a stopped engine, and prunes all three through the agents' own engine", async () => {

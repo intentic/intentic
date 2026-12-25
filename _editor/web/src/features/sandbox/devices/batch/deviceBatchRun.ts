@@ -1,6 +1,5 @@
 import type { DeviceBatch, DeviceBatchLine, DeviceBatchOp } from "@intentic/sandbox-contract/schemas/device-batches";
 import type { DeviceSandboxGroup } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { nextRuntimeChange, pushesDomain } from "../../../../client/sandbox/daemon/runtimePushes";
 import { type SandboxScope, sandboxScopeOf } from "../../../../client/sandbox/scope/sandboxScopeOf";
@@ -11,7 +10,7 @@ import { manageDeviceSandbox } from "../../../../models/sandbox/devices/useDevic
 import { operationKey, type OperationReport, type ReattachContext, type RunOptions } from "../../../../workbench/operations/operations";
 import { LIST, listKeyOf, opsScope } from "../runners/deviceOpKeys";
 import type { DeviceProgress, OpFailure } from "../runners/deviceOps";
-import type { OpOutcome } from "../runners/opSaid";
+import { type OpOutcome, refusalText, refusedAs, RunRefused } from "../runners/opSaid";
 
 // ONE VERB OVER SEVERAL SANDBOXES ON ONE MACHINE, RUN BY THE SANDBOX. The batch bar's Start, Stop, Restart and Update over
 // the ticked rows (deviceRows.ts `batchActions`) used to be a loop in this page, one sandbox's op after another, so a
@@ -54,13 +53,6 @@ const batchRefused = (verb: DeviceBatchOp, count: number, machine: string): stri
         update: t(`sandbox.deviceOps.batchDidntUpdate`, { count, machine }, count),
     })[verb];
 
-/** A batch that half worked, or not at all: filed as the run's failure, in the page's own shape. */
-class BatchRefused extends Error {
-    constructor(readonly failure: OpFailure) {
-        super(failure.notice.title);
-    }
-}
-
 /** What a batch's run reads of its machine: the row a slug is, for its name and for the row that turns. */
 const groupOf = (machine: MachineRow, slug: string): DeviceSandboxGroup | undefined => machine.groups.find((group) => group.sandbox?.slug === slug);
 const nameOf = (machine: MachineRow, slug: string): string => groupOf(machine, slug)?.title ?? slug;
@@ -83,7 +75,7 @@ const batchEnd = (followed: Followed, settled: number, refused: readonly { slug:
     if (named.length === 0) {
         return { key, message: `${machine.label}: ${batchDone(verb, settled)}.` };
     }
-    throw new BatchRefused({
+    throw new RunRefused({
         key,
         notice: {
             tone: `warning`,
@@ -101,10 +93,7 @@ const options = (followed: Followed, task: (report: BatchReport) => Promise<OpOu
         what,
         tag: verb,
         progress: { batch: { verb, done: 0, total: slugs.length } },
-        failed: (error) =>
-            error instanceof BatchRefused
-                ? error.failure
-                : { key: listKeyOf(machine.key), notice: noticeFrom(error, t(`sandbox.deviceOps.didntWorkOnDevice`)) },
+        failed: refusedAs(listKeyOf(machine.key), t(`sandbox.deviceOps.didntWorkOnDevice`)),
         done: (answer) => answer?.message,
         machines: { on: [machine.key], sandboxes: slugs.flatMap((slug) => groupOf(machine, slug)?.sandboxId ?? []), doing: working },
         task: async (report) => {
@@ -212,9 +201,6 @@ const followToEnd = async (
     }
 };
 
-/** The machine's own sentence, whatever shape it arrived in. */
-const refusalText = (cause: unknown): string => (cause instanceof Error ? cause.message : t(`sandbox.deviceOps.didntSayWhy`));
-
 // compat(daemon<1.454.0): the batch as the page's own loop, one sandbox's op after another through the one door, for a
 // daemon without `deviceBatches.start`. A closed tab stops it after the sandbox under way, as it always did.
 const pageLoop = async (hostId: string, followed: Followed, report: BatchReport): Promise<OpOutcome> => {
@@ -225,7 +211,7 @@ const pageLoop = async (hostId: string, followed: Followed, report: BatchReport)
         // one sandbox at a time: every op goes through the same door
         const refusal = await manageDeviceSandbox(hostId, slug, followed.verb).then(
             () => undefined,
-            (cause: unknown) => refusalText(cause),
+            refusalText,
         );
         if (refusal === undefined) {
             settled.push(slug);

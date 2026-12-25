@@ -1,5 +1,5 @@
 import { runConnectorGateway, storeRefreshToken } from "@intentic/connector-runtime";
-import { type Account, bindingOf, DEFAULT_AUTHORITY } from "./accounts.js";
+import { type Account, bindingOf, connectionKey } from "./accounts.js";
 import { tokenSession } from "./auth.js";
 import { Graph } from "./graph.js";
 import { type MailWatcher, watchMail } from "./watch.js";
@@ -12,18 +12,6 @@ interface Config extends Omit<Account, "id"> {
     readonly provider: string;
 }
 
-// The connection's identity, and the key a refused sign-in pauses it under. Not the refresh token: the watcher's own
-// rotation would reopen it every hour. `signedInAt` moves on every interactive sign-in, which is what lifts a pause.
-const keyOf = (config: Config): string =>
-    JSON.stringify([
-        config.tenantId,
-        config.clientId,
-        config.clientSecret ?? "",
-        config.authority || DEFAULT_AUTHORITY,
-        config.access ?? "",
-        config.signedInAt ?? "",
-    ]);
-
 void runConnectorGateway<Config, MailWatcher>({
     provider: "microsoft365",
     create: (ctx, control) => ({
@@ -31,7 +19,7 @@ void runConnectorGateway<Config, MailWatcher>({
             connectors
                 .filter(({ config }) => Boolean(config.tenantId && config.clientId && config.refreshToken))
                 .map(({ id, config }) => [id, config] as const),
-        keyOf,
+        keyOf: connectionKey,
         open: async (id, config) => {
             const account: Account = { ...config, id };
             let held = config.refreshToken ?? "";
@@ -41,7 +29,7 @@ void runConnectorGateway<Config, MailWatcher>({
                 await storeRefreshToken(ctx.api, { id, binding: bindingOf(account), previous: held, refreshToken });
                 held = refreshToken;
             });
-            return watchMail(ctx, new Graph(account, token), (detail) => control.markFatal(keyOf(config), detail));
+            return watchMail(ctx, new Graph(account, token), (detail) => control.markFatal(connectionKey(config), detail));
         },
         close: (_id, watcher) => watcher.stop(),
         alive: (_id, watcher) => watcher.alive(),

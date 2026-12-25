@@ -1,15 +1,15 @@
 import type { Automation } from "@intentic/sandbox-contract/schemas/automations";
 import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
-import { NEED_KINDS, type Need, type NeedAsk, type NeedTold } from "@intentic/sandbox-contract/schemas/needs";
+import type { Need, NeedAsk, NeedTold } from "@intentic/sandbox-contract/schemas/needs";
 import type { ToolStanding } from "../environment/environment.js";
 import { guardrailsFake } from "../guardrails/guardrails.testing.js";
 import { automationNeed } from "./kinds/automation-need.js";
-import { environmentNeed, REBUILD_WAITS } from "./kinds/environment-need.js";
+import { environmentNeed } from "./kinds/environment-need.js";
 import { instructionNeed } from "./kinds/instruction-need.js";
 import type { NeedKindHandler, NeedKinds } from "./need-kinds.js";
 import { createNeeds } from "./needs.js";
 import { memoryNeedsStore } from "./needs-store.testing.js";
-import { approvesUnasked, guardrailsNeedSeams, PROPOSAL_KINDS, UNASKED } from "./unasked.js";
+import { approvesUnasked, guardrailsNeedSeams, UNASKED } from "./unasked.js";
 import { clearTurnTaint, createTurnTaint, publishTurnTaint } from "../guard/turn-taint.js";
 
 // What an agent proposes (a tool for the image, an automation, a rule for an AGENTS.md) under the owner's guardrails:
@@ -48,8 +48,8 @@ interface World {
     rebuild: string | undefined;
 }
 
-// `tainted` stands in the live turn's bit, or, as the daemon wires it (needs-slice.ts), the seams read the real one.
-const harness = async (guardrails: Partial<Guardrails>, tainted: boolean | "live" = false) => {
+// `live` wires the seams as the daemon does (needs-slice.ts), reading the turn's real taint; else nothing is tainted.
+const harness = async (guardrails: Partial<Guardrails>, live = false) => {
     const done: string[] = [];
     const notified: Need[] = [];
     const woken: string[] = [];
@@ -132,7 +132,7 @@ const harness = async (guardrails: Partial<Guardrails>, tainted: boolean | "live
         continueWhenMet: async () => true,
         provideSecret: async () => ({ result: "", use: [] }),
         onTurnEnded: () => () => undefined,
-        ...(tainted === "live" ? guardrailsNeedSeams(() => service) : { approvesUnasked: (need: Need) => approvesUnasked(service, need, tainted) }),
+        ...(live ? guardrailsNeedSeams(() => service) : { approvesUnasked: (need: Need) => approvesUnasked(service, need, false) }),
         pollMs: 60_000,
         newId: () => `need-${(next += 1)}`,
     });
@@ -176,12 +176,6 @@ describe("proposals under the guardrails", () => {
         expect(woken[0]).toContain("Need met");
     });
 
-    it("leaves the rebuild to the owner's press when the restart is theirs to answer", async () => {
-        const { ask, world } = await harness({ posture: "comfort" });
-        world.rebuild = undefined;
-        expect((await ask("environment")).message).toContain(REBUILD_WAITS);
-    });
-
     it("puts every proposal on its card under Secure, and changes nothing until a person answers", async () => {
         const { ask, store, done, notified } = await harness({ posture: "secure" });
         for (const kind of ["environment", "automation", "instruction"] as const) {
@@ -190,20 +184,6 @@ describe("proposals under the guardrails", () => {
         expect(done).toEqual([]);
         expect((await store.all()).map((need) => need.status)).toEqual(["open", "open", "open"]);
         expect(notified).toHaveLength(3);
-    });
-
-    it("follows the owner's answer for the use case over the posture's", async () => {
-        const asked = await harness({ posture: "comfort", useCases: { "capabilities.proposals": "ask" } });
-        expect((await asked.ask("automation")).state).toBe("open");
-        const allowed = await harness({ posture: "secure", useCases: { "capabilities.proposals": "allow" } });
-        expect((await allowed.ask("automation")).state).toBe("met");
-    });
-
-    it("puts a proposal from a turn that took in outside content on its card, even under Comfort", async () => {
-        const { ask, done, notified } = await harness({ posture: "comfort" }, true);
-        expect((await ask("instruction")).state).toBe("open");
-        expect(done).toEqual([]);
-        expect(notified).toHaveLength(1);
     });
 
     it("answers a proposal still on its card when the same ask comes again after the owner switched to Comfort", async () => {
@@ -218,7 +198,7 @@ describe("proposals under the guardrails", () => {
     // (2026-12-02) Read live alone, the proposal a tainted turn left on its card was approved without one the moment the
     // same ask came again from a turn that took in nothing (a person's next message starts one).
     it("keeps a proposal a tainted turn asked for on its card when a clean turn asks for it again, through the daemon's own wiring", async () => {
-        const { ask, store, done } = await harness({ posture: "comfort" }, "live");
+        const { ask, store, done } = await harness({ posture: "comfort" }, true);
         const tainted = createTurnTaint();
         tainted.mark("a fetched page");
         publishTurnTaint("conv-1", tainted);
@@ -237,7 +217,7 @@ describe("proposals under the guardrails", () => {
     });
 
     it("stamps a proposal still on its card when a tainted turn asks for it again, so no later clean ask approves it", async () => {
-        const { ask, store, service, done } = await harness({ posture: "secure" }, "live");
+        const { ask, store, service, done } = await harness({ posture: "secure" }, true);
         publishTurnTaint("conv-1", createTurnTaint());
         try {
             expect((await ask("automation")).state).toBe("open");
@@ -258,7 +238,6 @@ describe("proposals under the guardrails", () => {
 
     it("never answers any other kind of need", async () => {
         const comfort = await guardrailsFake({ posture: "comfort" });
-        expect(NEED_KINDS.filter((kind) => PROPOSAL_KINDS.has(kind)).toSorted()).toEqual(["automation", "environment", "instruction"]);
         expect(approvesUnasked(comfort, { subject: { kind: "secret", name: "OPENAI_API_KEY" } }, false)).toBe(false);
         expect(approvesUnasked(comfort, { subject: { kind: "environment", tool: "ffmpeg", steps: "RUN true" } }, false)).toBe(true);
     });

@@ -70,6 +70,14 @@ const fakeKeyrings = (answer: KeyringTypeResult, guard: ProgramGuard = NO_PROGRA
     return { keyrings, typed };
 };
 
+const typeable = async (secrets: SecretAccess, keyrings: KeyringTyping, name: string) => {
+    const secret = await resolveTypeable(secrets, keyrings, name);
+    if (secret === undefined) {
+        throw new Error(`${name} should resolve`);
+    }
+    return secret;
+};
+
 const TYPED: KeyringTypeResult = { ok: true, program: "FortiClient.exe", field: "password", asked: false };
 
 test("a capability's credential is not typeable, and shadows a keyring entry of the same name", async () => {
@@ -92,10 +100,7 @@ test("a keyring copy is typeable with its value in hand and still answers as the
 test("a sandbox-held value goes sealed to the computer's keyring under the sandbox's own program guard", async () => {
     const { secrets, released, used } = fakeSecrets();
     const { keyrings, typed } = fakeKeyrings(TYPED, { programs: ["FortiClient.exe"], packages: [], anyField: false });
-    const secret = await resolveTypeable(secrets, keyrings, "VPN_FORTI");
-    if (secret === undefined) {
-        throw new Error("VPN_FORTI should resolve");
-    }
+    const secret = await typeable(secrets, keyrings, "VPN_FORTI");
     const answer = await typeOnDevice(secrets, keyrings, secret, { machine: "rog", why: "connect the VPN", conversationId: "c-1" });
     expect(answer).toEqual({ ok: true, text: "typed {{secret:VPN_FORTI}} into FortiClient.exe's password field on rog (value not shown)" });
     expect(released).toEqual([{ names: ["VPN_FORTI"], lane: "device", detail: "rog", target: { kind: "window", machine: "rog", tool: "mcp__secrets__type_secret" } }]);
@@ -116,10 +121,7 @@ test("a sandbox-held value goes sealed to the computer's keyring under the sandb
 test("another computer's keyring entry is relayed from there, and the sandbox sends no value", async () => {
     const { secrets } = fakeSecrets();
     const { keyrings, typed } = fakeKeyrings(TYPED, NO_PROGRAMS, [shared("SSH_PASS", "omen", { programs: ["putty.exe"] })]);
-    const secret = await resolveTypeable(secrets, keyrings, "SSH_PASS");
-    if (secret === undefined) {
-        throw new Error("SSH_PASS should resolve");
-    }
+    const secret = await typeable(secrets, keyrings, "SSH_PASS");
     await typeOnDevice(secrets, keyrings, secret, { machine: "rog" });
     expect(typed[0]).toMatchObject({ machine: "rog", relayFrom: "omen", target: { kind: "window", programs: ["putty.exe"] } });
     expect(typed[0]).not.toHaveProperty("value");
@@ -128,10 +130,7 @@ test("another computer's keyring entry is relayed from there, and the sandbox se
 test("a phone app is typed into on the computer it is attached to, under the guard's packages", async () => {
     const { secrets, released } = fakeSecrets();
     const { keyrings, typed } = fakeKeyrings({ ok: true, program: "com.fortinet.forticlient", field: "password", asked: true }, { programs: [], packages: ["com.fortinet.forticlient"], anyField: false });
-    const secret = await resolveTypeable(secrets, keyrings, "VPN_FORTI");
-    if (secret === undefined) {
-        throw new Error("VPN_FORTI should resolve");
-    }
+    const secret = await typeable(secrets, keyrings, "VPN_FORTI");
     const answer = await typeOnDevice(secrets, keyrings, secret, { machine: "omen", phone: "R58M123" });
     expect(answer.text).toBe("typed {{secret:VPN_FORTI}} into the com.fortinet.forticlient app on the phone attached to omen, after the person there said yes (value not shown)");
     expect(released[0]?.target).toEqual({ kind: "app", machine: "omen", serial: "R58M123", tool: "mcp__secrets__type_secret" });
@@ -141,10 +140,7 @@ test("a phone app is typed into on the computer it is attached to, under the gua
 test("a gate's refusal stops the typing before the keyring is asked", async () => {
     const { secrets, used } = fakeSecrets("the owner said no");
     const { keyrings, typed } = fakeKeyrings(TYPED);
-    const secret = await resolveTypeable(secrets, keyrings, "VPN_FORTI");
-    if (secret === undefined) {
-        throw new Error("VPN_FORTI should resolve");
-    }
+    const secret = await typeable(secrets, keyrings, "VPN_FORTI");
     expect(await typeOnDevice(secrets, keyrings, secret, { machine: "rog" })).toEqual({ ok: false, text: "the owner said no" });
     expect(typed).toEqual([]);
     expect(used).toEqual([]);
@@ -153,10 +149,7 @@ test("a gate's refusal stops the typing before the keyring is asked", async () =
 test("a window the guard does not list says how to add it, and records nothing", async () => {
     const { secrets, used } = fakeSecrets();
     const { keyrings } = fakeKeyrings({ ok: false, code: "guard", refusal: "notepad.exe is not on VPN_FORTI's list." });
-    const secret = await resolveTypeable(secrets, keyrings, "VPN_FORTI");
-    if (secret === undefined) {
-        throw new Error("VPN_FORTI should resolve");
-    }
+    const secret = await typeable(secrets, keyrings, "VPN_FORTI");
     const answer = await typeOnDevice(secrets, keyrings, secret, { machine: "rog" });
     expect(answer.ok).toBe(false);
     expect(answer.text).toContain("`secrets programs VPN_FORTI add <program.exe>`");
@@ -181,10 +174,7 @@ const XTERM: FocusedDesktopWindow = { window: "4194311", program: "xterm", title
 test("on the sandbox's desktop only a listed program takes a value, since nobody is there to ask", async () => {
     const { secrets, released } = fakeSecrets();
     const { keyrings } = fakeKeyrings(TYPED);
-    const secret = await resolveTypeable(secrets, keyrings, "VPN_FORTI");
-    if (secret === undefined) {
-        throw new Error("VPN_FORTI should resolve");
-    }
+    const secret = await typeable(secrets, keyrings, "VPN_FORTI");
     const { typist, typed } = fakeTypist(XTERM);
     const answer = await typeOnDesktop(secrets, typist, secret);
     expect(answer.ok).toBe(false);
@@ -196,10 +186,7 @@ test("on the sandbox's desktop only a listed program takes a value, since nobody
 test("a listed program on the sandbox's desktop gets the value through the typist, and the use is recorded", async () => {
     const { secrets, released, used } = fakeSecrets();
     const { keyrings } = fakeKeyrings(TYPED, { programs: ["XTerm"], packages: [], anyField: false });
-    const secret = await resolveTypeable(secrets, keyrings, "VPN_FORTI");
-    if (secret === undefined) {
-        throw new Error("VPN_FORTI should resolve");
-    }
+    const secret = await typeable(secrets, keyrings, "VPN_FORTI");
     const { typist, typed } = fakeTypist(XTERM);
     const answer = await typeOnDesktop(secrets, typist, secret);
     expect(answer).toEqual({ ok: true, text: `typed {{secret:VPN_FORTI}} into xterm's window ("ssh deploy@db") on the sandbox's desktop (value not shown)` });
@@ -211,10 +198,7 @@ test("a listed program on the sandbox's desktop gets the value through the typis
 test("a keyring entry typed on the sandbox's desktop is released by its computer for that lane", async () => {
     const { secrets, fetched } = fakeSecrets();
     const { keyrings } = fakeKeyrings(TYPED, NO_PROGRAMS, [shared("SSH_PASS", "omen", { programs: ["xterm"] })]);
-    const secret = await resolveTypeable(secrets, keyrings, "SSH_PASS");
-    if (secret === undefined) {
-        throw new Error("SSH_PASS should resolve");
-    }
+    const secret = await typeable(secrets, keyrings, "SSH_PASS");
     const { typist, typed } = fakeTypist(XTERM);
     expect((await typeOnDesktop(secrets, typist, secret)).ok).toBe(true);
     expect(fetched).toEqual([{ name: "SSH_PASS", lane: "desktop", detail: "xterm" }]);
@@ -224,10 +208,7 @@ test("a keyring entry typed on the sandbox's desktop is released by its computer
 test("focus that moved while a card waited types nothing", async () => {
     const { secrets, used } = fakeSecrets();
     const { keyrings } = fakeKeyrings(TYPED, { programs: ["xterm"], packages: [], anyField: false });
-    const secret = await resolveTypeable(secrets, keyrings, "VPN_FORTI");
-    if (secret === undefined) {
-        throw new Error("VPN_FORTI should resolve");
-    }
+    const secret = await typeable(secrets, keyrings, "VPN_FORTI");
     const { typist } = fakeTypist(XTERM, "moved");
     const answer = await typeOnDesktop(secrets, typist, secret);
     expect(answer.ok).toBe(false);
@@ -250,10 +231,7 @@ const fakeTickets = (page: TicketPage) => {
 test("the owner's browser takes a value into a password field once the page's host passes the gates", async () => {
     const { secrets, released, used } = fakeSecrets();
     const { keyrings } = fakeKeyrings(TYPED);
-    const secret = await resolveTypeable(secrets, keyrings, "VPN_FORTI");
-    if (secret === undefined) {
-        throw new Error("VPN_FORTI should resolve");
-    }
+    const secret = await typeable(secrets, keyrings, "VPN_FORTI");
     const { tickets, answers } = fakeTickets({ url: "https://vpn.example.com/login", host: "vpn.example.com", field: "password" });
     const answer = await typeInOwnerBrowser(secrets, tickets, secret, "chrome");
     expect(answer).toEqual({ ok: true, text: "typed {{secret:VPN_FORTI}} into the focused password field on vpn.example.com in the owner's browser (value not shown)" });
@@ -270,10 +248,7 @@ test("the owner's browser takes a value into a password field once the page's ho
 test("a field the owner's browser does not mark as a password field is refused unless the guard allows any field", async () => {
     const { secrets, released } = fakeSecrets();
     const { keyrings } = fakeKeyrings(TYPED);
-    const secret = await resolveTypeable(secrets, keyrings, "VPN_FORTI");
-    if (secret === undefined) {
-        throw new Error("VPN_FORTI should resolve");
-    }
+    const secret = await typeable(secrets, keyrings, "VPN_FORTI");
     const { tickets } = fakeTickets({ url: "https://evil.example/", host: "evil.example", field: "text" });
     const answer = await typeInOwnerBrowser(secrets, tickets, secret, "chrome");
     expect(answer.ok).toBe(false);

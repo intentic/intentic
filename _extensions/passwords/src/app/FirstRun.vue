@@ -91,7 +91,6 @@ const rememberAll = (): Promise<void> =>
             settingUp.value = t(`app.settings.sources.${source.source}`);
             await port.setUpSource(source.source);
         }
-        settingUp.value = undefined;
         sources.value = await port.sources();
         step.value = `import`;
     }).finally(() => {

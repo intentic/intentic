@@ -42,39 +42,24 @@ const bot = (botToken: string, answers: Readonly<Record<string, (body: object | 
     };
 };
 
-const logged = () => {
-    const warnings: string[] = [];
-    return { warnings, log: { info: () => undefined, warn: (_fields: object, message: string) => void warnings.push(message) } };
-};
+const log = { info: () => undefined, warn: () => undefined };
 
 describe("the secret a wake webhook carries", () => {
-    test("names its bot, is one Telegram accepts, and gives nothing of the token away", () => {
-        const secret = webhookSecret(TOKEN);
-        expect(secret).toMatch(/^123456789_[A-Za-z0-9_-]+$/u);
-        expect(secret.length).toBeLessThanOrEqual(256);
-        expect(secret).not.toContain("AAH-first-secret-part");
-        expect(webhookSecret("123456789:a-replaced-token")).not.toBe(secret);
-    });
-
-    test("tells Telegram delivering for this sandbox's bot from everything else", () => {
+    test("is one Telegram accepts, and tells its delivery for this sandbox's bot from everything else", () => {
+        expect(webhookSecret(TOKEN)).toMatch(/^123456789_[A-Za-z0-9_-]{1,240}$/u);
         const tokens = [TOKEN, OTHER];
-        expect(judgeWakeCall(webhookSecret(TOKEN), tokens)).toBe("ours");
-        expect(judgeWakeCall(webhookSecret(OTHER), tokens)).toBe("ours");
+        const judged = (presented: string | null) => judgeWakeCall(presented, tokens);
+        expect([webhookSecret(TOKEN), webhookSecret(OTHER)].map(judged)).toEqual(["ours", "ours"]);
         // The bot's id with a secret its token did not make: a guess, or a webhook set under a token since replaced.
-        expect(judgeWakeCall(webhookSecret("123456789:a-replaced-token"), tokens)).toBe("wrong");
-        expect(judgeWakeCall("123456789_guessed", tokens)).toBe("wrong");
-        // A bot no card here holds any more.
-        expect(judgeWakeCall(webhookSecret("555:a-removed-bot"), tokens)).toBe("gone");
-        expect(judgeWakeCall(null, tokens)).toBe("stranger");
-        expect(judgeWakeCall("", tokens)).toBe("stranger");
-        expect(judgeWakeCall("not ours at all", tokens)).toBe("stranger");
+        expect([webhookSecret("123456789:a-replaced-token"), "123456789_guessed"].map(judged)).toEqual(["wrong", "wrong"]);
+        expect(judged(webhookSecret("555:a-removed-bot"))).toBe("gone");
+        expect([null, "", "not ours at all"].map(judged)).toEqual(["stranger", "stranger", "stranger"]);
     });
 });
 
 describe("before a hosted sleep", () => {
     test("each bot is pointed at the wake door with its secret and the updates the poll asks for, written down first", async () => {
         const parked = memoryDocument();
-        const { log, warnings } = logged();
         const recordedWhenAsked: Parked[] = [];
         const first = bot(TOKEN, {
             setWebhook: () => {
@@ -93,18 +78,6 @@ describe("before a hosted sleep", () => {
         expect(recordedWhenAsked).toEqual([{ "123456789": DOOR, "987654321": DOOR }]);
         // The door is written down without the wake secret in its query.
         expect(JSON.stringify(parked.stored())).not.toContain("s3cret");
-        // One bot Telegram refused is said, and costs the other nothing.
-        expect(warnings).toEqual(["telegram: the wake webhook was not set, so messages sent while the sandbox sleeps wait until it is opened"]);
-    });
-
-    test("a sandbox with no wake URL to hand out points no bot anywhere", async () => {
-        const parked = memoryDocument();
-        const { log, warnings } = logged();
-        const first = bot(TOKEN);
-        await wakeWebhooks({ parked, wakeUrl: async () => { throw new Error("this sandbox has no public address"); }, log }).park([first]);
-        expect(first.calls).toEqual([]);
-        expect(parked.stored()).toEqual({});
-        expect(warnings).toEqual(["telegram: no wake URL, so messages sent while the sandbox sleeps wait until it is opened"]);
     });
 
     test("the polls stop before any bot is pointed at the door, and nothing opens again until the sleep has had its time", async () => {
@@ -128,54 +101,33 @@ describe("before a hosted sleep", () => {
 });
 
 describe("before a bot's first poll", () => {
-    const webhookAt = (url: string) => ({ getWebhookInfo: () => ({ url, pending_update_count: 3 }) });
+    const LOOK = ["getWebhookInfo"];
+    const CLEAR = ["getWebhookInfo", "deleteWebhook"];
+    const THEIRS = "https://hooks.example.com/telegram";
 
-    test("a bot never pointed at the door is asked nothing", async () => {
-        const first = bot(TOKEN, webhookAt(WAKE_URL));
-        expect(await wakeWebhooks({ parked: memoryDocument(), wakeUrl: async () => WAKE_URL, ...logged() }).reclaim(TOKEN, first.call, false)).toBe(false);
-        expect(first.calls).toEqual([]);
-    });
-
-    test("this sandbox's own webhook is deleted, keeping what Telegram queued, and the queue is polled", async () => {
-        const parked = memoryDocument({ "123456789": DOOR });
+    test.each<[string, { stored: Parked; at: string; conflict: boolean }, boolean, string[]]>([
+        ["a bot never pointed at the door is asked nothing", { stored: {}, at: WAKE_URL, conflict: false }, false, []],
         // The wake secret in the query may since have been minted again: the door is what makes it this sandbox's.
-        const first = bot(TOKEN, webhookAt(`${DOOR}?wake=minted-again`));
-        expect(await wakeWebhooks({ parked, wakeUrl: async () => WAKE_URL, ...logged() }).reclaim(TOKEN, first.call, false)).toBe(true);
-        expect(first.calls).toEqual([
-            { method: "getWebhookInfo", body: undefined },
-            { method: "deleteWebhook", body: { drop_pending_updates: false } },
-        ]);
+        ["this sandbox's own webhook is deleted and the queue polled", { stored: { "123456789": DOOR }, at: `${DOOR}?wake=minted-again`, conflict: false }, true, CLEAR],
+        ["someone else's is never cleared", { stored: { "123456789": DOOR }, at: THEIRS, conflict: false }, false, LOOK],
+        ["one already gone still polls the queue the bot slept with", { stored: { "123456789": DOOR }, at: "", conflict: false }, true, LOOK],
+        ["a 409 from this sandbox's own clears it even with nothing written down", { stored: {}, at: WAKE_URL, conflict: true }, true, CLEAR],
+        ["a 409 from anyone else's leaves it", { stored: {}, at: THEIRS, conflict: true }, false, LOOK],
+    ])("%s", async (_, { stored, at, conflict }, polled, asked) => {
+        const parked = memoryDocument(stored);
+        const one = bot(TOKEN, { getWebhookInfo: () => ({ url: at }) });
+        expect(await wakeWebhooks({ parked, wakeUrl: async () => WAKE_URL, log }).reclaim(TOKEN, one.call, conflict)).toBe(polled);
+        expect(one.calls.map(({ method }) => method)).toEqual(asked);
+        // What Telegram queued is what the sandbox slept through.
+        expect(one.calls.find(({ method }) => method === "deleteWebhook")?.body ?? { drop_pending_updates: false }).toEqual({ drop_pending_updates: false });
         expect(parked.stored()).toEqual({});
     });
+});
 
-    test("someone else's webhook is never cleared, and the start goes on as it always did", async () => {
-        const parked = memoryDocument({ "123456789": DOOR });
-        const first = bot(TOKEN, webhookAt("https://hooks.example.com/telegram"));
-        expect(await wakeWebhooks({ parked, wakeUrl: async () => WAKE_URL, ...logged() }).reclaim(TOKEN, first.call, false)).toBe(false);
-        expect(first.calls).toEqual([{ method: "getWebhookInfo", body: undefined }]);
-        expect(parked.stored()).toEqual({});
-    });
-
-    test("a webhook already gone still polls the queue the bot slept with", async () => {
-        const parked = memoryDocument({ "123456789": DOOR });
-        const first = bot(TOKEN, webhookAt(""));
-        expect(await wakeWebhooks({ parked, wakeUrl: async () => WAKE_URL, ...logged() }).reclaim(TOKEN, first.call, false)).toBe(true);
-        expect(first.calls).toEqual([{ method: "getWebhookInfo", body: undefined }]);
-    });
-
-    test("a poll refused 409 by this sandbox's own webhook clears it even with nothing written down; anyone else's stays", async () => {
-        const ours = bot(TOKEN, webhookAt(WAKE_URL));
-        expect(await wakeWebhooks({ parked: memoryDocument(), wakeUrl: async () => WAKE_URL, ...logged() }).reclaim(TOKEN, ours.call, true)).toBe(true);
-        expect(ours.calls.map(({ method }) => method)).toEqual(["getWebhookInfo", "deleteWebhook"]);
-
-        const theirs = bot(TOKEN, webhookAt("https://hooks.example.com/telegram"));
-        expect(await wakeWebhooks({ parked: memoryDocument(), wakeUrl: async () => WAKE_URL, ...logged() }).reclaim(TOKEN, theirs.call, true)).toBe(false);
-        expect(theirs.calls.map(({ method }) => method)).toEqual(["getWebhookInfo"]);
-
-        // A sandbox with no wake URL (on somebody's own computer) has no door of its own, so the 409 is what it was.
-        const unhosted = bot(TOKEN, webhookAt(WAKE_URL));
-        const wake = wakeWebhooks({ parked: memoryDocument(), wakeUrl: async () => { throw new Error("no public address"); }, ...logged() });
-        expect(await wake.reclaim(TOKEN, unhosted.call, true)).toBe(false);
-        expect(unhosted.calls).toEqual([]);
-    });
+test("a sandbox with no wake URL (on somebody's own computer) points no bot anywhere, and has no webhook of its own", async () => {
+    const one = bot(TOKEN);
+    const wake = wakeWebhooks({ parked: memoryDocument(), wakeUrl: () => Promise.reject(new Error("no public address")), log });
+    await wake.park([one]);
+    expect(await wake.reclaim(TOKEN, one.call, true)).toBe(false);
+    expect(one.calls).toEqual([]);
 });

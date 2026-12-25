@@ -115,18 +115,18 @@ const ensureMicrophone = async (server: string): Promise<void> => {
 
 // The sound a display's window would play into, without making it: for a reader that only passes it on.
 export const windowSoundOf = (display: string, dir: string = CAST_DIR): WindowSound | undefined =>
-    existsSync(join(dir, "pulse.sock")) ? { server: soundServerOf(dir), sink: sinkOf(display), source: `${sinkOf(display)}.monitor`, microphone: MICROPHONE } : undefined;
+    existsSync(soundSocketOf(dir)) ? { server: soundServerOf(dir), sink: sinkOf(display), source: `${sinkOf(display)}.monitor`, microphone: MICROPHONE } : undefined;
 
 // Ends the sandbox's sound server: for a test that started one in a directory of its own. Best-effort.
 export const stopSoundServer = async (dir: string = CAST_DIR): Promise<void> => {
-    if (existsSync(join(dir, "pulse.sock"))) {
+    if (existsSync(soundSocketOf(dir))) {
         await pactl(soundServerOf(dir), "exit");
     }
 };
 
 // Unloads the display's sink once the display is gone. Best-effort: a server that is not running holds no sink.
 export const releaseWindowSound = async (display: string, dir: string = CAST_DIR): Promise<void> => {
-    if (!existsSync(join(dir, "pulse.sock"))) {
+    if (!existsSync(soundSocketOf(dir))) {
         return;
     }
     const server = soundServerOf(dir);

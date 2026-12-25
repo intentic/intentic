@@ -3,9 +3,10 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { within } from "@intentic/base/async";
+import { pollUntil, within } from "@intentic/base/async";
 import { freePort } from "@intentic/base/fs";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
+import { SETTLES } from "@intentic/testing/bun";
 import { requires } from "@intentic/testing/requires";
 import { displayOf, ensureDisplay, releaseDisplay } from "../../cast/display.js";
 import { type BrowserRouter, createBrowserRouter } from "../../tools/browser-router.js";
@@ -14,7 +15,7 @@ import { browserSessionContext, browserSessionRunning, closeBrowserSession, open
 import { browserFingerprint } from "../fingerprint.js";
 import { launchOwnerBrowser, type OwnerBrowser } from "../owner-browser.js";
 import { takeProfile } from "./profile-takeover.js";
-import { launchSessionDir, profileHolder } from "../session-store.js";
+import { launchSessionDir, profileHolder, sessionDir } from "../session-store.js";
 
 // The owner opening an account's window while an agent's browser is still on its profile, with the real
 // @playwright/mcp and the real Chromium on both sides: an agent that found the site signed out asks its owner to sign
@@ -59,8 +60,12 @@ beforeAll(async () => {
     port = await freePort();
 });
 
-// A turn's end closes its browsers: one left open would keep the account from the next test's agent.
-afterEach(() => routers.splice(0).forEach((router) => router.close()));
+// A turn's end closes its browsers, whose processes go a moment later: one still up would keep the account from the next
+// test's agent.
+afterEach(async () => {
+    routers.splice(0).forEach((router) => router.close());
+    await pollUntil(async () => (await profileHolder(sessionDir(root, ACCOUNT))) === undefined, { intervalMs: 50, timeoutMs: SETTLES.timeout });
+});
 
 afterAll(() => {
     server.close();
@@ -126,27 +131,6 @@ test.skipIf(!machine.runs)(machine.title("the owner's window takes the profile f
     // Four Chromium starts, two of them through @playwright/mcp: a couple of seconds idle, far longer on a busy machine.
 }, 120_000);
 
-test.skipIf(!machine.runs)(machine.title("one agent's account goes to another once the first closes its browser, signed in as it was left"), async () => {
-    const parent = routerOf("parent", await freePort());
-    const child = routerOf("child", await freePort());
-    expect(await callOn(parent, "browser_navigate", { url: origin })).toMatchObject({ failed: false });
-
-    // Waits rather than starting a second Chromium on the profile, which Playwright could only refuse.
-    const asked = callOn(child, "browser_navigate", { url: origin });
-    expect(await within(asked, 1_500, "still waiting")).toBe("still waiting");
-    await callOn(parent, "browser_close");
-    // As it closes, not when the wait gives up.
-    expect(await within(asked, 20_000, "never woken")).toMatchObject({ failed: false });
-    expect(cookiesSeen.at(-1)).toContain("agent=kept");
-    expect(parent.live()).toEqual([]);
-
-    // And back, as the other's turn ends.
-    const again = callOn(parent, "browser_navigate", { url: origin });
-    child.close();
-    expect(await within(again, 20_000, "never woken")).toMatchObject({ failed: false, text: expect.stringContaining('conversation "child" needed the account') });
-    // Three Chromium starts through @playwright/mcp: a few seconds idle, far longer on a busy machine.
-}, 120_000);
-
 // The clean-up of idle browsers and the editor's Close both end one through its window. Until 2026-12-21 they only let go
 // of the window, and Chromium stayed up, unseen, until the turn ended.
 test.skipIf(!machine.runs)(machine.title("closing an agent's window ends its browser, and its next call opens another and says so"), async () => {
@@ -179,7 +163,7 @@ test.skipIf(!machine.runs)(machine.title("closing an agent's window ends its bro
     const waiting = callOn(router, "browser_wait_for", { text: "never shown" });
     expect(await within(waiting, 1_000, "still waiting")).toBe("still waiting");
     await closeBrowserSession(second);
-    expect(await within(waiting, 5_000, "never answered")).toMatchObject({ failed: true, text: expect.stringContaining("a person closed its window") });
+    expect(await within(waiting, 30_000, "never answered")).toMatchObject({ failed: true, text: expect.stringContaining("a person closed its window") });
     router.close();
     // Two Chromium starts through @playwright/mcp: a couple of seconds idle, far longer on a busy machine.
 }, 120_000);

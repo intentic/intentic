@@ -31,6 +31,7 @@ const bodyRows = computed(() => activeRows.value.slice(1));
 // arrive, rather than the grid emptying under the reader.
 const readSheet = async (name: string, target: NonNullable<typeof client>, isLatest: () => boolean, keep: boolean): Promise<void> => {
     if (!keep) {
+        active.value = name;
         activeRows.value = [];
     }
     const rows = await target.render(name);
@@ -41,20 +42,10 @@ const readSheet = async (name: string, target: NonNullable<typeof client>, isLat
     activeRows.value = rows;
 };
 
-const renderSheet = (name: string, target: NonNullable<typeof client>): Promise<void> =>
-    start(async (isLatest) => {
-        active.value = name;
-        activeRows.value = [];
-        const rows = await target.render(name);
-        if (!isLatest()) {
-            return;
-        }
-        activeRows.value = rows;
-    });
-
 const select = (name: string): void => {
-    if (client !== undefined) {
-        void renderSheet(name, client);
+    const target = client;
+    if (target !== undefined) {
+        void start((isLatest) => readSheet(name, target, isLatest, false));
     }
 };
 

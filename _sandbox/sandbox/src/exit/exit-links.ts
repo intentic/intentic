@@ -20,11 +20,12 @@ export type ExitEntry = TunnelEntry<ExitConfig>;
 
 export const proxyUrl = (id: string): string => `socks5://127.0.0.1:${exitProxyPort(id)}`;
 
-// Fresh tunnels fail their first look (tor circuits, openvpn addressing); retry before trusting.
+// Where an exit comes out, asked through it. Fresh tunnels fail their first look (tor circuits, openvpn addressing), so
+// it is retried before it is trusted.
 const OBSERVE_ATTEMPTS = 3;
 const OBSERVE_BACKOFF_MS = 2_000;
 
-const observeWithRetry = async (entry: ExitEntry): Promise<ExitObservation> => {
+export const checkExit = async (entry: ExitEntry): Promise<ExitObservation> => {
     const driver = exitDrivers[entry.config.provider];
     let last: Error | undefined;
     // allow(product-polling): retry backoff: a fresh tunnel fails its first look; three attempts at most.
@@ -35,7 +36,9 @@ const observeWithRetry = async (entry: ExitEntry): Promise<ExitObservation> => {
             return seen;
         } catch (error) {
             last = error instanceof Error ? error : new Error(String(error));
-            await sleep(OBSERVE_BACKOFF_MS * (attempt + 1));
+            if (attempt + 1 < OBSERVE_ATTEMPTS) {
+                await sleep(OBSERVE_BACKOFF_MS * (attempt + 1));
+            }
         }
     }
     throw last ?? new Error("could not read this exit's public address");
@@ -88,7 +91,7 @@ export async function* startExit(entry: ExitEntry, country: string | undefined):
     yield { kind: "log", message: "Checking where this comes out…" };
     let seen: ExitObservation;
     try {
-        seen = await observeWithRetry(entry);
+        seen = await checkExit(entry);
     } catch (error) {
         const outcome = await takeDown(entry, "Stopped it rather than leave it running unverified.");
         throw new Error(
@@ -143,7 +146,7 @@ const selectionServer = async (id: string): Promise<{ server?: string }> => {
 export async function* rotateExit(entry: ExitEntry): AsyncGenerator<IntenticLine> {
     const before = (await readObservation(entry.id))?.seen.ip;
     yield* exitDrivers[entry.config.provider].rotate(entry.id, entry.config);
-    const seen = await observeWithRetry(entry);
+    const seen = await checkExit(entry);
     if (before !== undefined && seen.ip === before) {
         throw new Error(
             `${entry.id} still comes out of ${seen.ip}. ${
@@ -155,8 +158,6 @@ export async function* rotateExit(entry: ExitEntry): AsyncGenerator<IntenticLine
     }
     yield { kind: "log", message: `${entry.id} moved to ${seen.ip}${seen.countryName === undefined ? "" : ` · ${seen.countryName}`}.` };
 }
-
-export const checkExit = async (entry: ExitEntry): Promise<ExitObservation> => await observeWithRetry(entry);
 
 // An already-down exit is a success (every driver's `stop` tolerates one); a stop that fails throws and keeps the
 // observation, which still says truthfully where the exit comes out. Clearing it on success stops `list` claiming a

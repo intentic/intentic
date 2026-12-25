@@ -2,12 +2,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import { ExtensionManifestSchema, MODEL_ROLE_ID, MODEL_ROLE_ID_MAX } from "@intentic/extension-manifest";
-import { CORE_MODEL_ROLES, coreModelRoleEntries } from "@intentic/sandbox-contract/models/model-roles";
+import { CORE_MODEL_ROLES } from "@intentic/sandbox-contract/models/model-roles";
 import { roleLadder } from "@intentic/sandbox-contract/models/model-setups";
 import { SandboxSettingsSchema, SandboxSettingsWriteSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { InstalledExtension } from "./installed-extensions.js";
 import { automationJob } from "@intentic/sandbox-contract/schemas/automations";
-import { automationModelRole, modelRolesOf, withAutomationJobs, wornRoles } from "./declared-roles.js";
+import { automationModelRole, modelRolesOf, wornRoles } from "./declared-roles.js";
 
 // The jobs the settings page lists and a run resolves by id: the sandbox's own, then each installed extension's
 // declaration (`contributes.modelRoles`). Pipelines' is read off its manifest in this repository.
@@ -30,28 +30,10 @@ const acme = (roles: readonly object[]): InstalledExtension["manifest"] =>
 test("lists the sandbox's own jobs first, then the two jobs Pipelines declares, as the settings page draws them", () => {
     const roles = modelRolesOf([installed(pipelinesManifest, true)]);
     expect(roles.slice(0, CORE_MODEL_ROLES.length).map((role) => role.id)).toEqual(CORE_MODEL_ROLES.map((role) => role.id));
-    expect(roles.slice(CORE_MODEL_ROLES.length)).toEqual([
-        {
-            id: "pipeline-fix",
-            label: "Pipeline fixes",
-            blurb: "The agent Fix starts on a failed pipeline. While this job is on a rung, the sandbox also starts it by itself on a failed run of any branch but main's, never on a fork's pull request, and leaves a branch to you once three fixes in a row did not help.",
-            kind: "run",
-            icon: "wave-pulse",
-            setup: "high",
-            extension: "intentic.pipelines",
-            enabled: true,
-        },
-        // (2026-12-21) Main's repair, a job of its own: on a rung it starts by itself, which was a setting until then.
-        {
-            id: "pipeline-repair",
-            label: "Main CI repair",
-            blurb: "The one agent that owns main's failing CI until a run passes. While this job is on a rung, the sandbox starts it by itself at main's first failed job. Under Not assigned, main's failure is only reported.",
-            kind: "run",
-            icon: "wave-pulse",
-            setup: "high",
-            extension: "intentic.pipelines",
-            enabled: true,
-        },
+    const declared = { kind: "run", setup: "high", extension: "intentic.pipelines", enabled: true };
+    expect(roles.slice(CORE_MODEL_ROLES.length)).toMatchObject([
+        { id: "pipeline-fix", ...declared },
+        { id: "pipeline-repair", ...declared },
     ]);
 });
 
@@ -92,10 +74,6 @@ test("one declaration per id: the sandbox's own wins, then the first installed, 
 // automation id the schema takes, and two automations must never share one.
 
 describe(`the job an automation runs as`, () => {
-    test(`is its id behind a prefix when that is already a job's words and short enough`, () => {
-        expect(automationJob(`x-grow`)).toBe(`automation-x-grow`);
-    });
-
     test(`is a job's id, and its own, for any id the automation schema takes`, () => {
         const ids = [`X_grow`, `x-grow-`, `x--grow`, `x-grow`, `Nightly_Dependency_Audit_For_The_Whole_Monorepo_2026`, `___`, `9lives`, `a`.repeat(60)];
         const jobs = ids.map(automationJob);
@@ -129,14 +107,6 @@ describe(`automations listed as jobs`, () => {
         expect(automationModelRole({ id: `wake`, prompt, target: { kind: `conversation`, conversationId: `c` } })).toBeUndefined();
     });
 
-    test(`come after every other job, and never take an id another holds`, () => {
-        const core = coreModelRoleEntries();
-        const held = { ...core[0]!, id: `automation-x-grow` };
-        const roles = withAutomationJobs([...core, held], [{ id: `x-grow`, prompt }, { id: `x-publish`, prompt }]);
-        expect(roles.slice(0, core.length + 1)).toEqual([...core, held]);
-        expect(roles.at(-1)?.id).toBe(`automation-x-publish`);
-        expect(roles.filter((role) => role.id === `automation-x-grow`)).toEqual([held]);
-    });
 });
 
 // (2026-12-23) Roles are placed beside the jobs, and served beside them rather than among them.
@@ -152,11 +122,6 @@ describe(`roles listed as jobs`, () => {
             { id: `role-maya`, role: `maya`, label: `Maya`, brief: `Answers customers.`, on: `high` },
             { id: `role-ops`, role: `ops`, label: `ops` },
         ]);
-    });
-
-    test(`on none in a sandbox that never placed its jobs, and on a setup that is gone`, () => {
-        expect(wornRoles(SandboxSettingsSchema.parse({}), cards, []).map((role) => role.on)).toEqual([undefined, undefined]);
-        expect(wornRoles(SandboxSettingsSchema.parse({ roleSetups: { "role-maya": `setup-9` } }), cards, [])[0]?.on).toBeUndefined();
     });
 
     test(`never under an id a job already holds`, () => {

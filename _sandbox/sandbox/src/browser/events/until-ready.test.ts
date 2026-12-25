@@ -20,12 +20,6 @@ const events = () => {
 };
 
 describe("untilReady", () => {
-    test("answers at once when the server is already up, and unhooks its watch", async () => {
-        const heard = events();
-        expect(await untilReady({ check: async () => true, watch: heard.watch, timeoutMs: 5_000 })).toBe(true);
-        expect(heard.unhooked()).toBe(true);
-    });
-
     test("asks again only when an event comes, and answers on the check that passes", async () => {
         jest.useFakeTimers();
         try {
@@ -76,20 +70,7 @@ describe("untilReady", () => {
         expect(calls).toBe(2);
     });
 
-    test("the process exiting ends the wait as a no, without waiting for the deadline", async () => {
-        jest.useFakeTimers();
-        try {
-            let exit: (() => void) | undefined;
-            const gone = new Promise<void>((resolve) => (exit = resolve));
-            const ready = untilReady({ check: async () => false, watch: events().watch, gone, timeoutMs: 5_000 });
-            exit?.();
-            expect(await ready).toBe(false);
-        } finally {
-            jest.useRealTimers();
-        }
-    });
-
-    test("at the deadline it looks once more: up without a word still counts, and down is a no", async () => {
+    test("at the deadline it looks once more: up without a word still counts, and down is a no, as is the process gone", async () => {
         jest.useFakeTimers();
         try {
             let up = false;
@@ -101,6 +82,8 @@ describe("untilReady", () => {
             const never = untilReady({ check: async () => false, watch: events().watch, timeoutMs: 1_000 });
             await advanceTimersByTimeAsync(1_000);
             expect(await never).toBe(false);
+            // The process that was to answer exited: a no at once, no clock moved.
+            expect(await untilReady({ check: async () => false, watch: events().watch, gone: Promise.resolve(), timeoutMs: 1_000 })).toBe(false);
         } finally {
             jest.useRealTimers();
         }

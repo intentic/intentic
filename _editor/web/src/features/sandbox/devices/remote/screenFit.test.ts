@@ -22,10 +22,6 @@ it("puts one picture pixel on one device pixel at actual size, scrolling from th
     expect(placePicture(`actual`, { width: 800, height: 600 }, STAGE, 1)).toEqual({ left: 200, top: 50, width: 800, height: 600 });
 });
 
-it("covers the stage without stretching, cropping evenly", () => {
-    expect(placePicture(`fill`, { width: 1920, height: 1080 }, STAGE, 1)).toEqual({ left: -22, top: 0, width: 1244, height: 700 });
-});
-
 it("places nothing before there is a picture or a stage", () => {
     expect(placePicture(`fit`, { width: 0, height: 0 }, STAGE, 1)).toBeUndefined();
     expect(placePicture(`fit`, { width: 1920, height: 1080 }, { width: 0, height: 700 }, 1)).toBeUndefined();

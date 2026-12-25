@@ -6,20 +6,19 @@
      owner's room, so anyone else is told so rather than asked for it. -->
 <script setup lang="ts">
 import type { WatchEvent } from "@intentic/sandbox-contract/schemas/camera";
-import { Button, Icon, Row, RowGroup, RowNote, StatusBadge, ui } from "@intentic/ui";
+import { Button, Icon, RowGroup, RowNote } from "@intentic/ui";
 import { formatPercent, formatTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { RouterLink } from "vue-router";
 import { SHARED_SCOPE } from "../../../../app/workspaceScope";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { cameraDevice, framesFolder, seeingName, stoppedWords, watchingRunning } from "../../../../models/sandbox/camera/seeing";
 import { useWatchEvents } from "../../../../models/sandbox/camera/watchEvents";
 import { useWatching } from "../../../../models/sandbox/camera/watchingWatch";
-import { boardRoute, deviceRoute } from "../../../../models/sandbox/devices/deviceLinks";
 import { downloadOriginal, picture } from "../../../../models/workspace/home/thumbnails";
 import WatchingLine from "../../camera/WatchingLine.vue";
 import { useWatchingStop } from "../../camera/watchingStop";
+import SessionHead from "../SessionHead.vue";
 
 const { session: id, machineKey } = defineProps<{ session: string; machineKey: string | undefined }>();
 
@@ -38,7 +37,6 @@ const view = useWatchEvents(
 // The watch's copy is the fresher of the two while it runs; the events read's once it is gone from the watch.
 const session = computed(() => frame.value?.sessions.find((each) => each.id === id) ?? view.value.session);
 const running = computed(() => session.value !== undefined && watchingRunning(session.value));
-const back = computed(() => (machineKey === undefined ? boardRoute() : deviceRoute(machineKey)));
 const name = computed(() => (session.value === undefined ? undefined : seeingName({ device: cameraDevice(session.value.camera), label: session.value.label })));
 
 type KeptFrame = Extract<WatchEvent, { type: `frame` }>;
@@ -81,37 +79,17 @@ const { stopping, failure, stop } = useWatchingStop();
 
 <template>
     <div class="flex flex-col gap-6">
-        <div class="flex flex-col gap-3">
-            <RouterLink :to="back" :class="ui.textButton({ size: `xs` }, `inline-flex w-fit items-center`)">
-                <Icon name="chevron-right" class="rotate-180 text-2xs" aria-hidden="true" />
-                {{ machineKey === undefined ? t(`ui.devicePage.allDevices`) : t(`sandbox.listeningTranscript.back`) }}
-            </RouterLink>
-            <Row v-if="session" :flush="true" :heading="2" icon="camera">
-                <template #title>{{ name }}</template>
-                <template #description><WatchingLine :session="session" :keeps="true" /></template>
-                <template #meta>
-                    <StatusBadge
-                        :variant="running ? `danger` : `neutral`"
-                        icon="circle-fill"
-                        size="xs"
-                        :label="running ? t(`sandbox.watching.live`) : t(`sandbox.listeningTranscript.stopped`)"
-                        class="shrink-0"
-                    />
-                </template>
-                <template v-if="running" #control>
-                    <Button
-                        size="small"
-                        tier="boring"
-                        :label="t(`sandbox.listening.stop`)"
-                        :loading="stopping.has(session.id)"
-                        :disabled="stopping.has(session.id)"
-                        @click="stop(session.id)"
-                    >
-                        <template #icon><Icon name="stop" /></template>
-                    </Button>
-                </template>
-            </Row>
-        </div>
+        <SessionHead
+            :machine-key="machineKey"
+            :name="name"
+            icon="camera"
+            :running="running"
+            :live-label="t(`sandbox.watching.live`)"
+            :stopping="stopping.has(id)"
+            @stop="stop(id)"
+        >
+            <WatchingLine v-if="session" :session="session" :keeps="true" />
+        </SessionHead>
 
         <RowGroup :label="t(`sandbox.watchingSession.frames`)">
             <RowNote v-if="!canShip">{{ t(`sandbox.watchingSession.notYours`) }}</RowNote>

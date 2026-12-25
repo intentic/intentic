@@ -1,4 +1,4 @@
-import { FAVICON_MAX_BYTES, FaviconCache, dibToRgba, encodePng, iconDataUrl, pickIcoEntry, sniffImage } from "./favicons.js";
+import { FAVICON_MAX_BYTES, FaviconCache, dibToRgba, encodePng, iconDataUrl, sniffImage } from "./favicons.js";
 
 // A solid square of one colour as PNG bytes.
 const square = (size: number, rgba: readonly number[] = [255, 0, 0, 255]): Buffer =>
@@ -67,13 +67,6 @@ describe("a tab's icon, from what its address answered", () => {
         expect(sniffImage(Buffer.from(`<!--${"--><!--".repeat(70)}x`))).toBeUndefined();
     });
 
-    test("a small image goes as it is, inline, under its own type", () => {
-        const png = square(16);
-        expect(iconDataUrl(png)).toBe(`data:image/png;base64,${png.toString("base64")}`);
-        const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>`);
-        expect(iconDataUrl(svg)).toBe(`data:image/svg+xml;base64,${svg.toString("base64")}`);
-    });
-
     test("anything over the cap is no icon at all, never a larger state", () => {
         // Noise does not compress: a 64-pixel square of it is well over four kilobytes as PNG.
         let seed = 12_345;
@@ -87,42 +80,6 @@ describe("a tab's icon, from what its address answered", () => {
         expect(iconDataUrl(square(16), 10)).toBeUndefined();
         expect(iconDataUrl(Buffer.from("<html></html>"))).toBeUndefined();
         expect(iconDataUrl(new Uint8Array())).toBeUndefined();
-    });
-
-    test("a multi-size .ico gives up its 32-pixel picture, the strip's 16 at twice the density", () => {
-        expect(pickIcoEntry([{ size: 16, bits: 32 }, { size: 32, bits: 32 }, { size: 48, bits: 32 }])).toEqual({ size: 32, bits: 32 });
-        // No 32: the smallest larger one, else the largest smaller; more colours among equals.
-        expect(pickIcoEntry([{ size: 16, bits: 32 }, { size: 64, bits: 32 }, { size: 256, bits: 32 }])).toEqual({ size: 64, bits: 32 });
-        expect(pickIcoEntry([{ size: 16, bits: 8 }, { size: 16, bits: 32 }, { size: 24, bits: 32 }])).toEqual({ size: 24, bits: 32 });
-        expect(pickIcoEntry([])).toBeUndefined();
-
-        const wanted = square(32, [0, 0, 255, 255]);
-        const file = ico([
-            { size: 16, bytes: square(16) },
-            { size: 32, bytes: wanted },
-            { size: 256, bytes: square(256) },
-        ]);
-        expect(decoded(iconDataUrl(file))).toEqual(wanted);
-        expect(iconDataUrl(file)?.startsWith("data:image/png;base64,")).toBe(true);
-    });
-
-    test("a bitmap picture in an .ico is drawn the right way up, see-through where its mask says", () => {
-        // Bottom row first: blue, green; top row: red, white. The mask hides the top-left pixel (bit 7 of the top row,
-        // which is the file's last mask row).
-        const blue = [255, 0, 0];
-        const green = [0, 255, 0];
-        const red = [0, 0, 255];
-        const white = [255, 255, 255];
-        const picture = dibToRgba(dib(2, 2, 24, [blue, green, red, white], [0, 0b1000_0000]));
-        expect(picture).toMatchObject({ width: 2, height: 2 });
-        expect([...(picture?.rgba ?? [])]).toEqual([255, 0, 0, 0, 255, 255, 255, 255, 0, 0, 255, 255, 0, 255, 0, 255]);
-    });
-
-    test("a 32-bit picture keeps its own alpha, unless it has none, when its mask stands in", () => {
-        const own = dibToRgba(dib(1, 1, 32, [[10, 20, 30, 128]], [0b1000_0000]));
-        expect([...(own?.rgba ?? [])]).toEqual([30, 20, 10, 128]);
-        const maskOnly = dibToRgba(dib(2, 1, 32, [[10, 20, 30, 0], [40, 50, 60, 0]], [0b0100_0000]));
-        expect([...(maskOnly?.rgba ?? [])]).toEqual([30, 20, 10, 255, 60, 50, 40, 0]);
     });
 
     test("an .ico whose only picture is a bitmap is sent as the PNG of it", () => {

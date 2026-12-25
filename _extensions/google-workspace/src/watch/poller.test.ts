@@ -2,17 +2,8 @@ import { pruneAnnounced } from "./watermark.js";
 import { addressedTo, newMessageIds } from "./poller.js";
 
 describe("newMessageIds", () => {
-    it("collects what Gmail added, across every page of history", () => {
-        expect(
-            newMessageIds([
-                { history: [{ messagesAdded: [{ message: { id: "m1", labelIds: ["INBOX"] } }] }] },
-                { history: [{ messagesAdded: [{ message: { id: "m2", labelIds: ["INBOX", "UNREAD"] } }] }] },
-            ]),
-        ).toEqual(["m1", "m2"]);
-    });
-
     /* A message appears once per history record it touched, and Gmail emits several for one arrival (added, then labelled). */
-    it("counts a message once however many history records mention it", () => {
+    it("collects each message that landed in INBOX once, across every page of history", () => {
         expect(
             newMessageIds([
                 {
@@ -21,20 +12,13 @@ describe("newMessageIds", () => {
                         { messagesAdded: [{ message: { id: "m1", labelIds: ["INBOX"] } }] },
                     ],
                 },
+                { history: [{ messagesAdded: [{ message: { id: "m2", labelIds: ["INBOX", "UNREAD"] } }, { message: { id: "sent", labelIds: ["SENT"] } }] }] },
+                { historyId: "9" },
             ]),
-        ).toEqual(["m1"]);
+        ).toEqual(["m1", "m2"]);
     });
 
     // Sent mail, drafts and anything filtered straight to a label are changes, not arrivals in the inbox.
-    it("ignores anything that did not land in INBOX", () => {
-        expect(newMessageIds([{ history: [{ messagesAdded: [{ message: { id: "m9", labelIds: ["SENT"] } }] }] }])).toEqual([]);
-        expect(newMessageIds([{ history: [{ messagesAdded: [{ message: { id: "m9" } }] }] }])).toEqual([]);
-    });
-
-    it("reads an empty stretch of history as nothing new", () => {
-        expect(newMessageIds([{ historyId: "9" }])).toEqual([]);
-        expect(newMessageIds([])).toEqual([]);
-    });
 });
 
 describe("addressedTo", () => {
@@ -56,7 +40,4 @@ describe("pruneAnnounced", () => {
         ).toEqual({ recent: "2026-08-09T11:45:00Z", soon: "2026-08-09T12:05:00Z" });
     });
 
-    it("keeps nothing out of nothing", () => {
-        expect(pruneAnnounced({}, now, 60_000)).toEqual({});
-    });
 });

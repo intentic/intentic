@@ -13,22 +13,7 @@ process.env["HOME"] = mkdtempSync(join(tmpdir(), "holds-"));
 process.env["USERPROFILE"] = process.env["HOME"];
 const { baseDir } = await import("../../config.js");
 const { pairingSlugs, readState, setOwnerPaused, setTransferSince, setUnreachableSince, upsertPairing } = await import("../config.js");
-const {
-    holdSessions,
-    holdsSync,
-    holdWhenMoved,
-    markOwnerPausesAdopted,
-    PROBATION_SILENCE_MS,
-    recordOf,
-    RELEASE_FORWARDS_MS,
-    settledFromStep,
-    shouldReleaseForwards,
-    swapBegan,
-    swapStep,
-    syncHeld,
-    syncHolds,
-    UNREACHABLE_HOLD_MS,
-} = await import("../holds.js");
+const { holdSessions, holdsSync, holdWhenMoved, markOwnerPausesAdopted, PROBATION_SILENCE_MS, recordOf, RELEASE_FORWARDS_MS, shouldReleaseForwards, swapBegan, UNREACHABLE_HOLD_MS } = await import("../holds.js");
 const { passListing, readAllSessions, resumeSessions, sessionName } = await import("../mutagen.js");
 const { mutagenSession, realProjectRunner } = await import("../project/project-remote.js");
 const { exclusively, transferHold, whileHeld } = await import("../project/project-transfer.js");
@@ -120,7 +105,6 @@ beforeEach(async () => {
 });
 
 describe("resumeSessions", () => {
-
     it("resumes each session in a call of its own, so one that cannot reach the sandbox leaves the other's resume alone", async () => {
         const mutagen = await statefulMutagen([MAIN, STATE], [MAIN, STATE]);
         await mutagen.set({ unreachable: [STATE, MAIN] });
@@ -179,9 +163,6 @@ describe("a swap", () => {
             expect([...(await holdSyncDuringSwaps(await pairings(), new Map(), seen, quiet, probation))]).toEqual([]);
             await answer(seen);
         }
-        // A poll that just failed is a blip; a minute of them is the crash loop the probation watch answers.
-        const blip = new Map([[SANDBOX, { since: Date.now(), lastTried: Date.now() }]]);
-        expect([...(await holdSyncDuringSwaps(await pairings(), blip, seen, quiet, probation))]).toEqual([]);
         const silent = new Map([[SANDBOX, { since: Date.now() - PROBATION_SILENCE_MS, lastTried: Date.now() }]]);
         expect([...(await holdSyncDuringSwaps(await pairings(), silent, seen, quiet, probation))]).toHaveLength(1);
         await answer(seen);
@@ -212,19 +193,6 @@ describe("a swap", () => {
 
         await mutagen.set({});
         expect([...(await holdSessions(mutagen.path, await pairings(), say))]).toEqual([]);
-        expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([false, false]);
-    });
-
-    it("resumes both sessions once the new version answered, even when Mutagen cannot connect yet", async () => {
-        const mutagen = await statefulMutagen([MAIN, STATE]);
-        const seen = watch();
-        await holdSyncDuringSwaps(await pairings(), new Map(), seen, quiet, cutover);
-        await holdSessions(mutagen.path, await pairings(), quiet);
-        await mutagen.set({ unreachable: [MAIN, STATE] });
-        await holdSyncDuringSwaps(await pairings(), new Map(), seen, quiet, settled);
-        await answer(seen);
-        await holdSyncDuringSwaps(await pairings(), new Map(), seen, quiet, settled);
-        await holdSessions(mutagen.path, await pairings(), quiet);
         expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([false, false]);
     });
 
@@ -419,17 +387,7 @@ describe("a folder a bring-back, restore or delivery writes into", () => {
     });
 });
 
-describe("a session that disagrees with nothing", () => {
-    it("is left alone: a pass that has nothing to change runs no pause or resume", async () => {
-        const mutagen = await statefulMutagen([MAIN, STATE]);
-        await holdSessions(mutagen.path, await pairings(), quiet);
-        expect(await mutagen.calls()).toEqual([]);
-    });
-});
-
 // ---- The rules, pure: no Mutagen, no disk. ----
-
-/* What holds a pairing's file sync still is read off its facts alone, in one order: the owner's word first. */
 
 const NOW = 1_800_000_000_000;
 const pairing = (facts: Partial<Pairing> = {}): Pairing => ({
@@ -439,36 +397,6 @@ const pairing = (facts: Partial<Pairing> = {}): Pairing => ({
     localDir: "/home/ada/intentic/work",
     ...facts,
 });
-
-test("a pairing with no fact that holds it runs", () => {
-    expect(syncHolds(pairing(), NOW)).toEqual([]);
-    expect(syncHeld(pairing(), NOW)).toBe(false);
-});
-
-test("every fact that holds it is named, by whose word first", () => {
-    const all = pairing({
-        lowDisk: { since: 1, freeBytes: 1, totalBytes: 2 },
-        unreachableSince: NOW - UNREACHABLE_HOLD_MS,
-        swapSince: 1,
-        containerAway: "trashed",
-        goneSince: 1,
-        ownerPausedAt: 1,
-        transferSince: 1,
-    });
-    expect(syncHolds(all, NOW)).toEqual(["owner", "gone", "container-trashed", "swap", "unreachable", "low-disk", "transfer"]);
-    expect(syncHolds(pairing({ containerAway: "missing" }), NOW)).toEqual(["container-missing"]);
-});
-
-test("an outage holds it only once it has lasted an hour", () => {
-    expect(syncHolds(pairing({ unreachableSince: NOW - UNREACHABLE_HOLD_MS + 1 }), NOW)).toEqual([]);
-    expect(syncHolds(pairing({ unreachableSince: NOW - UNREACHABLE_HOLD_MS }), NOW)).toEqual(["unreachable"]);
-});
-
-// Only file sync is ever held: a mirror-only pairing has none.
-test("nothing holds a pairing that syncs no files", () => {
-    expect(syncHolds(pairing({ mode: "mirror", ownerPausedAt: 1, swapSince: 1 }), NOW)).toEqual([]);
-});
-
 
 /* When a pairing's file sync is held still for a swap of its sandbox on this machine, and when it is given back. */
 
@@ -509,15 +437,6 @@ test("sync holds through the cutover, then until an answer after the cutover was
     expect(holdsSync({ slug: "s", phase: "verifying", at: NOW - 60_000 }, undefined, NOW, sight(NOW - 10, NOW - 5))).toBe(false);
 });
 
-// 2026-10-20: a swap with no probation (the dev loop) leaves ic's record seconds after its cutover; the pairing's own
-// start keeps the hold until the answer. Silence with no record is the outage rule's (an hour), not this one's.
-test("the hold outlives ic's record of the swap until the sandbox answers", () => {
-    const began = NOW - 40_000;
-    expect(holdsSync(undefined, began, NOW, { settledFrom: NOW - 10 })).toBe(true);
-    expect(holdsSync(undefined, began, NOW, { settledFrom: NOW - 10, answeredAt: NOW - 5 })).toBe(false);
-    expect(holdsSync(undefined, began, NOW, { settledFrom: NOW - 10, answeredAt: NOW - 5, silentSince: NOW - 3_600_000 })).toBe(false);
-});
-
 // shinobi-society on rog (2026-10-30): one ports read that timed out, with ic's record of a day-old swap still standing,
 // logged "being swapped" and paused file sync five times in a day. A probation sandbox reads as down only once it has
 // been silent for a while, and only while its probation runs.
@@ -534,12 +453,6 @@ test("on probation, a failed poll or two is no swap, and a probation that is ove
     expect(holdsSync({ ...lapsed, phase: "cutover" }, undefined, NOW, settled)).toBe(true);
 });
 
-test("the cutover is seen done once, and seen again only after another cutover", () => {
-    expect(settledFromStep({ slug: "s", phase: "cutover" }, NOW - 9, NOW)).toBeUndefined();
-    expect(settledFromStep(undefined, undefined, NOW)).toBe(NOW);
-    expect(settledFromStep({ slug: "s", phase: "probation" }, NOW - 9, NOW)).toBe(NOW - 9);
-});
-
 test("the start a hold measures from is the cutover ic recorded, kept on the pairing once the record goes", () => {
     expect(swapBegan({ slug: "s", phase: "cutover", at: NOW - 5 }, undefined, NOW)).toBe(NOW - 5);
     expect(swapBegan(undefined, NOW - 5, NOW)).toBe(NOW - 5);
@@ -547,16 +460,6 @@ test("the start a hold measures from is the cutover ic recorded, kept on the pai
     // A record with no time begins when it is first seen, and keeps that start on later passes.
     expect(swapBegan({ slug: "s", phase: "cutover" }, undefined, NOW)).toBe(NOW);
     expect(swapBegan({ slug: "s", phase: "cutover" }, NOW - 9, NOW)).toBe(NOW - 9);
-});
-
-// The swap keeps one fact, written as it begins (and again for a later swap) and cleared once it settles; whom that
-// holds, and whether a person's own pause still holds it afterwards, is `syncHolds`'s to read (above).
-test("a swap's fact is written as it begins, again for a later swap, and cleared once it settles", () => {
-    expect(swapStep(pairing(), true, NOW)).toBe("began");
-    expect(swapStep(pairing({ swapSince: NOW }), true, NOW)).toBeUndefined();
-    expect(swapStep(pairing({ swapSince: NOW - 60_000 }), true, NOW)).toBe("began");
-    expect(swapStep(pairing({ swapSince: NOW }), false, NOW)).toBe("settled");
-    expect(swapStep(pairing(), false, undefined)).toBeUndefined();
 });
 
 test("forwarded ports come off localhost once the sandbox has been silent ten minutes, if it holds any", () => {

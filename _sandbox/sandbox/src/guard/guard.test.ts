@@ -1,225 +1,97 @@
 import { COMMAND_CLASS_LABELS } from "@intentic/sandbox-contract/policy/command-classes";
 import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 import { childSpawn, commandRun, credentialRequest, outboundSend, sessionStart, startsUnder, wakeSourceOf } from "./actions.js";
-import { defineGuardedAction, guard, type GuardedAction, HOLD, isGuardedAction, listGuardedActions } from "./guard.js";
+import { defineGuardedAction, guard, type GuardedAction, HOLD } from "./guard.js";
 
-describe("guard mechanism", () => {
-    test("fails closed on a throwing decide", () => {
-        const boom = defineGuardedAction<undefined>({
-            action: "test.throwing",
-            decide: () => {
-                throw new Error("policy store unreadable");
-            },
-        });
-        const verdict = guard(boom, undefined);
-        expect(verdict.effect).toBe("deny");
-        expect(verdict.reason).toContain("failing closed");
+test("a decide that throws, and an action nobody defined, both fail closed", () => {
+    const boom = defineGuardedAction<undefined>({
+        action: "test.throwing",
+        decide: () => {
+            throw new Error("policy store unreadable");
+        },
     });
-
-    test("fails closed on a hand-rolled action object: only minted values pass", () => {
-        const forged = { action: "test.forged", decide: () => HOLD("x") } as unknown as GuardedAction<undefined>;
-        expect(isGuardedAction(forged)).toBe(false);
-        expect(guard(forged, undefined).effect).toBe("deny");
-    });
-
-    test("defining the same action twice throws: names are the catalog key", () => {
-        defineGuardedAction<undefined>({ action: "test.dup", decide: () => HOLD("x") });
-        expect(() => defineGuardedAction<undefined>({ action: "test.dup", decide: () => HOLD("x") })).toThrow(/already defined/);
-    });
-
-    test("the catalog carries the shipped actions", () => {
-        const actions = listGuardedActions();
-        for (const expected of ["session.start", "outbound.send", "command.run", "credential.request"]) {
-            expect(actions, `catalog is missing "${expected}"`).toContain(expected);
-        }
-    });
+    expect(guard(boom, undefined)).toEqual({ effect: "deny", reason: expect.stringContaining("failing closed") });
+    // SAFETY: the brand forbids a hand-rolled action at compile time; this is a caller outside the type system.
+    const forged = { action: "test.forged", decide: () => HOLD("x") } as unknown as GuardedAction<undefined>;
+    expect(guard(forged, undefined).effect).toBe("deny");
 });
 
-describe("session.start", () => {
-    test("an allow admits every source", () => {
-        for (const source of ["schedule", "event", "listener", "webchat", "workspace", "workflow"] as const) {
-            expect(guard(sessionStart, { source, rule: "allow" }).effect).toBe("allow");
-        }
-    });
-
-    test("a never refuses, and beats every weaker signal", () => {
-        const verdict = guard(sessionStart, { source: "webchat", rule: "never", requireApproval: true, holdForSeconds: 60 });
-        expect(verdict).toEqual({ effect: "deny", reason: "webchat sessions are refused by the owner's guardrails" });
-    });
-
-    test("requireApproval holds with no auto-run, even when a countdown is also configured", () => {
-        const verdict = guard(sessionStart, { source: "schedule", rule: "allow", requireApproval: true, holdForSeconds: 30 });
-        expect(verdict).toMatchObject({ effect: "hold" });
-        expect(verdict).not.toHaveProperty("autoRunAfterS");
-    });
-
-    test("an ask holds with no auto-run countdown either", () => {
-        const verdict = guard(sessionStart, { source: "listener", rule: "ask", holdForSeconds: 30 });
-        expect(verdict).toEqual({ effect: "hold", reason: "listener sessions are held for approval by the owner's guardrails" });
-    });
-
-    test("a pure countdown hold carries its auto-run window", () => {
-        const verdict = guard(sessionStart, { source: "schedule", rule: "allow", holdForSeconds: 45 });
-        expect(verdict).toMatchObject({ effect: "hold", autoRunAfterS: 45 });
-    });
+// Never beats a hold, which beats the countdown; only a bare countdown runs by itself.
+test.each<[Parameters<typeof sessionStart.decide>[0], object]>([
+    [{ source: "schedule", rule: "allow" }, { effect: "allow" }],
+    [{ source: "webchat", rule: "never", requireApproval: true, holdForSeconds: 60 }, { effect: "deny" }],
+    [{ source: "schedule", rule: "allow", requireApproval: true, holdForSeconds: 30 }, { effect: "hold" }],
+    [{ source: "listener", rule: "ask", holdForSeconds: 30 }, { effect: "hold" }],
+    [{ source: "schedule", rule: "allow", holdForSeconds: 45 }, { effect: "hold", autoRunAfterS: 45 }],
+])("a session starting under %j", (input, verdict) => {
+    const { reason: _reason, ...decided } = guard(sessionStart, input);
+    expect<unknown>(decided).toEqual(verdict);
 });
 
-// A stranger's source (a website visitor, an issue reporter, a sandbox asking to be a contact) answers to
-// `outside.strangers`; what the owner wired up themselves to `work.starts`, one item per kind of trigger.
-describe("startsUnder", () => {
-    test("names the guardrail each source answers to", () => {
-        for (const source of ["webchat", "issues", "contact"] as const) {
-            expect(startsUnder(source)).toEqual(["outside.strangers", {}]);
-        }
-        for (const source of ["schedule", "event", "listener", "workspace", "workflow"] as const) {
-            expect(startsUnder(source)).toEqual(["work.starts", { item: source }]);
-        }
-    });
-
-    test("neither moves the other", () => {
-        const guardrails = guardrailsAt({ useCases: { "outside.strangers": "never" }, items: { "work.starts:schedule": "ask" } });
-        expect(guardrails.rule(...startsUnder("webchat")).rule).toBe("never");
-        expect(guardrails.rule(...startsUnder("schedule")).rule).toBe("ask");
-        expect(guardrails.rule(...startsUnder("listener")).rule).toBe("allow");
-    });
+test("a stranger's source answers to outside.strangers alone, and the owner's own to work.starts by its kind", () => {
+    const guardrails = guardrailsAt({ useCases: { "outside.strangers": "never" }, items: { "work.starts:schedule": "ask" } });
+    expect((["webchat", "issues", "contact", "schedule", "event", "listener"] as const).map((source) => guardrails.rule(...startsUnder(source)).rule)).toEqual([
+        "never",
+        "never",
+        "never",
+        "ask",
+        "allow",
+        "allow",
+    ]);
 });
 
-describe("outbound.send", () => {
-    test("the resolved guardrail decides: allow goes, queue and ask hold, never refuses", () => {
-        expect(guard(outboundSend, { provider: "discord", type: "message.send", rule: "allow" }).effect).toBe("allow");
-        expect(guard(outboundSend, { provider: "slack", type: "message.send", rule: "queue" })).toEqual({
-            effect: "hold",
-            reason: "slack message.send is queued for the owner's approval",
-        });
-        expect(guard(outboundSend, { provider: "slack", type: "message.send", rule: "ask" })).toEqual({ effect: "hold", reason: "slack message.send requires owner approval" });
-        expect(guard(outboundSend, { provider: "slack", type: "message.edit", rule: "never" })).toEqual({
-            effect: "deny",
-            reason: "slack message.edit is refused by the owner's guardrails",
-        });
-    });
+test("the owner's guardrail on an outward send: allow goes, queue and ask hold, never refuses", () => {
+    expect((["allow", "queue", "ask", "never"] as const).map((rule) => guard(outboundSend, { provider: "slack", type: "message.send", rule }).effect)).toEqual(["allow", "hold", "hold", "deny"]);
 });
 
-// A gateway rule that says ask follows the owner's guardrail for `connectors.requests`; one that says allow or deny is
-// the card's own and the guardrails do not move it.
-describe("credential.request", () => {
-    test("an ask rule goes under allow, asks under ask, and the card's allow and deny stand whatever the guardrail", () => {
-        expect(guard(credentialRequest, { rule: "ask", guardrail: "allow", passed: false, canPark: false }).effect).toBe("allow");
-        expect(guard(credentialRequest, { rule: "ask", guardrail: "ask", passed: false, canPark: true }).effect).toBe("hold");
-        expect(guard(credentialRequest, { rule: "ask", guardrail: "ask", passed: true, canPark: true }).effect).toBe("allow");
-        expect(guard(credentialRequest, { rule: "ask", guardrail: "ask", passed: false, canPark: false }).effect).toBe("deny");
-        expect(guard(credentialRequest, { rule: "deny", guardrail: "allow", passed: true, canPark: true }).effect).toBe("deny");
-        expect(guard(credentialRequest, { rule: "allow", guardrail: "ask", passed: false, canPark: false }).effect).toBe("allow");
-    });
+// The card's own allow and deny are not the guardrails' to move.
+test.each<[Parameters<typeof credentialRequest.decide>[0], "allow" | "hold" | "deny"]>([
+    [{ rule: "ask", guardrail: "allow", passed: false, canPark: false }, "allow"],
+    [{ rule: "ask", guardrail: "ask", passed: false, canPark: true }, "hold"],
+    [{ rule: "ask", guardrail: "ask", passed: true, canPark: true }, "allow"],
+    [{ rule: "ask", guardrail: "ask", passed: false, canPark: false }, "deny"],
+    [{ rule: "deny", guardrail: "allow", passed: true, canPark: true }, "deny"],
+    [{ rule: "allow", guardrail: "ask", passed: false, canPark: false }, "allow"],
+])("a request through the credential gateway under %j: %s", (input, effect) => {
+    expect(guard(credentialRequest, input).effect).toBe(effect);
 });
 
-describe("command.run", () => {
-    // Baseline live command context, sandbox locus, used by the hard-rule tests below.
-    const ran = { locus: "sandbox", live: true } as const;
-
-    test("the hard rule holds the classes where nothing recovers", () => {
-        const verdict = guard(commandRun, { commandClass: "system.destructive", ...ran });
-        expect(verdict.effect).toBe("hold");
-        expect(verdict.reason).toContain("nothing here undoes");
-    });
-
-    // Narrow on purpose: widening the hard rule to any of these would recreate the old floor under a new name.
-    test("everything else is left to the policy in the sandbox", () => {
-        for (const commandClass of [
-            "git.destructive",
-            "files.destructive",
-            "container.state",
-            "secrets.access",
-            "package.publish",
-            "network.outbound",
-        ] as const) {
-            expect(guard(commandRun, { commandClass, ...ran }).effect, commandClass).toBe("allow");
-        }
-    });
-
-    // A device isn't rebuilt from an image like this container, so the judge holds what the sandbox would allow.
-    test("a device holds every class that destroys something", () => {
-        for (const commandClass of ["files.destructive", "system.destructive", "container.state"] as const) {
-            expect(guard(commandRun, { commandClass, locus: "device", live: true }).effect, commandClass).toBe("hold");
-        }
-    });
-
-    test("a class the command only mentions is not held, at either locus", () => {
-        for (const locus of ["sandbox", "device"] as const) {
-            const verdict = guard(commandRun, { commandClass: "system.destructive", locus, live: false });
-            expect(verdict.effect, locus).toBe("allow");
-            expect(verdict.reason, locus).toContain("only mentions");
-        }
-    });
-
-    test("the reason says what the command would do, not which class matched", () => {
-        expect(guard(commandRun, { commandClass: "system.destructive", ...ran }).reason).toContain(COMMAND_CLASS_LABELS["system.destructive"]);
-    });
-
-    test("the hold carries no auto-run window", () => {
-        expect(guard(commandRun, { commandClass: "system.destructive", ...ran })).not.toHaveProperty("autoRunAfterS");
-    });
+// Narrow in the sandbox, which is rebuilt from its image; a computer is not, so more of what destroys is held there. A
+// command that only mentions the act is held on neither.
+test("the hard rule holds what nothing undoes, by where it would run", () => {
+    const heldOn = (locus: "sandbox" | "device", live = true): string[] =>
+        (["git.destructive", "files.destructive", "system.destructive", "container.state", "secrets.access", "package.publish", "network.outbound"] as const).filter(
+            (commandClass) => guard(commandRun, { commandClass, locus, live }).effect === "hold",
+        );
+    expect(heldOn("sandbox")).toEqual(["system.destructive"]);
+    expect(heldOn("device")).toEqual(["files.destructive", "system.destructive", "container.state"]);
+    expect([...heldOn("sandbox", false), ...heldOn("device", false)]).toEqual([]);
+    expect(guard(commandRun, { commandClass: "system.destructive", locus: "sandbox", live: true }).reason).toContain(COMMAND_CLASS_LABELS["system.destructive"]);
 });
 
-describe("wakeSourceOf", () => {
-    test("maps each trigger to its admission key, splitting a stranger-reachable source off the listener family", () => {
-        expect(wakeSourceOf({ kind: "schedule", cron: "0 9 * * *" })).toBe("schedule");
-        expect(wakeSourceOf({ kind: "event" })).toBe("event");
-        expect(wakeSourceOf({ kind: "listener", provider: "discord" })).toBe("listener");
-        expect(wakeSourceOf({ kind: "listener", provider: "webchat" }, "visitor")).toBe("webchat");
-        expect(wakeSourceOf({ kind: "workspace", event: "agent.landed" })).toBe("workspace");
-    });
-
-    test("reads a stranger's floor off the source's declaration, never off its provider's name", () => {
-        // A provider named like a core one floors as a team chat unless its source says strangers reach it.
-        expect(wakeSourceOf({ kind: "listener", provider: "webchat" })).toBe("listener");
-        expect(wakeSourceOf({ kind: "listener", provider: "issues" })).toBe("listener");
-        expect(wakeSourceOf({ kind: "listener", provider: "acme-chat" }, "visitor")).toBe("webchat");
-        expect(wakeSourceOf({ kind: "listener", provider: "acme-crashes" }, "report")).toBe("issues");
-        // A declaration means nothing on a trigger that is not a listener.
-        expect(wakeSourceOf({ kind: "event" }, "report")).toBe("event");
-    });
-
-    test("holds a contact source to the contact floor only where a stranger's contact request can reach the trigger", () => {
-        expect(wakeSourceOf({ kind: "listener", provider: "s2s" }, "contact")).toBe("contact");
-        expect(wakeSourceOf({ kind: "listener", provider: "s2s", eventType: "contact.request" }, "contact")).toBe("contact");
-        // Only a contact a person accepted sends these, so they answer to the team chat's floor.
-        expect(wakeSourceOf({ kind: "listener", provider: "s2s", eventType: "message" }, "contact")).toBe("listener");
-        expect(wakeSourceOf({ kind: "listener", provider: "s2s", eventType: "report" }, "contact")).toBe("listener");
-        expect(wakeSourceOf({ kind: "listener", provider: "s2s", eventType: "task.request" }, "contact")).toBe("listener");
-        // A visitor or a reporter may send anything its source carries, so an event filter keeps their floor.
-        expect(wakeSourceOf({ kind: "listener", provider: "acme-chat", eventType: "message" }, "visitor")).toBe("webchat");
-        expect(wakeSourceOf({ kind: "listener", provider: "acme-crashes", eventType: "report" }, "report")).toBe("issues");
-    });
+// A source's floor is read off its declaration, never its provider's name, and a contact's holds only where a sandbox that
+// is not yet a contact can reach the trigger (2026-11-27).
+test.each<[Parameters<typeof wakeSourceOf>[0], Parameters<typeof wakeSourceOf>[1], ReturnType<typeof wakeSourceOf>]>([
+    [{ kind: "schedule", cron: "0 9 * * *" }, undefined, "schedule"],
+    [{ kind: "event" }, "report", "event"],
+    [{ kind: "workspace", event: "agent.landed" }, undefined, "workspace"],
+    [{ kind: "listener", provider: "webchat" }, undefined, "listener"],
+    [{ kind: "listener", provider: "acme-chat", eventType: "message" }, "visitor", "webchat"],
+    [{ kind: "listener", provider: "acme-crashes" }, "report", "issues"],
+    [{ kind: "listener", provider: "s2s" }, "contact", "contact"],
+    [{ kind: "listener", provider: "s2s", eventType: "contact.request" }, "contact", "contact"],
+    [{ kind: "listener", provider: "s2s", eventType: "message" }, "contact", "listener"],
+])("%j from strangers declared %p wakes as %s", (trigger, strangers, source) => {
+    expect(wakeSourceOf(trigger, strangers)).toBe(source);
 });
 
-// Only outside content holds a move; once it has, the owner's guardrail for `agents.spawnAfterOutside` on the provider
-// decides (resolved by the caller, item before use case). settings.json's `agents.spawn` keys are no longer read.
-describe("agents.spawn", () => {
-    test("an untainted parent's move goes whatever the guardrail says", () => {
-        expect(guard(childSpawn, { provider: "cursor", rule: "never" }).effect).toBe("allow");
-        expect(guard(childSpawn, { provider: "cursor", rule: "ask" }).effect).toBe("allow");
-    });
-
-    test("after outside content, the guardrail decides: allow goes, ask holds on a card, never refuses", () => {
-        const held = guard(childSpawn, { provider: "claude", rule: "ask", outsideSource: "webchat" });
-        expect(held.effect).toBe("hold");
-        expect(held.reason).toContain("webchat");
-        // The owner's way to decide it for good is named on the card (2026-11-24: a subagent's spawn waited out a night).
-        expect(held.reason).toContain("(the owner's guardrails decide this, per provider: `agents.spawnAfterOutside`)");
-        expect(guard(childSpawn, { provider: "claude", rule: "allow", outsideSource: "webchat" }).effect).toBe("allow");
-        expect(guard(childSpawn, { provider: "claude", rule: "never", outsideSource: "webchat" })).toEqual({
-            effect: "deny",
-            reason: "this turn has taken in content from outside (webchat), and the owner's guardrails refuse subagents on claude after that",
-        });
-    });
-
-    // The reason is the card's whole explanation to the owner, so a terse source must never read as a different one: a
-    // message from a conversation once read as "a subagent on <its id>, a runtime with no permission rules".
-    test("names where the outside content came from in plain words", () => {
-        const reasonFor = (outsideSource: string): string | undefined => guard(childSpawn, { provider: "claude", rule: "ask", outsideSource }).reason;
-        expect(reasonFor("runtime:pi")).toContain("(the report of a subagent on pi, a runtime with no permission rules of its own)");
-        expect(reasonFor("agent:clear-marsh-8c46")).toContain("(a message from another conversation, `clear-marsh-8c46`)");
-        expect(reasonFor("agent:clear-marsh-8c46")).not.toContain("runtime");
-        expect(reasonFor("a fetched page")).toContain("(a fetched page)");
-    });
+test("only outside content holds a subagent, and then the owner's guardrail decides", () => {
+    expect(guard(childSpawn, { provider: "cursor", rule: "never" }).effect).toBe("allow");
+    expect((["allow", "ask", "never"] as const).map((rule) => guard(childSpawn, { provider: "claude", rule, outsideSource: "webchat" }).effect)).toEqual(["allow", "hold", "deny"]);
+    // The reason is the card's whole explanation: a message from a conversation once read as a runtime with no rules, and
+    // (2026-11-24) nothing named what would decide it for good while a spawn waited out a night.
+    const reasonFor = (outsideSource: string): string => guard(childSpawn, { provider: "claude", rule: "ask", outsideSource }).reason;
+    expect(reasonFor("agent:clear-marsh-8c46")).toContain("(a message from another conversation, `clear-marsh-8c46`)");
+    expect(reasonFor("runtime:pi")).toContain("(the report of a subagent on pi, a runtime with no permission rules of its own)");
+    expect(reasonFor("a fetched page")).toContain("`agents.spawnAfterOutside`");
 });

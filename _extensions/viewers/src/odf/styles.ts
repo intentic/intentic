@@ -99,7 +99,6 @@ export interface OdfStyle {
     readonly block: Css;
     readonly listStyle?: string;
     readonly columnWidth?: string;
-    readonly rowHeight?: string;
     /** fo:break-before="page": where a printed copy would start a new sheet. */
     readonly pageBreak: boolean;
 }
@@ -133,7 +132,7 @@ const decorations = (properties: XmlElement, into: Record<string, string>): void
     }
     const position = attr(properties, `style:text-position`)?.split(/\s+/)[0];
     if (position !== undefined && position !== `0%`) {
-        into[`vertical-align`] = position.startsWith(`-`) ? `sub` : `super`;
+        into[`vertical-align`] = position === `sub` || position.startsWith(`-`) ? `sub` : `super`;
         into[`font-size`] = `0.7em`;
     }
 };
@@ -199,10 +198,6 @@ const readStyle = (element: XmlElement, fonts: ReadonlyMap<string, string>): Odf
         block,
         listStyle: attr(element, `style:list-style-name`),
         columnWidth: safe(attr(child(element, `style:table-column-properties`), `style:column-width`)),
-        rowHeight: safe(
-            attr(child(element, `style:table-row-properties`), `style:row-height`) ??
-                attr(child(element, `style:table-row-properties`), `style:min-row-height`),
-        ),
         pageBreak: attr(paragraph, `fo:break-before`) === `page`,
     };
 };
@@ -281,7 +276,6 @@ const merge = (own: OdfStyle, base: OdfStyle): OdfStyle => ({
     block: { ...base.block, ...own.block },
     listStyle: own.listStyle ?? base.listStyle,
     columnWidth: own.columnWidth ?? base.columnWidth,
-    rowHeight: own.rowHeight ?? base.rowHeight,
 });
 
 /**

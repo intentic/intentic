@@ -50,7 +50,11 @@ export const owedOf = (finding: Finding, now: number): Owed | undefined => {
     }
 };
 
-export interface Attention {
+/** Whether the fix is on offer: no agent yet, or the last one ended or landed without the finding clearing. */
+export const fixFree = (finding: Finding): boolean =>
+    finding.actions.includes(`fix`) && finding.agent?.ownerStep === undefined && (finding.agent === undefined || finding.agent.stance === `ended` || finding.agent.stance === `landed`);
+
+interface Attention {
     readonly owed: number;
     // Being fixed by an agent right now: shown beside the count, never in it.
     readonly handled: number;

@@ -11,7 +11,7 @@
    `./live-swap` export); the attribute is the one contract between them, so a viewer needs nothing from the host's
    code. */
 
-export const FOLLOW_ATTRIBUTE = `data-follow-edits`;
+const FOLLOW_ATTRIBUTE = `data-follow-edits`;
 
 // The smallest units a reader sees as one piece of a document. Pictures stay out: their addresses are minted per
 // render, so every one would read as new.
@@ -55,7 +55,7 @@ export const newBlocks = (before: ReadonlyMap<string, number>, root: ParentNode)
 };
 
 // Every element from `from` up that is scrolled, with where it stands, and the way to put each back.
-export const holdScroll = (from: HTMLElement): (() => void) => {
+const holdScroll = (from: HTMLElement): (() => void) => {
     const held: [HTMLElement, number, number][] = [];
     for (let node: HTMLElement | null = from; node !== null; node = node.parentElement) {
         if (node.scrollTop !== 0 || node.scrollLeft !== 0) {

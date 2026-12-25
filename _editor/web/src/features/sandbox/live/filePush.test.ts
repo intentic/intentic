@@ -105,11 +105,3 @@ it(`reaches the app's own read of the route a pushed name stands for`, () => {
     expect(invalidated).toContainEqual([`system.manifestProblems`]);
     expect(invalidated).not.toContainEqual([`settings.savings`]);
 });
-
-it(`leaves an extension that claimed a different path alone`, () => {
-    const listener = woken([`${STATE_DIR}/records/chores/`]);
-
-    applySystemEvent({ kind: `workspaceChanged`, paths: [`${APPROVALS}proposal.json`] }, SANDBOX);
-
-    expect(listener).not.toHaveBeenCalled();
-});

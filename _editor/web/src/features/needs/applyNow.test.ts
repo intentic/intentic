@@ -1,63 +1,37 @@
+import type { Need } from "@intentic/sandbox-contract/schemas/needs";
 import { applyNow } from "./applyNow";
 
-test(`apply goes out for a need still open, and a refusal fails the press`, async () => {
-    let sent = 0;
-    const refuse = async (): Promise<never> => {
-        sent += 1;
-        throw new Error(`not working yet`);
-    };
-    await expect(applyNow({ current: () => ({ status: `open` }), apply: refuse })).rejects.toThrow(`not working yet`);
-    expect(sent).toBe(1);
-});
+type Status = Need[`status`];
+const refused = new Error(`not working yet`);
 
-test(`a need the daemon already met is left alone`, async () => {
-    let sent = 0;
-    await applyNow({ current: () => ({ status: `met` }), apply: async () => void (sent += 1) });
-    expect(sent).toBe(0);
-});
-
-test(`lenient: a connection still coming up does not fail the press`, async () => {
-    let sent = 0;
-    await applyNow(
+// `known` is this editor's copy, `fresh` the daemon's on a re-read; a refusal of a need already closed is no failure.
+test.each<{ known: Status | undefined; fresh?: Status | Error; lenient?: boolean; sent: number; fails: boolean }>([
+    { known: `open`, sent: 1, fails: true },
+    { known: `open`, fresh: `open`, sent: 1, fails: true },
+    { known: `open`, fresh: new Error(`offline`), sent: 1, fails: true },
+    { known: `open`, fresh: `met`, sent: 1, fails: false },
+    { known: `open`, lenient: true, sent: 1, fails: false },
+    { known: undefined, sent: 1, fails: true },
+    { known: `met`, sent: 0, fails: false },
+    { known: `declined`, sent: 0, fails: false },
+])(`a refused apply: %o`, async ({ known, fresh, lenient, sent, fails }) => {
+    let applied = 0;
+    const press = applyNow(
         {
-            current: () => undefined,
+            current: () => (known === undefined ? undefined : { status: known }),
             apply: async () => {
-                sent += 1;
-                throw new Error(`not working yet`);
+                applied += 1;
+                throw refused;
+            },
+            fresh: async () => {
+                if (fresh instanceof Error) {
+                    throw fresh;
+                }
+                return fresh === undefined ? undefined : { status: fresh };
             },
         },
-        true,
+        lenient,
     );
-    expect(sent).toBe(1);
-});
-
-test(`a refusal for a need the daemon met while this editor still read it open is no failure`, async () => {
-    let read = 0;
-    await applyNow({
-        current: () => ({ status: `open` }),
-        apply: async () => {
-            throw new Error(`That need is already met: Docker is connected as "docker".`);
-        },
-        fresh: async () => {
-            read += 1;
-            return { status: `met` };
-        },
-    });
-    expect(read).toBe(1);
-});
-
-test(`a refusal the daemon's fresh copy still reads open fails the press`, async () => {
-    const refuse = async (): Promise<never> => {
-        throw new Error(`not working yet`);
-    };
-    await expect(applyNow({ current: () => ({ status: `open` }), apply: refuse, fresh: async () => ({ status: `open` }) })).rejects.toThrow(`not working yet`);
-    await expect(applyNow({ current: () => ({ status: `open` }), apply: refuse, fresh: async () => { throw new Error(`offline`); } })).rejects.toThrow(`not working yet`);
-});
-
-test(`a need already declined or withdrawn is left alone`, async () => {
-    let sent = 0;
-    for (const status of [`declined`, `cancelled`] as const) {
-        await applyNow({ current: () => ({ status }), apply: async () => void (sent += 1) });
-    }
-    expect(sent).toBe(0);
+    expect(await press.catch((caught: unknown) => caught)).toBe(fails ? refused : undefined);
+    expect(applied).toBe(sent);
 });

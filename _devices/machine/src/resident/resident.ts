@@ -50,14 +50,14 @@ export const readResidentPid = async (): Promise<number | undefined> => (await r
 export const readResidentBuild = async (): Promise<string | undefined> => (await readResident())?.build;
 
 // 128+signal, never 0: a supervisor must restart what it did not stop.
-export const signalExitCode = (signal: NodeJS.Signals): number => 128 + (constants.signals[signal] ?? 15);
+const signalExitCode = (signal: NodeJS.Signals): number => 128 + (constants.signals[signal] ?? 15);
 
 // Another agent took over this environment's pidfile; non-zero so a supervisor may try again and find it holding.
-export const EXIT_REPLACED = 75;
+const EXIT_REPLACED = 75;
 
 // This release kept crashing and the agent before it was put back (agent-trial.ts); non-zero so the supervisor starts
 // the binary now in its place.
-export const EXIT_ROLLED_BACK = 76;
+const EXIT_ROLLED_BACK = 76;
 
 // How often config, links, the lease and the distros held from here are re-read.
 const TICK_MS = LINK_STAMP_MS;
@@ -83,7 +83,7 @@ const nothingToServe = (served: Served): boolean => served.links.length === 0 &&
    nothing else to serve stays while ic lists a sandbox here (or, with Docker down, keeps a record of one) and the keeper
    is on; `intentic-machine sandbox keeper off` or `uninstall` lets it go. A machine.json that does not read counts as on,
    since retiring on a guess is the one move here that needs a person to undo it. */
-export const keptSandboxes = async (): Promise<readonly string[]> => {
+const keptSandboxes = async (): Promise<readonly string[]> => {
     // allow(silent-catch): an unreadable switch keeps the agent, the reversible answer (above)
     const on = await keeperOn().catch(() => true);
     // Only this environment's own: a sandbox the other side of this PC keeps is that side's agent's reason to stay
@@ -348,7 +348,7 @@ export const roundsFor = ({ keepsSandboxes, windowsSide }: { readonly keepsSandb
 ];
 
 // Whether it keeps this side's sandboxes: a boot agent only on intentic's engine (BEFORE ANYONE SIGNS IN, above).
-const keepsSandboxesFor = (beforeSignIn: boolean, ownEngine: () => boolean = () => readActiveEngine() !== undefined): boolean => !beforeSignIn || ownEngine();
+const keepsSandboxesFor = (beforeSignIn: boolean): boolean => !beforeSignIn || readActiveEngine() !== undefined;
 
 const runtimeOf = (supervised: boolean, trial: Trial, kept: KeptCheck, lease: PidRecord, log: Log): Runtime => {
     const beforeSignIn = lease.supervisor === BEFORE_SIGN_IN;

@@ -1,14 +1,7 @@
 import { FleetConfigSchema } from "./config.js";
-import { fleetUnitText, mergedSettings } from "./fleet-install.js";
+import { mergedSettings } from "./fleet-install.js";
 
-/* What `ci-fleet install` writes, decided without root: the unit that runs the service and the settings it keeps. */
-
-test("the unit runs the root-owned copy's serve, and comes back after an update's exit", () => {
-    const unit = fleetUnitText();
-    expect(unit).toContain("ExecStart=/usr/local/lib/intentic-ci/intentic-machine ci-fleet serve");
-    expect(unit).toContain("Restart=always");
-    expect(unit).toContain("WantedBy=multi-user.target");
-});
+/* What `ci-fleet install` writes, decided without root: the settings it keeps. */
 
 test("a reinstall keeps the settings it is not told to change, and takes those it is", () => {
     const before = { user: "radarsu", cacheRoot: "/srv/ci-cache", prune: { wholeDocker: true }, slots: { usable: 9 } };

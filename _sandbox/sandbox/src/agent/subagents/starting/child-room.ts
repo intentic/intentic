@@ -2,11 +2,10 @@ import type { SubagentWait } from "@intentic/sandbox-contract/schemas/subagent-w
 import type { RoomJudgement } from "@intentic/constants/memory-room";
 import { notStartedWords } from "@intentic/sandbox-contract/events/child-news";
 import { liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
+import { wakeParent } from "../../../conversations/land/child-lands.js";
 import { turnStandingOf } from "../../../conversations/actor/turn-standing.js";
-import { conversationProfile } from "../../../conversations/registry/agents-store.js";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
-import { deliverWake } from "../../../seams/wake-delivery.js";
 import type { WorkPlace } from "../../../workload/resource-budget.js";
 import { fairOrder } from "../../../workload/room-wait-queue.js";
 import type { ChildRecord, DrivenTurn } from "../children.js";
@@ -186,25 +185,10 @@ export const wakeParentUnstarted = async (
     kid: Pick<ChildRecord, "spec">,
     refused: string,
 ): Promise<void> => {
-    const entry = services.agents.entry(parent);
-    if (subagentEndingReported(services.conversations, childId) || entry === undefined || entry.archivedAt !== undefined) {
+    if (subagentEndingReported(services.conversations, childId)) {
         return;
     }
-    try {
-        const receipt = await deliverWake(
-            { turns: services.turns },
-            {
-                conversationId: parent,
-                prompt: notStartedWords({ child: childId, title: taskLine(kid.spec) }, refused),
-                voice: "sandbox",
-                source: "subagents",
-                profile: conversationProfile(entry),
-            },
-        );
-        if (!("invalid" in receipt) && !("why" in receipt)) {
-            markSubagentEndingReported(services.conversations, childId);
-        }
-    } catch (error) {
-        services.logger.warn({ err: error, child: childId }, "child room: its parent could not be told it never started");
+    if ((await wakeParent(services, parent, notStartedWords({ child: childId, title: taskLine(kid.spec) }, refused))) !== "none") {
+        markSubagentEndingReported(services.conversations, childId);
     }
 };

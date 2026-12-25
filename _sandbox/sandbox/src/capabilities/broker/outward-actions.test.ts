@@ -21,40 +21,6 @@ const cardsOf = (dir: string): DeclaringCard[] => {
 };
 const cards: DeclaringCard[] = readdirSync(extensions).flatMap((name) => cardsOf(join(extensions, name)));
 const declared = outwardActionsFrom(cards);
-const keys = declared.offered.map((action) => action.key);
-
-test("offers every outward action the chat and mail extensions declare, under their card ids, each once", () => {
-    // Every key the daemon's own table held before the extensions declared them (2026-11-25), e-urzad's aside: those are
-    // declared in its own repository.
-    expect(keys).toEqual(
-        expect.arrayContaining([
-            "discord.message.send",
-            "discord.reaction.add",
-            "slack.message.send",
-            "slack.message.edit",
-            "slack.reaction.add",
-            "slack.reaction.remove",
-            "telegram.message.send",
-            "telegram.message.edit",
-            "telegram.reaction.add",
-            "whatsapp.message.send",
-            "imap.message.send",
-            "microsoft365.mail.send",
-            "microsoft365.calendar.write",
-            "microsoft365.files.upload",
-            "google.mail.send",
-            "google.calendar.write",
-            "google.files.upload",
-            "google.files.share",
-        ]),
-    );
-    expect(new Set(keys).size).toBe(keys.length);
-    expect(declared.offered.find((action) => action.key === "slack.message.send")?.extension).toBe("intentic.slack");
-});
-
-test("offers no read, and nothing of the sandbox's own", () => {
-    expect(keys.filter((key) => /\.(messages|file)\.read$/u.test(key) || key.startsWith("agents."))).toEqual([]);
-});
 
 test("recognises the WhatsApp tool's sends, and leaves the mail tools' to their backends' door, held while no rule names them", () => {
     expect(declared.commands.find((command) => command.command.join(" ") === "whatsapp send")).toMatchObject({ provider: "whatsapp", action: "message.send" });

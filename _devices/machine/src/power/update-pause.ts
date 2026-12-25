@@ -26,7 +26,7 @@ import { encodedCommand } from "./windows-reading.js";
 const UX_SETTINGS = "HKLM:\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings";
 
 // Windows' own spelling of a moment in these values: UTC to the second, with a Z. Pure.
-export const windowsUpdateTime = (at: number): string => `${new Date(Math.floor(at / 1_000) * 1_000).toISOString().slice(0, 19)}Z`;
+const windowsUpdateTime = (at: number): string => `${new Date(Math.floor(at / 1_000) * 1_000).toISOString().slice(0, 19)}Z`;
 
 // Each value, start or end, as Windows' Settings page writes them.
 const STARTS = ["PauseUpdatesStartTime", "PauseFeatureUpdatesStartTime", "PauseQualityUpdatesStartTime"] as const;
@@ -55,7 +55,7 @@ export const pauseWrites = (now: number, until: number, current: number | undefi
 const psLiteral = (text: string): string => `'${text.replaceAll("'", "''")}'`;
 
 /** The script that writes them, as string values (REG_SZ), as Settings does, then has the orchestrator read them. Pure. */
-export const pauseScript = (writes: readonly { readonly name: string; readonly value: string }[]): string =>
+const pauseScript = (writes: readonly { readonly name: string; readonly value: string }[]): string =>
     [
         "$ErrorActionPreference = 'Stop'",
         ...writes.map((write) => `Set-ItemProperty -LiteralPath ${psLiteral(UX_SETTINGS)} -Name ${psLiteral(write.name)} -Value ${psLiteral(write.value)} -Type String`),
