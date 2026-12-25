@@ -61,7 +61,8 @@ fn builder(
     #[cfg(windows)]
     let page = page
         .additional_browser_args(SWITCHES)
-        .browser_extensions_enabled(true);
+        .browser_extensions_enabled(true)
+        .initialization_script(super::extensions::store::SCRIPT);
     let page = page
         // A file dropped on a page is the page's, as in any browser.
         .disable_drag_drop_handler()
@@ -179,6 +180,8 @@ pub fn build(
         native::with_passwords(app, &page, id, script);
     }
     if !private {
+        #[cfg(windows)]
+        super::extensions::store::listen(app, &page, id);
         super::extensions::page_up(app);
         super::passwords::page_up(app);
     }

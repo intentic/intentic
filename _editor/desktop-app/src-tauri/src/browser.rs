@@ -144,6 +144,9 @@ enum Word {
     /// Its process died, and what it showed with it.
     #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
     Crashed,
+    /// It is the Chrome Web Store, with no button that could be pressed here (extensions/store.rs).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    BareStore,
 }
 
 pub struct Browser {
@@ -650,6 +653,7 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
             }
             Word::Crashed => (tab.crashed, tab.loading, tab.going) = (true, false, None),
             Word::Steps { back, forward } => (tab.back, tab.forward) = (back, forward),
+            Word::BareStore => tab.bare_store = true,
         }
         titled = tab.title.clone().map(|title| (tab.url.clone(), title));
         iconed = (tab.favicon != before.favicon)
@@ -1673,17 +1677,7 @@ pub async fn browser_extension_open(
     at: Option<Place>,
 ) -> Result<(), String> {
     refused(&webview)?;
-    let app = webview.app_handle();
-    let url = extensions::page_of(app, &id, settings).ok_or("That extension has no such page.")?;
-    #[cfg(windows)]
-    if let (false, Some(at), Some(url)) = (settings, at, address::page(&url)) {
-        extensions::popup::open(app, &webview, id, url, at);
-        return Ok(());
-    }
-    #[cfg(not(windows))]
-    let _ = at;
-    act_on(app, webview.label(), Act::Open { url: Some(url) });
-    Ok(())
+    extensions::open(webview.app_handle(), &webview, &id, settings, at).await
 }
 
 /// Passwords, which keeps what is signed in with here, in the app's own window: on what it holds, or on bringing in what

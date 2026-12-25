@@ -2,7 +2,7 @@ import { extensionAt, reachWords } from "./extensionStores";
 
 const ID = `ddkjiahejlhfcafbddmgiahcphecmpfh`;
 
-describe(`an extension's page in a store`, () => {
+describe(`an extension's page in a store with no button that works here`, () => {
     it.each([
         [`https://chromewebstore.google.com/detail/ublock-origin-lite/${ID}`, { store: `chrome`, id: ID }],
         [`https://chromewebstore.google.com/detail/${ID}?hl=pl`, { store: `chrome`, id: ID }],
@@ -13,7 +13,12 @@ describe(`an extension's page in a store`, () => {
         [`http://chromewebstore.google.com/detail/x/${ID}`, undefined],
         [undefined, undefined],
     ])(`%s`, (url, found) => {
-        expect(extensionAt(url)).toEqual(found as never);
+        expect(extensionAt(url, true)).toEqual(found as never);
+    });
+
+    it(`is Edge's always, and Chrome's only once its page has said so`, () => {
+        expect(extensionAt(`https://chromewebstore.google.com/detail/ublock-origin-lite/${ID}`)).toBe(undefined);
+        expect(extensionAt(`https://microsoftedge.microsoft.com/addons/detail/ublock-origin/${ID}`)).toEqual({ store: `edge`, id: ID });
     });
 });
 

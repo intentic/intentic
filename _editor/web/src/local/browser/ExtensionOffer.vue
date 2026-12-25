@@ -1,5 +1,5 @@
-<!-- ADDING THE EXTENSION A STORE'S PAGE IS ABOUT, in the row between the address bar and the page: the store offers no
-     button to a browser it does not know. Pressed, it says what the extension reaches, and the second press adds it. -->
+<!-- ADDING A STORE'S EXTENSION, in the row between the address bar and the page: what it reaches, and the press that adds it.
+     Asked for by the button on its store's page, or by the row's own where that page has none that works here. -->
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
 import { Button, Icon } from "@intentic/ui";
@@ -11,7 +11,7 @@ import { reachWords, type StoreExtension } from "./extensionStores";
 const { host, extension, asked } = defineProps<{
     host: Pick<LocalBrowserHost, `offerExtension` | `addExtension`>;
     extension: StoreExtension;
-    // Read out at once: the reader came to agree to an update, not from the store's page.
+    // Read out at once: the reader pressed the store's own button, or came to agree to an update.
     asked: boolean;
 }>();
 const emit = defineEmits<{ done: [] }>();
@@ -49,12 +49,16 @@ const add = (): Promise<void> =>
             emit(`done`);
         }
     });
+// Pressed again at the store, one that could not be read is read again.
 watch(
-    () => extension.id,
-    () => {
-        offer.value = undefined;
-        failed.value = undefined;
-        if (asked) {
+    () => [extension.id, asked ? extension : undefined] as const,
+    ([id], before) => {
+        const other = id !== before?.[0];
+        if (other) {
+            offer.value = undefined;
+            failed.value = undefined;
+        }
+        if (asked && (other || (offer.value === undefined && !working.value))) {
             void read();
         }
     },
@@ -80,10 +84,10 @@ watch(
         <span v-if="failed" class="text-2xs text-danger" role="alert">{{ failed }}</span>
         <span class="ml-auto flex items-center gap-1.5">
             <Button
-                v-if="offer"
+                v-if="offer || asked"
                 size="small"
                 tier="quiet"
-                :disabled="working"
+                :disabled="working && offer !== undefined"
                 :label="t(`ui.action.cancel`)"
                 @click="((offer = undefined), emit(`done`))"
             />

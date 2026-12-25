@@ -1,5 +1,5 @@
-// How large the panel's page is, once that is not what it was (`had`): as wide as what is in it unless it says itself, as
-// Chrome lays one out.
+// How large the panel's page is, once that is none of the sizes it `had` and is to stay at: as wide as what is in it unless
+// it says itself, as Chrome lays one out.
 const root = document.documentElement;
 if (!root.hasAttribute("data-intentic-panel")) {
     root.setAttribute("data-intentic-panel", "");
@@ -14,7 +14,7 @@ const clamp = (value, most) => Math.min(Math.max(Math.ceil(value), 25), most);
 const measured = () => {
     const box = root.getBoundingClientRect();
     const size = [clamp(box.width, 800), clamp(Math.max(box.height, document.body?.scrollHeight ?? 0), 600)];
-    return size[0] === had[0] && size[1] === had[1] ? undefined : JSON.stringify(size);
+    return had.some((one) => one !== null && size[0] === one[0] && size[1] === one[1]) ? undefined : JSON.stringify(size);
 };
 return (
     measured() ??

@@ -42,6 +42,8 @@ export interface LocalBrowserTab {
     readonly look?: LocalBrowserLook;
     /** How much its page asked for and was not let have. */
     readonly blocked?: number;
+    /** The Chrome Web Store's page has no button of its own that works in it. */
+    readonly bareStore?: boolean;
     /** Its page's process died: nothing is drawn there until it is reloaded. */
     readonly crashed?: boolean;
     /** An agent opened it. */
@@ -307,6 +309,8 @@ export interface LocalBrowserHost {
     /** The extensions added here; none at all where this computer's engine runs no store's. */
     extensions(): Promise<readonly LocalBrowserExtension[] | undefined>;
     onExtensions(listener: (list: readonly LocalBrowserExtension[] | undefined) => void): () => void;
+    /** The button a store's own page has for an extension was pressed in the tab in front. */
+    onExtensionWanted(listener: (wanted: { readonly store: LocalBrowserExtensionStore; readonly id: string }) => void): () => void;
     /** What a store's extension is and reaches, before anything of it runs. */
     offerExtension(store: LocalBrowserExtensionStore, id: string): Promise<LocalBrowserExtension>;
     /** Adds the version the reader was shown. */

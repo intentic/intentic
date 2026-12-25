@@ -57,6 +57,7 @@ export const browserHost = (): LocalBrowserHost => ({
     sendTab: (id, sandbox, signIn) => invoke(`browser_send`, { id, sandbox, signIn }),
     extensions: async () => (await invoke<readonly LocalBrowserExtension[] | null>(`browser_extensions`)) ?? undefined,
     onExtensions: (listener) => heard<readonly LocalBrowserExtension[] | null>(`browser://extensions`, (list) => listener(list ?? undefined)),
+    onExtensionWanted: (listener) => heard(`browser://extension-wanted`, listener),
     offerExtension: (store, id) => invoke<LocalBrowserExtension>(`browser_extension_offer`, { store, id }),
     addExtension: (store, id, version) => invoke(`browser_extension_add`, { store, id, version }),
     turnExtension: (id, on) => invoke(`browser_extension_turn`, { id, on }),

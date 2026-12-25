@@ -37,6 +37,9 @@ pub struct Tab {
     /// How much its page asked for and was not let have (blocker.rs).
     #[serde(skip_serializing_if = "is_none")]
     pub blocked: u32,
+    /// The Chrome Web Store's page has no button of its own that works in it (extensions/store.rs).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bare_store: bool,
     /// Its page's process died: nothing is drawn until it is reloaded.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub crashed: bool,

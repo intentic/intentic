@@ -1,26 +1,33 @@
 //! EXTENSIONS IN INTENTIC BROWSER (2026-12-22): the ones people have in Chrome and Edge, added from the page either store
-//! has for them, since both stores send an extension to any browser that asks and put a button for it on none but their
-//! own. What a person adds is kept beside the browser's own files, one folder a version, and loaded into the engine from
-//! there (extensions/loader.rs), which runs it and keeps its data.
+//! has for them: by Chrome's own button there (extensions/store.rs), and beside Edge's page, whose button is dead in any
+//! browser but its own. Both stores send an extension to whatever asks. What a person adds is kept beside the browser's own
+//! files, one folder a version, and loaded into the engine from there (extensions/loader.rs), which runs it and keeps its
+//! data.
 //!
 //! - An extension is added after the person has read what it reaches, and its maker's signature was checked
 //!   (extensions/package.rs).
 //! - Each is asked after once a day, and a newer version takes the older one's place by itself. One that reaches further
 //!   than what was agreed to waits for the person.
+//! - The list here is what holds. The engine lets go of an extension by itself at times, and is given it again before it is
+//!   opened or turned on.
 //! - Windows only: WebKitGTK runs none that a store has.
 
+#[cfg(any(windows, test))]
+mod fitted;
 mod loader;
 mod package;
 #[cfg(windows)]
 pub mod popup;
+#[cfg(any(windows, test))]
+pub mod store;
 
-use super::{address, history, now, pages, Browser};
+use super::{act_on, address, history, now, pages, Act, Browser, Place};
 use loader::Turn;
 use package::Reach;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::{AppHandle, Emitter, EventTarget, Manager, Webview};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, Url, Webview};
 
 pub const EVENT: &str = "browser://extensions";
 
@@ -290,8 +297,10 @@ pub async fn add(app: &AppHandle, store: Store, id: &str, version: &str) -> Resu
 }
 
 pub async fn turn(app: &AppHandle, id: &str, on: bool) -> Result<(), String> {
-    if let Some(page) = some_page(app) {
-        loader::turn(&page, id, if on { Turn::On } else { Turn::Off }).await?;
+    let kept = app.state::<Browser>().extensions().get(id).cloned();
+    if let (Some(page), Some(kept)) = (some_page(app), kept) {
+        let loaded = loader::loaded(&page).await?;
+        hold(app, &page, &Kept { on, ..kept }, &loaded).await?;
     }
     app.state::<Browser>().extensions().change(|now| {
         if let Some(held) = now.list.iter_mut().find(|one| one.id == id) {
@@ -326,8 +335,37 @@ pub async fn remove(app: &AppHandle, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Has the engine hold `kept` as it is held here: given it again where it is not among the `loaded`, and on or off.
+async fn hold(
+    app: &AppHandle,
+    page: &Webview,
+    kept: &Kept,
+    loaded: &[loader::Loaded],
+) -> Result<(), String> {
+    let is = loaded.iter().find(|one| one.id == kept.id);
+    if is.is_none() {
+        let folder = app
+            .state::<Browser>()
+            .extensions()
+            .at(&kept.id, &kept.version);
+        loader::add(page, &folder).await?;
+    }
+    if is.is_none_or(|one| one.on) != kept.on {
+        loader::turn(page, &kept.id, if kept.on { Turn::On } else { Turn::Off }).await?;
+    }
+    Ok(())
+}
+
+/// Has the engine hold `id` before a page of its own is gone to: one it let go of is "blocked by Microsoft Edge".
+async fn given(app: &AppHandle, page: &Webview, id: &str) -> Result<(), String> {
+    let kept = app.state::<Browser>().extensions().get(id).cloned();
+    let kept = kept.ok_or("That extension is not here any more.")?;
+    let loaded = loader::loaded(page).await?;
+    hold(app, page, &kept, &loaded).await
+}
+
 /// The address of the page `id`'s button opens, or of its settings.
-pub fn page_of(app: &AppHandle, id: &str, settings: bool) -> Option<String> {
+fn page_of(app: &AppHandle, id: &str, settings: bool) -> Option<Url> {
     let browser = app.state::<Browser>();
     let held = browser.extensions();
     let kept = held.get(id).filter(|kept| kept.on)?;
@@ -338,7 +376,30 @@ pub fn page_of(app: &AppHandle, id: &str, settings: bool) -> Option<String> {
         address::EXTENSION,
         page.trim_start_matches('/')
     );
-    address::page(&address).map(|url| url.to_string())
+    address::page(&address)
+}
+
+/// Opens `id`'s settings in a tab of `host`'s, or the page its button opens in a panel under that button, `at` this place.
+pub async fn open(
+    app: &AppHandle,
+    host: &Webview,
+    id: &str,
+    settings: bool,
+    at: Option<Place>,
+) -> Result<(), String> {
+    let url = page_of(app, id, settings).ok_or("That extension has no such page.")?;
+    #[cfg(windows)]
+    if let (false, Some(at)) = (settings, at) {
+        return popup::open(app, host, id, url, at).await;
+    }
+    #[cfg(not(windows))]
+    let _ = at;
+    if let Some(page) = some_page(app) {
+        given(app, &page, id).await?;
+    }
+    let url = Some(url.to_string());
+    act_on(app, host.label(), Act::Open { url });
+    Ok(())
 }
 
 /// A page on the browser's own profile, which is all the engine takes a word about extensions through.
@@ -387,14 +448,7 @@ async fn settle(app: &AppHandle) -> Result<(), String> {
         loader::turn(&page, id, Turn::Away).await?;
     }
     for kept in &list {
-        let is = loaded.iter().find(|one| one.id == kept.id);
-        if is.is_none() {
-            let folder = browser.extensions().at(&kept.id, &kept.version);
-            loader::add(&page, &folder).await?;
-        }
-        if is.is_none_or(|one| one.on) != kept.on {
-            loader::turn(&page, &kept.id, if kept.on { Turn::On } else { Turn::Off }).await?;
-        }
+        hold(app, &page, kept, &loaded).await?;
         // The versions before it, which nothing runs from now.
         let home = browser.extensions().folder.join(&kept.id);
         for old in std::fs::read_dir(home).into_iter().flatten().flatten() {

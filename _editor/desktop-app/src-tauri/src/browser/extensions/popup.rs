@@ -1,18 +1,20 @@
 //! AN EXTENSION'S PANEL: the page its button opens, a webview of its own under that button, as large as what is in it and
-//! gone at the first press anywhere else. WebView2 draws none for an extension by itself.
+//! gone at the first press anywhere else. WebView2 draws none for an extension by itself. A page that does not come is
+//! never seen: whoever pressed is told, in place of the engine's own words for it.
 
 use super::super::{act_on, address, focus_page, pages, Act, Browser, Place};
+use super::fitted::Fitted;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
-use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url, Webview};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-    AcceleratorKeyPressedEventHandler, FocusChangedEventHandler, WindowCloseRequestedEventHandler,
+    take_pwstr, AcceleratorKeyPressedEventHandler, FocusChangedEventHandler,
+    NavigationCompletedEventHandler, WindowCloseRequestedEventHandler,
 };
-use windows::core::BOOL;
+use windows::core::{BOOL, PWSTR};
 
 const FOR_ITS_PAGE: &str = include_str!("popup.js");
 const FIT: &str = include_str!("fit.js");
@@ -65,8 +67,17 @@ fn close(app: &AppHandle, label: Option<&str>) -> Option<String> {
     Some(gone.host)
 }
 
-/// Opens `extension`'s, its page at `url`, under `at` in `host`.
-pub fn open(app: &AppHandle, host: &Webview, extension: String, url: Url, at: Place) {
+/// Whether its page came, said once.
+type Came = tokio::sync::oneshot::Sender<bool>;
+
+/// Opens `extension`'s, its page at `url`, under `at` in `host`; answers once that page is there.
+pub async fn open(
+    app: &AppHandle,
+    host: &Webview,
+    extension: &str,
+    url: Url,
+    at: Place,
+) -> Result<(), String> {
     close(app, None);
     let label = pages::panel_label(app.state::<Browser>().id());
     {
@@ -76,27 +87,59 @@ pub fn open(app: &AppHandle, host: &Webview, extension: String, url: Url, at: Pl
             .take()
             .is_some_and(|(of, when)| of == extension && when.elapsed() < SAME_PRESS)
         {
-            return;
+            return Ok(());
         }
         held.open = Some(Open {
             label: label.clone(),
             host: host.label().to_string(),
-            extension,
+            extension: extension.to_string(),
         });
     }
-    let (handle, host) = (app.clone(), host.clone());
-    let _ = app.run_on_main_thread(move || {
-        if let Err(error) = build(&handle, &host, &label, url, at) {
-            eprintln!("intentic: an extension's panel could not be opened: {error}");
-            close(&handle, Some(&label));
-        }
-    });
+    let opened = go(app, host, &label, extension, url, at).await;
+    if opened.is_err() {
+        close(app, Some(&label));
+    }
+    opened
 }
 
-fn build(app: &AppHandle, host: &Webview, label: &str, url: Url, at: Place) -> tauri::Result<()> {
-    let fitted = host.clone();
+async fn go(
+    app: &AppHandle,
+    host: &Webview,
+    label: &str,
+    extension: &str,
+    url: Url,
+    at: Place,
+) -> Result<(), String> {
+    let said = |error: tauri::Error| format!("That extension could not be opened: {error}");
+    let (made, page) = tokio::sync::oneshot::channel();
+    let (came, there) = tokio::sync::oneshot::channel();
+    let (handle, own, name) = (app.clone(), host.clone(), label.to_string());
+    app.run_on_main_thread(move || {
+        let _ = made.send(build(&handle, &own, &name, at, came));
+    })
+    .map_err(said)?;
+    let page = page.await.map_err(|error| error.to_string())?;
+    let page = page.map_err(said)?;
+    super::given(app, &page, extension).await?;
+    page.navigate(url).map_err(said)?;
+    // Unsaid where the panel was closed before its page came, which is no fault of the extension's.
+    match there.await {
+        Ok(false) => Err("That extension's page could not be opened.".into()),
+        _ => Ok(()),
+    }
+}
+
+/// The panel on a blank page, out of sight.
+fn build(
+    app: &AppHandle,
+    host: &Webview,
+    label: &str,
+    at: Place,
+    came: Came,
+) -> tauri::Result<Webview> {
+    let blank = Url::parse("about:blank").map_err(tauri::Error::InvalidUrl)?;
     let page = host.window().add_child(
-        pages::panel(app, label, url)
+        pages::panel(app, label, blank)
             .initialization_script(FOR_ITS_PAGE)
             .on_navigation(|url| matches!(address::goes(url), address::Goes::Here))
             .on_new_window({
@@ -118,35 +161,69 @@ fn build(app: &AppHandle, host: &Webview, label: &str, url: Url, at: Place) -> t
                     });
                     tauri::webview::NewWindowResponse::Deny
                 }
-            })
-            .on_page_load(move |page, loaded| {
-                if matches!(loaded.event(), PageLoadEvent::Finished) {
-                    tauri::async_runtime::spawn(fit(page, fitted.clone(), at));
-                }
             }),
         LogicalPosition::new(0.0, 0.0),
         LogicalSize::new(400.0, 40.0),
     )?;
     let _ = page.hide();
     listen(app, &page);
-    Ok(())
+    draw(&page, host, at, came);
+    Ok(page)
+}
+
+/// Fits it to each page of the extension's that comes in it, and says whether the first did.
+fn draw(page: &Webview, host: &Webview, at: Place, came: Came) {
+    let (own, host, came) = (page.clone(), host.clone(), Cell::new(Some(came)));
+    // SAFETY: calls on the controller this webview owns, on the thread that created it (pages.rs has why).
+    let _ = page.with_webview(move |view| unsafe {
+        let Ok(core) = view.controller().CoreWebView2() else {
+            return;
+        };
+        let mut token = 0i64;
+        let _ = core.add_NavigationCompleted(
+            &NavigationCompletedEventHandler::create(Box::new(move |core, args| {
+                let (Some(core), Some(args)) = (core, args) else {
+                    return Ok(());
+                };
+                let (mut source, mut is_there) = (PWSTR::null(), BOOL(0));
+                core.Source(&mut source)?;
+                args.IsSuccess(&mut is_there)?;
+                // The blank page it began on.
+                if take_pwstr(source).starts_with("about:") {
+                    return Ok(());
+                }
+                if let Some(came) = came.take() {
+                    let _ = came.send(is_there.as_bool());
+                }
+                if is_there.as_bool() {
+                    tauri::async_runtime::spawn(fit(own.clone(), host.clone(), at));
+                }
+                Ok(())
+            })),
+            &mut token,
+        );
+    });
 }
 
 /// Draws it as large as its page is, each time that changes, for as long as it is there.
 async fn fit(page: Webview, host: Webview, at: Place) {
-    let mut had = (0.0, 0.0);
+    let mut fitted = Fitted::default();
+    let mut given = Instant::now();
     loop {
         let (said, heard) = tokio::sync::oneshot::channel();
-        let body = format!("const had = [{}, {}];\n{FIT}", had.0, had.1);
-        pages::run(&page, body, said);
+        let had = serde_json::json!([fitted.now, fitted.not]);
+        pages::run(&page, format!("const had = {had};\n{FIT}"), said);
         let Ok(Ok(size)) = heard.await else {
             return;
         };
         let Ok(size) = serde_json::from_str::<(f64, f64)>(&size) else {
             return;
         };
-        let first = had == (0.0, 0.0);
-        had = size;
+        let first = fitted.now == (0.0, 0.0);
+        let Some(size) = fitted.asks(size, given.elapsed()) else {
+            continue;
+        };
+        given = Instant::now();
         let (page, host) = (page.clone(), host.clone());
         let _ = host.clone().run_on_main_thread(move || {
             let (position, size) = under(at, size, pages::size_of(&host));
@@ -258,6 +335,7 @@ mod tests {
             width: 28.0,
             height: 28.0,
             viewport: 1000.0,
+            tall: 0.0,
         }
     }
 

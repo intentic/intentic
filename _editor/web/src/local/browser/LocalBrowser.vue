@@ -248,10 +248,24 @@ const switchable = computed(() =>
 // None where the engine runs none, and in a private window, which has none in it.
 const extensions = shallowRef<readonly LocalBrowserExtension[]>();
 const reviewing = shallowRef<StoreExtension>();
+// Asked for by the button its store's page has, until that page is left.
+const wanted = shallowRef<StoreExtension>();
+watch(
+    () => page.value?.url,
+    () => (wanted.value = undefined),
+);
+const asked = computed(() => reviewing.value ?? wanted.value);
 const offered = computed(() => {
-    const here = extensions.value === undefined || isPrivate.value ? undefined : extensionAt(page.value?.url);
-    return reviewing.value ?? (extensions.value?.some((one) => one.id === here?.id) === true ? undefined : here);
+    if (asked.value !== undefined || extensions.value === undefined || isPrivate.value) {
+        return asked.value;
+    }
+    const here = extensionAt(page.value?.url, active.value?.bareStore);
+    return extensions.value.some((one) => one.id === here?.id) ? undefined : here;
 });
+const offerDone = (): void => {
+    reviewing.value = undefined;
+    wanted.value = undefined;
+};
 
 const step = (verb: `back` | `forward` | `reload` | `stop`): void => {
     if (active.value !== undefined) {
@@ -329,7 +343,7 @@ const MENU_ROW = `flex w-full cursor-pointer items-center gap-2 rounded-md px-2 
 
 let stops: readonly (() => void)[] = [];
 onMounted(async () => {
-    stops = [host.onState(hear), host.onWanted((what) => SHOWS[what]()), host.onExtensions((list) => (extensions.value = list))];
+    stops = [host.onState(hear), host.onWanted((what) => SHOWS[what]()), host.onExtensions((list) => (extensions.value = list)), host.onExtensionWanted((extension) => (wanted.value = extension))];
     window.addEventListener(`keydown`, onKey, true);
     void readDefault();
     hear(await host.state());
@@ -522,7 +536,7 @@ onBeforeUnmount(() => {
         </div>
         <BookmarksBar v-if="bookmarksBarShown && editor === undefined" @open="go" />
         <PageAsking v-if="state?.asking" :host="host" :asking="state.asking" />
-        <ExtensionOffer v-if="offered" :host="host" :extension="offered" :asked="reviewing !== undefined" @done="reviewing = undefined" />
+        <ExtensionOffer v-if="offered" :host="host" :extension="offered" :asked="asked !== undefined" @done="offerDone" />
 
         <div ref="stage" class="relative min-h-0 flex-1 overflow-hidden bg-canvas" :style="{ background: drawn === undefined ? (state?.ground ?? undefined) : undefined }">
             <BrowserLibrary v-if="drawn === `library`" v-model:mode="library.mode.value" @open="library.pick" @close="library.close" />

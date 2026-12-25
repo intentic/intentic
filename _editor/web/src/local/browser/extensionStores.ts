@@ -19,15 +19,16 @@ const PAGES: readonly (readonly [LocalBrowserExtensionStore, string, RegExp])[] 
     [`edge`, `microsoftedge.microsoft.com`, /^\/addons\/detail\/(?:[^/]+\/)?([a-p]{32})(?:\/|$)/],
 ];
 
-/** The extension a store's page is about; none anywhere else. */
-export const extensionAt = (url: string | undefined): StoreExtension | undefined => {
+/** The extension a store's page is about and has no button for that works here: Chrome's has one unless it is `bare`, Edge's
+ *  none in any browser but its own. */
+export const extensionAt = (url: string | undefined, bare = false): StoreExtension | undefined => {
     if (url === undefined || !URL.canParse(url)) {
         return undefined;
     }
     const { protocol, hostname, pathname } = new URL(url);
     for (const [store, host, path] of PAGES) {
         const id = protocol === `https:` && hostname === host ? path.exec(pathname)?.[1] : undefined;
-        if (id !== undefined) {
+        if (id !== undefined && (store === `edge` || bare)) {
             return { store, id };
         }
     }
