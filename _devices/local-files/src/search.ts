@@ -188,7 +188,7 @@ const filesMatching = (paths: readonly string[], query: string): WorkspaceSearch
 const linesByRg = async (reach: Reach, search: SearchQuery, scope: SearchScope, bounds: SearchBounds, rg: RgRunner | undefined): Promise<Answer | undefined> => {
     const { query: pattern, literal, word, caseSensitive } = search;
     try {
-        const scan = await byRg(reach, scope, rg, (walk) =>
+        const scan = await byRg<Awaited<ReturnType<typeof scanText>>>(reach, scope, rg, (walk) =>
             scanText({ ...walk, pattern, literal, word, caseSensitive, maxHits: bounds.hits, maxFileBytes: MAX_TEXT_BYTES }),
         );
         if (scan === undefined) {
