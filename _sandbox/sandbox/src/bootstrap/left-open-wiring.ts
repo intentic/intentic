@@ -1,6 +1,9 @@
 import { errorMessage } from "@intentic/base/errors";
+import { supervising } from "@intentic/sandbox-contract/models/agent-standing";
 import type { Services } from "../composition.js";
 import { askRoleModel, roleModelIsSet } from "../agent/models/role-model.js";
+import { awaitingWake } from "../conversations/actor/conversation-state.js";
+import { subagentCountsOf } from "../conversations/actor/subagent-roster.js";
 import { type LeftOpenDeps, onRunSettled, SORT_ANSWER, type SortAsk, type Sorted, sortPrompt, whatHappened } from "../conversations/left-open/left-open.js";
 import type { Happened } from "../conversations/left-open/left-open-read.js";
 import { reposOf } from "../conversations/registry/agents-store.js";
@@ -60,11 +63,17 @@ const settleByHappening = (services: Services): (() => void)[] => {
     ];
 };
 
+const goesOn = ({ conversations }: Pick<Services, "conversations">, id: string): boolean => {
+    const state = conversations.state(id);
+    return (state !== undefined && awaitingWake(state)) || supervising({ scriptRuns: state?.scriptRuns, subagents: subagentCountsOf(conversations, id) });
+};
+
 /** Subscribes the reaction; boot-schedulers.ts calls it once. */
 export const recordWhatTurnsLeftOpen = (services: Services): (() => void) => {
     const deps: LeftOpenDeps = {
         entryOf: (conversationId) => services.agents.entry(conversationId),
         looped: (conversationId) => loopRunning(services.conversations, conversationId),
+        goesOn: (conversationId) => goesOn(services, conversationId),
         landed: (conversationId) => services.agents.standingOf(conversationId) === `landed`,
         sort: sortWith(services),
         record: async (conversationId, leftOpen) => {

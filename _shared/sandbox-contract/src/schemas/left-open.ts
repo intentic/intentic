@@ -39,11 +39,14 @@ export const AgentSetAsideLeftOpenSchema = z.object({
         .describe("The items to set aside, by id; every item when absent."),
 });
 export type AgentSetAsideLeftOpen = z.infer<typeof AgentSetAsideLeftOpenSchema>;
-// What a turn left open that a person is shown: anything but a rollout, undefined once nothing else is on it.
-export const leftOpenAsks = (leftOpen: LeftOpen | undefined): LeftOpen | undefined => {
-    const [first, ...rest] = leftOpen?.items.filter((item) => item.kind !== "rollout") ?? [];
+const only = (leftOpen: LeftOpen | undefined, shown: (item: LeftOpenItem) => boolean): LeftOpen | undefined => {
+    const [first, ...rest] = leftOpen?.items.filter(shown) ?? [];
     return leftOpen === undefined || first === undefined ? undefined : { ...leftOpen, items: [first, ...rest] };
 };
+// What a turn left open that a person is shown: anything but a rollout, undefined once nothing else is on it.
+export const leftOpenAsks = (leftOpen: LeftOpen | undefined): LeftOpen | undefined => only(leftOpen, (item) => item.kind !== "rollout");
+/** The same while what the agent started is still at work: only what waits on a person. What it offers is said at its end. */
+export const leftOpenMeanwhile = (leftOpen: LeftOpen | undefined): LeftOpen | undefined => only(leftOpen, (item) => item.kind === "owner");
 /** What waits on a person: the questions its closing asked and what only they can do. The one part that asks for them. */
 export const leftOpenForYou = (leftOpen: LeftOpen | undefined): LeftOpenItem[] => leftOpen?.items.filter((item) => item.kind === "owner") ?? [];
 /** What it could still do if told to: work it left or offered, and what no model sorted. Nobody has to answer it. */

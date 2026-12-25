@@ -146,6 +146,7 @@ describe(`with something asked`, () => {
         const { sent, aside, pick, press, button } = draw([DROP, SIGN, EXCEL, PROGRESS]);
         expect(button(`Send answer`)?.disabled).toBe(true);
         await pick(DROP, `No`);
+        await press(/^Could also do/u);
         await pick(EXCEL, `Do it`);
         await press(`Send 2 answers`);
         expect(sent()).toEqual([`${DROP.text}\n→ No.\n\n${SIGN.text}\n→ No answer yet.\n\nDo this too:\n- ${EXCEL.text}`]);
@@ -164,6 +165,15 @@ describe(`with something asked`, () => {
         await pick(DROP, `Yes`);
         enter();
         expect(sent()).toEqual([`${DROP.text}\n→ Yes.\n\n${WHICH.text}\n→ the work one`]);
+    });
+
+    // 2026-12-25: one question with seven offers drawn out under it read as eight things that needed the reader.
+    it(`folds what is offered beside it to one line`, async () => {
+        const { words, press } = draw([DROP, EXCEL, PROGRESS]);
+        expect(words()).toMatch(/Could also do\s*Stream the Excel export\s*\+1/u);
+        expect(words()).not.toContain(PROGRESS.text);
+        await press(/^Could also do/u);
+        expect(words()).toContain(PROGRESS.text);
     });
 
     it(`takes a pick back when it is pressed again`, async () => {

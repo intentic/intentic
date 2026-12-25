@@ -2,7 +2,7 @@ import type { AgentJob, AgentWatch } from "@intentic/sandbox-contract/schemas/ag
 import { idleConversation } from "../../actor/conversation-state.js";
 import type { PersistedAgent } from "../agents-store.js";
 import { conversationEntry } from "../agents-store.testing.js";
-import { leftOpenFlag, liveReadings } from "./agent-summary.js";
+import { leftOpenFlag, liveReadings, reportedOpenWork } from "./agent-summary.js";
 
 const idle = idleConversation();
 const context = { tokens: 50_000, window: 200_000, session: "s-1" };
@@ -51,4 +51,13 @@ test("asks for a person over a question or something only they can do, never ove
             { status: "idle", atWork: {} },
         );
     expect([flag("owner", "yes-no"), flag("owner"), flag("work"), flag()]).toEqual([{ leftOpen: true }, { leftOpen: true }, {}, {}]);
+});
+
+// 2026-12-25: seven steps an orchestrator was about to take were offered under the one question it had asked.
+test("holds back what its closing offers while what it started still works, and keeps what it asks", () => {
+    const asked = { id: "q", kind: "owner", asks: "yes-no", text: "Retire the unused exports?" } as const;
+    const offered = { id: "w", kind: "work", text: "Fix the export's column order" } as const;
+    const entry = conversationEntry({ leftOpen: { at: 1, run: "r", items: [asked, offered] } });
+    const shown = (atWork: { subagents?: { running: number } }) => reportedOpenWork(entry, idle, { status: "idle", atWork }).leftOpen?.items;
+    expect([shown({ subagents: { running: 1 } }), shown({ subagents: { running: 0 } })]).toEqual([[asked], [asked, offered]]);
 });

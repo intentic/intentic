@@ -161,6 +161,13 @@ const CONDITION = /\b(?:before|unless|if|whether|by hand|manually|conflicts?|bre
 /** Whether an item says only that finished work is yet to be landed, committed or deployed. */
 export const onlyShips = (text: string): boolean => SHIPS_ASKED.test(text.trim()) || (!CONDITION.test(text) && SHIPS.some((form) => form.test(text.trim())));
 
+// A decision worded as an errand ("Decide on the tab lock suggestion", "Clarify what the screenshot shows"): "Done" is no
+// answer to it, the reader's own words are.
+const CHOICE = /^(?:(?:please|you|to|your|a|the) )*(?:decide|decision|choose|choice|clarify|pick (?:one|a|an|between|which|what|how)|(?:confirm|say|tell (?:me|us|it|the agent)) (?:if|whether|which|what|how)|answer)\b|\?\s*$/iu;
+
+/** Whether an item filed as something for a person to do asks them to decide or say something. */
+export const asksChoice = (text: string): boolean => CHOICE.test(text.trim());
+
 // What a person is asked for that the sandbox sees happen by itself, and the words of an item that asks for that alone:
 // one that goes on ("Land it, then restart the app") still has the rest of it to do.
 const HAPPENS = { land: String.raw`(?:land|merge|commit|accept)`, push: String.raw`(?:push|back up)` } as const;

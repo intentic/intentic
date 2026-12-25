@@ -21,9 +21,10 @@ import { useOfferedSend } from "./offeredSend";
 // press answering it at once, with the composer right under it for anything longer. Several are a list in which a press
 // only chooses (LeftOpenRow), and go out together (leftAnswers.ts).
 //
-// ITS VOICE IS WHAT IT ASKS FOR. With a question in it the line is warm and open, what the reply offers besides under
-// that; with offers alone it is a quiet line folded to the first of them, since nobody has to answer, and a list drawn
-// whole stood 220px over the composer, under the reply that had just said it.
+// ITS VOICE IS WHAT IT ASKS FOR. With a question in it the line is warm and open; with offers alone it is a quiet line
+// folded to the first of them, since nobody has to answer, and a list drawn whole stood 220px over the composer, under the
+// reply that had just said it. What the reply offers beside a question folds the same way under it: drawn whole, seven
+// offers under one question read as eight things waiting on the reader (2026-12-25).
 
 const emit = defineEmits<{ answered: [] }>();
 
@@ -40,10 +41,13 @@ const asks = computed(() => forYou.value.length > 0);
 const sections = computed(() => [forYou.value, couldDo.value].filter((section) => section.length > 0));
 
 const { way, say, sendLabel, doLabel, icon, hint } = useOfferedSend(() => items.value.length > 0);
-const { open, fold, toggle } = useDockFold(() => `left-open/${id.value}:${held.value?.run ?? ``}`, () => asks.value);
+const foldKey = computed(() => `left-open/${id.value}:${held.value?.run ?? ``}`);
+const { open, fold, toggle } = useDockFold(() => foldKey.value, () => asks.value);
 
 const given = computed(() => items.value.map((item): GivenAnswer => ({ item, answer: leftAnswer(id.value, item) })));
 const answered = computed(() => given.value.filter(({ answer }) => isAnswered(answer)));
+// Out from the start only where one of them is answered already (a reload, a tab switched back to).
+const { open: offersOpen, toggle: toggleOffers } = useDockFold(() => `${foldKey.value}/offers`, () => answered.value.some(({ item }) => isOffer(item)));
 const onlySkips = computed(() => answered.value.length > 0 && answered.value.every(isSkipped));
 
 const setAside = (from: readonly LeftOpenItem[]): void => {
@@ -156,9 +160,20 @@ const several = computed(() => (asks.value ? t(`agents.agentStatus.needsYou`) : 
         <!-- Long lists scroll in themselves, so the reply that asked stays in view above them. -->
         <div ref="list" class="-mx-1 flex max-h-[min(40vh,22rem)] flex-col gap-2.5 overflow-y-auto px-1 py-0.5">
             <template v-for="(section, index) in sections" :key="index">
-                <p v-if="index > 0" class="-mb-1.5 font-medium text-muted">{{ t(`chat.chatLeftOpen.couldAlso`) }}</p>
+                <button
+                    v-if="index > 0"
+                    type="button"
+                    class="-mb-1.5 flex min-w-0 items-baseline gap-1.5 rounded-sm py-0.5 text-left text-muted transition hover:text-content focus-visible:outline-2 focus-visible:outline-link"
+                    :aria-expanded="offersOpen"
+                    @click="toggleOffers"
+                >
+                    <span class="shrink-0 font-medium">{{ t(`chat.chatLeftOpen.couldAlso`) }}</span>
+                    <span v-if="!offersOpen" class="min-w-0 truncate">{{ section[0]?.text }}</span>
+                    <span v-if="offersOpen || section.length > 1" class="shrink-0 tabular-nums">{{ offersOpen ? section.length : `+${section.length - 1}` }}</span>
+                    <Icon :name="offersOpen ? `chevron-down` : `chevron-up`" class="ml-auto text-2xs" />
+                </button>
                 <!-- Questions are blocks, set apart; offers are lines, close together. -->
-                <ul class="flex flex-col" :class="asks && index === 0 ? `gap-2.5` : `gap-0.5`">
+                <ul v-if="index === 0 || offersOpen" class="flex flex-col" :class="asks && index === 0 ? `gap-2.5` : `gap-0.5`">
                     <LeftOpenRow v-for="item in section" :key="item.id" :conversation-id="id" :item="item" @next="next" />
                 </ul>
             </template>

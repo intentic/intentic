@@ -967,7 +967,7 @@ export const createFleet = (
             // The oldest permission beside the flag, so the card can answer it where it is drawn.
             ...opt("permissionAsk", permissionAskOf(state)),
             ...describedBy(entry),
-            ...reportedOpenWork(entry, state),
+            ...reportedOpenWork(entry, state, { status, atWork: held }),
             ...opt("proof", entry.proof),
             ...opt("review", entry.review),
             ...opt("reach", entry.reach),

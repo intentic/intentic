@@ -617,7 +617,7 @@ export const AgentSummarySchema = z.object({
     // Kept until a later turn's closing says otherwise or a person sets it aside; on archived cards too, so it outlives
     // the board.
     leftOpen: LeftOpenSchema.optional().describe(
-        "What its last turn's closing words said it left undone, sorted. Absent when it said nothing was, or once each item was carried on or set aside.",
+        "What its last turn's closing words said it left undone, sorted; while what it started still works, only what waits on a person. Absent when it said nothing was, or once each item was carried on or set aside.",
     ),
     // Written by the turn's own settle from its tool calls; nothing is asked of the model to earn or clear it.
     proof: TurnProofSchema.optional().describe(

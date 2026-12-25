@@ -31,13 +31,14 @@ const item = (text: string, kind?: LeftOpenItem["kind"], asks?: LeftOpenItem["as
 });
 const PERSON = { kind: "person", email: "ann@example.test" } as const;
 
-const harness = (entry: PersistedAgent, sorted: Sorted | undefined, landed = false) => {
+const harness = (entry: PersistedAgent, sorted: Sorted | undefined, { landed = false, goesOn = false } = {}) => {
     const asked: SortAsk[] = [];
     const recorded: (LeftOpen | undefined)[] = [];
     const deps: LeftOpenDeps = {
         entryOf: (id) => (id === entry.id ? entry : undefined),
         looped: () => false,
         landed: () => landed,
+        goesOn: () => goesOn,
         sort: async (_id, ask) => {
             asked.push(ask);
             return sorted;
@@ -62,6 +63,15 @@ describe("as a turn settles", () => {
         await onRunSettled(deps, settledOf());
         expect(asked).toHaveLength(1);
         expect(recorded).toEqual([{ at: 1_000, run: "run-2", items: [item("Skills switches still hold a refused click silently", "work")] }]);
+    });
+
+    // 2026-12-25: an orchestrator's owner was offered its next steps back, "start d19", at each report it gave on the way.
+    test("what the agent goes on to by itself is not kept, and the sort is told that it goes on", async () => {
+        const { deps, asked, recorded } = harness(conversationEntry(), [{ kind: "plan", text: "Start the terminal slice next" }], { goesOn: true });
+        await onRunSettled(deps, settledOf());
+        expect(recorded).toEqual([undefined]);
+        const told = "goes on by itself after this reply";
+        expect([sortPrompt(asked[0]!).includes(told), sortPrompt({ ...asked[0]!, goesOn: false }).includes(told)]).toEqual([true, false]);
     });
 
     test("a question is kept as one, by how it is answered, ahead of the work nobody has to answer for", async () => {
@@ -123,7 +133,7 @@ describe("as a turn settles", () => {
 
     test("a land the sandbox already ran is not asked for", async () => {
         const sorted: Sorted = [{ kind: "owner", text: "Approve the merge" }];
-        const landed = harness(conversationEntry(), sorted, true);
+        const landed = harness(conversationEntry(), sorted, { landed: true });
         await onRunSettled(landed.deps, settledOf());
         expect(landed.recorded).toEqual([undefined]);
         const held = harness(conversationEntry(), sorted);
@@ -137,6 +147,14 @@ describe("as a turn settles", () => {
         await onRunSettled(deps, settledOf("Wired the emitter into build.ts; its tests pass."));
         expect(asked[0]?.earlier).toEqual(before.items);
         expect(recorded).toEqual([undefined]);
+    });
+
+    // Retold by each closing's sort, a question lost what it was about within a few turns, and its id with every wording.
+    test("an earlier item that still stands is kept as it was, id and words", async () => {
+        const before = { at: 1, run: "run-1", items: [item("Should the unused exports be retired?", "owner", "yes-no"), item("Wire the emitter", "work"), item("Stream the export", "work")] };
+        const { deps, recorded } = harness(conversationEntry({ leftOpen: before }), [{ kind: "work", text: "Name the columns" }, { kept: 1 }, { kept: 3 }, { kept: 9 }]);
+        await onRunSettled(deps, settledOf());
+        expect(recorded[0]?.items).toEqual([before.items[0]!, item("Name the columns", "work"), before.items[2]!]);
     });
 
     test("a rollout an older record holds is not handed on", async () => {
@@ -195,6 +213,13 @@ describe("stillOpen", () => {
     });
 });
 
+test("a decision filed as an errand is asked as a question", () => {
+    expect(stillOpen(undefined, [], [{ kind: "owner", text: "Decide on the tab lock suggestion" }, { kind: "owner", text: "Pick up the USB stick" }])).toEqual([
+        item("Decide on the tab lock suggestion", "owner", "open"),
+        item("Pick up the USB stick", "owner"),
+    ]);
+});
+
 describe("what happened by itself", () => {
     const held: LeftOpen = { at: 1, run: "run-1", items: [item("Land the change", "owner"), item("Push the branch", "owner"), item("Land it, then restart the app", "owner"), item("Merge the two pages", "work")] };
 
@@ -213,8 +238,8 @@ describe("what happened by itself", () => {
 
 test("the sort is told an earlier question as the question it was", () => {
     const earlier = [item("Drop it?", "owner", "yes-no"), item("Which one?", "owner", "open"), item("Sign in", "owner"), item("Wire it", "work"), item("Old line")];
-    const asked = sortPrompt({ closing: "Done.", earlier });
-    for (const line of ["- yesno: Drop it?", "- ask: Which one?", "- owner: Sign in", "- work: Wire it", "- unsorted: Old line"]) {
+    const asked = sortPrompt({ closing: "Done.", earlier, goesOn: false });
+    for (const line of ["1. yesno: Drop it?", "2. ask: Which one?", "3. owner: Sign in", "4. work: Wire it", "5. unsorted: Old line"]) {
         expect(asked).toContain(line);
     }
 });
@@ -231,6 +256,14 @@ describe("the sort's answer", () => {
             { kind: "owner", text: "approve the release" },
             { kind: "ship", text: "next image" },
         ]);
+    });
+
+    test.each([
+        ["kept: 1, 3", [1, 3]],
+        ["kept: 2 and 4", [2, 4]],
+        ["kept: 1. Should the 38 exports go?", [1]],
+    ])("reads which earlier items still stand: %s", (reply, kept) => {
+        expect(SORT_ANSWER.read(reply)).toEqual(kept.map((number) => ({ kept: number })));
     });
 
     test("a reply in neither shape is unusable, so the walk asks the next model", () => {
