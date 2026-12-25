@@ -43,8 +43,19 @@ bash "$HERE/disk.sh" --type qcow2 --image "$IMAGE" --config "$OUT/config.toml" -
 
 RUNNER=localhost/intentic-os-smoke-runner:44
 if ! "${ENGINE_CMD[@]}" image inspect "$RUNNER" >/dev/null 2>&1; then
-    printf 'FROM quay.io/fedora/fedora:44\nRUN dnf -y install qemu-system-x86-core qemu-img openssh-clients curl jq && dnf clean all\n' \
-        | "${ENGINE_CMD[@]}" build -t "$RUNNER" -
+    "${ENGINE_CMD[@]}" build -t "$RUNNER" - <<'EOF'
+FROM quay.io/fedora/fedora:44
+# A metalink can briefly lag the repomd its mirrors serve. Drop that metadata before asking again; its checksums stay on.
+RUN for attempt in 1 2 3; do \
+        if dnf -y --refresh install qemu-system-x86-core qemu-img openssh-clients curl jq; then \
+            dnf clean all; \
+            exit 0; \
+        fi; \
+        dnf clean all; \
+        if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 15))"; fi; \
+    done; \
+    exit 1
+EOF
 fi
 
 cat > "$OUT/inside.sh" <<'EOF'
