@@ -222,12 +222,13 @@ Lets the user's own AI agent look at the screen when the user agrees to it. The 
    Google's: <https://support.google.com/googleplay/android-developer/answer/16260648>.
    - Done: the website is verified, which unlocks "Change account type" under Account details, About you.
    - Done: the D-U-N-S number (Dun & Bradstreet Poland, free, came the same day).
-   - Blocked on the firm's address (2026-12-23): Google refuses the number because Dun & Bradstreet's record has no street
-     or city. They copy a sole trader's address from CEIDG's permanent place of business, which was empty; the address for
-     deliveries does not count. The change was applied for on 2026-12-24; CEIDG enters one by the next working day.
-     Their page says to fill it in CEIDG first, then send their update form, and to allow one
-     to two weeks (<https://www.dnb.com/pl-pl/smb/duns/dnb-numer-duns.html>). Google sees the change up to five working
-     days later. Check the record at <https://www.dnb.com/de-de/upik.html> before trying again: Google limits the tries.
+   - Done: the firm's address and its PKD 2025 codes are in CEIDG since 2026-12-24. Google had refused the number because Dun
+     & Bradstreet's record has no street or city. They copy a sole trader's address from CEIDG's permanent place of business,
+     which was empty; the address for deliveries does not count.
+   - Waiting: Dun & Bradstreet's update form (<https://www.dnb.com/pl-pl/aktualizuj-dane.html>) was sent on 2026-12-25 and
+     received. They quote five working days, so by 2027-01-04, and send no notice when it is done. Google sees the change
+     up to five working days later. Check the record at <https://www.dnb.com/de-de/upik.html> before trying again: Google
+     limits the tries. The automation `check-dnb-address` looks from 2027-01-05.
    - Then: a new payments profile of the organization kind, whose name and address match Dun & Bradstreet's exactly; the
      CEIDG certificate as the company document; the codes sent to two phone numbers and email addresses; and the link of
      that profile to the account. It cannot be undone. Google shows the name, address, phone number and D-U-N-S number on
