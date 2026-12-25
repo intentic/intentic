@@ -96,14 +96,11 @@ const selected = (words: string, isFirst: boolean): Taken | undefined => {
         /^\s*[+~]/.test(words) && from instanceof Element && from.parentElement !== null ? siblings(from, words) : from.querySelectorAll(on);
 };
 
+/** By its place among its parent's children: a mark on it would be there for the page to see. */
 const siblings = (from: Element, words: string): Element[] => {
-    const mark = `data-intentic-from`;
-    from.setAttribute(mark, ``);
-    try {
-        return [...(from.parentElement?.querySelectorAll(`[${mark}]${words}`) ?? [])];
-    } finally {
-        from.removeAttribute(mark);
-    }
+    const around = from.parentElement;
+    const at = around === null ? -1 : [...around.children].indexOf(from);
+    return at < 0 ? [] : [...(around?.querySelectorAll(`:scope > :nth-child(${at + 1})${words}`) ?? [])];
 };
 
 const taken = ({ type, arg }: Step, at: number): Taken | undefined => {

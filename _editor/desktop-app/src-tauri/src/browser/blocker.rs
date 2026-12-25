@@ -27,7 +27,34 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, Webview};
 use tokio::sync::watch;
 
+mod languages;
 mod lists;
+
+/// The lists, read.
+pub struct Judge {
+    engine: Engine,
+    /// What they hide on a site they say nothing of, and that no class or id asks for: some hundreds of selectors. A page is
+    /// told them apart from its own, by which it knows what was an advert there.
+    anywhere: HashSet<String>,
+}
+
+impl From<Engine> for Judge {
+    fn from(engine: Engine) -> Self {
+        // A name nobody can have (RFC 2606).
+        let anywhere = engine
+            .url_cosmetic_resources("https://nobody.invalid/")
+            .hide_selectors;
+        Judge { engine, anywhere }
+    }
+}
+
+impl std::ops::Deref for Judge {
+    type Target = Engine;
+
+    fn deref(&self) -> &Engine {
+        &self.engine
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -72,7 +99,7 @@ pub struct Blocker {
     file: PathBuf,
     chosen: Chosen,
     /// What judges, once the lists are read. Said to whoever waits for it, and again as anything else is chosen.
-    engine: watch::Sender<Option<Arc<Engine>>>,
+    engine: watch::Sender<Option<Arc<Judge>>>,
     stopped: HashMap<u32, Stopped>,
     /// Says the lists wanted are others now; none before the first page is up.
     wake: Option<tokio::sync::mpsc::UnboundedSender<()>>,
@@ -108,7 +135,7 @@ impl Blocker {
     }
 
     /// What judges the page at `page`, where that is wanted and the lists are read.
-    fn engine_for(&self, page: &str, private: bool) -> Option<Arc<Engine>> {
+    fn engine_for(&self, page: &str, private: bool) -> Option<Arc<Judge>> {
         self.engine
             .borrow()
             .clone()
@@ -262,7 +289,7 @@ pub fn start(app: &AppHandle) {
                 let blocker = browser.blocker();
                 blocker.is_needed().then(|| lists::Wanted {
                     notices: blocker.chosen.notices,
-                    languages: lists::languages(),
+                    languages: languages::languages(),
                 })
             };
             if let Some(wanted) = &wanted {
@@ -294,9 +321,9 @@ async fn read(app: &AppHandle, shelf: lists::Shelf, wanted: &lists::Wanted) -> l
             .map(|built| (built.key.clone(), built.webkit()));
         #[cfg(not(target_os = "linux"))]
         let rules = ();
-        (shelf, built.map(|built| built.engine), rules)
+        (shelf, built.map(|built| Judge::from(built.engine)), rules)
     });
-    let (shelf, engine, _rules) = match made.await {
+    let (shelf, judge, _rules) = match made.await {
         Ok(made) => made,
         Err(error) => {
             eprintln!("browser: the filter lists could not be read: {error}");
@@ -304,9 +331,11 @@ async fn read(app: &AppHandle, shelf: lists::Shelf, wanted: &lists::Wanted) -> l
             return lists::Shelf::open(folder);
         }
     };
-    if let Some(engine) = engine {
-        let judge = Some(Arc::new(engine));
-        app.state::<Browser>().blocker().engine.send_replace(judge);
+    if let Some(judge) = judge {
+        app.state::<Browser>()
+            .blocker()
+            .engine
+            .send_replace(Some(Arc::new(judge)));
         #[cfg(target_os = "linux")]
         if let Some((key, Some(rules))) = _rules {
             native::judge_by(app, key, rules);
@@ -460,13 +489,19 @@ fn tell_stopped(app: &AppHandle, id: u32) {
     };
     let told = browser.with_host_of(id, |label, host| {
         let tab = host.tabs.get_mut(id)?;
+        let is_first = tab.blocked == 0;
         tab.blocked += stopped.count;
-        (host.tab() == Some(id)).then(|| label.to_string())
+        Some((
+            (host.tab() == Some(id)).then(|| label.to_string()),
+            is_first,
+        ))
     });
-    if let Some(label) = told.flatten() {
+    let (label, is_first) = told.flatten().unwrap_or_default();
+    if let Some(label) = label {
         super::tell(app, &label);
     }
-    if !stopped.holes.is_empty() {
+    // The first is told even where it left no hole: the page knows by it that it has adverts.
+    if is_first || !stopped.holes.is_empty() {
         let line = format!(
             "globalThis.intenticLooksBlocked?.({});",
             json!(stopped.holes)
@@ -514,7 +549,7 @@ pub async fn hidden(app: &AppHandle, page: &str, private: bool, url: String) -> 
 }
 
 /// What judges the page at `page`, as soon as the lists are read; none once it is let have what it asks for.
-async fn once_read(blocker: &Mutex<Blocker>, page: &str, private: bool) -> Option<Arc<Engine>> {
+async fn once_read(blocker: &Mutex<Blocker>, page: &str, private: bool) -> Option<Arc<Judge>> {
     let held = || blocker.lock().unwrap_or_else(PoisonError::into_inner);
     let mut said = held().engine.subscribe();
     while held().blocks_on(page, private) {
@@ -527,15 +562,20 @@ async fn once_read(blocker: &Mutex<Blocker>, page: &str, private: bool) -> Optio
     None
 }
 
-fn given(engine: &Engine, url: &str) -> Value {
-    let found = engine.url_cosmetic_resources(url);
+fn given(judge: &Judge, url: &str) -> Value {
+    let found = judge.url_cosmetic_resources(url);
+    let (anywhere, own): (Vec<&String>, Vec<&String>) = found
+        .hide_selectors
+        .iter()
+        .partition(|selector| judge.anywhere.contains(*selector));
     let rules: Vec<Value> = found
         .procedural_actions
         .iter()
         .filter_map(|rule| serde_json::from_str(rule).ok())
         .collect();
     json!({
-        "hide": found.hide_selectors,
+        "hide": own,
+        "anywhere": anywhere,
         "rules": rules,
         "generic": !found.generichide,
         "tells": cfg!(windows),
@@ -671,6 +711,18 @@ mod tests {
     }
 
     #[test]
+    fn a_page_is_told_what_hides_there_apart_from_what_hides_anywhere() {
+        let judge = Judge::from(engine(
+            "##div[data-ad]\nsite.test##.promo\nsite.test##.box:has-text(Ad)\nother.test##.other\n",
+        ));
+        let told = given(&judge, "https://www.site.test/page");
+        assert_eq!(told["hide"], json!([".promo"]));
+        assert_eq!(told["anywhere"], json!(["div[data-ad]"]));
+        assert_eq!(told["rules"].as_array().map(Vec::len), Some(1));
+        assert_eq!(told["generic"], json!(true));
+    }
+
+    #[test]
     fn a_window_is_judged_by_what_lists_say_of_windows() {
         let engine = engine("||pop.test^$popup\n||ads.test^\n");
         assert!(instead(&engine, &asked("https://pop.test/", "popup")).is_some());
@@ -708,7 +760,7 @@ mod tests {
         };
         assert!(waits(&|| choose(false)).is_none());
         choose(true);
-        let engine = || Some(Arc::new(engine("||ads.test^\n")));
+        let engine = || Some(Arc::new(Judge::from(engine("||ads.test^\n"))));
         let read = waits(&|| drop(held.lock().unwrap().engine.send_replace(engine())));
         assert!(read.is_some());
         std::fs::remove_dir_all(folder).unwrap();

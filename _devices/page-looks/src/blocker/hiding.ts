@@ -1,3 +1,4 @@
+import { closing, GONE, Leftovers, RETRY_MS } from "./leftovers.js";
 import { reader, type Rule } from "./procedural.js";
 
 // TAKES WHAT A FILTER LIST NAMES OUT OF SIGHT on a page: by one sheet of selectors where that says it, by looking again as
@@ -6,8 +7,10 @@ import { reader, type Rule } from "./procedural.js";
 
 /** What the app has for a page's address (`blocker.rs`). */
 export interface Given {
-    /** Selectors to hide. */
+    /** Selectors to hide that a list has for this site. */
     readonly hide: readonly string[];
+    /** Those it has for every site that no class or id asks for. */
+    readonly anywhere: readonly string[];
     /** Rules that ask for more than a selector, or for something else than hiding. */
     readonly rules: readonly Rule[];
     /** Whether the rules for every site hold here. */
@@ -24,11 +27,33 @@ export interface Ask {
     stopped(pictures: readonly string[], frames: readonly string[]): Promise<readonly string[] | undefined>;
 }
 
-const GONE = `display:none!important`;
-/** Marks what is hidden by a rule no selector says; the sheet hides the mark. */
-const MARK = `data-intentic-hidden`;
-/** A page that keeps changing is looked at again this often, and no oftener than it takes. */
+/** Marks what is hidden by a rule no selector says; the sheet hides the mark. Another word on each page, since a page that
+ *  knew it would know its reader by it. */
+const MARK = `data-${Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => String.fromCodePoint(97 + (byte % 26))).join(``)}`;
+/** The sheet's rules stand in a layer: an important one there is over every important one of the page's own sheets, however
+ *  they name what they show. */
+const inLayer = (rules: string): string => `@layer ${MARK.slice(`data-`.length)}{${rules}}`;
+/** A page that keeps changing is looked at again this often, and later where a look took long, but never later than the most:
+ *  a computer that was busy once says nothing of the next time. */
 const AGAIN_MS = 120;
+const AGAIN_MOST_MS = 1000;
+/** How long a page that is not drawn (its tab is behind another) is waited for. */
+const UNDRAWN_MS = 100;
+/** Runs `look` right after the page was drawn: what stands where and how is known then, and free to ask. At any other time
+ *  asking makes the engine work all of it out once more. */
+const onceDrawn = (look: () => void): void => {
+    let isDone = false;
+    const run = (): void => {
+        if (!isDone) {
+            isDone = true;
+            look();
+        }
+    };
+    requestAnimationFrame(() => setTimeout(run));
+    setTimeout(run, UNDRAWN_MS);
+};
+
+const gone = (selector: string): string => `${selector}{${GONE}}`;
 
 export class Hiding {
     private readonly sheet = new CSSStyleSheet();
@@ -38,9 +63,20 @@ export class Hiding {
     private fresh: { classes: string[]; ids: string[] } = { classes: [], ids: [] };
     private empty: { pictures: string[]; frames: string[] } = { pictures: [], frames: [] };
     private readonly rules: { readonly find: () => Set<Element>; readonly rule: Rule; hidden: Set<Element> }[] = [];
+    private readonly leftovers = new Leftovers(MARK);
+    /** What hides something on this page, as one selector: what it finds is an advert that is out. */
+    private hides = ``;
+    /** Those of it the page was not looked through for yet. */
+    private unlooked: string[] = [];
+    /** What came to the page since it was looked through, and what goes by other names. */
+    private readonly came = new Set<Element>();
+    private readonly renamed = new Set<Element>();
     /** The document this is of: its window may go on to another (page.ts). */
     private readonly page = document;
+    /** Whether the page has got to where more can be told of what is left over. */
+    private isAnew = true;
     private pending = false;
+    private retry: ReturnType<typeof setTimeout> | undefined;
     private last = 0;
     private took = 0;
 
@@ -52,28 +88,36 @@ export class Hiding {
             const find = reader(rule);
             const [first] = rule.selector;
             if (rule.selector.length === 1 && first?.type === `css-selector` && (rule.action === undefined || rule.action.type === `style`)) {
-                this.add(this.styles, first.arg, rule.action?.arg ?? GONE);
+                this.add(this.styles, `${first.arg}{${rule.action?.arg ?? GONE}}`);
             } else if (find !== undefined) {
                 this.rules.push({ find, rule, hidden: new Set() });
             }
         }
         // A list writes a selector this engine may not know: each is a rule of its own, so none takes another with it.
-        this.sheet.replaceSync([`[${MARK}]`, ...given.hide].map((selector) => `${selector}{${GONE}}`).join(`\n`));
+        this.sheet.replaceSync(inLayer([closing(MARK), ...[...given.hide, ...given.anywhere].map(gone)].join(`\n`)));
+        this.hidesBy(given.hide);
     }
 
     begin(): void {
         this.adopt();
         const watcher = new MutationObserver((changes) => {
+            const added = new Set<Node>();
             for (const change of changes) {
                 if (change.attributeName === `src`) {
                     this.meetFrame(change.target);
                 } else if (change.type === `attributes`) {
                     this.meet(change.target as Element);
+                    this.renamed.add(change.target as Element);
+                    this.leftovers.changed(change.target);
                 }
                 for (const node of change.addedNodes) {
-                    if (node instanceof Element) {
-                        this.meetAll(node);
-                    }
+                    added.add(node);
+                }
+            }
+            for (const node of added) {
+                // What stands in another that came is looked through with it.
+                if (node.parentNode !== null && !added.has(node.parentNode)) {
+                    this.arrive(node);
                 }
             }
             this.soon();
@@ -90,19 +134,29 @@ export class Hiding {
             addEventListener(`error`, failed, true);
         }
         if (document.documentElement !== null) {
-            this.meetAll(document.documentElement);
+            this.arrive(document.documentElement);
         }
+        // What is left over of a page is known once there is no more of it to come.
+        document.addEventListener(`readystatechange`, () => {
+            this.unlooked = this.hides === `` ? [] : [this.hides];
+            this.isAnew = true;
+            this.soon();
+        });
         this.soon();
     }
 
     /** What was asked for and not let through leaves no hole: the pictures and frames that show one of `urls`. */
     collapse(urls: readonly string[]): void {
-        const gone = new Set(urls);
+        this.leftovers.stopped();
+        this.soon();
+        const stopped = new Set(urls);
         for (const one of document.querySelectorAll<HTMLImageElement | HTMLIFrameElement>(`img, iframe`)) {
-            const isGone = gone.has(one.src) || (one instanceof HTMLImageElement && gone.has(one.currentSrc));
+            // What is asked for says nothing of the place in it.
+            const isGone = stopped.has(one.src.replace(/#.*$/s, ``)) || (one instanceof HTMLImageElement && stopped.has(one.currentSrc));
             // A counting pixel is no hole, and a page may be waiting for it to say something.
             if (isGone && one.offsetWidth * one.offsetHeight > 9) {
                 one.setAttribute(MARK, ``);
+                this.leftovers.gone(one);
             }
         }
     }
@@ -115,20 +169,53 @@ export class Hiding {
         }
     }
 
-    private add(sheet: CSSStyleSheet, selector: string, style: string): void {
+    /** Those of `selectors` this engine knows hide something here. */
+    private hidesBy(selectors: readonly string[]): void {
+        const known = selectors.filter((selector) => CSS.supports(`selector(${selector})`));
+        this.unlooked.push(...known);
+        this.hides = [...(this.hides === `` ? [] : [this.hides]), ...known].join(`,`);
+    }
+
+    private add(sheet: CSSStyleSheet, rule: string): void {
         try {
-            sheet.insertRule(`${selector}{${style}}`, sheet.cssRules.length);
+            sheet.insertRule(rule, sheet.cssRules.length);
         } catch {
             // allow(silent-catch): a selector of another engine's: the rule is left out.
         }
     }
 
+    /** Tells what adverts are out by now: all over the page for what hides anew, and else in what changed. */
+    private lookForOut(): void {
+        const { came, renamed, hides, unlooked } = this;
+        const found = unlooked.length === 0 ? [] : [...document.querySelectorAll(unlooked.join(`,`))];
+        if (hides !== ``) {
+            for (const one of came) {
+                found.push(...(one.isConnected ? one.querySelectorAll(hides) : []));
+                renamed.add(one);
+            }
+            found.push(...[...renamed].filter((one) => one.isConnected && one.matches(hides)));
+        }
+        this.unlooked = [];
+        came.clear();
+        renamed.clear();
+        for (const one of found) {
+            this.leftovers.gone(one);
+        }
+    }
+
+    private arrive(node: Node): void {
+        if (node instanceof Element) {
+            this.meetAll(node);
+            this.came.add(node);
+        }
+        this.leftovers.changed(node);
+        this.leftovers.meetWords(node);
+    }
+
     private meetAll(from: Element): void {
         this.meet(from);
-        if (this.given.generic) {
-            for (const one of from.querySelectorAll(`[class],[id]`)) {
-                this.meet(one);
-            }
+        for (const one of from.querySelectorAll(`[class],[id]`)) {
+            this.meet(one);
         }
         if (!this.given.tells) {
             for (const one of [from, ...from.querySelectorAll(`iframe`)]) {
@@ -145,6 +232,7 @@ export class Hiding {
     }
 
     private meet(one: Element): void {
+        this.leftovers.meet(one);
         if (!this.given.generic) {
             return;
         }
@@ -166,27 +254,38 @@ export class Hiding {
             return;
         }
         this.pending = true;
-        const wait = Math.max(0, this.last + Math.max(AGAIN_MS, this.took * 10) - performance.now());
+        const wait = Math.max(0, this.last + Math.min(AGAIN_MOST_MS, Math.max(AGAIN_MS, this.took * 10)) - performance.now());
         setTimeout(() => {
-            this.pending = false;
-            const from = performance.now();
-            this.look();
-            this.last = performance.now();
-            this.took = this.last - from;
+            if (this.page !== document) {
+                return;
+            }
+            this.adopt();
+            this.askAbout();
+            onceDrawn(() => {
+                this.pending = false;
+                const from = performance.now();
+                this.look();
+                this.last = performance.now();
+                this.took = this.last - from;
+                if (this.fresh.classes.length + this.fresh.ids.length + this.empty.pictures.length + this.empty.frames.length > 0) {
+                    this.soon();
+                }
+            });
         }, wait);
     }
 
-    private look(): void {
-        if (this.page !== document) {
-            return;
-        }
-        this.adopt();
+    /** Asks the app about what the page has got since it was last asked. */
+    private askAbout(): void {
         const { classes, ids } = this.fresh;
         if (classes.length + ids.length > 0) {
             this.fresh = { classes: [], ids: [] };
             void this.ask.hidden(classes, ids).then((found) => {
                 for (const selector of found ?? []) {
-                    this.add(this.sheet, selector, GONE);
+                    this.add(this.sheet, inLayer(gone(selector)));
+                }
+                if (found !== undefined && found.length > 0) {
+                    this.hidesBy(found);
+                    this.soon();
                 }
             });
         }
@@ -195,8 +294,23 @@ export class Hiding {
             this.empty = { pictures: [], frames: [] };
             void this.ask.stopped(pictures, frames).then((found) => this.collapse(found ?? []));
         }
+    }
+
+    private look(): void {
+        if (this.page !== document) {
+            return;
+        }
         for (const rule of this.rules) {
             this.act(rule);
+        }
+        this.lookForOut();
+        const isLeft = this.leftovers.look(this.isAnew);
+        this.isAnew = false;
+        if (isLeft && this.retry === undefined) {
+            this.retry = setTimeout(() => {
+                this.retry = undefined;
+                this.soon();
+            }, RETRY_MS);
         }
     }
 
@@ -218,6 +332,7 @@ export class Hiding {
                     if (!element.hasAttribute(MARK)) {
                         element.setAttribute(MARK, ``);
                     }
+                    this.leftovers.gone(element);
                     break;
                 case `remove`:
                     element.remove();

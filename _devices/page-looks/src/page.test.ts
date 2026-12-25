@@ -91,7 +91,7 @@ describe(`the script in a frame`, () => {
     });
 
     it(`takes the app's answer from the word itself where the engine gives it there, and does without where it has none`, async () => {
-        const given = { hide: [`.house-ad`], rules: [], generic: false, tells: false };
+        const given = { hide: [`.house-ad`], anywhere: [], rules: [], generic: false, tells: false };
         const heard: string[] = [];
         delete link.intenticLooksSay;
         link.webkit = {
@@ -113,6 +113,6 @@ describe(`the script in a frame`, () => {
         await frames();
         expect(heard).toEqual(expect.arrayContaining([`look`, `hide`]));
         const rules = next.adoptedStyleSheets.flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText));
-        expect(rules.some((rule) => rule.startsWith(`.house-ad`))).toBe(true);
+        expect(rules.some((rule) => rule.includes(`.house-ad`))).toBe(true);
     });
 });

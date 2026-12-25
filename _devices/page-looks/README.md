@@ -1,6 +1,6 @@
 # @intentic/page-looks
 
-The script Intentic Browser runs on every web page: it shows light sites in the dark, takes adverts out of sight, and opens links beside the page.
+The script Intentic Browser runs on every web page: it shows light sites in the dark, takes adverts and what they leave out of sight, and opens links beside the page.
 
 The Desktop app puts the built file into each page before the site's own scripts, in a world the page cannot see. Which requests to block is the app's job.
 
@@ -11,6 +11,7 @@ The Desktop app puts the built file into each page before the site's own scripts
 - Each scriptlet is handed to the page as text, so it may use only its arguments and the helpers it names. An import would not be there.
 - The `trusted-` scriptlets are left out: they would let whoever writes a filter list run code on a page.
 - A frame can take over the window of the empty page before it, and `document.open` drops listeners. `page.ts` handles both.
+- A box is closed only when it is empty and an advert's, and it opens again when something comes into it. A gap costs less than a missing piece of the page.
 - Tests run in jsdom, which lays nothing out. Judge looks in the real app.
 
 ## Key files
@@ -19,4 +20,6 @@ The Desktop app puts the built file into each page before the site's own scripts
 - [src/dark/engine.ts](src/dark/engine.ts): the dark page from start to stop.
 - [src/dark/curves.ts](src/dark/curves.ts): what a colour becomes.
 - [src/blocker/scriptlets.ts](src/blocker/scriptlets.ts): what a filter list may run.
-- [src/blocker/hiding.ts](src/blocker/hiding.ts): what gets hidden.
+- [src/blocker/hiding.ts](src/blocker/hiding.ts): what the filter lists hide.
+- [src/blocker/leftovers.ts](src/blocker/leftovers.ts): the empty boxes adverts leave, and when they may be closed.
+- [src/blocker/addresses.ts](src/blocker/addresses.ts): what a followed link is cleaned of.

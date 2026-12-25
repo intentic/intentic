@@ -1,3 +1,4 @@
+import { freed, withoutNumbers } from "./blocker/addresses.js";
 import { Hiding } from "./blocker/hiding.js";
 import { DarkPage } from "./dark/engine.js";
 import { hearLinks } from "./links.js";
@@ -128,10 +129,17 @@ const handedDown = (event: MessageEvent): void => {
 
 // SAFETY: what the app answers with is what it was asked for, made by it as JSON (`blocker.rs`).
 const read = <Answer>(body: string): Answer => JSON.parse(body) as Answer;
+/** Whether adverts are kept out of this page. */
+let blocks = false;
 const hide = async (url: string): Promise<void> => {
     const page = document;
     const given = await ask({ say: `hide`, url }, (body) => read<ConstructorParameters<typeof Hiding>[0]>(body));
+    blocks = given !== undefined;
     if (given !== undefined && page === document) {
+        const address = withoutNumbers(location.href);
+        if (isTop && address !== location.href) {
+            history.replaceState(history.state, ``, address);
+        }
         const hiding = new Hiding(given, {
             hidden: (classes, ids) => ask({ say: `classes`, url, classes, ids }, (body) => read<string[]>(body)),
             stopped: (pictures, frames) => ask({ say: `stopped`, url, pictures, frames }, (body) => read<string[]>(body)),
@@ -172,6 +180,7 @@ const leaving = (): void => {
 const hearAsked = hearLinks(
     (url, front) => say({ say: `open`, url, front }),
     (url) => say({ say: `toward`, url }),
+    (url) => (blocks ? freed(url) : url),
 );
 const listen = (): void => {
     addEventListener(`message`, handedDown);

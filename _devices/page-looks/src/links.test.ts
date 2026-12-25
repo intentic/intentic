@@ -1,5 +1,5 @@
 import "@intentic/testing/dom";
-import { awayOf, besideOf } from "./links.js";
+import { awayOf, besideOf, follow } from "./links.js";
 
 // No press a test makes is one the engine trusts, so this is what a trusted one looks like.
 const press = (on: string, given: Partial<MouseEvent> = {}): MouseEvent => {
@@ -30,6 +30,16 @@ describe(`a link pressed on a page`, () => {
     it(`says where the page may be about to go, for another site alone`, () => {
         const pressed = [press(`#word`), press(`#near`), press(`#mail`), press(`#far`, { button: 2 }), press(`#far`, { isTrusted: false })];
         expect(pressed.map(awayOf)).toEqual([FAR, undefined, undefined, undefined, undefined]);
+    });
+
+    it(`goes where it is freed to, for another site alone and unless the page has taken it`, () => {
+        const to = (on: string, given?: Partial<MouseEvent>): string | undefined => {
+            follow(press(on, given), (url) => `${url}?freed`);
+            return document.querySelector<HTMLAnchorElement>(`a:has(${on}), a${on}`)?.href;
+        };
+        expect(to(`#far`, { defaultPrevented: true })).toBe(FAR);
+        expect(to(`#word`)).toBe(`${FAR}?freed`);
+        expect(to(`#near`)?.endsWith(`/b`)).toBe(true);
     });
 
     it(`opens beside the page with the middle button or Ctrl, in front with Shift`, () => {

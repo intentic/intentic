@@ -47,8 +47,9 @@ describe(`a page with adverts on it`, () => {
             await Promise.resolve();
         }
     };
-    const given: Given = { hide: [`.house-ad`, `:not-known(`], rules: [], generic: true, tells: false };
-    const mark = (id: string): boolean => document.querySelector(`#${id}`)?.hasAttribute(`data-intentic-hidden`) === true;
+    const given: Given = { hide: [`.house-ad`, `:not-known(`], anywhere: [], rules: [], generic: true, tells: false };
+    // The mark is another word on each page.
+    const mark = (id: string): boolean => [...(document.querySelector(`#${id}`)?.attributes ?? [])].some(({ name }) => /^data-[a-z]{8}$/.test(name));
     // What a sheet hides is the engine's to say; which selectors went into one is ours.
     let texts: string[];
     beforeEach(() => {
@@ -81,7 +82,7 @@ describe(`a page with adverts on it`, () => {
             [[`banner`], [`top`]],
             [[`late`], [`top2`]],
         ]);
-        expect(texts).toEqual([`.late{display:none!important}`]);
+        expect(texts).toEqual([expect.stringMatching(/^@layer [a-z]{8}\{\.late\{display:none!important\}\}$/)]);
     });
 
     it(`closes the place of a frame it was not let have, where the engine does not say`, async () => {

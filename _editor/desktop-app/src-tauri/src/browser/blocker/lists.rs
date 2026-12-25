@@ -1,5 +1,5 @@
-//! THE FILTER LISTS (blocker.rs): the ones uBlock Origin starts with, one more for the language of the system, and one that
-//! hides cookie notices where the person asked for it. They are their makers' work under their makers' terms, so none is in
+//! THE FILTER LISTS (blocker.rs): the ones uBlock Origin starts with, one more for each language the person reads or that is
+//! spoken where they live (languages.rs), and one that hides cookie notices where they asked for it. They are their makers' work under their makers' terms, so none is in
 //! the app: each is fetched from where it is published, kept beside the profile, and asked for again as often as it says it
 //! changes. The request says nothing of this computer or its owner.
 //!
@@ -11,7 +11,7 @@ use adblock::resources::Resource;
 use adblock::Engine;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ enum For {
     Everyone,
     /// Those who asked for cookie notices to be hidden.
     Notices,
-    /// Those whose system speaks one of these.
+    /// Those who read one of these, or live where it is spoken.
     Speakers(&'static [&'static str]),
 }
 
@@ -37,6 +37,14 @@ const fn of(name: &'static str, url: &'static str, who: For) -> List {
 macro_rules! ublock {
     ($name:literal) => {
         concat!("https://ublockorigin.github.io/uAssets/", $name)
+    };
+}
+macro_rules! adguard {
+    ($name:literal) => {
+        concat!(
+            "https://filters.adtidy.org/extension/ublock/filters/",
+            $name
+        )
     };
 }
 macro_rules! regional {
@@ -87,95 +95,39 @@ const LISTS: &[List] = &[
         ublock!("filters/annoyances-cookies.txt"),
         For::Notices,
     ),
-    of(
-        "polish",
-        regional!("easylistpolish.txt"),
-        For::Speakers(&["pl"]),
-    ),
-    of(
-        "german",
-        regional!("easylistgermany.txt"),
-        For::Speakers(&["de"]),
-    ),
-    of("french", regional!("liste_fr.txt"), For::Speakers(&["fr"])),
-    of(
-        "dutch",
-        regional!("easylistdutch.txt"),
-        For::Speakers(&["nl"]),
-    ),
-    of(
-        "italian",
-        regional!("easylistitaly.txt"),
-        For::Speakers(&["it"]),
-    ),
-    of(
-        "spanish",
-        regional!("easylistspanish.txt"),
-        For::Speakers(&["es"]),
-    ),
-    of(
-        "portuguese",
-        regional!("easylistportuguese.txt"),
-        For::Speakers(&["pt"]),
-    ),
-    of(
-        "chinese",
-        regional!("easylistchina.txt"),
-        For::Speakers(&["zh"]),
-    ),
-    of(
-        "russian",
-        regional!("ruadlist.txt"),
-        For::Speakers(&["ru", "uk", "be"]),
-    ),
-    of(
-        "czech",
-        regional!("easylistczechslovak.txt"),
-        For::Speakers(&["cs", "sk"]),
-    ),
-    of(
-        "lithuanian",
-        regional!("easylistlithuania.txt"),
-        For::Speakers(&["lt"]),
-    ),
-    of(
-        "latvian",
-        regional!("latvianlist.txt"),
-        For::Speakers(&["lv"]),
-    ),
-    of(
-        "hungarian",
-        regional!("hufilter.txt"),
-        For::Speakers(&["hu"]),
-    ),
-    of(
-        "hebrew",
-        regional!("israellist.txt"),
-        For::Speakers(&["he"]),
-    ),
-    of(
-        "indonesian",
-        regional!("abpindo.txt"),
-        For::Speakers(&["id", "ms"]),
-    ),
+    // Those of each language, the ones uBlock Origin and Brave choose for it.
+    of("polish-official", "https://raw.githubusercontent.com/MajkiIT/polish-ads-filter/master/polish-adblock-filters/adblock.txt", For::Speakers(&["pl", "szl"])),
+    of("german", regional!("easylistgermany.txt"), For::Speakers(&["de", "lb", "rm"])),
+    of("french", adguard!("16.txt"), For::Speakers(&["fr", "br", "oc"])),
+    of("dutch", adguard!("8.txt"), For::Speakers(&["nl", "af", "fy"])),
+    of("italian", regional!("easylistitaly.txt"), For::Speakers(&["it"])),
+    of("spanish", regional!("easylistspanish.txt"), For::Speakers(&["es", "ca", "eu", "gl"])),
+    of("portuguese", regional!("easylistportuguese.txt"), For::Speakers(&["pt"])),
+    of("chinese", regional!("easylistchina.txt"), For::Speakers(&["zh"])),
+    of("japanese", adguard!("7.txt"), For::Speakers(&["ja"])),
+    of("korean", "https://cdn.jsdelivr.net/npm/@filteringdev/filterslists-ko@latest/dist/filterslist-uBlockOrigin-classic.txt", For::Speakers(&["ko"])),
+    of("russian", regional!("ruadlist.txt"), For::Speakers(&["ru", "be", "kk", "uz"])),
+    of("ukrainian", adguard!("23.txt"), For::Speakers(&["uk"])),
+    of("czech", regional!("easylistczechslovak.txt"), For::Speakers(&["cs", "sk"])),
+    of("lithuanian", regional!("easylistlithuania.txt"), For::Speakers(&["lt"])),
+    of("latvian", regional!("latvianlist.txt"), For::Speakers(&["lv"])),
+    of("estonian", "https://ubo-et.lepik.io/list.txt", For::Speakers(&["et"])),
+    of("hungarian", regional!("hufilter.txt"), For::Speakers(&["hu"])),
+    of("romanian", "https://raw.githubusercontent.com/tcptomato/ROad-Block/master/road-block-filters-light.txt", For::Speakers(&["ro", "mo"])),
+    of("bulgarian", "https://stanev.org/abp/adblock_bg.txt", For::Speakers(&["bg", "mk"])),
+    of("greek", "https://www.void.gr/kargig/void-gr-filters.txt", For::Speakers(&["el"])),
+    of("serbo-croatian", "https://raw.githubusercontent.com/DandelionSprout/adfilt/master/SerboCroatianList.txt", For::Speakers(&["hr", "sr", "bs"])),
+    of("slovenian", "https://raw.githubusercontent.com/betterwebleon/slovenian-list/master/filters.txt", For::Speakers(&["sl"])),
+    of("turkish", adguard!("13.txt"), For::Speakers(&["tr"])),
+    of("hebrew", regional!("israellist.txt"), For::Speakers(&["he"])),
+    of("arabic", regional!("Liste_AR.txt"), For::Speakers(&["ar"])),
+    of("indonesian", regional!("abpindo.txt"), For::Speakers(&["id", "ms"])),
     of("vietnamese", regional!("abpvn.txt"), For::Speakers(&["vi"])),
-    of(
-        "korean",
-        regional!("koreanlist.txt"),
-        For::Speakers(&["ko"]),
-    ),
-    of(
-        "nordic",
-        regional!("dandelion_sprouts_nordic_filters.txt"),
-        For::Speakers(&["nb", "nn", "no", "da", "sv", "is", "fi"]),
-    ),
-    of(
-        "indian",
-        regional!("indianlist.txt"),
-        For::Speakers(&[
-            "hi", "bn", "gu", "mr", "pa", "ta", "te", "kn", "ml", "as", "ne", "si",
-        ]),
-    ),
+    of("thai", "https://raw.githubusercontent.com/easylist-thailand/easylist-thailand/master/subscription/easylist-thailand.txt", For::Speakers(&["th"])),
+    of("nordic", regional!("dandelion_sprouts_nordic_filters.txt"), For::Speakers(&["nb", "nn", "no", "da", "is"])),
+    of("swedish", "https://raw.githubusercontent.com/lassekongo83/Frellwits-filter-lists/master/Frellwits-Swedish-Filter.txt", For::Speakers(&["sv"])),
+    of("finnish", "https://raw.githubusercontent.com/finnish-easylist-addition/finnish-easylist-addition/gh-pages/Finland_adb.txt", For::Speakers(&["fi"])),
+    of("indian", regional!("indianlist.txt"), For::Speakers(&["hi", "bn", "gu", "mr", "pa", "ta", "te", "kn", "ml", "as", "ne", "si"])),
 ];
 
 /// The most one of them may weigh: a site that answers with something else is not read to its end.
@@ -188,7 +140,7 @@ const HOURS_UNSAID: u16 = 24;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Wanted {
     pub notices: bool,
-    /// The system's languages, as `pl` or `pl-PL`.
+    /// The person's languages, as `pl` or `pl-PL`.
     pub languages: Vec<String>,
 }
 
@@ -506,42 +458,6 @@ fn is_list(text: &str) -> bool {
     (start.starts_with('!') || start.starts_with("[Adblock")) && text.lines().count() > 20
 }
 
-/// The languages the system speaks to its person.
-pub fn languages() -> Vec<String> {
-    let mut languages = BTreeSet::new();
-    #[cfg(windows)]
-    {
-        use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
-        let (mut count, mut length) = (0u32, 0u32);
-        // SAFETY: asked first for how much it has to say, then given that much room.
-        unsafe {
-            let _ = GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, None, &mut length);
-            let mut names = vec![0u16; length as usize];
-            let room = windows::core::PWSTR(names.as_mut_ptr());
-            if GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, Some(room), &mut length)
-                .is_ok()
-            {
-                languages.extend(
-                    names
-                        .split(|unit| *unit == 0)
-                        .filter(|name| !name.is_empty())
-                        .map(String::from_utf16_lossy),
-                );
-            }
-        }
-    }
-    #[cfg(not(windows))]
-    for name in ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"] {
-        let said = std::env::var(name).unwrap_or_default();
-        languages.extend(
-            said.split(':')
-                .filter(|one| !one.is_empty())
-                .map(str::to_string),
-        );
-    }
-    languages.into_iter().collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -555,9 +471,16 @@ mod tests {
     #[test]
     fn a_list_is_for_everyone_or_for_who_asked_or_speaks_its_language() {
         assert_eq!(names(false, &["en-US"]), Vec::<&str>::new());
-        assert_eq!(names(false, &["pl-PL", "en-US"]), ["polish"]);
+        assert_eq!(names(false, &["en-US", "pl"]), ["polish-official"]);
         assert_eq!(names(false, &["de_AT.UTF-8"]), ["german"]);
         assert_eq!(names(true, &["C"]), ["easylist-cookies", "ublock-cookies"]);
+    }
+
+    #[test]
+    fn each_list_is_kept_under_a_name_of_its_own_and_fetched_privately() {
+        let names: std::collections::BTreeSet<&str> = LISTS.iter().map(|list| list.name).collect();
+        assert_eq!(names.len(), LISTS.len());
+        assert!(LISTS.iter().all(|list| list.url.starts_with("https://")));
     }
 
     #[test]
