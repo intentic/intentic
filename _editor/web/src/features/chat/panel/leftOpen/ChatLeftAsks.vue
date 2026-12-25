@@ -17,6 +17,7 @@ import { useAgents } from "../../../../models/fleet/useAgents";
 import ChatDockRow from "../dock/ChatDockRow.vue";
 import { answersMessage, forgetLeftAnswers, isAnswered, leftAnswer, type LeftAnswer, type LeftPick, picksOf, pickWord, setLeftAnswer } from "./leftAnswers";
 import { useLeftOpen } from "./leftOpen";
+import { useOfferedSend } from "./offeredSend";
 
 // ANSWERED WHERE IT IS READ. A question the turn only wrote into its reply is no ask card: nothing holds the turn open for
 // it, and answering meant scrolling back and typing "1. yes 2. you decide" against a list. One question is the line
@@ -26,10 +27,11 @@ import { useLeftOpen } from "./leftOpen";
 const emit = defineEmits<{ answered: [] }>();
 
 const t = useT();
-const { conversation, send } = usePaneView();
+const { conversation } = usePaneView();
 const { setAsideLeftOpen } = useAgents();
 const { reachable } = useSandbox();
 const { held, forYou: items } = useLeftOpen();
+const { way, say: deliver, icon, hint } = useOfferedSend(() => items.value.length > 0);
 const id = computed(() => conversation.value.conversationId);
 
 const only = computed(() => (items.value.length === 1 ? items.value[0] : undefined));
@@ -58,8 +60,11 @@ const setAside = (from: readonly LeftOpenItem[]): void => {
 const say = (answers: readonly { readonly item: LeftOpenItem; readonly answer: LeftAnswer }[]): void => {
     const message = answersMessage(answers);
     // Off the record before the message goes: from the send on a turn streams here, and nothing is held (useLeftOpen).
-    setAside(answers.filter(({ answer }) => isAnswered(answer)).map(({ item }) => item));
-    void send(message);
+    // Words only written into the message box have answered nothing yet, so the question stands until they are sent.
+    if (way.value !== `draft`) {
+        setAside(answers.filter(({ answer }) => isAnswered(answer)).map(({ item }) => item));
+    }
+    deliver(message);
     emit(`answered`);
 };
 const press = (item: LeftOpenItem, pick: LeftPick): void => say([{ item, answer: { pick, words: `` } }]);
@@ -108,9 +113,11 @@ const enter = (event: KeyboardEvent): void => {
                 thumb
                 :tier="index === pressesOf(only).length - 1 ? `accent` : `boring`"
                 :disabled="!reachable"
+                v-tooltip.top="hint"
                 @click="press(only, pick)"
-                >{{ pickWord(pick) }}</Button
             >
+                <Icon v-if="icon && index === pressesOf(only).length - 1" :name="icon" class="mr-1 text-2xs" />{{ pickWord(pick) }}
+            </Button>
         </template>
     </ChatDockRow>
     <ChatDockRow
@@ -166,9 +173,11 @@ const enter = (event: KeyboardEvent): void => {
         </ul>
         <template v-if="open" #foot>
             <Button v-if="answered.length === 0" size="small" thumb tier="quiet" :disabled="!reachable" @click="setAside(items)">{{ t(`chat.chatLeftOpen.setAsideAll`) }}</Button>
-            <Button size="small" thumb tier="accent" :disabled="!reachable || answered.length === 0" @click="sendAll()">{{
-                t(`chat.chatLeftOpen.send`, { count: Math.max(answered.length, 1) }, Math.max(answered.length, 1))
-            }}</Button>
+            <Button size="small" thumb tier="accent" :disabled="!reachable || answered.length === 0" v-tooltip.top="hint" @click="sendAll()">
+                <Icon v-if="icon" :name="icon" class="mr-1 text-2xs" />{{
+                    t(`chat.chatLeftOpen.send`, { count: Math.max(answered.length, 1) }, Math.max(answered.length, 1))
+                }}
+            </Button>
         </template>
     </ChatDockRow>
 </template>

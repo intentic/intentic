@@ -4158,6 +4158,10 @@
             "couldAlso": "Pourrait faire",
             "doThis": "Le faire",
             "doThese": "Les faire",
+            "doAt": "Faire à {when}",
+            "doIn": "Faire dans {when}",
+            "toMessage": "Ajouter au message",
+            "toMessageHint": "Va dans la zone de message, à toi de l'envoyer",
             "doWith": "Fais aussi ceci :\n{items}",
             "show": "Tout voir",
             "hide": "Masquer"

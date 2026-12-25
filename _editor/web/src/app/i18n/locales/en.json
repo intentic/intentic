@@ -4158,6 +4158,10 @@
             "couldAlso": "Could also do",
             "doThis": "Do this",
             "doThese": "Do these",
+            "doAt": "Do at {when}",
+            "doIn": "Do in {when}",
+            "toMessage": "Add to message",
+            "toMessageHint": "Goes into the message box, for you to send",
             "doWith": "Do this too:\n{items}",
             "show": "Show items",
             "hide": "Hide items"

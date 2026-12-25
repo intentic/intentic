@@ -4158,6 +4158,10 @@
             "couldAlso": "Może jeszcze",
             "doThis": "Zrób to",
             "doThese": "Zrób wszystko",
+            "doAt": "Zrób o {when}",
+            "doIn": "Zrób za {when}",
+            "toMessage": "Dodaj do wiadomości",
+            "toMessageHint": "Trafi do pola wiadomości, wyślesz to sam",
             "doWith": "Zrób też to:\n{items}",
             "show": "Pokaż listę",
             "hide": "Ukryj listę"

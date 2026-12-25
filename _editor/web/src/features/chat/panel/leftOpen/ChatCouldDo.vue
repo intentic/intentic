@@ -18,6 +18,7 @@ import { useAgents } from "../../../../models/fleet/useAgents";
 import ChatDockRow from "../dock/ChatDockRow.vue";
 import { doThese } from "./couldDo";
 import { useLeftOpen } from "./leftOpen";
+import { useOfferedSend } from "./offeredSend";
 
 // AN OFFER, SO IT KEEPS ITS VOICE DOWN: no warm wash, no bright press, and the card it stands for is in Finished. Several
 // fold to their count; drawn whole a list stood 220px over the composer, under the reply that had just said it.
@@ -25,10 +26,13 @@ import { useLeftOpen } from "./leftOpen";
 const emit = defineEmits<{ asked: [] }>();
 
 const t = useT();
-const { conversation, send } = usePaneView();
+const { conversation } = usePaneView();
 const { setAsideLeftOpen } = useAgents();
 const { reachable } = useSandbox();
 const { agent, held, couldDo: items } = useLeftOpen();
+
+// The press says what it does now: does it, books it for the spent account's reopen, or writes it into the message box.
+const { say, doLabel, icon, hint } = useOfferedSend(() => items.value.length > 0);
 
 const only = computed(() => (items.value.length === 1 ? items.value[0] : undefined));
 
@@ -42,7 +46,7 @@ const toggle = (): void => {
 
 // What is asked for stays on the record: the next closing says whether it was done.
 const ask = (from: readonly LeftOpenItem[]): void => {
-    void send(doThese(conversation.value, from, agent.value, Date.now()));
+    say(doThese(conversation.value, from, agent.value, Date.now()));
     emit(`asked`);
 };
 
@@ -58,7 +62,9 @@ const setAside = (from: readonly LeftOpenItem[]): void => {
     <ChatDockRow v-if="only !== undefined" icon="list-check" :kind="t(`chat.chatLeftOpen.couldAlso`)" :title="only.text" prose role="status" data-could-do>
         <template #actions>
             <Button size="small" thumb tier="quiet" :disabled="!reachable" @click="setAside([only])">{{ t(`chat.chatLeftOpen.setAside`) }}</Button>
-            <Button size="small" thumb tier="boring" :disabled="!reachable" @click="ask([only])">{{ t(`chat.chatLeftOpen.doThis`) }}</Button>
+            <Button size="small" thumb tier="boring" :disabled="!reachable" v-tooltip.top="hint" @click="ask([only])">
+                <Icon v-if="icon" :name="icon" class="mr-1 text-2xs" />{{ doLabel(t(`chat.chatLeftOpen.doThis`)) }}
+            </Button>
         </template>
     </ChatDockRow>
     <ChatDockRow
@@ -84,7 +90,9 @@ const setAside = (from: readonly LeftOpenItem[]): void => {
         </template>
         <template #actions>
             <Button size="small" thumb tier="quiet" :disabled="!reachable" @click="setAside(items)">{{ t(`chat.chatLeftOpen.setAsideAll`) }}</Button>
-            <Button size="small" thumb tier="boring" :disabled="!reachable" @click="ask(items)">{{ t(`chat.chatLeftOpen.doThese`) }}</Button>
+            <Button size="small" thumb tier="boring" :disabled="!reachable" v-tooltip.top="hint" @click="ask(items)">
+                <Icon v-if="icon" :name="icon" class="mr-1 text-2xs" />{{ doLabel(t(`chat.chatLeftOpen.doThese`)) }}
+            </Button>
         </template>
         <ul v-if="open" class="flex flex-col">
             <li v-for="item in items" :key="item.id" class="group/item relative flex min-w-0 items-start gap-(--chat-card-gap) py-0.5" data-could-do-item>
@@ -106,9 +114,10 @@ const setAside = (from: readonly LeftOpenItem[]): void => {
                         type="button"
                         :class="ui.textButton({ tone: `quiet`, size: `xs`, flush: true }, `pointer-coarse:-my-2.5 pointer-coarse:py-2.5`)"
                         :disabled="!reachable"
+                        v-tooltip.top="hint"
                         @click="ask([item])"
                     >
-                        {{ t(`chat.chatLeftOpen.doThis`) }}
+                        {{ doLabel(t(`chat.chatLeftOpen.doThis`)) }}
                     </button>
                 </span>
             </li>

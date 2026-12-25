@@ -3,11 +3,12 @@ import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
-import { atReopenPhrase, pickUpWhen } from "../../../../models/conversations/endings/pickUp";
+import { atReopenPhrase, pickUpWhen, type ReopenPhrases } from "../../../../models/conversations/endings/pickUp";
+import { track } from "../../../../app/analytics";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { sendBlockLine, sendBlockOf } from "../../../../models/providers/sendAvailability";
 import { sendAnywayHint } from "../../composer/composerIntent";
-import { reopenBooking } from "../../../../models/conversations/drafts/sendLater";
+import { reopenBooking, type TurnBooking } from "../../../../models/conversations/drafts/sendLater";
 
 /* WHAT A MESSAGE THAT DID NOT GO OUT OFFERS, DECIDED ONCE. Every surface that draws one (the held line under its words,
    the bar over the composer, the row under a turn the sandbox kept) asks here, from what stands now rather than from the
@@ -33,16 +34,14 @@ export const useReopenPress = (active: () => boolean, arm?: () => Promise<void>)
     // reading lags the provider, which has the last word. Its hover says so, naming the reading it goes past, as the
     // composer's Send anyway does (composerIntent.ts accountCautionOf); before 2026-12-07 every surface here greyed it.
     const blockedHint = computed((): Tip | undefined => (block.value === undefined ? undefined : sendAnywayHint(block.value)));
+    const spentUntil = computed(() => (spentAt.value === undefined || spentAt.value <= now.value ? undefined : spentAt.value));
     // Only a sandbox that books can hold anything for the reopen.
-    const reopenAt = computed(() => {
-        const at = spentAt.value;
-        return at === undefined || at <= now.value || !supportsRoute(`agent.queueSchedule`) ? undefined : at;
-    });
-    const label = computed(() =>
-        reopenAt.value === undefined
-            ? ``
-            : atReopenPhrase({ at: (when) => t(`chat.chatHeld.sendAt`, { when }), in: (when) => t(`chat.chatHeld.sendIn`, { when }) }, reopenAt.value, now.value),
-    );
+    const reopenAt = computed(() => (supportsRoute(`agent.queueSchedule`) ? spentUntil.value : undefined));
+    // Whether the last reading says a message sent now is refused, with or without a reopen to book it for.
+    const refusing = computed(() => block.value !== undefined || spentUntil.value !== undefined);
+    // When the booking press goes, in the words of the surface that draws it.
+    const labelled = (phrases: ReopenPhrases): string => (reopenAt.value === undefined ? `` : atReopenPhrase(phrases, reopenAt.value, now.value));
+    const label = computed(() => labelled({ at: (when) => t(`chat.chatHeld.sendAt`, { when }), in: (when) => t(`chat.chatHeld.sendIn`, { when }) }));
     const hint = computed((): Tip => ({
         title: t(`chat.chatHeld.sendAtTitle`),
         rows: reopenAt.value === undefined ? [] : [{ label: t(`chat.composerIntent.sendsAt`), value: pickUpWhen(reopenAt.value, now.value) }],
@@ -53,17 +52,24 @@ export const useReopenPress = (active: () => boolean, arm?: () => Promise<void>)
     const sendNowHint = computed((): Tip | undefined =>
         reopenAt.value === undefined ? undefined : { title: t(`chat.chatHeld.sendNowTitle`), note: t(`chat.chatHeld.sendNowSpent`) },
     );
-    // The held words, booked for the reopen: they stand under the scheduled line with their own Change and Send now. The
-    // limit answer is set to send them again too, as for any scheduled send, should the provider name that reopen early.
-    const bookWords = (ids: readonly string[]): void => {
+    // Words booked for the reopen stand under the scheduled line with their own Change and Send now. The limit answer is
+    // set to send them again too, as for any scheduled send, should the provider name that reopen early.
+    const booking = (book: (at: TurnBooking) => Promise<unknown>): void => {
         const at = reopenAt.value;
         if (at === undefined) {
             return;
         }
         // allow(silent-catch): the write is optimistic and rolls back on failure, so the limit card's control saying `wait` is the report.
         void arm?.().catch(() => undefined);
-        void conversation.value.turn.reschedule(reopenBooking(at), ids);
+        void book(reopenBooking(at));
     };
+    // The held words, by id, and words nobody has sent yet.
+    const bookWords = (ids: readonly string[]): void => booking((at) => conversation.value.turn.reschedule(at, ids));
+    const bookNew = (words: string): void =>
+        booking((at) => {
+            track(`message_sent`, { agent: conversation.value.selection.provider.value, scheduled: true });
+            return conversation.value.turn.schedule(words, at);
+        });
     // A turn the sandbox kept has no words in the queue: a Continue booked for the reopen runs it again then, as it was.
     // Only a sandbox that books a Continue can; undefined elsewhere, where the kept turn keeps its own press alone.
     const bookContinue = computed(() =>
@@ -76,5 +82,5 @@ export const useReopenPress = (active: () => boolean, arm?: () => Promise<void>)
                   }
               },
     );
-    return { reopenAt, label, hint, sendNowHint, bookWords, bookContinue, blockedLine, blockedHint };
+    return { reopenAt, refusing, label, labelled, hint, sendNowHint, bookWords, bookNew, bookContinue, block, blockedLine, blockedHint };
 };

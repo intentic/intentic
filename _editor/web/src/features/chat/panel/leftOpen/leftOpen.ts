@@ -14,19 +14,29 @@ export interface PaneLeftOpen {
     readonly agent: ComputedRef<FleetAgent | undefined>;
     /** What is on the record, whole; undefined while a turn streams here, whose own closing says it anew. */
     readonly held: ComputedRef<LeftOpen | undefined>;
+    /** Each list less what the next message already carries (`uncarried`). */
     readonly forYou: ComputedRef<readonly LeftOpenItem[]>;
     readonly couldDo: ComputedRef<readonly LeftOpenItem[]>;
 }
 
+/**
+ * The items no message on its way names yet. One answered or asked for while its account is spent waits in the queue, or in
+ * the composer, with no turn started to read the closing anew: offered again meanwhile, a second press would say it twice.
+ * Taken back or typed over, it is offered again.
+ */
+const uncarried = (items: readonly LeftOpenItem[], messages: readonly string[]): readonly LeftOpenItem[] =>
+    items.filter(({ text }) => !messages.some((message) => message.includes(text)));
+
 export const useLeftOpen = (): PaneLeftOpen => {
-    const { conversation, streaming } = usePaneView();
+    const { conversation, streaming, draft, queued, sending } = usePaneView();
     const { agentById } = useAgents();
     const agent = computed(() => agentById(conversation.value.conversationId));
     const held = computed(() => (streaming.value ? undefined : agent.value?.leftOpen));
+    const onItsWay = computed(() => [draft.value, ...[...queued.value, ...sending.value].map(({ text }) => text)]);
     return {
         agent,
         held,
-        forYou: computed(() => leftOpenForYou(held.value)),
-        couldDo: computed(() => leftOpenCouldDo(held.value)),
+        forYou: computed(() => uncarried(leftOpenForYou(held.value), onItsWay.value)),
+        couldDo: computed(() => uncarried(leftOpenCouldDo(held.value), onItsWay.value)),
     };
 };

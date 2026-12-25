@@ -4158,6 +4158,10 @@
             "couldAlso": "Könnte noch",
             "doThis": "Das erledigen",
             "doThese": "Alle erledigen",
+            "doAt": "Um {when} erledigen",
+            "doIn": "In {when} erledigen",
+            "toMessage": "In die Nachricht",
+            "toMessageHint": "Kommt ins Nachrichtenfeld, das Senden bleibt bei dir",
             "doWith": "Erledige auch das:\n{items}",
             "show": "Einträge zeigen",
             "hide": "Einträge ausblenden"

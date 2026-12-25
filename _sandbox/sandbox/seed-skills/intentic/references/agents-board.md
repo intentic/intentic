@@ -71,8 +71,10 @@ now** can be pressed meanwhile, and a subagent's work going in never shows as th
 A finished turn's closing words are read for what they ask. A question, or a step only a person can do, puts the card in
 **Attention** with those words on it, and the chat takes the answers over its composer: **Yes**, **No**, **You decide** or
 the owner's own words, all sent as one message. What the agent left or offered and nobody waits for keeps the card in
-**Finished** with a count in its corner, and **Do these** in the chat. "Land it" and "push it" are neither: the card
-offers both itself.
+**Finished** with a count in its corner, and **Do these** in the chat. While the chat's account is out of allowance that
+press, like an answer, books the message for the reset and says when (**Do at 14:10**), and **Send now** on the waiting
+message tries it anyway; where nothing can send, it reads **Add to message** and goes into the message box. "Land it" and
+"push it" are neither: the card offers both itself.
 
 ## Automations that start an agent on every run
 

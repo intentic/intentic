@@ -1,6 +1,9 @@
 import "@intentic/testing/dom";
 import type { LeftOpen, LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
-import { nextTick, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
+import * as useSandboxOriginal from "../../../../client/sandbox/useSandbox";
+import { CHAT_SURFACE } from "../../../../models/conversations/tools/chatToolSurface";
+import { provided } from "../../../../testing/inSetup";
 import { mounting } from "../../../../testing/mounting";
 
 const DROP: LeftOpenItem = { id: `q1`, kind: `owner`, asks: `yes-no`, text: `Drop the old column?` };
@@ -15,15 +18,33 @@ const send = jest.fn(async (_words: string) => {
 });
 const setAsideLeftOpen = jest.fn(async (_id: string, _held: LeftOpen, _items: readonly string[] | undefined) => {});
 jest.doMock("../../../../models/fleet/useAgents", () => ({ useAgents: () => ({ agentById: () => card.value, setAsideLeftOpen }) }));
-jest.doMock("../../../../models/conversations/panel/useChat-view", () => ({ usePaneView: () => ({ conversation: ref({ conversationId: `c1` }), streaming, send }) }));
-jest.doMock("../../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ reachable: ref(true) }) }));
+const draft = ref(``);
+// What the account the answer would run on reads: nothing in the way, or an allowance spent with no reset named.
+const servingState = ref<{ kind: `spent` } | undefined>();
+jest.doMock("../../../../models/conversations/panel/useChat-view", () => ({
+    usePaneView: () => ({
+        conversation: ref({ conversationId: `c1` }),
+        streaming,
+        send,
+        draft,
+        queued: ref([]),
+        sending: ref([]),
+        connected: ref(true),
+        spentReopensAt: ref(undefined),
+        servingState,
+    }),
+}));
+jest.doMock("../../../../models/sandbox/useSandboxSettings", () => ({ useSandboxSettings: () => ({ settings: computed(() => undefined) }) }));
+const realUseSandbox = useSandboxOriginal.useSandbox;
+jest.doMock("../../../../client/sandbox/useSandbox", () => ({ ...useSandboxOriginal, useSandbox: () => ({ ...realUseSandbox(), reachable: ref(true) }) }));
 
 const { default: ChatLeftAsks } = await import("./ChatLeftAsks.vue");
 const { forgetLeftAnswers, isAnswered, leftAnswer } = await import("./leftAnswers");
 
 const mount = mounting();
 const line = () => {
-    const element = mount(ChatLeftAsks);
+    const draftMessage = (words: string): void => void (draft.value = words);
+    const element = mount(ChatLeftAsks, {}, { provides: [provided(CHAT_SURFACE, { imageUrl: () => undefined, draftMessage })] });
     const button = (text: string) => [...element.querySelectorAll(`button`)].find((each) => each.textContent?.trim() === text);
     return {
         element,
@@ -41,6 +62,8 @@ const asked = (...items: [LeftOpenItem, ...LeftOpenItem[]]): void => {
 
 beforeEach(() => {
     streaming.value = false;
+    draft.value = ``;
+    servingState.value = undefined;
     send.mockClear();
     setAsideLeftOpen.mockClear();
     forgetLeftAnswers(`c1`, [DROP, WHICH]);
@@ -85,4 +108,17 @@ it(`takes a pick back when it is pressed again`, async () => {
     expect(button(`Yes`)?.getAttribute(`aria-pressed`)).toBe(`true`);
     await press(`Yes`);
     expect([button(`Yes`)?.getAttribute(`aria-pressed`), button(`Send answer`)?.disabled]).toEqual([`false`, true]);
+});
+
+it(`writes the answer into the message box of an account that would refuse it, and keeps the question until it is sent`, async () => {
+    asked(DROP);
+    servingState.value = { kind: `spent` };
+    const { element, press } = line();
+    await press(`Yes`);
+    expect([draft.value, send.mock.calls.length, setAsideLeftOpen.mock.calls.length]).toEqual([`Drop the old column?\n→ Yes.`, 0, 0]);
+    // Not asked again over the answer that waits in the box, and asked again once that is deleted.
+    expect(element.textContent).toBe(``);
+    draft.value = ``;
+    await nextTick();
+    expect(element.textContent).toContain(`Drop the old column?`);
 });
