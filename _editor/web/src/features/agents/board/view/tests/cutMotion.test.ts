@@ -93,6 +93,8 @@ describe(`the cut's motion`, () => {
         expect(moves()).toEqual([
             { el: `card 3`, from: { opacity: 0 }, to: { opacity: 0 }, duration: FOLD_MS / 2 },
             { el: `routines`, from: { translate: `0 100px` }, to: { translate: `0 0` }, duration: FOLD_MS },
+            // A plate's picture is pinned to the window, and comes loose under what moves it (sunset.css).
+            { el: `routines`, from: { "--pinned-picture": `none` }, to: { "--pinned-picture": `none` }, duration: FOLD_MS },
         ]);
         played[0]!.finish();
         await flush();

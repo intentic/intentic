@@ -17,11 +17,15 @@ const SLIDE = `fold-slide`;
 // A page without the Web Animations API (a test DOM) moves nothing and folds at once.
 export const canAnimate = (el: Element | null | undefined): el is HTMLElement => el instanceof HTMLElement && typeof el.animate === `function`;
 
+
 // Slides an element from `dy` back to where it stands, on the individual `translate` property: a `transform` animation of
 // its own (a lane's scale-in, a card's flight) keeps running beside it, where a second `transform` would take both off
 // the compositor.
 export const slideFrom = (el: HTMLElement, dy: number): void => {
     el.animate([{ translate: `0 ${dy}px` }, { translate: `0 0` }], { duration: FOLD_MS, easing: FOLD_EASE, id: SLIDE });
+    // A picture pinned to the window comes loose under what moves, so whatever paints one (the Sunset skin's cards) goes
+    // without for as long. An animation of its own: the slide stays the compositor's.
+    el.animate([{ "--pinned-picture": `none` }, { "--pinned-picture": `none` }], { duration: FOLD_MS, id: SLIDE });
 };
 
 // Drops an element's slide where it stands. Read its place first: a slide cut short restarts from where it was on screen.

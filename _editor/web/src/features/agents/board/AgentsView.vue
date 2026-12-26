@@ -754,7 +754,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
             <p class="text-xs text-muted">{{ t(`agents.agentsView.workTheyAlreadyLanded`) }}</p>
         </ConfirmDialog>
         <!-- A real card, so the drag reads as the card itself; `pointer-events-none` keeps the hit test on what's underneath it. -->
-        <div v-if="dragging && dragged !== undefined" class="pointer-events-none fixed left-0 top-0 z-50 rotate-2" :style="ghostStyle">
+        <div v-if="dragging && dragged !== undefined" class="card-aloft pointer-events-none fixed left-0 top-0 z-50 rotate-2" :style="ghostStyle">
             <div class="opacity-90 shadow-lg">
                 <AgentCard :agent="dragged" :dense="narrow" :fit="fit" />
             </div>

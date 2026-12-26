@@ -13,6 +13,35 @@ const OUT_DIR = join(here, `../public/assets/wallpaper`);
 // which its panes are tinted over. Small on purpose, since the blur leaves nothing a larger rung would add.
 const GROUNDS = new Map([[`valley-dark`, `valley-ground`]]);
 
+// A FROST is a dark master as glass shows it: blurred as a wide backdrop blur, its colour up, with whatever is
+// brighter than the knee held down. The sun straight behind a card left its small type at 3:1.
+// The Sunset skin's cards are painted with it (skins/sunset.css), since a backdrop blur stops working inside a masked box.
+const FROSTED = /-dark$/;
+const FROST_KNEE = 66;
+const FROST_SLOPE = 0.4;
+const frosted = async (source) => {
+    const { data, info } = await sharp(source)
+        .resize(480, 270, { fit: `cover`, position: `centre` })
+        .blur(12)
+        .modulate({ saturation: 1.5 })
+        .removeAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+    for (let at = 0; at < data.length; at += info.channels) {
+        const light = 0.2126 * data[at] + 0.7152 * data[at + 1] + 0.0722 * data[at + 2];
+        if (light > FROST_KNEE) {
+            const held = (FROST_KNEE + (light - FROST_KNEE) * FROST_SLOPE) / light;
+            const [red, green, blue] = data.subarray(at, at + 3);
+            // Yellow light on slate makes brown, so a warm glow is turned toward rose, by as much as it is warm.
+            const warm = Math.max(0, red - blue) / 255;
+            data[at] = Math.round(red * held);
+            data[at + 1] = Math.round(green * held * (1 - 0.4 * warm));
+            data[at + 2] = Math.round((blue + (red - blue) * 0.45 * warm) * held);
+        }
+    }
+    return sharp(data, { raw: info });
+};
+
 // A SKIN'S CUT of a master: the same picture, retouched for the one look that wears it. Silver's frame is mid-grey glass,
 // and the valley's sunlit sky sits in its left third, which the board's crop puts right against the icon rail: next to
 // that glow the rail read as near-black. Its cut keeps the mist and pulls the glow down to the mist's own level.
@@ -78,6 +107,14 @@ for (const master of (await readdir(MASTERS)).filter((file) => file.endsWith(`.p
     await encodeRungs(name, () => sharp(join(MASTERS, master)));
     for (const cut of CUTS.get(name) ?? []) {
         await encodeRungs(cut.name, await retouched(join(MASTERS, master), cut.retouch));
+    }
+    if (FROSTED.test(name)) {
+        const buffer = await (await frosted(join(MASTERS, master)))
+            .avif({ quality: 60, effort: 9, chromaSubsampling: `4:4:4`, bitdepth: 10 })
+            .toBuffer();
+        const file = join(OUT_DIR, `${name}-frost.avif`);
+        await writeFile(file, buffer);
+        console.log(`${file}  480×270  ${(buffer.length / 1024).toFixed(1)} KB`);
     }
     const ground = GROUNDS.get(name);
     if (ground !== undefined) {
