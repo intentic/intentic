@@ -1,0 +1,128 @@
+diff --git a/lib/coreBundle.js b/lib/coreBundle.js
+index 3d050d3..e284934 100644
+--- a/lib/coreBundle.js
++++ b/lib/coreBundle.js
+@@ -19862,7 +19862,9 @@ function setMaxDispatchersForTest(value2) {
+ function maxDispatchersForBucket(gcBucket) {
+   return maxDispatchersOverride ?? {
+     "JSHandle": 1e5,
+-    "ElementHandle": 1e5
++    "ElementHandle": 1e5,
++    "Request": 4000,
++    "Response": 4000
+   }[gcBucket] ?? 1e4;
+ }
+ var import_events5, metadataValidator, waitInfoValidator, maxDispatchersOverride, Dispatcher, RootDispatcher, DispatcherConnection;
+@@ -66294,6 +66296,8 @@ function sanitizeForFilePath2(s) {
+ function tabHeaderEquals(a, b) {
+   return a.title === b.title && a.url === b.url && a.current === b.current && a.crashed === b.crashed && a.mainDocumentStatus?.status === b.mainDocumentStatus?.status && a.mainDocumentStatus?.statusText === b.mainDocumentStatus?.statusText && a.console.errors === b.console.errors && a.console.warnings === b.console.warnings && a.console.total === b.console.total && a.webmcpToolCount === b.webmcpToolCount;
+ }
++// How many requests a tab lists; the server keeps the headers and bodies of the last 4,000 (maxDispatchersForBucket).
++var KEPT_REQUESTS = 2e3;
+ var import_events28, debug6, TabEvents, Tab, consoleMessageLevels, tabSymbol;
+ var init_tab = __esm({
+   "packages/playwright-core/src/tools/backend/tab.ts"() {
+@@ -66319,6 +66323,7 @@ var init_tab = __esm({
+         this._lastHeader = { title: "about:blank", url: "about:blank", current: false, crashed: false, console: { total: 0, warnings: 0, errors: 0 } };
+         this._downloads = [];
+         this._requests = [];
++        this._requestCount = 0;
+         this.crashed = false;
+         this._modalStates = [];
+         this._recentEventEntries = [];
+@@ -66383,7 +66388,7 @@ var init_tab = __esm({
+           this._handleConsoleMessage(message);
+         const requests2 = await this.page.requests().catch(() => []);
+         for (const request2 of requests2.filter((r) => r.existingResponse() || r.failure()))
+-          this._requests.push(request2);
++          this._keepRequest(request2);
+         for (const initPage of this.context.config.browser?.initPage || []) {
+           try {
+             const { default: func } = require(initPage);
+@@ -66433,7 +66438,8 @@ var init_tab = __esm({
+       _clearCollectedArtifacts() {
+         this._webmcpTools = void 0;
+         this._downloads.length = 0;
+-        this._requests.length = 0;
++        this._requests = [];
++        this._requestCount = 0;
+         this._mainDocumentStatus = void 0;
+         this._recentEventEntries.length = 0;
+         this._resetLogs();
+@@ -66443,8 +66449,19 @@ var init_tab = __esm({
+         this._consoleLog.stop();
+         this._consoleLog = new LogFile(this.context, wallTime, "console", "Console");
+       }
+-      _handleRequest(request2) {
++      // Upstream keeps every request until the agent itself navigates, so a page that reloads or polls grows without end.
++      // Past KEPT_REQUESTS the oldest go, successful static files first; each keeps the number it was listed under.
++      _keepRequest(request2) {
++        request2._listNumber = ++this._requestCount;
+         this._requests.push(request2);
++        if (this._requests.length <= KEPT_REQUESTS)
++          return;
++        const dropped = KEPT_REQUESTS / 4;
++        const files = new Set(this._requests.filter((r) => !isFetch(r) && isSuccessfulResponse(r)).slice(0, dropped));
++        this._requests = this._requests.filter((r) => !files.has(r)).slice(dropped - files.size);
++      }
++      _handleRequest(request2) {
++        this._keepRequest(request2);
+         const wallTime = request2.timing().startTime || Date.now();
+         this._addLogEntry({ type: "request", wallTime, request: request2 });
+       }
+@@ -66470,8 +66487,10 @@ var init_tab = __esm({
+       logErrorMessage(text2) {
+         this._handleConsoleMessage(pageErrorToConsoleMessage(new Error(text2)));
+       }
++      // Only downloads are ever reported from these; a request or console entry would only be held until the next answer.
+       _addLogEntry(entry) {
+-        this._recentEventEntries.push(entry);
++        if (entry.type === "download-start" || entry.type === "download-finish")
++          this._recentEventEntries.push(entry);
+       }
+       _onClose() {
+         this._clearCollectedArtifacts();
+@@ -66594,9 +66613,14 @@ var init_tab = __esm({
+         await this._initializedPromise;
+         return this._requests;
+       }
++      async droppedRequestCount() {
++        await this._initializedPromise;
++        return this._requestCount - this._requests.length;
++      }
+       async clearRequests() {
+         await this._initializedPromise;
+-        this._requests.length = 0;
++        this._requests = [];
++        this._requestCount = 0;
+       }
+       async captureSnapshot(root, depth, boxes, relativeTo, ariaFormat = "text", updateWebMCP = false) {
+         await this._initializedPromise;
+@@ -68842,13 +68866,17 @@ var init_network4 = __esm({
+             if (!filter.test(request2.url()))
+               continue;
+           }
+-          lines.push(`${i + 1}. ${renderRequestLine(request2)}`);
++          lines.push(`${request2._listNumber}. ${renderRequestLine(request2)}`);
+         }
+         if (hiddenStaticCount > 0) {
+           const optionName = tab2.context.config.skillMode ? "--static" : '"static"';
+           lines.push(`
+ Note: ${hiddenStaticCount} static request${hiddenStaticCount === 1 ? "" : "s"} not shown, run with ${optionName} option to see ${hiddenStaticCount === 1 ? "it" : "them"}.`);
+         }
++        const droppedCount = await tab2.droppedRequestCount();
++        if (droppedCount > 0)
++          lines.push(`
++Note: ${droppedCount} older request${droppedCount === 1 ? " is" : "s are"} no longer kept.`);
+         await response2.addResult("Network", lines.join("\n"), { prefix: "network", ext: "log", suggestedFilename: params2.filename });
+       }
+     });
+@@ -68868,7 +68896,7 @@ Note: ${hiddenStaticCount} static request${hiddenStaticCount === 1 ? "" : "s"} n
+       },
+       handle: async (tab2, params2, response2) => {
+         const allRequests = await tab2.requests();
+-        const request2 = allRequests[params2.index - 1];
++        const request2 = allRequests.find((r) => r._listNumber === params2.index);
+         if (!request2) {
+           response2.addError(`Request #${params2.index} not found. Use browser_network_requests to see available indexes.`);
+           return;

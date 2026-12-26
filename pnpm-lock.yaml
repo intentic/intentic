@@ -650,6 +650,7 @@ patchedDependencies:
   cosmiconfig@9.0.2: 3e61bb046defabbf82280fe6642343bc25e4f03b53ca12cf8970ca55d023ba8c
   mermaid@12.2.0: 6645b10c52d8866d36d8aa67deaf582dc7de2f7b1e98adf9d3503455d8d04ead
   monaco-editor-core@0.57.0: f43544ed76acfd0e96e3029a7cc969fbf8a832d4168f015cde90f0b150a93703
+  playwright-core@1.64.0-alpha-1790635538000: bada8d2e93670c4be66942b288e3aadbaad643daeb24285650aa315dbce13c47
   primevue@4.5.5: df5c12d98e45d34b51bc87bbe7cb90dc7f3960744e435acdba0ea9c474c89a68
 
 importers:
@@ -13906,7 +13907,7 @@ snapshots:
   '@playwright/mcp@0.0.83':
     dependencies:
       playwright: 1.64.0-alpha-1790635538000
-      playwright-core: 1.64.0-alpha-1790635538000
+      playwright-core: 1.64.0-alpha-1790635538000(patch_hash=bada8d2e93670c4be66942b288e3aadbaad643daeb24285650aa315dbce13c47)
 
   '@playwright/test@1.64.1':
     dependencies:
@@ -18300,13 +18301,13 @@ snapshots:
 
   platform@1.3.6: {}
 
-  playwright-core@1.64.0-alpha-1790635538000: {}
+  playwright-core@1.64.0-alpha-1790635538000(patch_hash=bada8d2e93670c4be66942b288e3aadbaad643daeb24285650aa315dbce13c47): {}
 
   playwright-core@1.64.1: {}
 
   playwright@1.64.0-alpha-1790635538000:
     dependencies:
-      playwright-core: 1.64.0-alpha-1790635538000
+      playwright-core: 1.64.0-alpha-1790635538000(patch_hash=bada8d2e93670c4be66942b288e3aadbaad643daeb24285650aa315dbce13c47)
 
   playwright@1.64.1:
     dependencies:

@@ -13,7 +13,8 @@ import { FULL_BUDGET } from "./snapshot-views.js";
 
 // The router in front of a real @playwright/mcp backend and a real headless Chromium, with the config every agent browser
 // gets (writeBrowserConfig: 350 ms settle, 30 s action timeout), on pages served over http from this process: a
-// snapshot cut as asked, an action answered with what it changed, and a covered element refused within seconds.
+// snapshot cut as asked, an action answered with what it changed, a covered element refused within seconds, and a request
+// list that stays bounded while a page reloads itself.
 
 const ACTIONS = `<!doctype html><title>Actions</title>
 <h1>Shop</h1>
@@ -53,12 +54,27 @@ ${Array.from(
         `<h2>Section ${section}</h2><p>${Array.from({ length: 12 }, (_line, line) => `Plain sentence ${line} of section ${section}, with <a href="/s${section}/${line}">link ${section}.${line}</a> inside it.`).join(" ")}</p>`,
 ).join("\n")}`;
 
+// 1,300 pictures between two API calls, then one reload of its own: past the 2,000 requests a tab keeps, with no
+// navigation by the agent, which is all that clears the list upstream.
+const RELOADS = `<!doctype html><title>Loading</title><script>
+const picture = (n) => new Promise((done) => { const image = new Image(); image.onload = image.onerror = done; image.src = "/picture/" + n; });
+addEventListener("load", async () => {
+    const load = Number(sessionStorage.load ?? 0) + 1;
+    sessionStorage.load = load;
+    await fetch("/api/first?load=" + load);
+    for (let n = 0; n < 1300; n += 50) await Promise.all(Array.from({ length: 50 }, (_picture, at) => picture(n + at)));
+    await (await fetch("/api/last?load=" + load)).text();
+    if (load === 1) location.reload(); else document.body.append("Settled");
+});
+</script><body></body>`;
+
 const PAGES = new Map([
     ["/actions", ACTIONS],
     ["/covered", COVERED],
     ["/loading", LOADING],
     ["/sticky", STICKY],
     ["/long", LONG],
+    ["/reloads", RELOADS],
 ]);
 
 const chromiumPath = async (): Promise<string | undefined> => {
@@ -100,7 +116,7 @@ beforeAll(async () => {
     }
     server = createServer((request, response) => {
         response.setHeader("content-type", "text/html");
-        response.end(PAGES.get(request.url ?? "") ?? "<title>Missing</title>");
+        response.end(PAGES.get(request.url ?? "") ?? (request.url?.startsWith("/api/") ? `answer to ${request.url}` : "<title>Missing</title>"));
     });
     await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
     const port = z.object({ port: z.number() }).parse(server.address()).port;
@@ -266,3 +282,26 @@ test("a click on a covered element is refused naming the cover, not left to time
     expect(changesOf(scrolled)).toContain('- Title: "Sticky" → "clicked"');
     // Drives a real Chromium through several calls (navigation, snapshots, clicks with the 350 ms settle each).
 }, 60_000);
+
+// @playwright/mcp as published keeps every request until the agent navigates, so a dev server's page that reloads itself
+// after each edit grows it without end (2026-12-26). patches/playwright-core@1.64.0-alpha-1790635538000.patch bounds it.
+test("a page that reloads itself keeps its API calls listed under the numbers they had, and lets old pictures go", async () => {
+    if (harness === undefined) {
+        return;
+    }
+    await harness.call("browser_navigate", { url: `${harness.base}/reloads` });
+    await harness.call("browser_wait_for", { text: "Settled", time: 60 });
+    const list = await harness.call("browser_network_requests");
+    const numbers = [...list.text.matchAll(/^(\d+)\. \[GET\] \S+\/api\/(first|last)/gmu)].map(([, number, name]) => [name, Number(number)] as const);
+    expect(numbers.map(([name]) => name)).toEqual(["first", "last", "first", "last"]);
+    // The document, the first call, its pictures and the last call, twice over.
+    expect(numbers.map(([, number]) => number)).toEqual([2, 1_303, 1_305, 2_606]);
+    expect(list.text).toMatch(/Note: 1000 older requests are no longer kept\./u);
+
+    const last = await harness.call("browser_network_request", { index: 2_606, part: "response-body" });
+    expect(last.text).toContain("answer to /api/last");
+    const gone = await harness.call("browser_network_request", { index: 3 });
+    expect(gone.isError).toBe(true);
+    expect(gone.text).toContain("Request #3 not found");
+    // 2,600 pictures through a real Chromium, on a machine that may be busy.
+}, 120_000);

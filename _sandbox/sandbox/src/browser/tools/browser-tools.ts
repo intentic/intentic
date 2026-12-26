@@ -152,10 +152,13 @@ export const writeBrowserConfig = async (
 const BROWSER_CAPS = ["vision"] as const;
 const CAPS_ARGS = ["--caps", BROWSER_CAPS.join(",")];
 
-// Playwright keeps the last ten thousand requests a browser made and drops the rest, and V8 by default lets what is dropped
-// pile up to four times what is kept before it collects: after an hour and a half on a dev server's page, one server
-// held 1.9 GB (2026-12-22). Collecting at half as much again instead, 72 loads of a page of 1,000 modules left it at
-// 480 MB, not 971, for 3 s more CPU on 26. A ceiling on the heap would do that too, and end the browser when it is met.
+// V8 by default lets what Playwright drops pile up to four times what it keeps before it collects. Collecting at half as
+// much again instead, 72 loads of a page of 1,000 modules left a server at 480 MB, not 971, for 3 s more CPU on 26
+// (2026-12-22). A ceiling on the heap would do that too, and end the browser when it is met.
+// What it keeps is bounded by patches/playwright-core@1.64.0-alpha-1790635538000.patch: upstream's tab lists every
+// request until the agent itself navigates, so a page that reloads itself grew one by 9 KB a request without end, and 12
+// servers passed 2 GB in a week (2026-12-26).
+// Patched, a tab lists 2,000, letting successful static files go first, and the headers and bodies of the last 4,000 stay.
 const HEAP_ARGS = ["--heap-growing-percent=50"];
 
 // Opt-in: the path of a native server that takes @playwright/mcp's flags and answers as it does (blood-cdp-mcp), run in

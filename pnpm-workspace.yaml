@@ -474,3 +474,4 @@ patchedDependencies:
   mermaid@12.2.0: _editor/ui/patches/mermaid@12.2.0.patch
   monaco-editor-core@0.57.0: _editor/ui/patches/monaco-editor-core@0.57.0.patch
   cosmiconfig@9.0.2: _tools/patches/cosmiconfig@9.0.2.patch
+  playwright-core@1.64.0-alpha-1790635538000: _sandbox/sandbox/patches/playwright-core@1.64.0-alpha-1790635538000.patch
