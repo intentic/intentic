@@ -130,11 +130,8 @@ const fetchRefused = async (engine: Engine, repo: string, reason: string): Promi
     await meet(engine, repo, { kind: "auth", reason, ...opt("host", host) }, "fetch");
 };
 
-/**
- * One repository's outcome of a round of following the remote. Something merged in sends at once (and retries a
- * waiting problem); the remote answering again after a failed fetch retries what waited on it.
- */
-export const followed = async (engine: Engine, { repo, outcome }: RepoFollow): Promise<void> => {
+// One round's outcome, read in its turn (followed).
+const readRound = async (engine: Engine, { repo, outcome }: RepoFollow): Promise<void> => {
     const rec = recordOf(engine, repo);
     const before = rec.lastFollow;
     if (outcome.status !== "deferred") {
@@ -163,4 +160,17 @@ export const followed = async (engine: Engine, { repo, outcome }: RepoFollow): P
         default:
             return;
     }
+};
+
+/**
+ * One repository's outcome of a round of following the remote, read once the round before it has been. Something merged
+ * in sends at once (and retries a waiting problem); the remote answering again after a failed fetch retries what waited
+ * on it.
+ */
+export const followed = (engine: Engine, round: RepoFollow): Promise<void> => {
+    const rec = recordOf(engine, round.repo);
+    const next = (rec.following ?? Promise.resolve()).then(() => readRound(engine, round));
+    // allow(silent-catch): the tail only orders the rounds; a failure reaches whoever told this one, through `next`.
+    rec.following = next.catch(() => undefined);
+    return next;
 };

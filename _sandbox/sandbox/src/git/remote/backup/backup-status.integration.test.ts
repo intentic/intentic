@@ -107,6 +107,15 @@ test("following the remote into a clash is one feed line per new clash, over onc
     await waitFor(async () => expect((await h.repo()).problem).toBeUndefined(), SETTLES);
 });
 
+test("a round that is current ends the clash the round before it met, though both are heard at once", async () => {
+    const h = await backingUp();
+    await commit(h.main);
+    h.backup.followed([{ repo: "root", outcome: { status: "conflicted", commits: 1, ahead: 1, paths: ["a.ts"] } }]);
+    h.backup.followed([{ repo: "root", outcome: { status: "current", ahead: 1 } }]);
+    await waitFor(() => expect(h.feed).toEqual(["root: the remote has changes that clash with yours in a.ts"]), SETTLES);
+    await waitFor(async () => expect((await h.repo()).problem).toBeUndefined());
+});
+
 test("a pressed push that met the clash itself is that same problem, naming the files", async () => {
     const h = await backingUp({ mode: "hands-on" });
     await pushTheirs(h.theirs, { "a.txt": "theirs\n" });

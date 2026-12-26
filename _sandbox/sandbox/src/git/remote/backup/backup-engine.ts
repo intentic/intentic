@@ -79,6 +79,8 @@ export interface RepoRecord {
     pressing: number;
     // What the last round of following the remote met here.
     lastFollow?: RepoFollow["outcome"]["status"];
+    // The tail of what following met here, one round at a time, so an older round never lands on a newer one.
+    following?: Promise<void>;
     // With the pull-request destination: the review branch's pull request as last found (backup-pull-request.ts).
     pullRequest?: PullRequestRef;
     // The tail of the pull request's reads, one at a time.
