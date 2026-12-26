@@ -96,12 +96,8 @@ const { can } = useAccess();
 const sources = useModelSources();
 
 // No model's weights are fetched by visiting this page: a download of a gigabyte or more is the reader's own press on
-// a rung (LocalModelLane). Opening the page used to start the quick model's (2026-11-04: taken out, since nobody asked
-// for it). A transfer still running from that, or started by an older editor, keeps its progress line and its stop.
-const { fit, stopPrefetch } = useLocalModelFit();
-const stopFetching = (): void => {
-    void stopPrefetch();
-};
+// a rung (LocalModelLane).
+const { fit } = useLocalModelFit();
 
 // THE GRID AND WHICH TILE IS OPEN.
 // The open tile lives in the address (`?open=<tile>`), so a reload or a shared link lands on it again. A provider's tile is
@@ -510,7 +506,6 @@ watch([accessKnown, () => route.query[`provider`]], settleArrival);
                     :landed="landedFor(LOCAL_TILE)"
                     :chat-label="chatLabel"
                     @ready="onLocalReady"
-                    @stop-prefetch="stopFetching"
                     @chat="startChatting"
                 />
                 <ProviderPanel

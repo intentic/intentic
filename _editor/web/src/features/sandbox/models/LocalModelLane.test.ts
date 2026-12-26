@@ -12,6 +12,7 @@ import { mounting } from "../../../testing/mounting";
 const mount = mounting();
 
 const QUICK = `unsloth/Qwen3.5-2B-GGUF/Qwen3.5-2B-Q4_K_M.gguf`;
+const OTHER = `unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf`;
 const WORK = `unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q4_K_M.gguf`;
 
 const capabilities = ref<CapabilitySummary[]>([]);
@@ -48,18 +49,28 @@ const option = (model: string, label: string, tier: `instant` | `work`) => ({
     label,
     tier,
     weightsBytes: 1_280_835_840,
-    held: true,
+    held: false,
     windows: [{ tokens: 65_536, totalBytes: 6_000_000_000, fits: true }],
 });
 
+const [D1, D3] = LOCAL_DECISION_MODELS;
 const FIT: LocalModelFitResponse = {
     memoryBytes: 34_359_738_368,
     memoryCapped: false,
     budgetBytes: 27_487_790_694,
     serverReady: true,
-    options: [option(QUICK, `Qwen3.5 2B`, `instant`), option(WORK, `Qwen3.8 27B`, `work`)],
-    instant: { model: QUICK, context: `65536` },
+    options: [option(QUICK, `Qwen3.5 2B`, `instant`), option(OTHER, `Qwen3.5 9B`, `work`), option(WORK, `Qwen3.8 27B`, `work`)],
     best: { model: WORK, context: `65536` },
+    decisions: LOCAL_DECISION_MODELS.map(({ id, label, weightsBytes, licence }) => ({
+        model: id,
+        label,
+        weightsBytes,
+        licence,
+        held: false,
+        totalBytes: 2_100_000_000,
+        fits: true,
+        fullSpeed: true,
+    })),
     prefetch: { model: QUICK, state: `idle`, receivedBytes: 0, totalBytes: 0 },
 };
 
@@ -83,40 +94,36 @@ const settle = async (): Promise<void> => {
     }
 };
 
-// Matched on the weights, not the id: the entry that caused this was named `localmodel-qwen3-5-2b`, not `localmodel`.
-it(`stops offering a model some entry already holds, whatever that entry is called`, () => {
-    const { el } = lane([localModel(`localmodel-qwen3-5-2b`, QUICK, { state: `pending`, detail: `loading the model` })]);
-    expect(start(el, `instant`)).toBeNull();
-    expect(el.textContent).toContain(`loading the model`);
-    // The other rung is untouched: one model taken is not the lane taken.
-    expect(start(el, `best`)).not.toBeNull();
+const models = (el: HTMLElement): string[] => [...el.querySelectorAll(`[data-local-model]`)].map((row) => row.textContent ?? ``);
+
+it(`offers one model for coding and one for decisions, whatever else the machine could run`, () => {
+    const { el } = lane([]);
+    expect(models(el)).toEqual([expect.stringMatching(/Qwen3\.8 27B.*Recommended for coding/s), expect.stringMatching(/d1 2B.*Recommended for decisions/s)]);
 });
 
-// A work model squeezed under the window an agent turn needs is refused a chat as surely as the quick one.
-const SQUEEZED: LocalModelFitResponse = {
-    ...FIT,
-    fullSpeedBytes: 6_000_000_000,
-    options: [
-        option(QUICK, `Qwen3.5 2B`, `instant`),
-        {
-            ...option(WORK, `Phi-4-mini 3.8B`, `work`),
-            windows: [
-                { tokens: 32_768, totalBytes: 5_300_000_000, fits: true },
-                { tokens: 65_536, totalBytes: 7_200_000_000, fits: true },
-            ],
-        },
-    ],
-    best: { model: WORK, context: `32768` },
-};
+// Matched on the weights, not the id: the entry that caused this was named `localmodel-qwen3-5-2b`, not `localmodel`.
+it(`shows the models already taken in place of a recommendation, whatever their entries are called`, () => {
+    const { el } = lane([localModel(`localmodel-mine`, OTHER, { state: `pending`, detail: `loading the model` }), localModel(`judge`, D3!.id, { state: `active` })]);
+    expect(models(el)).toEqual([expect.stringMatching(/Qwen3\.5 9B.*loading the model/s), expect.stringContaining(`d3 nano`)]);
+    expect(el.querySelector(`[data-local-model-start]`)).toBeNull();
+});
+
+// An older daemon offers a model squeezed under the window an agent turn needs, which refuses every turn.
+it(`recommends no coding model that cannot hold an agent turn, and still offers the one for decisions`, () => {
+    const { el } = lane([], { ...FIT, best: { model: WORK, context: `32768` } });
+    expect(el.querySelector(`[data-local-no-coding]`)).not.toBeNull();
+    expect(models(el)).toEqual([expect.stringContaining(`d1 2B`)]);
+});
 
 it.each([
-    [`a work model`, FIT, `best`, WORK, [`endpoint/served`]],
-    [`the quick model, not`, FIT, `instant`, QUICK, []],
-    [`a work model without the window an agent turn needs, not`, SQUEEZED, `best`, WORK, []],
-])(`hands %s on to chat once it serves`, async (_, fit, rung, model, handed) => {
-    const { el, ready } = lane([], fit);
+    [`the coding model`, `coding`, WORK, { model: WORK, context: `65536` }, [`endpoint/served`]],
+    // Its window is not the reader's to set, so none is sent.
+    [`the decision model, not`, `decisions`, D1!.id, { model: D1!.id }, []],
+])(`hands %s on to chat once it serves`, async (_, rung, model, config, handed) => {
+    const { el, ready } = lane([]);
     start(el, rung)!.click();
     await settle();
+    expect(add.mock.calls.map((call) => (call as unknown[])[0])).toEqual([{ id: expect.any(String), kind: `localmodel`, config }]);
     capabilities.value = [localModel(`served`, model, { state: `active`, detail: `serving` })];
     await settle();
     expect(ready).toEqual(handed);
@@ -124,7 +131,7 @@ it.each([
 
 it(`refreshes the picker and reports ready once if the lane closes after the write but before the model serves`, async () => {
     const { el, close } = lane([]);
-    start(el, `best`)!.click();
+    start(el, `coding`)!.click();
     capabilities.value = [localModel(`served`, WORK, { state: `pending` })];
     await settle();
     close();
@@ -138,34 +145,10 @@ it(`refreshes the picker and reports ready once if the lane closes after the wri
     expect(useNotifications().receipt.value?.title).toContain(`Qwen3.8 27B · Ready`);
 });
 
-// A decision model is a rung of its own: beside a chat model, for the jobs that pick one of a few answers, never a chat.
-it(`takes over from the decision model already here, and is never handed to a chat`, async () => {
-    const [D1, D3] = LOCAL_DECISION_MODELS;
-    const decisions = LOCAL_DECISION_MODELS.map(({ id, label, weightsBytes, licence }) => ({
-        model: id,
-        label,
-        weightsBytes,
-        licence,
-        held: false,
-        totalBytes: 2_100_000_000,
-        fits: true,
-        fullSpeed: true,
-    }));
-    const { el, ready } = lane([localModel(`d3`, D3!.id, { state: `active` }), localModel(`chat`, WORK, { state: `active` })], { ...FIT, decisions });
-    start(el, D1!.id)!.click();
-    await settle();
-    // Its window is not the reader's to set, so none is sent.
-    expect(add.mock.calls.map((call) => (call as unknown[])[0])).toEqual([{ id: expect.any(String), kind: `localmodel`, config: { model: D1!.id } }]);
-    expect(remove.mutateAsync.mock.calls).toEqual([[`d3`]]);
-    capabilities.value = [localModel(`d1`, D1!.id, { state: `active` })];
-    await settle();
-    expect(ready).toEqual([]);
-});
-
 // The way back: a model costs gigabytes, and the lane once had no press that gave them back.
 it(`removes a taken model and deletes its weights, once confirmed`, async () => {
     const { el } = lane([localModel(`localmodel-27b`, WORK, { state: `active`, detail: `serving` })]);
-    el.querySelector<HTMLButtonElement>(`[data-local-model-discard="best"]`)!.click();
+    el.querySelector<HTMLButtonElement>(`[data-local-model-discard="coding"]`)!.click();
     await settle();
     expect(remove.mutateAsync).not.toHaveBeenCalled();
     // The dialog is teleported to <body>, off the lane's own element.
@@ -173,4 +156,16 @@ it(`removes a taken model and deletes its weights, once confirmed`, async () => 
     await settle();
     expect(remove.mutateAsync).toHaveBeenCalledWith(`localmodel-27b`);
     expect(deleteLocalModelWeights).toHaveBeenCalledWith(WORK);
+});
+
+it(`gives back a download no longer offered, without offering to start it`, async () => {
+    const { el } = lane([], { ...FIT, options: FIT.options.map((row) => ({ ...row, held: row.model === QUICK })) });
+    const line = el.querySelector(`[data-local-leftover="${QUICK}"]`)!;
+    expect(line.querySelectorAll(`button`)).toHaveLength(1);
+    line.querySelector(`button`)!.click();
+    await settle();
+    [...document.body.querySelectorAll<HTMLButtonElement>(`button`)].find((button) => button.textContent?.trim() === `Delete`)!.click();
+    await settle();
+    expect(remove.mutateAsync).not.toHaveBeenCalled();
+    expect(deleteLocalModelWeights).toHaveBeenCalledWith(QUICK);
 });

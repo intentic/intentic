@@ -1,5 +1,5 @@
 import { LOCAL_MODELS } from "@intentic/sandbox-contract/schemas/capabilities";
-import { estimatedModelMemory, fitsBudget, freeMemoryFrom, fullSpeedFrom, localModelOffers, memoryFrom } from "./local-model-fit.js";
+import { estimatedModelMemory, fitsBudget, freeMemoryFrom, fullSpeedFrom, memoryFrom, recommendedCodingModel } from "./local-model-fit.js";
 
 // The arithmetic the connect view's offer and the start's admission check share.
 
@@ -48,20 +48,19 @@ test("full speed is the free memory's share, plus what this sandbox's own model 
     expect(fullSpeedFrom({ hostFreeBytes: undefined, heldBytes: 2 * GIB })).toBeUndefined();
 });
 
-// Offers are sized on free memory, starts on the total: a 32 GB container with 8 GB free recommends what fits in those
-// 8, while the heaviest model, which fits the total, may still be started by hand.
-test("a container with little free memory recommends what fits it, while a heavier model may still be started", () => {
+// The recommendation is sized on free memory, a start on the total: the heaviest model, which fits the total, may still
+// be started by hand. One that would only fit under the window an agent turn needs is no recommendation.
+test("recommends the heaviest model that holds an agent turn in the free memory, or none", () => {
     const budgetBytes = Math.round(40 * GIB * 0.8);
     const heaviest = LOCAL_MODELS.at(-1)!;
-    expect(localModelOffers(budgetBytes, undefined).best).toEqual({ model: heaviest.id, context: "65536" });
-    const tight = fullSpeedFrom({ hostFreeBytes: 8.125 * GIB, heldBytes: 0 });
-    expect(localModelOffers(budgetBytes, tight)).toEqual({
-        instant: { model: "unsloth/Qwen3.5-2B-GGUF/Qwen3.5-2B-Q4_K_M.gguf", context: "65536" },
-        best: { model: "unsloth/Phi-4-mini-instruct-GGUF/Phi-4-mini-instruct-Q4_K_M.gguf", context: "32768" },
-    });
+    expect(recommendedCodingModel(budgetBytes, undefined)).toEqual({ model: heaviest.id, context: "65536" });
+    // Room for the heaviest at 32k and not at 64k: the next one down, which holds the turn.
+    const squeezed = { bytes: estimatedModelMemory(heaviest.weightsBytes, 32_768) };
+    expect(recommendedCodingModel(budgetBytes, squeezed)).toEqual({ model: LOCAL_MODELS.at(-2)!.id, context: "65536" });
+    expect(recommendedCodingModel(budgetBytes, fullSpeedFrom({ hostFreeBytes: 8 * GIB, heldBytes: 0 }))).toBeUndefined();
     expect(fitsBudget(budgetBytes, heaviest.weightsBytes, 65_536)).toBe(true);
 });
 
-test("zero free memory is a measurement: nothing runs at full speed in it, so neither offer is made", () => {
-    expect(localModelOffers(32 * GIB, { bytes: 0 })).toEqual({});
+test("zero free memory is a measurement: nothing runs at full speed in it, so nothing is recommended", () => {
+    expect(recommendedCodingModel(32 * GIB, { bytes: 0 })).toBeUndefined();
 });

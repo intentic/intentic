@@ -161,8 +161,9 @@ is a default, though, and a model chosen for the turn wins.
   does it instead when that fails, or when the privacy shield would mask what is sent. The wake word never leaves it.
   **Spoken replies** is the job that writes the short text to be spoken.
 - A **decision model** answers a question by picking one of the answers it is given, with how sure it is, and writes
-  nothing, so no chat and no run can use one. Sandbox ▸ Models ▸ **Local models** offers the ones this machine has room
-  for (d1 2B, d3 nano), downloaded and run on its processor beside a chat model. **New chat routing**, **Subagent
+  nothing, so no chat and no run can use one. Sandbox ▸ Models ▸ **Local models** recommends one model for coding and one
+  for decisions (d1 2B) that this machine has room for, run on its processor side by side. **Add model** (Advanced) has
+  the others, d3 nano among them. **New chat routing**, **Subagent
   sizing** and **Loop verdicts** ask it first, wherever they are placed, and their chips say so ("d1 2B first"). An
   answer it is unsure of goes to the next model on the rung. On **Loop verdicts** it can only send a loop on, never end
   it. It never picks an account, and **Safety judge** never asks one. A decision model an endpoint serves (Ollama, LM

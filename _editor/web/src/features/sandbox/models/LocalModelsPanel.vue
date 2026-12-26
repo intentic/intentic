@@ -24,7 +24,7 @@ import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
 // LOCAL MODELS, opened from its tile in Sandbox ▸ Models' grid: the models that run on hardware the reader owns, sorted by
 // WHERE they run, since that is what decides everything else about them (speed, size, what it takes to set up):
 //
-// - In this sandbox: on its own CPU. The machine's memory as a meter, the two models sized for it (LocalModelLane), then
+// - In this sandbox: on its own CPU. The machine's memory as a meter, the model recommended for coding and the one for decisions (LocalModelLane), then
 //   any other model the sandbox runs itself (added from its capability card). How the window decides what a model can
 //   do is drawn in the group's (i) (LocalModelsExplainer).
 // - On a server: a GPU's way in. Servers already pointed at, a gateway's key the grid's Find API keys found, and the
@@ -47,13 +47,13 @@ const { fit, landed, chatLabel } = defineProps<{
     // The words on the press beside it, which go to a chat: where that chat is depends on where this page is shown.
     chatLabel?: string;
 }>();
-const emit = defineEmits<{ ready: [provider: string]; stopPrefetch: []; chat: [] }>();
+const emit = defineEmits<{ ready: [provider: string]; chat: [] }>();
 
 const { capabilities } = useCapabilities();
 
-// The models the lane below offers, which it also reports on once taken; listed above as well, they would be said twice.
+// The models the lane reports on once taken (localRungs' laneRungs); listed below it as well, they would be said twice.
 const offered = computed(
-    () => new Set([fit?.instant?.model, fit?.best?.model, ...(fit?.decisions ?? []).map((option) => option.model)].filter((model): model is string => model !== undefined)),
+    () => new Set([...(fit?.options ?? []).filter((option) => option.tier === `work`), ...(fit?.decisions ?? [])].map((option) => option.model)),
 );
 // A capability's config is open-ended; the model it serves is read through a schema, not assumed.
 const ModelConfigSchema = z.object({ model: z.string() });
@@ -137,7 +137,7 @@ const madeCopy = (provider: AgentProvider): void => {
                 </div>
             </RowNote>
 
-            <LocalModelLane :fit="fit" @ready="(provider) => emit(`ready`, provider)" @stop-prefetch="emit(`stopPrefetch`)" />
+            <LocalModelLane :fit="fit" @ready="(provider) => emit(`ready`, provider)" />
 
             <!-- Any other model it runs, added from the capability card (a custom GGUF, another window). -->
             <OwnServerRow

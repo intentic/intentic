@@ -3,8 +3,7 @@ import { CAPABILITY_CATALOG, localModelGb } from "@intentic/capability-catalog";
 import { useLoaded } from "@intentic/extension-api";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import type { LocalModelFitResponse } from "@intentic/sandbox-contract/contracts/endpoints.contract";
-import { windowWord } from "@intentic/sandbox-contract/models/endpoints/window-rungs";
-import { LOCAL_MODEL_WINDOW_DEFAULT, type CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
+import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { Await, basePx, Button, ConfirmDialog, Icon, Meter, Row, RowNote, SkeletonRows, StatusBadge, ui } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -12,7 +11,7 @@ import { useOperation } from "../../../workbench/operations/operations";
 import { useCapabilities } from "../../../models/capabilities/useCapabilities";
 import { suggestName } from "../../../models/capabilities/tiles";
 import { LOCAL_ADD, readyEndpoint } from "./local/localModelWatch";
-import { deciderRung, DETAIL_ICON, DETAIL_TONE, DOT, rungDetail, rungStatus } from "./local/localRungs";
+import { DETAIL_ICON, DETAIL_TONE, DOT, type LaneRung, laneRungs } from "./local/localRungs";
 import { deleteLocalModelWeights } from "./useLocalModelFit";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
@@ -21,15 +20,13 @@ import { here, page } from "../../../lib/routes/links";
 // its own CPU. Drawn rather than told, because every fact here is an amount compared with another amount:
 //
 // - The machine is ONE meter: what the sandbox's memory already holds, and the room left for a model (the free memory
-//   the offers were sized against, measured in the sandbox, never assumed from a table).
-// - Each rung is a row read left to right: its name, what it can do (chats, quick jobs) as a tick or a cross, then its
-//   costs in columns that line up down the list (a gauge of how much of that room it takes while running, and its
-//   download where there still is one), then its one press, or its state once taken.
-// - "Can it chat" is worked out from the window it was priced at, not from its tier alone: a work model squeezed under
-//   the window an agent turn needs is quick jobs only, and its row says what memory would change that, instead of a
-//   pitch promising chats over a warning taking them back.
-// - A decision model (contract models/endpoints/model-kinds.ts) is a rung of its own kind: it runs beside a chat model, writes
-//   nothing, and does the jobs that pick one of a few answers, so those jobs are what its ticks name.
+//   the recommendations were sized against, measured in the sandbox, never assumed from a table).
+// - Two rows at most to choose from: the one model recommended for coding, and the one for decisions (contract
+//   models/endpoints/model-kinds.ts), which runs beside it. Which ones is localRungs' `laneRungs`. Every other model is
+//   added from the capability card.
+// - A row reads left to right: its name, what it is for, then its costs in columns that line up (a gauge of how much of
+//   that room it takes while running, and its download where there still is one), then its one press, or its state once taken.
+// - Weights on disk that no row stands for keep a line of their own, so their gigabytes can be given back.
 //
 // A rung that has been taken reports instead of offering: the add writes a manifest entry in seconds and the server
 // then loads for minutes, so the press that looks finished is the start of the wait, not the end of it.
@@ -39,7 +36,7 @@ import { here, page } from "../../../lib/routes/links";
 const t = useT();
 
 const { fit } = defineProps<{ fit: LocalModelFitResponse | undefined }>();
-const emit = defineEmits<{ ready: [provider: string]; stopPrefetch: [] }>();
+const emit = defineEmits<{ ready: [provider: string] }>();
 // Nothing is offered before the machine has answered: until its measurement is in, the lane waits.
 const measured = useLoaded(() => ({ data: fit, error: undefined, fetching: fit === undefined, wanted: true }));
 
@@ -71,49 +68,9 @@ const weightsOf = (model: string | undefined) => optionOf(model) ?? deciderOf(mo
 const installedFor = (model: string): CapabilitySummary | undefined => installed.value.find((entry) => entry.config[`model`] === model);
 
 // The room a model may take and still run at full speed (the sandbox's free memory, plus whatever its own local model holds
-// now, since a start stops it first): what both offers were sized against, and the track every rung's gauge is drawn on.
+// now, since a start stops it first): what the recommendations were sized against, and the track every rung's gauge is drawn on.
 // Absent or zero is unmeasurable, so nothing is drawn against it.
 const room = computed(() => (fit?.fullSpeedBytes === undefined || fit.fullSpeedBytes === 0 ? undefined : fit.fullSpeedBytes));
-
-// What each offer costs, as cells that line up down the list rather than a sentence: the memory it holds while it runs
-// (a share of the room, drawn) and the download only where there still is one. A taken rung's download is behind it,
-// and so are weights already on disk.
-interface Costs {
-    readonly memory: string | undefined;
-    readonly share: number | undefined;
-    readonly download: string | undefined;
-}
-const costsOf = (model: string, context: string, taken: boolean): Costs | undefined => {
-    const option = optionOf(model);
-    if (option === undefined) {
-        return undefined;
-    }
-    const total = option.windows.find((entry) => entry.tokens === Number(context))?.totalBytes;
-    return {
-        memory: total === undefined ? undefined : gb(total),
-        share: total === undefined || room.value === undefined ? undefined : total / room.value,
-        download: taken || option.held ? undefined : gb(option.weightsBytes),
-    };
-};
-
-// The instant rung writes commit messages and titles and never runs a chat: the daemon refuses a turn on it and the
-// picker does not offer it for one. A work rung priced under the window one agent turn needs is refused the same way,
-// so it is quick jobs only too, whatever its tier promised. Neither is ever handed on as the model to chat with.
-const quickJobsOnly = (model: string): boolean => optionOf(model)?.tier === `instant`;
-const canChat = (model: string, context: string): boolean => !quickJobsOnly(model) && Number(context) >= Number(LOCAL_MODEL_WINDOW_DEFAULT);
-
-// For a work rung that cannot chat: what the window a chat needs would take, said as the memory missing from the room,
-// or as the window alone where the room is not known.
-const chatShortfall = (model: string, context: string): string | undefined => {
-    if (quickJobsOnly(model) || canChat(model, context)) {
-        return undefined;
-    }
-    const window = windowWord(Number(LOCAL_MODEL_WINDOW_DEFAULT));
-    const needs = optionOf(model)?.windows.find((entry) => entry.tokens === Number(LOCAL_MODEL_WINDOW_DEFAULT))?.totalBytes;
-    return needs === undefined || room.value === undefined || needs <= room.value
-        ? t(`connect.localModelLane.chatsNeedWindow`, { window })
-        : t(`connect.localModelLane.chatsNeedMemory`, { window, memory: gb(needs - room.value) });
-};
 
 // Only the hand-off to the chat button belongs to this panel. The session follows the start even with no panel.
 watch(readyEndpoint, (provider) => {
@@ -122,16 +79,13 @@ watch(readyEndpoint, (provider) => {
     }
 });
 
-const addModel = async (model: string, context: string): Promise<void> => {
+const addModel = async ({ model, context, chats: chat }: LaneRung): Promise<void> => {
     if (busy.value !== undefined || installedFor(model) !== undefined) {
         return;
     }
     const label = weightsOf(model)?.label ?? humanizeModelId(model);
     const id = suggestName(card, installed.value, weightsOf(model)?.label);
     const decides = deciderOf(model) !== undefined;
-    const chat = !decides && canChat(model, context);
-    // One decision model serves at a time, so the one this takes over from goes; its download stays.
-    const replaced = decides ? installed.value.find((entry) => deciderOf(String(entry.config[`model`])) !== undefined) : undefined;
     await adding.run({
         // The follower puts this away when the server finishes loading.
         keep: true,
@@ -145,9 +99,6 @@ const addModel = async (model: string, context: string): Promise<void> => {
                     report.progress(line[`message`] as string);
                 }
             });
-            if (replaced !== undefined) {
-                await remove.mutateAsync(replaced.id);
-            }
             return { model, label, chat };
         },
     });
@@ -254,60 +205,24 @@ const unplaced = computed(() => {
     };
 });
 
+const rungs = computed(() => (fit === undefined ? { coding: [], decisions: [] } : laneRungs(fit, installedFor, room.value)));
+const rows = computed(() => [...rungs.value.coding, ...rungs.value.decisions]);
+
 // Whether a rung has anything for its second block; an empty one would still spend the row's gap.
-const hasBelow = (rung: { warn: string | undefined; detail: unknown; quickJobs: boolean; model: string; installed: CapabilitySummary | undefined }): boolean =>
+const hasBelow = (rung: LaneRung): boolean =>
     rung.warn !== undefined ||
     rung.detail !== undefined ||
     runFor(rung.model).note !== undefined ||
     runFor(rung.model).failure !== undefined ||
-    (rung.quickJobs && rung.installed?.status.state === `active`) ||
-    (rung.installed === undefined && fit?.prefetch.state === `downloading` && fit.prefetch.model === rung.model);
+    (rung.quickJobs && rung.installed?.status.state === `active`);
 
-const nothingFits = computed(() => fit !== undefined && fit.instant === undefined && fit.best === undefined && deciders.value.length === 0);
-// Two offers that name the same model collapse into one: a small machine would otherwise be handed the same row twice.
-const bestIsInstant = computed(() => fit?.best !== undefined && fit.best.model === fit.instant?.model);
-
-// The decision models this machine has room for beside a chat model, and any already taken. A daemon from before them
-// offers none.
-const deciders = computed(() =>
-    (fit?.decisions ?? [])
-        .map((option) => deciderRung(option, installedFor(option.model), room.value))
-        .filter((rung) => rung.installed !== undefined || rung.fits),
-);
-
-// The rungs in reading order, each carrying whatever entry already holds its weights so the row below decides between
-// an offer and a report once, not twice.
-const rungs = computed(() => {
-    const offers: { key: `instant` | `best`; model: string; context: string; best: boolean }[] = [];
-    if (fit?.instant !== undefined && !bestIsInstant.value) {
-        offers.push({ key: `instant`, model: fit.instant.model, context: fit.instant.context, best: false });
-    }
-    if (fit?.best !== undefined) {
-        offers.push({ key: `best`, model: fit.best.model, context: fit.best.context, best: true });
-    }
-    return offers.map((offer) => {
-        const taken = installedFor(offer.model);
-        const chats = canChat(offer.model, offer.context);
-        return {
-            ...offer,
-            label: optionOf(offer.model)?.label ?? humanizeModelId(offer.model),
-            // What it can do, as a tick or a cross each: the line a reader compares the two rungs by.
-            jobs: [
-                { key: `chats`, can: chats, label: t(`connect.localModelLane.jobChats`) },
-                { key: `quick`, can: true, label: t(`connect.localModelLane.jobQuick`) },
-            ],
-            quickJobs: !chats,
-            warn: chatShortfall(offer.model, offer.context),
-            installed: taken,
-            status: taken === undefined ? undefined : rungStatus(taken),
-            detail: taken === undefined ? undefined : rungDetail(taken),
-            costs: costsOf(offer.model, offer.context, taken !== undefined),
-            speed: undefined,
-            licence: undefined,
-        };
-    });
+// Downloads no entry runs on and no row stands for: only their disk is left to give back.
+const leftovers = computed(() => {
+    const listed = new Set(rows.value.map((rung) => rung.model));
+    return [...(fit?.options ?? []), ...(fit?.decisions ?? [])].filter(
+        (option) => option.held && !listed.has(option.model) && installedFor(option.model) === undefined,
+    );
 });
-const rows = computed(() => [...rungs.value, ...deciders.value]);
 </script>
 
 <template>
@@ -362,7 +277,7 @@ const rows = computed(() => [...rungs.value, ...deciders.value]);
                     <!-- llama-server is baked into the standard image, so this is the dev-run and core-image case, not the usual one. -->
                     <p v-if="!fit.serverReady" :class="ui.emptyState(`px-4 py-3.5 text-left`)">{{ t(`connect.localModelLane.needsRebuild`) }}</p>
 
-                    <p v-else-if="nothingFits" :class="ui.emptyState(`px-4 py-3.5 text-left`)">
+                    <p v-else-if="rungs.coding.length === 0" data-local-no-coding :class="ui.emptyState(`px-4 py-3.5 text-left`)">
                         {{
                             fit.fullSpeedBytes === undefined
                                 ? t(`connect.localModelLane.nothingFits`, { memory: gb(fit.memoryBytes) })
@@ -370,7 +285,7 @@ const rows = computed(() => [...rungs.value, ...deciders.value]);
                         }}
                     </p>
 
-                    <Row v-for="rung in fit.serverReady ? rows : []" :key="rung.key" :data-local-model="rung.key" indent>
+                    <Row v-for="rung in fit.serverReady ? rows : []" :key="rung.model" :data-local-model="rung.key" indent>
                         <template #lead="{ mark }">
                             <span class="flex shrink-0 items-center justify-center" :style="{ width: basePx(mark) }">
                                 <span class="h-1.5 w-1.5 rounded-full" :class="rung.installed ? DOT[rung.installed.status.state] : `bg-content/25`" />
@@ -384,26 +299,24 @@ const rows = computed(() => [...rungs.value, ...deciders.value]);
                                 <a v-if="rung.licence" :href="rung.licence.url" target="_blank" rel="noopener" :class="ui.textButton({ size: `xs`, tone: `quiet` })">{{ rung.licence.words }}</a>
                             </span>
                         </template>
-                        <!-- What it can do, a tick or a cross each, in the same order on every rung so the two compare at a glance; then the best fit's tag. -->
+                        <!-- What it is for, tagged while it is a recommendation; then the jobs a decision model takes. -->
                         <template #description>
                             <span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 px-[calc(0.25rem+1px)]">
+                                <StatusBadge v-if="rung.installed === undefined" variant="primary" :label="rung.purpose" size="xs" />
+                                <span v-else class="shrink-0 text-content">{{ rung.purpose }}</span>
                                 <span
                                     v-for="job in rung.jobs"
                                     :key="job.key"
                                     class="inline-flex shrink-0 items-center gap-1"
-                                    :class="job.can ? `text-content` : `text-subtle`"
                                     :data-job="job.key"
-                                    :data-can="job.can"
                                 >
-                                    <Icon :name="job.can ? `check` : `times`" :class="job.can ? `text-success` : ``" />{{ job.label }}
+                                    <Icon name="check" class="text-success" />{{ job.label }}
                                 </span>
-                                <StatusBadge v-if="rung.best" variant="primary" :label="t(`connect.localModelLane.bestHere`)" size="xs" />
                                 <span v-if="rung.speed" class="shrink-0 tabular-nums">{{ rung.speed }}</span>
                             </span>
                         </template>
-                        <!-- Its costs in fixed columns, so the two rungs' memory and download stand under each other. Its window is not one of
-                             them: what the window changes for a reader is whether it chats, which the ticks say. -->
-                        <template v-if="rung.costs" #meta>
+                        <!-- Its costs in fixed columns, so the rungs' memory and download stand under each other. -->
+                        <template #meta>
                             <span class="flex w-24 items-center gap-1.5">
                                 <Meter
                                     v-if="rung.costs.share !== undefined"
@@ -441,7 +354,7 @@ const rows = computed(() => [...rungs.value, ...deciders.value]);
                                     :loading="busy === rung.model"
                                     :disabled="busy !== undefined || discarding.busy.value"
                                     :data-local-model-start="rung.key"
-                                    @click="addModel(rung.model, rung.context)"
+                                    @click="addModel(rung)"
                                 />
                                 <!-- The way back, beside the state it undoes: remove a taken model, or delete a download. Its place is kept
                                      on a rung with nothing to give back, so the columns of costs stand at one x down the list. -->
@@ -460,7 +373,7 @@ const rows = computed(() => [...rungs.value, ...deciders.value]);
                                 </button>
                             </div>
                         </template>
-                        <!-- Only what needs a second look: what a chat would take, the daemon's own words, where to use it, a download running. -->
+                        <!-- Only what needs a second look: what a chat would take, the daemon's own words, where to use it. -->
                         <template v-if="hasBelow(rung)" #below>
                             <div class="flex flex-col items-start gap-1.5">
                                 <p v-if="rung.warn" class="flex items-start gap-1.5 text-2xs text-warning">
@@ -502,34 +415,26 @@ const rows = computed(() => [...rungs.value, ...deciders.value]);
                                 >
                                     {{ t(`connect.localModelLane.useForQuickJobs`) }}<Icon name="arrow-right" class="text-2xs" />
                                 </RouterLink>
-
-                                <!-- A prefetch still running (an older editor started it on a first visit) is said as a fact, with its
-                                     own stop, never as a silent transfer. Gone once the rung is taken: the entry's own status reports the same bytes from then on. -->
-                                <p
-                                    v-if="!rung.installed && fit.prefetch.state === `downloading` && fit.prefetch.model === rung.model"
-                                    class="flex items-center gap-1.5 text-2xs text-subtle"
-                                >
-                                    <Icon name="spinner" spin />
-                                    <span class="min-w-0">{{
-                                        fit.prefetch.totalBytes > 0
-                                            ? t(`connect.localModelLane.gettingReady`, {
-                                                  received: gb(fit.prefetch.receivedBytes),
-                                                  total: gb(fit.prefetch.totalBytes),
-                                              })
-                                            : t(`connect.localModelLane.gettingReadyPlain`)
-                                    }}</span>
-                                    <!-- Leaves the part file: stopping is declining to wait, not throwing away what has arrived. -->
-                                    <button
-                                        type="button"
-                                        :class="ui.textButton({ tone: `quiet`, size: `xs` }, `shrink-0`)"
-                                        @click="emit(`stopPrefetch`)"
-                                    >
-                                        {{ t(`connect.localModelLane.stop`) }}
-                                    </button>
-                                </p>
                             </div>
                         </template>
                     </Row>
+
+                    <RowNote v-for="left in leftovers" :key="left.model" v-slot="{ mark }" variant="block">
+                        <div class="flex items-center gap-3 text-xs text-subtle" :data-local-leftover="left.model">
+                            <span class="flex shrink-0 items-center justify-center" :style="{ width: basePx(mark) }"><Icon name="download" /></span>
+                            <span class="min-w-0 flex-1 px-[calc(0.25rem+1px)]">{{ t(`connect.localModelLane.leftover`, { label: left.label, size: gb(left.weightsBytes) }) }}</span>
+                            <button
+                                type="button"
+                                :class="ui.iconButton()"
+                                :aria-label="discardWords(left.model)"
+                                v-tooltip.top="discardWords(left.model)"
+                                :disabled="busy !== undefined || discarding.busy.value"
+                                @click="ask(left.model)"
+                            >
+                                <Icon name="trash" class="text-sm" />
+                            </button>
+                        </div>
+                    </RowNote>
 
                     <!-- The add's last log line, or why it failed: only while there is one, never an empty row. -->
                     <RowNote v-if="unplaced.note || unplaced.failure || unplaced.discardFailure" variant="block">

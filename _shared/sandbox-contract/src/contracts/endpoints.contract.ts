@@ -149,15 +149,16 @@ export const LocalModelFitSchema = z.object({
     // What a start is refused on: the sandbox's memory, by total. Only a model that cannot load at all is turned away.
     budgetBytes: z.number().int().nonnegative(),
     // What a model may take and still run at full speed: the sandbox's free memory, plus whatever its own local model
-    // holds now, since a start stops it first. Both offers are sized against this. Zero means unmeasurable. Absent from
+    // holds now, since a start stops it first. The recommendations are sized against this. Zero means unmeasurable. Absent from
     // a daemon older than the distinction.
     fullSpeedBytes: z.number().int().nonnegative().optional(),
     // Whether llama-server is in this image. False means the local lane costs a rebuild before it can serve anything.
     serverReady: z.boolean(),
     options: z.array(LocalModelOptionFitSchema),
-    // The two the connect view offers by name. Each is a model plus the window it was priced at, ready to be added
-    // verbatim, and each runs at full speed; absent where nothing on the list does, which is an answer, not an error.
+    // Only an older daemon answers `instant`, a model for quick jobs; nothing draws it.
     instant: z.object({ model: z.string(), context: z.string() }).optional(),
+    // The one chat model recommended for coding, at the window it was priced at, ready to be added verbatim. It runs at
+    // full speed and holds an agent turn; absent where nothing on the list does, which is an answer, not an error.
     best: z.object({ model: z.string(), context: z.string() }).optional(),
     // The decision models, the one suggested first at the top; absent from a daemon older than them.
     decisions: z.array(LocalDecisionFitSchema).optional(),

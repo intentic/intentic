@@ -225,7 +225,6 @@ export const demoLocalModelFit = (): LocalModelFitResponse => {
                 fullSpeed: demoTotal(choice.weightsBytes, tokens) <= DEMO_FULL_SPEED_BYTES,
             })),
         })),
-        instant: { model: instant.id, context: `65536` },
         best: { model: best.id, context: `65536` },
         decisions: LOCAL_DECISION_MODELS.map((choice) => {
             const totalBytes = demoTotal(choice.weightsBytes, LOCAL_DECISION_WINDOW);

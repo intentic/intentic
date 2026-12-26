@@ -1,6 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { LOCAL_DECISION_MODELS, LOCAL_DECISION_WINDOW, type LocalWeights } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
-import { LOCAL_MODEL_KV_BYTES_PER_TOKEN, LOCAL_MODEL_WINDOW_DEFAULT, LOCAL_MODEL_WINDOWS, LOCAL_MODELS, type LocalModelChoice } from "@intentic/sandbox-contract/schemas/capabilities";
+import { LOCAL_MODEL_KV_BYTES_PER_TOKEN, LOCAL_MODEL_WINDOW_DEFAULT, LOCAL_MODEL_WINDOWS, LOCAL_MODELS } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { LocalModelFitResponse, LocalModelPrefetch } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import { forkedExec } from "@intentic/base/git";
 import { opt } from "../opt.js";
@@ -9,7 +9,7 @@ import { localModelWeightsPath } from "./local-model.js";
 import { llamaServerProcesses } from "./local-model-load.js";
 
 // What this machine can actually run, measured rather than assumed, as two figures that answer two questions:
-// - full speed: does the whole model fit in the sandbox's FREE memory? This sizes the connect view's offers.
+// - full speed: does the whole model fit in the sandbox's FREE memory? This sizes the connect view's recommendations.
 // - fits at all: does it fit in the sandbox's memory by total? This alone gates a start (localmodel.handler's
 //   admission check), since a start frees what the model it replaces holds.
 // The sandbox serves on the CPU only: a GPU model is a server on the host, reached as a model endpoint.
@@ -139,54 +139,27 @@ const held = async (root: string, choice: LocalWeights): Promise<boolean> =>
     );
 
 const WINDOWS = LOCAL_MODEL_WINDOWS.map(Number);
-const DEFAULT_WINDOW = Number(LOCAL_MODEL_WINDOW_DEFAULT);
+const CHAT_WINDOW = Number(LOCAL_MODEL_WINDOW_DEFAULT);
 
-// Whether a rung is one to offer.
-type Sizing = (weightsBytes: number, window: number) => boolean;
-
-// The largest rung this model fits in, capped at the default: a bigger window than one full turn needs buys nothing a
-// first-time reader asked for, and costs a gigabyte a rung. Undefined when even the smallest will not fit.
-const windowFor = (sized: Sizing, choice: LocalModelChoice): number | undefined =>
-    [...WINDOWS]
-        .filter((tokens) => tokens <= DEFAULT_WINDOW)
-        .sort((left, right) => right - left)
-        .find((tokens) => sized(choice.weightsBytes, tokens));
-
-const offer = (sized: Sizing, choice: LocalModelChoice | undefined): { model: string; context: string } | undefined => {
-    if (choice === undefined) {
-        return undefined;
-    }
-    const window = windowFor(sized, choice);
-    return window === undefined ? undefined : { model: choice.id, context: String(window) };
-};
-
-// Heaviest weights that still run at full speed: the list is smallest-first, so the last survivor is the best this
-// machine runs.
-const bestChoice = (sized: Sizing): LocalModelChoice | undefined =>
-    LOCAL_MODELS.findLast((choice) => choice.tier === "work" && windowFor(sized, choice) !== undefined);
-
-const instantChoice = (): LocalModelChoice | undefined => LOCAL_MODELS.find((choice) => choice.tier === "instant");
-
-export interface LocalModelOffers {
-    readonly instant?: { readonly model: string; readonly context: string };
-    readonly best?: { readonly model: string; readonly context: string };
-}
-
-// The connect view's two offers from the two readings. An offer runs at full speed and also fits at all: the first
-// nearly always implies the second and is not trusted to, since an offer the admission check would refuse is the one
-// failure this module exists to make impossible. Where free memory could not be read (fullSpeed undefined) the offers
-// fall back to fitting at all, which is what they were sized on before.
-export const localModelOffers = (budgetBytes: number, fullSpeed: FullSpeedBudget | undefined): LocalModelOffers => {
-    const sized: Sizing = (weightsBytes, window) =>
-        fitsBudget(budgetBytes, weightsBytes, window) && (fullSpeed === undefined || runsAtFullSpeed(fullSpeed, weightsBytes, window));
-    return { ...opt("instant", offer(sized, instantChoice())), ...opt("best", offer(sized, bestChoice(sized))) };
+// The one chat model to recommend, or none: the heaviest that holds the window a full agent turn needs, since one served
+// under it is refused every turn (agent/context-budget.ts) and is no model to code with. It runs at full speed and also
+// fits at all: the first nearly always implies the second and is not trusted to, since an offer the admission check would
+// refuse is the one failure this module exists to make impossible. Where free memory could not be read (fullSpeed
+// undefined) it falls back to fitting at all.
+export const recommendedCodingModel = (budgetBytes: number, fullSpeed: FullSpeedBudget | undefined): { model: string; context: string } | undefined => {
+    const choice = LOCAL_MODELS.findLast(
+        ({ tier, weightsBytes }) =>
+            tier === "work" &&
+            fitsBudget(budgetBytes, weightsBytes, CHAT_WINDOW) &&
+            (fullSpeed === undefined || runsAtFullSpeed(fullSpeed, weightsBytes, CHAT_WINDOW)),
+    );
+    return choice === undefined ? undefined : { model: choice.id, context: LOCAL_MODEL_WINDOW_DEFAULT };
 };
 
 export const localModelFit = async (root: string, prefetch: LocalModelPrefetch): Promise<LocalModelFitResponse> => {
     const [budget, ownServers, serverMissing] = await Promise.all([localModelBudget(), heldByLocalModels(), llamaServerMissing()]);
     const fullSpeed = fullSpeedFrom({ hostFreeBytes: budget.hostFreeBytes, heldBytes: ownServers.chat });
     const beside = fullSpeedFrom({ hostFreeBytes: budget.hostFreeBytes, heldBytes: ownServers.decisions });
-    const { instant, best } = localModelOffers(budget.budgetBytes, fullSpeed);
     const options = await Promise.all(
         LOCAL_MODELS.map(async (choice) => ({
             model: choice.id,
@@ -209,8 +182,7 @@ export const localModelFit = async (root: string, prefetch: LocalModelPrefetch):
         ...opt("fullSpeedBytes", fullSpeed?.bytes),
         serverReady: !serverMissing,
         options,
-        ...(instant === undefined ? {} : { instant }),
-        ...(best === undefined ? {} : { best }),
+        ...opt("best", recommendedCodingModel(budget.budgetBytes, fullSpeed)),
         decisions: await Promise.all(
             LOCAL_DECISION_MODELS.map(async (choice) => ({
                 model: choice.id,
