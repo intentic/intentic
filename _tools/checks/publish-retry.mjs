@@ -106,6 +106,10 @@ run timed-out buildkit_retry timed_out
                 "secondary rate limit (killed 1.197.0)",
                 'failed to push ghcr.io/intentic/sandbox:core-1.197.0-arm64: denied: permission_denied: 403 "Forbidden" You have exceeded a secondary rate limit. Please wait a few minutes before you try again.',
             ],
+            [
+                "Docker Hub's limit on pulls from one address, met on a hosted runner's shared one (killed images on c36fa4c)",
+                "ERROR: failed to build: failed to solve: failed to copy: httpReadSeeker: failed open: unexpected status code https://registry-1.docker.io/v2/library/debian/manifests/sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a: 429 Too Many Requests - Server message: toomanyrequests: You have reached your unauthenticated pull rate limit. Sign in for a higher limit: https://www.docker.com/increase-rate-limit",
+            ],
             ["a registry under load", "failed to push: unexpected status: 503 Service Unavailable"],
             ["a dropped connection mid-upload", "failed to push: read tcp: connection reset by peer"],
             [

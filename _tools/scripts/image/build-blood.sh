@@ -6,6 +6,7 @@ set -euo pipefail
 . "$(dirname "$0")/../lib/repo-root.sh"
 . "$(dirname "$0")/../lib/docker-config.sh"
 . "$(dirname "$0")/../lib/buildkit-retry.sh"
+. "$(dirname "$0")/../lib/registry-retry.sh"
 . "$(dirname "$0")/../lib/image-out.sh"
 cd "$(repo_root)"
 
@@ -22,7 +23,9 @@ if ! docker buildx version >/dev/null 2>&1; then
     echo "In a WSL distro the intentic engine serves, ic engine wsl enable <distro> links it again." >&2
     exit 1
 fi
-buildkit_retry docker buildx build --file _tools/blood/build.Dockerfile --build-arg "ENTRY=$entry" --build-arg "NAME=$name" \
+# Docker Hub counts those pulls against the machine's address, and a hosted runner shares its address with strangers: a
+# refusal for their number is waited out as the pushing builds wait out theirs (run 51726390698 lost its images to one).
+buildkit_retry registry_retry docker buildx build --file _tools/blood/build.Dockerfile --build-arg "ENTRY=$entry" --build-arg "NAME=$name" \
     --output "type=local,dest=$out" .
 [ -x "$out/$name" ] || { echo "$out/$name was not produced" >&2; exit 1; }
 echo "$name built at $out/$name"

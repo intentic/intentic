@@ -7,6 +7,7 @@ set -euo pipefail
 . "$(dirname "$0")/../lib/repo-root.sh"
 . "$(dirname "$0")/../lib/docker-config.sh"
 . "$(dirname "$0")/../lib/buildkit-retry.sh"
+. "$(dirname "$0")/../lib/registry-retry.sh"
 cd "$(repo_root)"
 
 out="${1:-.image-out/castd}"
@@ -15,7 +16,8 @@ rm -rf "$out/opt/castd"
 bash _tools/scripts/image/build-blood.sh castd.main castd "$out/opt/castd/bin"
 bash _tools/scripts/image/build-blood.sh castd.bench.main castd-bench "$out/opt/castd/bin"
 docker_config_without_missing_helpers
-buildkit_retry docker buildx build --file _sandbox/castd/xvfb.Dockerfile --output "type=local,dest=$out" _sandbox/castd
+# Its base is a pull from Docker Hub like theirs, waited for the same way (build-blood.sh).
+buildkit_retry registry_retry docker buildx build --file _sandbox/castd/xvfb.Dockerfile --output "type=local,dest=$out" _sandbox/castd
 for bin in castd castd-bench Xvfb; do
     [ -x "$out/opt/castd/bin/$bin" ] || { echo "$out/opt/castd/bin/$bin was not produced" >&2; exit 1; }
 done

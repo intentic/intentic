@@ -6,7 +6,7 @@
 set -euo pipefail
 # The platform's two images push several tags in a row into the same registry the sandbox images are filling
 # in the same pipeline, so they share its rate-limit window. registry-retry.sh says the rest — it wraps the
-# REGISTRY writes below and not the local build, which has nothing to wait out.
+# registry writes below, and the build, whose base image is a pull Docker Hub may refuse for its number.
 . "$(dirname "$0")/../lib/registry-retry.sh"
 
 APP="${1:?usage: docker-release.sh <image> [--prune] [--blood <entry>=<name>]}"
@@ -98,7 +98,7 @@ fi
 # --provenance=false keeps a plain manifest (not an attestation-bearing OCI index) so the hash-tag alias
 # above stays a straight retag. -f is explicit because the context may be the pruned copy elsewhere on disk, and
 # the Dockerfile read is the app's own, resolved from this directory.
-docker build --provenance=false -f Dockerfile "${build_args[@]}" "${tag_args[@]}" "$CONTEXT"
+registry_retry docker build --provenance=false -f Dockerfile "${build_args[@]}" "${tag_args[@]}" "$CONTEXT"
 
 for registry in $REGISTRIES; do
     for tag in $TAGS ${TURBO_HASH:+turbo-$TURBO_HASH}; do
