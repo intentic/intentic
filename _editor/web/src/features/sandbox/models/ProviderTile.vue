@@ -111,10 +111,15 @@ watch(
             />
         </span>
         <span class="flex w-full min-w-0 flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-center">
-            <span class="line-clamp-2 min-w-0 break-words text-xs font-medium leading-tight text-muted" data-select-title>{{
-                name
-            }}</span>
-            <StatusBadge v-if="free" variant="success" size="xs" :label="t(`connect.connect.free`)" class="shrink-0 transition-opacity" :class="line ? `opacity-0` : ``" />
+            <span class="line-clamp-2 min-w-0 break-words text-xs font-medium leading-tight text-muted" data-select-title>{{ name }}</span>
+            <StatusBadge
+                v-if="free"
+                variant="success"
+                size="xs"
+                :label="t(`connect.connect.free`)"
+                class="w-full shrink-0 justify-center transition-opacity"
+                :class="line ? `opacity-0` : ``"
+            />
         </span>
         <!-- The line sits on the square's bottom edge, out of the flow: a sign-in starting must not grow the tile and shove the
              whole grid and the panel under it down, then up again when it landed. Its words fade in where they will stand, over the Free badge's place, which holds a tile's last line. -->
