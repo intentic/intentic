@@ -171,7 +171,7 @@ describe.skipIf(!kernel.runs)(kernel.title("a native program behind its wrapper"
         const ran = await wrapped("bun", ["--version"], {}, "pnpm");
         expect(ran.calls).toMatchObject([{ argv: ["--version"], ...UNTOUCHED }]);
         const heavy = await start(join(dir, "shims", "bun"), ["test", "x y.test.ts"]);
-        expect(heavy.calls.at(-1)).toMatchObject({ argv: ["test", "x y.test.ts"], ...CLASSED, held: "package-script", queued: true });
+        expect(heavy.calls.at(-1)).toMatchObject({ argv: ["test", "x y.test.ts"], ...CLASSED, held: "bun-test", queued: true });
         expect(heavy.command).toEqual([join(dir, "bin/bun"), "test", "x y.test.ts"]);
     });
 

@@ -70,6 +70,8 @@ test.each<[string, Partial<SpawnedChild>, Parameters<typeof facts>[0], "restore"
     ["whose parent is gone", {}, { parent: null }, "drop"],
     ["whose parent is archived", {}, { parent: { archived: true } }, "drop"],
     ["whose own conversation is gone", {}, { child: null }, "drop"],
+    ["moved to another provider, its conversation gone", { ...RUNNING, opened: false, briefRead: true }, { child: null }, "drop"],
+    ["still waiting for memory to open its conversation", { ...RUNNING, opened: false }, { child: null }, "restore"],
     ["the registry says another conversation started", {}, { child: { parent: "conv-other" } }, "drop"],
     ["settled over a fortnight ago", { ending: { status: "completed", at: LONG_AGO } }, {}, "drop"],
     ["settled just within a fortnight", { ending: { status: "completed", at: LONG_AGO + 2 } }, {}, "restore"],
@@ -289,7 +291,7 @@ const holdParent = (fleet: Fleet) => {
 it("withdraws a queued child report after a fresh fleet and the real boot restore lost the in-memory report index", async () => {
     const kit = await heldFixture();
     const services = kit.servicesFor(kit.before, recordTurns([]));
-    spawnedChildren(kit.root, quiet).write("sub-queued", child({ parent: parent.conversationId, at: Date.now(), ending: { status: "completed", at: Date.now() }, turns: 0, report: "ported" }));
+    spawnedChildren(kit.root, quiet).write("sub-queued", child({ parent: parent.conversationId, at: Date.now(), ending: { status: "completed", at: Date.now() }, opened: false, report: "ported" }));
     const messageId = queuedChildReportId("sub-queued");
     await kit.before.conversations.send(parent.conversationId, {
         kind: "queue-joined",

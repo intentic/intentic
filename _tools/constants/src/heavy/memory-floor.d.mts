@@ -21,9 +21,12 @@ export function belowFloor(answer: Pick<RoomAnswer, "verdict" | "freeBytes">): b
 export interface ShortFacts {
     readonly verdict: RoomAnswer["verdict"];
     readonly freeBytes: number | undefined;
+    readonly needBytes?: number | undefined;
+    readonly stalled?: boolean | undefined;
     readonly stuck?: boolean | undefined;
     readonly priced?: LearnedPrice | undefined;
 }
+export function fitsShort(answer: ShortFacts): boolean;
 export function shortDecision(answer: ShortFacts, at: { readonly last: boolean }): ShortDecision;
 export function biggestProcesses(count?: number, proc?: string): BigProcess[];
 export function waitWords(
@@ -32,7 +35,7 @@ export function waitWords(
 ): string | undefined;
 export function notStartedWords(
     label: string,
-    answer: Pick<RoomAnswer, "verdict" | "freeBytes" | "diagnosis" | "priced" | "running">,
+    answer: Pick<RoomAnswer, "verdict" | "freeBytes" | "stalled" | "diagnosis" | "priced" | "running">,
     waitedMs: number,
 ): string;
 export function holdShort(options: {

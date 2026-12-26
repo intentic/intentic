@@ -139,6 +139,8 @@ export function memoryMibOf(text: string): number | undefined;
 // A declared script as the rule keeps it (repo-relative, no `./`); undefined for an absolute path, `..` or whitespace.
 export function scriptPathOf(text: string): string | undefined;
 export function overridesOf(full: Partial<HeavyCommandSettings> & { readonly rules?: readonly HeavyCommandRule[] | undefined }): HeavyCommandOverrides;
+// What a rule is matched against: the program and its arguments, those with whitespace in them (text) left out.
+export function invocationOf(program: string, args: readonly string[]): string;
 export function matchInvocation(invocation: string, config: HeavyCommands, report?: (detail: string) => void, where?: MatchWhere): HeavyMatch | undefined;
 export function queueArgs(match: HeavyMatch, config: HeavyCommandSettings): string[];
 // Whether a test invocation names the files it runs, for the memory gate's smaller price.

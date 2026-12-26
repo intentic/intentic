@@ -8,9 +8,8 @@ export const COST_BYTES: Readonly<Record<RoomWorkload, number>>;
 export const PERSON_RESERVE_BYTES: number;
 export const TARGETED_RUN_BYTES: number;
 // A toolchain command priced by its named shape instead of its class's cost (SIZE_BYTES): one aimed at named files,
-// the editor's full typecheck, a changed-files Vue typecheck, a Cargo build; or by MiB (`6144m`), what a project
-// declares its own heavy command holds.
-export type NamedRoomSize = "targeted" | "editor-typecheck" | "scoped-typecheck" | "cargo-build";
+// the editor's full typecheck, a Cargo build; or by MiB (`6144m`), what a project declares its own heavy command holds.
+export type NamedRoomSize = "targeted" | "editor-typecheck" | "cargo-build";
 export type RoomSize = NamedRoomSize | `${number}m`;
 export const SIZE_BYTES: Readonly<Record<NamedRoomSize, number>>;
 export function isRoomSize(size: string): size is RoomSize;
@@ -44,9 +43,15 @@ export interface MemoryReading {
     readonly ioStallSustainedPercent?: number | undefined;
     // memory.events `oom_kill`, cumulative; undefined without a cgroup.
     readonly oomKills: number | undefined;
+    // What this kernel has free in blocks free page reporting hands back to the machine under its VM; undefined where it
+    // reports none. Read only against `host`, whose agent's older figure (`vmReportableBytes`) it stands before.
+    readonly reportableBytes?: number | undefined;
+    // What other work on this machine took of its memory lately, expected to be taken again: kept out of the free memory
+    // work nobody waits on is judged by (the daemon's workload/readings/others-growth.ts); absent, nothing is.
+    readonly othersTookBytes?: number | undefined;
     // (2026-11-02) The machine this sandbox runs on, as its agent last said, added by the daemon only while that is
     // fresh; absent is "no host to answer to", never "no room". Work nobody waits on waits while it would take the host
-    // under `reserveBytes`.
+    // under 2.5 GiB, or under `reserveBytes` where that is less (heavy/host-short.mjs).
     readonly host?: HostRoom | undefined;
 }
 
@@ -61,8 +66,8 @@ export interface HostRoom {
     readonly vmBytes?: number | undefined;
     readonly vmUnusedBytes?: number | undefined;
     // (2026-11-26) The VM's free memory free page reporting already handed back to the machine: all that work started
-    // inside the VM can take from it. The formula charges work at most this much against the host (`hostShortOf`);
-    // absent, it charges the work's whole cost.
+    // inside the VM can take from it. The formula charges work at most this much against the host (`hostShortOf`) where
+    // the reading has no `reportableBytes` of its own; absent too, it charges the work's whole cost.
     readonly vmReportableBytes?: number | undefined;
 }
 
@@ -89,6 +94,8 @@ export interface RoomJudgement {
     // The disk is what holds it, memory being free for it or not: the daemon lets that hold work only so long
     // (resource-budget.ts DISK_HOLD_MS).
     readonly disk?: true;
+    // Everything in the sandbox is waiting on memory (the stall clauses): nothing starts short into that.
+    readonly stalled?: true;
 }
 
 export interface RoomAnswer extends RoomJudgement {
@@ -113,8 +120,8 @@ export interface RoomAnswer extends RoomJudgement {
 }
 
 export type ShortDecision = "start" | "hold" | "stop";
-export { EASED_BYTES, shortDecision, STUCK_MS, stuckWait } from "./heavy/memory-floor.mjs";
-export { commandSignature, LEARNED_MIN_BYTES, LEARNED_RULE, learnedCostBytes, lineSignature, lineWords, PEAK_MARGIN, peakWords } from "./heavy/command-peaks.mjs";
+export { EASED_BYTES, fitsShort, shortDecision, STUCK_MS, stuckWait } from "./heavy/memory-floor.mjs";
+export { commandSignature, familyCostBytes, LEARNED_MIN_BYTES, LEARNED_RULE, learnedCostBytes, lineSignature, lineWords, PEAK_MARGIN, peakWords } from "./heavy/command-peaks.mjs";
 export { waitWords } from "./heavy/memory-floor.mjs";
 
 export function readingFrom(read: (path: string) => string | undefined): MemoryReading;
@@ -132,8 +139,11 @@ export function judge(
         // Whether it must leave a person's turn (PERSON_RESERVE_BYTES) free beside it; by default, unless attended. Says
         // nothing of the verdict: short, attended work is still refused and the rest still waits.
         readonly reserve?: boolean | undefined;
+        // Whether it moves enough of the disk to wait while that is saturated (`movesDisk`); by default it does not.
+        readonly movesDisk?: boolean | undefined;
     },
 ): RoomJudgement;
+export function movesDisk(rule: string): boolean;
 export function freeBytesOf(reading: MemoryReading): number | undefined;
 export function swapFullOf(reading: MemoryReading): boolean;
 export function countedBytesOf(reading: MemoryReading): number | undefined;
@@ -148,6 +158,8 @@ export function askRoom(options?: {
     readonly pid?: number;
     // The command `pid` runs and that process's start (heavy/command-peaks.mjs queuedSignature).
     readonly signature?: CommandSignature & { readonly start: number };
+    // The pool it takes a slot in once admitted, and how many of that pool run at once.
+    readonly lane?: { readonly pool: string; readonly limit: number };
     // How long a wait that cannot help is kept up before it is given up (STUCK_MS).
     readonly stuckMs?: number;
     // No ask follows this one: the daemon decides a command still short `start` or `stop`, never `hold`.

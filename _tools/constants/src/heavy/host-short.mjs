@@ -8,8 +8,8 @@ const gib = (bytes) => `${(bytes / GIB).toFixed(1)} GiB`;
 // Desktop's WSL2 VM: on 2026-11-02 that VM read as roomy while Windows had 1.1 GB left and froze for 43 s. The daemon adds
 // `reading.host` from what the host's agent last said (hosts/host-memory.ts), only while that is fresh, so a reading
 // without it is "no host to answer to", never "no room". Work waits while starting it would take the host below its
-// reserve, the line under which the host's agent starts giving the VM's cache back. Only the work's own cost counts here:
-// the person's share in `needBytes` is room inside the sandbox, which the sandbox's own figures already keep.
+// line (the 2026-12-26 note below). Only the work's own cost counts here: the person's share in `needBytes` is room inside
+// the sandbox, which the sandbox's own figures already keep.
 //
 // (2026-11-26, the shinobi-society audit) ONLY WHAT THE VM WOULD TAKE BACK FROM THE HOST COUNTS. rog gives its VM 22 GiB
 // of 31.4 and the VM keeps it, so Windows sat under its 3.1 GiB line all day, and 698 of 743 heavy commands since the
@@ -20,19 +20,43 @@ const gib = (bytes) => `${(bytes / GIB).toFixed(1)} GiB`;
 // smaller of its cost and what is reportable, after the work that just started has taken its share of that; and work
 // that would take nothing is never held, though Windows may already be under its line. A reading without the guest's
 // figures (no machine agent that reads them, a PC with room, which the agent does not probe) charges the whole cost, as
-// before. The guest's figures may be up to ten minutes old (VM_FIGURES_FRESH_MS in @intentic/machine): whatever the VM
-// handed back since then, Windows' own available, which is read on every heartbeat, has gained as well.
-export const hostShortOf = (host, costBytes, reservedBytes) => {
+// before.
+//
+// (2026-12-26) THE GUEST'S FIGURE IS THE ONE THIS KERNEL HAS NOW, AND THE LINE IS WHERE THE PC THRASHES. In 19 days 177
+// of the 276 hours heavy work waited were waited here, with two faults left:
+// - The machine's agent probes the VM every five minutes or so and only while the PC is short, so its figure was missing
+//   in 1,437 of 8,622 minutes (the work was then charged whole) and half the time over 3 minutes old. The VM's free
+//   memory swings between 0.3 and 6 GiB within a minute. This sandbox runs on that very kernel, so the reading counts
+//   its free blocks itself (memory-room.mjs `reportableOf`); the agent's figure stands in where it cannot.
+// - What had to be left was a tenth of the PC, 4 GiB of rog's 63, though it froze at 1.1 and had less than 1.5 GiB in 2
+//   of those 8,622 minutes. What must be left now is the 1.5 GiB floor under which it thrashed and 1 GiB more, for what
+//   Windows' own programs take between two readings. Replayed over six days, that waits a third as long as the tenth
+//   did, and with the guest's own figure fewer starts take Windows under its floor (700 against 980).
+//
+// AN AGENT TURN ANSWERS TO THE MACHINE ONLY DOWN TO THAT FLOOR (2026-11-19). Its own runtime is a few hundred megabytes,
+// and its heavy commands each queue for the host on their own. Held to the reserve, the shinobi-society sandbox's
+// subagents waited ten minutes and failed, again and again, while the laptop's other sandboxes left 1.5 to 3.7 GiB of its
+// 31.4 GiB, which no waiting in here could change (`floorOnly`).
+const HOST_FLOOR_BYTES = 1.5 * GIB;
+const HOST_MARGIN_BYTES = GIB;
+
+/**
+ * Why work of `costBytes` waits for `host`, or undefined while it need not. `reportableBytes` is what the guest kernel has
+ * free now that Windows would have to give back (absent, what the host's agent last read of it); `floorOnly` holds an
+ * agent turn only to the host's floor.
+ */
+export const hostShortOf = (host, costBytes, reservedBytes, { reportableBytes, floorOnly = false } = {}) => {
     if (host === undefined) {
         return undefined;
     }
-    const reportable = host.vmReportableBytes ?? Number.POSITIVE_INFINITY;
+    const reportable = reportableBytes ?? host.vmReportableBytes ?? Number.POSITIVE_INFINITY;
     const pending = Math.min(reservedBytes, reportable);
     const charge = Math.min(costBytes, reportable - pending);
-    if (charge <= 0 || host.availableBytes - host.reserveBytes - pending >= charge) {
+    const line = Math.min(host.reserveBytes, HOST_FLOOR_BYTES + (floorOnly ? 0 : HOST_MARGIN_BYTES));
+    if (charge <= 0 || host.availableBytes - line - pending >= charge) {
         return undefined;
     }
     const held = pending > 0 ? `, ${gib(pending)} of it held for work that just started` : "";
     const taken = Number.isFinite(reportable) && charge < costBytes ? `; this work would take ${gib(charge)} of it back into the WSL VM` : "";
-    return `${host.name}, the machine this sandbox runs on, is low on memory: it has ${gib(host.availableBytes)} available of ${gib(host.totalBytes)}${held}${taken}, and heavy work waits while starting it would leave it under ${gib(host.reserveBytes)}`;
+    return `${host.name}, the machine this sandbox runs on, is low on memory: it has ${gib(host.availableBytes)} available of ${gib(host.totalBytes)}${held}${taken}, and heavy work waits while starting it would leave it under ${gib(line)}`;
 };

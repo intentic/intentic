@@ -39,6 +39,22 @@ test("a command never measured has no learned peak, and one measured is priced b
     expect(await fileCommandPeaks(root, now).learned(KEY)).toEqual(learned);
 });
 
+// What a command not measured yet is priced by: those aimed at named files hold a fraction of a whole suite.
+test("a command's family is each other command of its rule and kind at its largest recent run", async () => {
+    const peaks = fileCommandPeaks(root, now);
+    const key = (words: string, rule = "package-script") => `${rule} @intentic/_editor/web: ${words}`;
+    await peaks.record(key("pnpm test src/old.test.ts"), "old", 9 * GIB);
+    clock += 15 * DAY_MS;
+    await peaks.record(key("pnpm test src/a.test.ts"), "a", GIB);
+    await peaks.record(key("pnpm test src/a.test.ts"), "a", 2 * GIB);
+    await peaks.record(key("pnpm test src/b.test.ts"), "b", 3 * GIB);
+    await peaks.record(key("pnpm test"), "suite", 5 * GIB);
+    await peaks.record(key("tsc -p src/tsconfig.json", "typechecker"), "tsc", 7 * GIB);
+    expect((await peaks.family(key("pnpm test src/new.test.ts"))).toSorted((left, right) => left - right)).toEqual([2 * GIB, 3 * GIB]);
+    expect(await peaks.family(key("pnpm test src/a.test.ts"))).toEqual([3 * GIB]);
+    expect(await peaks.family(key("pnpm build"))).toEqual([5 * GIB]);
+});
+
 test("only the last five runs within two weeks count", async () => {
     const peaks = fileCommandPeaks(root, now);
     for (const gib of [12, 2, 3, 4, 5, 6]) {

@@ -1,4 +1,4 @@
-import { commandWords, learnedCostBytes, lineWords, startTicksOf } from "./command-peaks.mjs";
+import { commandWords, familyCostBytes, learnedCostBytes, lineWords, startTicksOf } from "./command-peaks.mjs";
 
 const GIB = 1024 ** 3;
 
@@ -22,10 +22,10 @@ test.each([
     // The queue's own wrappers come off.
     ["bash /usr/local/bin/queue-run --pool cargo --size targeted -- node /c/heavy-launch.cjs --parallel cargo -- /root/.cargo/bin/cargo check -p x", "cargo check -p x"],
     ["node /opt/heavy-exec.cjs /opt/heavy-shims timeout 110 pnpm turbo run build", "pnpm turbo run build"],
-    // Any other program is its words up to `--`, a path in the checkout made relative, a tsconfig named by pid made one.
+    // Any other program is its words up to `--`, a path in the checkout made relative, an id drawn for one run taken out.
     ["pnpm --filter @intentic/sandbox test src/room-socket -- --bail", "pnpm --filter @intentic/sandbox test src/room-socket"],
     ["bun test /work/intentic/_tools/a.test.ts 2>/dev/null", "bun test _tools/a.test.ts"],
-    ["vue-tsc -p .cache/tsconfig.lsp-changed.1868932.json", "vue-tsc -p .cache/tsconfig.lsp-changed.json"],
+    ["tsc --noEmit --tsBuildInfoFile /tmp/intentic-lsp/state/ab12.0f8fad5b-d9cb-469f-a165-70867728950e", "tsc --noEmit --tsBuildInfoFile /tmp/intentic-lsp/state/ab12"],
     [
         "queue-run --slots 2 lsp-diag -- nsenter --mount=/proc/1521362/ns/mnt --wdns=/work -- env -u PWD -u OLDPWD tsc --noEmit -p /work/intentic/_sandbox/sandbox/tsconfig.test.json",
         "nsenter tsc --noEmit -p _sandbox/sandbox/tsconfig.test.json",
@@ -47,12 +47,23 @@ test("a process's start is field 22 of its stat, past a command name that holds 
 
 test.each<[what: string, rule: number, peak: number | undefined, limit: number | undefined, price: number]>([
     ["never measured, its rule's price", 0.5, undefined, 18, 0.5],
-    ["measured lighter, its rule's price", 7, 3, 18, 7],
+    ["measured lighter, its peak with the margin", 2, 1.2, 18, 1.38],
+    ["measured far lighter, never under half its rule's price", 7, 0.3, 18, 3.5],
     ["measured heavier, its peak with the margin", 0.5, 8, 18, 9.2],
     ["an outlier past what the sandbox holds, the sandbox's limit", 0.5, 16, 18, 18],
     ["the same where nothing bounds it", 0.5, 16, undefined, 18.4],
-    ["a rule's own price past the limit, uncut", 20, 16, 18, 20],
+    ["never measured, its rule's price past the limit, uncut", 20, undefined, 18, 20],
 ])("a command is priced: %s", (_what, rule, peak, limit, price) => {
     const bytes = learnedCostBytes(rule * GIB, peak === undefined ? undefined : peak * GIB, limit === undefined ? undefined : limit * GIB);
     expect(bytes / GIB).toBeCloseTo(price, 6);
+});
+
+test.each<[what: string, rule: number, peaks: number[], price: number | undefined]>([
+    ["too few of its rule's commands measured to say", 0.5, [1, 1, 1, 1, 1, 1, 1], undefined],
+    ["the three-quarter peak of them, whatever their order", 0.5, [8, 0.2, 0.3, 0.4, 0.5, 0.6, 1.1, 2], 1.1],
+    ["never under half its rule's price", 7, [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1], 3.5],
+    ["never past what the sandbox holds", 0.5, [30, 30, 30, 30, 30, 30, 30, 30], 18],
+])("a command never measured is priced by its rule's others: %s", (_what, rule, peaks, price) => {
+    const bytes = familyCostBytes(rule * GIB, peaks.map((peak) => peak * GIB), 18 * GIB);
+    expect(bytes === undefined ? undefined : Number((bytes / GIB).toFixed(6))).toBe(price);
 });

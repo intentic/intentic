@@ -1,5 +1,5 @@
 import { anySignal, sleep } from "@intentic/base/async";
-import { type MemoryReading, type RoomJudgement, stuckWait } from "@intentic/constants/memory-room";
+import { fitsShort, type MemoryReading, type RoomJudgement, stuckWait } from "@intentic/constants/memory-room";
 import type { Admission, AdmitRequest } from "./resource-budget.js";
 
 // The queue of work the resource budget (resource-budget.ts) holds for room: each waiter naps, every look judges the
@@ -17,6 +17,12 @@ interface Waiter {
     wake: (() => void) | undefined;
 }
 
+// A pool of heavy commands' slots, and how many of it run at once.
+export interface Lane {
+    readonly pool: string;
+    readonly limit: number;
+}
+
 export type Taken = { readonly at: number; readonly reading: MemoryReading };
 
 // Where a hold ended short of room, for a caller deciding whether its work starts anyway (AdmitRequest.wait.startsShort).
@@ -24,6 +30,8 @@ export interface ShortEnding {
     readonly freeBytes: number | undefined;
     readonly needBytes: number;
     readonly reservedBytes: number;
+    // Everything in the sandbox was waiting on memory (memory-room.mjs `judge`).
+    readonly stalled: boolean;
     // Waiting had stopped helping (memory-room.mjs `stuckWait`): nothing admitted running or reserved, no easing.
     readonly stuck: boolean;
     // Admitted work still running here besides this request: work whose memory comes back when it ends.
@@ -53,21 +61,40 @@ export interface Holds {
    to let memory go" started beside a first still running, into a kill. What held work waits on (`holdFor`), but never
    work it runs under (a `pnpm -r typecheck` whose `vue-tsc` queues again): that cannot end before it does. */
 export interface RunningWork {
-    readonly add: (pid: number) => void;
+    readonly add: (pid: number, lane?: Lane) => void;
+    // Whether as many of `lane` as run at once were admitted before `pid` and still run: it waits for its slot.
+    readonly behind: (pid: number, lane: Lane) => boolean;
     // How many still run, besides the processes `except` names.
     readonly count: (except: readonly (number | undefined)[]) => number;
 }
 export const runningWork = (alive: (pid: number) => boolean): RunningWork => {
-    const pids = new Set<number>();
-    return {
-        add: (pid) => pids.add(pid),
-        count: (except) => {
-            for (const pid of pids) {
-                if (!alive(pid)) {
-                    pids.delete(pid);
-                }
+    // In the order they were admitted, each with the pool it takes a slot in.
+    const pids = new Map<number, string | undefined>();
+    const dropExited = (): void => {
+        for (const pid of pids.keys()) {
+            if (!alive(pid)) {
+                pids.delete(pid);
             }
-            return [...pids].filter((pid) => !except.includes(pid)).length;
+        }
+    };
+    return {
+        add: (pid, lane) => {
+            dropExited();
+            pids.set(pid, lane?.pool);
+        },
+        behind: (pid, { pool, limit }) => {
+            let before = 0;
+            for (const [other, taking] of pids) {
+                if (other === pid) {
+                    break;
+                }
+                before += taking === pool && alive(other) ? 1 : 0;
+            }
+            return before >= limit;
+        },
+        count: (except) => {
+            dropExited();
+            return [...pids.keys()].filter((pid) => !except.includes(pid)).length;
         },
     };
 };
@@ -130,9 +157,10 @@ const heldAdmission = (judged: RoomJudgement, diagnosis: string, waitedMs: numbe
 };
 
 // What a hold reads of the budget's ledger: how much admitted work still runs besides the held request (and what it runs
-// under), and the claim of its price when its caller starts it short.
+// under), the verdict on it now, admitting it where there is room, and the claim of its price when its caller starts it short.
 export interface HoldLedger {
     readonly running: () => number;
+    readonly again: () => RoomJudgement;
     readonly claimShort: () => void;
 }
 
@@ -141,6 +169,9 @@ export interface HoldLedger {
 // besides this one whose process has not exited) counts as help coming, since its memory comes back when it ends. A
 // caller that may start its work short (`startsShort`) is asked, once the hold ends short, whether it does: then
 // `claimShort` holds its price in the ledger, so the next request does not start into the same room.
+// (2026-12-26) Several holds end at one look, and each was decided on that look's free memory: eight commands started
+// "anyway" in one second into room for three. So a hold that ended is judged again on what was claimed since that look,
+// and goes on where one that ended beside it has started: that one's memory is worth waiting for.
 export const holdFor = async (
     holds: Holds,
     request: AdmitRequest,
@@ -154,20 +185,37 @@ export const holdFor = async (
     const stuck = stuckWait();
     let stopped = false;
     let running = 0;
-    const last = await holds.hold(request, judged, {
-        expired: (latest) => {
+    const over = (): boolean => now() - startedAt >= deadlineMs || wait.signal?.aborted === true;
+    let last = judged;
+    do {
+        last = await holds.hold(request, last, {
+            expired: (latest) => {
+                running = defaults.running();
+                stopped = stuck.observe({ ...latest, running }, now());
+                return now() - startedAt >= deadlineMs || (wait.giveUpWhenStuck === true && stopped && fitsShort(latest));
+            },
+            intervalMs: wait.intervalMs ?? defaults.intervalMs,
+            signal: wait.signal,
+        });
+        if (last.verdict !== "run" && wait.signal?.aborted !== true) {
+            last = defaults.again();
             running = defaults.running();
-            stopped = stuck.observe({ ...latest, running }, now());
-            return now() - startedAt >= deadlineMs || (wait.giveUpWhenStuck === true && stopped);
-        },
-        intervalMs: wait.intervalMs ?? defaults.intervalMs,
-        signal: wait.signal,
-    });
+            stopped &&= running === 0 && last.reservedBytes === 0;
+        }
+    } while (last.verdict !== "run" && !stopped && !over());
     const admission = heldAdmission(last, diagnosis, now() - startedAt, stopped);
-    if (admission.verdict !== "refuse" || wait.startsShort === undefined) {
+    if (admission.verdict !== "refuse" || wait.startsShort === undefined || wait.signal?.aborted === true) {
         return admission;
     }
-    const ending = { freeBytes: last.freeBytes, needBytes: last.needBytes, reservedBytes: last.reservedBytes, stuck: stopped, running, waitedMs: admission.waitedMs };
+    const ending = {
+        freeBytes: last.freeBytes,
+        needBytes: last.needBytes,
+        reservedBytes: last.reservedBytes,
+        stalled: last.stalled === true,
+        stuck: stopped,
+        running,
+        waitedMs: admission.waitedMs,
+    };
     if (!wait.startsShort(ending)) {
         return admission;
     }
@@ -306,7 +354,10 @@ export const createHolds = ({
             // allow(product-polling): memory freeing has no push: a release or change wakes the nap at once (look), the nap is the reading's pace.
             while (waiter.judged.verdict !== "run" && !over()) {
                 await nap(waiter, intervalMs, signal);
-                await pass();
+                // Whoever asked is gone: judged once more, it could be given room nothing will use.
+                if (signal?.aborted !== true) {
+                    await pass();
+                }
             }
             return waiter.judged;
         } finally {

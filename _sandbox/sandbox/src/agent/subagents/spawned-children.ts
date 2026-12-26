@@ -247,10 +247,12 @@ export interface RestoredFacts {
 }
 
 /**
- * The boot's decision for one child on file. A child whose first turn never opened its conversation has no registry entry
- * yet, so a missing child conversation is dropped only once the parent is gone too; a child the registry says another
- * conversation started is not this parent's to supervise. A record this build cannot read decides nothing: the file
- * waits, unrestored, for the build that reads the record, which brings the pair back together.
+ * The boot's decision for one child on file. A child that never ran (no session opened, its brief unread) has no registry
+ * entry yet, so a missing conversation says nothing about it and it is dropped only once the parent is gone too. Its turn
+ * count cannot say that: it counts the first turn before its wait for memory (2026-12-26: a child 90 minutes in that wait
+ * was struck off as gone). A child the registry says another conversation started is not this parent's to supervise. A
+ * record this build cannot read decides nothing: the file waits, unrestored, for the build that reads the record, which
+ * brings the pair back together.
  */
 export const restoredFate = (child: SpawnedChild, facts: RestoredFacts, now: number): RestoredFate => {
     if (facts.parent === undefined) {
@@ -259,7 +261,7 @@ export const restoredFate = (child: SpawnedChild, facts: RestoredFacts, now: num
     if (facts.parent !== UNREADABLE && facts.parent.archived) {
         return { kind: "drop", why: "the parent is archived" };
     }
-    if (facts.child === undefined && child.turns > 0) {
+    if (facts.child === undefined && (child.opened || child.briefRead === true)) {
         return { kind: "drop", why: "the child's conversation is gone" };
     }
     if (facts.child !== UNREADABLE && facts.child?.parent !== undefined && facts.child.parent !== child.parent) {

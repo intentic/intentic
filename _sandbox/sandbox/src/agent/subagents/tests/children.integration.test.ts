@@ -1657,6 +1657,18 @@ describe("a child across a daemon restart", () => {
         expect(await files.list()).toMatchObject([{ state: "settled", briefRead: true }]);
     });
 
+    // 2026-12-26: a child 90 minutes in its wait for memory had no conversation yet, and the restart struck it off as gone.
+    it("still waiting for memory to open its conversation when the restart cut it starts again by itself", async () => {
+        const turns: TurnInput[] = [];
+        const known = registry();
+        const agents = unstubbed<Services["agents"]>("agents", { entry: (id: string) => (id === "sub-waiting" ? undefined : known.entry(id)) });
+        const { services, files, onFile } = await restartable(runtime(turns), { agents });
+        onFile("sub-waiting", { opened: false, briefRead: false });
+        await boot(services, files);
+        expect(await settled("sub-waiting")).toMatchObject({ matched: { status: "completed" } });
+        expect(prompts(turns)).toEqual(["Port the parser"]);
+    });
+
     it("refused for room before its first turn still opens on its brief when sent on after a restart", async () => {
         const turns: TurnInput[] = [];
         const { services, files, onFile } = await restartable(runtime(turns));

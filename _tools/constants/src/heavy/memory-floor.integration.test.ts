@@ -23,6 +23,8 @@ const short = (freeGib: number | undefined, over: Partial<RoomAnswer> = {}): Roo
 });
 const room: RoomAnswer = { ...short(9), verdict: "run" };
 const priced = { bytes: 14.5 * GIB, peakBytes: 12.6 * GIB, runs: 3, command: "cargo test --lib -p integra-render" };
+// The same command's answer: what it asks for is its price and the person's turn kept beside it.
+const measured = (freeGib: number | undefined, over: Partial<RoomAnswer> = {}): RoomAnswer => short(freeGib, { needBytes: 15.5 * GIB, priced, ...over });
 
 test("only a held command with less than a person's turn free is below the floor; an unmeasured sandbox never is", () => {
     expect(START_FLOOR_BYTES).toBe(PERSON_RESERVE_BYTES);
@@ -33,12 +35,15 @@ test.each<[what: string, answer: RoomAnswer, soon: string, atCeiling: string]>([
     ["admitted", room, "start", "start"],
     ["below the floor", short(0.5, { stuck: true }), "hold", "stop"],
     ["short, admitted work still running", short(3, { stuck: false }), "hold", "start"],
-    ["short, waiting no help", short(3, { stuck: true }), "start", "start"],
-    ["short, no daemon to say whether waiting helps", short(3), "start", "start"],
-    ["measured past what is free, waiting no help", short(8.3, { stuck: true, priced }), "stop", "stop"],
-    ["measured past what is free, admitted work still running", short(8.3, { stuck: false, priced }), "hold", "stop"],
-    ["measured, its peak free but not its margin", short(12.6, { stuck: true, priced }), "start", "start"],
-    ["an unmeasured sandbox", short(undefined, { priced }), "start", "start"],
+    ["short, waiting no help, and its price does not fit", short(6.9, { stuck: true }), "hold", "start"],
+    ["short of the person's turn alone, waiting no help", short(7, { stuck: true }), "start", "start"],
+    ["the same with no daemon to say whether waiting helps", short(7), "start", "start"],
+    ["the same with admitted work still running", short(7, { stuck: false }), "hold", "start"],
+    // (2026-12-26 19:44) Ten commands were started into a sandbox that spent 37% of its time waiting on memory.
+    ["everything here waiting on memory, whatever is free", short(20, { stuck: true, stalled: true }), "hold", "stop"],
+    ["measured past what is free", measured(8.3, { stuck: true }), "hold", "stop"],
+    ["measured, its peak free but not its margin", measured(12.6, { stuck: true }), "hold", "start"],
+    ["an unmeasured sandbox", measured(undefined), "start", "start"],
 ])("short of room, with time left and at the ceiling: %s", (_what, answer, soon, atCeiling) => {
     expect([shortDecision(answer, { last: false }), shortDecision(answer, { last: true })]).toEqual([soon, atCeiling]);
 });
@@ -81,7 +86,7 @@ describe("holding a command short of room", () => {
         expect(below.ended).toMatchObject({ notStarted: true, waitedMs: 270_000 });
         // The last ask says none follows, so the daemon decides rather than holds.
         expect(below.asked).toEqual([[60, false], [60, false], [30, true]]);
-        expect((await hold(short(8.3, { stuck: false, priced }), 300, [])).ended.notStarted).toBe(true);
+        expect((await hold(measured(8.3, { stuck: false }), 300, [])).ended.notStarted).toBe(true);
         expect((await hold(short(3, { stuck: false }), 300, [])).ended.notStarted).toBeUndefined();
     });
 
@@ -97,9 +102,10 @@ describe("holding a command short of room", () => {
     });
 });
 
-test("a command stopped for its measured peak is told how to make it fit, one below the floor only to try again", () => {
-    expect(notStartedWords("cargo", short(8.3, { priced }), 120_000)).toContain("`-j 2`");
-    expect(notStartedWords("cargo", short(0.1, { priced }), 120_000)).toContain("Run it again once memory is free");
+test("a command stopped for its measured peak is told how to make it fit, one below the floor or in a stall only to try again", () => {
+    expect(notStartedWords("cargo", measured(8.3), 120_000)).toContain("`-j 2`");
+    expect(notStartedWords("cargo", measured(0.1), 120_000)).toContain("0.1 GiB free");
+    expect(notStartedWords("cargo", short(20, { stalled: true }), 120_000)).toContain("still stalling on memory");
 });
 
 describe("on a machine", () => {
@@ -129,9 +135,9 @@ describe("on a machine", () => {
     // which the command's launcher sizes its jobs to.
     test.each<[what: string, answer: RoomAnswer, code: number, admitted: number]>([
         ["room", { ...room, waitedMs: 0 }, 0, 7],
-        ["short but above the floor", short(2), 0, 0],
+        ["short of the person's turn alone", short(7), 0, 0],
         ["started short by the daemon, into the room there is and not its whole price", short(3, { decision: "start", costBytes: 7 * GIB }), 0, 3],
-        ["measured past what is free, and stopped by the daemon", short(8.3, { decision: "stop", priced }), 75, 0],
+        ["measured past what is free, and stopped by the daemon", measured(8.3, { decision: "stop" }), 75, 0],
     ])("memory-room: %s", async (_what, answer, code, admitted) => {
         const socket = join(dir, "room.sock");
         const server: Server = createServer((_request, response) => response.end(JSON.stringify(answer)));

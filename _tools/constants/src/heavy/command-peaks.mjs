@@ -203,9 +203,9 @@ const cargoWords = (args) => {
     return ["cargo", subcommand, ...[...selectors].toSorted()].join(" ");
 };
 
-// Volatile pid suffix in `lsp diag`'s per-run changed-files tsconfig (`tsconfig.lsp-changed.1868932.json`), normalized
-// so consecutive runs share one peak record instead of minting a fresh one-sample key every time.
-const VOLATILE_TSCONFIG = /\btsconfig\.lsp-changed\.\d+\.json$/u;
+// An id drawn for one run (`lsp diag`'s build info, `intentic-lsp/state/<project>.<uuid>`), taken out of a word so the
+// runs of one command share one peak record instead of each starting its own.
+const RUN_ID = /[.-]?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu;
 
 /**
  * The words that say which command `argv` is (a line's words from `lineWords`, or a process's argv): its program and what
@@ -230,10 +230,7 @@ export const commandWords = (argv, root) => {
         return cargoWords(args).slice(0, MAX_CHARS);
     }
     const separator = args.indexOf("--");
-    const inRoot = (word) => {
-        const rel = root !== undefined && isAbsolute(word) && word.startsWith(`${root}/`) ? relative(root, word) : word;
-        return rel.replace(VOLATILE_TSCONFIG, "tsconfig.lsp-changed.json");
-    };
+    const inRoot = (word) => (root !== undefined && isAbsolute(word) && word.startsWith(`${root}/`) ? relative(root, word) : word).replace(RUN_ID, "");
     return [program, ...(separator === -1 ? args : args.slice(0, separator)).map(inRoot)].slice(0, MAX_WORDS).join(" ").slice(0, MAX_CHARS);
 };
 
@@ -417,26 +414,50 @@ export const namedSignature = (pid, key, command, { proc = "/proc" } = {}) => {
     return start === undefined ? undefined : { key, command, start };
 };
 
-// (2026-11-22, the shinobi-society audit) A COMMAND IS PRICED AT LEAST AT WHAT IT TOOK LAST TIME. A rule's price is a
-// guess by name: the owner's table priced every cargo command at 512 MiB (`targeted`), and `cargo test -p integra-render`
+// (2026-11-22, the shinobi-society audit) A COMMAND IS PRICED BY WHAT IT TOOK LAST TIME. A rule's price is a guess by
+// name: the owner's table priced every cargo command at 512 MiB (`targeted`), and `cargo test -p integra-render`
 // then ran a test binary that peaked at 7 to 13.5 GB, was admitted beside other work, and was killed by the memory guard,
 // again and again. The daemon measures what each queued command's process tree held at its peak
 // (system/resources/queue/peak-watch.ts) and keeps the last few runs of each command (the signature above says which
-// runs are one command), and the next run is priced at the larger of its rule's price and that peak with PEAK_MARGIN on
-// top: a margin, since one run's peak is not the most the command can take. Capped at `limitBytes`, what the sandbox
-// could ever hold, so one outlier never makes a command unrunnable: priced above what is free, it waits as any large
-// command does. A command never measured, and a smaller peak than its rule's price, leave the price as it was.
+// runs are one command), and the next run is priced at that peak with PEAK_MARGIN on top: a margin, since one run's peak
+// is not the most the command can take. Capped at `limitBytes`, what the sandbox could ever hold, so one outlier never
+// makes a command unrunnable: priced above what is free, it waits as any large command does.
+//
+// (2026-12-26) A SMALLER PEAK COUNTS TOO. The rule's price used to be the least a command could cost, so four test runs
+// measured at 112 to 441 MiB were each priced as a whole suite and held four and a half minutes, and the room kept for
+// work that just started came to a median 13 GiB, most of which nothing used. Of the 137 repeat runs measured here, each
+// priced by the runs before it, the larger of rule and peak held a mean 2.7 GiB and was outgrown by 4 in 100; the peak
+// alone, but never under half of its rule's price, held 2.1 GiB and was outgrown by 6. The half is for a run that found
+// everything built already, which measures nothing of the next. A command never measured is priced by its rule's others
+// (`familyCostBytes`).
 export const PEAK_MARGIN = 1.15;
+const LEAST_SHARE = 1 / 2;
 
-/** What a toolchain command is priced at: its rule's `configuredBytes`, or its learned `peakBytes` with the margin where that is more. */
+const priceOf = (configuredBytes, expectedBytes, limitBytes) =>
+    Math.max(Math.ceil(configuredBytes * LEAST_SHARE), Math.min(Math.ceil(expectedBytes), limitBytes ?? Number.POSITIVE_INFINITY));
+
+/** What a toolchain command is priced at: the peak its recent runs reached with the margin, or, never measured, its rule's `configuredBytes`. */
 export const learnedCostBytes = (configuredBytes, peakBytes, limitBytes) =>
-    peakBytes === undefined || !(peakBytes > 0)
-        ? configuredBytes
-        : Math.max(configuredBytes, Math.min(Math.ceil(peakBytes * PEAK_MARGIN), limitBytes ?? Number.POSITIVE_INFINITY));
+    peakBytes === undefined || !(peakBytes > 0) ? configuredBytes : priceOf(configuredBytes, peakBytes * PEAK_MARGIN, limitBytes);
+
+// (2026-12-26) A COMMAND'S FIRST RUN IS PRICED BY WHAT ITS RULE'S OTHER COMMANDS TOOK HERE. Three in four measured commands
+// ran once, so most runs were priced by name alone: a scoped `pnpm test`, 512 MiB by its rule, took more than that in half
+// of its runs and 1.1 GiB in one of four, while a cargo build, 7 GiB by its rule, never took more than 3. Of the first
+// runs of 222 commands, the rule's price was outgrown by 41 in 100 and the three-quarter peak of the rule's other commands
+// by 22, for 150 MiB more held on average. Few measured commands say nothing of the rest, so the rule's price stands until
+// this many were.
+const FAMILY_LEAST = 8;
+const FAMILY_QUANTILE = 0.75;
+
+/** What a command never measured is priced at, from the largest peak of each of its rule's measured commands (`peaks`): undefined while too few are. */
+export const familyCostBytes = (configuredBytes, peaks, limitBytes) =>
+    peaks.length < FAMILY_LEAST
+        ? undefined
+        : priceOf(configuredBytes, peaks.toSorted((left, right) => left - right)[Math.ceil(FAMILY_QUANTILE * peaks.length) - 1], limitBytes);
 
 const gib = (bytes) => `${(bytes / GIB).toFixed(1)} GiB`;
 
-/** Why a command is priced above its rule's price: `` `cargo test -p x` peaked at 9.7 GiB on its last run ``. */
+/** Why a command is priced as it is, not by its rule: `` `cargo test -p x` peaked at 9.7 GiB on its last run ``. */
 export const peakWords = (priced) =>
     `\`${priced.command}\` peaked at ${gib(priced.peakBytes)} ${priced.runs > 1 ? `over its last ${priced.runs} runs` : "on its last run"}`;
 

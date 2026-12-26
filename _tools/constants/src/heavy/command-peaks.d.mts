@@ -47,5 +47,6 @@ export const LEARNED_MIN_BYTES: number;
 export function lineSignature(line: string, cwd: string | undefined): CommandSignature | undefined;
 export const PEAK_MARGIN: number;
 export function learnedCostBytes(configuredBytes: number, peakBytes: number | undefined, limitBytes: number | undefined): number;
+export function familyCostBytes(configuredBytes: number, peaks: readonly number[], limitBytes: number | undefined): number | undefined;
 export function peakWords(priced: LearnedPrice): string;
 export function pricedWords(priced: LearnedPrice | undefined): string;

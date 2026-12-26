@@ -18,17 +18,19 @@ const QUEUE_SKIPPED_EXIT_CODE = 75;
 // Characters of an invocation a rule's regex runs against; bounds backtracking, since node has no regex timeout.
 const MATCH_LIMIT = 4096;
 
-// `vue-tsc` as the program, not a word joined to it (`check-vue-tsc`).
-const VUE_TSC = "(?<![-.])\\bvue-tsc\\b(?![-.])";
 // The two packages whose typecheck compiles the editor's whole source, by package name or by path.
 const EDITOR_PACKAGE = "(@intentic/(web|demo)|_editor/web|_site/demo)(?![-\\w])";
-// `vitest` or `jest` as the program that runs: itself (its bin name, or a path ending in it), or the bin a package
-// runner starts (`npx --yes vitest`, `pnpm --filter web exec vitest`, `pnpm vitest run`, `bunx jest`, `bun x vitest`,
-// `yarn jest`, `npm exec -- vitest`), each runner's flags and their values skipped. Never the word elsewhere in the
-// arguments: `rg vitest`, `npm view vitest` and `git log --grep jest` run neither, and matching the bare word anywhere
-// sent them to wait for the memory room.
+// A program that runs, by name: itself (its bin name, or a path ending in it), or the bin a package runner starts (`npx
+// --yes vitest`, `pnpm --filter web exec vitest`, `pnpm vitest run`, `bunx jest`, `bun x vitest`, `yarn jest`, `npm exec --
+// vitest`), each runner's flags and their values skipped. Never the word elsewhere in the arguments: `rg vitest`, `npm
+// view vitest` and `git log --grep jest` run neither, and matching the bare word anywhere sent them to wait for the memory
+// room. (2026-12-26) The type checkers and turbo still matched anywhere: `agents spawn` waited 87 s as a type checker for
+// naming one in its text, one of about 1,500 such waits in 19 days, and `pnpm exec oxlint …/check/x.ts` as a script.
 const RUNNER_FLAGS = "(\\s+-\\S+(\\s+[^-\\s]\\S*)?)*";
-const TEST_RUNNER = `^((\\S*/)?|(npx|bunx|pnpx)${RUNNER_FLAGS}\\s+|(pnpm|npm|yarn|bun)${RUNNER_FLAGS}\\s+((exec|x|dlx|run)${RUNNER_FLAGS}\\s+)?)(vitest|jest)(?![-.\\w])`;
+const runs = (programs) => `^((\\S*/)?|(npx|bunx|pnpx)${RUNNER_FLAGS}\\s+|(pnpm|npm|yarn|bun)${RUNNER_FLAGS}\\s+((exec|x|dlx|run)${RUNNER_FLAGS}\\s+)?)(${programs})(?![-.\\w])`;
+// A package manager's own script, or a program it executes with one of these as its first word (`pnpm exec vite build`).
+const HEAVY_WORD = "(?!-)[\\w:.-]*\\b(test|typecheck|verify|check|build)\\b[\\w:.-]*(?=\\s|$)";
+const PACKAGE_SCRIPT = `^(pnpm|npm|yarn|bun)${RUNNER_FLAGS}\\s+((workspace\\s+\\S+|workspaces\\s+foreach|run|run-script)${RUNNER_FLAGS}\\s+)*((exec|x|dlx)${RUNNER_FLAGS}\\s+\\S+\\s+)?${HEAVY_WORD}`;
 
 // The shipped rules and settings. Every rule is something measured pinning a sandbox, not merely slow.
 const SHIPPED_HEAVY_COMMANDS = Object.freeze({
@@ -88,25 +90,13 @@ const SHIPPED_HEAVY_COMMANDS = Object.freeze({
         // `nests`: judged again under a program that already holds a slot of a pool no `nests` rule names, so the
         // `vue-tsc` a `pnpm -r typecheck` or a repository verification starts still takes this lane (see matchInvocation
         // for why that cannot deadlock).
-        // - A changed-files check (`lsp diag` on a Vue package, _agent-tools/lsp/src/vue-check.ts) names the tsconfig it
-        //   writes, `tsconfig.lsp-changed.<pid>.json`, and is priced as what it loads (measured 2026-10-27: 1.0-3.9 GiB,
-        //   5-55 s). A lane of its own, two at once, so it never waits behind a full check's ten minutes; the memory gate
-        //   still prices each one.
         // - The program, or the package script, naming the editor or the demo: `vue-tsc -p tsconfig.app.json` (only the
         //   editor has one), `pnpm --filter @intentic/web typecheck`, `turbo run typecheck --filter=@intentic/demo`.
         //   Never two at once, not even after the wait, for the reason `repo-verify` gives.
         // - The same program or script run from inside either package, which its arguments cannot say (`cwd`).
         {
-            id: "vue-typecheck-changed",
-            pattern: `${VUE_TSC}.*\\btsconfig\\.lsp-changed\\b`,
-            pool: "vue-typecheck-changed",
-            limit: 2,
-            size: "scoped-typecheck",
-            nests: true,
-        },
-        {
             id: "editor-typecheck",
-            pattern: `${VUE_TSC}.*(\\btsconfig\\.app\\.json\\b|${EDITOR_PACKAGE})|^(pnpm|npm|yarn|bun|turbo)\\b(?=.*${EDITOR_PACKAGE})(?=.*\\btypecheck\\b)`,
+            pattern: `${runs("vue-tsc")}.*(\\btsconfig\\.app\\.json\\b|${EDITOR_PACKAGE})|^(pnpm|npm|yarn|bun|turbo)\\b(?=.*${EDITOR_PACKAGE})(?=.*\\stypecheck(?![-.\\w/]))`,
             pool: "vue-typecheck",
             limit: 1,
             size: "editor-typecheck",
@@ -115,7 +105,7 @@ const SHIPPED_HEAVY_COMMANDS = Object.freeze({
         },
         {
             id: "editor-typecheck-here",
-            pattern: `^${VUE_TSC}|^(pnpm|npm|yarn|bun)\\b.*\\btypecheck\\b`,
+            pattern: `${runs("vue-tsc")}|^(pnpm|npm|yarn|bun)\\b.*\\stypecheck(?![-.\\w/])`,
             cwd: "(^|/)(_editor/web|_site/demo)/?$",
             pool: "vue-typecheck",
             limit: 1,
@@ -123,11 +113,14 @@ const SHIPPED_HEAVY_COMMANDS = Object.freeze({
             nests: true,
             onDeadline: "skip",
         },
-        { id: "vitest", pattern: TEST_RUNNER },
+        // Bun's own test runner, and `suites`, which spreads a package's test files over a few of it: most runs name the
+        // files they are for, so four at once.
+        { id: "bun-test", pattern: `${runs("suites")}|^(\\S*/)?bun${RUNNER_FLAGS}\\s+test(?![-.:\\w])`, pool: "tests", limit: 4 },
+        { id: "vitest", pattern: runs("vitest|jest") },
         // A program's name joined to `.` or `-` is another word (`check-tsc`), not the program.
-        { id: "typechecker", pattern: "(?<![-.])\\b(tsc|tsgo|vue-tsc)\\b(?![-.])" },
-        { id: "turbo-fanout", pattern: "\\bturbo\\b.*\\brun\\b.*\\b(build|test|typecheck|check)\\b" },
-        { id: "package-script", pattern: "^(pnpm|npm|yarn|bun)\\b.*\\b(test|typecheck|verify|check|build)\\b" },
+        { id: "typechecker", pattern: runs("tsc|tsgo|vue-tsc") },
+        { id: "turbo-fanout", pattern: `${runs("turbo")}.*\\srun\\s.*\\b(?<![-./@])(build|test|typecheck|check)(?![-.\\w/])` },
+        { id: "package-script", pattern: PACKAGE_SCRIPT },
         // `parallel`: started through heavy-launch.cjs, which sets its jobs and test threads from the room it was given
         // unless the command or the project already chose them.
         { id: "cargo", pattern: "^cargo\\s+(\\+\\S+\\s+)?(build|test|check|clippy|bench|doc)\\b", size: "cargo-build", parallel: "cargo" },
@@ -152,9 +145,14 @@ const EARLIER_SHIPPED_RULES = Object.freeze([
     { id: "vitest", pattern: "(?<![-.])\\b(vitest|jest)\\b(?![-.])" },
     { id: "typechecker", pattern: "\\b(tsc|tsgo|vue-tsc)\\b" },
     { id: "typechecker", pattern: "(?<![-.])\\b(tsc|tsgo|vue-tsc)\\b(?![-.])" },
+    { id: "turbo-fanout", pattern: "\\bturbo\\b.*\\brun\\b.*\\b(build|test|typecheck|check)\\b" },
     { id: "turbo-fanout", pattern: "\\bturbo\\b[^&|;]*\\brun\\b[^&|;]*\\b(build|test|typecheck|check)\\b" },
     { id: "package-script", pattern: "\\b(pnpm|npm|yarn|bun)\\b[^&|;]*\\b(test|typecheck|verify|check|build)\\b" },
     { id: "package-script", pattern: "\\b(pnpm|npm|yarn|bun)\\b.*\\b(test|typecheck|verify|check|build)\\b" },
+    { id: "package-script", pattern: "^(pnpm|npm|yarn|bun)\\b.*\\b(test|typecheck|verify|check|build)\\b" },
+    // Added by hand before the shipped table had a rule for them, with the pool and limit it has now, and matching the
+    // word in any program's arguments.
+    { id: "bun-test", pattern: "\\bbun\\s+test\\b|(?<![-.])\\bsuites\\b(?![-.])", pool: "tests", limit: 4 },
 ]);
 
 const SETTING_KEYS = Object.freeze(["limit", "defaultPool", "waitSeconds", "memoryGateSeconds", "maxHoldSeconds", "onDeadline"]);
@@ -366,6 +364,14 @@ const scriptHit = (rule, paths) =>
 // rule did not pin its own pool or limit (an owner's override still wins).
 const TARGETED_TEST_POOL = "tests";
 const TARGETED_TEST_LIMIT = 4;
+// The rules a test run queues under, whose `targeted` runs are priced as such (sizeArgs).
+const TEST_RULES = Object.freeze(["bun-test", "vitest", "package-script"]);
+
+/**
+ * What a rule is matched against, from the program and the arguments it got. An argument with whitespace in it is text (a
+ * message, a prompt, a `-c` script whose own programs are judged as they start), never a word that says what runs.
+ */
+const invocationOf = (program, args) => [program, ...args.map((arg) => (/\s/u.test(arg) ? "…" : arg))].join(" ");
 
 // The rule a program's invocation falls under, with what the queue does with it; undefined for one that is not heavy.
 // `where.cwd` is the program's working directory, for a rule with a `cwd`; `where.paths` its arguments as absolute paths,
@@ -390,7 +396,7 @@ const matchInvocation = (invocation, config, report, where = {}) => {
         const targetedTest =
             rule.pool === undefined &&
             rule.limit === undefined &&
-            ["vitest", "package-script"].includes(rule.id) &&
+            TEST_RULES.includes(rule.id) &&
             targetedRun(text);
         const match = {
             id: rule.id,
@@ -453,7 +459,8 @@ const queueArgs = (match, config) => [
 // memory gate prices it as one worker over a few files (memory-room.mjs TARGETED_RUN_BYTES), not as a package's
 // suite: measured 2026-09-26..10-02, 2,147 of 2,463 test runs named their files, and the gate held them a median 6.4 s
 // for work that takes under one. A recursive or turbo fan-out is never targeted, whatever it names.
-const TEST_VERB = /^(test|vitest|jest|suites)$/u;
+// The runner by its name, or as node was asked to run it (`node …/bin/suites.mjs src/x`, how a peak's record names it).
+const TEST_VERB = /^(test|(vitest|jest|suites)(\.[cm]?js)?)$/u;
 const FAN_OUT = /^(-r|--recursive|turbo|--workspaces?|-ws)$/u;
 const PATHLIKE = /[/.]\p{L}|^\p{L}[\w-]*\.(test|spec)\b|\b(test|spec)s?\b/u;
 const targetedRun = (invocation) => {
@@ -492,7 +499,7 @@ const sizeArgs = (match, invocation) => {
     if (match.size !== undefined) {
         return ["--size", match.size];
     }
-    return ["vitest", "package-script"].includes(match.id) && targetedRun(invocation) ? ["--size", "targeted"] : [];
+    return TEST_RULES.includes(match.id) && targetedRun(invocation) ? ["--size", "targeted"] : [];
 };
 
 // Translate only known Cargo options. Unknown flags, aliases and help requests keep the original invocation.
@@ -546,6 +553,7 @@ module.exports = {
     EARLIER_SHIPPED_RULES,
     mergeHeavyRules,
     overridesOf,
+    invocationOf,
     matchInvocation,
     queueArgs,
     targetedRun,

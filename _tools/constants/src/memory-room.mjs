@@ -12,8 +12,8 @@ import { hostShortOf } from "./heavy/host-short.mjs";
 import { holdShort, notStartedWords, STUCK_MS, stuckWait, waitWords } from "./heavy/memory-floor.mjs";
 
 // The price a measured peak sets, and the line a held command is told (beside the floor's own), both part of this formula.
-export { commandSignature, LEARNED_MIN_BYTES, LEARNED_RULE, learnedCostBytes, lineSignature, lineWords, PEAK_MARGIN, peakWords } from "./heavy/command-peaks.mjs";
-export { EASED_BYTES, shortDecision, STUCK_MS, stuckWait, waitWords } from "./heavy/memory-floor.mjs";
+export { commandSignature, familyCostBytes, LEARNED_MIN_BYTES, LEARNED_RULE, learnedCostBytes, lineSignature, lineWords, PEAK_MARGIN, peakWords } from "./heavy/command-peaks.mjs";
+export { EASED_BYTES, fitsShort, shortDecision, STUCK_MS, stuckWait, waitWords } from "./heavy/memory-floor.mjs";
 
 const GIB = 1024 ** 3;
 const MIB = 1024 ** 2;
@@ -54,13 +54,9 @@ export const SIZE_BYTES = Object.freeze({
     // Admission estimate per slot: two fit the 18 GiB sandbox with headroom. Cargo's jobs still bound its fan-out.
     "cargo-build": 7 * GIB,
     // The editor's full typecheck, `vue-tsc` over `_editor/web`, or `_site/demo`'s, which compiles the same source:
-    // 6.8 GiB at its peak (measured 2026-10-26, cold and warm alike), under the 8 GiB heap its script gives it.
+    // 6.8 GiB at its peak (measured 2026-10-26, cold and warm alike), under the 8 GiB heap its script gives it. 7.6 GiB two
+    // months later (2026-12-26), which a sandbox that has run it once prices it by (heavy/command-peaks.mjs).
     "editor-typecheck": 7 * GIB,
-    // `lsp diag` on a Vue package: `vue-tsc` over the files a change touches and their direct importers
-    // (_agent-tools/lsp/src/vue-check.ts). Measured 2026-10-27 on `_editor/web`, no build info: 3.9 GiB at its peak for
-    // AgentsView.vue (1 changed file, 8 importers, about 1,800 files loaded), 2.0 GiB for ChatPermissionCard.vue; with
-    // the build info a run leaves, 2.4 and 1.0 GiB.
-    "scoped-typecheck": 4 * GIB,
 });
 
 // A price in MiB (`6144m`): what a project declares its own heavy command holds (heavy-rules.cjs classRules).
@@ -96,9 +92,21 @@ export const PERSON_RESERVE_BYTES = GIB;
 export const STALL_PERCENT = 20;
 // Percent of full avg60 at which it does: lower than STALL_PERCENT, since a minute's average has smoothed the spikes.
 export const STALL_SUSTAINED_PERCENT = 10;
+// Percent of full avg10 under which a stall is over, whatever the minute's average still remembers of it (2026-12-26): of
+// 97 stalls that week that fell under it, 8 were back within a minute, and the average alone held work for most of one.
+const STALL_OVER_PERCENT = 5;
 // Percent of io `full` avg10, and of avg60, at which work nobody is waiting on waits for the disk (the `disk` clause).
 const IO_STALL_PERCENT = 30;
 const IO_STALL_SUSTAINED_PERCENT = 20;
+/* THE DISK HOLDS ONLY WORK THAT MOVES MUCH OF IT (2026-12-26). It held every kind for 90 s and more (38 h in 19 days),
+   and most of what it held barely touches a disk. Read off each queued command's /proc io that evening: a cargo build
+   moved 2.9 GiB, a dependency install writes a node_modules, while a type check of the web editor moved 0.06 to 0.2 GiB
+   and a scoped test run 0.1 to 0.5; an agent turn's heavy commands each ask here on their own. Much of what saturated the
+   disk was memory running short: 40% of all bytes read since the container started were files evicted and read again,
+   which the memory clauses answer. So a saturated disk holds the rules named here and the daemon's own installs. */
+const DISK_WORK = Object.freeze(["cargo", "dependency-install"]);
+/** Whether a queued command moves enough of the disk to wait while it is saturated, by the rule that queued it. */
+export const movesDisk = (rule) => DISK_WORK.includes(rule);
 // The share of its swap limit past which swap counts as full, and the swapped pages count as used.
 const SWAP_FULL_SHARE = 0.9;
 export const RESERVATION_MS = 90_000;
@@ -108,6 +116,8 @@ export const ROOM_SOCKET = process.env.INTENTIC_ROOM_SOCKET ?? "/run/intentic/ro
 const CGROUP = "/sys/fs/cgroup";
 // The leaf the entrypoint puts everything but netd and the daemon in, and bounds below the sandbox's cap (workloadWalls).
 const WORKLOAD = `${CGROUP}/workload`;
+// The smallest free block free page reporting hands back to the machine under a VM, as a power of two of pages.
+const REPORTING_ORDER = "/sys/module/page_reporting/parameters/page_reporting_order";
 // Every file the reading is made of, for a caller that reads them itself (the daemon, asynchronously).
 export const READING_FILES = Object.freeze([
     `${CGROUP}/memory.high`,
@@ -127,6 +137,8 @@ export const READING_FILES = Object.freeze([
     "/proc/meminfo",
     "/proc/pressure/memory",
     "/proc/pressure/io",
+    "/proc/buddyinfo",
+    REPORTING_ORDER,
 ]);
 
 const numeric = (text) => {
@@ -158,6 +170,19 @@ const kib = (fields, key) => (fields[key] === undefined ? undefined : fields[key
 const stallOf = (read, resource) => {
     const text = [read(`${CGROUP}/${resource}.pressure`), read(`/proc/pressure/${resource}`)].find((file) => fullAvg(file, "avg10") !== undefined);
     return { recent: fullAvg(text, "avg10") ?? 0, sustained: fullAvg(text, "avg60") ?? 0 };
+};
+
+// What this kernel has free in blocks free page reporting has handed back, or is about to, to the machine under the VM:
+// what work in here would take from that machine first (heavy/host-short.mjs). The machine's agent works it out the same
+// way from outside, minutes apart. Undefined where the kernel reports no pages, or does not say.
+const PAGE_BYTES = 4096;
+const reportableOf = (read) => {
+    const order = numeric(read(REPORTING_ORDER));
+    // `Node 0, zone   Normal  157793  78326 …`: the free blocks of each order, 0 first.
+    const zones = [...(read("/proc/buddyinfo") ?? "").matchAll(/^Node\s+\d+,\s+zone\s+\S+((?:\s+\d+)+)\s*$/gmu)].map(([, counts]) => counts.trim().split(/\s+/u).map(Number));
+    return order === undefined || zones.every((counts) => order >= counts.length)
+        ? undefined
+        : zones.reduce((sum, counts) => sum + counts.reduce((zone, blocks, at) => zone + (at < order ? 0 : blocks * 2 ** at), 0), 0) * PAGE_BYTES;
 };
 
 // A cgroup's working set (memory.current less the inactive file cache the kernel reclaims first) and its swap, or
@@ -248,6 +273,7 @@ export const readingFrom = (read) => {
         ioStallPercent: disk.recent,
         ioStallSustainedPercent: disk.sustained,
         oomKills: keyed(read(`${CGROUP}/memory.events`)).oom_kill,
+        reportableBytes: reportableOf(read),
     };
 };
 
@@ -288,11 +314,12 @@ export const needBytes = (workload, attended, size, costBytes, reserve = !attend
  * The verdict for one more of `workload`: `run`, or, when the sandbox is short, `refuse` for work a person is waiting
  * on (they are told, and decide) and `wait` for work nobody is (it is held until there is room). `reservedBytes` is what
  * other admissions still hold off the reading. `reserve` false lets work that waits leave no person's turn free beside
- * it: a child of a turn a person is watching, whom it already serves. An unmeasurable sandbox has no opinion, and runs.
+ * it: a child of a turn a person is watching, whom it already serves. `movesDisk` says the work reads and writes enough
+ * to answer to a saturated disk (DISK_WORK). An unmeasurable sandbox has no opinion, and runs.
  */
-export const judge = (reading, { workload, attended, reservedBytes = 0, size, costBytes, reserve }) => {
+export const judge = (reading, { workload, attended, reservedBytes = 0, size, costBytes, reserve, movesDisk: usesDisk = false }) => {
     const need = needBytes(workload, attended, size, costBytes, reserve);
-    const { limitBytes, usedBytes, swapBytes, stallPercent, availableBytes } = reading;
+    const { limitBytes, usedBytes, swapBytes, stallPercent, availableBytes, othersTookBytes = 0 } = reading;
     const stallSustainedPercent = reading.stallSustainedPercent ?? 0;
     const unreserved = freeBytesOf(reading);
     const counted = countedBytesOf(reading);
@@ -315,12 +342,12 @@ export const judge = (reading, { workload, attended, reservedBytes = 0, size, co
     });
     // PSI is the sandbox's own only under a cgroup; at the root it is the machine's, and still the one there is.
     if (stallPercent >= STALL_PERCENT) {
-        return shortOf(`The sandbox is short of memory: for ${Math.round(stallPercent)}% of the last ten seconds, everything in it was waiting on memory`);
+        return { ...shortOf(`The sandbox is short of memory: for ${Math.round(stallPercent)}% of the last ten seconds, everything in it was waiting on memory`), stalled: true };
     }
-    if (stallSustainedPercent >= STALL_SUSTAINED_PERCENT) {
-        return shortOf(`The sandbox is short of memory: for ${Math.round(stallSustainedPercent)}% of the last minute, everything in it was waiting on memory`);
+    if (stallSustainedPercent >= STALL_SUSTAINED_PERCENT && stallPercent >= STALL_OVER_PERCENT) {
+        return { ...shortOf(`The sandbox is short of memory: for ${Math.round(stallSustainedPercent)}% of the last minute, everything in it was waiting on memory`), stalled: true };
     }
-    const disk = attended ? undefined : diskStalled(reading);
+    const disk = attended || !usesDisk ? undefined : diskStalled(reading);
     if (disk !== undefined) {
         return { ...shortOf(disk), disk: true };
     }
@@ -330,8 +357,9 @@ export const judge = (reading, { workload, attended, reservedBytes = 0, size, co
     // Named, or a sandbox reading 3 GiB free would seem to refuse work that needs 2.
     const held = reservedBytes > 0 ? `, and ${gib(reservedBytes)} held for work that just started` : "";
     // The machine, not the sandbox's own limit, is what ran out: saying "9 of 16 GiB used" would read as a wrong refusal.
-    if (availableBytes !== undefined && availableBytes < limitBytes - counted) {
-        return shortOf(`Sandbox memory is low: the machine it runs on has ${gib(availableBytes)} available${held}`);
+    if (availableBytes !== undefined && availableBytes - othersTookBytes < limitBytes - counted) {
+        const others = othersTookBytes > 0 ? `, ${gib(othersTookBytes)} of it kept for other work there, which took that much in the last two minutes` : "";
+        return shortOf(`Sandbox memory is low: the machine it runs on has ${gib(availableBytes)} available${others}${held}`);
     }
     // Resident and swapped are named apart once paging starts: the limit bounds resident pages only, so their sum can
     // exceed it, and "19.2 GiB of 16.0 GiB used" reads as a bug. Free is counted against the resident part alone, until
@@ -345,7 +373,9 @@ export const judge = (reading, { workload, attended, reservedBytes = 0, size, co
 
 // The verdict that holds work nobody waits on for the host, or undefined while the host has room for it (hostShortOf).
 const hostWait = (reading, { workload, attended, reservedBytes, size, costBytes }, need, unreserved) => {
-    const diagnosis = attended ? undefined : hostShortOf(reading.host, costBytes ?? costBytesOf(workload, size), reservedBytes);
+    const diagnosis = attended
+        ? undefined
+        : hostShortOf(reading.host, costBytes ?? costBytesOf(workload, size), reservedBytes, { reportableBytes: reading.reportableBytes, floorOnly: workload === "agentRuntime" });
     return diagnosis === undefined
         ? undefined
         : { verdict: "wait", needBytes: need, freeBytes: unreserved === undefined ? undefined : Math.max(0, unreserved - reservedBytes), reservedBytes, diagnosis, host: true };
@@ -365,13 +395,14 @@ const diskStalled = (reading) => {
 
 /**
  * Free memory as the formula counts it (the limit less what counts against it: the resident part, and swap too once swap
- * is full), or undefined where nothing bounds or measures it.
+ * is full), never more than the machine has available past what others on it are taking (`othersTookBytes`), or undefined
+ * where nothing bounds or measures it.
  */
 export const freeBytesOf = (reading) => {
     const counted = countedBytesOf(reading);
     return reading.limitBytes === undefined || counted === undefined
         ? undefined
-        : Math.max(0, Math.min(reading.limitBytes - counted, reading.availableBytes ?? Number.POSITIVE_INFINITY));
+        : Math.max(0, Math.min(reading.limitBytes - counted, (reading.availableBytes ?? Number.POSITIVE_INFINITY) - (reading.othersTookBytes ?? 0)));
 };
 
 // ---- asking the daemon, with the formula itself as the fallback ----
@@ -400,7 +431,7 @@ const getJson = (socketPath, path, timeoutMs) =>
 
 // `start` is the pid's start, by which the daemon finds that process in its own pid namespace to measure it; `last` says no
 // ask follows this one, so a command still short at its end is started or given up (`shortDecision`), never held.
-const askSocket = (workload, waitSeconds, label, socketPath, size, pid, signature, last) => {
+const askSocket = (workload, waitSeconds, label, socketPath, size, pid, signature, lane, last) => {
     const query = new URLSearchParams({ class: workload, wait: String(waitSeconds), label });
     if (last) {
         query.set("last", "1");
@@ -410,6 +441,10 @@ const askSocket = (workload, waitSeconds, label, socketPath, size, pid, signatur
     }
     if (pid !== undefined) {
         query.set("pid", String(pid));
+    }
+    if (lane !== undefined) {
+        query.set("pool", lane.pool);
+        query.set("limit", String(lane.limit));
     }
     if (signature !== undefined) {
         query.set("key", signature.key);
@@ -453,7 +488,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * same formula over the same files, polled every `intervalMs`. Never throws: every failure is an answer of `run`.
  * `size` prices a toolchain command by its named shape (SIZE_BYTES: `targeted` for one aimed at named files); `pid` is the process the
  * admitted work runs as, whose exit hands its reservation back at once instead of after RESERVATION_MS. `signature` names the
- * command it runs (queuedSignature), which the daemon prices by its measured peak; the formula alone learns nothing. `last`
+ * command it runs (queuedSignature), which the daemon prices by its measured peak; the formula alone learns nothing. `lane`
+ * is the pool it takes a slot in once admitted, and how many of it run at once, so the daemon counts what it holds from then.
+ * `last`
  * says no ask follows this one: the daemon then decides a command still short `start` or `stop` (`decision`), never `hold`.
  */
 export const askRoom = async ({
@@ -466,15 +503,17 @@ export const askRoom = async ({
     size,
     pid,
     signature,
+    lane,
     stuckMs = STUCK_MS,
     last = false,
 } = {}) => {
-    const answered = await askSocket(workload, waitSeconds, label, socketPath, size, pid, signature, last);
+    const answered = await askSocket(workload, waitSeconds, label, socketPath, size, pid, signature, lane, last);
     if (answered !== undefined) {
         return { ...answered, source: "daemon" };
     }
     const startedAt = Date.now();
-    let verdict = judge(read(), { workload, attended: false, size });
+    const asked = { workload, attended: false, size, movesDisk: movesDisk(label) };
+    let verdict = judge(read(), asked);
     const waitedFor = verdict.diagnosis;
     const stuck = stuckWait({ stuckMs });
     let gaveUp = false;
@@ -484,7 +523,7 @@ export const askRoom = async ({
             break;
         }
         await sleep(intervalMs);
-        verdict = judge(read(), { workload, attended: false, size });
+        verdict = judge(read(), asked);
     }
     const answer = { ...verdict, waitedMs: Date.now() - startedAt, source: "formula" };
     if (waitedFor !== undefined) {
@@ -501,12 +540,15 @@ const askedOf = (option) => {
     const label = option("label", "command");
     const number = Number(option("pid", ""));
     const pid = Number.isInteger(number) && number > 1 ? number : undefined;
+    const pool = option("pool", "");
+    const limit = Number(option("limit", ""));
     return {
         workload: option("class", "toolchain"),
         label,
         intervalMs: Math.max(50, Number(option("interval-ms", "5000")) || 5000),
         size: isRoomSize(option("size", "")) ? option("size", "") : undefined,
         pid,
+        lane: pool !== "" && Number.isInteger(limit) && limit > 0 ? { pool, limit } : undefined,
         signature: pid === undefined ? undefined : (namedSignature(pid, option("key", undefined), option("command", undefined)) ?? queuedSignature(pid, label)),
     };
 };
@@ -525,7 +567,7 @@ const admittedBytes = (answer, asked) => {
 };
 
 // `memory-room --class toolchain --wait 120 [--ceiling 900] --label NAME [--size targeted|cargo-build|6144m|…] [--pid PID]
-// [--key K --command C] [--admitted]` holds a command until there is room, saying why it waited (`--key`/`--command` name
+// [--key K --command C] [--pool NAME --limit N] [--admitted]` holds a command until there is room, saying why it waited (`--key`/`--command` name
 // what queue-run's argv cannot: an agent's queued line). Short of room when `--wait` ends, it goes on holding while waiting
 // can still help, up to `--ceiling`; then it starts with what there is, or, below the floor or known to be killed if it
 // starts (heavy/memory-floor.mjs `shortDecision`), exits 75 so the command is not started. Every other outcome exits 0: a

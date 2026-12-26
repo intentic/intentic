@@ -21,6 +21,14 @@
 // hold while waiting can still help, up to the ceiling; start short only a command priced by its rule (a guess by name),
 // whose parallelism the queue sizes to what is free (cargo, heavy-launch.cjs); and never start a command measured to
 // need more than is free: it is not started, told how to make it fit (fewer jobs, a narrower command, another machine).
+//
+// (2026-12-26) "STARTED ANYWAY" WAS A HERD. 1,268 waits in 19 days ended "waiting longer would not help", and in the hour
+// the sandbox ran out of memory they ended together: at 19:24:17 eight commands priced at 15.5 GiB started at one look, at
+// 19:32:34 about ten, and at 19:44:02 ten more were promised 10 GiB out of 5.6 GiB free while everything in the sandbox
+// had been waiting on memory for 37% of the time. Each was judged on the free memory of the same look, none on what the
+// one before it had just been given, and a stall did not count against starting at all. Now a wait that cannot help ends
+// early only for a command its price fits, the daemon judges it again after the claims made since the look
+// (room-wait-queue.ts `holdFor`), and nothing starts into a stall.
 import { readdirSync, readFileSync } from "node:fs";
 import { peakWords, pricedWords } from "./command-peaks.mjs";
 
@@ -81,26 +89,32 @@ export const belowFloor = (answer) => answer.verdict !== "run" && answer.freeByt
 const knownKill = (answer) =>
     answer.verdict !== "run" && answer.priced !== undefined && answer.freeBytes !== undefined && answer.freeBytes < answer.priced.peakBytes;
 
+/** Whether nothing may start short on this answer, whatever its size: below the floor, or everything here waiting on memory. */
+const shut = (answer) => belowFloor(answer) || (answer.verdict !== "run" && answer.stalled === true);
+
+/**
+ * Whether a command held short would fit what is free by its price alone (its need without the person's turn kept beside
+ * it), nothing being shut: what lets a wait that cannot help end early, a machine under the sandbox being what is short.
+ */
+export const fitsShort = (answer) =>
+    answer.freeBytes === undefined || (!shut(answer) && answer.freeBytes >= (answer.needBytes ?? 0) - START_FLOOR_BYTES);
+
 /**
  * What a command held short of room does once a wait for it ends (`last`: no time is left before its ceiling):
- * - `hold`, asked again: below the floor until the ceiling; above it while waiting can still help (`stuck === false`, the
- *   daemon's word: work it admitted is still running or reserved, or the shortage is easing);
- * - `stop`, not started (exit 75): below the floor at the ceiling, or known to be killed (`knownKill`) once waiting cannot
- *   help or the ceiling is reached;
- * - `start` with what there is: anything else, its jobs sized to it. `stuck` absent (no daemon, or an older one) is no
- *   evidence that waiting helps. An unmeasured sandbox has no opinion, and starts.
+ * - `start` with what there is: before the ceiling only where waiting cannot help and its price fits (`fitsShort`); at
+ *   the ceiling, any command not known to be killed, its jobs sized to what is free. `stuck` absent (no daemon, or an
+ *   older one) is no evidence that waiting helps. An unmeasured sandbox has no opinion, and starts;
+ * - `stop`, not started (exit 75), at the ceiling only: below the floor, in a stall, or known to be killed (`knownKill`);
+ * - `hold`, asked again: anything else.
  */
 export const shortDecision = (answer, { last }) => {
     if (answer.verdict === "run" || answer.freeBytes === undefined) {
         return "start";
     }
-    if (belowFloor(answer)) {
-        return last ? "stop" : "hold";
+    if (last) {
+        return shut(answer) || knownKill(answer) ? "stop" : "start";
     }
-    if (answer.stuck === false && !last) {
-        return "hold";
-    }
-    return knownKill(answer) ? "stop" : "start";
+    return answer.stuck !== false && fitsShort(answer) ? "start" : "hold";
 };
 
 const read = (path) => {
@@ -165,11 +179,17 @@ const shortWords = (label, answer, { waitedMs, ceilingMs, biggest = [] }) => {
     const still = answer.diagnosis === undefined ? "" : ` (${answer.diagnosis})`;
     const priced = answer.priced === undefined ? "" : `, since ${peakWords(answer.priced)}`;
     const running = answer.running ?? 0;
-    const waits = running > 0 ? `${runningWords(running)}, and their memory comes back as they end.` : "Memory is still coming free.";
+    // Held for a stall or for the machine under the sandbox, it may have all the free memory it asks for.
+    const short = (answer.freeBytes ?? 0) < (answer.needBytes ?? 0) ? `, short of the ${gib(answer.needBytes)} it asks for${priced}` : "";
+    const waits = running > 0 ? ` ${runningWords(running)}, and their memory comes back as they end.` : "";
     const left = minutes(Math.max(0, ceilingMs - waitedMs));
-    const then = knownKill(answer) ? `gives up without starting in ${left}, since started short it would be killed` : `starts with what there is in ${left}`;
+    const then = knownKill(answer)
+        ? `gives up without starting in ${left}, since started short it would be killed`
+        : answer.stalled === true
+          ? `gives up without starting in ${left} if memory is still stalling then`
+          : `starts with what there is in ${left}`;
     return (
-        `[memory-room] ${label}: holding it: ${gib(answer.freeBytes ?? 0)} free${still}, short of the ${gib(answer.needBytes ?? 0)} it asks for${priced}. ${waits} ` +
+        `[memory-room] ${label}: holding it: ${gib(answer.freeBytes ?? 0)} free${still}${short}.${waits} ` +
         `It starts by itself once there is room, and ${then}.${biggestWords(biggest)}`
     );
 };
@@ -207,7 +227,7 @@ const FIT_WORDS =
     "narrow it (`-p <crate>`, `--lib`, `--test <name>`): such a run is a command of its own, priced by what it takes. Or stop a background " +
     "job or server of yours that holds memory, or send it to one of the owner's machines with `remote-run -- <command>` if one is connected.";
 
-/** What a command given up without starting is told: below the floor at its ceiling, or known to be killed if it started. */
+/** What a command given up without starting is told: below the floor or in a stall at its ceiling, or known to be killed if it started. */
 export const notStartedWords = (label, answer, waitedMs) => {
     const still = answer.diagnosis === undefined ? "" : ` (${answer.diagnosis})`;
     if (!belowFloor(answer) && knownKill(answer)) {
@@ -219,10 +239,10 @@ export const notStartedWords = (label, answer, waitedMs) => {
             `Started now it would be killed for memory, and could take other work with it. ${FIT_WORDS}`
         );
     }
-    return (
-        `[memory-room] ${label}: not started: after ${minutes(waitedMs)} the sandbox still had ${gib(answer.freeBytes ?? 0)} free, under the ` +
-        `${gib(START_FLOOR_BYTES)} a heavy command needs to start without being killed${still}. Run it again once memory is free.`
-    );
+    const now = belowFloor(answer)
+        ? `the sandbox still had ${gib(answer.freeBytes ?? 0)} free, under the ${gib(START_FLOOR_BYTES)} a heavy command needs to start without being killed`
+        : "the sandbox was still stalling on memory";
+    return `[memory-room] ${label}: not started: after ${minutes(waitedMs)} ${now}${still}. Run it again once memory is free.`;
 };
 
 /**

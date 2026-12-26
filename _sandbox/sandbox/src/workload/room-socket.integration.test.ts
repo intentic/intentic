@@ -79,11 +79,11 @@ test("a wait asked over the socket is held there until the room comes", async ()
 // 2026-11-17, the shinobi-society audit: waits sat out their two minutes and printed only how much was free.
 test("a wait over the socket that cannot help is given up early, with why it waited and what is still short", async () => {
     let at = 0;
-    const budget = createResourceBudget({ read: async () => box(10, 9.9), sampleMs: 0, waitIntervalMs: 1, now: () => (at += 1_100) });
+    const budget = createResourceBudget({ read: async () => box(10, 8.5), sampleMs: 0, waitIntervalMs: 1, now: () => (at += 1_100) });
     const socketPath = await serve(budget);
     const asked = await askRoom({ workload: "toolchain", waitSeconds: 600, socketPath });
-    const short = "Sandbox memory is low: 9.9 GiB of 10.0 GiB used";
-    expect(asked).toMatchObject({ verdict: "refuse", source: "daemon", stuck: true, diagnosis: short, waitedFor: short });
+    const short = "Sandbox memory is low: 8.5 GiB of 10.0 GiB used";
+    expect(asked).toMatchObject({ verdict: "refuse", source: "daemon", stuck: true, decision: "start", diagnosis: short, waitedFor: short });
     expect(asked.waitedMs).toBeLessThan(600_000);
 });
 
@@ -104,8 +104,9 @@ const SIGNATURE = { key: KEY, command: COMMAND, start: 10 };
 
 // Learned peaks from a table, every process found where it was named, run under the parents `parents` lists (none
 // otherwise), and nothing measured.
-const knownPeaks = (peakBytes: Record<string, number>, parents: ReadonlyMap<number, readonly number[]> = new Map()): CommandPeaks => ({
+const knownPeaks = (peakBytes: Record<string, number>, parents: ReadonlyMap<number, readonly number[]> = new Map(), family: readonly number[] = []): CommandPeaks => ({
     learned: async (key) => (peakBytes[key] === undefined ? undefined : { command: COMMAND, peakBytes: peakBytes[key], runs: 2 }),
+    family: async () => family,
     resolve: async (pid) => pid,
     ancestors: async (pid) => parents.get(pid) ?? [],
     watch: async () => undefined,
@@ -121,16 +122,25 @@ test("a command measured heavier than its rule's price is held at its peak with 
     expect((await budget.snapshot()).reservedBytes).toBe(priced);
 });
 
-test("a command never measured, or measured lighter than its rule, is priced exactly as before", async () => {
+// (2026-12-26) Four test runs measured at 112 to 441 MiB waited four and a half minutes, each priced as a whole suite.
+test("a command never measured is priced by its rule, one measured lighter by what it took", async () => {
     const budget = budgetOn(box(16, 4));
     const socketPath = await serve(budget, knownPeaks({ "cargo @shinobi-society: cargo build": 3 * GIB }));
     const unmeasured = await askRoom({ workload: "toolchain", waitSeconds: 0, socketPath, size: "targeted", signature: SIGNATURE });
     expect(unmeasured).toMatchObject({ verdict: "run", costBytes: 512 * MIB });
     expect(unmeasured.priced).toBeUndefined();
     const lighter = await askRoom({ workload: "toolchain", waitSeconds: 0, socketPath, size: "cargo-build", signature: { ...SIGNATURE, key: "cargo @shinobi-society: cargo build" } });
-    expect(lighter).toMatchObject({ verdict: "run", costBytes: 7 * GIB });
-    expect(lighter.priced).toBeUndefined();
-    expect((await budget.snapshot()).reservedBytes).toBe(512 * MIB + 7 * GIB);
+    expect(lighter).toMatchObject({ verdict: "run", costBytes: 3.5 * GIB, priced: { bytes: 3.5 * GIB, peakBytes: 3 * GIB } });
+    expect((await budget.snapshot()).reservedBytes).toBe(4 * GIB);
+});
+
+test("a command never measured is priced by what its rule's others took, once enough of them are", async () => {
+    const others = [0.6, 0.7, 0.8, 0.9, 1, 1.25, 3, 5].map((gib) => gib * GIB);
+    const socketPath = await serve(budgetOn(box(16, 4)), knownPeaks({}, new Map(), others));
+    const asked = await askRoom({ workload: "toolchain", waitSeconds: 0, socketPath, size: "targeted", signature: SIGNATURE });
+    expect(asked).toMatchObject({ verdict: "run", costBytes: 1.25 * GIB });
+    // A guess still, if a better one: never said to be what this command took, nor a reason not to start it.
+    expect(asked.priced).toBeUndefined();
 });
 
 test("a peak past what the sandbox could hold prices the command at the sandbox's limit, where it waits like any large one", async () => {
@@ -145,7 +155,7 @@ test("a command priced by its measured peak is not given up early on: it waits o
     const peaks = knownPeaks({ [KEY]: 9.7 * GIB });
     const ask = (socketPath: string, waitSeconds: number) => askRoom({ workload: "toolchain", waitSeconds, socketPath, size: "targeted", signature: SIGNATURE });
     const short = await ask(await serve(roomAfter(box(18, 14), box(18, 2), 1_000), peaks), 120);
-    expect(short).toMatchObject({ verdict: "refuse", source: "daemon", stuck: true, running: 0, decision: "stop" });
+    expect(short).toMatchObject({ verdict: "refuse", source: "daemon", stuck: true, running: 0, decision: "hold" });
     expect(short.waitedMs).toBeGreaterThanOrEqual(120_000);
     await socket?.close();
     // Room past the moment a wait that cannot help is given up.
@@ -235,7 +245,7 @@ test("a command measured at 12.6 GiB is not started into 8.3 GiB free: not at it
     const socketPath = await serve(budget, knownPeaks({ [KEY]: 12.6 * GIB }));
     live.add(700);
     const alone = await askRoom({ workload: "toolchain", waitSeconds: 120, socketPath, size: "targeted", pid: 700, signature: SIGNATURE });
-    expect(alone).toMatchObject({ verdict: "refuse", stuck: true, running: 0, decision: "stop", priced: { peakBytes: 12.6 * GIB } });
+    expect(alone).toMatchObject({ verdict: "refuse", stuck: true, running: 0, decision: "hold", priced: { peakBytes: 12.6 * GIB } });
     expect(alone.freeBytes).toBeCloseTo(8.3 * GIB, -6);
     // Beside a build still running, its reservation absorbed, it is held while that may end, and at its ceiling is still
     // not started.
@@ -250,16 +260,30 @@ test("a command measured at 12.6 GiB is not started into 8.3 GiB free: not at it
     expect(atCeiling.freeBytes).toBeCloseTo(8.3 * GIB, -6);
 });
 
+// (2026-12-26 19:24:17) Eight commands priced at 15.5 GiB started "anyway" at one look, each judged on that look's memory.
 test("commands whose waits end short together do not all start into one room: the first holds its price, and the rest wait on it", async () => {
-    const { budget, live } = shinobi(() => box(18, 12));
+    const { budget, live } = shinobi(() => box(18, 16.5));
     const socketPath = await serve(budget, knownPeaks({}));
-    live.add(601);
-    live.add(602);
-    const ask = (pid: number) => askRoom({ workload: "toolchain", waitSeconds: 600, socketPath, size: "cargo-build", pid, signature: { ...SIGNATURE, key: `k${pid}`, start: pid } });
-    const [one, two] = await Promise.all([ask(601), ask(602)]);
-    expect([one.decision, two.decision].toSorted()).toEqual(["hold", "start"]);
-    // The one started short is running admitted work, which the other now waits on.
-    expect([one, two].find((answer) => answer.decision === "hold")).toMatchObject({ stuck: false, running: 1 });
+    const pids = Array.from({ length: 8 }, (_, index) => 601 + index);
+    for (const pid of pids) {
+        live.add(pid);
+    }
+    const answers = await Promise.all(pids.map((pid) => askRoom({ workload: "toolchain", waitSeconds: 600, socketPath, pid, signature: { ...SIGNATURE, key: `k${pid}`, start: pid } })));
+    expect(answers.filter((answer) => answer.decision === "start")).toHaveLength(1);
+    // The one started short is running admitted work, which the others now wait on.
+    const held = answers.filter((answer) => answer.decision === "hold");
+    expect(held).toHaveLength(7);
+    for (const answer of held) {
+        expect(answer).toMatchObject({ stuck: false, running: 1 });
+    }
+});
+
+// (2026-12-26 19:44:02) Ten commands were promised 10 GiB while everything here had waited on memory 37% of the time.
+test("nothing starts into a stall, however much is free: held while there is time, not started at its ceiling", async () => {
+    const socketPath = await serve(shinobi(() => ({ ...box(42, 20), stallPercent: 37 })).budget, knownPeaks({}));
+    const ask = (last: boolean) => askRoom({ workload: "toolchain", waitSeconds: 60, socketPath, size: "targeted", last });
+    expect(await ask(false)).toMatchObject({ verdict: "refuse", stalled: true, decision: "hold" });
+    expect(await ask(true)).toMatchObject({ verdict: "refuse", stalled: true, decision: "stop" });
 });
 
 test("work a command runs under is never what it waits on: it cannot end before the command does", async () => {
@@ -270,8 +294,8 @@ test("work a command runs under is never what it waits on: it cannot end before 
     // A `pnpm -r typecheck` admitted and grown, whose `vue-tsc` queues for room again, two processes down.
     live.add(500);
     expect((await budget.admit({ workload: "toolchain", attended: false, where: "local", size: "cargo-build", pid: 500 })).verdict).toBe("run");
-    reading = box(18, 11);
     live.add(600);
+    reading = box(18, 10.5);
     parents.set(600, [550, 500, 400]);
     const nested = await askRoom({ workload: "toolchain", waitSeconds: 600, socketPath, size: "editor-typecheck", pid: 600, signature: { ...SIGNATURE, key: "v", start: 3 } });
     expect(nested).toMatchObject({ stuck: true, running: 0, decision: "start" });

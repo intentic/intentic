@@ -325,7 +325,7 @@ const stubGate = async (script: string): Promise<string> => {
     return bin;
 };
 
-test("the gate is told the pid the command runs as and the rule's size by name; a size that is not one word is dropped", async () => {
+test("the gate is told the pid the command runs as, the slot it takes next and the rule's size by name; a size that is not one word is dropped", async () => {
     const queue = await dir();
     const seen = join(queue, "gate-args");
     const bin = await stubGate(`echo "$@" >> ${seen}`);
@@ -334,13 +334,11 @@ test("the gate is told the pid the command runs as and the rule's size by name; 
     // Every name is passed on, the editor's lane included: memory-room knows the prices and gives any other name the
     // class's, so this list is never a second copy of SIZE_BYTES.
     await queueRun(queue, ["--pool", "p", "--limit", "1", "--memory-gate", "7", "--size", "editor-typecheck"], "true", bin);
-    await queueRun(queue, ["--pool", "p", "--limit", "1", "--memory-gate", "7", "--size", "scoped-typecheck"], "true", bin);
     await queueRun(queue, ["--pool", "p", "--limit", "1", "--memory-gate", "7", "--size", "Huge size;"], "true", bin);
-    const [targeted, editor, scoped, malformed] = (await readFile(seen, "utf8")).trim().split("\n");
-    expect(targeted).toBe(`--class toolchain --wait 7 --ceiling 900 --label command --pid ${pid} --admitted --size targeted`);
-    expect(editor).toMatch(/--pid \d+ --admitted --size editor-typecheck$/u);
-    expect(scoped).toMatch(/--pid \d+ --admitted --size scoped-typecheck$/u);
-    expect(malformed).toMatch(/--pid \d+ --admitted$/u);
+    const [targeted, editor, malformed] = (await readFile(seen, "utf8")).trim().split("\n");
+    expect(targeted).toBe(`--class toolchain --wait 7 --ceiling 900 --label command --pid ${pid} --pool p --limit 1 --admitted --size targeted`);
+    expect(editor).toMatch(/--pid \d+ --pool p --limit 1 --admitted --size editor-typecheck$/u);
+    expect(malformed).toMatch(/--pid \d+ --pool p --limit 1 --admitted$/u);
 });
 
 // (2026-11-25) An agent's line queued by what it took last time runs as `bash <run dir>/agent`, which names nothing: the
@@ -358,7 +356,7 @@ test("a command named outright is named so to the gate, and its note is said bef
     expect(run.code).toBe(0);
     expect(run.stdout.trim()).toBe("ran");
     expect(run.stderr).toContain("[queue-run] learned: it peaked at 3.5 GiB\n");
-    expect(await readFile(seen, "utf8")).toMatch(/--label\|learned\|--pid\|\d+\|--admitted\|--key\|learned @x: python3 gen.py\|--command\|python3 gen.py\|$/u);
+    expect(await readFile(seen, "utf8")).toMatch(/--label\|learned\|--pid\|\d+\|--pool\|learned\|--limit\|2\|--admitted\|--key\|learned @x: python3 gen.py\|--command\|python3 gen.py\|$/u);
 });
 
 test("a missing or failing memory gate still runs the command", async () => {

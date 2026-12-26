@@ -19,7 +19,7 @@ const { spawnSync } = require("node:child_process");
 const { accessSync, constants, readFileSync, writeFileSync } = require("node:fs");
 const { constants: osConstants, getPriority, setPriority } = require("node:os");
 const { isAbsolute, join, resolve } = require("node:path");
-const { heldPoolsOf, matchInvocation, queueArgs, ruleById, sizeArgs } = require("./heavy-rules.cjs");
+const { heldPoolsOf, invocationOf, matchInvocation, queueArgs, ruleById, sizeArgs } = require("./heavy-rules.cjs");
 
 // What a match needing more than a slot is started through, after queue-run's `--` (heavy-launch.cjs).
 const LAUNCH = join(__dirname, "heavy-launch.cjs");
@@ -134,7 +134,7 @@ const takeTurn = ({ program, args, command, env = process.env, cwd = process.cwd
     if (spec === undefined) {
         return false;
     }
-    const invocation = [program, ...args].join(" ");
+    const invocation = invocationOf(program, args);
     const match = matchInvocation(invocation, spec.rules, undefined, { cwd, paths: pathsOf(args, cwd, script), heldPools: heldPoolsOf(env, spec.rules) });
     if (match === undefined || unless?.(match) === true) {
         return false;

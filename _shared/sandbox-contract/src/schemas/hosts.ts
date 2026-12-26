@@ -266,7 +266,9 @@ export const hostMemoryLowBytes = (totalBytes: number): number => Math.max(HOST_
    a tenth is 6.3, and Windows had a median 6.8 available while heavy work waited: 6,400 of those waits, 99.5 hours in four
    days, more than all its other reasons together. Replayed on those records, a 4 GiB line ends 51 of the 99.5 hours. It
    leaves over three times the 1.1 GB at which rog froze, and the agent still gives the VM's cache back from the low line
-   above it, so on a big machine Windows gets memory back before any work has to wait. */
+   above it, so on a big machine Windows gets memory back before any work has to wait. (2026-12-26) The memory gate itself
+   now starts work down to 2.5 GiB where this line is higher (@intentic/constants heavy/host-short.mjs); choosing a machine
+   for work, and asking it for memory back, keep this one. */
 const HOST_WORK_RESERVE_MAX_BYTES = 4 * GIB;
 export const hostWorkReserveBytes = (totalBytes: number): number => Math.min(HOST_WORK_RESERVE_MAX_BYTES, hostMemoryLowBytes(totalBytes));
 

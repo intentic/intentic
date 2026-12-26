@@ -16,8 +16,9 @@ import {
 } from "@intentic/constants/memory-room";
 import { type Activity, activityCell, anyActive, whileActive } from "../seams/gates/activity.js";
 import { type AgentRoom, type Lease, type LeaseSource, agentRoomOf, leasedTurn, leaseFor, leaseWords, ON_TIME_LEASE_GRACE_MS, steadyHostOf } from "./leases/agent-leases.js";
+import { othersGrowthOf } from "./readings/others-growth.js";
 import { createReadings, readMemoryReading, type ReadReading, RECENT_MS, REUSE_MS } from "./readings/room-readings.js";
-import { createHolds, heldOff, holdFor, type HoldLedger, type Holds, runningWork, type ShortEnding, type Taken } from "./room-wait-queue.js";
+import { createHolds, heldOff, holdFor, type HoldLedger, type Holds, type Lane, runningWork, type ShortEnding, type Taken } from "./room-wait-queue.js";
 import type { WorkloadClass } from "./workload-class.js";
 
 // The one place this daemon decides whether there is room for more work. One sampler reads the sandbox's memory by the
@@ -49,24 +50,14 @@ const HOLDER_CHECK_MS = 1_000;
 // How long work nobody is waiting on is held for room before it is turned away.
 export const WAIT_DEADLINE_MS = 10 * 60_000;
 
-/* AN AGENT TURN ANSWERS TO THE MACHINE UNDER THE SANDBOX ONLY DOWN TO ITS FLOOR (2026-11-19). Work nobody waits on waits
-   while starting it would take the host below its reserve line (memory-room.mjs `hostShortOf`): a tenth of its memory up
-   to 4 GiB, 3.2 GiB on a 32 GB laptop (hosts.ts hostWorkReserveBytes). That line is for heavy work (a cargo build is priced at 7 GiB); an agent turn's own runtime
-   is a few hundred megabytes, and its heavy commands each queue for the host on their own (the room socket). Held to the
-   reserve, the shinobi-society sandbox's subagents waited ten minutes and failed, again and again, while the laptop's
-   other sandboxes left 1.5 to 3.7 GiB of its 31.4 GiB, which no waiting in here could change. So an agent turn nobody
-   waits on is judged on the sandbox's own room, which its own work frees, and on the host only down to that host's hard
-   floor, the 1.5 GiB under which Windows thrashed (hosts.ts hostMemoryLowBytes), after the turn's own cost and what was
-   admitted just before it: two turns at most start into a host with 3.5 GiB available. Heavy work keeps the reserve. */
-const AGENT_HOST_FLOOR_BYTES = 1.5 * 1024 ** 3;
-
 /* THE DISK HOLDS WORK FOR A MINUTE AND A HALF, NOT FOR AS LONG AS IT IS BUSY (2026-12-25, the overnight audit). The formula
-   holds work nobody waits on while the sandbox's disk is saturated. With twenty agents at once it was, in 29% of a day's
-   minutes and up to 26 of them running, and none of that was memory: a median 16.8 GiB was free meanwhile. Half of what
-   the disk held was let go within 48 s for a command and 112 s for an agent turn; the longest waited 18 and 48 minutes,
-   and 21 of the 32 hours it held work came after the first minute and a half. A burst passes in that time; a disk busy for longer
-   is these agents' own work, which one more start slows and no wait ends. So past this, from the first look that the
-   disk alone held it, a request is judged on memory and the host as always, and on the disk no more. */
+   holds work nobody waits on that moves much of the disk (memory-room.mjs `movesDisk`; every kind, until 2026-12-26) while
+   it is saturated. With twenty agents at once it was, in 29% of a day's minutes and up to 26 of them running, and none of
+   that was memory: a median 16.8 GiB was free meanwhile. Half of what the disk held was let go within 48 s for a command
+   and 112 s for an agent turn; the longest waited 18 and 48 minutes, and 21 of the 32 hours it held work came after the
+   first minute and a half. A burst passes in that time; a disk busy for longer is these agents' own work, which one more
+   start slows and no wait ends. So past this, from the first look that the disk alone held it, a request is judged on
+   memory and the host as always, and on the disk no more. */
 export const DISK_HOLD_MS = 90_000;
 // How long a request the disk held may go unasked before its next ask is a new one.
 const DISK_HOLD_FORGOTTEN_MS = 5 * 60_000;
@@ -95,29 +86,20 @@ const diskPatience = (): { readonly over: (request: AdmitRequest, at: number) =>
     };
 };
 
-type Asked = Parameters<typeof judge>[1] & { readonly reservedBytes: number };
-
-// The formula's verdict on one request, but for an agent turn the host's reserve line alone holds: judged without the
-// host while the host keeps its floor (above), and held as the formula said otherwise.
-const hostFloored = (request: AdmitRequest, reading: MemoryReading, asked: Asked): RoomJudgement => {
-    const held = judge(reading, asked);
-    const { host } = reading;
-    if (held.verdict !== "wait" || request.workload !== "agentRuntime" || request.attended || host === undefined) {
-        return held;
-    }
-    if (host.availableBytes - asked.reservedBytes < AGENT_HOST_FLOOR_BYTES + (asked.costBytes ?? costBytesOf(request.workload, request.size))) {
-        return held;
-    }
-    const sandboxOnly = judge({ ...reading, host: undefined }, asked);
-    return sandboxOnly.verdict === "run" ? sandboxOnly : held;
-};
-
 // The verdict, and for an agent turn with leases, the sandbox's own room judged with them held, named as theirs where
 // they are what holds it. Never the host's: what agents here grow into is first the cache their VM already holds (WSL,
 // Docker Desktop), which the host's figure does not count as its own, and held to it the host's floor would stop them.
 const verdictOf = (request: AdmitRequest, reading: MemoryReading, reservedBytes: number, lease?: Lease): RoomJudgement => {
-    const asked = { workload: request.workload, attended: request.attended, size: request.size, costBytes: lease?.costBytes, reserve: request.reserve, reservedBytes };
-    const judged = hostFloored(request, reading, asked);
+    const asked = {
+        workload: request.workload,
+        attended: request.attended,
+        size: request.size,
+        costBytes: lease?.costBytes,
+        reserve: request.reserve,
+        reservedBytes,
+        movesDisk: request.movesDisk ?? request.workload === "install",
+    };
+    const judged = judge(reading, asked);
     if (judged.verdict !== "run" || lease === undefined || lease.heldBytes === 0) {
         return judged;
     }
@@ -159,6 +141,12 @@ export interface AdmitRequest {
     // The process the admitted work runs as: its reservation is handed back the moment it exits, rather than held for
     // RESERVATION_MS by a one-second test that has long finished (measured: 5 GiB held that way on a quiet sandbox).
     readonly pid?: number | undefined;
+    // The pool it takes a slot in once admitted, and how many of that pool run at once (bin/queue-run). While as many of
+    // its pool were admitted before it and still run, it only waits for its slot: its reservation starts once one is free.
+    readonly lane?: Lane | undefined;
+    // Whether it moves enough of the disk to wait while that is saturated (memory-room.mjs `movesDisk`); by default only
+    // an install does.
+    readonly movesDisk?: boolean | undefined;
     // The processes it runs under, nearest first: admitted work among them is never what it waits on, since it cannot end
     // before this work does (a `pnpm -r typecheck` whose `vue-tsc` queues for room again).
     readonly under?: readonly number[] | undefined;
@@ -247,11 +235,13 @@ interface Reservation {
     readonly workload: RoomWorkload;
     readonly place: WorkPlace;
     readonly bytes: number;
-    readonly at: number;
+    // When it was admitted; for work still waiting for a slot of its `lane`, the last look at it (`localHeld`).
+    at: number;
     readonly pid: number | undefined;
+    readonly lane: Lane | undefined;
     // What counted against the limit in the reading it was admitted on: how far the reading has grown since is the work
     // it was for showing up, which it stops holding (`localHeld`). Undefined where no reading measured it.
-    readonly countedAt: number | undefined;
+    countedAt: number | undefined;
     // Kept for the door's own admission of the same owner, which takes it instead of judging.
     ticket: boolean;
 }
@@ -305,7 +295,6 @@ const processAlive = (pid: number): boolean => {
         return error instanceof Error && "code" in error && error.code === "EPERM";
     }
 };
-
 
 // One sample: a reading, which is also a look for held work so room it sees is taken at once.
 const sampleOnce = (reading: () => Promise<Taken>, holds: Pick<Holds, "look">): void =>
@@ -367,7 +356,6 @@ const roomRunSince = (taken: Taken, recent: readonly Taken[], hasRoom: (reading:
     return since;
 };
 
-
 export const createResourceBudget = ({
     read = () => readMemoryReading(),
     now = Date.now,
@@ -401,19 +389,35 @@ export const createResourceBudget = ({
     // Who has been warned this spell; a spell ends at the first reading with room for a person's turn.
     const warned = new Set<string>();
 
+    const slotless = (held: Reservation): boolean => held.pid !== undefined && held.lane !== undefined && running.behind(held.pid, held.lane);
     const live = (at: number): Reservation[] => {
         for (const [id, held] of reservations) {
-            if (at - held.at >= RESERVATION_MS || (held.pid !== undefined && !alive(held.pid))) {
+            if ((at - held.at >= RESERVATION_MS && !slotless(held)) || (held.pid !== undefined && !alive(held.pid))) {
                 reservations.delete(id);
             }
         }
         return [...reservations.values()];
     };
-    const localHeld = (taken: Taken, except?: string): number =>
-        heldOff(
-            live(taken.at).filter((reserved) => reserved.place === "local" && (except === undefined || reserved.owner !== except)),
-            countedBytesOf(taken.reading),
-        );
+    /* WORK ADMITTED AHEAD OF ITS SLOT HOLDS NOTHING YET (2026-12-26). queue-run asks for memory first and for a slot of its
+       pool after, so on the evening the sandbox ran out seven `lsp diag` runs were admitted to a pool of two: five held
+       room for ninety seconds that nothing used, while other work waited for it (waits that began behind reserved room
+       began behind a mean 7.5 GiB of it), and then started with none held. As many of a pool as run at once hold their
+       price; one behind them does from when it is among them, on the reading of that moment. */
+    const localHeld = (taken: Taken, except?: string): number => {
+        const counted = countedBytesOf(taken.reading);
+        const holding = live(taken.at).filter((held) => {
+            if (held.place !== "local" || (except !== undefined && held.owner === except)) {
+                return false;
+            }
+            if (!slotless(held)) {
+                return true;
+            }
+            held.at = taken.at;
+            held.countedAt = counted;
+            return false;
+        });
+        return heldOff(holding, counted);
+    };
 
     const snapshotOf = (taken: { readonly at: number; readonly reading: MemoryReading }): BudgetSnapshot => {
         const held = leases();
@@ -438,11 +442,12 @@ export const createResourceBudget = ({
             bytes: costBytes ?? (request.size === undefined ? WORKLOAD_COST_BYTES[request.workload] : costBytesOf(request.workload, request.size)),
             at,
             pid,
+            lane: request.lane,
             countedAt: taken.reading === undefined ? undefined : countedBytesOf(taken.reading),
             ticket: request.forTurn === true && request.owner !== undefined,
         });
         if (pid !== undefined && place === "local") {
-            running.add(pid);
+            running.add(pid, request.lane);
         }
     };
 
@@ -460,7 +465,9 @@ export const createResourceBudget = ({
     const decide = (request: AdmitRequest, taken: { readonly at: number; readonly reading: MemoryReading }): RoomJudgement => {
         const lease = leaseFor(request, leases());
         supersede(reservations, lease?.owners);
-        const judgedOn = leasedTurn(request) ? steadyHostOf(taken, recent) : taken.reading;
+        const seen = leasedTurn(request) ? steadyHostOf(taken, recent) : taken.reading;
+        // A person's work is judged on what there is; the rest also on what others on this machine are taking of it.
+        const judgedOn = request.attended ? seen : { ...seen, othersTookBytes: othersGrowthOf(taken, recent) };
         // A turn due at a moment, past its grace: priced at its envelope, but the other turns' leases no longer hold it.
         const overdue = lease !== undefined && request.dueAt !== undefined && taken.at >= request.dueAt + ON_TIME_LEASE_GRACE_MS;
         const held = overdue ? { ...lease, heldBytes: 0 } : lease;
@@ -492,10 +499,11 @@ export const createResourceBudget = ({
     const personHasRoom = (taken: { readonly at: number; readonly reading: MemoryReading }, reservedBytes = localHeld(taken)): boolean =>
         judge(taken.reading, { workload: "agentRuntime", attended: true, reservedBytes }).verdict === "run";
 
-    // What held work reads of the ledger: the admitted work still running besides it and what it runs under, and the claim
-    // of a short start, on the newest reading at once, with no await between the decision and the claim.
+    // What held work reads of the ledger: the admitted work still running besides it and what it runs under, its verdict on
+    // the newest reading and every claim made by now, and the claim of a short start, with no await between the two.
     const ledgerFor = (request: AdmitRequest, taken: Taken): HoldLedger => ({
         running: () => running.count([request.pid, ...(request.under ?? [])]),
+        again: () => decide(request, recent.at(-1) ?? taken),
         claimShort: () => claim(request, { at: now(), reading: (recent.at(-1) ?? taken).reading }),
     });
 

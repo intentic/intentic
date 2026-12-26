@@ -6,6 +6,7 @@ import {
     isRoomSize,
     judge,
     type MemoryReading,
+    movesDisk,
     readingFrom,
     STUCK_MS,
     stuckWait,
@@ -113,6 +114,16 @@ describe("the reading", () => {
         expect(freeBytesOf(read)).toBe(2.75 * GIB);
     });
 
+    test("what the kernel would take back from the PC under it is its free blocks of the reporting order and up", () => {
+        const order = "/sys/module/page_reporting/parameters/page_reporting_order";
+        const buddyinfo = "Node 0, zone    DMA32     7      0      2      1 \nNode 0, zone   Normal   100     50     10      3 \n";
+        const reportable = (files: Record<string, string>): number | undefined => reading(files).reportableBytes;
+        // Order 2: twelve blocks of four pages and four of eight.
+        expect(reportable({ "/proc/buddyinfo": buddyinfo, [order]: "2\n" })).toBe((12 * 4 + 4 * 8) * 4096);
+        // A kernel that reports no pages, or whose order no block reaches (the unset parameter reads as the largest number).
+        expect([reportable({ "/proc/buddyinfo": buddyinfo }), reportable({ [order]: "2\n" }), reportable({ "/proc/buddyinfo": buddyinfo, [order]: "4294967295\n" })]).toEqual([undefined, undefined, undefined]);
+    });
+
     // The reading of 2026-10-05 that started every turn: 12 GiB resident, 10 of 10 GiB swapped, a 20 GiB limit.
     test("swapped pages count against the limit only once swap is nearly full", () => {
         const full = { limitBytes: 20 * GIB, usedBytes: 22 * GIB, swapBytes: 10 * GIB, swapLimitBytes: 10 * GIB, availableBytes: 7 * GIB, stallPercent: 1.7, oomKills: undefined };
@@ -158,34 +169,57 @@ describe("the verdict", () => {
         expect(judge({ limitBytes: undefined, usedBytes: undefined, swapBytes: 0, stallPercent: 0, oomKills: undefined }, build).verdict).toBe("run");
     });
 
-    // The disk holds work nobody waits on and never a person's turn; memory pressure holds both. A minute's average catches
-    // what flickers under the ten-second bar.
+    // The disk holds work nobody waits on that moves much of it, and never a person's turn; memory pressure holds both. A
+    // minute's average catches what flickers under the ten-second bar, and says nothing once the stall is over.
     test.each<[stall: Partial<MemoryReading>, build: string, turn: string]>([
         [{ stallPercent: 20 }, "wait", "refuse"],
         [{ stallPercent: 17.6, stallSustainedPercent: 12.4 }, "wait", "refuse"],
         [{ stallPercent: 17.6, stallSustainedPercent: 9.9 }, "run", "run"],
+        [{ stallPercent: 4.9, stallSustainedPercent: 24 }, "run", "run"],
         [{ ioStallPercent: 41.86, ioStallSustainedPercent: 12 }, "wait", "run"],
         [{ ioStallPercent: 25, ioStallSustainedPercent: 21 }, "wait", "run"],
         [{ ioStallPercent: 29, ioStallSustainedPercent: 19 }, "run", "run"],
     ])("with room and a stall of %j", (stall, held, attended) => {
-        const judged = judge(free(9, stall), build);
+        const judged = judge(free(9, stall), { ...build, movesDisk: true });
         expect([judged.verdict, judge(free(9, stall), turn).verdict]).toEqual([held, attended]);
         // Named apart from memory: the daemon lets the disk hold work only so long.
-        expect(judged.disk).toBe(held === "wait" && stall.stallPercent === undefined ? true : undefined);
+        const byDisk = stall.stallPercent === undefined;
+        expect([judged.disk, judged.stalled]).toEqual(held === "run" ? [undefined, undefined] : byDisk ? [true, undefined] : [undefined, true]);
+        // A type check or a test run, which moves little, is held by memory alone.
+        expect(judge(free(9, stall), build).verdict).toBe(byDisk ? "run" : held);
+    });
+
+    test("which rules' commands move enough of the disk to wait for it", () => {
+        expect(["cargo", "dependency-install", "bun-test", "typechecker", ""].filter(movesDisk)).toEqual(["cargo", "dependency-install"]);
+    });
+
+    // (2026-12-26) Another sandbox in the same VM took 19 GiB in sixteen minutes, and work was admitted into what it was taking.
+    test("what others on the machine are taking of it is kept out of the free memory, and named", () => {
+        const taken = free(9, { availableBytes: 5 * GIB, othersTookBytes: 3.5 * GIB });
+        expect(freeBytesOf(taken)).toBe(1.5 * GIB);
+        expect(judge(taken, build)).toMatchObject({
+            verdict: "wait",
+            freeBytes: 1.5 * GIB,
+            diagnosis: "Sandbox memory is low: the machine it runs on has 5.0 GiB available, 3.5 GiB of it kept for other work there, which took that much in the last two minutes",
+        });
+        expect(judge({ ...taken, othersTookBytes: 3 * GIB }, build).verdict).toBe("run");
     });
 
     // (2026-11-02) The sandbox's VM had room while Windows under it had 1.1 GB left and froze. (2026-11-26) Charged its whole
     // cost, work waited all day on a host whose memory the VM already held: it is charged what the VM would take back.
+    // (2026-12-26) What must be left is the 1.5 GiB the host thrashed under and 1 more, an agent turn down to the 1.5 alone.
     test.each<[what: string, host: { availableGib: number; reportableGib?: number }, ask: Ask, verdict: string]>([
         ["a build that would take the host under its reserve", { availableGib: 1.1 }, build, "wait"],
-        ["a build the host has its own cost for, a person's share being the sandbox's", { availableGib: 4.2 }, build, "run"],
-        ["a build beside another's reservation", { availableGib: 4.2 }, { ...build, reservedBytes: GIB }, "wait"],
+        ["a build the host has its own cost for, a person's share being the sandbox's", { availableGib: 3.5 }, build, "run"],
+        ["a build beside another's reservation", { availableGib: 4.4 }, { ...build, reservedBytes: GIB }, "wait"],
+        ["an agent turn the host has room for above its floor", { availableGib: 2.25 }, child, "run"],
+        ["an agent turn that would take the host under its floor", { availableGib: 2.2 }, child, "wait"],
         ["a person's turn, whatever the host has", { availableGib: 1.1 }, turn, "run"],
         ["a build whose memory the VM never handed back", { availableGib: 2, reportableGib: 0 }, { ...build, size: "cargo-build" }, "run"],
         ["a build that would take some back from a host under its line", { availableGib: 2, reportableGib: 0.5 }, { ...build, size: "cargo-build" }, "wait"],
         ["one that would take no more than the host has above it", { availableGib: 4, reportableGib: 0.5 }, { ...build, size: "cargo-build" }, "run"],
-        ["work after another took part of what was handed back", { availableGib: 4, reportableGib: 1.5 }, { ...build, reservedBytes: GIB }, "wait"],
-        ["work after others took all of it", { availableGib: 4, reportableGib: 1.5 }, { ...build, reservedBytes: 1.5 * GIB }, "run"],
+        ["work after another took part of what was handed back", { availableGib: 3.9, reportableGib: 1.5 }, { ...build, reservedBytes: GIB }, "wait"],
+        ["work after others took all of it", { availableGib: 3.9, reportableGib: 1.5 }, { ...build, reservedBytes: 1.5 * GIB }, "run"],
     ])("the machine under the sandbox: %s", (_what, { availableGib, reportableGib }, ask, verdict) => {
         const host = {
             name: "rog",
@@ -197,6 +231,8 @@ describe("the verdict", () => {
         const judged = judge(free(20, { limitBytes: 30 * GIB, usedBytes: 10 * GIB, host }), ask);
         expect(judged.verdict).toBe(verdict);
         expect(judged.host).toBe(verdict === "wait" ? true : undefined);
+        // This kernel's own free blocks, read now, stand before what the host's agent last read of them.
+        expect(judge(free(20, { limitBytes: 30 * GIB, usedBytes: 10 * GIB, host: { ...host, vmReportableBytes: 9 * GIB }, reportableBytes: 0 }), ask).verdict).toBe("run");
         // A sandbox that measures nothing still answers to its host.
         expect(judge({ limitBytes: undefined, usedBytes: undefined, swapBytes: 0, stallPercent: 0, oomKills: undefined, host }, ask).verdict).toBe(verdict);
     });

@@ -179,7 +179,7 @@ case "$poll_seconds" in *[1-9]*) ;; *) poll_seconds=0.25 ;; esac
 # Two words only; anything else is "run", since an unknown mode must not become the reason a command did not run.
 case "$on_deadline" in run | skip) ;; *) on_deadline="run" ;; esac
 # One word of lowercase letters, digits and dashes, or none: memory-room knows the names (SIZE_BYTES in
-# @intentic/constants/memory-room: targeted, editor-typecheck, scoped-typecheck, or a MiB count like 6144m) and prices
+# @intentic/constants/memory-room: targeted, editor-typecheck, cargo-build, or a MiB count like 6144m) and prices
 # one it does not know as the whole class, so the list is not repeated here, where an image's copy would lag the daemon's.
 case "$size" in '' | *[!a-z0-9-]*) size="" ;; esac
 case "$calm_idle" in '' | *[!0-9]*) calm_idle="" ;; esac
@@ -220,9 +220,10 @@ fi
 # guard, taking others with it (@intentic/constants src/heavy/memory-floor.mjs `shortDecision`). Short of room, it holds
 # the command while waiting helps (heavy work it admitted is still running), up to that ceiling. It has said why, and how
 # to make the command fit; this leaves with the same code a skipped deadline does. `--admitted` prints what its admission holds for the command, which
-# its launcher adds to the free memory it sizes cargo's jobs to (INTENTIC_ROOM_ADMITTED).
+# its launcher adds to the free memory it sizes cargo's jobs to (INTENTIC_ROOM_ADMITTED). `--pool` and `--limit` tell the
+# budget which slot it takes next: what it holds counts once the pool has one for it, not while it waits below.
 if [ "$memory_gate" -gt 0 ] && gate="$(command -v memory-room 2>/dev/null)" && [ -n "$gate" ]; then
-    gate_args=(--class toolchain --wait "$memory_gate" --ceiling "$wait_seconds" --label "$label" --pid "$$" --admitted)
+    gate_args=(--class toolchain --wait "$memory_gate" --ceiling "$wait_seconds" --label "$label" --pid "$$" --pool "$pool" --limit "$limit" --admitted)
     [ -n "$size" ] && gate_args+=(--size "$size")
     [ -n "$sig_key" ] && [ -n "$sig_command" ] && gate_args+=(--key "$sig_key" --command "$sig_command")
     room_status=0

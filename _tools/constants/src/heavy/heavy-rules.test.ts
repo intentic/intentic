@@ -8,6 +8,7 @@ import {
     heavyWords,
     heldPoolsOf,
     holdWarnSeconds,
+    invocationOf,
     matchInvocation,
     memoryMibOf,
     mergeHeavyRules,
@@ -31,16 +32,16 @@ const found = (invocation: string, config: HeavyCommands = shipped, where = {}):
 };
 
 test.each([
-    ["package-script", ["pnpm test", "pnpm -w test", "pnpm --filter @intentic/sandbox test", "pnpm typecheck", "npm run build", "bun test src/x.test.ts", "PNPM TEST", "pnpm --filter web test -- --grep install"]],
+    ["package-script", ["pnpm test", "pnpm -w test", "pnpm --filter @intentic/sandbox test", "pnpm typecheck", "npm run build", "PNPM TEST", "pnpm exec vite build", "pnpm run test:unit", "yarn workspace web build", "pnpm --filter web test -- --grep install"]],
     ["repo-verify", ["pnpm verify", "pnpm run verify:turn"]],
+    ["bun-test", ["bun test src/x.test.ts", "/usr/local/bin/bun --silent test", "suites src/a.test.ts", "/w/node_modules/.bin/suites", "pnpm --filter web exec suites"]],
     ["vitest", ["vitest run src/foo.test.ts", "jest --ci", "npx --yes vitest run", "npx -p vitest@4 vitest run", "npx vitest@latest run", "pnpm exec vitest run", "pnpm --filter web vitest run", "npm exec -- vitest run", "bunx jest --ci", "bun x vitest", "yarn exec jest", "/srv/app/node_modules/.bin/jest --ci"]],
-    ["typechecker", ["vue-tsc --noEmit", "tsgo --noEmit -p tsconfig.test.json", "tsc -b tsconfig.libs.json"]],
-    ["turbo-fanout", ["turbo run build test", "turbo run typecheck --filter=@intentic/sandbox --only", "turbo run typecheck --filter=@intentic/dry-run-fixture"]],
+    ["typechecker", ["vue-tsc --noEmit", "tsgo --noEmit -p tsconfig.test.json", "tsc -b tsconfig.libs.json", "/w/node_modules/.bin/tsc --noEmit", "pnpm --filter web exec tsc", "npx -p typescript tsc"]],
+    ["turbo-fanout", ["turbo run build test", "turbo run typecheck --filter=@intentic/sandbox --only", "turbo run typecheck --filter=@intentic/dry-run-fixture", "pnpm exec turbo run lint test", "npx turbo run build"]],
     ["cargo", ["cargo build --release", "cargo +nightly test"]],
     // Installs share one lane however they are spelled, including ones that add a test runner or a type-checker.
     ["dependency-install", ["npm i", "pnpm install --frozen-lockfile", "pnpm add -D vitest", "pnpm --filter web add zod", "pnpm -C app i", "npm --prefix app ci", "pnpm --silent install", "yarn remove left-pad", "npm install -g typescript"]],
     ["editor-typecheck", ["vue-tsc --noEmit -p tsconfig.app.json", "pnpm --filter @intentic/web typecheck", "pnpm --filter=@intentic/demo run typecheck", "turbo run typecheck --filter=@intentic/web", "pnpm --filter _editor/web typecheck"]],
-    ["vue-typecheck-changed", ["vue-tsc --noEmit -p /w/_editor/web/.cache/lsp-changed/tsconfig.lsp-changed.4242.json"]],
     // Another package, or a word joined to the editor's name, is not the editor; nor are its tests its typecheck.
     ["package-script", ["pnpm --filter @intentic/web-kit typecheck", "pnpm --filter @intentic/ui typecheck", "pnpm --filter @intentic/web test src/a.test.ts"]],
 ])("%s covers %j", (id, invocations) => {
@@ -53,6 +54,9 @@ test.each([
     "rg -n --glob *.ts vitest src", "npm view vitest version", "pnpm why vitest", "agent-output-filter --command rg vitest", "node scripts/find-vitest.mjs", "jest-junit --help",
     // 2026-12-23: `bun-check-scripts`, the name of a check, read as `bun … check`, and the check runner waited for memory.
     "run --json --only engines,bun-check-scripts,vue-templates", "notes npm verify",
+    // 2026-12-26: about 1,500 waits in 19 days were for a word in the arguments of something small.
+    "agents spawn --title tsc and turbo run test", "rg -n tsc src", "pnpm exec oxlint src/check/a.ts", "pnpm exec prettier --check src/test/a.ts", "lint-edit --only suites a.ts", "git log --grep turbo run build",
+    "turbo run lint --filter=@intentic/test-utils", "pnpm --filter @intentic/web test-utils/typecheck.mjs", "bun run scripts/test.ts",
     // A watch or a server outlives its command: queueing one holds a slot until somebody stops it.
     "vitest --watch", "vitest --watchAll", "pnpm test --watch=true", "vue-tsc --noEmit --watch", "tsgo --lsp --stdio", "pnpm run dev:web", "npm start", "nodemon src/index.ts", "cargo run --release -- --watch",
     // A plan compiles nothing, and what a runner runs holds no slot here.
@@ -71,12 +75,19 @@ test.each([
     ["vitest run src/a.test.ts", { pool: "tests", limit: 4, onDeadline: "run" }, ["--size", "targeted"]],
     ["pnpm verify src/a.test.ts", { pool: "heavy", limit: 1, onDeadline: "skip" }, []],
     ["pnpm --filter @intentic/web typecheck", { pool: "vue-typecheck", limit: 1, onDeadline: "skip", size: "editor-typecheck" }, ["--size", "editor-typecheck"]],
-    ["vue-tsc -p /tmp/tsconfig.lsp-changed.1.json", { pool: "vue-typecheck-changed", limit: 2, onDeadline: "run", size: "scoped-typecheck" }, ["--size", "scoped-typecheck"]],
+    ["suites src/a.test.ts", { pool: "tests", limit: 4, onDeadline: "run" }, ["--size", "targeted"]],
+    ["bun test", { pool: "tests", limit: 4, onDeadline: "run" }, []],
     ["cargo test -p engine", { pool: "heavy", limit: 2, onDeadline: "run", size: "cargo-build", parallel: "cargo" }, ["--size", "cargo-build"]],
 ] as const)("%s queues as %j", (invocation, queued, size) => {
     const { id: _id, ...match } = found(invocation);
     expect(match).toEqual({ maxHold: HOLD, ...queued });
     expect(sizeArgs(found(invocation), invocation)).toEqual([...size]);
+});
+
+test("an argument with whitespace in it is text, whatever programs it names", () => {
+    const text = invocationOf("agents", ["spawn", "--task", "then run\npnpm test and tsc"]);
+    expect(text).toBe("agents spawn --task …");
+    expect(matchInvocation(invocationOf("pnpm", ["test", "a file.test.ts"]), shipped)?.id).toBe("package-script");
 });
 
 test("run from inside an editor package, the working directory names it", () => {
@@ -118,6 +129,7 @@ test.each([
     ["bun test --timeout 5000", false],
     ["bun test --reporter dot", false],
     ["vitest run", false],
+    ["node /w/_tools/suites/bin/suites.mjs src/x.test.ts", true],
     ["pnpm -r test foo/bar", false],
     ["turbo run test --filter=web", false],
     ["pnpm --filter @intentic/web typecheck", false],
@@ -131,7 +143,7 @@ test("a hold is worth a warning at half of what its rule allows, and never for a
 
 describe("the owner's overrides", () => {
     test("replace the settings they name, edit or remove shipped rules by id, and put the owner's own rules first", () => {
-        const own = { id: "bun-test", pattern: "\\bbun\\s+test\\b", pool: "own", limit: 4 };
+        const own = { id: "own-test", pattern: "\\bbun\\s+test\\b", pool: "own", limit: 4 };
         const config = mergeHeavyRules({
             limit: 3,
             ruleEdits: [own, { id: "no-pattern" }, { id: "vitest", pool: "custom", limit: 1, maxHoldSeconds: 7200 }, { id: "cargo", disabled: true }],
@@ -140,7 +152,7 @@ describe("the owner's overrides", () => {
         expect(config.rules[0]).toEqual(own);
         expect(config.rules.map((rule) => rule.id)).not.toContain("no-pattern");
         expect(matchInvocation("cargo build", config)).toBeUndefined();
-        expect(found("bun test", config)).toEqual({ id: "bun-test", pool: "own", limit: 4, maxHold: HOLD, onDeadline: "run" });
+        expect(found("bun test", config)).toEqual({ id: "own-test", pool: "own", limit: 4, maxHold: HOLD, onDeadline: "run" });
         // Its pinned pool wins over the wider one a targeted run takes.
         expect(found("vitest run src/a.test.ts", config)).toMatchObject({ id: "vitest", pool: "custom", limit: 1, maxHold: 7200 });
     });
@@ -171,12 +183,15 @@ describe("a stored table converted into overrides", () => {
             { id: "package-script", pattern: "\\b(pnpm|npm|yarn|bun)\\b[^&|;]*\\b(test|typecheck|verify|check|build)\\b" },
         ],
     } as const;
-    const ownRule = { id: "bun-test", pattern: "\\bbun\\s+test\\b|(?<![-.])\\bsuites\\b(?![-.])", pool: "tests", limit: 4 };
+    // Added by hand on this workspace before a rule shipped for it, which would otherwise go on matching the word anywhere.
+    const handAdded = { id: "bun-test", pattern: "\\bbun\\s+test\\b|(?<![-.])\\bsuites\\b(?![-.])", pool: "tests", limit: 4 };
+    const ownRule = { id: "deno-test", pattern: "\\bdeno\\s+test\\b", pool: "tests", limit: 4 };
     const tuned = { id: "vitest", pattern: "\\bvitest\\b", maxHoldSeconds: 60 };
     const table: [string, Parameters<typeof overridesOf>[0], HeavyCommandOverrides][] = [
         ["an old release's seed", seeded, {}],
         ["today's table", { rules: SHIPPED_HEAVY_COMMANDS.rules }, {}],
         ["an earlier Cargo rule without its price", { rules: [{ id: "cargo", pattern: "^cargo\\s+(\\+\\S+\\s+)?(build|test|check|clippy|bench|doc)\\b" }] }, {}],
+        ["a rule added by hand that ships now", { ...seeded, rules: [handAdded, ...seeded.rules] }, {}],
         ["what the owner added or changed", { ...seeded, limit: 3, rules: [...seeded.rules.slice(0, 3), ownRule, tuned] }, { limit: 3, ruleEdits: [ownRule, tuned] }],
         ["an empty rule list, which switched the queue off", { ...seeded, onDeadline: "skip", rules: [] }, { onDeadline: "skip", queue: false }],
     ];
@@ -205,8 +220,8 @@ describe("a program under one that already holds a slot", () => {
 
     // The no-deadlock rule (heavy-rules.cjs judgedUnder): nobody waits on anything while holding a nesting pool.
     test("never waits while a pool some nesting rule queues into is held, the owner's own nesting rules included", () => {
-        for (const held of [["vue-typecheck"], ["vue-typecheck-changed"], ["heavy", "vue-typecheck"]]) {
-            for (const program of ["vue-tsc -p tsconfig.app.json", "vue-tsc -p /t/tsconfig.lsp-changed.1.json", "vitest run", "pnpm verify"]) {
+        for (const held of [["vue-typecheck"], ["heavy", "vue-typecheck"]]) {
+            for (const program of ["vue-tsc -p tsconfig.app.json", "vitest run", "pnpm verify"]) {
                 expect(under(program, held)).toBeUndefined();
             }
         }

@@ -25,7 +25,7 @@ test("overrides on disk sit on top of the shipped table, so a fix to a shipped r
 
 test("a seeded file of the earlier shape reads as today's rules, keeping only what the owner added", async () => {
     const path = join(await dir(), "heavy-commands.json");
-    const ownRule = { id: "bun-test", pattern: "\\bbun\\s+test\\b|(?<![-.])\\bsuites\\b(?![-.])", pool: "tests", limit: 4 };
+    const ownRule = { id: "deno-test", pattern: "^deno\\s+test\\b", pool: "tests", limit: 4 };
     await writeFile(
         path,
         JSON.stringify({ limit: 2, defaultPool: "heavy", waitSeconds: 900, memoryGateSeconds: 120, maxHoldSeconds: 1800, rules: [...EARLIER_SHIPPED_RULES.slice(0, 3), ownRule] }),

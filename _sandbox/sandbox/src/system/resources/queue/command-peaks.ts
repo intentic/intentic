@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { targetedRun } from "@intentic/constants/heavy-rules";
 import { z } from "zod";
 import { present } from "../../../opt.js";
 import { defineDocument } from "../../../store/evolution/documents.js";
@@ -7,9 +8,9 @@ import { createPeakWatch } from "./peak-watch.js";
 import { watchUnqueuedPeaks } from "./unqueued-peaks.js";
 
 /* WHAT EACH HEAVY COMMAND TOOK AT ITS PEAK, the last few times it ran in this sandbox (2026-11-22, the shinobi-society
-   audit). The memory gate prices the next run of the same command at least at that, with a margin
-   (@intentic/constants memory-room `learnedCostBytes`), so neither a rule's size nor a too-small default underprices a
-   command already measured heavier: `cargo test -p integra-render` was priced at 512 MiB and peaked at 7 to 13.5 GB.
+   audit). The memory gate prices the next run of the same command at that, with a margin (@intentic/constants
+   memory-room `learnedCostBytes`), so no guess by name outlives a measurement: `cargo test -p integra-render` was priced
+   at 512 MiB and peaked at 7 to 13.5 GB. A command never measured is priced by its rule's others (`familyCostBytes`).
 
    A command is the key memory-room sends (@intentic/constants heavy/command-peaks.mjs `commandSignature`: the rule, the
    repository and folder, the program and what decides its size). Each keeps its last SAMPLES_KEPT peaks from the last
@@ -75,6 +76,9 @@ export interface ExpectedRun {
 export interface PeakRecords {
     // What the command `key` names took at its peak lately; undefined for one not measured in two weeks.
     readonly learned: (key: string) => Promise<LearnedPeak | undefined>;
+    // The largest recent peak of each other command its rule queued here, those aimed at named files apart from the rest
+    // (heavy-rules `targetedRun`): what a command not measured yet is priced by.
+    readonly family: (key: string) => Promise<readonly number[]>;
     readonly record: (key: string, command: string, peakBytes: number) => Promise<void>;
     // The same of its runs on a runner, and what every recent run, there or here, says to expect of the next.
     readonly recordAway: (key: string, command: string, run: AwayRun) => Promise<void>;
@@ -97,6 +101,12 @@ const withRun = (commands: readonly Command[], key: string, command: string, now
     return [...all.filter((entry) => entry.away.length > 0).slice(0, MAX_COMMANDS), ...all.filter((entry) => entry.away.length === 0).slice(0, MAX_COMMANDS)];
 };
 
+// The rule and the words of a record's key (`<rule> @<repo>/<dir>: <words>`), as far as its kind goes.
+const kindOf = (key: string): string => {
+    const [, rule = "", words = ""] = /^(.*?) @[^:]*: (.*)$/su.exec(key) ?? [];
+    return `${rule} ${String(targetedRun(words))}`;
+};
+
 const known = (values: readonly (number | undefined)[]): number[] => values.filter((value) => value !== undefined);
 
 export const fileCommandPeaks = (historyRoot: string, now: () => number = Date.now): PeakRecords => {
@@ -109,6 +119,15 @@ export const fileCommandPeaks = (historyRoot: string, now: () => number = Date.n
             return found === undefined || samples.length === 0
                 ? undefined
                 : { command: found.command, peakBytes: Math.max(...samples.map((sample) => sample.mib)) * MIB, runs: samples.length };
+        },
+        family: async (key) => {
+            const kind = kindOf(key);
+            return (await file.read()).commands
+                .filter((entry) => entry.key !== key && kindOf(entry.key) === kind)
+                .flatMap((entry) => {
+                    const samples = recent(entry.samples, now());
+                    return samples.length === 0 ? [] : [Math.max(...samples.map((sample) => sample.mib)) * MIB];
+                });
         },
         record: async (key, command, peakBytes) => {
             const at = now();

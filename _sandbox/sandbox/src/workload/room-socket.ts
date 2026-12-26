@@ -4,9 +4,11 @@ import { errorMessage } from "@intentic/base/errors";
 import {
     COST_BYTES,
     costBytesOf,
+    familyCostBytes,
     isRoomSize,
     type LearnedPrice,
     learnedCostBytes,
+    movesDisk,
     needBytes,
     ROOM_SOCKET,
     type RoomSize,
@@ -20,18 +22,20 @@ import { ownerOf } from "../seams/workload-stamp.js";
 import { noteTurnWait } from "../seams/turn-time/turn-waits.js";
 import { LOCAL_SOCKET_SERVER } from "../http/local-socket-server.js";
 import type { Admission, BudgetSnapshot, ResourceBudget, ShortEnding } from "./resource-budget.js";
+import type { Lane } from "./room-wait-queue.js";
 
 // The budget's verdict for the scripts that start heavy work outside a turn (bin/queue-run, through `memory-room`;
 // _tools/scripts/verify/test-workers.mjs), on a Unix socket of its own: never the daemon's socket, which netd
 // relays to the internet. `GET /room?class=toolchain&wait=120&label=…` admits one more of that class, holding the
 // answer up to `wait` seconds for room; `size=<name>` prices a toolchain command by a shape SIZE_BYTES names
-// (`targeted`, `editor-typecheck`, `scoped-typecheck`) or a MiB count (`6144m`, a project's declared class) instead of
+// (`targeted`, `editor-typecheck`, `cargo-build`) or a MiB count (`6144m`, a project's declared class) instead of
 // its class, any other name being the class, and
 // `pid=N` names the process the work runs as, whose exit hands its reservation back; `GET /snapshot` is the reading and what admitted work holds, for a caller that
 // sizes itself to the free memory without asking to start anything. (2026-11-22) `key=…&command=…&start=N` name the
 // command a queued process runs and that process's start (@intentic/constants heavy/command-peaks.mjs): a toolchain
-// command is then priced at least at what it took at its peak lately, with a margin (memory-room `learnedCostBytes`), the
-// answer says so (`priced`), and this run is measured for the next. (2026-12-08) A command still short as its wait ends is
+// command is then priced at what it took at its peak lately, with a margin (memory-room `learnedCostBytes`), the
+// answer says so (`priced`), and this run is measured for the next. (2026-12-26) `pool=NAME&limit=N` name the lane it waits
+// for a slot in next: what it holds is counted only once that lane has a slot for it (resource-budget.ts). (2026-12-08) A command still short as its wait ends is
 // decided here, by memory-room's own rule (`shortDecision`), and answered `decision`: `start` with what there is, its price
 // held in the ledger for it; `hold`, to be asked again (`last=1` says no ask follows, so it is never `hold`); or `stop`.
 
@@ -43,6 +47,8 @@ const MAX_SIGNATURE_CHARS = 600;
 // What the gate knows of each command's measured peaks, and how it measures one (system/resources/queue/command-peaks.ts).
 export interface CommandPeaks {
     readonly learned: (key: string) => Promise<{ readonly command: string; readonly peakBytes: number; readonly runs: number } | undefined>;
+    // The peaks of the other commands of its rule and kind, for a command with none of its own.
+    readonly family?: (key: string) => Promise<readonly number[]>;
     // The pid this daemon sees for the process memory-room named from its own pid namespace, by its start.
     readonly resolve: (pid: number, startTicks: number) => Promise<number | undefined>;
     readonly watch: (pid: number, key: string, command: string) => Promise<void>;
@@ -66,9 +72,9 @@ const signatureOf = (params: URLSearchParams): Signature | undefined => {
     return fits(key) && fits(command) && Number.isSafeInteger(start) && start >= 0 ? { key, command, start } : undefined;
 };
 
-// The price a toolchain command is admitted at, as the size the budget reads: its rule's, or what it took at its peak
-// lately with the margin where that is more, in MiB, with why. A command never measured, or measured lighter, keeps its
-// rule's size. Capped at the sandbox's limit, so a measured outlier only waits, as any large command does.
+// The price a toolchain command is admitted at, as the size the budget reads: what it took at its peak lately with the
+// margin, in MiB, with why; for one never measured, what its rule's others took, or its rule's size while few of those
+// were. Capped at the sandbox's limit, so a measured outlier only waits, as any large command does.
 const learnedSize = async (
     budget: ResourceBudget,
     peaks: CommandPeaks | undefined,
@@ -79,17 +85,15 @@ const learnedSize = async (
     if (peaks === undefined || signature === undefined || workload !== "toolchain") {
         return { size };
     }
+    const configured = costBytesOf(workload, size);
+    const { limitBytes } = (await budget.snapshot()).reading;
     // peaks that cannot be read price the command as if it was never measured
     const learned = await peaks.learned(signature.key).catch(() => undefined);
     if (learned === undefined) {
-        return { size };
+        const others = familyCostBytes(configured, (await peaks.family?.(signature.key).catch(() => [])) ?? [], limitBytes);
+        return { size: others === undefined ? size : `${Math.ceil(others / MIB)}m` };
     }
-    const configured = costBytesOf(workload, size);
-    const bytes = learnedCostBytes(configured, learned.peakBytes, (await budget.snapshot()).reading.limitBytes);
-    if (bytes <= configured) {
-        return { size };
-    }
-    const mib = Math.ceil(bytes / MIB);
+    const mib = Math.ceil(learnedCostBytes(configured, learned.peakBytes, limitBytes) / MIB);
     return { size: `${mib}m`, priced: { bytes: mib * MIB, peakBytes: learned.peakBytes, runs: learned.runs, command: learned.command } };
 };
 
@@ -100,8 +104,13 @@ const seenPid = async (peaks: CommandPeaks | undefined, pid: number | undefined,
         // a process that cannot be found is not measured; its admission is unchanged
         : await peaks.resolve(pid, signature.start).catch(() => undefined);
 
-const isWorkload = (value: string | null): value is RoomWorkload => value !== null && Object.hasOwn(COST_BYTES, value);
+const laneOf = (params: URLSearchParams): Lane | undefined => {
+    const pool = params.get("pool") ?? "";
+    const limit = Number(params.get("limit"));
+    return pool !== "" && Number.isInteger(limit) && limit > 0 ? { pool, limit } : undefined;
+};
 
+const isWorkload = (value: string | null): value is RoomWorkload => value !== null && Object.hasOwn(COST_BYTES, value);
 
 export interface RoomSocket {
     readonly close: () => Promise<void>;
@@ -119,9 +128,10 @@ interface RoomReply {
     priced?: LearnedPrice;
     diagnosis?: string;
     waitedFor?: string;
-    // On a command held short: whether waiting had stopped helping, how many heavy commands admitted here still run
-    // besides it, and what it does now.
+    // On a command held short: whether waiting had stopped helping, whether everything here was waiting on memory, how many
+    // heavy commands admitted here still run besides it, and what it does now.
     stuck?: boolean;
+    stalled?: true;
     running?: number;
     decision?: ShortDecision;
 }
@@ -193,6 +203,9 @@ const replyOf = (admission: Admission, workload: RoomWorkload, asked: Asked, sna
     }
     if (short !== undefined) {
         reply.stuck = short.ending.stuck;
+        if (short.ending.stalled) {
+            reply.stalled = true;
+        }
         reply.running = short.ending.running;
         reply.decision = short.decision;
     }
@@ -202,11 +215,10 @@ const replyOf = (admission: Admission, workload: RoomWorkload, asked: Asked, sna
 // One `/room` request admitted. Why it waited, from its first short reading, is said with the answer however the wait
 // ends (2026-11-17, the shinobi-society audit: a wait that ended in room said nothing of why it was held, one that ended
 // short said only how much was free). A wait that cannot help is given up rather than sat out to its deadline
-// (`giveUpWhenStuck`), and the command is then decided (`shortDecision`): except for a command priced by what it was
-// measured to take, which is known to be killed if it starts short. 2026-11-20, shinobi-society: `cargo test -p
-// integra-render` was started 30 s into its wait, "waiting longer would not help", and its 8.8–10.8 GiB test binary was
-// killed by the memory guard three times in eighteen minutes; it waits out its deadline for room instead, and is then
-// held on while waiting helps, or not started (2026-12-08: at its deadline it used to start short anyway, and was killed).
+// (`giveUpWhenStuck`) where the command's price fits what is free, and the command is then decided (`shortDecision`).
+// 2026-11-20, shinobi-society: `cargo test -p integra-render` was started 30 s into its wait, "waiting longer would not
+// help", and its 8.8–10.8 GiB test binary was killed by the memory guard three times in eighteen minutes; a command its
+// price does not fit waits on for room instead, up to its ceiling, and one measured to take more is then not started.
 const admitAsked = async (
     budget: ResourceBudget,
     workload: RoomWorkload,
@@ -222,12 +234,13 @@ const admitAsked = async (
     const wait = {
         deadlineMs: waitSeconds * 1000,
         signal,
-        giveUpWhenStuck: asked.priced === undefined,
+        giveUpWhenStuck: true,
         onShort: (diagnosis: string) => {
             waitedFor = diagnosis;
         },
         startsShort: (ending: ShortEnding): boolean => {
-            const decision = shortDecision({ verdict: "refuse", freeBytes: ending.freeBytes, stuck: ending.stuck, priced: asked.priced }, { last });
+            const { freeBytes, needBytes: need, stalled, stuck } = ending;
+            const decision = shortDecision({ verdict: "refuse", freeBytes, needBytes: need, stalled, stuck, priced: asked.priced }, { last });
             short = { ending, decision };
             return decision === "start";
         },
@@ -238,6 +251,8 @@ const admitAsked = async (
         where: "local",
         size: asked.size,
         pid: asked.pid,
+        lane: laneOf(params),
+        movesDisk: movesDisk(params.get("label") ?? ""),
         under: asked.under,
         ...(waitSeconds > 0 ? { wait } : {}),
     });

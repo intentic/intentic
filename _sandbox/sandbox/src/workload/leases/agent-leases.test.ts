@@ -30,6 +30,13 @@ const leasesOf = (envelopeGib: number, agents: Readonly<Record<string, number>>,
 const child = (owner: string, group?: string) => ({ workload: "agentRuntime", attended: false, owner, group }) as const;
 const message = (admission: Admission): string => (admission.verdict === "run" ? "" : admission.message);
 
+// (2026-12-26) Nine turns kept 11.5 GiB between them on average, and grew by a median 1.8 GiB in the ten minutes after.
+test("many turns are kept √n envelopes, not one each; a few, or turns that hold most of theirs, what they may still grow by", () => {
+    const heldBy = (agents: number, footprintGib: number) =>
+        leaseFor(child("new"), leasesOf(2, Object.fromEntries(Array.from({ length: agents }, (_, index) => [`a${String(index)}`, footprintGib]))))?.heldBytes;
+    expect([heldBy(1, 0), heldBy(9, 0), heldBy(16, 0.25), heldBy(9, 1.75)]).toEqual([2 * GIB, 6 * GIB, 8 * GIB, 2.25 * GIB]);
+});
+
 test("a lease holds what every other agent turn here may still grow into; a person's turn, a runner's and a command hold none", () => {
     const held = leasesOf(1, { a: 0.25, b: 0.75, c: 1.5 });
     expect(leaseFor(child("new"), held)).toMatchObject({ costBytes: GIB, heldBytes: GIB, agents: 3 });
@@ -50,22 +57,22 @@ test("agent turns nobody waits on start only while every running agent's lease a
     const occupied = (): number => 4 + Object.values(running).reduce((sum, gib) => sum + gib, 0);
     const budget = createResourceBudget({ read: async () => box(16, occupied()), now: ticking(), sampleMs: 0, leases: slot.read, waitIntervalMs: 1, waitDeadlineMs: 20 });
     const started: string[] = [];
-    for (let index = 1; index <= 8; index += 1) {
+    for (let index = 1; index <= 12; index += 1) {
         const id = `sub-${String(index)}`;
         if ((await budget.admit(child(id))).verdict === "run") {
             started.push(id);
             running[id] = 0.5;
         }
     }
-    // 12 GiB free at the start; each agent takes 0.5 now and may take 1.0 more: seven fit with 1.5 + 1 GiB left for one more.
-    expect(started).toHaveLength(7);
-    expect(message(await budget.admit({ ...child("sub-9"), wait: {} }))).toBe(
-        "Sandbox memory is spoken for: 7 agent turns running here may each grow to 1.5 GiB (the heavier minutes of the last 20 agents here), so 7.0 GiB is kept for them, which leaves 1.5 GiB of the 2.5 GiB one more needs beside a person's turn. This background work waited 1 minute for room and did not start: work people send gets the room first.",
+    // 12 GiB free at the start; each agent takes 0.5 now, and the room for √10 envelopes is kept for ten to grow into.
+    expect(started).toHaveLength(10);
+    expect(message(await budget.admit({ ...child("sub-11"), wait: {} }))).toBe(
+        "Sandbox memory is spoken for: 10 agent turns running here may each grow to 1.5 GiB (the heavier minutes of the last 20 agents here), though not all at once, so 4.7 GiB is kept for them, which leaves 2.3 GiB of the 2.5 GiB one more needs beside a person's turn. This background work waited 1 minute for room and did not start: work people send gets the room first.",
     );
-    expect((await budget.snapshot()).agents).toEqual({ running: 7, envelopeBytes: 1.5 * GIB, learnedFrom: 20, heldBytes: 7 * GIB, fit: 0 });
+    expect((await budget.snapshot()).agents).toEqual({ running: 10, envelopeBytes: 1.5 * GIB, learnedFrom: 20, heldBytes: Math.round(1.5 * GIB * Math.sqrt(10)), fit: 0 });
     // One agent finishing gives its lease back, and the next goes; its reservation, retired by its lease, stays gone.
     delete running["sub-7"];
-    expect((await budget.admit(child("sub-9"))).verdict).toBe("run");
+    expect((await budget.admit(child("sub-11"))).verdict).toBe("run");
     // A person's turn is judged by the box alone, as before leases.
     expect((await budget.admit({ workload: "agentRuntime", attended: true, actor: "ada" })).verdict).toBe("run");
 });

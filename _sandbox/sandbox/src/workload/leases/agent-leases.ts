@@ -12,6 +12,14 @@ import { PERSON_RESERVE_BYTES } from "@intentic/constants/memory-room";
    (`agentRoomOf`). A person's turn and a heavy command are judged as before: a person is never held, and a command is
    priced by the queue on its own. */
 
+/* THE TURNS RUNNING HERE DO NOT ALL GROW AT ONCE (2026-12-26). Each kept its own envelope, so with eight to eleven turns
+   running a median 16.9 GiB was kept for what they might grow into. Read over 7,500 minutes of six days, that many grew
+   by 1.8 GiB in the ten minutes after a median one and by 6.5 GiB in the worst twentieth, and twelve to nineteen turns by
+   no more: one turn's heavy minute falls into another's light one. What such turns need above their sum of the moment
+   rises with the square root of how many they are, so that many envelopes are kept for them (three for nine turns): 6.3
+   GiB on average instead of 11.5, which they outgrew in 2.3% of those minutes and the whole sum in 0.7%. A turn alone, and
+   turns that hold most of their envelopes already, are kept what they were. */
+
 const GIB = 1024 ** 3;
 const gib = (bytes: number): string => `${(bytes / GIB).toFixed(1)} GiB`;
 
@@ -80,7 +88,13 @@ export const leaseFor = (request: LeaseAsk, leases: AgentLeases | undefined): Le
             heldBytes += Math.max(0, leases.envelopeBytes - footprintBytes);
         }
     }
-    return { costBytes: leases.envelopeBytes, heldBytes, agents, learnedFrom: leases.learnedFrom, owners: new Set(leases.agents.keys()) };
+    return {
+        costBytes: leases.envelopeBytes,
+        heldBytes: Math.min(heldBytes, Math.round(leases.envelopeBytes * Math.sqrt(agents))),
+        agents,
+        learnedFrom: leases.learnedFrom,
+        owners: new Set(leases.agents.keys()),
+    };
 };
 
 /** Why an agent turn waits when the leases are what fill the room, for its row and its parent; `reserve`: its need holds a person's turn. */
@@ -88,7 +102,7 @@ export const leaseWords = (lease: Lease, judged: RoomJudgement, reserve = true):
     const learned = lease.learnedFrom > 0 ? `the heavier minutes of the last ${String(lease.learnedFrom)} agents here` : "the default until agents here are measured";
     const left = judged.freeBytes === undefined ? "" : `, which leaves ${gib(judged.freeBytes)}`;
     const turns = `${String(lease.agents)} agent turn${lease.agents === 1 ? "" : "s"} running here`;
-    return `Sandbox memory is spoken for: ${turns} may each grow to ${gib(lease.costBytes)} (${learned}), so ${gib(lease.heldBytes)} is kept for them${left} of the ${gib(judged.needBytes)} one more needs${reserve ? " beside a person's turn" : ""}`;
+    return `Sandbox memory is spoken for: ${turns} may each grow to ${gib(lease.costBytes)} (${learned}), though not all at once, so ${gib(lease.heldBytes)} is kept for them${left} of the ${gib(judged.needBytes)} one more needs${reserve ? " beside a person's turn" : ""}`;
 };
 
 /** The agent turns holding leases, and how many more agent turns nobody waits on fit beside them now, by bytes alone. */

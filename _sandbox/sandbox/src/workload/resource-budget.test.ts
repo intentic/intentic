@@ -252,47 +252,94 @@ test.each([
     expect(heldOff(held.map(([size, at]) => ({ bytes: size * GIB, countedAt: bytes(at) })), bytes(counted))).toBe(holds * GIB);
 });
 
-test("held work asked to give up once waiting cannot help ends early and says so; other held work waits out its deadline, and says so too", async () => {
-    const short = (): MemoryReading => box(10, 9.9);
-    const asked = (giveUpWhenStuck: boolean) =>
-        createResourceBudget({ read: async () => short(), now: ticking(), sampleMs: 0, waitIntervalMs: 1 }).admit({
+test("held work asked to give up once waiting cannot help ends early where its price fits and says so; any other waits out its deadline, and says so too", async () => {
+    const asked = (usedGib: number, giveUpWhenStuck: boolean) =>
+        createResourceBudget({ read: async () => box(10, usedGib), now: ticking(), sampleMs: 0, waitIntervalMs: 1 }).admit({
             ...background("a"),
             wait: { deadlineMs: 600_000, giveUpWhenStuck },
         });
-    const gaveUp = await asked(true);
-    expect(gaveUp).toMatchObject({ verdict: "refuse", stuck: true, diagnosis: "Sandbox memory is low: 9.9 GiB of 10.0 GiB used" });
+    // 1.5 GiB free: its 0.75 fits, and only a person's turn beside it does not.
+    const gaveUp = await asked(8.5, true);
+    expect(gaveUp).toMatchObject({ verdict: "refuse", stuck: true, diagnosis: "Sandbox memory is low: 8.5 GiB of 10.0 GiB used" });
     expect(gaveUp.waitedMs).toBeGreaterThanOrEqual(30_000);
     expect(gaveUp.waitedMs).toBeLessThan(60_000);
-    const waited = await asked(false);
-    expect(waited).toMatchObject({ verdict: "refuse", stuck: true });
-    expect(waited.waitedMs).toBeGreaterThanOrEqual(600_000);
+    for (const waited of [await asked(8.5, false), await asked(9.9, true)]) {
+        expect(waited).toMatchObject({ verdict: "refuse", stuck: true });
+        expect(waited.waitedMs).toBeGreaterThanOrEqual(600_000);
+    }
+});
+
+/* (2026-12-26 19:19) Seven `lsp diag` runs were admitted to a pool that runs two: five held a quarter of the room for
+   ninety seconds that nothing used, and then ran with nothing held. */
+test("work behind its pool's width holds nothing until a slot is free for it, and its price from then", async () => {
+    let now = 0;
+    const alive = new Set([501, 502, 503]);
+    const budget = createResourceBudget({ read: async () => box(16, 4), now: () => now, alive: (pid) => alive.has(pid), sampleMs: 0 });
+    for (const pid of alive) {
+        expect((await budget.admit({ workload: "toolchain", attended: false, pid, lane: { pool: "lsp-diag", limit: 2 } })).verdict).toBe("run");
+    }
+    const reserved = async (at: number): Promise<number> => {
+        now = at;
+        return (await budget.snapshot()).reservedBytes / GIB;
+    };
+    expect(await reserved(2_000)).toBe(2);
+    // The first two have aged out of the ledger; the third still waits for a slot.
+    expect(await reserved(100_000)).toBe(0);
+    alive.delete(501);
+    expect(await reserved(102_000)).toBe(1);
+    expect(await reserved(192_000)).toBe(0);
+});
+
+/* (2026-12-26 19:31 to 19:47) Another sandbox in the same VM took 19 GiB in sixteen minutes while this one used half of
+   its limit, and each look here admitted work on memory that was gone before the work had grown. */
+test("work nobody waits on is kept out of what others on the machine are taking; a person's is judged on what there is", async () => {
+    let at = 0;
+    let availableGib = 12;
+    const budget = budgetOf(() => ({ ...box(42, 20), availableBytes: availableGib * GIB }), () => at);
+    const build: AdmitRequest = { workload: "toolchain", attended: false };
+    await budget.snapshot();
+    availableGib = 4.5;
+    at = 60_000;
+    expect(await budget.admit(build)).toMatchObject({
+        verdict: "wait",
+        message: "Sandbox memory is low: the machine it runs on has 4.5 GiB available, 4.0 GiB of it kept for other work there, which took that much in the last two minutes",
+    });
+    expect((await budget.admit(person("ada"))).verdict).toBe("run");
+    // Two minutes on, nobody has taken more.
+    for (at = 70_000; at <= 190_000; at += 10_000) {
+        await budget.snapshot();
+    }
+    expect((await budget.admit(build)).verdict).toBe("run");
 });
 
 // (2026-12-25) The disk stayed saturated for up to 26 minutes of an overnight fan-out, with 16.8 GiB free, and held agent
-// turns for 48 of them: it holds a request for DISK_HOLD_MS over all its asks, then memory alone does.
-test("a saturated disk holds work for a minute and a half over every ask for it, and short memory for as long as it is short", async () => {
+// turns for 48 of them: it holds a request for DISK_HOLD_MS over all its asks, then memory alone does. (2026-12-26) Only
+// work that moves much of the disk: a cargo build, an install.
+test("a saturated disk holds work that moves much of it for a minute and a half over every ask, and short memory for as long as it is short", async () => {
     let at = 0;
     let used = 4;
     const budget = budgetOf(() => ({ ...box(16, used), ioStallPercent: 80, ioStallSustainedPercent: 60 }), () => at);
-    const child = background("sub-pond");
-    const build: AdmitRequest = { workload: "toolchain", attended: false, pid: process.pid };
-    expect(message(await budget.admit(child))).toContain("The sandbox's disk is saturated");
+    const install = (owner: string): AdmitRequest => ({ workload: "install", attended: false, owner });
+    const build: AdmitRequest = { workload: "toolchain", attended: false, pid: process.pid, movesDisk: true };
+    expect(message(await budget.admit(install("deps")))).toContain("The sandbox's disk is saturated");
     expect((await budget.admit(build)).verdict).toBe("wait");
+    // An agent turn, a scoped test and a type check barely touch it.
+    expect((await budget.admit(background("sub-pond"))).verdict).toBe("run");
+    expect((await budget.admit({ workload: "toolchain", attended: false, size: "targeted" })).verdict).toBe("run");
     at = DISK_HOLD_MS - 1;
-    expect((await budget.admit(child)).verdict).toBe("wait");
+    expect((await budget.admit(install("deps"))).verdict).toBe("wait");
     at = DISK_HOLD_MS + 1_000;
     // One asked for only now starts a wait of its own.
-    expect((await budget.admit(background("sub-late"))).verdict).toBe("wait");
+    expect((await budget.admit(install("late"))).verdict).toBe("wait");
     used = 15.5;
     at += 2_000;
-    expect(message(await budget.admit(child))).toContain("Sandbox memory is low");
+    expect(message(await budget.admit(install("deps")))).toContain("Sandbox memory is low");
     used = 4;
     at += 2_000;
-    expect((await budget.admit(child)).verdict).toBe("run");
+    expect((await budget.admit(install("deps"))).verdict).toBe("run");
     expect((await budget.admit(build)).verdict).toBe("run");
-    // Admitted once, its next turn is a new request.
-    budget.release("sub-pond");
-    expect((await budget.admit(child)).verdict).toBe("wait");
+    // Admitted once, its next run is a new request.
+    expect((await budget.admit(install("deps"))).verdict).toBe("wait");
 });
 
 // (2026-11-02) rog: the sandbox's VM had room while Windows under it had 1.1 GB left.
@@ -307,7 +354,7 @@ test("heavy work waits for the machine the sandbox runs on while it is short, an
     const held = await budget.admit({ workload: "toolchain", attended: false, wait: {} });
     expect(held.verdict).toBe("refuse");
     expect(message(held)).toBe(
-        "rog, the machine this sandbox runs on, is low on memory: it has 1.1 GiB available of 32.0 GiB, 1.0 GiB of it held for work that just started, and heavy work waits while starting it would leave it under 3.2 GiB. This background work waited 1 minute for room and did not start: work people send gets the room first.",
+        "rog, the machine this sandbox runs on, is low on memory: it has 1.1 GiB available of 32.0 GiB, 1.0 GiB of it held for work that just started, and heavy work waits while starting it would leave it under 2.5 GiB. This background work waited 1 minute for room and did not start: work people send gets the room first.",
     );
     // A person's turn is never held for the host, and a death in here is never put down to it.
     expect((await budget.admit(person("ada"))).verdict).toBe("run");
@@ -334,12 +381,12 @@ const heartbeatAnd = (heartbeatGib: number, nowGib: () => number) => {
     const budget = createResourceBudget({ read: reading.read, now: ticking(), sampleMs: 0, waitIntervalMs: 1, waitDeadlineMs: 600_000 });
     return { asks, budget };
 };
-const heavy: AdmitRequest = { workload: "toolchain", attended: false, size: "scoped-typecheck" };
+const heavy: AdmitRequest = { workload: "toolchain", attended: false, size: "editor-typecheck" };
 
 test("work the host's last heartbeat would hold is judged on what the host says now, and starts where that has room", async () => {
     const { asks, budget } = heartbeatAnd(7, () => 18);
     let short: string | undefined;
-    // 7 GiB less a 4 GiB typecheck is under the 6.4 GiB line; 18 GiB is not, and the command never waits or hears of it.
+    // 7 GiB less the editor's 7 GiB typecheck leaves the machine nothing; 18 GiB leaves it the 2.5 GiB it needs, and the command never waits or hears of it.
     const admitted = await budget.admit({ ...heavy, wait: { onShort: (diagnosis) => (short = diagnosis) } });
     expect(admitted).toEqual({ verdict: "run", waitedMs: 0 });
     expect(short).toBeUndefined();
@@ -376,9 +423,9 @@ test("work the host has room for, a person's turn, and work short of the sandbox
 });
 
 // (2026-11-19) The shinobi-society subagents sat "Waiting for memory" for hours with 2.5 to 3.7 GiB free on a 32 GB laptop
-// whose reserve line is 3.2 GiB, which no waiting in the sandbox could change: an agent turn answers to the host only down
-// to its 1.5 GiB floor, after its own cost and what started just before it, while heavy work keeps to the reserve.
-test("an agent turn nobody waits on starts on a host short of its reserve while the host keeps its floor; heavy work still waits", async () => {
+// whose reserve line was 3.2 GiB, which no waiting in the sandbox could change: an agent turn answers to the host only down
+// to its 1.5 GiB floor, after its own cost and what started just before it, while heavy work leaves it 1 GiB more.
+test("an agent turn nobody waits on starts while the host keeps its floor; heavy work still waits", async () => {
     const laptop = (availableGib: number) => ({ name: "rog", availableBytes: availableGib * GIB, totalBytes: 32 * GIB, reserveBytes: 3.2 * GIB });
     const on = (availableGib: number, sandbox: MemoryReading = box(16, 4)): ResourceBudget => {
         const reading = hostAwareReading(async () => sandbox);
@@ -391,7 +438,7 @@ test("an agent turn nobody waits on starts on a host short of its reserve while 
     // What the first one took counts against the host until the reading shows it: a second would leave it under its floor.
     expect(await budget.admit(background("child-2"))).toMatchObject({
         verdict: "wait",
-        message: "rog, the machine this sandbox runs on, is low on memory: it has 2.8 GiB available of 32.0 GiB, 0.8 GiB of it held for work that just started, and heavy work waits while starting it would leave it under 3.2 GiB",
+        message: "rog, the machine this sandbox runs on, is low on memory: it has 2.8 GiB available of 32.0 GiB, 0.8 GiB of it held for work that just started, and heavy work waits while starting it would leave it under 1.5 GiB",
     });
     // Under its floor, and a sandbox short of its own room, still hold it.
     expect((await on(2).admit(background("child"))).verdict).toBe("wait");
@@ -463,7 +510,8 @@ describe("a lead's fan-out in a 7 GiB sandbox", () => {
 });
 
 // (2026-12-15, x-grow) An 18 GiB sandbox using 5.5 GiB, six agent turns running whose 2.1 GiB envelopes, less the 0.17
-// GiB each holds, keep 11.6 GiB: an automation's fire waited the door's ten minutes on them and never started.
+// GiB each holds, kept 11.6 GiB: an automation's fire waited the door's ten minutes on them and never started. They keep
+// 5.1 since 2026-12-26, so the same wait takes a sandbox using 10.5.
 describe("a turn due at a moment, beside six leased agent turns", () => {
     const sixRunning = new Map(["a", "b", "c", "d", "e", "f"].map((id) => [id, 0.17 * GIB] as const));
     const leased = (reading: () => MemoryReading, now: () => number): ResourceBudget =>
@@ -472,7 +520,7 @@ describe("a turn due at a moment, beside six leased agent turns", () => {
 
     test("waits on the other turns' leases for its grace, then on the room memory measures alone; one due at no moment waits on both", async () => {
         let at = 1_000;
-        let reading = box(18, 5.5);
+        let reading = box(18, 10.5);
         const budget = leased(() => reading, () => at);
         expect(await budget.admit(fire(0))).toMatchObject({ verdict: "wait", message: expect.stringContaining("Sandbox memory is spoken for: 6 agent turns") });
         at = ON_TIME_LEASE_GRACE_MS;
@@ -480,7 +528,7 @@ describe("a turn due at a moment, beside six leased agent turns", () => {
         reading = box(18, 15.5);
         at += 2_000;
         expect((await budget.admit(fire(0))).verdict).toBe("wait");
-        reading = box(18, 5.5);
+        reading = box(18, 10.5);
         at += 2_000;
         expect(await budget.admit(fire(0))).toEqual({ verdict: "run", waitedMs: 0 });
         // Admitted, it holds its envelope for the work after it.
@@ -488,13 +536,17 @@ describe("a turn due at a moment, beside six leased agent turns", () => {
     });
 });
 
-test("an abort ends a wait without its deadline", async () => {
+test("an abort ends a wait without its deadline, and holds nothing", async () => {
     const controller = new AbortController();
-    const budget = createResourceBudget({ read: async () => box(10, 9.9), sampleMs: 0, waitIntervalMs: 60_000, waitDeadlineMs: 600_000 });
-    const held = budget.admit({ ...background("a"), wait: { signal: controller.signal } });
+    let reading = box(10, 9.9);
+    const budget = createResourceBudget({ read: async () => reading, now: ticking(), sampleMs: 0, waitIntervalMs: 60_000, waitDeadlineMs: 600_000 });
+    const held = budget.admit({ ...background("a"), wait: { signal: controller.signal, startsShort: () => true } });
     await realYield();
+    reading = box(10, 2);
     controller.abort();
     expect((await held).verdict).toBe("refuse");
+    // Whoever asked is gone: neither the room there is now nor a short start is held for it.
+    expect((await budget.snapshot()).reservedBytes).toBe(0);
 });
 
 // A child admitted while it waited as `pending` is admitted: the door that plans its turn must not judge it again on a
