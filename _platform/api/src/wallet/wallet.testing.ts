@@ -140,6 +140,7 @@ export const walletRows = ({ wallets = [], payments = [], approvals = [], approv
                 verificationAuths: 0,
                 spentMinor: null,
                 merchantName: null,
+                transactionIds: [],
                 approvalUrl: null,
                 reason: null,
                 usedAt: null,

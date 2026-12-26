@@ -23,7 +23,7 @@ const QUALIFIERS: ReadonlyMap<string, () => string> = new Map([
     [`also its aliases ri, rd, rmdir, del, erase, and rm -Recurse`, () => t(`sandbox.safetyRules.qualifiers.alsoRemoveItemAliases`)],
     [`also rmdir /s and del /s`, () => t(`sandbox.safetyRules.qualifiers.alsoRmdirS`)],
     [`also Clear-Disk, and format C:`, () => t(`sandbox.safetyRules.qualifiers.alsoClearDisk`)],
-    [`also -f and --force-with-lease`, () => t(`sandbox.safetyRules.qualifiers.alsoForceWithLease`)],
+    [`also -f, --force-with-lease and +branch`, () => t(`sandbox.safetyRules.qualifiers.alsoForceWithLease`)],
     [`also find / -delete; only when the target is a root, listed below`, () => t(`sandbox.safetyRules.qualifiers.alsoFindDelete`)],
     [`also ncat, netcat, telnet, ftp and ssh`, () => t(`sandbox.safetyRules.qualifiers.alsoNetcat`)],
     [`also pnpm, yarn, bun`, () => t(`sandbox.safetyRules.qualifiers.alsoPnpm`)],

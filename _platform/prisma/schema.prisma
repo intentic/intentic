@@ -1149,6 +1149,8 @@ model WalletCard {
     // What the merchant took as the rail reported it, and the merchant as the card network named it.
     spentMinor        Int?
     merchantName      String?
+    // The Issuing transactions (`ipi_…`) spentMinor already counts: Stripe may send each more than once.
+    transactionIds    String[]        @default([])
     // A Link card waiting for the owner's yes in Link: where they give it.
     approvalUrl       String?
     // Why a card failed or was cancelled, in a few words.

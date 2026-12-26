@@ -11610,7 +11610,7 @@
                 "alsoRmdirS": "także rmdir /s i del /s",
                 "alsoClearDisk": "także Clear-Disk oraz format C:",
                 "alsoFindDelete": "także find / -delete; tylko gdy celem jest katalog główny, wymieniony niżej",
-                "alsoForceWithLease": "także -f i --force-with-lease",
+                "alsoForceWithLease": "także -f, --force-with-lease i +branch",
                 "alsoNetcat": "także ncat, netcat, telnet, ftp i ssh",
                 "alsoPnpm": "także pnpm, yarn, bun",
                 "alsoPrune": "także remove, prune oraz podman dla każdego z nich",

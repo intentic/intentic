@@ -57,6 +57,9 @@ export const mergeSpans = (spans: readonly CommandSpan[]): CommandSpan[] => {
 
 const GIT_DESTRUCTIVE = [
     String.raw`push\b[^|;&]*\s(?:-f\b|--force\b|--force-with-lease\b|--delete\b)`,
+    // A `+` before a refspec forces that one. Read along the push's own words, stepping over a $(…), so a `date +%s`
+    // inside one or on the next line is not taken for a refspec.
+    String.raw`push\b(?:[^|;&\n()\x60]|\\\n|\$\([^()]*\))*[ \t]\+[^\s|;&'"\x60]+`,
     String.raw`reset\b[^|;&]*\s--hard\b`,
     // Any `clean` that forces: it deletes untracked files, which is work no history holds a copy of.
     String.raw`clean\b[^|;&]*\s-{1,2}[a-zA-Z]*f`,
@@ -558,7 +561,7 @@ export interface CommandPattern {
 // The catalog's patterns for the Safety page's human panel; one fragment per entry, not one line per regex.
 export const COMMAND_CLASS_PATTERNS: Readonly<Record<CommandClass, readonly CommandPattern[]>> = {
     "git.destructive": [
-        { code: "git push --force", qualifier: "also -f and --force-with-lease" },
+        { code: "git push --force", qualifier: "also -f, --force-with-lease and +branch" },
         { code: "git push --delete" },
         { code: "git reset --hard" },
         { code: "git clean -f" },

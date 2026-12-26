@@ -59,6 +59,7 @@ export const storedCard = (over: Partial<WalletCard> = {}): WalletCard => ({
     verificationAuths: 0,
     spentMinor: null,
     merchantName: null,
+    transactionIds: [],
     approvalUrl: null,
     reason: null,
     usedAt: null,

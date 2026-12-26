@@ -128,21 +128,34 @@ export const onAuthorizationRecorded = async (kit: CardKit, authorization: Autho
     await cancelSpent(kit, card);
 };
 
-// A transaction on the card: what the merchant took (a capture adds, a refund gives back), and the card is spent.
+/* A transaction on the card: what the merchant took (a capture adds, a refund gives back), and the card is spent. Stripe
+ * sends an event again until it is acknowledged, and sometimes after, so each transaction counts once, by its id; the row
+ * is locked so two arriving together both count. */
 export const onTransactionCreated = async (kit: CardKit, transaction: Transaction): Promise<void> => {
     const card = await issuingCardOf(kit, transaction.card);
     if (card === null) {
         return;
     }
     const taken = transaction.type === `refund` ? -Math.abs(transaction.amount) : Math.abs(transaction.amount);
-    await kit.prisma.walletCard.update({
-        where: { id: card.id },
-        data: {
-            status: card.status === `failed` ? card.status : `used`,
-            usedAt: card.usedAt ?? kit.now,
-            spentMinor: Math.max(0, (card.spentMinor ?? 0) + taken),
-            merchantName: card.merchantName ?? transaction.merchant_data?.name ?? null,
-        },
+    await kit.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM wallet_card WHERE id = ${card.id} FOR UPDATE`;
+        const held = await tx.walletCard.findUnique({
+            where: { id: card.id },
+            select: { status: true, usedAt: true, spentMinor: true, merchantName: true, transactionIds: true },
+        });
+        if (held === null || held.transactionIds.includes(transaction.id)) {
+            return;
+        }
+        await tx.walletCard.update({
+            where: { id: card.id },
+            data: {
+                status: held.status === `failed` ? held.status : `used`,
+                usedAt: held.usedAt ?? kit.now,
+                spentMinor: Math.max(0, (held.spentMinor ?? 0) + taken),
+                merchantName: held.merchantName ?? transaction.merchant_data?.name ?? null,
+                transactionIds: [...held.transactionIds, transaction.id],
+            },
+        });
     });
     await cancelSpent(kit, card);
 };

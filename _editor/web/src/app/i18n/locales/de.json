@@ -12547,7 +12547,7 @@
                 "alsoRmdirS": "auch rmdir /s und del /s",
                 "alsoClearDisk": "auch Clear-Disk und format C:",
                 "alsoFindDelete": "auch find / -delete; nur wenn das Ziel eines der unten aufgeführten Wurzelverzeichnisse ist",
-                "alsoForceWithLease": "auch -f und --force-with-lease",
+                "alsoForceWithLease": "auch -f, --force-with-lease und +branch",
                 "alsoNetcat": "auch ncat, netcat, telnet, ftp und ssh",
                 "alsoPnpm": "auch pnpm, yarn, bun",
                 "alsoPrune": "auch remove, prune und podman für all diese Fälle",

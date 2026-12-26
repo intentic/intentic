@@ -335,17 +335,20 @@ describe(`Issuing's webhook`, () => {
         expect(await approvedOf(await webhook(authorizationRequest(2340)))).toBe(true);
     });
 
-    it(`marks the card used on its transaction, records what the merchant took, and cancels it at Stripe once`, async () => {
+    it(`marks the card used on its transactions, counts each once however often Stripe sends it, and cancels it at Stripe once`, async () => {
         const { webhook, stripe, cards } = rig({ cards: [storedCard()] });
         stripe.seedCard();
-        const transaction = {
+        const transactionOf = (id: string, type: string, amount: number) => ({
             type: `issuing_transaction.created`,
-            data: { object: { id: `ipi_1`, object: `issuing.transaction`, type: `capture`, amount: -2340, currency: `usd`, card: `ic_1`, merchant_data: { name: `SHOP EXAMPLE` } } },
-        };
+            data: { object: { id, object: `issuing.transaction`, type, amount, currency: `usd`, card: `ic_1`, merchant_data: { name: `SHOP EXAMPLE` } } },
+        });
+        const transaction = transactionOf(`ipi_1`, `capture`, -2340);
         expect((await webhook(transaction)).status).toBe(200);
         expect(cards[0]).toMatchObject({ status: `used`, spentMinor: 2340, merchantName: `SHOP EXAMPLE`, usedAt: NOW, railCanceledAt: NOW });
         expect(stripe.cards.get(`ic_1`)?.status).toBe(`canceled`);
-        await webhook(transaction);
+        const refund = transactionOf(`ipi_2`, `refund`, 340);
+        await Promise.all([webhook(transaction), webhook(refund), webhook(refund)]);
+        expect(cards[0]?.spentMinor).toBe(2000);
         expect(stripe.requests.filter((request) => request.method === `POST` && request.path === `/v1/issuing/cards/ic_1`)).toHaveLength(1);
     });
 
