@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { FreshnessFrame } from "@intentic/ui";
 import { computed, onUnmounted, watch } from "vue";
 import { useRoute } from "vue-router";
 import { announceWorkspaceShown } from "../../../app/environments/desktopShown";
 import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import { daemonTooOld } from "../../../client/sandbox/daemon/useDaemonVersion";
-import { useSandboxLiveness } from "../../../client/sandbox/freshness/queryFreshness";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { isAccountRoute } from "../../../lib/routes/home";
+import PaneFreshness from "../../../workbench/notifications/PaneFreshness.vue";
 import { stillWaking } from "../overview/availability";
 import { useGateHold } from "./switching/gateHold";
 import SandboxConnecting from "./SandboxConnecting.vue";
@@ -22,6 +21,9 @@ import { useHandover } from "../placement/useSandboxMove";
 // first dial to the end of its boot. Once a sandbox has a cached snapshot, transient failures leave the live view mounted,
 // and only exact unreachability gates it; the account-mismatch nudge and busy pill are conditions drawn in the
 // notification lane instead.
+
+// `covered`: something else stands over the page, so what it shows is nobody's to be told about.
+const { covered = false } = defineProps<{ covered?: boolean }>();
 
 const { denied, gated, availability, shown: shownSandbox } = useSandboxGateState();
 // Both shells share this gate. Personal settings stay reachable while sandbox setup or recovery is unfinished.
@@ -41,8 +43,6 @@ const held = useGateHold(
     () => (gated.value && !accountPage.value ? (activeSandboxId.value ?? ``) : undefined),
     () => quietWait.value,
 );
-// What stays mounted through a stall is the last answers it had: the frame says when they may be out of date.
-const { offline, lostAt } = useSandboxLiveness();
 // This sandbox moving to another of the owner's computers: from the handover until it answers and is read again, the
 // move is what the window shows, in place of the connecting gate and the stale page alike (moveReturn.ts).
 const moving = useHandover();
@@ -79,7 +79,8 @@ onUnmounted(() => clearTimeout(saying));
         <SandboxMoving :handover="moving" />
     </div>
     <div v-else class="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <FreshnessFrame v-if="!gated" :offline="offline" :lost-at="lostAt"><slot /></FreshnessFrame>
+        <!-- What stays mounted through a stall is the last answers it had: the frame says when they may be out of date. -->
+        <PaneFreshness v-if="!gated" :quiet="covered"><slot /></PaneFreshness>
         <!-- A first connection with no workspace yet gates; an established one stays mounted with live actions disabled. The
              gate lies over the page rather than in its place, so it lifts from a page already drawn: the ring closes, and the
              ground it stood on, which is the board's own, gives way to it. Held, only that ground shows. -->

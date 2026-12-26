@@ -474,7 +474,6 @@
     "freshness": {
         "checking": "Buscando algo más reciente",
         "failed": "No se pudo buscar algo más reciente: {error}",
-        "offline": "El sandbox no responde, así que esto es lo último que mostró",
         "updated": "Actualizado {ago}"
     },
     "momentField": {

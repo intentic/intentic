@@ -9,6 +9,7 @@ import { holdCloneNotice } from "../../features/workspace/explorer/useAddRepo";
 import { useAppUpdate, type AppUpdate } from "../../app/appUpdate";
 import { analyticsAvailable, analyticsChoice, chooseAnalytics } from "../../app/analyticsConsent";
 import { hold, type NotificationInput, type NotificationTone } from "../../workbench/notifications/notifications";
+import { holdStaleAnswer } from "../../workbench/notifications/staleAnswers";
 import { onScreen } from "../../workbench/window/onScreen";
 import { useLocalShortcut } from "../../client/endpoint/localShortcut";
 import { useEndpoint } from "../../client/endpoint/useEndpoint";
@@ -366,6 +367,7 @@ export const startNotificationSources = (): void => {
     });
 
     holdSandboxOutage(signInAgain);
+    holdStaleAnswer();
 
     // Never acts on its own, no auto-reload or restart, except the desktop build's update-on-quit.
     const { offer, take, dismiss: dismissUpdate } = useAppUpdate(onScreen);

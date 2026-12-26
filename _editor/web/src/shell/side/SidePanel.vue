@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { ContextMenu, FreshnessFrame, ResizeSeam } from "@intentic/ui";
+import { ContextMenu, ResizeSeam } from "@intentic/ui";
 import { loadChunk } from "@intentic/ui/chunk";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { type Component, computed, defineAsyncComponent, nextTick, ref, useId, watch } from "vue";
-import { useSandboxLiveness } from "../../client/sandbox/freshness/queryFreshness";
 import {
     chatFills,
     chatInSidePanel,
@@ -18,6 +17,7 @@ import { composerFocus, focusComposer } from "../../models/conversations/tabs/us
 import { registerBuiltin } from "../../workbench/commands/builtinCommands";
 import { commandsWhileMounted } from "../../workbench/commands/useCommands";
 import { fileTabMenu, type TabStripActions, tabStripMenu } from "../../workbench/commands/tabMenu";
+import PaneFreshness from "../../workbench/notifications/PaneFreshness.vue";
 import { chatSlot } from "../../workbench/window/panelSlots";
 import { toAppPx, toScreenPx, uiLength } from "../../workbench/window/uiScale";
 import { defaultChatWidth, MIN_CHAT_WIDTH, MIN_PANE_PX, roomBesideChat, useLayout } from "../../workbench/window/useLayout";
@@ -70,8 +70,6 @@ const { floating = false } = defineProps<{ floating?: boolean }>();
 const t = useT();
 const layout = useLayout();
 const panel = useSidePanel();
-// The side panel's views draw cached answers too; each tab's frame says when they may be out of date.
-const { offline, lostAt } = useSandboxLiveness();
 const uid = useId();
 
 const tabsOnScreen = computed(() => shownSideTabs.value.length > 0);
@@ -432,11 +430,11 @@ commandsWhileMounted(() => [
                     :class="tab.id === shownSideActive ? `` : `invisible`"
                     :inert="tab.id === shownSideActive ? undefined : true"
                 >
-                    <!-- Per tab, so a slow read in a hidden tab never speaks for the one shown. -->
+                    <!-- Per tab, and quiet while hidden, so a slow read in a hidden tab never speaks for the one shown. -->
                     <SideBarSeat :seat="sideBarSeatId(domIdOf(tab.id))">
-                        <FreshnessFrame :offline="offline" :lost-at="lostAt">
+                        <PaneFreshness :quiet="tucked || tab.id !== shownSideActive">
                             <component :is="bodyOf(tab)" :input="tab.input" :jump="panel.jumps.value[tab.id]" />
-                        </FreshnessFrame>
+                        </PaneFreshness>
                     </SideBarSeat>
                 </div>
                 <div
@@ -449,11 +447,11 @@ commandsWhileMounted(() => [
                     :class="tab.id === shownSideActive ? `` : `invisible`"
                     :inert="tab.id === shownSideActive ? undefined : true"
                 >
-                    <!-- Per tab, so a slow read in a hidden tab never speaks for the one shown. -->
+                    <!-- Per tab, and quiet while hidden, so a slow read in a hidden tab never speaks for the one shown. -->
                     <SideBarSeat :seat="sideBarSeatId(domIdOf(tab.id))">
-                        <FreshnessFrame :offline="offline" :lost-at="lostAt">
+                        <PaneFreshness :quiet="tucked || tab.id !== shownSideActive">
                             <component :is="bodyOf(tab)" :input="tab.input" :jump="panel.jumps.value[tab.id]" />
-                        </FreshnessFrame>
+                        </PaneFreshness>
                     </SideBarSeat>
                 </div>
             </div>

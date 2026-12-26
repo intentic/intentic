@@ -498,7 +498,7 @@ useGettingStarted();
             style="grid-area: workspace"
         >
             <RouterView v-if="onHome" />
-            <SandboxGate v-else>
+            <SandboxGate v-else :covered="pageHidden">
                 <div class="min-h-0 flex-1 overflow-auto">
                     <RouterView />
                 </div>

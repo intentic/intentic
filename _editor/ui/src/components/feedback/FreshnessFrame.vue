@@ -1,13 +1,9 @@
-<!-- A pane that says when what it shows may be out of date: a hairline breathing along its top edge while a newer answer is slow to come, and how old the shown answer is once that is worth reading. Every read with an answer on screen reports to it (freshness.ts); the content itself is never dimmed or animated. -->
+<!-- A pane that says when what it shows may be out of date: a hairline breathing along its top edge while a newer answer is slow to come, and to its owner (`stale`) as of when the shown answer is, once that is worth reading. Every read with an answer on screen reports to it (freshness.ts); the content itself is never dimmed or animated. -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, provide, type Ref, ref, shallowReactive, watch } from "vue";
 import { useNow } from "../../composables/useNow.js";
 import { useLoadingReveal } from "../../composables/loadingReveal.js";
-import { useT } from "../../i18n/index.js";
-import { timeAgo } from "../../lib/format.js";
-import { FRESHNESS_SCOPE, type ReadFreshness } from "./freshness.js";
-import { vTooltip } from "../../lib/tooltip.js";
-import Icon from "../primitives/Icon.vue";
+import { FRESHNESS_SCOPE, type ReadFreshness, type StaleAnswer } from "./freshness.js";
 
 // An answer this young when its refresh began was confirmed a moment ago (a poll, a push right after a write): checking
 // it again says nothing about whether it is true, and drawing every poll would draw the line all day.
@@ -20,9 +16,7 @@ const AGE_AFTER_MS = 3_000;
 // Younger than this, the age is "just now" and saying it would only add noise.
 const STALE_AFTER_MS = 60_000;
 
-const { offline = false, lostAt } = defineProps<{
-    /** Nothing can be confirmed: the sandbox is not answering, so every answer shown is the last one it gave. */
-    offline?: boolean;
+const { lostAt } = defineProps<{
     /**
      * When the sandbox last stopped answering this session. Until then the live stream kept what was shown true, so an
      * answer fetched earlier is still as of that moment, not as of when it was fetched.
@@ -30,7 +24,10 @@ const { offline = false, lostAt } = defineProps<{
     lostAt?: number | undefined;
 }>();
 
-const t = useT();
+const emit = defineEmits<{
+    /** What is shown is old and nothing newer has come; undefined once it is true again. The app floats the words, never the frame. */
+    stale: [answer: StaleAnswer | undefined];
+}>();
 
 const reads = shallowReactive(new Set<() => ReadFreshness>());
 provide(FRESHNESS_SCOPE, { join: (read) => reads.add(read), leave: (read) => reads.delete(read) });
@@ -73,69 +70,38 @@ const dueAfter = (since: () => number | undefined, after: number): Ref<boolean> 
 const slow = dueAfter(() => checkingSince.value, LINE_AFTER_MS);
 const long = dueAfter(() => checkingSince.value, AGE_AFTER_MS);
 // The reveal's floor holds the line long enough to register once drawn, so a refresh ending just after it never blinks.
-// Only for a refresh under way: a sandbox that is not answering is not being asked, and the shell already says so.
 const line = useLoadingReveal(
     slow,
     computed(() => ``),
 );
 
-// A sandbox that stops answering for a moment (a page waking up, a tunnel reconnecting) is not worth a word: only once
-// it has stayed silent past the same blip is everything shown in doubt.
-const offlineSince = ref<number | undefined>(undefined);
-watch(
-    () => offline,
-    (silent) => {
-        offlineSince.value = silent ? Date.now() : undefined;
-    },
-    { immediate: true },
-);
-const unanswered = dueAfter(() => offlineSince.value, AGE_AFTER_MS);
-
 // What is in doubt, and as of when it was last known true.
-const doubted = computed((): readonly ReadFreshness[] => (unanswered.value ? shown.value : [...(long.value ? checking.value : []), ...failed.value]));
+const doubted = computed((): readonly ReadFreshness[] => [...(long.value ? checking.value : []), ...failed.value]);
 const asOf = computed((): number | undefined => {
     const known = doubted.value.flatMap((read) => (read.updatedAt === undefined ? [] : [Math.max(read.updatedAt, lostAt ?? 0)]));
     return known.length === 0 ? undefined : Math.min(...known);
 });
 const now = useNow(() => asOf.value !== undefined, 60_000);
-const age = computed(() => (asOf.value !== undefined && now.value - asOf.value >= STALE_AFTER_MS ? timeAgo(asOf.value, { now: now.value }) : undefined));
-
+const old = computed(() => asOf.value !== undefined && now.value - asOf.value >= STALE_AFTER_MS);
 const failure = computed(() => failed.value[0]?.refreshError);
-const warned = computed(() => unanswered.value || failure.value !== undefined);
-const why = computed(() => {
-    if (unanswered.value) {
-        return t(`ui.freshness.offline`);
-    }
-    return failure.value === undefined ? t(`ui.freshness.checking`) : t(`ui.freshness.failed`, { error: failure.value });
-});
+
+watch(
+    [old, asOf, failure],
+    () => emit(`stale`, old.value && asOf.value !== undefined ? { asOf: asOf.value, error: failure.value } : undefined),
+    { immediate: true },
+);
 </script>
 
 <template>
     <slot />
-    <!-- Over the pane, never in its flow: drawing either must not move a pixel of what the reader is looking at. -->
-    <div class="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col items-center">
-        <!-- Fades in and out on the house clock rather than cutting, so its coming and going draws no eye either. -->
-        <Transition leave-active-class="transition-opacity duration-(--motion-base)" leave-to-class="opacity-0">
-            <div
-                v-if="line"
-                class="ui-freshness-edge ui-enter-fade h-px w-full self-stretch"
-                :class="warned ? `ui-freshness-edge-warn` : ``"
-                aria-hidden="true"
-            />
-        </Transition>
-        <!-- Centred under the edge: a page's header keeps its title at the left and its actions at the right. A narrow page
-             has no such gap (a hub's tabs run under it), and a finger cannot hover it, so there a tap goes through. -->
-        <p
-            v-if="age !== undefined"
-            v-tooltip.bottom="why"
-            role="status"
-            tabindex="0"
-            class="ui-enter pointer-events-auto pointer-coarse:pointer-events-none mt-1.5 flex items-center gap-1.5 rounded-full border border-line bg-card px-2.5 py-0.5 text-2xs tabular-nums text-muted shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40"
-        >
-            <Icon v-if="warned" name="exclamation-circle" class="text-warning" aria-hidden="true" />
-            <!-- Still checking: the edge's breath, not a spinner, which would be the busiest thing on the page. -->
-            <span v-else class="ui-freshness-dot size-1.5 shrink-0 rounded-full" aria-hidden="true" />{{ t(`ui.freshness.updated`, { ago: age })
-            }}<span class="sr-only"> — {{ why }}</span>
-        </p>
-    </div>
+    <!-- Over the pane, never in its flow: drawing it must not move a pixel of what the reader is looking at. Fades in and
+         out on the house clock rather than cutting, so its coming and going draws no eye either. -->
+    <Transition leave-active-class="transition-opacity duration-(--motion-base)" leave-to-class="opacity-0">
+        <div
+            v-if="line"
+            class="ui-freshness-edge ui-enter-fade pointer-events-none absolute inset-x-0 top-0 z-20 h-px"
+            :class="failure === undefined ? `` : `ui-freshness-edge-warn`"
+            aria-hidden="true"
+        />
+    </Transition>
 </template>

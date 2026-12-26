@@ -1,6 +1,6 @@
 import { sandboxRef } from "@intentic/extension-api";
 import { reportFreshness } from "@intentic/ui";
-import { computed, readonly, type Ref, ref, watch } from "vue";
+import { readonly, type Ref, ref, watch } from "vue";
 import { useSandbox } from "../useSandbox";
 
 // A vue-query read's freshness, reported to the pane it is read in (@intentic/ui's FreshnessFrame): how old its answer on
@@ -37,17 +37,15 @@ export const reportQueryFreshness = (query: QueryFacts, refreshError: () => stri
     );
 };
 
-// What a pane's frame needs of the sandbox itself: whether it is answering at all, and when it last stopped. Until that
-// moment the live stream kept every cached answer true, so an answer fetched an hour before a drop is as of the drop.
+// When the sandbox last stopped answering, which a pane's frame needs to date what it shows: until that moment the live
+// stream kept every cached answer true, so an answer fetched an hour before a drop is as of the drop.
 // One record for every pane, kept per sandbox: watched here rather than in a pane, whose unmount would stop it, and
 // scoped to the sandbox so the next one picked does not inherit this one's drop.
 const { reachable } = useSandbox();
-const lostAt = sandboxRef<number | undefined>(() => undefined);
+const lastDrop = sandboxRef<number | undefined>(() => undefined);
 watch(reachable, (answering, was) => {
     if (!answering && was) {
-        lostAt.value = Date.now();
+        lastDrop.value = Date.now();
     }
 });
-const offline = computed(() => !reachable.value);
-
-export const useSandboxLiveness = () => ({ offline, lostAt: readonly(lostAt) });
+export const lostAt = readonly(lastDrop);

@@ -191,8 +191,8 @@ const spoken = computed(() => label ?? t(`ui.status.loading`));
             <slot v-else-if="$slots[`fallback`]" name="fallback" />
             <div v-else role="status" aria-busy="true" :aria-label="spoken"><SkeletonRows /></div>
             <!-- After the placeholder, never before it: the region's predicted look must not move when a wait runs long.
-                 A row of its own in a grid, where it would otherwise take one of the region's cells. Centred and drawn as
-                 the same pill FreshnessFrame says a slow refresh with, so it reads as the app's word about the wait even
+                 A row of its own in a grid, where it would otherwise take one of the region's cells. Centred, in a pill
+                 of its own, so it reads as the app's word about the wait even
                  when the placeholder above it is blank and it is the only thing in the pane. -->
             <div v-if="elapsed !== undefined" key="elapsed" class="col-span-full flex justify-center px-4 py-3">
                 <p
