@@ -26,7 +26,7 @@ import { bookContinuation, continueQueued } from "./continuation.js";
 import { checkBookedPower } from "../../../hosts/power/host-power.js";
 import { checkWslMemoryFor } from "../../../hosts/wsl-memory/wsl-memory.js";
 import { queuedMessageOf, requestOf } from "./queued-message.js";
-import { type Admitted, CarriedWords } from "./unsent/carried-words.js";
+import { type Admitted, CarriedWords, wordsSaid } from "./unsent/carried-words.js";
 import { forgetUnopened, unopened } from "./unsent/unopened.js";
 import { HALTED_WORDS, haltOf, liftHalt } from "../../../conversations/actor/conversation-halt.js";
 
@@ -239,10 +239,10 @@ const dropHaltedWords = (daemon: Services, conversationId: string): void => {
 export const createAdmission = (
     services: () => Services,
     start: TurnStarter["start"],
+    carried = new CarriedWords(),
 ): Pick<TurnStarter, "say" | "steerIn" | "drain" | "unqueue" | "reword" | "release" | "reschedule" | "continueAt"> & Admitted => {
     // One piece of work per conversation at a time.
     const inTurn = keyedLock<string>();
-    const carried = new CarriedWords();
 
     const kept = (conversationId: string, receipts: ReadonlyMap<string, MessageReceipt>): void => keepReceipts(services().conversations, conversationId, receipts);
 
@@ -447,20 +447,19 @@ export const createAdmission = (
                 }
                 return receipt;
             }),
-        steerIn: (conversationId, steer) =>
+        steerIn: (conversationId, { speaker, ...steer }) =>
             inTurn(conversationId, async () => {
                 const earlier = await duplicate(conversationId, steer.messageId);
                 if (earlier !== undefined) {
                     return earlier;
                 }
                 const daemon = services();
+                const live = liveRunOf(daemon.conversations, conversationId);
                 const steered = await steerPerson(daemon, conversationId, steer);
                 if (steered !== true) {
                     return steered;
                 }
-                const live = liveRunOf(daemon.conversations, conversationId);
-                live?.departure?.leave(); // these name no routing to wait in the queue under, so a turn holding them is not called back
-                const receipt: MessageReceipt = { delivered: "steered", ...opt("run", live?.id) };
+                const receipt = carried.saidInto(conversationId, live, wordsSaid(daemon, conversationId, { ...steer, voice: "person", speaker }));
                 if (steer.messageId !== undefined) {
                     kept(conversationId, new Map([[steer.messageId, receipt]]));
                 }

@@ -11,6 +11,7 @@ import type { Logger } from "pino";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import { type AttachedRun, type AttachEntry, type AttachHead, claimRun, freeRun, type LiveRun, RUN_RETAINED_MS, RUNS } from "../../../conversations/actor/conversation-holdings.js";
 import type { BeginRefusal } from "../../../conversations/actor/conversation-decide.js";
+import type { QueuedItem } from "../../../conversations/actor/conversation-queue.js";
 import { Departure } from "../../../conversations/departure/departure.js";
 import type { DomainEvents } from "../../../seams/domain-events.js";
 import type { ConversationTurn, RoutedTurn, TurnStarter } from "../../../seams/turn-starter.js";
@@ -72,6 +73,7 @@ export class TurnRun implements LiveRun {
     // Aborted by a stop, whatever the turn has got to; the turn runs under its signal.
     private readonly cancelling = new AbortController();
     readonly departure: Departure;
+    readonly said: Omit<QueuedItem, "revision">[] = [];
 
     constructor(
         // The user's message the turn opens with, or the notice standing in for a repeated one; for a run carried on
@@ -132,6 +134,10 @@ export class TurnRun implements LiveRun {
     // is not written down (see the settle below).
     get ranNothing(): boolean {
         return this.fold.ranNothing;
+    }
+
+    get handsBack(): boolean {
+        return this.fold.handsBack;
     }
 
     // Whether this frame turns the whole turn away at the door, asked before it is pushed (TranscriptFold.turnedAway).
@@ -321,9 +327,15 @@ export interface RunOptions extends RecordPorts {
     readonly attempts?: number;
     // Keeps a turn turned away at the door when no sender keeps its words: the refusal goes out marked held, so its
     // message stays in the record, and this is handed the turn to hold for a press. Absent, the sender keeps them (the
-    // composer behind POST /agent), and the refusal hands them back instead. Answers whether the sandbox sends the turn
-    // again by itself, which the run's settle then says (`rerun`), as for a wall whose own frame books a re-run.
-    readonly holdTurnedAway?: (turnedAway: { readonly input: ConversationTurn; readonly run: string; readonly code: string | undefined }) => Promise<boolean>;
+    // composer behind POST /agent), and the refusal hands them back instead. `said`: what was said into the turn while it
+    // waited there, its own to keep too. Answers whether the sandbox sends the turn again by itself, which the run's
+    // settle then says (`rerun`), as for a wall whose own frame books a re-run.
+    readonly holdTurnedAway?: (turnedAway: {
+        readonly input: ConversationTurn;
+        readonly said: readonly Omit<QueuedItem, "revision">[];
+        readonly run: string;
+        readonly code: string | undefined;
+    }) => Promise<boolean>;
 }
 
 // Where a run is filed and announced: its conversation's actor holds it, and its settle is told to whoever reacts.
@@ -492,7 +504,7 @@ export function startTurnRun(
         if (holdTurnedAway === undefined || frame.kind !== "error" || !run.turnedAway(frame)) {
             return { event: frame, again: false };
         }
-        const again = await holdTurnedAway({ input, run: run.id, code: frame.code });
+        const again = await holdTurnedAway({ input, said: run.said.splice(0), run: run.id, code: frame.code });
         return { event: heldWhole(frame), again };
     };
     void (async () => {

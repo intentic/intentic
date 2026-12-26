@@ -8,7 +8,7 @@ import { credentialsTravel } from "../../../runners/runner-scheduler.js";
 import type { TurnStarter } from "../../../seams/turn-starter.js";
 import { cutTurnOnPick } from "../../../conversations/registry/pick/standing-pick.js";
 import { createAdmission } from "./turn-admission.js";
-import type { Admitted } from "./unsent/carried-words.js";
+import { type Admitted, CarriedWords, wordsSaid } from "./unsent/carried-words.js";
 import { applyReply, steerComposed } from "./turn-interactions.js";
 import { conversationRun } from "./conversation-run.js";
 import { fireHeldResume, startConversationTurn } from "./turn-resume.js";
@@ -120,7 +120,8 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
     // The boot pass alone counts attempts: its re-run of a turn the restart cut names what that turn ran on, by its own copy.
     const start: TurnStarter["start"] = (turn, options) =>
         startConversationTurn(services(), body, options?.attempts === undefined ? turn : cutTurnOnPick(turn, services().agents.entry(turn.conversationId)?.pick), options);
-    const admission = createAdmission(services, start);
+    const carried = new CarriedWords();
+    const admission = createAdmission(services, start, carried);
     return {
         start,
         resume: (conversationId, routing, pressed) => fireHeldResume(services(), conversationId, routing, pressed),
@@ -137,7 +138,15 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
             // A runner's turn whose credential came with it needs no sign-in here; any other runs on one of this machine's.
             yield* body(credentialsTravel(routed.agent, routed.harness) ? routed : await withSignedInLoop(services(), routed), signal);
         },
-        steer: (conversationId, steer) => steerComposed(services(), conversationId, steer),
+        steer: async (conversationId, steer) => {
+            const daemon = services();
+            const live = liveRunOf(daemon.conversations, conversationId);
+            const steered = await steerComposed(daemon, conversationId, steer);
+            if (steered === true && live !== undefined) {
+                carried.saidInto(conversationId, live, wordsSaid(daemon, conversationId, steer));
+            }
+            return steered;
+        },
         // A person's answer to a gate's ask comes through their own door (agent.routes.ts), never from a runner or a link.
         reply: async (reply) => (isNeedId(reply.requestId) ? "missing" : applyReply(services(), reply)),
         stop: (target) => stopTurn(services(), admission, target),

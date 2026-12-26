@@ -492,8 +492,8 @@ describe("the conversation's queue", () => {
     });
 });
 
-// Every conversation's first turn is turned away with `code`; any later one runs.
-const refusedOnce = (code: Extract<AgentEvent, { kind: "error" }>["code"] = "sandbox-memory-low") => {
+// Every conversation's first turn is turned away with `code`, once `door` opens; any later one runs.
+const refusedOnce = (code: Extract<AgentEvent, { kind: "error" }>["code"] = "sandbox-memory-low", door?: Promise<void>, over: Partial<Extract<AgentEvent, { kind: "error" }>> = {}) => {
     const prompts: string[] = [];
     const tried = new Set<string>();
     const daemon = services({
@@ -502,7 +502,8 @@ const refusedOnce = (code: Extract<AgentEvent, { kind: "error" }>["code"] = "san
             const conversationId = request.spec.conversationId ?? "";
             if (!tried.has(conversationId)) {
                 tried.add(conversationId);
-                yield { kind: "error", code, message: "Refused at the door." };
+                await door;
+                yield { kind: "error", code, message: "Refused at the door.", ...over };
             }
             yield { kind: "done" };
         },
@@ -604,6 +605,93 @@ describe("a message held because the sandbox was short of room", () => {
         await createTurnResumeScheduler(daemon).tick(settled());
         await waitFor(() => expect(prompts).toHaveLength(2), SETTLES);
         expect(prompts[1]).toContain("The watch fired.");
+    });
+});
+
+// tide-hs4z, 2026-12-26: a second message, sent while the first still waited at the door, was said into its turn. The
+// refusal then read as a turn that had run: both stood in the chat as sent, over a line saying they were held, with no
+// queue, no press and nothing to send them once memory freed up.
+describe("words said into a turn before it is turned away for memory", () => {
+    const settled = (): number => Date.now() + ROOM_SETTLE_MS + 1_000;
+    const atTheDoor = (over: Parameters<typeof refusedOnce>[2] = {}) => {
+        const door = Promise.withResolvers<void>();
+        const fleet = refusedOnce("sandbox-memory-low", door.promise, over);
+        // The turn refused, and everything its end lets go settled.
+        const refuse = async (conversationId: string): Promise<TranscriptRow[]> => {
+            const attached = await fleet.client.agent.attach({ conversationId });
+            door.resolve();
+            const rows = attachedRows(await collect(attached));
+            await waitFor(() => expect(fleet.daemon.agents.entry(conversationId)?.ending).toMatchObject({ kind: "failed", code: "sandbox-memory-low" }), SETTLES);
+            return rows;
+        };
+        const reached = (): Promise<void> => waitFor(() => expect(fleet.prompts).toHaveLength(1), SETTLES);
+        return { ...fleet, refuse, reached };
+    };
+    const second = { prompt: "and show what it heard", isolated: true, messageId: "m-second" };
+
+    it("holds both, and sends them as one turn once memory has stayed free", async () => {
+        const { client, daemon, prompts, refuse, reached } = atTheDoor();
+        const conversationId = "conv-both";
+        await startedRun(client, { prompt: "polish the wake word", conversationId, isolated: true, messageId: "m-first" });
+        await reached();
+        expect(await client.agent.run({ ...second, conversationId })).toMatchObject({ delivered: "steered" });
+
+        // Drawn by the queue alone: the transcript keeps no copy of either.
+        expect((await refuse(conversationId)).map((row) => row.role)).toEqual(["notice"]);
+        await waitFor(async () => expect(await queueOf(client, conversationId)).toMatchObject({ items: [{ id: "m-first" }, { id: "m-second" }], paused: "refused" }), SETTLES);
+        // What the panel under them reads: the sandbox sends them by itself.
+        expect((await cardOf(client, conversationId))?.next).toEqual({ kind: "room" });
+        expect(await client.agent.run({ ...second, conversationId })).toEqual({ delivered: "queued", duplicate: true });
+
+        await createTurnResumeScheduler(daemon).tick(settled());
+        await waitFor(() => expect(prompts).toHaveLength(2), SETTLES);
+        expect(prompts[1]).toContain("polish the wake word\n\nand show what it heard");
+        await waitFor(async () => expect(await queueOf(client, conversationId)).toMatchObject({ items: [] }), SETTLES);
+    });
+
+    // The door every phone says words into a live turn by, which names no routing.
+    it("holds what a phone steered in too, as that person's", async () => {
+        const { client, daemon, refuse, reached } = atTheDoor();
+        const conversationId = "conv-phone";
+        await startedRun(client, { prompt: "polish the wake word", conversationId, isolated: true, messageId: "m-first" });
+        await reached();
+        expect(await client.agent.steer({ conversationId, text: second.prompt, messageId: second.messageId })).toMatchObject({ delivered: "steered" });
+        await refuse(conversationId);
+        await waitFor(() => expect(daemon.conversations.queued(conversationId)).toMatchObject({ items: [{ id: "m-first" }, { id: "m-second", voice: "person", turn: { agent: "claude" } }], paused: "refused" }), SETTLES);
+    });
+
+    it("keeps them with a turn the sandbox started, so one release sends both", async () => {
+        const { client, daemon, prompts, refuse, reached } = atTheDoor();
+        const conversationId = "conv-kept-said";
+        await daemon.turns.say({ voice: "sandbox", turn: { prompt: "The watch fired.", conversationId } });
+        await reached();
+        expect(await client.agent.run({ ...second, conversationId })).toMatchObject({ delivered: "steered" });
+
+        const rows = await refuse(conversationId);
+        expect(rows.at(-1)).toMatchObject({ role: "notice", noticeAction: "sendAnyway", sandboxHeld: true });
+        expect(daemon.conversations.state(conversationId)?.resume.held).toMatchObject({ reason: "door", input: { prompt: "The watch fired.\n\nand show what it heard" } });
+        expect(daemon.conversations.queued(conversationId).items).toEqual([]);
+        expect((await cardOf(client, conversationId))?.next).toEqual({ kind: "room" });
+
+        await waitFor(() => expect(daemon.conversations.running(conversationId)).toBe(false), SETTLES);
+        await createTurnResumeScheduler(daemon).tick(settled());
+        await waitFor(() => expect(prompts).toHaveLength(2), SETTLES);
+        expect(prompts[1]).toContain("The watch fired.\n\nand show what it heard");
+    });
+
+    // An automation's fire, a loop's round: nothing keeps the run, and the person who wrote into it is still owed theirs.
+    it("holds what a person said into a run nobody watches, whose own message stays on the record", async () => {
+        const { client, daemon, refuse, reached } = atTheDoor({ unattended: true });
+        const conversationId = "conv-unwatched";
+        daemon.turns.run({ prompt: "Nightly sweep.", conversationId, isolated: true, unattended: true });
+        await reached();
+        expect(await client.agent.run({ ...second, conversationId })).toMatchObject({ delivered: "steered" });
+
+        const rows = await refuse(conversationId);
+        expect(rows.map((row) => row.role)).toEqual(["user", "notice"]);
+        expect(rows[0]?.text).toBe("Nightly sweep.");
+        await waitFor(async () => expect(await queueOf(client, conversationId)).toMatchObject({ items: [{ id: "m-second" }], paused: "refused" }), SETTLES);
+        expect((await cardOf(client, conversationId))?.next).toEqual({ kind: "room" });
     });
 });
 

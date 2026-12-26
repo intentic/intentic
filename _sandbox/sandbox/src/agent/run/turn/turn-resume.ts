@@ -54,6 +54,7 @@ import { holdsAnything } from "./holds/resume-nudges.js";
 import { type DueAt, nudgedPass } from "../../../workload/nudged-pass.js";
 import { droppedForHalt } from "./holds/halted-holds.js";
 import { type AuthWatches, runAuthHold, stillHeld } from "./holds/auth-hold.js";
+import { withSaid } from "./unsent/carried-words.js";
 
 // Re-runs a turn once its blocker clears. Two kinds live here and should not be confused: the daemon's own bookkeeping
 // (a rotated token, a restart, a session past its window), which needs nobody's permission, and the three walls the
@@ -304,8 +305,9 @@ export const startConversationTurn = async (
         ...(senderKeeps || parentKeeps
             ? {}
             : {
-                  holdTurnedAway: async ({ input, run: turnedAway, code }) => {
-                      services.conversations.send(conversationId, { kind: "turn-held", held: { input, reason: "door", ran: false, run: turnedAway } });
+                  holdTurnedAway: async ({ input, said, run: turnedAway, code }) => {
+                      const whole = await withSaid(services, input, said);
+                      services.conversations.send(conversationId, { kind: "turn-held", held: { input: whole, reason: "door", ran: false, run: turnedAway } });
                       // The one door the pass goes back through by itself (releaseRoomHolds), on the conversation's answer to it.
                       return roomRefusal(code) && breakArmed(await breakPolicyFor(services, conversationId, "memory"));
                   },

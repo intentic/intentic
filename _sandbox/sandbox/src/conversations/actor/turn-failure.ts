@@ -164,7 +164,9 @@ export const onReturned = (state: ConversationState, items: Extract<Conversation
     // The entry first, so the persist that writes the queue carries both.
     const effects = back.effects.length > 0 ? back.effects : [{ kind: "persist" } as const, ...BROADCAST];
     return {
-        state: { ...back.state, turn: { ...back.state.turn, endingBefore: undefined } },
+        // What a message said into it was to be rewound to goes too: with no row of its own on the record, it would be
+        // filed under one the next turn draws (sessions/turn-transcript.ts recordSteerAnchors).
+        state: { ...back.state, turn: { ...back.state.turn, endingBefore: undefined }, steers: { ...back.state.steers, slots: [] } },
         effects: [{ kind: "entry-turned-away", over }, ...effects],
         reply: undefined,
     };

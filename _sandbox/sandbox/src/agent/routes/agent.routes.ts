@@ -378,7 +378,8 @@ export const createAgentRoutes = (services: Services) => {
         steer: i.steer.handler(async ({ input, context }) => {
             drive(context, input.conversationId);
             const { conversationId, ...steer } = input;
-            const steered = await services.turns.steerIn(conversationId, { ...steer, by: await steeredBy(services, conversationId, speakerOf(context.identity, context.principal)) });
+            const speaker = speakerOf(context.identity, context.principal);
+            const steered = await services.turns.steerIn(conversationId, { ...steer, speaker, by: await steeredBy(services, conversationId, speaker) });
             if ("invalid" in steered) {
                 throw new ORPCError("BAD_REQUEST", { message: steered.invalid });
             }

@@ -71,8 +71,8 @@ export class TranscriptFold {
     readonly rows: TranscriptRow[] = [];
     // Row index of each user steer, in order; the daemon anchors rewind state to these once the turn settles.
     readonly steerRows: number[] = [];
-    // Whether anything was steered in, whoever spoke: a retract may not take back an opening something followed.
-    private steeredIn = false;
+    // Row index of everything steered in, whoever spoke: a retract takes these back with the opening they followed.
+    private steeredRows: number[] = [];
     // Index of the open assistant bubble: the last row, since every other row kind closes it first, except a message that
     // arrived while its prose was being written (`writing`), which stands beneath it.
     private bubble: number | undefined;
@@ -90,6 +90,8 @@ export class TranscriptFold {
     private opener: number | undefined;
     // Set by `retract` and by an `unsent` finish: this turn never ran, and its message went back to the conversation's queue.
     private unrun = false;
+    // Set by a refusal at the door, whoever keeps the words: nothing said into the turn from then on can reach a model.
+    private refused = false;
 
     // `now`, when given, stamps each card's start and end and each assistant or notice row's opening as the frame that
     // brings it is folded: a runtime's frames carry no clock, so the live fold is the one place these moments are known.
@@ -346,7 +348,16 @@ export class TranscriptFold {
 
     /** A message pushed into a running turn; only a person's own message is a rewind anchor. */
     private steered(event: Extract<AgentEvent, { kind: "steer" }>): TranscriptPatch[] {
-        this.steeredIn = true;
+        // Said while a refused turn unwinds: the queue takes these words too, and draws them (handsBack).
+        if (this.ranNothing || (this.handsBack && event.voice === undefined)) {
+            return [];
+        }
+        const patches = this.drawSteer(event);
+        this.steeredRows.push(this.rows.length - 1);
+        return patches;
+    }
+
+    private drawSteer(event: Extract<AgentEvent, { kind: "steer" }>): TranscriptPatch[] {
         const unspoken = unspokenPromptRow(event.text);
         if (unspoken !== undefined) {
             return this.pushSteer(unspoken);
@@ -384,36 +395,57 @@ export class TranscriptFold {
     }
 
     /**
-     * Whether this frame turns the whole turn away at the door: a refusal before the model saw a word, with nothing yet
-     * said or steered in. Asked before the frame is applied, by whoever keeps the words. Whether anybody watches is not
-     * asked (2026-12-25): a run nobody watches is the one whose words no composer holds, and answering false for it lost
-     * two approved actions turned away for memory, with nothing left to send them again.
+     * Whether this frame turns the whole turn away at the door: a refusal before the model said a word. Asked before the
+     * frame is applied, by whoever keeps the words. Whether anybody watches is not asked (2026-12-25): a run nobody
+     * watches is the one whose words no composer holds, and answering false for it lost two approved actions turned away
+     * for memory, with nothing left to send them again. Nor is whether anything was said into it meanwhile (2026-12-26,
+     * tide-hs4z): a turn took a minute and a half to reach the door on a machine short of memory, a second message sent
+     * then was said into it, and answering false for that called the turn one that ran, so both messages were recorded as
+     * sent under "Message held" with nothing holding them.
      */
     turnedAway(event: AgentEvent): boolean {
-        return (
-            event.kind === "error" &&
-            turnedAwayCode(event.code) &&
-            !this.rows.some((row) => row.role === "assistant") &&
-            !this.steeredIn
-        );
+        return event.kind === "error" && turnedAwayCode(event.code) && !this.rows.some((row) => row.role === "assistant");
     }
 
-    // Attended refusals only: the conversation's queue holds those words for another press, so a bubble left standing
-    // repeats them once per press. Splicing is safe because nothing ran — no open bubble, no parked card, no steer above
-    // it. A turn the sandbox kept (`held`), or one nobody watches, keeps its message and is recorded: no queue holds a copy.
+    /**
+     * Whether what a person said into the turn goes back to the conversation's queue: a refusal at the door means no model
+     * read it. True whoever keeps the opening, since whoever does took what was said in with it (turn-runs.ts) or, for a
+     * run nobody watches and nothing keeps, left it.
+     */
+    get handsBack(): boolean {
+        return this.refused && !this.rows.some((row) => row.role === "assistant");
+    }
+
+    // The queue holds these words for another press, so a bubble left standing repeats them once per press. Splicing is
+    // safe because nothing ran: no open bubble, no parked card. A turn the sandbox kept (`held`) keeps every message and is
+    // recorded, no queue holding a copy; one nobody watches keeps its own, and gives back what a person said into it.
     private retract(event: Extract<AgentEvent, { kind: "error" }>): TranscriptPatch[] {
-        if (!this.turnedAway(event) || event.held !== undefined || event.unattended === true) {
+        if (!this.turnedAway(event)) {
             return [];
+        }
+        this.refused = true;
+        if (event.held !== undefined) {
+            return [];
+        }
+        if (event.unattended === true) {
+            return this.takeBack(this.steerRows);
         }
         this.unrun = true;
-        const opener = this.opener;
         // An opening the daemon wrote (a watch wake, a resume disclosure) has no bubble to take back, and is still unrun.
-        if (opener === undefined) {
-            return [];
+        return this.takeBack([...(this.opener === undefined ? [] : [this.opener]), ...this.steeredRows]);
+    }
+
+    // Takes these rows out, the last first so each index still names its row, and with them every note of where they stood.
+    private takeBack(rows: readonly number[]): TranscriptPatch[] {
+        const gone = rows.toSorted((a, b) => b - a);
+        for (const index of gone) {
+            this.rows.splice(index, 1);
         }
-        this.rows.splice(opener, 1);
-        this.opener = undefined;
-        return [{ op: "drop", index: opener }];
+        // An opening left standing is above everything said into the turn, so its own index holds.
+        this.opener = this.opener === undefined || gone.includes(this.opener) ? undefined : this.opener;
+        this.steeredRows = [];
+        this.steerRows.length = 0;
+        return gone.map((index) => ({ op: "drop", index }));
     }
 
     // A run holds one hold, and each failure replaces it: a later failure in the run that armed a credential renewal is
@@ -463,6 +495,7 @@ export class TranscriptFold {
         const patches = this.rows.map((_row, index): TranscriptPatch => ({ op: "drop", index })).toReversed();
         this.rows.length = 0;
         this.steerRows.length = 0;
+        this.steeredRows = [];
         this.opener = undefined;
         this.bubble = undefined;
         this.unrun = true;

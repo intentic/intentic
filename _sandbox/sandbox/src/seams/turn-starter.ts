@@ -214,7 +214,7 @@ export interface TurnStarter {
     // answer back, and nobody's words reach an archived conversation (a person's door reopens it first).
     readonly say: (said: Said) => Promise<MessageReceipt | Unsaid>;
     // A person's message into the live turn and nowhere else, drawn as their row and answered the same way.
-    readonly steerIn: (conversationId: string, steer: Omit<Steer, "voice" | "outside">) => Promise<MessageReceipt | Unsteered>;
+    readonly steerIn: (conversationId: string, steer: Omit<Steer, "voice" | "outside"> & { readonly speaker?: TurnSpeaker | undefined }) => Promise<MessageReceipt | Unsteered>;
     // Lets out what waits in the conversation's queue, as far as anything can take it now.
     readonly drain: (conversationId: string) => Promise<void>;
     // Changes to what waits, each refused as stale when the message changed since it was read. Taking back the message

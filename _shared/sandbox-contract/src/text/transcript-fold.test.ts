@@ -923,6 +923,49 @@ describe(`a refusal that ran nothing`, () => {
         });
     });
 
+    // Said into the turn while it waited at the door, so no model read those words either.
+    describe(`with words said into it meanwhile`, () => {
+        const refusedAfter = (frame: AgentEvent, ...said: readonly Extract<AgentEvent, { kind: `steer` }>[]) => {
+            const fold = new TranscriptFold(openingOf(`land it`));
+            for (const words of said) {
+                fold.apply(words);
+            }
+            const drawn = structuredClone(fold.rows);
+            const patches = fold.apply(frame);
+            // A window that followed along ends where the record does.
+            expect(patches.reduce(applyTranscriptPatch, drawn)).toEqual(fold.rows);
+            return fold;
+        };
+        const typed = { kind: `steer`, text: `and the tests`, sentAt: 1, messageId: `m-2` } as const;
+        const woken = { kind: `steer`, text: `The build finished.`, sentAt: 2, voice: `sandbox` } as const;
+
+        it(`takes them back with the message they followed, whoever said them`, () => {
+            const fold = refusedAfter(REFUSED, typed, woken);
+            expect(fold.rows.map((row) => row.role)).toEqual([`notice`]);
+            expect(fold.steerRows).toEqual([]);
+            expect([fold.ranNothing, fold.handsBack]).toEqual([true, true]);
+        });
+
+        it(`leaves them under the message of a turn the sandbox keeps, which keeps them too`, () => {
+            const fold = refusedAfter({ ...REFUSED, held: { ran: false } }, typed);
+            expect(fold.rows.map((row) => row.text).slice(0, 2)).toEqual([`land it`, `and the tests`]);
+            expect(fold.ranNothing).toBe(false);
+        });
+
+        it(`gives back only what a person said into a run nobody watches`, () => {
+            const fold = refusedAfter({ ...REFUSED, unattended: true }, typed, woken);
+            expect(fold.rows.map((row) => row.text).slice(0, 2)).toEqual([`land it`, `The build finished.`]);
+            expect(fold.steerRows).toEqual([]);
+            expect([fold.ranNothing, fold.handsBack]).toEqual([false, true]);
+        });
+
+        it(`draws none said after the refusal, while the turn unwinds`, () => {
+            const fold = refusedAfter(REFUSED);
+            expect(fold.apply(typed)).toEqual([]);
+            expect(fold.rows.map((row) => row.role)).toEqual([`notice`]);
+        });
+    });
+
     // Asked by whoever keeps the words before the frame is folded, so it has to agree with the fold's own reading.
     describe(`turned away at the door`, () => {
         it(`is a refusal before anything was said, whether or not anybody watches`, () => {
@@ -938,11 +981,11 @@ describe(`a refusal that ran nothing`, () => {
             expect(fold.turnedAway(REFUSED)).toBe(false);
         });
 
-        // Taking the opening back would leave the steer standing on its own, under words nobody can see.
-        it(`is not a refusal that arrives after somebody steered`, () => {
+        // tide-hs4z, 2026-12-26: read as a turn that ran, so both messages stood as sent and nothing held either.
+        it(`is one whatever was said into the turn while it waited there`, () => {
             const fold = new TranscriptFold(openingOf(`land it`));
             fold.apply({ kind: `steer`, text: `and the tests`, sentAt: 1 });
-            expect(fold.turnedAway(REFUSED)).toBe(false);
+            expect(fold.turnedAway(REFUSED)).toBe(true);
         });
     });
 });

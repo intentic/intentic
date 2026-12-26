@@ -4,6 +4,7 @@ import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript
 import type { Departure } from "../departure/departure.js";
 import type { ConversationActors, ConversationObserver } from "./conversation-actors.js";
 import type { ClaimOutcome } from "./conversation-decide.js";
+import type { QueuedItem } from "./conversation-queue.js";
 
 // What conversations hold beside their state, by kind: each conversation's share sits on its actor, every item's id is
 // indexed to its holder, and what no conversation holds waits in a bucket of its own. The actors registry lends each
@@ -197,6 +198,11 @@ export interface LiveRun {
     readonly onRecord?: boolean;
     // Turned away at the door, or called back unsent, before anything ran: its words handed back rather than recorded.
     readonly ranNothing: boolean;
+    // Every message said into it, as the queue would keep it: what a turn no model read gives back (carried-words.ts).
+    // Absent on a stand-in.
+    readonly said?: Omit<QueuedItem, "revision">[];
+    // Whether the door refused it, so what a person said into it goes back to the queue. Absent on a stand-in.
+    readonly handsBack?: boolean;
     // Whose words set it going (schemas/speaker.ts), for whoever asks to stop it (home/home-role.ts stopRefusal).
     readonly speaker?: TurnSpeaker | undefined;
     // The transcript as it stands, live.
