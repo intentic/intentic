@@ -43,7 +43,7 @@
             "notes": "npm @cursor/sdk. Never baked into a published image: its licence grants no redistribution."
         },
         "devin": {
-            "blessed": "3000.18.2",
+            "blessed": "3000.18.13",
             "notes": "npm devin, Cognition's Devin CLI, spawned as `devin acp` for Devin turns. Never baked into a published image: its licence grants no redistribution."
         },
         "grok-build": {
@@ -72,10 +72,10 @@
             "notes": "npm @opencode/cli, the runtime behind Grok and Gemini turns. Its own key, so released daemons, which drive OpenCode 1, never read a 2.x number."
         },
         "translator": {
-            "blessed": "8.1.37",
+            "blessed": "8.1.38",
             "sha256": {
-                "amd64": "e63e89304a3be3a43351acc6a204b6a84b54759ce220fae53e7e99fda5548044",
-                "aarch64": "d565cb943f420bae23ed3bbc29f9842c93c8fc105b95d52578447209f855e837"
+                "amd64": "ed473af2e2a0e6f5cc36316dc7c4a8bde63883672d45c4aa46053c8006bb993a",
+                "aarch64": "fe4b027680946064e0ac0f7057baa16760dbf2f637e0b88d80e29e42e57059f2"
             },
             "notes": "CLIProxyAPI GitHub release, the subscription translator behind Gemini, Kimi and ChatGPT turns."
         }

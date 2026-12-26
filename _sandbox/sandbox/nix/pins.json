@@ -7,10 +7,10 @@
         }
     },
     "devin": {
-        "version": "3000.18.2",
+        "version": "3000.18.13",
         "hash": {
-            "x86_64-linux": "sha512-CgWLG4m0y63c1RXQCPgdJh+SmeWx4tkOoqWz+r6EyluqcwLaRC2CDve9JG+o1WU6jUDg+wCewFwf1egeoPcV5Q==",
-            "aarch64-linux": "sha512-u0gCiGaAWsv0CzrsteSyK1yv6C0JONfYcUxYlMQWbQGMP4O1uMdo8NdQlS4tZSxUoyVZFF7sbwRXjfNPgq3AIw=="
+            "x86_64-linux": "sha512-gFDD+KExn4v/rCoBG/WyCfkOWyw+vxig8zVl1D9O6fZj7530RQ7qnP6I3f7Fn9dC4y+Ky8YilfTx5SFX9WbtLA==",
+            "aarch64-linux": "sha512-CenBubz8feIDnbT5qu8yeeliiXwk5oz1PIcODuN+P8sEDmeKS/hCSzqKckN7SEZtSfvqh93oR1cTeF/Ve1JOYg=="
         }
     },
     "grok-build": {
@@ -39,10 +39,10 @@
         }
     },
     "translator": {
-        "version": "8.1.37",
+        "version": "8.1.38",
         "hash": {
-            "x86_64-linux": "e63e89304a3be3a43351acc6a204b6a84b54759ce220fae53e7e99fda5548044",
-            "aarch64-linux": "d565cb943f420bae23ed3bbc29f9842c93c8fc105b95d52578447209f855e837"
+            "x86_64-linux": "ed473af2e2a0e6f5cc36316dc7c4a8bde63883672d45c4aa46053c8006bb993a",
+            "aarch64-linux": "fe4b027680946064e0ac0f7057baa16760dbf2f637e0b88d80e29e42e57059f2"
         }
     }
 }
