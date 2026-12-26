@@ -11,10 +11,10 @@
 # itself and actionlint already knows them, so they are deliberately absent.
 self-hosted-runner:
     labels:
-        # Every Linux runner process on the fleet.
+        # Every Linux worker on the fleet.
         - intentic
-        # A superset of `intentic` on the same hosts today — the desktop jobs' label, kept separate so the
-        # split is free the day those jobs move to their own machine.
+        # The heavy jobs' label: native and desktop builds, and the checks a push waits on longest. omen's workers carry it
+        # beside `intentic`, radarsu-server's does not (two cores).
         - desktop
         # The single interactive Windows machine, which carries NEITHER of the two above: `runs-on` is an AND
         # over labels, so a Windows box carrying `intentic` would be handed container jobs it cannot run.

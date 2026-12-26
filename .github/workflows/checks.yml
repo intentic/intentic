@@ -1029,10 +1029,12 @@ jobs:
   #   released daemon refuses. It walks board/files/chat/Sandbox and rejects errors or the too-old page.
   #
   # Run on platform as well as signin changes so images-platform always has every proof before deploying the editor.
+  # `desktop`, though it builds nothing native: that label keeps a heavy check off radarsu-server, where this one took
+  # 10.8 minutes of median against omen's 4.7 (docs/ops/ci-runner.md).
   e2e-platform:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.outputs.platform == 'true' || needs.changes.outputs.signin == 'true') }}
-    runs-on: [self-hosted, intentic]
+    runs-on: [self-hosted, intentic, desktop]
     # The three jobs' 20 + 25 + 25, less the setup they no longer repeat.
     timeout-minutes: 45
     container:
