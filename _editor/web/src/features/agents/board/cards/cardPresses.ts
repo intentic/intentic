@@ -1,5 +1,4 @@
 import type { ActionItem, Tip, TooltipValue } from "@intentic/ui";
-import { formatCount } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { changesToRead } from "../../../../models/agent-status/agentStatus-attention";
 import { bookedGroups } from "../../../../models/conversations/drafts/bookings";
@@ -33,18 +32,6 @@ export const closeTip = (agent: Pick<FleetAgent, "status" | "unsent">): Tip => (
 
 // Archive and restore say how many children ride along, when any do; archive also that nothing is lost by it.
 const familyRows = (family: number): Tip[`rows`] => (family > 0 ? [{ label: t(`agents.words.childAgents`), value: family }] : []);
-
-// The diff count's hover: the card shows it compacted ("+16.6K −7.5K"), the tip names the exact lines, and how many
-// lockfiles and built files the sandbox left out of them. `note` says what becomes of them, where nothing on the card does.
-export const diffTip = (diff: { readonly insertions: number; readonly deletions: number; readonly generated?: number | undefined }, note?: string): Tip => ({
-    title: t(`agents.agentStatus.viewChanges`),
-    rows: [
-        { label: t(`agents.agentCard.linesAdded`), value: formatCount(diff.insertions), tone: `success` },
-        { label: t(`agents.agentCard.linesRemoved`), value: formatCount(diff.deletions), tone: `danger` },
-        ...(diff.generated === undefined ? [] : [{ label: t(`shared.generatedFiles`), value: formatCount(diff.generated) }]),
-    ],
-    ...(note === undefined ? {} : { note }),
-});
 
 // Everything is kept, except what would go by itself: a message scheduled in it is cancelled (the sandbox's archive.ts),
 // since at its time it would only meet a conversation filed away. Said before the press, as the one thing it loses.

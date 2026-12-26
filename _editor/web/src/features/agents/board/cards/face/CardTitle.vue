@@ -42,11 +42,11 @@ const CLAMP = { 1: `truncate`, 2: `line-clamp-2 break-words leading-snug`, 3: `l
         @blur="edit.blurCommit()"
         @vue:mounted="edit.focusInput"
     />
-    <!-- Its whole text in a hover, only while it is cut short. -->
+    <!-- Cut short, its whole text is the peek's first line. -->
     <button
         v-else
         type="button"
-        v-tooltip.top.overflow="title"
+        data-fact="title"
         :aria-label="t(`agents.agentCard.focusAgent`, { displayTitle: title })"
         class="min-w-0 rounded-sm text-left"
         :class="[quiet ? 'font-medium text-muted' : 'font-semibold text-content', CLAMP[lines], small ? 'text-2xs' : 'text-xs', hug ? 'flex-initial' : 'flex-1 basis-0']"

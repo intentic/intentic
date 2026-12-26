@@ -1,15 +1,5 @@
 <script setup lang="ts">
-import {
-    type ActionItem,
-    Button,
-    formatMoney,
-    ResponsiveOverlay,
-    type Tip,
-    type TooltipValue,
-    toneWash,
-    ui,
-    useDevice,
-} from "@intentic/ui";
+import { type ActionItem, Button, ResponsiveOverlay, toneWash, ui, useDevice } from "@intentic/ui";
 import { createInlineRename } from "@intentic/ui/inline-rename";
 import { computed, ref, useTemplateRef } from "vue";
 import { useTier } from "../../../../client/sandbox/useTier";
@@ -18,7 +8,7 @@ import OriginMark from "../../../../parts/fleet/OriginMark.vue";
 import ExtensionMark from "../../../../parts/fleet/ExtensionMark.vue";
 import AgentCardClock from "./AgentCardClock.vue";
 import AgentCardWhen from "./AgentCardWhen.vue";
-import { useCardClock } from "./cardClock";
+import { useCardReading } from "./cardReading";
 import AgentReactions from "./AgentReactions.vue";
 import CardHoverBar from "./CardHoverBar.vue";
 import { BAR_EMOJI } from "./reactions";
@@ -26,8 +16,6 @@ import CardLandPresses from "./CardLandPresses.vue";
 import SealedCard from "./SealedCard.vue";
 import { useCardRequests } from "../../../../models/fleet/presses/cardRequests";
 import ParentMark from "../session/ParentMark.vue";
-import { parentOf } from "../../../../models/agent-status/ownership";
-import { useAuth } from "../../../../client/auth/useAuth";
 import UnsentMark from "../../../../components/UnsentMark.vue";
 import WorkflowMark from "../../../../components/WorkflowMark.vue";
 import { dropActionFor, type PendingAction } from "../laneDrop";
@@ -46,37 +34,25 @@ import CardResend from "./face/CardResend.vue";
 import CardFacts from "./face/CardFacts.vue";
 import { createFactCuts } from "./face/factCuts";
 import CardStackFigures from "./face/CardStackFigures.vue";
-import { useStackSetupRows } from "./face/stackSetupRows";
 import { hiddenTitleMatch, type IdMatch } from "../idMatch";
-import { attentionReason, changesToRead, parkVerb, retryLand, verbNamesReason, workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
+import { changesToRead, parkVerb, retryLand, verbNamesReason, workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
 import { archiveTip, barFiling as barFilingOf, closeTip, type ReactionsStrip, restoreTip, toolPresses } from "./cardPresses";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
-import { cardLine, type FamilyChip, type StandingChip, standingChip } from "../../../../models/agent-status/agentStatus-chips";
+import type { FamilyChip } from "../../../../models/agent-status/agentStatus-chips";
 import { type FleetLane, laneOf, tileRim } from "../../../../models/agent-status/agentStatus-lanes";
-import { activityLine, agentDisplayTitle, agentStandingMeta, agentStatusMeta, contextPct, cornerInk, cornerStandingShown, keptSeparate, loopMeta } from "../../../../models/agent-status/agentStatus-meta";
-import { conflictIsYours, goesBySelf, limited, turnWorking, unregistered } from "../../../../models/agent-status/agentStatus-standing";
-import { landedAway } from "../../fleet/agentStatus-land";
+import { cornerInk, cornerStandingShown, keptSeparate, loopMeta } from "../../../../models/agent-status/agentStatus-meta";
+import { goesBySelf, limited, unregistered } from "../../../../models/agent-status/agentStatus-standing";
 import CardStamps from "../../../../parts/fleet/CardStamps.vue";
 import AutoApproveMark from "../../../../parts/fleet/AutoApproveMark.vue";
-import { useCardStamps } from "../../../../models/fleet/board/useCardStamps";
+import { type PeekSubject, vPeek } from "../../../../models/fleet/board/peek";
+import { vSelectionBlade } from "../../../../models/fleet/board/selectionBlade";
 import CardPermissionAsk from "../../../../parts/fleet/CardPermissionAsk.vue";
-import { reachLine } from "../../../../models/fleet/board/reachLine";
 import KeepWarmPanel from "../../../../parts/fleet/KeepWarmPanel.vue";
 import type { BoardSnippet } from "../useAgentFilter";
 import { leadingPark } from "@intentic/sandbox-contract/models/board/why";
-import { leftOpenCouldDo } from "@intentic/sandbox-contract/schemas/agents";
-import { useOriginSources } from "../../../../models/agent-status/originSources";
-import { sessionKind } from "../../../../models/agent-status/sessionKind";
-import { useChildCount } from "../../../../parts/fleet/childCount";
 import MatchEvidence from "../../../../components/match/MatchEvidence.vue";
-import { useStackTitle } from "../../../../models/agent-status/extensionRuns";
-import { blockersOf, settingsPagesOf, userBlockers } from "../../../../models/conversations/review/conflictResolution";
-import { previewOf } from "../../../../models/conversations/panel/useChat-strip";
-import { vSelectionBlade } from "../../../../models/fleet/board/selectionBlade";
-import { providerAccounts } from "../../../../models/providers/providerAccounts";
-import { cardServingAccount } from "./cardServingAccount";
-import { settingsChip, useOwnerHold, useWorkspaceRefusal } from "../../../../models/conversations/review/settingsRefusal";
+import { blockersOf, userBlockers } from "../../../../models/conversations/review/conflictResolution";
 import type { OwnerHold } from "../../../../models/conversations/review/ownerHold";
 import CardOwnerHold from "./CardOwnerHold.vue";
 import { useAgents } from "../../../../models/fleet/useAgents";
@@ -154,39 +130,12 @@ const emit = defineEmits<{
 }>();
 
 const { mobile, coarse } = useDevice();
-const { user } = useAuth();
-// The conversation that spawned this one; a card only a child standing apart from its parent wears (ParentMark).
-const parent = computed(() => parentOf(props.agent.startedBy));
-// A refusal the conversation has moved past rests as an idle card does: the red error glyph beside "Moved to …" said the
-// opposite of the line under it (cardLine).
-const meta = computed(() => (failure.value?.moved === true ? agentStatusMeta(`idle`) : agentStandingMeta(props.agent)));
-// What the identity tile draws, read here too since the tooltip over it is this card's.
-const originSources = useOriginSources();
-const kind = computed(() => sessionKind(props.agent, originSources.value));
-// AN AUTOMATION'S OR AN EXTENSION'S RUN GOES BY ITS STACK'S NAME (extensionRuns.stackTitleOf), whether or not earlier runs
-// ride it yet, so the card never changes its name as the second run arrives. Nothing on its face repeats that name: no
-// provenance line, no minted branch, and the disc draws what opened it rather than counting its own history (CardRing).
-const stack = useStackTitle(() => props.agent);
+// What it says of its agent, in the readings the board's peek reads too (cardReading.ts).
+const { parent, failure, meta, yoursToClear, workspaceRefusal, settingsPages, ownerHold, chip, working, clock, ...reading } = useCardReading(() => props.agent, () => props.call);
+const { activityText, family: tally, away, stamps, reach, couldDo, stack, unsentWords, title: displayTitle } = reading;
+// All of it, in words, is the board's one peek (v-peek), so nothing on the card's face raises a hover of its own.
+const peeked = (): PeekSubject => ({ kind: `card`, agent: props.agent, call: props.call });
 const lane = computed(() => props.placed ?? laneOf(props.agent));
-// The corner's word and tint, from the projection the rails read too (agentStatus.standingChip): why it needs you,
-// else why the agents it started do (their mark rides along, so their ask never reads as this card's own), else that it
-// worked since you last looked, else nothing and the resting glyph keeps the corner.
-// What another agent's card is called, for the corner of a card whose messages wait on that agent's land.
-const titleOfAgent = (conversationId: string): string | undefined => {
-    const awaited = useAgents().agentById(conversationId);
-    return awaited === undefined ? undefined : agentDisplayTitle(awaited);
-};
-const chip = computed<(StandingChip & { readonly hint?: Tip; readonly family?: true }) | undefined>(() => {
-    const own =
-        props.call !== undefined && (attentionReason(props.agent) === undefined || failure.value?.moved === true)
-            ? { ...props.call, family: true as const }
-            : failure.value?.moved === true ? undefined : standingChip(props.agent, titleOfAgent);
-    // Files a Sandbox page wrote are not "Your edits": named as the review names them (settingsPages, below), as the
-    // rail's row names them too (settingsChip).
-    return settingsChip(own, props.agent, settingsPages.value, ownerHold.value?.kind === `deleted`);
-});
-// The identity disc already counts the working children (family); this line describes the agent's own activity.
-const activityText = computed(() => activityLine({ activity: props.agent.activity }));
 // Archive appears wherever it means something (not just the Finished lane, see canArchive), including in Attention,
 // since nothing is lost by it.
 // It sits beside the rename pencil, reachable by touch and keyboard, rather than behind the drag gesture which only
@@ -225,19 +174,7 @@ const ask = computed(() =>
 // Excludes archived cards: pressing this would quietly un-archive the agent (the daemon's registry.begin) as a side
 // effect.
 const resolvable = computed(() => props.agent.archivedAt === undefined && dropActionFor(props.agent, `finished`) === `resolve`);
-// The other half of a refused land, and the reason `resolvable` can be false on a card that is plainly conflicted: no
-// rebase reaches a file the user has uncommitted edits on, so the card says so in the same seat instead of offering the
-// agent. Never both: `conflictIsYours` is exactly the case laneDrop withholds `resolve` for.
-// The daemon re-reads the refusal once they are committed, moving the card on by itself; a deletion it can also answer.
-const yoursToClear = computed(
-    () => props.agent.archivedAt === undefined && (props.agent.attention.conflict || props.agent.status === `conflict`) && conflictIsYours(props.agent),
-);
-// The Sandbox pages that wrote every file of such a refusal, when one did: then the sentence names them, as the review does.
-const workspaceRefusal = useWorkspaceRefusal(() => props.agent, () => yoursToClear.value);
-const settingsPages = computed(() => settingsPagesOf(workspaceRefusal.value));
 const overlapLine = computed(() => workspaceOverlap(userBlockers(blockersOf(workspaceRefusal.value)).length));
-// What the owner's half is, off their own Changes: a deletion is named and answered as one (CardOwnerHold).
-const ownerHold = useOwnerHold(() => props.agent, () => yoursToClear.value, () => workspaceRefusal.value);
 // Whether the card's own presses settle the park it leads with: a permission answered in place, a refused land the agent can
 // resolve or the reader's deletion can answer. Its changes stay a press of the hover bar and the menu.
 const answeredHere = computed(() => {
@@ -251,13 +188,7 @@ const answeredHere = computed(() => {
     }
 });
 const holdMain = computed(() => workspaceRefusal.value?.find((conflict) => conflict.mainBranch !== undefined)?.mainBranch);
-// Work this agent landed that's no longer in the tree; excluded in the archive, like every other press here (restore
-// first).
-// Takes the Ready button's slot: Land now would leave the discarded half missing (the hardest wrong to notice), so Land
-// again replaces it when both apply. Named by who took it out when the sandbox could tell, and offering no Land again
-// when that was an agent, whose doing it was on purpose (the card menu keeps it).
-const away = computed(() => (props.agent.archivedAt === undefined ? landedAway(props.agent, user.value?.email) : undefined));
-// Whether that line carries its press. One an agent took out carries none, so the card lands whatever is new as a Ready
+// Whether the line about landed work taken back out (`away`) carries its press. One an agent took out carries none, so the card lands whatever is new as a Ready
 // card would, leaving out what was taken, and reads as a receipt once there is nothing new.
 const relandOffered = computed(() => away.value?.offerReland === true);
 // The Ready card's press, offered because auto-land is off; same wording and mechanics as the review panel's own
@@ -324,33 +255,8 @@ const relanding = computed(() => props.pending === `reland` || (relandOffered.va
 // unfinished work on every finished card, and "$3.26 of what?" has no denominator to draw against.
 // Plain ink on a receipt, where the reading is history rather than a live gauge.
 const rim = computed(() => tileRim(props.agent, { quiet: receipt.value }));
-// The family it started, counted inside the disc in place of the kind's glyph: the branch already names the kind.
-const family = useChildCount(() => props.agent);
-// One hover for the tile, since two nested tooltips would raise two boxes over the same 28 pixels: the kind it draws
-// in words, the package it works in, its family, and its readings. Context fullness is put in figures here and
-// nowhere else on the card, and so is what it has cost. A reading not taken leaves its row empty and the card drops it.
-// A stack's card keeps its setup here, off its face (CardFacts `stacked`): the model and effort, and the login.
-const setupRows = useStackSetupRows(() => props.agent, () => stacked.value);
 // Its diff and geek metrics ride its title row where they fit (CardStackFigures), so its title is only as wide as its words.
 const stacked = computed(() => stack.value !== undefined);
-const tileHint = computed((): TooltipValue => {
-    const list = props.agent.checklist;
-    const percent = contextPct(props.agent.contextTokens, props.agent.contextWindow);
-    return {
-        title: kind.value.label,
-        rows: [
-            ...setupRows.value,
-            { label: t(`agents.sessionKind.package`), value: props.agent.modules?.[0] ?? `` },
-            { label: t(`agents.sessionKind.subagents`), value: family.value?.hint ?? `` },
-            { label: t(`agents.agentCard.steps`), value: list === undefined ? `` : `${Math.min(list.done, list.total)}/${list.total}` },
-            { label: t(`agents.agentCard.context`), value: percent === undefined ? `` : `${percent}%` },
-            { label: t(`agents.agentCard.cost`), value: props.agent.costUsd === undefined ? `` : formatMoney(props.agent.costUsd) },
-        ],
-    };
-});
-const working = computed(() => turnWorking(props.agent));
-// The "when" for both seats, corner and closing row: they read it, so a tick redraws them, never this card (cardClock.ts).
-const clock = useCardClock(() => props.agent, () => working.value, titleOfAgent);
 // A running card's corner spends no spinner: its elapsed ticks.
 const statusShown = computed(() => cornerStandingShown(props.agent.status) && !(working.value && statusMeta.value.spin === true));
 // Whether a mark can be addressed to this card at all. A registered one keeps its marks in the roster; a draft of this
@@ -361,7 +267,7 @@ const draftMarks = computed(() => props.agent.status === `draft` && localOnly.va
 const reactable = computed(() => (!unregistered(props.agent.status) && supportsRoute(`agents.react`)) || draftMarks.value);
 // The strip lives in the summary row and the press that opens its picker in the header, so the header reaches it here.
 const reactionsStrip = useTemplateRef<ReactionsStrip>(`reactionsStrip`);
-// The card's own element: the permission row raises the held command off its hover.
+// The card's own element, which its menu hangs the reaction picker from.
 const cardRoot = useTemplateRef<HTMLElement>(`cardRoot`);
 // Whether the closing line has anything to show: gated on everything it draws, so a card with nothing here opens no
 // empty strip.
@@ -400,18 +306,6 @@ const pressSays = computed(() => ask.value !== undefined && verbNamesReason(prop
 const watchShares = computed(() => clock.watchingRow.value && !watchAside.value);
 const hasFooter = computed(() => factsInFooter.value || landPresses.value || summary.value);
 const loopLine = computed(() => (props.agent.loop === undefined ? undefined : loopMeta(props.agent.loop)));
-// What vouches for its work, as stamps in its corner (useCardStamps.ts): its own last check, then each kind of check a
-// fresh session ran on it.
-const stamps = useCardStamps(() => props.agent);
-// What the card says of the failure it ended on: one line at rest, the words whole in its hover (cardFailure). A land
-// that broke keeps the line after the next turn cleared the turn's failure, since its work is still stuck. A refusal for
-// access the conversation has since moved past says where it went instead, and asks nothing in the corner (cardLine).
-const failure = computed(() => cardLine(props.agent, cardServingAccount(props.agent.provider, props.agent.account, providerAccounts.value[props.agent.provider] ?? [])));
-// Where its last turn put its work besides its branch (reachLine.ts): live files, a clone of its own, a push. Kept
-// while a new turn runs, unlike the stamps: the work it names stays where it went until a turn puts it back.
-const reach = computed(() => reachLine(props.agent.reach));
-// What its last turn's closing words left that nobody waits for. A running turn is past it: its own closing says it anew.
-const couldDo = computed(() => (working.value ? [] : leftOpenCouldDo(props.agent.leftOpen)));
 // Either mark opens the same question the chat's status bar asks, answered for this card.
 const warmOpen = ref(false);
 const warmAnchor = ref<HTMLElement>();
@@ -419,9 +313,6 @@ const openWarm = (event: MouseEvent): void => {
     warmAnchor.value = event.currentTarget as HTMLElement;
     warmOpen.value = true;
 };
-// Let the pencil read its own words. Only an untitled card needs them when drawing the title.
-const unsentWords = (): string | undefined => previewOf(props.agent.id);
-const displayTitle = computed(() => stack.value ?? agentDisplayTitle(props.agent, props.agent.title === undefined ? unsentWords() : undefined));
 // The provenance line on a stack's card only while it names who wrote in (a Discord author, a visitor), which changes from
 // run to run; the trigger and the automation are the disc's and the title's.
 const provenanceShown = computed(() => stack.value === undefined || props.agent.origin?.author !== undefined);
@@ -568,8 +459,6 @@ const pad = computed(() => {
 // The settled card's way forward stays on a compact card, since it is the press the card is there to ask for: answer the
 // permission, land, resolve, retry the land, send again. Everything else it offers is in its menu.
 const retryable = computed(() => canShip.value && props.agent.archivedAt === undefined && retryLand(props.agent));
-// A tile's hover names it, and says why it asks for the reader when it does: the ring and its dot say only that it does.
-const tileTip = computed(() => (chip.value === undefined ? displayTitle.value : `${displayTitle.value} · ${chip.value.label}`));
 // The compact card's clock, on a line of its own whatever it reads.
 const clockRow = computed(() => clock.row.value);
 const openPicker = (from: HTMLElement): void => reactionsStrip.value?.open(from);
@@ -625,9 +514,10 @@ const grab = (event: PointerEvent): void => {
 </script>
 
 <template>
-    <SealedCard v-if="agent.seal?.sealed === true" :agent="agent" :dense="dense" :fit="fit" :selected="selected" :pending="pending" @open="(event) => emit(`open`, event)" @changes="emit(`changes`)" @land="emit(`land`)" @grab="(event, card) => emit(`grab`, event, card)" />
+    <SealedCard v-if="agent.seal?.sealed === true" v-peek="peeked" :agent="agent" :dense="dense" :fit="fit" :selected="selected" :pending="pending" @open="(event) => emit(`open`, event)" @changes="emit(`changes`)" @land="emit(`land`)" @grab="(event, card) => emit(`grab`, event, card)" />
     <div
         v-else ref="cardRoot"
+        v-peek="peeked"
         role="group"
         :aria-label="displayTitle"
         class="session-card group relative flex w-full select-none flex-col rounded-2xl border text-left"
@@ -667,7 +557,7 @@ const grab = (event: PointerEvent): void => {
              since it is where the match is and not the match. -->
         <template v-if="searchFace">
             <div class="flex items-start gap-x-2.5">
-                <CardRing :agent="agent" :rim="rim" :family="family" :stacked="stack !== undefined" :hint="tileHint" />
+                <CardRing :agent="agent" :rim="rim" :family="tally" :stacked="stack !== undefined" />
                 <div class="flex min-w-0 flex-1 flex-col gap-1">
                     <div class="flex min-h-5.5 items-center gap-x-2.5">
                         <CardTitle :edit="edit" :title="displayTitle" :needle="needle" :match-case="matchCase === true" :lines="2" :quiet="found === `kin`" @open="openCard" @enter="openPage" />
@@ -688,7 +578,7 @@ const grab = (event: PointerEvent): void => {
                  column of cards scans down one edge. In a narrow column the title gives way (wraps to its two lines, then cuts)
                  rather than pushing the corner onto a line of its own. -->
             <div class="flex items-center gap-x-2.5">
-                <CardRing :agent="agent" :rim="rim" :family="family" :stacked="stack !== undefined" :hint="tileHint" class="self-start" />
+                <CardRing :agent="agent" :rim="rim" :family="tally" :stacked="stack !== undefined" class="self-start" />
                 <!-- A LIVE CARD'S TITLE WRAPS, a receipt's clips. -->
                 <CardTitle :edit="edit" :title="displayTitle" :needle="needle" :match-case="matchCase === true" :lines="live ? 2 : 1" :hug="stacked" @open="openCard" @enter="openPage" />
                 <CardStackFigures v-if="stacked" :agent="agent" :receipt="receipt" />
@@ -703,11 +593,11 @@ const grab = (event: PointerEvent): void => {
                          where a stamp or the standing is a solid disc inset in its own, so at one font size the strokes read a size
                          larger. At text-sm beside the discs' text-base they match by eye. -->
                     <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
-                    <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" below class="text-sm" />
+                    <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" class="text-sm" />
                     <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-sm" />
                     <CardPushed v-if="reach?.tone === `neutral`" :reach="reach" />
                     <CardCouldDo v-if="couldDo.length > 0" :items="couldDo" />
-                    <CardStamps :stamps="stamps" :agent="agent" :quiet="receipt" below class="text-base" />
+                    <CardStamps :stamps="stamps" :quiet="receipt" bare class="text-base" />
                     <CardStanding v-if="!pressSays" :chip="chip" :status="statusShown ? statusMeta : undefined" />
                 </span>
             </div>
@@ -751,7 +641,7 @@ const grab = (event: PointerEvent): void => {
                 </span>
 
                 <!-- A permission its turn waits on, answered here: the reply floor is a collaborator's, as in the chat. -->
-                <CardPermissionAsk v-if="canReview" :agent="agent" :disabled="busy" :card="cardRoot ?? undefined" />
+                <CardPermissionAsk v-if="canReview" :agent="agent" :disabled="busy" />
 
                 <!-- The one board state that's a decision, not a report: the agent redoes the merge in its own worktree, so a wrong answer costs nothing. -->
                 <div v-if="resolvable" class="flex min-w-0 flex-col gap-1">
@@ -864,7 +754,7 @@ const grab = (event: PointerEvent): void => {
              right edge, so a column of compact cards scans down one edge as the full ones do. -->
         <template v-else-if="fit === `compact`">
             <div class="flex items-start gap-x-2.5">
-                <CardRing :agent="agent" :rim="rim" :family="family" :stacked="stack !== undefined" :hint="tileHint" class="self-start" />
+                <CardRing :agent="agent" :rim="rim" :family="tally" :stacked="stack !== undefined" class="self-start" />
                 <CardTitle
                     :edit="edit"
                     :title="displayTitle"
@@ -878,10 +768,10 @@ const grab = (event: PointerEvent): void => {
             <p v-if="edit.error !== undefined" class="text-2xs text-danger">{{ edit.error }}</p>
             <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 empty:hidden">
                 <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
-                <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" below class="text-sm" />
+                <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" class="text-sm" />
                 <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-sm" />
                 <CardCouldDo v-if="couldDo.length > 0" :items="couldDo" />
-                <CardStamps :stamps="stamps" :agent="agent" :quiet="receipt" below class="text-base" />
+                <CardStamps :stamps="stamps" :quiet="receipt" bare class="text-base" />
                 <span class="ml-auto flex min-w-0 items-center gap-1.5 empty:hidden">
                     <CardTouchPresses v-if="!hoverBar && menuFolds" :actions="[]" menu :title="displayTitle" @menu="openMenu" />
                     <CardStanding :chip="chip" :status="statusShown ? statusMeta : undefined" />
@@ -898,7 +788,7 @@ const grab = (event: PointerEvent): void => {
                     @warm="openWarm"
                 />
             </span>
-            <CardPermissionAsk v-if="canReview" :agent="agent" :disabled="busy" :card="cardRoot ?? undefined" />
+            <CardPermissionAsk v-if="canReview" :agent="agent" :disabled="busy" />
             <Button v-if="resolvable" tier="accent" size="small" :disabled="busy" class="self-start whitespace-nowrap" @click.stop="emit('resolve')">
                 <Icon name="sparkles" />{{ words.resolveConflict }}
             </Button>
@@ -930,10 +820,10 @@ const grab = (event: PointerEvent): void => {
         <!-- MINI: the ring and the "when" on top, the title under them in the card's whole width, the standing's word last. -->
         <template v-else-if="fit === `mini`">
             <div class="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1">
-                <CardRing :agent="agent" :rim="rim" :family="family" :stacked="stack !== undefined" :hint="tileHint" />
+                <CardRing :agent="agent" :rim="rim" :family="tally" :stacked="stack !== undefined" />
                 <span class="flex min-w-0 items-center gap-1.5 empty:hidden">
                     <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
-                    <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" below class="text-sm" />
+                    <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" class="text-sm" />
                 </span>
             </div>
             <!-- In a row of its own, since in the card's column its basis would fold to nothing. -->
@@ -952,18 +842,18 @@ const grab = (event: PointerEvent): void => {
             <CardStanding v-if="chip !== undefined" :chip="chip" :status="undefined" class="max-w-full self-start" />
         </template>
         <!-- TILE: the card is its ring, as the rail draws a sandbox: a dot pinned to it while it asks for the reader, the "when"
-             under it where that fits (the root is a size container), and the title with why it asks in the hover. -->
+             under it where that fits (the root is a size container), and the title with why it asks in its peek. -->
         <button
             v-else
             type="button"
-            v-tooltip.right="tileTip"
+            data-fact="title"
             :aria-label="t(`agents.agentCard.focusAgent`, { displayTitle })"
             class="flex flex-col items-center gap-1 rounded-lg"
             @click.stop="openCard"
             @dblclick.stop="openPage"
         >
-            <CardRing :agent="agent" :rim="rim" :family="family" :stacked="stack !== undefined" :title="displayTitle" large>
-                <!-- The chip's own tone, washed, as a dot: the word it stands for is the hover's. -->
+            <CardRing :agent="agent" :rim="rim" :family="tally" :stacked="stack !== undefined" :title="displayTitle" large>
+                <!-- The chip's own tone, washed, as a dot: the word it stands for is the peek's. -->
                 <span v-if="chip !== undefined" class="absolute -right-1 -top-1 flex size-3 items-center justify-center rounded-full" :class="toneWash(chip.variant)" data-tile-ask>
                     <span class="block size-1.5 rounded-full bg-current" />
                 </span>

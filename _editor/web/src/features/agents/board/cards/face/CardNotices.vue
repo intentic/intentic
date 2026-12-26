@@ -67,7 +67,7 @@ watch(
         <div v-if="away !== undefined && notices.drawn.has(`away`)" class="col-start-1 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
             <!-- Muted when an agent took it out: a fact about its own tidying, not a press this card owes anyone. -->
             <span
-                v-tooltip.top="away.tip"
+                data-fact="away"
                 class="inline-flex shrink-0 items-start gap-1.5 text-2xs leading-snug"
                 :class="away.offerReland ? `text-warning` : `text-muted`"
             >
@@ -94,12 +94,12 @@ watch(
         </div>
 
         <!-- Where its last turn's work went besides its branch, when it is work nobody will review or land: the worst of it
-             in one line cut short, every place in the hover. A push is the card corner's glyph instead. -->
+             in one line cut short, every place in the peek. A push is the card corner's glyph instead. -->
         <p
             v-if="reach?.tone === `warning` && notices.drawn.has(`reach`)"
             class="col-start-1 flex min-w-0 items-baseline gap-2 text-2xs text-warning"
             data-reach
-            v-tooltip.top.lines="reach.detail"
+            data-fact="reach"
         >
             <Icon name="exclamation-triangle" class="shrink-0 text-2xs" />
             <span class="min-w-0 flex-1 truncate">{{ reach.text }}</span>
@@ -107,10 +107,10 @@ watch(
         <!-- A clone of its own the reach names: folded into its repository, or made a workspace repo (CardStrandedClones). -->
         <CardStrandedClones v-if="reach !== undefined && notices.drawn.has(`reach`)" :agent="agent" class="col-start-1" />
 
-        <!-- What the land did in the owner's own folder: warm only where they have something to look at or do, and the paths it kept out in the hover. -->
+        <!-- What the land did in the owner's own folder: warm only where they have something to look at or do, and the paths it kept out in the peek. -->
         <p
             v-if="delivery !== undefined && notices.drawn.has(`delivery`)"
-            v-tooltip.top="delivery.tip"
+            data-fact="delivery"
             class="col-start-1 flex min-w-0 items-start gap-1.5 text-2xs leading-snug"
             :class="delivery.warm ? `text-warning` : `text-muted`"
         >

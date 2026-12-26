@@ -8,7 +8,12 @@ import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
-const { program } = defineProps<{ program: ProgramAsk }>();
+const { program, still = false } = defineProps<{
+    program: ProgramAsk;
+    // To be read and not pressed, where nothing on the surface can be (the board's peek): no copy, no unfolding, and the
+    // fade alone says there is more.
+    still?: boolean;
+}>();
 
 // Lines before the block clamps; six covers an ordinary pipeline without crowding the card's buttons.
 const CLAMP_LINES = 6;
@@ -46,11 +51,12 @@ const shown = computed(() => (clamped.value ? lines.value.slice(0, CLAMP_LINES) 
             <!-- `pre-wrap`, not a scroller: a command being judged must show its tail, not hide it off the right edge. -->
             <!-- Reserve right padding so the copy button cannot cover wrapped command text. -->
             <pre
-                class="overflow-hidden rounded-md border border-line bg-canvas py-2 pr-16 pl-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap"
+                class="overflow-hidden rounded-md border border-line bg-canvas py-2 pl-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap"
+                :class="still ? `pr-3` : `pr-16`"
             ><code><template v-for="(line, index) in shown" :key="index"><span v-for="(piece, at) in line.pieces" :key="at" :style="piece.style" :class="piece.marked ? 'chat-command-mark' : 'chat-command-dim'">{{ piece.text }}</span>{{ index === shown.length - 1 ? "" : "\n" }}</template></code></pre>
             <!-- Copies the whole program, never the clamped rendering: half a command is worse than none. -->
             <!-- Positioned in its own box: the button's own root is `relative` for its press spinner, so `absolute` has to come from here instead. -->
-            <div class="absolute top-1.5 right-1.5 flex">
+            <div v-if="!still" class="absolute top-1.5 right-1.5 flex">
                 <CopyButton :text="program.text" :label="t(`ui.action.copy`)" class="bg-canvas" />
             </div>
             <!-- The fade signals more content; a hard cut mid-command would read as a rendering fault. -->
@@ -59,9 +65,9 @@ const shown = computed(() => (clamped.value ? lines.value.slice(0, CLAMP_LINES) 
                 class="pointer-events-none absolute inset-x-px bottom-px h-6 rounded-b-md bg-linear-to-t from-canvas to-transparent"
             ></div>
         </div>
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-3 empty:hidden">
             <button
-                v-if="lines.length > CLAMP_LINES"
+                v-if="!still && lines.length > CLAMP_LINES"
                 type="button"
                 :class="ui.textButton({ size: `xs`, tone: `quiet` })"
                 @click="expanded = !expanded"

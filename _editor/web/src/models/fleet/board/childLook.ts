@@ -107,7 +107,7 @@ export interface EffortLook {
     readonly rungs: number;
 }
 
-const runLook = (
+export const runLook = (
     provider: AgentProvider,
     model: string | undefined,
     effort: string | undefined,

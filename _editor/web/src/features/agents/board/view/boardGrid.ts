@@ -66,6 +66,14 @@ export const GRID_PAD = {
     tile: `gap-2.5 px-1.5 py-2`,
 } satisfies Record<CardFit, string>;
 
+// The same inset at the sides alone, for what is pinned over the stacked lanes at the cards' width (SelectionDock).
+export const GRID_INSET = {
+    full: `mx-3.5 sm:mx-4`,
+    compact: `mx-3`,
+    mini: `mx-2`,
+    tile: `mx-1.5`,
+} satisfies Record<CardFit, string>;
+
 // What stands in the corner at Finished's foot (cornerFit.ts) is set in from the left to the cards' title edge, so it does
 // not read as one more card of the lane; its right edge stays the cards' own. Under full cards there is no width to give.
 export const CORNER_PAD = {

@@ -204,10 +204,8 @@
             "exactId": "Dokładne id",
             "focusAgent": "Skup się na agencie: {displayTitle}",
             "lastAnswered": "Ostatnia odpowiedź modelu: {when}",
-            "lastAnsweredNote": "Scalanie ani błąd jej nie zerują",
             "lastOpened": "Ostatnio otwarte",
             "machine": "Maszyna",
-            "newActivity": "Nowa aktywność",
             "notNewMessage": "To nie nowa wiadomość",
             "renameAgent": "Zmień nazwę agenta",
             "reopens": "Wraca",
@@ -236,8 +234,6 @@
             "sends": "wyśle {at}",
             "scheduledMessages": "Wiadomości",
             "sendsWhenRoom": "wyśle, gdy zwolni się pamięć",
-            "linesAdded": "Dodane wiersze",
-            "linesRemoved": "Usunięte wiersze",
             "viewChangesCount": "Zobacz zmiany: dodane wiersze: {added}, usunięte: {removed}",
             "youDeletedFile": "Usunięto {name}, a ten agent też go zmienił.",
             "youDeletedFiles": "Usunięto {count} plik, który ten agent też zmienił. | Usunięto {count} pliki, które ten agent też zmienił. | Usunięto {count} plików, które ten agent też zmienił.",
@@ -905,14 +901,11 @@
             "files": "{count} zmieniony plik | {count} zmienione pliki | {count} zmienionych plików"
         },
         "parentMark": {
-            "openParent": "Otwórz rodzica",
             "startedBy": "Uruchomiona przez „{title}”; otwiera ją"
         },
         "promptCache": {
             "cacheCold": "Cache zimny",
             "cached": "W cache",
-            "clickToChange": "Kliknij, by zmienić",
-            "clickToKeepWarm": "Kliknij, by utrzymać",
             "coldIn": "Zimny za",
             "cooling": "Cache stygnie",
             "detail": "Szczegół",
@@ -1286,6 +1279,17 @@
             "stopped": "Zatrzymano: {what}",
             "nothing": "Nic już nie działało",
             "failed": "Nie udało się zatrzymać"
+        },
+        "peek": {
+            "kind": "Rodzaj",
+            "chain": "Łańcuch",
+            "from": "Z gałęzi",
+            "generated": "Wygenerowane",
+            "reach": "Poza gałęzią",
+            "runs": "Wcześniejsze przebiegi"
+        },
+        "selectionDock": {
+            "show": "Pokaż {title} na tablicy"
         }
     },
     "app": {

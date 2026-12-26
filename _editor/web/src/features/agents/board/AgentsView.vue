@@ -30,7 +30,8 @@ import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { listedViewMissing, WORKFLOWS } from "../../../workbench/views/listedViews";
 import type { FleetLane } from "../../../models/agent-status/agentStatus-lanes";
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
-import { useJobLabel } from "../../../models/agent-status/extensionRuns";
+import { agentDisplayTitle } from "../../../models/agent-status/agentStatus-meta";
+import { stackTitleOf, useJobLabel } from "../../../models/agent-status/extensionRuns";
 import { pendingOn } from "../../../models/fleet/useAgents-provisional";
 import { useWorkflowRuns } from "../../../models/fleet/useWorkflowRuns";
 import { useSubagentRoster } from "../../../models/fleet/subagentRoster";
@@ -43,6 +44,8 @@ import LaneHeader from "../../../components/LaneHeader.vue";
 import AgentCard from "./cards/AgentCard.vue";
 import BeyondResults from "./BeyondResults.vue";
 import { cardSwipeAction, cardSwipeOf } from "./cards/cardSwipe";
+import SelectionDock from "./dock/SelectionDock.vue";
+import { type Docked, useSelectionDock } from "./dock/selectionDock";
 import FirstAgentSlot from "./cards/FirstAgentSlot.vue";
 import LaneSkeleton from "./cards/LaneSkeleton.vue";
 import { markHinted } from "../../tour/tourMarks";
@@ -57,6 +60,7 @@ import LaneGroupBlock from "./LaneGroupBlock.vue";
 import FinishedLaneActions from "./FinishedLaneActions.vue";
 import BoardSearch from "./BoardSearch.vue";
 import BoardLight from "./BoardLight.vue";
+import BoardPeek from "./peek/BoardPeek.vue";
 import BoardOwnerScope from "./BoardOwnerScope.vue";
 import { useArchiveDoor } from "./view/archiveDoor";
 import { useBoardCommands } from "./view/boardCommands";
@@ -73,7 +77,7 @@ import { useBoardScope } from "../../../models/fleet/board/boardScope";
 import { useStarters } from "../../../models/starters/starters";
 import { useBoardView } from "./view/boardView";
 import type { LaneGroup } from "./view/laneGroups";
-import { barPin, CORNER_PAD, GRID_PAD, HEADER_PAD, LANE_GLYPH, useBoardGrid } from "./view/boardGrid";
+import { barPin, CORNER_PAD, GRID_INSET, GRID_PAD, HEADER_PAD, LANE_GLYPH, useBoardGrid } from "./view/boardGrid";
 import { useBoardCards } from "./view/boardOpening";
 import { useCornerFit } from "./view/cornerFit";
 import { scrollersIn, useLaneBoxes } from "./view/laneBox";
@@ -110,7 +114,8 @@ const resolveTarget = computed(() => (pendingResolve.value === undefined ? undef
 const hint = computed(() => dropHint(action.value, dragged.value, over.value));
 const pendingFor = (agent: FleetAgent) => pendingOf(agent, pendingOn(agent.id, agent.sandboxId), agents.busyIds.value);
 // Its field is always on the header, not behind a glyph, so nobody has to learn the board is searchable.
-const filter = useAgentFilter(useJobLabel());
+const jobLabel = useJobLabel();
+const filter = useAgentFilter(jobLabel);
 const { query, needle, matchCase, active: filtering, snippetOf, idMatchOf, sessionMatches, partial: searchPartial } = filter;
 const filterField = ref<InstanceType<typeof BoardSearch> | undefined>(undefined);
 const { view, move } = useBoardView(needle);
@@ -155,7 +160,7 @@ const restoreFound = (agent: FleetAgent): void => {
 // What opens and shuts the trays under the cards (ChildRows' `shown`): the ring, the panes beside it, a subagent's
 // transcript on screen, one of Active's groups folded. A render that moves any of it is one the lanes' motion measures across.
 const folds = (): string => `${highlightId.value}|${chatStrip.value.panes.join(`,`)}|${subagentShown.value?.id}|${lanes.activeFolded.value}`;
-const { setCardEl, isMovingLane, revealCard } = useLaneMotion({ lanes: scope.boardLanes, filtering, drag, folds });
+const { setCardEl, isMovingLane, revealCard, elementOf } = useLaneMotion({ lanes: scope.boardLanes, filtering, drag, folds });
 // The lanes first, then their cards a few to a frame (boardOpening.ts), and of a long Finished those in sight first (laneFill.ts).
 const boardEl = ref<HTMLElement | undefined>(undefined);
 const { opening, fill } = useBoardCards({ groupsFor: lanes.groupsFor, waiting, board: boardEl, view, reveal: revealCard });
@@ -223,6 +228,7 @@ provide(CHILD_ROWS, {
     openSubagent: focusSubagent,
     review: drillIn,
     menu: openCardMenu,
+    peeks: true,
     setRowEl: setCardEl,
 });
 const { announcement, pendingPurge, purging, pulsing, toggleArchive, confirmPurge } = useArchiveDoor({ view, move, agents });
@@ -318,6 +324,23 @@ const searchRow = computed(() => slim.value && (searchOpen.value || query.value 
 // Under a query the corner stands aside: the lane it is taken from is full of matches, and none of them is a usage reading.
 const cornerShown = computed(() => withCorner && !filtering.value);
 const { scroller: scrollerEl, grid: gridEl, active: cornered, attach, lane: cornerLane, gap: cornerGap, cards: look, bleed, room, earlier, tailed, crowded: cornerCrowded } = useCornerFit({ drawn: () => cornerShown.value, narrow, view, filtering, hiddenFinished, tailRow: () => fit.value === `tile`, beside: () => chatStrip.value.active });
+// Where the selected session's card went while it is out of sight, a subagent's being the card it rides under (selectionDock.ts),
+// by the name that card wears.
+const selectedId = computed(() => subagentShown.value?.parentId ?? highlightId.value);
+const { docked, show: showSelected } = useSelectionDock({
+    // A phone's board has no chat beside it and marks no card.
+    card: () => (mobile.value || selectedId.value === undefined ? undefined : elementOf(selectedId.value)),
+    narrow,
+    page: scrollerEl,
+    uncover: () => move({ kind: `uncover`, into: `lane` }),
+});
+const dockedTitle = computed(() => {
+    const agent = docked.value === undefined || selectedId.value === undefined ? undefined : agents.agentById(selectedId.value);
+    return agent === undefined ? `` : (stackTitleOf(agent, jobLabel) ?? agentDisplayTitle(agent));
+});
+// Whether the strip stands at this edge: of its lane, or of the page the lanes are stacked in. Not while a card is in hand.
+const docksAt = (edge: Docked[`edge`], lane?: Docked[`lane`]): boolean =>
+    docked.value?.edge === edge && !dragging.value && dockedTitle.value !== `` && (lane === undefined ? narrow.value : !narrow.value && docked.value.lane === lane);
 // The box each lane's cards scroll in, under its title (laneBox.ts).
 const laneBoxes = useLaneBoxes({ narrow, room }, { attach, look, bleed });
 // What the field says and its keys do, what the rows that are no agent's card mark, and the scroll around a query (boardSearch.ts).
@@ -428,6 +451,9 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
         <!-- Three empty lanes are no answer: with every hit off the board, the list of them takes their place, right under the search. -->
         <!-- A class and not `v-show`, which shows them only after the scroll they are given back (resultsScroll.ts). -->
         <div ref="scrollerEl" data-board-page class="relative" :class="[beyondOnly ? 'hidden' : '', mobile ? 'shrink-0' : 'scrollbar-stable min-h-0 flex-1 overflow-auto']">
+            <!-- Pinned to the page's edges from in here, so it is as wide as the cards beside the scrollbar; under a lane header that pins, not over its name. -->
+            <div v-if="docksAt(`above`)" class="sticky z-20 h-0" :class="[papered ? `top-0` : `top-8`, GRID_INSET[fit]]"><SelectionDock :title="dockedTitle" edge="above" :wordless="fit === `tile`" @show="showSelected" /></div>
+            <div v-if="docksAt(`below`)" class="sticky top-full z-20 h-0" :class="GRID_INSET[fit]"><SelectionDock :title="dockedTitle" edge="below" :wordless="fit === `tile`" @show="showSelected" /></div>
             <!-- `content-start` keeps stacked rows from stretching to `h-full`; a phone's board ends with room for the floating New agent. -->
             <!-- NEVER SIDEWAYS (`overflow-x-clip`): wider than its fraction is a card spilling, which handed the board a horizontal scrollbar; a clip, so sticky headers still pin. -->
             <div ref="gridEl" class="grid overflow-x-clip" :class="[barPin(papered), GRID_PAD[fit], laneGrid, noMatches ? '' : 'h-full', mobile && !beyondVisible ? 'pb-24' : '']">
@@ -489,6 +515,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                             />
                         </template>
                     </LaneHeader>
+                    <div v-if="docksAt(`above`, lane.key)" class="relative z-20 h-0"><SelectionDock :title="dockedTitle" edge="above" :wordless="fit === `tile`" @show="showSelected" /></div>
                     <div :ref="laneBoxes[lane.key].attach" :class="laneBoxes[lane.key].look.value" :style="laneBoxes[lane.key].bleed.value" data-lane-box>
                     <AttentionElsewhere v-if="lane.key === 'attention' && !view.archive && !filtering && attentionElsewhere > 0" />
                     <!-- Held wakes lead the lane, since a hold is wholly waiting on the user, more than anything running below it; Attention lane only. -->
@@ -647,6 +674,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                         {{ archiveHidden }} {{ t(`agents.agentsView.more`) }}
                     </button>
                     </div>
+                    <div v-if="docksAt(`below`, lane.key)" class="relative z-20 h-0"><SelectionDock :title="dockedTitle" edge="below" :wordless="fit === `tile`" @show="showSelected" /></div>
                     <!-- Its top padding is the board's own under it, so the corner stands with the same air above and below (cornerFit.ts `gap`).
                          `crowded`: Finished scrolls past its window above it, so the corner may give it the height (cornerFit.ts). -->
                     <div v-if="cornerShown && lane.key === 'finished'" class="mt-auto flex min-h-0 flex-col pt-6" :class="CORNER_PAD[fit]" :style="cornerGap"><slot name="corner" :crowded="cornerCrowded" /></div>
@@ -779,6 +807,8 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
         <div v-if="mobile && starts && !filtering" class="sticky bottom-0 z-20 mt-auto h-0 shrink-0">
             <FloatingAction icon="plus" labelled :label="words.newAgent" @click="startAgent()" />
         </div>
+        <!-- One hover for every card on it, beside the one the pointer rests on. A phone has no pointer to rest. -->
+        <BoardPeek v-if="!mobile" :board="boardEl" :held="dragging" />
         <!-- One menu for every card on the board; see cardMenuItems. -->
         <ContextMenu ref="cardMenu" :model="cardMenuItems" :min-width="12" />
     </div>

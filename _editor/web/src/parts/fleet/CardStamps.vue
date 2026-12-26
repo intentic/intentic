@@ -3,7 +3,7 @@ import { AnchoredOverlay, SectionHeader, ui, useHoverIntent } from "@intentic/ui
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useTier } from "../../client/sandbox/useTier";
-import { foldStamps, type Stamp, stampMark, stampTone } from "../../models/fleet/board/stamps";
+import { foldStamps, type Stamp, stampMark, stampName, stampState, stampTone, stampUnviewed, stampWhere } from "../../models/fleet/board/stamps";
 import { canStartFresh, draftFreshSession } from "../../models/fleet/freshSession";
 import { useAgents } from "../../models/fleet/useAgents";
 import type { FleetAgent } from "../../models/fleet/useAgents-fleet";
@@ -29,48 +29,18 @@ const props = withDefaults(
         quiet?: boolean;
         // How many stamps the corner draws before the rest fold into "+N".
         max?: number;
-        // The card opens below: a board card's hover bar floats over the corner the stamps sit in.
-        below?: boolean;
+        // The badges alone, for a board card: what they say in words is in the board's one peek (CardPeek), and the presses
+        // of this card are the hover bar's and the tray rows' there.
+        bare?: boolean;
     }>(),
-    { agent: undefined, quiet: false, max: 4, below: false },
+    { agent: undefined, quiet: false, max: 4, bare: false },
 );
 
 const fold = computed(() => foldStamps(props.stamps, props.max));
 
-const kindName = (stamp: Stamp): string =>
-    stamp.kind === `self` ? t(`agents.stamps.self`) : t(`agents.freshSession.kind.${stamp.kind}`);
-
-// How it came out, in the words after the kind's name.
-const stateOf = (stamp: Stamp): string => {
-    if (stamp.kind === `self`) {
-        return t(`agents.stamps.selfState.${stamp.outcome === `passed` ? `passed` : `failed`}`);
-    }
-    if (stamp.outcome === `findings`) {
-        const count = stamp.findings ?? 0;
-        const open = stamp.open ?? count;
-        return open < count ? t(`agents.stamps.state.someOpen`, { open, count }) : t(`agents.stamps.state.findings`, { count }, count);
-    }
-    if (stamp.outcome === `passed` && (stamp.findings ?? 0) > 0) {
-        return t(`agents.stamps.state.handled`, { count: stamp.findings ?? 0 }, stamp.findings ?? 0);
-    }
-    return t(`agents.stamps.state.${stamp.outcome}`);
-};
-
-// Where it ran: a fresh session that saw only the work, or the agent's own chat, which had read how the work was made.
-// The agent's own check says nothing here: its name already says who ran it.
-const whereOf = (stamp: Stamp): string | undefined => {
-    if (stamp.kind === `self`) {
-        return undefined;
-    }
-    return stamp.own === true ? t(`agents.stamps.whereOwn`) : t(`agents.stamps.whereFresh`);
-};
-
-const unviewedOf = (stamp: Stamp): string | undefined =>
-    stamp.unviewed === undefined ? undefined : t(`agents.stamps.unviewed`, { count: stamp.unviewed }, stamp.unviewed);
-
 // The accessible name: every stamp, one a line, as the card says them.
 const label = computed(() =>
-    [t(`agents.stamps.heading`), ...props.stamps.map((stamp) => `${kindName(stamp)}: ${stateOf(stamp)}${stamp.stale ? ` · ${t(`agents.stamps.stale`)}` : ``}`)].join(
+    [t(`agents.stamps.heading`), ...props.stamps.map((stamp) => `${stampName(stamp)}: ${stampState(stamp)}${stamp.stale ? ` · ${t(`agents.stamps.stale`)}` : ``}`)].join(
         `\n`,
     ),
 );
@@ -90,7 +60,7 @@ const open = computed({
     set: (value: boolean) => (value ? hover.show() : hover.hide()),
 });
 const onEnter = (event: PointerEvent): void => {
-    if (event.pointerType === `mouse`) {
+    if (event.pointerType === `mouse` && !props.bare) {
         hover.enter();
     }
 };
@@ -116,8 +86,9 @@ const runAgain = (stamp: Stamp): void => {
     <span
         v-if="stamps.length > 0"
         ref="anchor"
-        class="inline-flex shrink-0 cursor-default items-center gap-1"
+        class="inline-flex shrink-0 items-center gap-1"
         data-stamps
+        data-fact="checks"
         role="img"
         :aria-label="label"
         @pointerenter="onEnter"
@@ -138,7 +109,7 @@ const runAgain = (stamp: Stamp): void => {
             <span v-if="stampMark(stamp)" class="text-[0.7em] font-semibold leading-none tabular-nums" data-stamp-mark>{{ stampMark(stamp) }}</span>
         </span>
         <span v-if="fold.folded > 0" class="text-[0.7em] font-medium leading-none text-subtle" aria-hidden="true">+{{ fold.folded }}</span>
-        <AnchoredOverlay v-model="open" :anchor="anchor" :side="below ? `bottom` : `top`" cross="end" :restore-focus="false">
+        <AnchoredOverlay v-if="!bare" v-model="open" :anchor="anchor" side="top" cross="end" :restore-focus="false">
             <div class="flex w-72 max-w-[calc(100vw-2rem)] flex-col p-1 text-left" data-stamps-card @pointerenter="onCardEnter" @pointerleave="onLeave">
                 <SectionHeader :label="t(`agents.stamps.heading`)" density="dense" class="px-1.5 py-0.5" />
                 <!-- The hover wash is the whole line's, so it also covers the chevron, which sits last, after "Again". -->
@@ -161,9 +132,9 @@ const runAgain = (stamp: Stamp): void => {
                         <StampBadge :kind="stamp.kind" class="text-sm" :class="stampTone(stamp, false)" />
                         <span class="flex min-w-0 flex-1 flex-col gap-1">
                             <span>
-                                <span class="font-medium text-content">{{ kindName(stamp) }}</span>
-                                <span class="text-muted"> · {{ stateOf(stamp) }}</span>
-                                <span v-if="whereOf(stamp)" class="text-subtle"> · {{ whereOf(stamp) }}</span>
+                                <span class="font-medium text-content">{{ stampName(stamp) }}</span>
+                                <span class="text-muted"> · {{ stampState(stamp) }}</span>
+                                <span v-if="stampWhere(stamp)" class="text-subtle"> · {{ stampWhere(stamp) }}</span>
                                 <span v-if="stamp.stale" class="text-warning"> · {{ t(`agents.stamps.stale`) }}</span>
                             </span>
                             <!-- Clamped to three lines: the card says what ran, the agent's chat holds the rest. -->
@@ -173,8 +144,8 @@ const runAgain = (stamp: Stamp): void => {
                                 :title="stamp.check"
                                 ><RuleCommand :command="stamp.check" wrap class="break-all"
                             /></span>
-                            <span v-if="unviewedOf(stamp)" class="flex items-center gap-1 text-2xs leading-snug text-muted">
-                                <Icon name="eye-slash" class="shrink-0 text-warning" />{{ unviewedOf(stamp) }}
+                            <span v-if="stampUnviewed(stamp)" class="flex items-center gap-1 text-2xs leading-snug text-muted">
+                                <Icon name="eye-slash" class="shrink-0 text-warning" />{{ stampUnviewed(stamp) }}
                             </span>
                         </span>
                     </component>

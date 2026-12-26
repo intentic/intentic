@@ -41,6 +41,9 @@ export interface ChildRowsBoard {
     // An in-process subagent's row: it has no chat of its own, so its transcript is shown in its parent's chat, in the
     // parent's column (the `subagent` summons).
     readonly openSubagent: (card: FleetAgent, subagent: SubagentSession) => void;
+    // The board raises one peek beside whatever the pointer rests on (BoardPeek), so its rows say what they are about and hint
+    // at nothing themselves. A surface without one leaves this out, and its rows keep their own hovers.
+    readonly peeks?: boolean;
     // Registers a row with the board's motion (laneMotion), so a link can scroll to it and a child leaving its row for a
     // card of its own flies from where it stood.
     readonly setRowEl: (id: string, el: Element | ComponentPublicInstance | null) => void;

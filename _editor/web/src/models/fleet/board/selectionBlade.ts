@@ -45,6 +45,14 @@ const still = (card: HTMLElement): void => {
     running.delete(card);
 };
 
+/** Sweeps the selected card's blade now rather than on its next round: the reader was just brought to it. */
+export const sweepNow = (card: HTMLElement): void => {
+    if (running.has(card)) {
+        still(card);
+        sweep(card);
+    }
+};
+
 /** Sweeps the blade across a card from the moment its value turns true, and again every 8s until it no longer is. */
 export const vSelectionBlade: Directive<HTMLElement, boolean> = {
     mounted: (card, { value }) => {

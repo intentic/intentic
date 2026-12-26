@@ -22,5 +22,6 @@ const tip = computed(() => (mark === `own` ? ownTip() : t(`agents.autoApprove.in
         class="shrink-0 text-warning"
         :class="mark === `inherited` && `opacity-60`"
         :data-auto-approve="mark"
+        data-fact="autoApprove"
     />
 </template>

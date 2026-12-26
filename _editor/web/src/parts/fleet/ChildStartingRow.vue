@@ -16,6 +16,7 @@ import { useNow } from "@intentic/ui/async";
 import { computed } from "vue";
 import { markSegments } from "../../lib/markSegments";
 import { childLook } from "../../models/fleet/board/childLook";
+import { childSubject, vPeek } from "../../models/fleet/board/peek";
 import { waitTip } from "../../models/fleet/launches/childWait";
 import RunFacts from "./RunFacts.vue";
 
@@ -29,11 +30,14 @@ const props = defineProps<{
     matchCase: boolean;
     // One of a query's results, which names no model (ChildRow's `found`).
     found?: boolean;
+    // The surface raises one peek for whatever the pointer rests on, as ChildRow's `peeks`.
+    peeks?: boolean;
 }>();
 const emit = defineEmits<{ open: [] }>();
 
 const now = useNow(() => true);
 const look = computed(() => childLook(props.child, props.provider));
+const peeked = () => childSubject(props.child, props.provider);
 const tip = computed(() =>
     props.child.waits === undefined
         ? { title: look.value.glyph.label, note: look.value.hint }
@@ -48,17 +52,18 @@ const titleRuns = computed(() => markSegments(look.value.title, props.matchCase 
         :aria-label="`${look.title}: ${look.glyph.label}`"
         class="child-row ui-row-select @container flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left outline-1 -outline-offset-1 outline-dashed outline-line-strong max-md:min-h-10"
         :class="{ 'ui-row-select-on': selected }"
+        v-peek="peeks === true ? peeked : undefined"
         data-starting-child
         @click="emit(`open`)"
     >
         <span class="min-w-0 flex-1 text-xs text-muted" :class="found ? 'line-clamp-2 py-1' : 'truncate'" v-tooltip.top="look.titleHint">
             <span v-for="(part, at) in titleRuns" :key="at" :class="part.hit ? 'rounded-sm bg-primary-600/30 text-content' : ''">{{ part.text }}</span>
         </span>
-        <span v-if="look.run !== undefined && !found" class="flex shrink-0 items-center text-2xs text-subtle">
+        <span v-if="look.run !== undefined && !found" class="flex shrink-0 items-center text-2xs text-subtle" data-fact="model">
             <RunFacts :run="look.run" columns />
         </span>
         <!-- What it starts on, and the figures behind it: the clock's hover, as a working row's says what it does. -->
-        <span v-tooltip.top="tip" class="flex shrink-0 items-center gap-1.5 text-2xs text-subtle">
+        <span v-tooltip.top="tip" data-fact="standing" class="flex shrink-0 items-center gap-1.5 text-2xs text-subtle">
             <Icon :name="look.glyph.icon" :spin="look.glyph.spin" aria-hidden="true" class="shrink-0" :class="look.glyph.class" />
             <span class="min-w-12 text-right tabular-nums">{{ formatElapsed((now - child.startedAt) / 1000) }}</span>
         </span>

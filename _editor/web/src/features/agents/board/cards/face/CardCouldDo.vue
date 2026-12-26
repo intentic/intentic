@@ -1,5 +1,5 @@
 <!-- What its last turn left or offered and nobody waits for: a glyph and a count in the card's corner, the list in its
-     hover, as a push it made is (CardPushed). A line of its own read as something to do on a card that asks nothing, and
+     peek, as a push it made is (CardPushed). A line of its own read as something to do on a card that asks nothing, and
      forty finished cards each grew by it. A mark, never a press: the chat's own line takes them up (ChatLeftOpen). -->
 <script setup lang="ts">
 import type { LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
@@ -13,7 +13,7 @@ const every = computed(() => [t(`agents.words.couldDo`), ...props.items.map((ite
 </script>
 
 <template>
-    <span role="img" class="flex shrink-0 items-center gap-0.5 text-sm text-faint" :aria-label="every" data-could-do v-tooltip.bottom.lines="every">
+    <span role="img" class="flex shrink-0 items-center gap-0.5 text-sm text-faint" :aria-label="every" data-could-do data-fact="couldDo">
         <Icon name="list-check" />
         <span class="text-2xs leading-none tabular-nums" aria-hidden="true">{{ items.length }}</span>
     </span>

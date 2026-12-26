@@ -204,10 +204,8 @@
             "exactId": "Exact id",
             "focusAgent": "Focus agent: {displayTitle}",
             "lastAnswered": "Model last answered {when}",
-            "lastAnsweredNote": "Lands and failures don't reset it",
             "lastOpened": "Last opened",
             "machine": "Machine",
-            "newActivity": "New activity",
             "notNewMessage": "Not a new message",
             "renameAgent": "Rename agent",
             "reopens": "Reopens",
@@ -236,8 +234,6 @@
             "sends": "sends {at}",
             "scheduledMessages": "Messages",
             "sendsWhenRoom": "sends when memory frees",
-            "linesAdded": "Lines added",
-            "linesRemoved": "Lines removed",
             "viewChangesCount": "View changes: {added} lines added, {removed} removed",
             "youDeletedFile": "You deleted {name}, which this agent also changed.",
             "youDeletedFiles": "You deleted {count} file this agent also changed. | You deleted {count} files this agent also changed.",
@@ -905,14 +901,11 @@
             "files": "{count} file changed | {count} files changed"
         },
         "parentMark": {
-            "openParent": "Open parent",
             "startedBy": "Started by “{title}”; opens it"
         },
         "promptCache": {
             "cacheCold": "Cache cold",
             "cached": "Cached",
-            "clickToChange": "Click to change",
-            "clickToKeepWarm": "Click to keep warm",
             "coldIn": "Cold in",
             "cooling": "Cache cooling",
             "detail": "Detail",
@@ -1286,6 +1279,17 @@
             "stopped": "Stopped {what}",
             "nothing": "Nothing was still running",
             "failed": "Couldn't stop it"
+        },
+        "peek": {
+            "kind": "Kind",
+            "chain": "Chain",
+            "from": "From",
+            "generated": "Generated",
+            "reach": "Outside its branch",
+            "runs": "Earlier runs"
+        },
+        "selectionDock": {
+            "show": "Show {title} on the board"
         }
     },
     "app": {

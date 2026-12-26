@@ -1,10 +1,8 @@
 // What a card renders and which press it offers: the readings behind each (standing, failure line, clocks, resend) are
 // tested where they are derived; here is what the card alone decides.
 import "@intentic/testing/dom";
-import type { ProgramAsk } from "@intentic/sandbox-contract/events/requests";
 import { STATE_DIR } from "@intentic/constants";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { nextTick } from "vue";
 import { NO_ATTENTION } from "../../../../models/agent-status/agentStatus-lanes";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import { fleetAgent } from "../../../../testing/fleetAgent";
@@ -261,7 +259,6 @@ describe(`a refused land`, () => {
 });
 
 describe(`a permission its turn waits on`, () => {
-    const program: ProgramAsk = { text: `adb shell rm -rf /sdcard/Download/old`, language: `bash`, truncated: false, spans: [], cwd: `/home/me/project` };
     const asking = (permissionAsk?: FleetAgent[`permissionAsk`]): FleetAgent =>
         card({ status: `awaiting`, attention: { ...NO_ATTENTION, permission: true }, ...(permissionAsk === undefined ? {} : { permissionAsk }) });
 
@@ -271,28 +268,6 @@ describe(`a permission its turn waits on`, () => {
         expect(offers(el, `Allow once`, `Skip`)).toEqual([`Allow once`, `Skip`]);
         // A sandbox too old to say leaves the ask, which opens the chat, as the one way.
         expect(offers(mount(asking()), `Allow once`, `Skip`)).toEqual([]);
-    });
-
-    // Nobody should allow a command they have not seen: a pointer resting on the card raises it, a touch or a press does not.
-    it(`shows the command it holds, and where it runs, to a pointer resting on the card`, async () => {
-        jest.useFakeTimers();
-        const root = face(mount(asking({ requestId: `p1`, ask: `Run this on omen?`, program })));
-        // The DOM here lays nothing out, and the look closes rather than point at a card of no size.
-        root.getBoundingClientRect = () => DOMRect.fromRect({ x: 100, y: 100, width: 480, height: 160 });
-        await nextTick();
-        const peek = (): string | undefined => document.body.querySelector(`[data-command-peek]`)?.textContent ?? undefined;
-        const rest = async (pointerType: string): Promise<void> => {
-            root.dispatchEvent(new PointerEvent(`pointerenter`, { pointerType }));
-            await advanceTimersByTimeAsync(1_000);
-        };
-        await rest(`touch`);
-        expect(peek()).toBeUndefined();
-        await rest(`mouse`);
-        expect(peek()).toContain(program.text);
-        expect(peek()).toContain(`/home/me/project`);
-        root.dispatchEvent(new PointerEvent(`pointerdown`, { pointerType: `mouse` }));
-        await nextTick();
-        expect(peek()).toBeUndefined();
     });
 });
 

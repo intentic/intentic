@@ -204,10 +204,8 @@
             "exactId": "Exakte ID",
             "focusAgent": "Agent fokussieren: {displayTitle}",
             "lastAnswered": "Letzte Antwort des Modells: {when}",
-            "lastAnsweredNote": "Landen und Fehler setzen sie nicht zurück",
             "lastOpened": "Zuletzt geöffnet",
             "machine": "Maschine",
-            "newActivity": "Neue Aktivität",
             "notNewMessage": "Keine neue Nachricht",
             "renameAgent": "Agent umbenennen",
             "reopens": "Öffnet wieder",
@@ -236,8 +234,6 @@
             "sends": "sendet {at}",
             "scheduledMessages": "Nachrichten",
             "sendsWhenRoom": "sendet, sobald Speicher frei ist",
-            "linesAdded": "Zeilen hinzugefügt",
-            "linesRemoved": "Zeilen entfernt",
             "viewChangesCount": "Änderungen ansehen: {added} Zeilen hinzugefügt, {removed} entfernt",
             "youDeletedFile": "Du hast {name} gelöscht, und dieser Agent hat die Datei auch geändert.",
             "youDeletedFiles": "Du hast {count} Datei gelöscht, die dieser Agent auch geändert hat. | Du hast {count} Dateien gelöscht, die dieser Agent auch geändert hat.",
@@ -905,14 +901,11 @@
             "files": "{count} Datei geändert | {count} Dateien geändert"
         },
         "parentMark": {
-            "openParent": "Auftraggeber öffnen",
             "startedBy": "Gestartet von „{title}“; öffnet sie"
         },
         "promptCache": {
             "cacheCold": "Cache kalt",
             "cached": "Im Cache",
-            "clickToChange": "Klicken zum Ändern",
-            "clickToKeepWarm": "Klicken zum Warmhalten",
             "coldIn": "Kalt in",
             "cooling": "Cache kühlt ab",
             "detail": "Detail",
@@ -1286,6 +1279,17 @@
             "stopped": "Gestoppt: {what}",
             "nothing": "Es lief nichts mehr",
             "failed": "Konnte nicht gestoppt werden"
+        },
+        "peek": {
+            "kind": "Art",
+            "chain": "Schrittkette",
+            "from": "Von",
+            "generated": "Generiert",
+            "reach": "Außerhalb des Branches",
+            "runs": "Frühere Läufe"
+        },
+        "selectionDock": {
+            "show": "{title} auf dem Board zeigen"
         }
     },
     "app": {

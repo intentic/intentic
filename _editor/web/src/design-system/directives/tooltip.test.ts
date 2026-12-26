@@ -69,3 +69,30 @@ it(`raises nothing on a popup trigger while its popup is up`, () => {
     expect(box()?.textContent).toBe(`Apps`);
     done();
 });
+
+// A card on the board whose marks one panel explains (models/fleet/board/peek.ts): a glyph in it raises no box of its own,
+// while a press still says what pressing it does.
+it(`leaves a part's marks to the panel that explains them, and keeps its presses' labels`, () => {
+    const press = anchored(`Archive`);
+    const card = document.createElement(`article`);
+    document.body.append(card);
+    const glyph = document.createElement(`span`);
+    card.append(press.anchor);
+    // The same anchor drawn as a glyph: a wrapper the reader cannot press.
+    const app = createApp({ render: () => withDirectives(h(`span`, { class: `glyph` }), [[vTooltip, `Claude Opus`]]) });
+    app.mount(glyph);
+    card.append(glyph);
+    const drawn = glyph.querySelector<HTMLElement>(`.glyph`)!;
+    hover(drawn);
+    expect(box()?.textContent).toBe(`Claude Opus`);
+    drawn.dispatchEvent(new MouseEvent(`mouseleave`));
+
+    card.dataset[`tips`] = `presses`;
+    hover(drawn);
+    expect(box()).toBeNull();
+    hover(press.anchor);
+    expect(box()?.textContent).toBe(`Archive`);
+    app.unmount();
+    card.remove();
+    press.done();
+});

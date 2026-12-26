@@ -3,9 +3,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { here, page } from "../../../../lib/routes/links";
-import { agentDisplayTitle } from "../../../../models/agent-status/agentStatus-meta";
-import { otherFleet } from "../../../../models/fleet/fleetScope";
-import { useAgents } from "../../../../models/fleet/useAgents";
+import { useParentTitle } from "./parentTitle";
 
 /* THE CONVERSATION THAT SPAWNED THIS ONE, in OriginMark's slot and grammar: provenance, so it leads the card's body. Only a
    child standing apart from its parent wears it, one asking something of the reader or still working under a parent
@@ -15,17 +13,7 @@ import { useAgents } from "../../../../models/fleet/useAgents";
 const props = defineProps<{ parent: string; sandboxId?: string }>();
 
 const t = useT();
-const { agentById } = useAgents();
-
-// Read live, so a parent renamed mid-run is renamed here too; its id when no roster the board reads holds it (archived
-// before the archive was first opened).
-const title = computed(() => {
-    const found =
-        props.sandboxId === undefined
-            ? agentById(props.parent)
-            : otherFleet.value.find((agent) => agent.sandboxId === props.sandboxId && agent.id === props.parent);
-    return found === undefined ? props.parent : agentDisplayTitle(found);
-});
+const title = useParentTitle(() => props.parent, () => props.sandboxId);
 // Another box's parent is read from that box, which the agent's page takes from `?sandbox=` (cardSelection.agentHref).
 const to = computed(() => here(page.agent(props.parent, { query: { sandbox: props.sandboxId } })));
 </script>
@@ -34,8 +22,8 @@ const to = computed(() => here(page.agent(props.parent, { query: { sandbox: prop
     <RouterLink
         :to="to"
         class="flex min-w-0 max-w-full items-center gap-1.5 self-start text-2xs text-muted transition-colors hover:text-content"
-        :aria-label="t(`agents.parentMark.startedBy`, { title })"
-        v-tooltip.top="t(`agents.parentMark.openParent`)"
+        :aria-label="t(`agents.parentMark.startedBy`, { title: title ?? parent })"
+        data-fact="starter"
         @click.stop
     >
         <Icon name="subagents" class="shrink-0 text-2xs" />

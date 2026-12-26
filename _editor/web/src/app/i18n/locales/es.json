@@ -204,10 +204,8 @@
             "exactId": "Id exacto",
             "focusAgent": "Enfocar el agente: {displayTitle}",
             "lastAnswered": "Última respuesta del modelo: {when}",
-            "lastAnsweredNote": "Integrar o fallar no la reinicia",
             "lastOpened": "Última apertura",
             "machine": "Máquina",
-            "newActivity": "Actividad nueva",
             "notNewMessage": "No es un mensaje nuevo",
             "renameAgent": "Renombrar el agente",
             "reopens": "Reabre",
@@ -236,8 +234,6 @@
             "sends": "se envía {at}",
             "scheduledMessages": "Mensajes",
             "sendsWhenRoom": "se envía al liberarse memoria",
-            "linesAdded": "Líneas añadidas",
-            "linesRemoved": "Líneas eliminadas",
             "viewChangesCount": "Ver cambios: {added} líneas añadidas, {removed} eliminadas",
             "youDeletedFile": "Eliminaste {name}, y este agente también lo cambió.",
             "youDeletedFiles": "Eliminaste {count} archivo que este agente también cambió. | Eliminaste {count} archivos que este agente también cambió.",
@@ -905,14 +901,11 @@
             "files": "{count} archivo cambiado | {count} archivos cambiados"
         },
         "parentMark": {
-            "openParent": "Abrir padre",
             "startedBy": "Iniciada por «{title}»; la abre"
         },
         "promptCache": {
             "cacheCold": "Caché fría",
             "cached": "En caché",
-            "clickToChange": "Clic para cambiar",
-            "clickToKeepWarm": "Clic para mantenerla",
             "coldIn": "Fría en",
             "cooling": "Caché enfriándose",
             "detail": "Detalle",
@@ -1286,6 +1279,17 @@
             "stopped": "Detenido: {what}",
             "nothing": "Ya no quedaba nada en marcha",
             "failed": "No se pudo detener"
+        },
+        "peek": {
+            "kind": "Tipo",
+            "chain": "Cadena",
+            "from": "Desde",
+            "generated": "Generados",
+            "reach": "Fuera de su rama",
+            "runs": "Ejecuciones anteriores"
+        },
+        "selectionDock": {
+            "show": "Mostrar {title} en el tablero"
         }
     },
     "app": {

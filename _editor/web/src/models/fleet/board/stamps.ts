@@ -1,4 +1,5 @@
 import type { TurnProof } from "@intentic/sandbox-contract/schemas/agents";
+import { t } from "@intentic/ui/i18n";
 import { CHECK_KINDS, type CheckKind } from "../freshKinds";
 import type { CheckMarker } from "../freshSession";
 
@@ -114,3 +115,34 @@ export const foldStamps = (stamps: readonly Stamp[], max: number): FoldedStamps 
     const kept = new Set([...stamps.filter(stampNeedsYou), ...stamps.filter((stamp) => !stampNeedsYou(stamp))].slice(0, max));
     return { shown: stamps.filter((stamp) => kept.has(stamp)), folded: stamps.length - kept.size };
 };
+
+// ONE STAMP IN WORDS, for the card a pointer opens on the rail (CardStamps) and the board's peek (CardPeek) alike.
+export const stampName = (stamp: Stamp): string => (stamp.kind === `self` ? t(`agents.stamps.self`) : t(`agents.freshSession.kind.${stamp.kind}`));
+
+// How it came out, in the words after the kind's name.
+export const stampState = (stamp: Stamp): string => {
+    if (stamp.kind === `self`) {
+        return t(`agents.stamps.selfState.${stamp.outcome === `passed` ? `passed` : `failed`}`);
+    }
+    if (stamp.outcome === `findings`) {
+        const count = stamp.findings ?? 0;
+        const open = stamp.open ?? count;
+        return open < count ? t(`agents.stamps.state.someOpen`, { open, count }) : t(`agents.stamps.state.findings`, { count }, count);
+    }
+    if (stamp.outcome === `passed` && (stamp.findings ?? 0) > 0) {
+        return t(`agents.stamps.state.handled`, { count: stamp.findings ?? 0 }, stamp.findings ?? 0);
+    }
+    return t(`agents.stamps.state.${stamp.outcome}`);
+};
+
+// Where it ran: a fresh session that saw only the work, or the agent's own chat, which had read how the work was made.
+// The agent's own check says nothing here: its name already says who ran it.
+export const stampWhere = (stamp: Stamp): string | undefined => {
+    if (stamp.kind === `self`) {
+        return undefined;
+    }
+    return stamp.own === true ? t(`agents.stamps.whereOwn`) : t(`agents.stamps.whereFresh`);
+};
+
+export const stampUnviewed = (stamp: Stamp): string | undefined =>
+    stamp.unviewed === undefined ? undefined : t(`agents.stamps.unviewed`, { count: stamp.unviewed }, stamp.unviewed);

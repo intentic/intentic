@@ -20,7 +20,6 @@ import AgentCardClock from "./AgentCardClock.vue";
 import AgentCardWhen from "./AgentCardWhen.vue";
 import { useCardClock } from "./cardClock";
 import CardLandPresses from "./CardLandPresses.vue";
-import { diffTip } from "./cardPresses";
 import type { CardFit } from "../view/boardGrid";
 
 const t = useT();
@@ -79,12 +78,11 @@ const grab = (event: PointerEvent): void => {
         @dragstart.prevent
         @click="emit(`open`, $event)"
     >
-        <!-- A tile card is the face alone, whose it is and that it is sealed in its hover. -->
+        <!-- A tile card is the face alone, whose it is and that it is sealed in its peek. -->
         <button
             v-if="fit === `tile`"
             type="button"
             class="rounded-full"
-            v-tooltip.right="`${fullName(author)} · ${sealedTitle()}`"
             :aria-label="t(`agents.sealedCard.open`, { name: fullName(author) })"
             @click.stop="emit(`open`, $event)"
         >
@@ -105,7 +103,7 @@ const grab = (event: PointerEvent): void => {
                 <span :class="slim ? 'line-clamp-3 break-words' : 'truncate'">{{ sealedTitle() }}</span>
             </button>
             <!-- Where it stands, in the corner every card keeps it in: the glyph and its word; a slim card's, under its title. -->
-            <span v-if="!slim && cornerStandingShown(agent.status)" class="ml-auto inline-flex shrink-0 items-center gap-1 text-2xs font-medium" :class="meta.class">
+            <span v-if="!slim && cornerStandingShown(agent.status)" class="ml-auto inline-flex shrink-0 items-center gap-1 text-2xs font-medium" :class="meta.class" data-fact="standing">
                 <Icon :name="meta.icon" :spin="meta.spin" class="text-xs" />{{ meta.label }}
             </span>
         </div>
@@ -117,14 +115,14 @@ const grab = (event: PointerEvent): void => {
             </span>
         </div>
         <div v-else-if="!slim" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-2xs text-subtle">
-            <span class="min-w-0 truncate text-muted">{{ fullName(author) }}</span>
+            <span class="min-w-0 truncate text-muted" data-fact="owner">{{ fullName(author) }}</span>
             <!-- Its work is shared: the count and the way to the review, as on every card with a diff. -->
             <button
                 v-if="diff !== undefined"
                 type="button"
                 class="inline-flex shrink-0 items-center gap-1.5 rounded-sm hover:underline"
                 :aria-label="t(`agents.agentCard.viewChangesCount`, { added: diff.insertions, removed: diff.deletions })"
-                v-tooltip.top="diffTip(diff)"
+                data-fact="changes"
                 @click.stop="emit(`changes`)"
             >
                 <span class="font-mono tabular-nums"><span class="text-success">+{{ formatCompact(diff.insertions) }}</span> <span class="text-danger">−{{ formatCompact(diff.deletions) }}</span></span>

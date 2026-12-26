@@ -199,6 +199,12 @@ html[data-os-bar] .window-controls {
             border-color var(--motion-hover),
             box-shadow var(--motion-hover);
     }
+/* THE WHOLE CARD IS A PRESS, SO THE HAND NEVER BLINKS CROSSING IT. A button has the browser's arrow for a cursor unless it
+   says otherwise, and a card's title is one: moving from the card's face onto its words read as leaving what could be
+   pressed (2026-12-26, the owner). A press that is out of action keeps its own cursor. */
+    .session-card :is(button, a, [role="button"]):not(:disabled) {
+        cursor: pointer;
+    }
 /* HOVER IS A POINTER'S, AND A PRESS IS EVERYONE'S. A touch screen applies :hover on the tap and keeps it until the next tap
    somewhere else, so a card read as still pointed at after the finger left; the press is :active instead, drawn with no
    transition so it is on screen in the frame the finger lands, not faded in after the screen it opens (router/index.ts). */

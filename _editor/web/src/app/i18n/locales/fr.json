@@ -204,10 +204,8 @@
             "exactId": "Id exact",
             "focusAgent": "Mettre l'agent au premier plan : {displayTitle}",
             "lastAnswered": "Dernière réponse du modèle : {when}",
-            "lastAnsweredNote": "Ni intégration ni échec ne la remettent à zéro",
             "lastOpened": "Dernière ouverture",
             "machine": "Machine",
-            "newActivity": "Nouvelle activité",
             "notNewMessage": "Pas un nouveau message",
             "renameAgent": "Renommer l'agent",
             "reopens": "Rouvre",
@@ -236,8 +234,6 @@
             "sends": "part {at}",
             "scheduledMessages": "Messages",
             "sendsWhenRoom": "envoi quand la mémoire se libère",
-            "linesAdded": "Lignes ajoutées",
-            "linesRemoved": "Lignes supprimées",
             "viewChangesCount": "Voir les changements : {added} lignes ajoutées, {removed} supprimées",
             "youDeletedFile": "Vous avez supprimé {name}, que cet agent a aussi modifié.",
             "youDeletedFiles": "Vous avez supprimé {count} fichier que cet agent a aussi modifié. | Vous avez supprimé {count} fichiers que cet agent a aussi modifiés.",
@@ -905,14 +901,11 @@
             "files": "{count} fichier modifié | {count} fichiers modifiés"
         },
         "parentMark": {
-            "openParent": "Ouvrir le parent",
             "startedBy": "Lancée par « {title} » ; l’ouvre"
         },
         "promptCache": {
             "cacheCold": "Cache froid",
             "cached": "En cache",
-            "clickToChange": "Cliquer pour changer",
-            "clickToKeepWarm": "Cliquer pour garder chaud",
             "coldIn": "Froid dans",
             "cooling": "Cache refroidit",
             "detail": "Détail",
@@ -1286,6 +1279,17 @@
             "stopped": "Arrêté : {what}",
             "nothing": "Plus rien ne tournait",
             "failed": "Impossible de l'arrêter"
+        },
+        "peek": {
+            "kind": "Type",
+            "chain": "Chaîne",
+            "from": "Depuis",
+            "generated": "Générés",
+            "reach": "Hors de sa branche",
+            "runs": "Exécutions précédentes"
+        },
+        "selectionDock": {
+            "show": "Afficher {title} sur le tableau"
         }
     },
     "app": {

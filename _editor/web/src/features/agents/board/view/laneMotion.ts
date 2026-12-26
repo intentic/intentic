@@ -1,4 +1,4 @@
-import { nextTick, onBeforeUpdate, onMounted, onUpdated, type Ref } from "vue";
+import { nextTick, onBeforeUpdate, onMounted, onUpdated, type Ref, shallowReactive } from "vue";
 import type { FleetLane } from "../../../../models/agent-status/agentStatus-lanes";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import { lessMotion, slideFrom, stopSlide } from "@intentic/ui/motion";
@@ -206,17 +206,20 @@ export interface MotionHost {
 // every render and animated after it; called from that component's setup, since it hooks its renders.
 export const useLaneMotion = (host: MotionHost) => {
     const cardEls = new Map<string, HTMLElement>();
+    // Written through, so what follows one card (the selection's dock) hears of its element; read raw everywhere here, since
+    // the board's own render asks after every card and must not be redrawn by one arriving.
+    const heard = shallowReactive(cardEls);
     const before = new Map<string, CardPlace>();
     const blocksBefore = new Map<HTMLElement, number>();
     // AgentCard is a component, so the ref is its instance, not an element; `$el` is its root div.
     const setCardEl = (id: string, el: unknown): void => {
         const root = (el as { $el?: unknown } | null)?.$el;
         if (root instanceof HTMLElement) {
-            cardEls.set(id, root);
+            heard.set(id, root);
         } else {
             const existing = cardEls.get(id);
             if (existing && !existing.isConnected) {
-                cardEls.delete(id);
+                heard.delete(id);
             }
         }
     };
@@ -247,7 +250,7 @@ export const useLaneMotion = (host: MotionHost) => {
         const leaving: HTMLElement[] = [];
         for (const [id, el] of cardEls) {
             if (!el.isConnected) {
-                cardEls.delete(id);
+                heard.delete(id);
                 continue;
             }
             const currentLane = laneOfEl(el);
@@ -298,7 +301,9 @@ export const useLaneMotion = (host: MotionHost) => {
         await nextTick();
         cardEls.get(id)?.scrollIntoView({ block: `nearest` });
     };
-    return { setCardEl, isMovingLane, revealCard };
+    // The card or row the board draws for a session, followed as it is drawn, moved to another lane or taken away.
+    const elementOf = (id: string): HTMLElement | undefined => heard.get(id);
+    return { setCardEl, isMovingLane, revealCard, elementOf };
 };
 
 /**

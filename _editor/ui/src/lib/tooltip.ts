@@ -115,7 +115,16 @@ const holds = new Set<Hold>();
 // The boxes up now, by the anchor they hang off, so a hold that starts can put away those it quiets.
 const shown = new Map<TooltipState, HTMLElement>();
 
+/* ONE HOVER SPEAKS FOR A WHOLE SURFACE, OR EACH MARK FOR ITSELF, NEVER BOTH. A surface with a hover card of its own (the
+   agents board's cards) says there what its marks mean, so it wears `data-tips="presses"`: its marks raise nothing, and only
+   its buttons and links keep their label, since what a press does is not a fact about the thing it sits on. */
+const PRESS = `button, a, [role="button"]`;
+const spokenFor = (el: HTMLElement): boolean => !el.matches(PRESS) && el.closest(`[data-tips]`)?.getAttribute(`data-tips`) === `presses`;
+
 const quieted = (el: HTMLElement): boolean => {
+    if (spokenFor(el)) {
+        return true;
+    }
     for (const hold of holds) {
         if (hold.doc === el.ownerDocument && hold.keep?.()?.contains(el) !== true) {
             return true;
