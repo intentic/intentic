@@ -325,8 +325,7 @@ pub(crate) fn new_window(
     let (app, label) = (app.clone(), label.to_string());
     tauri::async_runtime::spawn(async move {
         // In the browser's window, where a sandbox's own pages are tabs, this is one too.
-        let own = size.map(|size| (size.width, size.height));
-        if !crate::seams::browser().floats(&app, &label, &url, own) {
+        if !crate::seams::browser().floats(&app, &label, &url) {
             show_floating(&app, &panel, url, size, position);
         }
     });

@@ -1,7 +1,7 @@
 // A tab under the pointer: when it is off the strip and when on it again, who steps aside, and what its carrier is told.
 import "@intentic/testing/dom";
 import { effectScope } from "vue";
-import { isOffStrip, type StripCarrier, useStripCarry } from "./stripCarry";
+import { isOffStrip, slotOnceAt, type StripCarrier, useStripCarry } from "./stripCarry";
 
 const STRIP = { left: 100, right: 900, top: 4, bottom: 36 };
 
@@ -23,36 +23,43 @@ const pointer = (type: string, clientX: number, clientY: number): PointerEvent =
         pointerId: 1,
     }) as unknown as PointerEvent;
 
+it.each<[string, number, number, number]>([
+    // Three of 100 and one of 300 among them, at 100 to 400, by how far that one is drawn from its own place.
+    [`stays while its edge has not reached the next one's middle`, 100, 49, 1],
+    [`goes past it once it has`, 100, 51, 2],
+    [`gets to the start as its own start does, however wide it is`, 100, -60, 0],
+])(`a wide one %s`, (_what, _left, dx, slot) => {
+    expect(slotOnceAt({ middles: [50, 250, 450, 550], from: 1, width: 300 }, dx)).toBe(slot);
+});
+
 describe(`one with somewhere to go`, () => {
-    // Three tabs of 100 along a strip 32 high, as a layout would have them.
+    // Three things along a strip 32 high, as a layout would have them: a tab of 100, two of 100 that stand as one, a tab of 100.
+    const UNITS: Readonly<Record<string, string>> = { a: `a`, b: `b`, b2: `b`, c: `c` };
+    const BOXES: Readonly<Record<string, readonly [number, number]>> = { a: [0, 100], b: [100, 200], c: [300, 100] };
     const stage = (leaves = true) => {
         const strip = document.createElement(`div`);
-        strip.getBoundingClientRect = () => new DOMRect(0, 0, 300, 32);
+        strip.getBoundingClientRect = () => new DOMRect(0, 0, 400, 32);
         const bar = document.createElement(`div`);
         bar.getBoundingClientRect = () => new DOMRect(0, 0, 600, 32);
-        const tabs = [`a`, `b`, `c`].map((id, at) => {
-            const tab = document.createElement(`div`);
-            Object.defineProperties(tab, { offsetWidth: { value: 100 }, offsetLeft: { value: at * 100 } });
-            tab.getBoundingClientRect = () => new DOMRect(at * 100, 0, 100, 32);
-            return [id, tab] as const;
-        });
         const said: string[] = [];
-        const carrier: StripCarrier = {
-            lift: (id, at, grip) => void said.push(`lift ${id} at ${at.x},${at.y} by ${grip.x},${grip.y}`),
-            move: (at, over) => void said.push(`${over ? `over` : `off`} ${at.x}`),
-            drop: (landed) => void said.push(landed === undefined ? `dropped off` : `dropped at ${landed.to}`),
-            cancel: () => void said.push(`cancelled`),
+        const carrier: StripCarrier<string> = {
+            over: (id, at) => void said.push(`${id} over ${at.x},${at.y}`),
+            back: () => void said.push(`back`),
+            drop: (id, at) => void said.push(`${id} dropped at ${at.x},${at.y}`),
         };
         const scope = effectScope();
         const carry = scope.run(() =>
             useStripCarry({
                 strip: () => strip,
                 bar: () => bar,
-                elementOf: (id) => new Map(tabs).get(id),
+                boxOf: (unit) => {
+                    const [left, width] = BOXES[unit] ?? [0, 0];
+                    return { left, offset: left, width };
+                },
+                unitOf: (id) => UNITS[id] ?? id,
                 runOf: () => [`a`, `b`, `c`],
-                leaves: () => leaves,
-                carrier: () => carrier,
-                moved: (id, to) => void said.push(`moved ${id} to ${to}`),
+                carrier: () => (leaves ? carrier : undefined),
+                moved: (unit, to) => void said.push(`moved ${unit} to ${to}`),
             }),
         );
         if (carry === undefined) {
@@ -62,64 +69,49 @@ describe(`one with somewhere to go`, () => {
     };
     const move = (x: number, y: number): boolean => window.dispatchEvent(pointer(`pointermove`, x, y));
 
-    it(`leaves with the pointer holding it where it was pressed, and lands where it is let go`, () => {
+    it(`leaves alone, with the pointer, and goes where it is let go`, () => {
+        const { said, carry, scope } = stage();
+        carry.press(pointer(`pointerdown`, 230, 10), `b2`);
+        move(232, 30);
+        // Along the strip it has the one it stands with beside it.
+        expect([carry.carrying(`b`), carry.carrying(`b2`), carry.carrying(`a`)]).toEqual([true, true, false]);
+        move(240, 80);
+        expect([carry.lifted.value, carry.busy()]).toEqual([`b2`, false]);
+        window.dispatchEvent(pointer(`pointerup`, 240, 80));
+        expect(said).toEqual([`b2 over 240,80`, `b2 dropped at 240,80`]);
+        expect(carry.lifted.value).toBeUndefined();
+        scope.stop();
+    });
+
+    it(`is carried along the strip again once it is over it, on any part of its bar`, () => {
         const { said, carry, scope } = stage();
         carry.press(pointer(`pointerdown`, 130, 10), `b`);
-        move(132, 30);
-        expect(carry.carrying(`b`)).toBe(true);
         move(140, 80);
-        expect(carry.lifted.value).toBe(`b`);
-        expect(carry.busy()).toBe(false);
-        move(200, 300);
-        window.dispatchEvent(pointer(`pointerup`, 200, 300));
-        expect(said).toEqual([`lift b at 140,80 by 30,10`, `off 200`, `dropped off`]);
+        move(260, 16);
         expect(carry.lifted.value).toBeUndefined();
+        expect([carry.shiftOf(`b`), carry.shiftOf(`b2`), carry.shiftOf(`c`)]).toEqual([130, 130, -200]);
+        move(560, 16);
+        window.dispatchEvent(pointer(`pointerup`, 560, 16));
+        expect(said).toEqual([`b over 140,80`, `back`, `moved b to 2`]);
         scope.stop();
     });
 
-    it(`is a tab among the others again over the strip, and lands in the place it is over`, () => {
-        const { said, carry, scope } = stage();
-        carry.press(pointer(`pointerdown`, 130, 10), `b`);
-        move(140, 80);
-        move(250, 16);
-        expect(carry.lifted.value).toBeUndefined();
-        expect(carry.shiftOf(`b`)).toBe(120);
-        expect(carry.shiftOf(`c`)).toBe(-100);
-        window.dispatchEvent(pointer(`pointerup`, 250, 16));
-        expect(said).toEqual([`lift b at 140,80 by 30,10`, `over 250`, `dropped at 2`]);
-        scope.stop();
-    });
-
-    it(`is on the strip wherever on its bar it is, beside the last tab too`, () => {
-        const { said, carry, scope } = stage();
-        carry.press(pointer(`pointerdown`, 130, 10), `b`);
-        move(500, 16);
-        expect(carry.lifted.value).toBeUndefined();
-        move(500, 200);
-        expect(carry.lifted.value).toBe(`b`);
-        move(520, 16);
-        expect(carry.lifted.value).toBeUndefined();
-        window.dispatchEvent(pointer(`pointerup`, 520, 16));
-        expect(said).toEqual([`lift b at 500,200 by 30,10`, `over 520`, `dropped at 2`]);
-        scope.stop();
-    });
-
-    it(`goes back where it was on Escape, and with the strip that had it`, () => {
+    it(`stays where it was on Escape, and with the strip that had it`, () => {
         const first = stage();
         first.carry.press(pointer(`pointerdown`, 130, 10), `b`);
         move(140, 80);
         window.dispatchEvent(new KeyboardEvent(`keydown`, { key: `Escape` }));
         window.dispatchEvent(pointer(`pointerup`, 140, 80));
-        expect(first.said).toEqual([`lift b at 140,80 by 30,10`, `cancelled`]);
+        expect(first.said).toEqual([`b over 140,80`, `back`]);
         first.scope.stop();
         const second = stage();
         second.carry.press(pointer(`pointerdown`, 130, 10), `b`);
         move(140, 80);
         second.scope.stop();
-        expect(second.said.at(-1)).toBe(`cancelled`);
+        expect(second.said.at(-1)).toBe(`back`);
     });
 
-    it(`trades places on the strip and goes no further where it may not leave`, () => {
+    it(`trades places on the strip and goes no further where nothing has it off it`, () => {
         const { said, carry, scope } = stage(false);
         carry.press(pointer(`pointerdown`, 130, 10), `b`);
         // Down is no way for it to go.

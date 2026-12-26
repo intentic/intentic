@@ -687,7 +687,7 @@ export const installDevDesktop = (): void => {
     // titles its own window (src/device/title.ts), which asks which window it is.
     mockWindows(window.__INTENTIC_LOCAL__?.home === true ? `home` : `files-1`);
     if (new URLSearchParams(location.search).has(`os`)) {
-        installDevOs();
+        installDevOs(() => undefined);
     }
     console.warn(
         `[dev desktop] the app is stood in for as the "${machine}" machine, this PC "${pc}"; ?machine=${MACHINES.join(`|`)} and ?pc=${PC_CASES.join(`|`)} pick others`,

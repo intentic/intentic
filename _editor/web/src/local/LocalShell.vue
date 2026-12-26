@@ -70,10 +70,11 @@ const { user } = useAccount();
 // The folder this window shows, as the editor knows it: the page is drawn anew for each (folderSwitch.ts).
 const { activeSandboxId, sandboxes } = useSandbox();
 const gridStyle = computed(() => railFrame());
-// UNDER A BAR OF THE WHOLE SCREEN (shell/os/ComputerScreen.vue), which has the sandboxes and the account: the rail then holds
-// this window's own sections alone.
-const slots = defineSlots<{ bar?: () => unknown }>();
-const barred = slots.bar !== undefined;
+const { barred = false } = defineProps<{
+    /** Under the bars of a whole screen (shell/os/ComputerScreen.vue), which have the sandboxes and the account: the rail then
+     *  holds this window's own sections alone. */
+    barred?: boolean;
+}>();
 
 interface Tile {
     readonly section: string;
@@ -144,8 +145,8 @@ const agentsTile = computed<Tile | undefined>(() => {
 // says why that step went)._
 const loadLocalChat = () => import(`./agents/LocalChat.vue`);
 const LocalChat = defineAsyncComponent(() => loadChunk(loadLocalChat));
-// INTENTIC OS'S SCREEN GONE INTO THIS COMPUTER WITH NOTHING OPENED YET (shell/os/ComputerDesktop.vue): the rail over the wallpaper,
-// and no chat beside it until something is opened from the rail.
+// INTENTIC OS'S SCREEN WITH THIS COMPUTER IN FRONT AND NOTHING OPENED IN IT YET (shell/os/ComputerDesktop.vue): the rail
+// over the wallpaper, and no chat beside it until something is opened from the rail.
 const nothingOpen = computed(() => route.name === `local-desktop`);
 const chatBeside = computed(() => computerAgents.value && !nothingOpen.value);
 
@@ -421,8 +422,6 @@ onUnmounted(() => stopTaking?.());
             </div>
         </nav>
 
-        <div v-if="barred" style="grid-area: bar"><slot name="bar" /></div>
-
         <main
             :id="pageCovered ? undefined : `main-content`"
             tabindex="-1"
@@ -460,12 +459,5 @@ onUnmounted(() => stopTaking?.());
     /* One explicit row, so a stray element landing in an implicit row can't starve 1fr to zero height. */
     grid-template-rows: minmax(0, 1fr);
     grid-template-areas: "rail workspace side";
-}
-
-.local-shell-barred {
-    grid-template-rows: auto minmax(0, 1fr);
-    grid-template-areas:
-        "bar bar bar"
-        "rail workspace side";
 }
 </style>

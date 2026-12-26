@@ -8,6 +8,8 @@ pub mod status;
 mod calls;
 #[cfg(target_os = "linux")]
 mod places;
+#[cfg(target_os = "linux")]
+mod programs;
 
 use tauri::Manager;
 
@@ -24,26 +26,7 @@ pub fn start(app: &tauri::AppHandle) {
     status::start(app);
 }
 
-/// Intentic Browser on the screen, in front of what floats there (places.rs). Nothing outside kiosk mode, where a window
-/// comes to the front as any other does.
-fn to_browser(app: &tauri::AppHandle) {
-    #[cfg(target_os = "linux")]
-    if crate::os::kiosk() {
-        places::go(app, places::Place::Browser);
-    }
-    let _ = app;
-}
-
-/// This computer on the screen, whose window is the app's own ([`to_browser`]).
-fn to_this_computer(app: &tauri::AppHandle) {
-    #[cfg(target_os = "linux")]
-    if crate::os::kiosk() {
-        places::go(app, places::Place::Computer);
-    }
-    let _ = app;
-}
-
-/// Whether the reader sees page `label`, as far as which of Intentic OS's two places is on the screen goes.
+/// Whether the reader sees page `label`, as far as which tab or monitor of Intentic OS's screen it is on goes.
 fn shows(label: &str) -> bool {
     #[cfg(target_os = "linux")]
     if crate::os::kiosk() {
@@ -153,12 +136,50 @@ impl crate::seams::Screen for Answers {
         shows(label)
     }
 
-    fn to_browser(&self, app: &tauri::AppHandle) {
-        to_browser(app);
+    #[cfg(target_os = "linux")]
+    fn to_strip(&self, _app: &tauri::AppHandle, label: &str) {
+        places::to_strip(label);
     }
 
-    fn to_this_computer(&self, app: &tauri::AppHandle) {
-        to_this_computer(app);
+    #[cfg(target_os = "linux")]
+    fn to_this_computer(&self, _app: &tauri::AppHandle) {
+        places::computer_shown();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn strips_changed(&self, _app: &tauri::AppHandle) {
+        places::strips_changed();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn strip_at(&self, _app: &tauri::AppHandle, label: &str, at: (f64, f64)) -> Option<String> {
+        places::strip_at(label, at)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn stands(
+        &self,
+        _app: &tauri::AppHandle,
+        label: &str,
+        tabs: Vec<u32>,
+        windows: Vec<crate::seams::Standing>,
+    ) {
+        places::stands(label, tabs, windows);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn keyboard_to(&self, _app: &tauri::AppHandle, window: i64) {
+        places::keyboard_to(window);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn ends(&self, _app: &tauri::AppHandle, window: i64, stays: bool) {
+        places::ends(window, stays);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn picture_of(&self, _app: &tauri::AppHandle, window: i64) -> Option<Vec<u8>> {
+        places::picture_of(window)
     }
 
     fn resized(&self, app: &tauri::AppHandle) {

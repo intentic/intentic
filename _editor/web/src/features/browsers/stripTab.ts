@@ -38,11 +38,8 @@ export interface StripTab {
     readonly place?: { readonly name: string; readonly image: string | null } | undefined;
     // How much in it waits for the reader, on a tab that is not in front: a small count after the title.
     readonly waiting?: { readonly count: number; readonly note: string } | undefined;
-    // In a window of its own: its place on the strip is kept, drawn apart from the page, and pressed it brings that window
-    // forward. `front` while the window has the keyboard.
-    readonly out?: `apart` | `front` | undefined;
-    // That window is a program's own, and the only place it is drawn: there is no putting it back.
-    readonly native?: boolean | undefined;
+    // Tabs of the same one, next to each other, are shown side by side, and stand on the strip as one.
+    readonly split?: string | undefined;
     // The window a web page lives in, when the strip names whose tabs are whose: its tabs run together behind one label.
     readonly group?: StripGroup | undefined;
     // What the strip knows the tab by across renders, when not its id: a tab that arrives in the place of the one drawn
@@ -112,6 +109,35 @@ export const pageTabLook = (page: BrowserPage): Pick<StripTab, `note` | `icon` |
         ? { note, icon: `globe`, favicon: page.favicon, sound }
         : { note, icon: `exclamation-triangle`, tint: `text-warning`, sound };
 };
+
+// The tabs that stand on the strip as one with tab `id`: those it is side by side with, or itself.
+export const unitOf = (tabs: readonly StripTab[], id: string | undefined): readonly StripTab[] => {
+    const tab = tabs.find((candidate) => candidate.id === id);
+    if (tab === undefined) {
+        return [];
+    }
+    return tab.split === undefined ? [tab] : tabs.filter((candidate) => candidate.split === tab.split);
+};
+
+// Where in what stands there as one with it a tab is, which its shape goes by; nothing for one by itself.
+export const placeInUnit = (tabs: readonly StripTab[], tab: StripTab): `first` | `middle` | `last` | undefined => {
+    const unit = unitOf(tabs, tab.id);
+    const at = unit.indexOf(tab);
+    if (unit.length < 2 || at === -1) {
+        return undefined;
+    }
+    return at === 0 ? `first` : at === unit.length - 1 ? `last` : `middle`;
+};
+
+// The first tab of each thing that stands as one in `run`, which is what it is known by to the hand that carries it.
+export const unitsOf = (run: readonly StripTab[]): readonly StripTab[] => run.filter((tab) => unitOf(run, tab.id)[0] === tab);
+
+// How many tabs of `run` stand before the one `unit` is dropped at, a place among those that stand as one.
+export const tabsBefore = (run: readonly StripTab[], unit: string, to: number): number =>
+    unitsOf(run)
+        .filter((tab) => tab.id !== unit)
+        .slice(0, to)
+        .reduce((sum, tab) => sum + unitOf(run, tab.id).length, 0);
 
 // Where a tab dragged along its run lands: the run's tab ids with the dragged one taken out and put back at `to`.
 // Only tabs of the same run (one window's pages, its pinned ones apart) trade places; anything else stays as it is.

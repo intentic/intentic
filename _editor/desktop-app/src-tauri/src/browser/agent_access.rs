@@ -532,15 +532,16 @@ fn look(app: &AppHandle) -> Value {
             .iter()
             .filter(|(_, host)| host.private.is_none())
             .flat_map(|(_, host)| {
-                let front = host.tab();
+                let front = host.front();
                 host.tabs
-                    .here()
+                    .list()
+                    .iter()
                     // Never a page of a sandbox's own (tabs.rs `Tab::drawn`): what is done there is the person's. And what
                     // is on this computer's disk is no agent's to know of, by its name either.
                     .filter(|tab| address::page(&tab.url).is_some() && tab.drawn.is_none())
                     .map(move |tab| {
                         let mut tab_said = said(app, tab);
-                        tab_said["front"] = json!(front == Some(tab.id));
+                        tab_said["front"] = json!(front.contains(&tab.id));
                         tab_said
                     })
             })

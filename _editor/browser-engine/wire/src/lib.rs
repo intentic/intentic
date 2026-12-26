@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 
 /// Counted up with every change to what is said here: an app and a program that differ in it do not go together, and the
 /// app then uses the system's engine.
-pub const SPEAKS: u32 = 3;
+pub const SPEAKS: u32 = 4;
 
 /// Longest frame taken: a file of the app's, or a picture of a large screen.
 const LONGEST: usize = 256 * 1024 * 1024;
@@ -54,7 +54,7 @@ pub struct Area {
     pub height: f64,
 }
 
-/// Where the page in front goes: by its four margins, which stay as they are while the window is resized and until its own
+/// Where a page goes: by its four margins, which stay as they are while the window is resized and until its own
 /// page has laid itself out again and said otherwise.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Place {
@@ -65,11 +65,13 @@ pub struct Place {
     pub tall: f64,
 }
 
-/// The page to show, and whether it has drawn yet: until it has, it lies under everything and draws.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Front {
+/// A page to show, where, and whether it has drawn yet: until it has, it lies under everything and draws. Two or three stand
+/// side by side.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Pane {
     pub page: u32,
     pub seen: bool,
+    pub place: Place,
 }
 
 /// A key as the engine numbers it, with what is held.
@@ -126,16 +128,6 @@ pub enum Order {
         window: String,
         quiet: bool,
     },
-    /// Off it, with its pages as they are.
-    Hide {
-        window: String,
-    },
-    /// Its corner there, on the screens.
-    Move {
-        window: String,
-        x: f64,
-        y: f64,
-    },
     Focus {
         window: String,
     },
@@ -168,10 +160,9 @@ pub enum Order {
     },
     Lay {
         window: String,
-        front: Option<Front>,
-        /// The page that stays where it is until the one in front has drawn.
-        keep: Option<u32>,
-        place: Option<Place>,
+        panes: Vec<Pane>,
+        /// The pages that stay where they are until those have drawn.
+        keep: Vec<u32>,
         /// What of the window's own page lies over the web's.
         cuts: Vec<Area>,
     },
@@ -419,6 +410,10 @@ pub enum Word {
         page: u32,
         press: Press,
     },
+    /// The keyboard came to it: the person pressed into it, most often.
+    Keyboard {
+        page: u32,
+    },
     /// The app's row `row` was chosen in the menu it answered `ask` with.
     Chosen {
         page: u32,
@@ -518,7 +513,7 @@ mod tests {
             });
         assert_eq!(
             (SPEAKS, format!("{mark:x}").as_str()),
-            (3, "ad6b8ed351b7d24b")
+            (4, "b0467aafe1920fa8")
         );
     }
 

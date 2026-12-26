@@ -582,9 +582,7 @@ pub(super) fn newest_window(app: &AppHandle) -> Option<String> {
     app.state::<Browser>()
         .hosts()
         .iter()
-        .filter(|(label, host)| {
-            label.starts_with(WINDOW) && host.private.is_none() && host.out.is_none()
-        })
+        .filter(|(label, host)| label.starts_with(WINDOW) && host.private.is_none())
         .map(|(label, _)| label)
         // Labels count up.
         .max_by_key(|label| (label.len(), label.as_str().to_string()))

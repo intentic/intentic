@@ -52,11 +52,9 @@ export const browserHost = (): LocalBrowserHost => ({
     onFilesOver: (listener) => heard(`browser://files-over`, listener),
     roster: async () => (await invoke<LocalBrowserRoster | null>(`browser_roster`)) ?? undefined,
     onRoster: (listener) => heard(`browser://roster`, listener),
-    carry: (step) => invoke(`browser_carry`, { step }),
-    onDocking: (listener) => heard(`browser://docking`, listener),
-    place: (place, cuts, tab) => invoke(`browser_place`, { place: place ?? null, cuts, tab: tab ?? null }),
-    picture: async () => {
-        const bytes = await invoke<ArrayBuffer>(`browser_picture`);
+    place: (place, cuts, tabs, own) => invoke(`browser_place`, { place: place ?? null, cuts, tabs, own }),
+    picture: async (id) => {
+        const bytes = await invoke<ArrayBuffer>(`browser_picture`, { id });
         return bytes.byteLength === 0 ? undefined : new Blob([bytes], { type: `image/jpeg` });
     },
     focusPage: () => invoke(`browser_focus_page`),

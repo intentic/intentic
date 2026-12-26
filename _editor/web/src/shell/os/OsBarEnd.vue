@@ -11,7 +11,7 @@ import ThisComputer from "./ThisComputer.vue";
 
 const { roster, computer, panel } = defineProps<{
     roster: LocalBrowserRoster | undefined;
-    /** This computer is what the screen shows, and no tab is. */
+    /** This computer is what is in front. */
     computer: boolean;
     /** What opens under one of the signs. */
     panel: Component | undefined;

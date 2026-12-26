@@ -1,21 +1,23 @@
-// The strip on Intentic OS, where it is the bar of the whole screen: over the browser's own page and over This computer
-// alike, and a window of its own beside them has one that is not.
+// The strip on Intentic OS, where it is the bar of the whole screen, with This computer and the private tabs a press away.
 import "@intentic/testing/dom";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import { installI18n } from "@intentic/ui/i18n";
 import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
-import { type App, type Component, createApp, defineComponent, h, nextTick } from "vue";
+import { type App, createApp, defineComponent, h, nextTick, shallowRef } from "vue";
 import type { LocalBrowserAct, LocalBrowserHost, LocalBrowserRoster, LocalBrowserState } from "../../app/environments/localHost";
 import BrowserStrip from "../../local/browser/strip/BrowserStrip.vue";
 import { SYSTEM_END } from "../../local/browser/strip/systemEnd";
-import ComputerStrip from "./ComputerStrip.vue";
 import OsBarEnd from "./OsBarEnd.vue";
 
-const roster: LocalBrowserRoster = { signedIn: true, account: { email: `ada@example.com` }, sandboxes: [{ id: `shop`, name: `Shop`, presence: `awake` }] };
+const roster: LocalBrowserRoster = {
+    signedIn: true,
+    account: { email: `ada@example.com` },
+    sandboxes: [{ id: `shop`, name: `Shop`, presence: `awake` }],
+};
 const news = { id: 3, url: `https://news.example/`, title: `News`, loading: false, back: false, forward: false };
-const state: LocalBrowserState = { tabs: [news], active: 3, closed: [], screen: true };
+const state: LocalBrowserState = { tabs: [news], active: 3, laid: [3], closed: [], screen: true };
 
 let app: App | undefined;
 beforeEach(() => {
@@ -32,10 +34,13 @@ afterEach(() => {
 const systemPanel = defineComponent({
     props: [`panel`, `status`],
     emits: [`close`],
-    setup: (props, { emit }) => () => h(`button`, { class: `held`, onClick: () => emit(`close`) }, props[`panel`] as string),
+    setup:
+        (props, { emit }) =>
+        () =>
+            h(`button`, { class: `held`, onClick: () => emit(`close`) }, props[`panel`] as string),
 });
 
-const mount = async (strip: Component, props: Record<string, unknown> = {}) => {
+const mount = async (now: LocalBrowserState = state, whose = roster) => {
     const acts: LocalBrowserAct[] = [];
     const quiet = () => () => undefined;
     const host = unstubbed<LocalBrowserHost>(`host`, {
@@ -43,7 +48,6 @@ const mount = async (strip: Component, props: Record<string, unknown> = {}) => {
         onState: quiet,
         roster: async () => roster,
         onRoster: quiet,
-        onDocking: quiet,
         act: async (asked) => void acts.push(asked),
         agents: async () => ({ paused: false, sites: {}, sandboxes: [], asks: [], scripts: [], activity: [] }),
         onAgents: quiet,
@@ -53,7 +57,9 @@ const mount = async (strip: Component, props: Record<string, unknown> = {}) => {
     });
     const place = document.createElement(`div`);
     document.body.append(place);
-    app = createApp({ render: () => h(strip, { host, ...props }) });
+    const shown = shallowRef(now);
+    const carrier = { over: quiet, back: quiet, drop: quiet };
+    app = createApp({ render: () => h(BrowserStrip, { host, roster: whose, sandboxes: [], carrier, state: shown.value }) });
     app.provide(SYSTEM_END, OsBarEnd);
     app.use(PrimeVue, { unstyled: true });
     app.component(`Icon`, IconStub);
@@ -61,43 +67,51 @@ const mount = async (strip: Component, props: Record<string, unknown> = {}) => {
     await installI18n(app);
     app.mount(place);
     await waitFor(() => expect(place.textContent).toContain(`News`));
-    return { acts, place, computer: () => place.querySelector<HTMLElement>(`[data-place="this-computer"]`) };
+    return { acts, place, shown, computer: () => place.querySelector<HTMLElement>(`[data-place="this-computer"]`) };
 };
-const isBar = (): boolean => document.documentElement.hasAttribute(`data-os-bar`);
-const own = { roster, sandboxes: [] };
 
 it(`is the bar of the screen over the browser, with This computer a press away`, async () => {
-    const { computer } = await mount(BrowserStrip, { ...own, state });
+    const { computer } = await mount();
+    expect(computer()).not.toBeNull();
     expect(computer()?.getAttribute(`aria-current`)).toBeNull();
-    expect(isBar()).toBe(true);
-    app?.unmount();
-    app = undefined;
-    expect(isBar()).toBe(false);
 });
 
 it(`is a window's own strip in any other window of the browser's there`, async () => {
-    const { computer } = await mount(BrowserStrip, { ...own, state: { ...state, screen: false } });
-    expect([computer(), isBar()]).toEqual([null, false]);
+    const { computer } = await mount({ ...state, screen: false });
+    expect(computer()).toBeNull();
 });
 
-it(`is the same over This computer, which is what is in front there and no tab is`, async () => {
-    const { acts, place, computer } = await mount(ComputerStrip);
-    expect(computer()?.getAttribute(`aria-current`)).toBe(`page`);
-    expect(isBar()).toBe(true);
-    expect(place.querySelector(`[role="tab"][aria-selected="true"]`)).toBeNull();
-    // What is pressed on it is done in the browser's window.
-    place.querySelector<HTMLElement>(`[role="tab"]`)?.click();
-    place.querySelector<HTMLElement>(`button[aria-label="New tab"]`)?.click();
+it(`lights This computer while its tab is in front, and goes back from it to the one that was`, async () => {
+    const { acts, shown, computer } = await mount({ ...state, tabs: [{ ...news, id: 2 }, news, { ...news, id: 5, title: `Docs` }] });
+    const own = { ...news, id: 8, url: `intentic-window:7`, title: `This computer`, program: `computer` as const };
+    shown.value = { ...shown.value, tabs: [...shown.value.tabs, own], active: 8 };
     await nextTick();
-    // This computer pressed while it is in front goes back to the tab that was.
+    expect(computer()?.getAttribute(`aria-current`)).toBe(`page`);
     computer()?.click();
-    expect(acts).toEqual([{ do: `select`, id: 3 }, { do: `open` }, { do: `select`, id: 3 }]);
+    expect(acts).toEqual([{ do: `select`, id: 3 }]);
+});
+
+it(`has the private tabs a press away while there are any, and the way back in them`, async () => {
+    const { acts, place, shown } = await mount();
+    const sign = (): HTMLElement | null => place.querySelector<HTMLElement>(`[data-private]`);
+    expect(sign()).toBeNull();
+    shown.value = { ...state, privateTabs: 2 };
+    await nextTick();
+    expect([sign()?.textContent.trim(), sign()?.getAttribute(`aria-pressed`)]).toEqual([`2`, `false`]);
+    sign()?.click();
+    shown.value = { ...state, privateTabs: 2, private: true };
+    await nextTick();
+    expect(sign()?.getAttribute(`aria-pressed`)).toBe(`true`);
+    // A private window anywhere else is a window of its own.
+    shown.value = { ...state, private: true, screen: false };
+    await nextTick();
+    expect([sign(), acts]).toEqual([null, [{ do: `private` }]]);
 });
 
 describe(`the machine's end of the bar`, () => {
     const wifi = { connected: true, kind: `wifi`, name: `Harbor`, signal: 80 };
     const running = async () => {
-        const { place } = await mount(BrowserStrip, { ...own, state });
+        const { place } = await mount();
         const status = { network: wifi, sound: { volume: 40, muted: false, output: null }, power: null, updateStaged: false };
         window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: status }));
         await nextTick();
@@ -136,10 +150,18 @@ describe(`the machine's end of the bar`, () => {
 describe(`the sandboxes`, () => {
     const box = (id: string, needsYou?: number) => ({ id, name: id, ...(needsYou === undefined ? {} : { needsYou }) });
     const many: LocalBrowserRoster = { ...roster, sandboxes: [box(`Shop`, 1), box(`Docs`, 2), box(`Lab`, 4), box(`Quiet`)] };
-    const inTab = (id: number, sandbox: string) => ({ ...news, id, url: `https://app.example/s/${sandbox}`, title: `Agents`, drawn: `editor` as const, sandbox });
+    const inTab = (id: number, sandbox: string) => ({
+        ...news,
+        id,
+        url: `https://app.example/s/${sandbox}`,
+        title: `Agents`,
+        drawn: `editor` as const,
+        sandbox,
+    });
     const open: LocalBrowserState = { ...state, tabs: [news, inTab(4, `Shop`), inTab(5, `Docs`)], active: 4 };
-    const strip = async (screen: boolean) => (await mount(BrowserStrip, { ...own, roster: many, state: { ...open, screen } })).place;
-    const newTab = (place: HTMLElement): string | null | undefined => place.querySelector(`button[aria-label^="New tab"]`)?.getAttribute(`aria-label`);
+    const strip = async (screen: boolean) => (await mount({ ...open, screen }, many)).place;
+    const newTab = (place: HTMLElement): string | null | undefined =>
+        place.querySelector(`button[aria-label^="New tab"]`)?.getAttribute(`aria-label`);
 
     it(`stand on the strip as the tabs they are open in, and only those`, async () => {
         const place = await strip(false);

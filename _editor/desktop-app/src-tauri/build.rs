@@ -30,7 +30,6 @@ const COMMANDS: &[&str] = &[
     // The browser on this computer (src/browser.rs), for the pages that draw it.
     "browser_state",
     "browser_act",
-    "browser_carry",
     "browser_place",
     "browser_picture",
     "browser_focus_page",

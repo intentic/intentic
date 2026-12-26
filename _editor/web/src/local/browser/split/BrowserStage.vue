@@ -1,0 +1,176 @@
+<!-- WHERE WHAT IS IN FRONT IS SHOWN, under the browser's bars: one tab, or two or three side by side (splitLayout.ts), each in
+     a place of its own (BrowserPane.vue) with their pages laid over it by the app (usePageStage.ts). Between two of them is
+     what they are drawn wider and narrower by. A line over the one the address bar is about says which that is; it is drawn on
+     the foot of the bar above, so nothing here has another size for being one of a few.
+     A tab dragged here from the strip is shown the half of a place it would stand in. -->
+<script setup lang="ts">
+import { ResizeSeam } from "@intentic/ui";
+import { useT } from "@intentic/ui/i18n";
+import { computed, type ComponentPublicInstance, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
+import type { LocalBrowserAct, LocalBrowserHost, LocalBrowserRoster, LocalBrowserState, LocalBrowserTab } from "../../../app/environments/localHost";
+import type { HistoryOverlay } from "../../../features/browsers/history/historyOverlay";
+import type { StripTab } from "../../../features/browsers/stripTab";
+import TabMark from "../../../features/browsers/strip/TabMark.vue";
+import CardAhead from "../CardAhead.vue";
+import { faceOf } from "../paneFace";
+import { type StagePane, usePageStage } from "../usePageStage";
+import BrowserPane from "./BrowserPane.vue";
+import { inFront, type Landing, landingOf, paneBoxes, paneStyles, reachOf, sharesOnceAt, SPLIT_GAP } from "./splitLayout";
+import { useShares } from "./useShares";
+
+const { host, state, library, roster, act, carried } = defineProps<{
+    host: LocalBrowserHost;
+    state: LocalBrowserState | undefined;
+    library: HistoryOverlay;
+    roster: LocalBrowserRoster | undefined;
+    /** Answers once the app has done it, or would not. */
+    act: (asked: LocalBrowserAct) => Promise<void>;
+    /** A tab off the strip under the pointer, which is at this place of the page, and how the strip draws it. */
+    carried: { readonly tab: StripTab; readonly x: number; readonly y: number } | undefined;
+}>();
+const emit = defineEmits<{
+    go: [url: string, newTab: boolean];
+    /** What tab `id` shows is there where it was not. */
+    laid: [id: number];
+}>();
+
+const t = useT();
+const stage = useTemplateRef<HTMLElement>(`stage`);
+
+const tabs = computed(() => inFront(state?.tabs ?? [], state?.active));
+const isPrivate = computed(() => state?.private === true);
+const hasLibrary = (tab: LocalBrowserTab): boolean => library.shown.value && tab.id === state?.active;
+const isLaid = (id: number): boolean => state?.laid.includes(id) === true;
+
+// The same ones as long as nothing about where they are laid is another: the app says how its tabs are at every turn.
+const stagePanes = computed<readonly StagePane[]>((was) => {
+    const now = tabs.value.map((tab) => ({
+        id: tab.id,
+        drawn: faceOf(tab, { library: hasLibrary(tab), isPrivate: isPrivate.value }) !== undefined,
+        program: tab.program !== undefined,
+    }));
+    return was !== undefined && JSON.stringify(was) === JSON.stringify(now) ? was : now;
+});
+const drawnBy = new Map<number, InstanceType<typeof BrowserPane>>();
+const holdPane = (at: number, pane: Element | ComponentPublicInstance | null): void => {
+    if (pane === null) {
+        drawnBy.delete(at);
+    } else {
+        // SAFETY: bound on the panes alone.
+        drawnBy.set(at, pane as InstanceType<typeof BrowserPane>);
+    }
+};
+const stillOf = (id: number): HTMLCanvasElement | null | undefined => drawnBy.get(tabs.value.findIndex((tab) => tab.id === id))?.still;
+usePageStage(host, stage, stagePanes, stillOf, (id) => emit(`laid`, id));
+
+const isCovered = computed(() => tabs.value.length > 0 && tabs.value.every((tab) => isLaid(tab.id)));
+// Pages are under this one while a menu hangs over them, and seen through the places left for them.
+const isSeenThrough = (pane: StagePane | undefined): boolean =>
+    host.seesThrough === true && pane?.drawn === false && !pane.program && (state?.laid.length ?? 0) > 0;
+
+/* THE WIDTHS. */
+const { shares, share } = useShares(tabs, (asked) => act(asked));
+const styles = computed(() => paneStyles(shares.value));
+// In pixels only for what a divider says it is at.
+const width = ref(0);
+const sizes = new ResizeObserver(() => (width.value = stage.value?.clientWidth ?? 0));
+onMounted(() => stage.value !== null && sizes.observe(stage.value));
+onBeforeUnmount(() => sizes.disconnect());
+const boxes = computed(() => paneBoxes(width.value, shares.value));
+const dividers = computed(() =>
+    boxes.value.slice(0, -1).map((box, at) => {
+        const between = box.width + (boxes.value[at + 1]?.width ?? 0);
+        return { size: box.width, reset: between / 2, ...reachOf(between) };
+    }),
+);
+const activeAt = computed(() => tabs.value.findIndex((tab) => tab.id === state?.active));
+
+/* A TAB LET GO OVER THEM. */
+const landing = computed<Landing | undefined>(() => {
+    const at = stage.value?.getBoundingClientRect();
+    return carried === undefined || at === undefined || carried.y < at.top || carried.y > at.bottom
+        ? undefined
+        : landingOf(Number(carried.tab.id), carried.x - at.left, at.width, tabs.value);
+});
+defineExpose({ landing });
+</script>
+
+<template>
+    <div v-if="tabs.length > 1" class="pointer-events-none relative z-10 h-0" aria-hidden="true">
+        <span class="split-front absolute bottom-0 h-0.5 bg-primary-500" :style="styles[activeAt]"></span>
+    </div>
+    <div ref="stage" class="relative min-h-0 flex-1 overflow-hidden" :class="tabs.length === 0 ? `bg-canvas` : ``">
+        <BrowserPane
+            v-for="(tab, at) in tabs"
+            :key="at"
+            :ref="(pane) => holdPane(at, pane)"
+            :style="styles[at]"
+            :host="host"
+            :tab="tab"
+            :active="at === activeAt"
+            :laid="isLaid(tab.id)"
+            :seen="isSeenThrough(stagePanes[at])"
+            :ground="tab.id === state?.active ? (state?.ground ?? undefined) : undefined"
+            :library="library"
+            :has-library="hasLibrary(tab)"
+            :is-private="isPrivate"
+            :roster="roster"
+            @act="act"
+            @go="(url, newTab) => emit(`go`, url, newTab)"
+        />
+        <div
+            v-for="(divider, at) in dividers"
+            :key="at"
+            class="split-divider group/divider absolute inset-y-0 flex justify-center bg-canvas"
+            :style="{ left: `calc(${styles[at + 1]?.left} - ${SPLIT_GAP}px)`, width: `${SPLIT_GAP}px` }"
+        >
+            <ResizeSeam
+                :model-value="divider.size"
+                :min="divider.min"
+                :max="divider.max"
+                :reset="divider.reset"
+                :aria-label="t(`local.browser.split.divider`)"
+                @update:model-value="(size: number) => share(sharesOnceAt(boxes, shares, at, size))"
+            />
+        </div>
+        <div
+            v-if="carried && landing"
+            data-over-page
+            class="split-landing pointer-events-none absolute inset-y-0 flex flex-col items-center justify-center gap-2 px-4 text-sm font-medium text-content"
+            :style="{ left: `${landing.box.left}px`, width: `${landing.box.width}px` }"
+        >
+            <TabMark :tab="carried.tab" large />
+            <span class="max-w-full truncate">{{ carried.tab.label }}</span>
+        </div>
+        <slot />
+        <!-- Asked for is not there yet: a sandbox takes seconds to come, and until then nothing lies over this. -->
+        <div v-if="host.seesThrough !== true" class="pointer-events-none absolute inset-y-0 overflow-hidden" :style="styles[0]">
+            <CardAhead :covered="isCovered" />
+        </div>
+    </div>
+</template>
+
+<style scoped>
+.split-front {
+    transition:
+        left 160ms var(--ease-smooth),
+        width 160ms var(--ease-smooth);
+}
+
+/* PSEUDO-ELEMENTS: a hairline in the middle of the gap, over which the seam lights as it is taken hold of. */
+.split-divider::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: 50%;
+    width: 1px;
+    translate: -50% 0;
+    background: var(--color-line);
+}
+
+/* As good as opaque: over a page there is nothing behind it but this page's own ground. */
+.split-landing {
+    background: color-mix(in oklab, var(--color-primary-500) 16%, var(--color-card));
+    box-shadow: inset 0 0 0 2px var(--color-primary-500);
+}
+</style>

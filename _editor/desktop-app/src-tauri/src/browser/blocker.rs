@@ -276,7 +276,12 @@ fn turned(app: &AppHandle, label: &str, is_other: bool) {
     let tabs: Vec<(u32, bool)> = browser
         .hosts()
         .values()
-        .flat_map(|host| host.tabs.here().map(|tab| (tab.id, host.private.is_some())))
+        .flat_map(|host| {
+            host.tabs
+                .list()
+                .iter()
+                .map(|tab| (tab.id, host.private.is_some()))
+        })
         .collect();
     for (id, private) in tabs {
         match view::of(app, &pages::label(id)) {

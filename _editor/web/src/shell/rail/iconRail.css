@@ -24,9 +24,8 @@
     --ui-rail-face: linear-gradient(180deg, rgb(255 255 255 / 0.015), transparent 40%);
 }
 
-/* UNDER INTENTIC BROWSER'S STRIP, the bar of Intentic OS's screen (shell/os/ComputerScreen.vue), the rail is what a tile
-   lifted out of the strip runs into (features/browsers/strip/StripLift.vue): the lift's own ground in every look, as the
-   browser's toolbar is under a tab. */
+/* UNDER INTENTIC BROWSER'S BARS, as a tab of theirs on Intentic OS's screen (shell/os/ComputerScreen.vue), the rail goes on
+   from the toolbar over it: the ground of that in every look. */
 :root .local-shell-barred > .icon-rail {
     --ui-tile-ground: var(--color-card);
     background: var(--color-card);

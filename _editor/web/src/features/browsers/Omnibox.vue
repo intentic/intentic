@@ -46,7 +46,7 @@ const {
     insecureLabel?: string;
     // What the address is of, where it is not a web page (`desktop://`, `app://`): drawn in the padlock's place.
     kind?: IconName | undefined;
-    // The sandbox whose page the address is of: at rest it stands there by its logo and name, and what page of it.
+    // The sandbox whose page the address is of: at rest it stands there by its logo (or by `kind`) and name, and what page of it.
     place?: { readonly name: string; readonly image: string | null; readonly page?: string | undefined } | undefined;
     // The web page in front, while one is: on its way somewhere, a line breathes along the bar's foot where a browser
     // draws its progress, and what it waits on ("Waiting for host… · 12s") is said at the bar's end while nobody types.
@@ -169,7 +169,7 @@ defineExpose({ focus });
             v-tooltip.bottom="glyph === 'lock' ? secureLabel : glyph === 'unlock' ? insecureLabel : undefined"
             @click="siteButton && pressSite($event)"
         >
-            <span v-if="place && !focused" class="flex size-4 items-center justify-center overflow-hidden rounded-sm text-3xs">
+            <span v-if="place && kind === undefined && !focused" class="flex size-4 items-center justify-center overflow-hidden rounded-sm text-3xs">
                 <SandboxLogo :image="place.image" :name="place.name" />
             </span>
             <Icon v-else :name="glyph" :class="[variant === 'hero' ? 'text-xs' : 'text-2xs', glyph === 'unlock' ? 'text-warning' : 'text-subtle']" />
@@ -189,7 +189,7 @@ defineExpose({ focus });
                 :aria-controls="listId"
                 :aria-activedescendant="open ? `${listId}-${highlight}` : undefined"
                 :readonly="!writable"
-                :placeholder="placeholder"
+                :placeholder="dressed ? undefined : placeholder"
                 :aria-label="placeholder || undefined"
                 class="field-bare min-w-0 flex-1 truncate"
                 :class="[variant === 'hero' ? '' : 'md:text-xs', dressed ? 'text-transparent selection:bg-transparent selection:text-transparent' : writable ? '' : 'text-muted']"

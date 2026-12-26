@@ -7,9 +7,7 @@ use super::engine;
 use crate::setup_link::WindowVerb;
 use serde::Serialize;
 use tauri::ipc::{CommandArg, CommandItem, InvokeError};
-use tauri::{
-    AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, Url, Webview, Window, Wry,
-};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, Url, Webview, Window, Wry};
 
 #[derive(Clone)]
 pub enum View {
@@ -181,11 +179,8 @@ impl View {
     }
 }
 
-/// `event` to the app's own page labelled `label`, and to no other but the one that draws its strip beside it (screen.rs).
+/// `event` to the app's own page labelled `label`, and to no other.
 pub fn say(app: &AppHandle, label: &str, event: &str, said: impl Serialize + Clone) {
-    if let Some(mirror) = super::screen::mirror_of(label) {
-        let _ = app.emit_to(EventTarget::webview(mirror), event, said.clone());
-    }
     #[cfg(target_os = "linux")]
     if let Some(sheet) = engine::sheet(app, label) {
         return sheet.say(event, &said);
@@ -299,27 +294,6 @@ fn comes_quietly(window: &Window) {
     }
 }
 
-pub fn hide_window(app: &AppHandle, label: &str) {
-    #[cfg(target_os = "linux")]
-    if engine::window::is(app, label) {
-        return engine::window::hide(app, label);
-    }
-    if let Some(window) = app.get_window(label) {
-        let _ = window.hide();
-    }
-}
-
-/// Its corner to `at`, in the screens' own pixels.
-pub fn put(app: &AppHandle, label: &str, at: (i32, i32)) {
-    #[cfg(target_os = "linux")]
-    if engine::window::is(app, label) {
-        return engine::window::put(app, label, at);
-    }
-    if let Some(window) = app.get_window(label) {
-        let _ = window.set_position(PhysicalPosition::new(at.0, at.1));
-    }
-}
-
 /// Where a window stands, in the screens' own pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Stood {
@@ -347,29 +321,6 @@ pub fn stood(app: &AppHandle, label: &str) -> Option<Stood> {
         size: (size.width, size.height),
         scale: window.scale_factor().unwrap_or(1.0),
     })
-}
-
-/// How many of the screen's pixels one of window `label`'s pages' is.
-pub fn scale(app: &AppHandle, label: &str) -> f64 {
-    stood(app, label).map_or(1.0, |stood| stood.scale)
-}
-
-/// The program that draws window `label`, by the system's number for it.
-pub fn program(app: &AppHandle, label: &str) -> u32 {
-    #[cfg(target_os = "linux")]
-    if engine::window::is(app, label) {
-        return engine::pid(app);
-    }
-    let _ = (app, label);
-    std::process::id()
-}
-
-/// A window that was one thing's has a strip from now on, and with it the least size of one.
-pub fn is_strip_now(app: &AppHandle, label: &str) {
-    if let Some(window) = app.get_window(label) {
-        let least = crate::windows::bounds::least(app);
-        let _ = window.set_min_size(Some(tauri::LogicalSize::new(least.0, least.1)));
-    }
 }
 
 /// How a window stands to the person.

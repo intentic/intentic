@@ -12,11 +12,11 @@
 //!
 //! A private window has none of it, and neither has This computer, whose own rail holds the sandboxes.
 
-use super::tabs::{Drawn, Tab, Tabs};
+use super::tabs::{Drawn, Side, Tab, Tabs};
 use super::view::{self, View};
 use super::{
-    act_on, bar, changed, focus_front, own_window, pages, pinned, pinned_apps, tell, Act, Browser,
-    Host, Word, WINDOW,
+    act_on, bar, changed, focus_front, pages, pinned, pinned_apps, tell, Act, Browser, Host, Word,
+    WINDOW,
 };
 use crate::presence::Presence;
 use crate::setup_link::Roster;
@@ -157,7 +157,7 @@ pub(super) fn open(app: &AppHandle, host: &str, path: &str) {
         if held.tab() != was {
             held.stage.turned();
         }
-        if held.out.is_none() && pinned.iter().any(|it| is_pinned_in(&held.tabs, id, it)) {
+        if pinned.iter().any(|it| is_pinned_in(&held.tabs, id, it)) {
             held.tabs.pin(id, true);
         }
         let page = view::of(app, &label(id));
@@ -252,7 +252,7 @@ pub fn drawn(app: &AppHandle, label: &str) -> bool {
     };
     app.state::<Browser>()
         .with_host_of(id, |window, host| {
-            host.tab() == Some(id) && crate::seams::screen().shows(window)
+            host.shows(id) && crate::seams::screen().shows(window)
         })
         .unwrap_or_default()
 }
@@ -261,7 +261,7 @@ pub fn drawn(app: &AppHandle, label: &str) -> bool {
 pub fn reader(app: &AppHandle) -> Option<String> {
     let browser = app.try_state::<Browser>()?;
     let hosts = browser.hosts();
-    let tabs = hosts.values().flat_map(|host| host.tabs.here());
+    let tabs = hosts.values().flat_map(|host| host.tabs.list());
     let open = tabs.filter(|tab| tab.drawn == Some(Drawn::Editor) && !tab.asleep);
     let first = open.filter(|tab| tab.sandbox.is_some()).map(|tab| tab.id);
     first.min().map(label)
@@ -326,10 +326,10 @@ pub fn leaves(app: &AppHandle, label: &str, url: &Url) -> bool {
     tauri::async_runtime::spawn(async move {
         let origin = app_origin(&app.state::<AppState>());
         if url.origin() == origin.origin() {
-            open_page(&app, id, &url, None);
+            open_page(&app, id, &url, false);
         } else {
             let url = Some(url.to_string());
-            act_on(&app, &host, Act::Open { url });
+            act_on(&app, &host, Act::Open { url, beside: None });
         }
     });
     true
@@ -351,42 +351,39 @@ pub fn closes(app: &AppHandle, label: &str) -> bool {
     true
 }
 
-/// A panel page `label` has of its own at `url`, in a window of that size where it can be moved and closed as any
-/// (windows/hosted.rs): one that is a tab here too, in a window of its own from the start. Whether `label` is an editor's.
-pub fn floats(app: &AppHandle, label: &str, url: &Url, size: Option<(f64, f64)>) -> bool {
+/// A panel page `label` has of its own at `url`, which would float over any other window (windows/hosted.rs): a tab here, side
+/// by side with that page. Whether `label` is an editor's.
+pub fn floats(app: &AppHandle, label: &str, url: &Url) -> bool {
     let Some(id) = id_of(label) else {
         return false;
     };
-    open_page(app, id, url, Some(size));
+    open_page(app, id, url, true);
     true
 }
 
-/// The editor's own page at `url`, opened from page `opener`: a tab beside it, or, of size `out`, one in a window of its
-/// own. A page that is no sandbox's has a window of the browser's, as it has nothing to be called by on a strip.
-fn open_page(app: &AppHandle, opener: u32, url: &Url, out: Option<Option<(f64, f64)>>) {
+/// The editor's own page at `url`, opened from page `opener`: a tab next to it, or side by side with it where it goes
+/// `beside` and there is room. A page that is no sandbox's has a window of the browser's, as it has nothing to be called by
+/// on a strip.
+fn open_page(app: &AppHandle, opener: u32, url: &Url, beside: bool) {
     let path = path_under(url, &app_origin(&app.state::<AppState>()));
     let browser = app.state::<Browser>();
     let from = browser.with_host_of(opener, |label, host| {
         let on = host.tabs.get(opener).and_then(|tab| tab.sandbox.clone());
         (label.to_string(), on)
     });
-    let Some((host, on)) = from else {
+    let Some((strip, on)) = from else {
         return;
     };
-    let strip = match own_window::strip_for(app, opener) {
-        Some(Ok(strip)) => Some(strip),
-        Some(Err(_)) => None,
-        None => Some(host),
-    };
-    let (Some(strip), Some(sandbox)) = (strip, sandbox_in(&path).or(on)) else {
+    let Some(sandbox) = sandbox_in(&path).or(on) else {
         return open_window(app, &path);
     };
-    let tab = Tab::drawn(browser.id(), url.as_str(), Drawn::App, Some(sandbox));
-    if let Some(size) = out {
-        return own_window::open_out(app, &strip, tab, size);
-    }
+    let id = browser.id();
+    let tab = Tab::drawn(id, url.as_str(), Drawn::App, Some(sandbox));
     if let Some(host) = browser.hosts().get_mut(&strip) {
         host.tabs.open_from(opener, tab, true);
+        if beside {
+            host.tabs.join(id, opener, Side::Right, browser.id());
+        }
         host.stage.turned();
     }
     changed(app, &strip);
@@ -576,8 +573,7 @@ pub fn retell(app: &AppHandle) {
 pub async fn browser_roster(webview: View) -> Result<Option<Sandboxes>, String> {
     super::refused(&webview)?;
     let app = webview.app_handle();
-    let strip = super::screen::strip_of(webview.label());
-    let has_them = windows(app).contains(&strip);
+    let has_them = windows(app).iter().any(|label| label == webview.label());
     Ok(has_them.then(|| now(app)))
 }
 
@@ -612,16 +608,13 @@ pub fn takes(app: &AppHandle, path: &str) -> bool {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
         let has_one = |host: &Host| {
-            let mut here = host.tabs.here();
-            here.any(|tab| tab.drawn == Some(Drawn::Editor))
+            let mut tabs = host.tabs.list().iter();
+            tabs.any(|tab| tab.drawn == Some(Drawn::Editor))
         };
         let mut up: Vec<(&String, &Host)> =
             hosts.iter().filter(|(_, host)| has_one(host)).collect();
-        // The newest with a strip: labels count up. One taken out goes nowhere its sandbox is not (own_window.rs).
-        up.sort_by_key(|(label, host)| {
-            let strip = host.out.is_none();
-            (strip, label.len(), label.as_str().to_string())
-        });
+        // The newest: labels count up.
+        up.sort_by_key(|(label, _)| (label.len(), label.as_str().to_string()));
         up.last().map(|(label, _)| (*label).clone())
     };
     let Some(host) = host else {

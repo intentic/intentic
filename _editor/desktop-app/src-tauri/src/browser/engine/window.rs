@@ -2,16 +2,16 @@
 //! which finds there what it finds in a webview of Tauri's: its commands ([`calls`]), what it is told, and the links by
 //! which it works the window it is in.
 
-use super::super::own_window::{self, Frame};
-use super::super::{docking, editor, keys, screen, stage, Browser, NAME};
+use super::super::{editor, keys, moving, screen, stage, Browser, NAME};
 use super::{answer, answer_with, calls, send, sheet, Sheet};
 use crate::browser::view::{Sight, Stood, View};
 use crate::setup_link::{Source, WindowVerb};
 use crate::state::AppState;
+use crate::windows::bounds::Frame;
 use crate::windows::scripts::PageIn;
 use crate::windows::{bounds, chrome, close, hosted, local_pages, mode};
-use intentic_browser_wire::{Area, Front, Order, Place, Press, Reply};
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Url, WindowEvent};
+use intentic_browser_wire::{Area, Order, Pane, Place, Press, Reply};
+use tauri::{AppHandle, Manager, PhysicalSize, Url, WindowEvent};
 
 /// The page every one of them is filled by, among the app's own files.
 pub const PAGE: &str = "files/browser.html";
@@ -95,8 +95,8 @@ pub fn stood(app: &AppHandle, label: &str) -> Stood {
     standing(app, label).stood(scale(app, label))
 }
 
-/// Opens window `label`, out of sight ([`reveal`], [`show`]); one of a single thing's at `frame`, unless a screen has gone
-/// meanwhile and left it out of reach.
+/// Opens window `label`, out of sight ([`reveal`], [`show`]); at `frame` where one is said, unless a screen has gone meanwhile
+/// and left it out of reach.
 pub fn open(app: &AppHandle, label: &str, frame: Option<Frame>) {
     let scale = scale(app, label);
     let browser = app.state::<Browser>();
@@ -122,7 +122,8 @@ pub fn open(app: &AppHandle, label: &str, frame: Option<Frame>) {
         Order::Open {
             window,
             url: URL.to_string(),
-            title: NAME.to_string(),
+            // The compositor puts it where a window of that name goes, from the first.
+            title: screen::title_of(label).unwrap_or_else(|| NAME.to_string()),
             area,
             maximized: false,
             ground: ground(app),
@@ -141,18 +142,6 @@ pub fn reveal(app: &AppHandle, label: &str) {
 pub fn show(app: &AppHandle, label: &str, quiet: bool) {
     let window = label.to_string();
     send(app, Order::Show { window, quiet });
-}
-
-pub fn hide(app: &AppHandle, label: &str) {
-    let window = label.to_string();
-    send(app, Order::Hide { window });
-}
-
-pub fn put(app: &AppHandle, label: &str, at: (i32, i32)) {
-    let scale = scale(app, label);
-    let (x, y) = (f64::from(at.0) / scale, f64::from(at.1) / scale);
-    let window = label.to_string();
-    send(app, Order::Move { window, x, y });
 }
 
 pub fn entitle(app: &AppHandle, label: &str, title: &str) {
@@ -178,22 +167,20 @@ pub fn ground(app: &AppHandle) -> u32 {
 }
 
 /// Lays the pages of window `label` as the stage has them (stage.rs).
-pub fn laid(
-    app: &AppHandle,
-    label: &str,
-    plan: &stage::Plan,
-    place: Option<stage::Place>,
-    cuts: &[stage::Cut],
-) {
-    let place = place.map(|place| Place {
-        area: Area {
-            x: place.x,
-            y: place.y,
-            width: place.width,
-            height: place.height,
+pub fn laid(app: &AppHandle, label: &str, plan: &stage::Plan, cuts: &[stage::Cut]) {
+    let panes = plan.laid.iter().map(|laid| Pane {
+        page: laid.page,
+        seen: laid.seen,
+        place: Place {
+            area: Area {
+                x: laid.place.x,
+                y: laid.place.y,
+                width: laid.place.width,
+                height: laid.place.height,
+            },
+            viewport: laid.place.viewport,
+            tall: laid.place.tall,
         },
-        viewport: place.viewport,
-        tall: place.tall,
     });
     let cuts = cuts.iter().map(|cut| Area {
         x: cut.x,
@@ -205,9 +192,8 @@ pub fn laid(
         app,
         Order::Lay {
             window: label.to_string(),
-            front: plan.lay.map(|(page, seen)| Front { page, seen }),
-            keep: plan.keep,
-            place,
+            panes: panes.collect(),
+            keep: plan.keep.clone(),
             cuts: cuts.collect(),
         },
     );
@@ -270,21 +256,10 @@ pub fn stands(app: &AppHandle, label: &str, now: Stands) {
     if (before.shown, before.minimized) != (now.shown, now.minimized) {
         tell_shown(app, label);
     }
-    if before.active != now.active {
-        own_window::heard(app, label, &WindowEvent::Focused(now.active));
-    }
     let (was, is) = (before.stood(before.scale), now.stood(now.scale));
-    if was.corner != is.corner {
-        let at = PhysicalPosition::new(is.corner.0, is.corner.1);
-        own_window::heard(app, label, &WindowEvent::Moved(at));
-        // It is dragged by its bar with no word from its page ([`WEARS`]), and says only that it went.
-        if before.shown && now.shown && was.size == is.size {
-            docking::taken_hold_of(app, label);
-        }
-    }
     if was.size != is.size {
         let size = PhysicalSize::new(is.size.0, is.size.1);
-        own_window::heard(app, label, &WindowEvent::Resized(size));
+        moving::heard(app, label, &WindowEvent::Resized(size));
     }
 }
 
@@ -298,7 +273,7 @@ fn announce(app: &AppHandle, label: &str, stands: Stands) {
 fn tell_shown(app: &AppHandle, label: &str) {
     let mut pages = vec![label.to_string()];
     if let Some(host) = app.state::<Browser>().hosts().get(label) {
-        let own = host.tabs.here().filter(|tab| tab.drawn.is_some());
+        let own = host.tabs.list().iter().filter(|tab| tab.drawn.is_some());
         pages.extend(own.map(|tab| editor::label(tab.id)));
     }
     for page in pages.into_iter().filter_map(|label| sheet(app, &label)) {
@@ -444,8 +419,7 @@ const SHIM: &str = r#"(() => {
 "#;
 
 /// Where the window is dragged by. On Wayland no program moves its own window at a press it is told of too late, so the
-/// engine has to know beforehand: the strip and the bar with the address, which is all there is of a strip in a window of a
-/// tab's own, but for what is pressed there (the web's window/windowGesture.ts `CONTROLS`), and nothing that hangs over it.
+/// engine has to know beforehand: the strip and the bar with the address, but for what is pressed there (the web's window/windowGesture.ts `CONTROLS`), and nothing that hangs over it.
 /// The engine lets no file fall where a window is dragged by, so there is no such place while files are over it.
 const WEARS: &str = r#"html, body { background: transparent !important; }
 [data-window-bar], .view-header { app-region: drag; }

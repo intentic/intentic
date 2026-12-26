@@ -1055,6 +1055,15 @@ mod native {
     pub fn hear_keys(app: &AppHandle, page: &Webview, id: u32) {
         let app = app.clone();
         let _ = page.with_webview(move |view| {
+            let on_keys = app.clone();
+            view.inner().connect_focus_in_event(move |_, _| {
+                // Off the event: the window it is in is held by whoever moved the keyboard.
+                let app = on_keys.clone();
+                tauri::async_runtime::spawn(async move {
+                    super::super::keys_in_pane(&app, id);
+                });
+                gtk::glib::Propagation::Proceed
+            });
             view.inner().connect_key_press_event(move |_, event| {
                 let state = event.state();
                 let held = Held {
@@ -1658,6 +1667,7 @@ mod native {
                     if let Some(label) = label {
                         super::super::keys_came(&on_keys, &label, true);
                     }
+                    super::super::keys_in_pane(&on_keys, id);
                     Ok(())
                 })),
                 &mut token,

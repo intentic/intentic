@@ -1758,11 +1758,6 @@
             "found": "Znalezione",
             "showBar": "Pasek zakładek"
         },
-        "tabWindow": {
-            "ownWindow": "W osobnym oknie",
-            "putBack": "Wstaw z powrotem",
-            "takeOut": "Przenieś do osobnego okna"
-        },
         "keys": {
             "left": "W lewo",
             "up": "W górę",
@@ -17840,10 +17835,29 @@
             "activity": "Aktywność",
             "private": "Prywatne",
             "newPrivateWindow": "Nowe okno prywatne",
-            "privateTitle": "Okno prywatne",
+            "newPrivateTab": "Nowa karta prywatna",
+            "privateTabs": "{count} prywatna karta | {count} prywatne karty | {count} prywatnych kart",
+            "privateTitle": "Przeglądanie prywatne",
             "privateNote": "Bez historii, bez zapamiętanych logowań, bez agentów.",
             "pinTab": "Przypnij kartę",
             "unpinTab": "Odepnij kartę",
+            "tabPlace": {
+                "beside": "Otwórz obok",
+                "split": "Podziel",
+                "part": "Pokaż osobno",
+                "newWindow": "Przenieś do nowego okna",
+                "toWindow": "Przenieś do: {name}",
+                "toOtherMonitor": "Przenieś na drugi monitor"
+            },
+            "split": {
+                "divider": "Zmień szerokość"
+            },
+            "allTabs": {
+                "title": "Otwarte karty",
+                "find": "Znajdź kartę",
+                "elsewhere": "W innych oknach",
+                "none": "Nie znaleziono karty"
+            },
             "pageBar": "Przyciski: {name}",
             "newTab": {
                 "placeholder": "Szukaj, wpisz adres URL lub nazwę sandboxa",

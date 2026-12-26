@@ -118,7 +118,8 @@ export const osVerb = (command: string, args: InvokeArgs | undefined): (() => un
     return verb === undefined ? undefined : () => verb((args ?? {}) as Given);
 };
 
-export const installDevOs = (): void => {
+/** `computer` is asked for This computer. */
+export const installDevOs = (computer: () => void): void => {
     window.__INTENTIC_DESKTOP__ = { version: `0.0.0`, installId: `dev`, update: null, osScreen: true, osShell: true, osSettings: true, frameless: true };
     window.navigation.addEventListener(`navigate`, (event) => {
         if (!event.destination.url.startsWith(`intentic:`)) {
@@ -128,6 +129,9 @@ export const installDevOs = (): void => {
         // Told when asked, as the app does.
         if (event.destination.url.includes(`status=hello`)) {
             tell();
+        }
+        if (event.destination.url.includes(`open=device`)) {
+            computer();
         }
     });
 };

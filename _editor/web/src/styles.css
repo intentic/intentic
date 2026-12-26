@@ -124,9 +124,9 @@
     --window-controls-width: calc(var(--window-controls-buttons) + 0.75rem);
 }
 
-/* One of them alone, on Intentic OS's screen. */
-[data-frameless="close"] {
-    --window-controls-buttons: 2.5rem;
+/* None of them, on Intentic OS's screen. */
+[data-frameless="bare"] {
+    --window-controls-width: 0px;
 }
 
 /* WHAT A SURFACE WITH NO BAR ALONG ITS TOP KEEPS CLEAR AT IT, while it holds the corner: zero here, and the buttons'
@@ -134,11 +134,6 @@
    one nested in another never reads its parent's band. */
 [data-window-band] {
     --window-band: 0px;
-}
-
-/* THE BAR OF INTENTIC OS'S SCREEN (local/browser/strip/BrowserStrip.vue) is the top of a window that fills it. While it is up the window's own buttons are put away: the app refuses all three there. */
-html[data-os-bar] .window-controls {
-    display: none;
 }
 
 /* The top of a shell column (`.view-header`, one segment of the window's top bar) is the kit's: _editor/ui/src/styles/utilities.css. */

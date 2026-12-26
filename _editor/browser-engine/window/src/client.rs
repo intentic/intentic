@@ -160,6 +160,10 @@ wrap_client! {
             Some(Drags::new())
         }
 
+        fn focus_handler(&self) -> Option<FocusHandler> {
+            Some(Focuses::new())
+        }
+
         fn permission_handler(&self) -> Option<PermissionHandler> {
             Some(Asks::new())
         }
@@ -929,6 +933,28 @@ fn press(event: &KeyEvent) -> Press {
         ctrl: held(flags::EVENTFLAG_CONTROL_DOWN) && !is_letter,
         shift: held(flags::EVENTFLAG_SHIFT_DOWN),
         alt: held(flags::EVENTFLAG_ALT_DOWN) && !is_letter,
+    }
+}
+
+wrap_focus_handler! {
+    struct Focuses;
+
+    impl FocusHandler {
+        // A page that comes to another address asks for the keyboard, and has it from the one before it: never from one
+        // that stands beside it, where the person may be writing.
+        fn on_set_focus(&self, browser: Option<&mut Browser>, source: FocusSource) -> i32 {
+            let page = browser.and_then(|browser| who(browser.identifier()));
+            let Some(Who::Page(page)) = page else {
+                return 0;
+            };
+            i32::from(source == FocusSource::NAVIGATION && windows::is_typed_beside(page))
+        }
+
+        fn on_got_focus(&self, browser: Option<&mut Browser>) {
+            if let Some(Who::Page(page)) = browser.and_then(|browser| who(browser.identifier())) {
+                say(Word::Keyboard { page });
+            }
+        }
     }
 }
 

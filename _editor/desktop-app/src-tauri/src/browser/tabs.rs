@@ -4,10 +4,11 @@
 use super::address;
 use super::bar;
 use super::reading::Reading;
-use super::session::{Frame, Kept};
+use super::session::Kept;
 use super::stands::Stands;
 use crate::local::shown_name;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 /// How many closed tabs are kept to bring back.
 const CLOSED_KEPT: usize = 25;
@@ -19,11 +20,29 @@ pub struct Going {
     pub since: u64,
 }
 
-/// The window of its own a tab was taken out to (own_window.rs).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
-pub struct Own {
-    /// It has the keyboard.
-    pub front: bool,
+/// How many tabs stand side by side at most.
+pub const SIDE_BY_SIDE: usize = 3;
+
+/// The side of another tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// What stands in a tab that has no page: a window of its own, which the screen of Intentic OS puts in the tab's place
+/// (programs.rs).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Program {
+    /// Of an app that runs on this computer, in a sandbox.
+    App,
+    /// This computer, the app's own.
+    Computer,
+    /// The app's, on a folder.
+    Folder,
 }
 
 /// What the editor draws in a tab, where no site does (editor.rs): Intentic's own page, signed in as the workspace is, never
@@ -90,12 +109,21 @@ pub struct Tab {
     /// What such a page has on the bar (bar.rs).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub bar: Vec<bar::Item>,
-    /// Its page is in a window of its own, and this is where it stands on the strip meanwhile.
+    /// The tabs with the same number stand side by side, next to each other on the strip.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub window: Option<Own>,
-    /// Where that window is, or was when it was last in one.
+    pub split: Option<u32>,
+    /// Its part of the width there, against the others'; all the same where none of them says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub share: Option<f64>,
+    /// It has no page: a window stands in it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub program: Option<Program>,
+    /// That window, by the screen's number for it.
     #[serde(skip)]
-    pub frame: Option<Frame>,
+    pub window: Option<i64>,
+    /// The monitor of Intentic OS's screen it goes back to when that is there again (screen.rs).
+    #[serde(skip)]
+    pub monitor: Option<String>,
     /// It has no page now: brought back from before (session.rs), or not looked at for long (rest.rs). One is made when it is
     /// looked at.
     #[serde(skip)]
@@ -130,16 +158,39 @@ impl Tab {
         }
     }
 
+    /// The window `window`, which is called `title`.
+    pub fn standing(id: u32, program: Program, window: i64, title: &str) -> Self {
+        Tab {
+            title: Some(title.to_string()),
+            program: Some(program),
+            window: Some(window),
+            loading: false,
+            ..Tab::new(id, &format!("{}{window}", address::WINDOW))
+        }
+    }
+
+    /// Whether a site's page is what it shows, or will be: none of the editor's, and no window.
+    pub fn is_site(&self) -> bool {
+        self.drawn.is_none() && self.program.is_none()
+    }
+
     /// Whether it is where sandbox `id` itself is, and not something of it.
     pub fn is_sandbox(&self, id: &str) -> bool {
         self.drawn == Some(Drawn::Editor) && self.sandbox.as_deref() == Some(id)
     }
 }
 
+/// Whether a part of a split's width can be this one. Pure.
+fn is_share(share: f64) -> bool {
+    share.is_finite() && share > 0.0
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Tabs {
     list: Vec<Tab>,
     active: Option<u32>,
+    /// The one that was before it.
+    before: Option<u32>,
     /// Where a tab opened from the one in front goes: after the last one opened from it, as every browser stacks links.
     opened_after: Option<u32>,
     /// Closed last at the end, each with the place it had.
@@ -147,9 +198,9 @@ pub struct Tabs {
 }
 
 impl Tabs {
-    /// The tabs as they were kept, under ids of their own; the ones in windows of their own `out` again, or on the strip
-    /// where nobody asked for windows.
-    pub fn restored(kept: Kept, out: bool, mut id: impl FnMut() -> u32) -> Self {
+    /// The tabs as they were kept, under ids of their own.
+    pub fn restored(kept: Kept, mut id: impl FnMut() -> u32) -> Self {
+        let mut splits = HashMap::new();
         let list: Vec<Tab> = kept
             .tabs
             .into_iter()
@@ -163,8 +214,11 @@ impl Tabs {
                 sandbox: tab.sandbox,
                 readable: tab.reading.is_some(),
                 reading: tab.reading.map(|at| Reading { at, here: false }),
-                window: tab.out.filter(|_| out).map(|_| Own::default()),
-                frame: tab.out,
+                split: tab
+                    .split
+                    .map(|split| *splits.entry(split).or_insert_with(&mut id)),
+                share: tab.share.filter(|share| is_share(*share)),
+                monitor: tab.monitor,
                 asleep: true,
                 ..Tab::default()
             })
@@ -173,7 +227,8 @@ impl Tabs {
             list,
             ..Tabs::default()
         };
-        tabs.active = tabs.beside(kept.active);
+        tabs.settle();
+        tabs.active = tabs.near(kept.active);
         tabs
     }
 
@@ -185,25 +240,30 @@ impl Tabs {
         })
     }
 
-    /// Every tab on the strip, the ones in windows of their own among them.
+    /// Every tab on the strip.
     pub fn list(&self) -> &[Tab] {
         &self.list
     }
 
-    /// The tabs whose pages are this strip's window's own.
-    pub fn here(&self) -> impl DoubleEndedIterator<Item = &Tab> {
-        self.list.iter().filter(|tab| tab.window.is_none())
+    /// The tab at place `at` or nearest right of it, or else left.
+    fn near(&self, at: usize) -> Option<u32> {
+        let last = self.list.len().checked_sub(1)?;
+        self.list.get(at.min(last)).map(|tab| tab.id)
     }
 
-    fn is_here(&self, id: u32) -> bool {
-        self.here().any(|tab| tab.id == id)
+    /// Another in front, or none.
+    fn turn(&mut self, id: Option<u32>) {
+        if self.active != id {
+            self.before = self.active.or(self.before);
+            self.active = id;
+        }
     }
 
-    /// The tab of this window's own at place `at` or nearest right of it, or else left.
-    fn beside(&self, at: usize) -> Option<u32> {
-        let (left, right) = self.list.split_at(at.min(self.list.len()));
-        let mut near = right.iter().chain(left.iter().rev());
-        near.find(|tab| tab.window.is_none()).map(|tab| tab.id)
+    /// The one that was in front before this one, where it is still there.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub fn before(&self) -> Option<u32> {
+        self.before
+            .filter(|id| Some(*id) != self.active && self.at(*id).is_some())
     }
 
     pub fn active(&self) -> Option<u32> {
@@ -222,9 +282,41 @@ impl Tabs {
         self.list.iter_mut().for_each(does);
     }
 
-    /// How many are pinned, which are the first ones.
-    fn pinned(&self) -> usize {
-        self.list.iter().take_while(|tab| tab.pinned).count()
+    /// Whether `tab` is among the first ones: pinned, or side by side with one that is.
+    fn leads(&self, tab: &Tab) -> bool {
+        let beside = self.list.iter().filter(|other| other.split == tab.split);
+        tab.pinned || (tab.split.is_some() && beside.into_iter().any(|other| other.pinned))
+    }
+
+    /// How many those are.
+    fn leading(&self) -> usize {
+        self.list.iter().filter(|tab| self.leads(tab)).count()
+    }
+
+    /// The place after tab `id` and all that stands side by side with it.
+    fn past(&self, id: u32) -> usize {
+        let last = self.beside(id).last().and_then(|last| self.at(*last));
+        last.map_or(self.list.len(), |last| last + 1)
+    }
+
+    /// The strip as it is to be whatever was done to it: the pinned ones first, and a split of one tab is none.
+    fn settle(&mut self) {
+        let mut many: HashMap<u32, usize> = HashMap::new();
+        for split in self.list.iter().filter_map(|tab| tab.split) {
+            *many.entry(split).or_default() += 1;
+        }
+        for tab in &mut self.list {
+            if tab.split.is_none_or(|split| many[&split] < 2) {
+                (tab.split, tab.share) = (None, None);
+            }
+        }
+        let leads: HashSet<u32> = self
+            .list
+            .iter()
+            .filter(|tab| self.leads(tab))
+            .map(|tab| tab.id)
+            .collect();
+        self.list.sort_by_key(|tab| !leads.contains(&tab.id));
     }
 
     fn at(&self, id: u32) -> Option<usize> {
@@ -234,7 +326,7 @@ impl Tabs {
     /// A tab opened by the person: at the strip's end, in front.
     pub fn open(&mut self, tab: Tab) {
         self.opened_after = None;
-        self.active = Some(tab.id);
+        self.turn(Some(tab.id));
         self.list.push(tab);
     }
 
@@ -255,7 +347,7 @@ impl Tabs {
         id
     }
 
-    /// The tab sandbox `id` is in, in a window of its own or not; for none, the one with a page of the person's own.
+    /// The tab sandbox `id` is in; for none, the one with a page of the person's own.
     pub fn editor_on(&self, sandbox: Option<&str>) -> Option<&Tab> {
         self.list.iter().find(|tab| match sandbox {
             Some(id) => tab.is_sandbox(id),
@@ -280,8 +372,9 @@ impl Tabs {
             .filter(|last| *last > home)
             .unwrap_or(home);
         let id = tab.id;
-        // A pinned page's links open after every pinned tab, never among them.
-        self.list.insert((after + 1).max(self.pinned()), tab);
+        // Never between two that stand side by side, and a pinned page's links after every pinned tab.
+        let after = self.past(self.list[after].id);
+        self.list.insert(after.max(self.leading()), tab);
         self.opened_after = Some(id);
         if front {
             self.select(id);
@@ -293,26 +386,28 @@ impl Tabs {
         let Some(at) = self.at(id) else {
             return false;
         };
-        for held in [&mut self.active, &mut self.opened_after] {
+        for held in [&mut self.active, &mut self.before, &mut self.opened_after] {
             if *held == Some(id) {
                 *held = Some(tab.id);
             }
         }
+        let was = &self.list[at];
         self.list[at] = Tab {
-            pinned: self.list[at].pinned,
+            pinned: was.pinned,
+            split: was.split,
+            share: was.share,
             ..tab
         };
         true
     }
 
     /// The files dropped on tab `on`, or with no tab in front, on the strip: one tab each, side by side, the first in front
-    /// and the others not read until they are looked at. A new tab takes the first of them itself, unless it is in a window
-    /// of its own.
+    /// and the others not read until they are looked at. A new tab takes the first of them itself.
     pub fn dropped(&mut self, on: Option<u32>, tabs: Vec<Tab>) {
         let mut beside = on.filter(|id| self.at(*id).is_some());
         for (nth, tab) in tabs.into_iter().enumerate() {
             let id = tab.id;
-            let is_new = |tab: &Tab| tab.url.is_empty() && tab.window.is_none();
+            let is_new = |tab: &Tab| tab.url.is_empty();
             match beside {
                 Some(new) if nth == 0 && self.get(new).is_some_and(is_new) => {
                     self.swap(new, tab);
@@ -325,108 +420,186 @@ impl Tabs {
         }
     }
 
-    /// Not one in a window of its own, which is that window's to bring to the front.
     pub fn select(&mut self, id: u32) -> bool {
-        if !self.is_here(id) {
+        if self.at(id).is_none() {
             return false;
         }
         if self.active != Some(id) {
-            self.active = Some(id);
+            self.turn(Some(id));
             self.opened_after = None;
         }
         true
     }
 
-    /// Takes the tab away and puts its right-hand neighbour in front, or the left one at the strip's end.
-    pub fn close(&mut self, id: u32) -> Option<Tab> {
+    /// Takes tab `id` off the strip. In front of it now, if it was: what stood beside it, or its right-hand neighbour, or the
+    /// left one at the strip's end.
+    fn remove(&mut self, id: u32) -> Option<(usize, Tab)> {
         let at = self.at(id)?;
+        let beside = self.beside(id);
         let tab = self.list.remove(at);
-        if !tab.url.is_empty() {
+        if self.active == Some(id) {
+            let own = beside.iter().position(|other| *other == id).unwrap_or(0);
+            let next = beside
+                .get(own + 1)
+                .or(own.checked_sub(1).map(|left| &beside[left]));
+            self.active = next.copied().or_else(|| self.near(at));
+        }
+        for held in [&mut self.before, &mut self.opened_after] {
+            *held = held.filter(|held| *held != id);
+        }
+        self.settle();
+        Some((at, tab))
+    }
+
+    /// Takes the tab away, to be brought back where it had a page.
+    pub fn close(&mut self, id: u32) -> Option<Tab> {
+        let (at, tab) = self.remove(id)?;
+        if !tab.url.is_empty() && tab.program.is_none() {
             self.closed.push((at, tab.clone()));
             if self.closed.len() > CLOSED_KEPT {
                 self.closed.remove(0);
             }
         }
-        if self.active == Some(id) {
-            self.active = self.beside(at);
-        }
-        if self.opened_after == Some(id) {
-            self.opened_after = None;
-        }
         Some(tab)
     }
 
-    /* A TAB IN A WINDOW OF ITS OWN keeps its place here, which its page has left. */
+    /* TO ANOTHER WINDOW'S STRIP: a tab is on one strip and no other. */
 
-    /// Tab `id` for a window of its own, whose place here it keeps; its neighbour is in front if it was. None where it is
-    /// out already.
-    pub fn take_out(&mut self, id: u32) -> Option<Tab> {
-        let at = self.at(id).filter(|at| self.list[*at].window.is_none())?;
-        let tab = self.list[at].clone();
-        self.list[at].window = Some(Own::default());
-        if self.active == Some(id) {
-            self.active = self.beside(at);
-        }
-        Some(tab)
+    /// Tab `id` for another strip.
+    pub fn take(&mut self, id: u32) -> Option<Tab> {
+        self.remove(id).map(|(_, tab)| tab)
     }
 
-    /// `tab` back from its window, where it stood or at `to`, and in front. A new tab that stands here alone goes: it was
-    /// only there so that something was.
-    pub fn put_back(&mut self, tab: Tab, to: Option<usize>) {
+    /// `tab` from another strip, at place `to` or the end, and in front. A new tab that stands here alone goes: it was only
+    /// there so that something was.
+    pub fn arrive(&mut self, tab: Tab, to: Option<usize>) {
         let id = tab.id;
-        let is_new = |tab: &Tab| tab.url.is_empty();
-        if self.here().count() == 1 && self.here().all(is_new) {
-            self.list
-                .retain(|tab| tab.window.is_some() || !tab.url.is_empty());
+        if self.list.len() == 1 && self.list[0].url.is_empty() {
+            self.list.clear();
+            self.active = None;
         }
-        match self.at(id) {
-            Some(at) => {
-                self.list[at] = Tab {
-                    window: None,
-                    pinned: self.list[at].pinned,
-                    ..tab
-                }
-            }
-            None => self.put(
-                self.list.len(),
-                Tab {
-                    window: None,
-                    ..tab
-                },
-            ),
-        }
-        if let Some(to) = to {
-            self.move_to(id, to);
-        }
+        let tab = Tab {
+            split: None,
+            share: None,
+            ..tab
+        };
+        self.put(to.unwrap_or(self.list.len()), vec![tab]);
         self.select(id);
     }
 
-    /// `tab`, as the window it is in has it, at its place here. Whether that is another than was known.
-    pub fn mirror(&mut self, tab: &Tab, own: Own) -> bool {
-        let Some(held) = self.get_mut(tab.id).filter(|held| held.window.is_some()) else {
+    /// All of them, for the strip of another monitor while monitor `of` is gone: the pages, and none of the new tabs.
+    pub fn leave(self, of: Option<String>) -> Vec<Tab> {
+        let pages = self.list.into_iter().filter(|tab| !tab.url.is_empty());
+        let of = |tab: Tab| Tab {
+            monitor: tab.monitor.or_else(|| of.clone()),
+            ..tab
+        };
+        pages.map(of).collect()
+    }
+
+    /// `tabs` at the strip's end, side by side as they were, behind what is in front.
+    pub fn join_end(&mut self, tabs: Vec<Tab>) {
+        self.active = self.active.or(tabs.first().map(|tab| tab.id));
+        self.list.extend(tabs);
+        self.settle();
+    }
+
+    /// Takes off the strip the tabs that are of `monitor`, which is there again.
+    pub fn of_monitor(&mut self, monitor: &str) -> Vec<Tab> {
+        let is_its = |tab: &&Tab| tab.monitor.as_deref() == Some(monitor);
+        let ids: Vec<u32> = self.list.iter().filter(is_its).map(|tab| tab.id).collect();
+        let its: Vec<Tab> = ids
+            .iter()
+            .filter_map(|id| self.get(*id).cloned())
+            .map(|tab| Tab {
+                monitor: None,
+                ..tab
+            })
+            .collect();
+        for id in ids {
+            self.remove(id);
+        }
+        its
+    }
+
+    /// The new tabs go: they were only there so that something was.
+    pub fn drop_new(&mut self) {
+        self.list.retain(|tab| !tab.url.is_empty());
+        self.active = self.active.filter(|id| self.at(*id).is_some());
+    }
+
+    /* SIDE BY SIDE. */
+
+    /// The tabs that stand side by side with tab `id`, itself among them, left to right: itself alone in no split.
+    pub fn beside(&self, id: u32) -> Vec<u32> {
+        let split = self.get(id).and_then(|tab| tab.split);
+        let is_its = |tab: &&Tab| tab.id == id || (split.is_some() && tab.split == split);
+        self.list.iter().filter(is_its).map(|tab| tab.id).collect()
+    }
+
+    /// What is in front, left to right, each with its part of the width: one tab, or the split that one is in.
+    pub fn panes(&self) -> Vec<(u32, f64)> {
+        let front = self.active.map_or_else(Vec::new, |id| self.beside(id));
+        let share = |id: u32| self.get(id).and_then(|tab| tab.share).unwrap_or(1.0);
+        front.into_iter().map(|id| (id, share(id))).collect()
+    }
+
+    /// Puts tab `id` at the `side` of tab `by`, side by side with it from now on, as split `split` where that is in none. All
+    /// of one width again, unless it only changes places there. Whether it is there: a split has only so much room.
+    pub fn join(&mut self, id: u32, by: u32, side: Side, split: u32) -> bool {
+        let (Some(at), Some(there)) = (self.at(id), self.get(by).map(|by| by.split)) else {
             return false;
         };
-        let now = Tab {
-            window: Some(own),
-            pinned: held.pinned,
-            ..tab.clone()
+        let is_in = there.is_some() && self.list[at].split == there;
+        if id == by || (!is_in && self.beside(by).len() >= SIDE_BY_SIDE) {
+            return false;
+        }
+        let split = there.unwrap_or(split);
+        let mut tab = self.list.remove(at);
+        tab.split = Some(split);
+        let Some(by) = self.at(by) else {
+            return false;
         };
-        let moved = *held != now;
-        *held = now;
-        moved
+        self.list[by].split = Some(split);
+        self.list.insert(by + usize::from(side == Side::Right), tab);
+        if !is_in {
+            self.even(split);
+        }
+        self.settle();
+        self.select(id);
+        true
     }
 
-    /// A tab whose window was another strip's, at this one's end.
-    pub fn stand_in(&mut self, tab: Tab) {
-        self.list.push(Tab {
-            window: Some(Own::default()),
-            ..tab
-        });
+    /// Tab `id` out of its split, right after it. Whether it was in one.
+    pub fn part(&mut self, id: u32) -> bool {
+        let Some((at, split)) = self.at(id).and_then(|at| Some((at, self.list[at].split?))) else {
+            return false;
+        };
+        let past = self.past(id) - 1;
+        let tab = Tab {
+            split: None,
+            share: None,
+            ..self.list.remove(at)
+        };
+        self.list.insert(past, tab);
+        self.even(split);
+        self.settle();
+        true
     }
 
-    /// This strip goes, and the tabs in windows of their own stay in those.
-    pub fn let_go(&mut self) {
-        self.list.retain(|tab| tab.window.is_none());
+    /// Every tab of `split` as wide as the others.
+    fn even(&mut self, split: u32) {
+        let its = self.list.iter_mut().filter(|tab| tab.split == Some(split));
+        its.for_each(|tab| tab.share = None);
+    }
+
+    /// How the width of a split is shared out from now on.
+    pub fn share(&mut self, shares: &[(u32, f64)]) {
+        for (id, share) in shares.iter().filter(|(_, share)| is_share(*share)) {
+            if let Some(tab) = self.get_mut(*id).filter(|tab| tab.split.is_some()) {
+                tab.share = Some(*share);
+            }
+        }
     }
 
     /// The closed tabs, newest first: what Reopen offers by name.
@@ -457,53 +630,69 @@ impl Tabs {
             pinned: was.pinned,
             drawn: was.drawn,
             sandbox: was.sandbox,
-            frame: was.frame,
             loading: was.drawn.is_none(),
             ..Tab::new(id, &was.url)
         };
-        self.put(at, tab);
-        self.active = Some(id);
+        self.put(at, vec![tab]);
+        self.turn(Some(id));
         Some(was.id)
     }
 
-    /// `tab` at place `at` of the strip, or as near to it as its own kind goes: the pinned ones first.
-    fn put(&mut self, at: usize, tab: Tab) {
-        let pinned = self.pinned();
-        let at = if tab.pinned {
-            at.min(pinned)
+    /// `tabs`, one or a whole split, at place `at` of the strip, or as near to it as they go: the pinned ones first, and
+    /// nothing between two that stand side by side.
+    fn put(&mut self, at: usize, tabs: Vec<Tab>) {
+        let leading = self.leading();
+        let at = if tabs.iter().any(|tab| tab.pinned) {
+            at.min(leading)
         } else {
-            at.clamp(pinned, self.list.len())
+            at.clamp(leading, self.list.len())
         };
-        self.list.insert(at, tab);
+        let left = at.checked_sub(1).map(|left| &self.list[left]);
+        let splits = |tab: &Tab| {
+            let right = self.list.get(at);
+            tab.split.is_some() && right.is_some_and(|right| right.split == tab.split)
+        };
+        let at = match left {
+            Some(left) if splits(left) => self.past(left.id),
+            _ => at,
+        };
+        self.list.splice(at..at, tabs);
     }
 
+    /// Tab `id`, with all that stands side by side with it, to place `to` of the strip without them.
     pub fn move_to(&mut self, id: u32, to: usize) {
-        if let Some(at) = self.at(id) {
-            let tab = self.list.remove(at);
-            self.put(to, tab);
-        }
+        let moved = self.beside(id);
+        let (tabs, rest) = std::mem::take(&mut self.list)
+            .into_iter()
+            .partition(|tab| moved.contains(&tab.id));
+        self.list = rest;
+        self.put(to, tabs);
     }
 
-    /// Pinned after the ones pinned before it; let go, it is the first of the rest. A new tab has nothing to pin.
+    /// Pinned after the ones pinned before it; let go, it is the first of the rest. One in a split takes that along. A new
+    /// tab has nothing to pin, nor has a window that is gone with the program it is of.
     pub fn pin(&mut self, id: u32, pinned: bool) {
-        let Some(at) = self
-            .at(id)
-            .filter(|at| self.list[*at].pinned != pinned && !self.list[*at].url.is_empty())
-        else {
+        let may =
+            |tab: &&mut Tab| tab.pinned != pinned && !tab.url.is_empty() && tab.program.is_none();
+        let Some(tab) = self.get_mut(id).filter(may) else {
             return;
         };
-        let mut tab = self.list.remove(at);
         tab.pinned = pinned;
-        self.put(self.pinned(), tab);
+        let moved = self.beside(id);
+        let (tabs, rest) = std::mem::take(&mut self.list)
+            .into_iter()
+            .partition(|tab| moved.contains(&tab.id));
+        self.list = rest;
+        self.put(self.leading(), tabs);
     }
 
-    /// The tab `step` places along from the one in front, round the ends, past those in windows of their own.
+    /// The tab `step` places along from the one in front, round the ends.
     pub fn along(&self, step: isize) -> Option<u32> {
-        let here: Vec<u32> = self.here().map(|tab| tab.id).collect();
-        let at = here.iter().position(|id| Some(*id) == self.active)?;
-        let count = isize::try_from(here.len()).ok()?;
+        let at = self.at(self.active?)?;
+        let count = isize::try_from(self.list.len()).ok()?;
         let next = (isize::try_from(at).ok()? + step).rem_euclid(count);
-        here.get(usize::try_from(next).ok()?).copied()
+        let next = self.list.get(usize::try_from(next).ok()?);
+        next.map(|tab| tab.id)
     }
 
     /// Ctrl+1…8 by place, and Ctrl+9 the last one, however many there are.
@@ -567,15 +756,6 @@ mod tests {
         assert_eq!(
             (ids(&tabs), tabs.active()),
             (vec![1, 4, 5, 6, 2, 3, 8, 9, 10], Some(8))
-        );
-        // One in a window of its own keeps its place, and that window its page.
-        let mut out = three();
-        out.open(Tab::new(4, ""));
-        out.take_out(4);
-        out.dropped(Some(4), files(5));
-        assert_eq!(
-            (ids(&out), out.active()),
-            (vec![1, 2, 3, 4, 5, 6, 7], Some(5))
         );
         let mut none = Tabs::default();
         none.dropped(None, files(1));
@@ -686,7 +866,7 @@ mod tests {
         let stands = Stands::default();
         let kept = tabs.kept(&stands).unwrap();
         let mut next = 20;
-        let back = Tabs::restored(kept.clone(), true, || {
+        let back = Tabs::restored(kept.clone(), || {
             next += 1;
             next
         });
@@ -717,63 +897,165 @@ mod tests {
         assert_eq!(Tabs::default().along(1), None);
     }
 
-    #[test]
-    fn a_tab_taken_out_keeps_its_place_and_is_passed_over_until_it_is_back() {
+    /// Five tabs, 2 and 3 of them side by side, and 3 in front.
+    fn split() -> Tabs {
         let mut tabs = three();
+        tabs.open(Tab::new(4, "https://4.test/"));
+        tabs.open(Tab::new(5, "https://5.test/"));
+        assert!(tabs.join(3, 2, Side::Right, 90));
+        tabs
+    }
+
+    fn front(tabs: &Tabs) -> Vec<u32> {
+        tabs.panes().into_iter().map(|(id, _)| id).collect()
+    }
+
+    #[test]
+    fn two_tabs_side_by_side_are_in_front_together_and_the_one_moved_there_has_the_bar() {
+        let mut tabs = split();
+        assert_eq!(
+            (ids(&tabs), front(&tabs)),
+            (vec![1, 2, 3, 4, 5], vec![2, 3])
+        );
+        assert_eq!(tabs.active(), Some(3));
+        // Either of them brings both.
+        tabs.select(5);
+        assert_eq!(front(&tabs), vec![5]);
         tabs.select(2);
-        let out = tabs.take_out(2).unwrap();
-        assert!(out.window.is_none(), "the window it goes to has it whole");
-        assert_eq!((ids(&tabs), tabs.active()), (vec![1, 2, 3], Some(3)));
-        assert_eq!(tabs.take_out(2), None, "out already");
-        assert!(!tabs.select(2));
-        assert_eq!((tabs.along(1), tabs.along(-1)), (Some(1), Some(1)));
-        assert_eq!(tabs.nth(2), Some(2), "its place is still counted");
-        // What it comes to in its window is seen here, and what it is on the strip stays.
-        let moved = Tab {
-            title: Some("Read".into()),
-            ..out.clone()
-        };
-        tabs.pin(2, true);
-        assert!(tabs.mirror(&moved, Own { front: true }));
-        assert!(!tabs.mirror(&moved, Own { front: true }));
-        assert!(tabs
-            .get(2)
-            .is_some_and(|tab| tab.pinned && tab.window == Some(Own { front: true })));
-        assert!(!tabs.mirror(&Tab::new(1, "https://x.test/"), Own::default()));
-        tabs.pin(2, false);
-        tabs.put_back(moved, Some(2));
-        assert_eq!((ids(&tabs), tabs.active()), (vec![1, 3, 2], Some(2)));
-        assert!(tabs.get(2).is_some_and(|tab| tab.window.is_none()));
+        assert_eq!((front(&tabs), tabs.active()), (vec![2, 3], Some(2)));
+        // One from the far end, on the left of the first.
+        assert!(tabs.join(5, 2, Side::Left, 91));
+        assert_eq!(
+            (ids(&tabs), front(&tabs)),
+            (vec![1, 5, 2, 3, 4], vec![5, 2, 3])
+        );
+        // There is no room for a fourth, but to change places there is.
+        assert!(!tabs.join(1, 5, Side::Left, 92));
+        assert!(!tabs.join(5, 5, Side::Left, 92));
+        assert!(tabs.join(5, 3, Side::Right, 92));
+        assert_eq!(front(&tabs), vec![2, 3, 5]);
+        assert!(!tabs.join(9, 1, Side::Left, 93), "gone meanwhile");
     }
 
     #[test]
-    fn the_last_tab_taken_out_leaves_nothing_in_front_and_its_stand_in_goes_as_it_comes_back() {
-        let mut tabs = Tabs::default();
-        tabs.open(Tab::new(1, "https://1.test/"));
-        let out = tabs.take_out(1).unwrap();
-        assert_eq!(tabs.active(), None);
-        tabs.open(Tab::new(2, ""));
-        tabs.put_back(out.clone(), None);
-        assert_eq!((ids(&tabs), tabs.active()), (vec![1], Some(1)));
-        // Back on a strip that never had it, whose own page stays.
-        let mut other = three();
-        other.close(1);
-        other.put_back(out, None);
-        assert_eq!((ids(&other), other.active()), (vec![2, 3, 1], Some(1)));
+    fn a_split_gives_up_a_tab_and_is_none_with_one_left() {
+        let mut tabs = split();
+        tabs.select(2);
+        assert!(tabs.part(2));
+        assert_eq!((ids(&tabs), front(&tabs)), (vec![1, 3, 2, 4, 5], vec![2]));
+        assert!(tabs.list().iter().all(|tab| tab.split.is_none()));
+        assert!(!tabs.part(2), "in none");
+        // The one beside it stays in front as one of them is closed.
+        let mut tabs = split();
+        tabs.close(3);
+        assert_eq!((front(&tabs), tabs.active()), (vec![2], Some(2)));
+        assert_eq!(tabs.reopen(None, 8), Some(3));
+        assert_eq!((ids(&tabs), front(&tabs)), (vec![1, 2, 8, 4, 5], vec![8]));
     }
 
     #[test]
-    fn closing_a_tab_in_a_window_of_its_own_is_undone_as_any_other() {
+    fn a_split_is_moved_whole_and_nothing_comes_between_its_tabs() {
+        let mut tabs = split();
+        tabs.move_to(3, 0);
+        assert_eq!(ids(&tabs), vec![2, 3, 1, 4, 5]);
+        tabs.move_to(5, 1);
+        assert_eq!(ids(&tabs), vec![2, 3, 5, 1, 4]);
+        // Nor does what a page in it opens, or one that is brought from another strip.
+        tabs.open_from(2, Tab::new(6, "https://6.test/"), false);
+        assert_eq!(ids(&tabs), vec![2, 3, 6, 5, 1, 4]);
+        tabs.arrive(Tab::new(7, "https://7.test/"), Some(1));
+        assert_eq!(ids(&tabs), vec![2, 3, 7, 6, 5, 1, 4]);
+        // The keyboard stops at each of them.
+        tabs.select(2);
+        assert_eq!(tabs.along(1), Some(3));
+    }
+
+    #[test]
+    fn a_split_with_a_pinned_tab_stands_among_the_pinned_ones() {
+        let mut tabs = split();
+        tabs.pin(5, true);
+        tabs.pin(3, true);
+        assert_eq!(ids(&tabs), vec![5, 2, 3, 1, 4]);
+        tabs.move_to(1, 0);
+        assert_eq!(ids(&tabs), vec![5, 2, 3, 1, 4]);
+        // Out of it, the other is one of the rest again; and a pinned one that joins an unpinned takes it along.
+        tabs.part(2);
+        assert_eq!(ids(&tabs), vec![5, 3, 2, 1, 4]);
+        assert!(tabs.join(5, 4, Side::Right, 91));
+        assert_eq!(ids(&tabs), vec![3, 4, 5, 2, 1]);
+        tabs.pin(5, false);
+        assert_eq!(ids(&tabs), vec![3, 4, 5, 2, 1]);
+    }
+
+    #[test]
+    fn a_split_shares_its_width_as_it_is_told_until_another_joins() {
+        let mut tabs = split();
+        tabs.share(&[(2, 2.0), (3, 1.0), (1, 4.0), (3, f64::NAN), (2, -1.0)]);
+        assert_eq!(tabs.panes(), vec![(2, 2.0), (3, 1.0)]);
+        assert_eq!(tabs.get(1).and_then(|tab| tab.share), None, "in no split");
+        tabs.join(3, 2, Side::Left, 90);
+        assert_eq!(tabs.panes(), vec![(3, 1.0), (2, 2.0)]);
+        // Kept with it, under a number of its own.
+        let stands = Stands::default();
+        let kept = tabs.kept(&stands).unwrap();
+        let mut next = 100;
+        let back = Tabs::restored(kept, || {
+            next += 1;
+            next
+        });
+        assert_eq!(front(&back).len(), 2);
+        assert_eq!(back.panes()[1].1, 2.0);
+        assert_ne!(back.list()[1].split, Some(90));
+        tabs.join(1, 2, Side::Right, 90);
+        assert_eq!(tabs.panes(), vec![(3, 1.0), (2, 1.0), (1, 1.0)]);
+    }
+
+    #[test]
+    fn a_page_in_a_tabs_place_stands_beside_what_that_one_did() {
+        let mut tabs = split();
+        assert!(tabs.swap(3, Tab::new(9, "file:///a.pdf")));
+        assert_eq!(front(&tabs), vec![2, 9]);
+    }
+
+    #[test]
+    fn a_tab_goes_to_another_strip_and_is_on_that_one_alone() {
+        let (mut from, mut to) = (split(), Tabs::default());
+        to.open(Tab::new(20, ""));
+        let moved = from.take(3).unwrap();
+        to.arrive(moved, None);
+        assert_eq!((ids(&from), front(&from)), (vec![1, 2, 4, 5], vec![2]));
+        assert_eq!(
+            (ids(&to), front(&to)),
+            (vec![3], vec![3]),
+            "in the new tab's place"
+        );
+        assert_eq!(from.reopen(None, 9), None, "it is not closed");
+        assert!(from.take(3).is_none());
+    }
+
+    #[test]
+    fn the_tab_that_was_in_front_before_is_known_while_it_is_there() {
         let mut tabs = three();
-        tabs.take_out(1);
+        tabs.select(1);
+        assert_eq!(tabs.before(), Some(3));
+        tabs.select(3);
+        assert_eq!(tabs.before(), Some(1));
         tabs.close(1);
-        assert_eq!((ids(&tabs), tabs.active()), (vec![2, 3], Some(3)));
-        assert_eq!(tabs.reopen(None, 5), Some(1));
-        assert_eq!(ids(&tabs), vec![5, 2, 3]);
-        assert!(tabs.get(5).is_some_and(|tab| tab.window.is_none()));
-        tabs.take_out(2);
-        tabs.let_go();
-        assert_eq!(ids(&tabs), vec![5, 3]);
+        assert_eq!(tabs.before(), None);
+    }
+
+    #[test]
+    fn what_a_window_stands_in_is_neither_kept_nor_brought_back() {
+        let mut tabs = three();
+        tabs.open(Tab::standing(4, Program::App, 41, "Blender"));
+        assert_eq!(
+            tabs.get(4).and_then(|tab| tab.title.as_deref()),
+            Some("Blender")
+        );
+        let kept = tabs.kept(&Stands::default()).unwrap();
+        assert_eq!((kept.tabs.len(), kept.active), (3, 2));
+        tabs.close(4);
+        assert_eq!(tabs.closed(), Vec::new());
     }
 
     #[test]

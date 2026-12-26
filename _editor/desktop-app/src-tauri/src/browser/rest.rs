@@ -81,7 +81,7 @@ async fn watch(app: AppHandle) {
 fn is_any_behind(app: &AppHandle) -> bool {
     let browser = app.state::<Browser>();
     let hosts = browser.hosts();
-    let is_any = |host: &Host| host.tabs.here().any(|tab| is_behind(host, tab));
+    let is_any = |host: &Host| host.tabs.list().iter().any(|tab| is_behind(host, tab));
     hosts.values().any(is_any)
 }
 
@@ -91,7 +91,7 @@ fn behind(app: &AppHandle) -> Vec<u32> {
     let hosts = browser.hosts();
     hosts
         .values()
-        .flat_map(|host| host.tabs.here().filter(|tab| may_rest(host, tab)))
+        .flat_map(|host| host.tabs.list().iter().filter(|tab| may_rest(host, tab)))
         .map(|tab| tab.id)
         .collect()
 }
@@ -100,7 +100,7 @@ fn behind(app: &AppHandle) -> Vec<u32> {
 fn is_behind(host: &Host, tab: &Tab) -> bool {
     // Read as a document, it is not the page that is looked at (reading.rs).
     let is_seen = tab.reading.is_none()
-        && (host.tab() == Some(tab.id) || host.stage.shows(tab.id) || host.stage.waits_for(tab.id));
+        && (host.shows(tab.id) || host.stage.shows(tab.id) || host.stage.waits_for(tab.id));
     // A private window's page holds the session.
     !is_seen && !tab.asleep && host.private.is_none() && address::web(&tab.url).is_some()
 }

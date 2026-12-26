@@ -84,9 +84,13 @@ export interface LocalBrowserTab {
     readonly sandbox?: string;
     /** What its page has on the bar. */
     readonly bar?: readonly LocalBrowserBarItem[];
-    /** It is in a window of its own (its browser/own_window.rs), and stands on the strip as out; `front`: that window has the
-     *  keyboard. */
-    readonly window?: { readonly front: boolean };
+    /** Tabs with the same number stand side by side: two or three of them, next to each other on the strip, left to right. */
+    readonly split?: number;
+    /** Its part of the width against theirs; 1 when not said. */
+    readonly share?: number;
+    /** It has no page: what fills its place is a window the screen of Intentic OS puts there (its shell/programs.rs), an `app`
+     *  of a sandbox on this computer, This `computer` itself, or a `folder`'s. Its address names nothing to go to. */
+    readonly program?: `app` | `computer` | `folder`;
 }
 
 /** What a document is made of, as its page or its site gave it: text, of which nothing runs. */
@@ -97,32 +101,20 @@ export interface LocalBrowserSource {
     readonly text: string;
 }
 
-/** Where the pointer is, in this page's pixels, of which it is `viewport` wide. */
+/** Where the pointer is, in this page's pixels, of which it is `viewport` wide: outside of it too, while a button held keeps
+ *  the pointer this page's. */
 export interface LocalBrowserPointer {
     readonly x: number;
     readonly y: number;
     readonly viewport: number;
 }
 
-/** What a drag of tab `id` off the strip says to the app, whose window for it follows the pointer until it is let go. */
-export type LocalBrowserCarry =
-    /** `grip`: where in that window the pointer holds it, from its corner. */
-    | { readonly do: `lift`; readonly id: number; readonly at: LocalBrowserPointer; readonly grip: readonly [number, number] }
-    /** `over`: over the strip again, where it is a tab among the others and no window is seen. */
-    | { readonly do: `move`; readonly at: LocalBrowserPointer; readonly over: boolean }
-    /** Let go: a window where it is, or, over the strip, back at place `to` of the tabs. */
-    | { readonly do: `drop`; readonly to?: number }
-    | { readonly do: `cancel` };
-
-/** The window of a tab's own, dragged back by its bar over this strip. */
-export interface LocalBrowserDocking {
-    /** The tab in it. */
-    readonly id: number;
-    /** How far along this page the pointer is, of `viewport`. */
-    readonly x: number;
-    readonly viewport: number;
-    /** `over` the strip, `left` it again, or `dropped` there: put it back where it stands now. */
-    readonly now: `over` | `left` | `dropped`;
+/** Another strip a tab can go to: a window's of this browser's, or, on Intentic OS, the one on another monitor. */
+export interface LocalBrowserStripElsewhere {
+    readonly id: string;
+    /** What is in front there, or the monitor. */
+    readonly name: string;
+    readonly monitor?: boolean;
 }
 
 /** What the page in front asks to use of this computer, until the reader answers. */
@@ -250,10 +242,11 @@ export interface LocalBrowserExtension {
 
 export interface LocalBrowserState {
     readonly tabs: readonly LocalBrowserTab[];
-    /** The tab in front. */
+    /** The tab in front: of those side by side, the one the address bar is about and the keyboard is in. */
     readonly active: number | null;
-    /** The tab whose page is on screen in its place; what this page drew there is to be seen until it is. */
-    readonly laid?: number | null;
+    /** The tabs whose pages are on screen in their places; what this page drew there is to be seen until they are. Never one of
+     *  a `program`. */
+    readonly laid: readonly number[];
     /** The colour the page in front comes on, where it is to be shown in the dark. */
     readonly ground?: string | null;
     /** Closed tabs, newest first, under the ids they had. */
@@ -263,26 +256,17 @@ export interface LocalBrowserState {
     readonly dark?: LocalBrowserDark;
     readonly blocker?: LocalBrowserBlocker;
     readonly asking?: LocalBrowserAsking | null;
-    /** This window has no strip: it is that of one tab taken out of another's. */
-    readonly own?: boolean;
     /** This window is Intentic OS's screen, and its strip the bar of it: it is neither closed nor moved (its browser/screen.rs). */
     readonly screen?: boolean;
-    /** The windows of the apps that run on this computer. */
-    readonly native?: readonly LocalBrowserNative[];
-}
-
-/** A window an app of a sandbox on this computer drew itself (its browser/native.rs): no page is in it. */
-export interface LocalBrowserNative {
-    readonly window: number;
-    /** Its sandbox, where the person's list has it. */
-    readonly sandbox?: string;
-    readonly name: string;
-    /** It has the keyboard. */
-    readonly front: boolean;
+    /** The other strips a tab can go to. */
+    readonly windows?: readonly LocalBrowserStripElsewhere[];
+    /** On Intentic OS, how many private tabs there are; with none, nothing private is open. */
+    readonly privateTabs?: number;
 }
 
 export type LocalBrowserAct =
-    | { readonly do: `open`; readonly url?: string }
+    /** Beside tab `beside`, in its split, or by itself. */
+    | { readonly do: `open`; readonly url?: string; readonly beside?: number }
     | { readonly do: `close` | `select` | `back` | `forward` | `reload` | `stop`; readonly id: number }
     | { readonly do: `navigate`; readonly id: number; readonly url: string }
     | { readonly do: `move`; readonly id: number; readonly to: number }
@@ -301,10 +285,18 @@ export type LocalBrowserAct =
     | { readonly do: `sandbox`; readonly path: string }
     /** What tab `id`'s page has on the bar was pressed. */
     | { readonly do: `bar`; readonly id: number; readonly item: string }
-    | { readonly do: `takeOut`; readonly id: number }
-    /** With no tab said, the one whose window this is; with no place, where it stood. */
-    | { readonly do: `putBack`; readonly id?: number; readonly to?: number }
-    | { readonly do: `raiseNative` | `closeNative`; readonly window: number };
+    /** Tab `id` to that side of tab `by`, or of the one in front; within one split, to another place in it. */
+    | { readonly do: `beside`; readonly id: number; readonly by?: number; readonly side: LocalBrowserSide }
+    /** Out of its split, right after it. */
+    | { readonly do: `part`; readonly id: number }
+    /** How the width is shared between the tabs of a split, each by its part. */
+    | { readonly do: `share`; readonly shares: readonly (readonly [id: number, share: number])[] }
+    /** To the strip `window`; to whichever is under the pointer `at`, or a new window there; or, with neither, a new window. */
+    | { readonly do: `toWindow`; readonly id: number; readonly window?: string; readonly at?: LocalBrowserPointer }
+    /** On Intentic OS, to the private tabs, or back from them. */
+    | { readonly do: `private` };
+
+export type LocalBrowserSide = `left` | `right`;
 
 /** One of the person's sandboxes, as a new tab and the strip draw it. */
 export interface LocalBrowserListed {
@@ -347,7 +339,7 @@ export interface LocalBrowserRoster {
     readonly sandboxes: readonly LocalBrowserListed[];
 }
 
-/** The rectangle left for the page in front, in this page's CSS pixels. */
+/** The rectangle left for what is in front, however many tabs that is, in this page's CSS pixels. */
 export interface LocalBrowserPlace {
     readonly x: number;
     readonly y: number;
@@ -394,9 +386,6 @@ export interface LocalBrowserHost {
     onState(listener: (state: LocalBrowserState) => void): () => void;
     onWanted(listener: (what: LocalBrowserWanted) => void): () => void;
     act(act: LocalBrowserAct): Promise<void>;
-    /** A tab dragged off the strip, each step of it as it comes. */
-    carry(step: LocalBrowserCarry): Promise<void>;
-    onDocking(listener: (docking: LocalBrowserDocking) => void): () => void;
     /** Opens each of what was just let go on this page in a tab: files, folders, archives. Said in the drop's own event. */
     drop(files: FileList): void;
     /** Files are over this page, or no longer, where its own events do not say so and the app opens them by itself. */
@@ -406,11 +395,12 @@ export interface LocalBrowserHost {
     /** The tabs of the browser's other windows. Selected, one is brought to the front there. */
     elsewhere(): Promise<readonly LocalBrowserTab[]>;
     onRoster(listener: (roster: LocalBrowserRoster) => void): () => void;
-    /** Where the page in front is laid, less the parts something of this page's lies over; nowhere while this page draws
-     *  there itself. `tab` is the one this page had in front as it said so. */
-    place(place: LocalBrowserPlace | undefined, cuts: readonly LocalBrowserCut[], tab: number | undefined): Promise<void>;
-    /** The page in front as it looks now, drawn in its place under a dialog that takes the whole window. */
-    picture(): Promise<Blob | undefined>;
+    /** Where what is in front is laid, less the parts something of this page's lies over; nowhere once this page goes. `tabs` are
+     *  the ones side by side there as this page had them, each in its part of it (split/splitLayout.ts), and `own` those of them
+     *  this page draws itself, or has drawn a picture of. */
+    place(place: LocalBrowserPlace | undefined, cuts: readonly LocalBrowserCut[], tabs: readonly number[], own: readonly number[]): Promise<void>;
+    /** What tab `id` shows as it looks now, drawn in its place under what hangs over it where that would be behind it. */
+    picture(id: number): Promise<Blob | undefined>;
     /** The keyboard to the page in front. */
     focusPage(): Promise<void>;
     /** What the document tab `id` reads is made of, once that has come. */

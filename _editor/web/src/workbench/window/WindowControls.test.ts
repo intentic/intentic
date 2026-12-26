@@ -98,12 +98,13 @@ it(`reserves the corner on a bar that arrived after mount, before the frame it w
     expect(pending, `a frame is still pending, so the reserve was not what this one landed`).toBeUndefined();
 });
 
-it(`has the × alone on Intentic OS's screen, where a window is only ever closed`, () => {
+it(`has no button on Intentic OS's screen, where a window is the screen or stands in a tab of it`, () => {
     window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `id`, update: null, osScreen: true };
     try {
         mountControls();
-        expect([...document.querySelectorAll(`.window-control`)].map((button) => button.className)).toEqual([`window-control window-control-close`]);
-        expect(document.documentElement.getAttribute(`data-frameless`)).toBe(`close`);
+        expect(document.querySelectorAll(`.window-control`)).toHaveLength(0);
+        // What the app reads that the page draws its own top by (windows/chrome.rs).
+        expect(document.documentElement.getAttribute(`data-frameless`)).toBe(`bare`);
     } finally {
         delete window.__INTENTIC_DESKTOP__;
     }

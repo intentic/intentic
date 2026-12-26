@@ -11,7 +11,7 @@
 //! - The browser's own engine: it knows them itself, and says so of what no page took (engine.rs).
 
 use super::tabs::Tab;
-use super::{address, changed, documents, focus_front, open_host, own_window, Browser, Host};
+use super::{address, changed, documents, focus_front, Browser, Host};
 use std::path::PathBuf;
 #[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
@@ -90,17 +90,6 @@ pub fn open(app: &AppHandle, onto: Onto, files: Vec<PathBuf>) {
         }) else {
             return;
         };
-        // In a window of one thing, beside that thing's place on its strip, as a link in it opens.
-        let strip = own_window::strip_from(&hosts, &label);
-        if let Some(Err(private)) = strip {
-            drop(hosts);
-            let mut host = Host::default();
-            host.tabs.dropped(None, tabs);
-            host.private = private.then(Default::default);
-            return open_host(&app, host);
-        }
-        let is_out = strip.is_some();
-        let label = strip.and_then(Result::ok).unwrap_or(label);
         let Some(host) = hosts.get_mut(&label) else {
             return;
         };
@@ -108,11 +97,7 @@ pub fn open(app: &AppHandle, onto: Onto, files: Vec<PathBuf>) {
         host.stage.turned();
         drop(hosts);
         changed(&app, &label);
-        if is_out {
-            own_window::raise(&app, &label);
-        } else {
-            focus_front(&app, &label);
-        }
+        focus_front(&app, &label);
     });
 }
 

@@ -7,27 +7,25 @@
      from more than one window, each window's run of tabs opens with a small mark of whose it is. A web page shows
      its site's icon at rest and a speaker while it plays sound (pressed, it mutes); a right-click opens the tab's own
      menu, whose rows the caller gives; and a tab is dragged along its own window's run to a new place, or, where the
-     caller has somewhere to put it (`carrier`), off the strip into a window of its own. A TAB IN A WINDOW OF ITS OWN KEEPS
-     ITS PLACE, drawn apart from the page the strip runs into: a ring closed on every side, where a tab here is open at the
-     foot, which lights while that window has the keyboard. Pressed, it brings the window forward; the mark at its end puts
-     it back. What a tab IS stays the caller's: this draws, it decides nothing. -->
+     caller has somewhere to put it (`carrier`), off the strip. TABS SIDE BY SIDE STAND HERE AS ONE (`split`): one shape with
+     a segment for each, lifted together, moved together, each pressed and closed by itself. What a tab IS stays the
+     caller's: this draws, it decides nothing. -->
 <script setup lang="ts">
 import { ContextMenu, Icon, SandboxLogo, type TooltipValue, ui, useDevice, vMiddleclick } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useT } from "@intentic/ui/i18n";
 import { wheelSideways } from "../../lib/wheelSideways";
-import { type StripCarrier, stepsAside, useStripCarry } from "./strip/stripCarry";
+import { type Point, type StripCarrier, useStripCarry } from "./strip/stripCarry";
 import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
 import StripLift from "./strip/StripLift.vue";
-import { runOf, stripItems, type StripGroup, type StripTab } from "./stripTab";
+import { placeInUnit, runOf, stripItems, type StripGroup, type StripTab, tabsBefore, unitOf, unitsOf } from "./stripTab";
 
 const {
     tabs,
     activeId,
     menuOf,
     carrier,
-    docking,
     launcher = true,
     newTabNote,
 } = defineProps<{
@@ -36,9 +34,7 @@ const {
     // A tab's own menu, read when it is right-clicked; none for a tab that has nothing to offer.
     menuOf?: ((tab: StripTab) => MenuItem[]) | undefined;
     // What takes a tab dragged off the strip; without one, a tab goes no further than its run.
-    carrier?: StripCarrier | undefined;
-    // A tab on its way back from its window, by its id and where over the strip its pointer is: drawn as a tab again there.
-    docking?: { readonly id: string; readonly x: number } | undefined;
+    carrier?: StripCarrier<StripTab> | undefined;
     // The launcher's chevron beside the +; none where a web tab is all there is to open (the person's own browser).
     launcher?: boolean;
     // What a new tab has for the reader that nothing on the strip shows: the + wears its count.
@@ -56,10 +52,8 @@ const emit = defineEmits<{
     quickOpen: [];
     // Its speaker pressed: silence it, or let it be heard again.
     mute: [tab: StripTab];
-    // Dragged along its run (runOf) and let go at `to`, a place among that run's tabs.
+    // Dragged along its run (runOf), with those it stands as one with, and let go after `to` of that run's other tabs.
     move: [tab: StripTab, to: number];
-    // A tab in a window of its own is wanted back here.
-    putBack: [tab: StripTab];
 }>();
 
 const t = useT();
@@ -68,7 +62,7 @@ const { coarse } = useDevice();
 
 const stripEl = ref<HTMLElement | undefined>();
 
-// The lifted shape under the selected tab: where it sits, read off the tab itself, and whether moving it animates. Not
+// The lifted shape under what is in front: where it sits, read off the tabs themselves, and whether moving it animates. Not
 // on its first placement, which would otherwise slide in from the strip's left edge as the view opens.
 const indicator = ref<{ left: number; width: number } | undefined>();
 const gliding = ref(false);
@@ -76,9 +70,28 @@ const gliding = ref(false);
 // A tab on its way out still carries the mark it had; the shape goes to the one staying.
 const SELECTED = `.browser-tab[data-selected="true"]:not(.tab-leave-active)`;
 
+const FRONT = `.browser-tab[data-front="true"]:not(.tab-leave-active)`;
+
+// So narrow that a tab no longer shows its name (the template's 4.5rem), which is when a list of them is worth a press. Wide
+// enough again a little later than that: the press takes room of theirs.
+const crowded = ref(false);
+const NAMELESS_REM = 4.5;
+const NAMED_REM = 5.25;
+const crowds = (): boolean => {
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const least = (crowded.value ? NAMED_REM : NAMELESS_REM) * rem;
+    const named = stripEl.value?.querySelectorAll<HTMLElement>(`.browser-tab:not([data-compact], .tab-enter-active, .tab-leave-active)`) ?? [];
+    return [...named].some((tab) => tab.offsetWidth > 0 && tab.offsetWidth <= least);
+};
+
 const measure = (): void => {
-    const tab = stripEl.value?.querySelector<HTMLElement>(SELECTED);
-    indicator.value = tab === null || tab === undefined ? undefined : { left: tab.offsetLeft, width: tab.offsetWidth };
+    const front = [...(stripEl.value?.querySelectorAll<HTMLElement>(FRONT) ?? [])];
+    const [first, last] = [front[0], front.at(-1)];
+    indicator.value =
+        first === undefined || last === undefined
+            ? undefined
+            : { left: first.offsetLeft, width: last.offsetLeft + last.offsetWidth - first.offsetLeft };
+    crowded.value = crowds();
 };
 
 // Tabs growing in or folding away move every tab beside them for as long as the fold lasts, so the shape is re-read
@@ -102,7 +115,7 @@ const follow = (): void => {
 const reveal = (): void => stripEl.value?.querySelector(SELECTED)?.scrollIntoView({ block: `nearest`, inline: `nearest` });
 
 watch(
-    () => [activeId, tabs.map((tab) => tab.id).join(` `)],
+    () => [activeId, tabs.map((tab) => `${tab.id}/${tab.split ?? ``}`).join(` `)],
     async () => {
         await nextTick();
         follow();
@@ -153,17 +166,29 @@ const openMenu = (event: MouseEvent, tab: StripTab): void => {
 
 const tabEl = (id: string): HTMLElement | null | undefined => stripEl.value?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]`);
 const tabOf = (id: string): StripTab | undefined => tabs.find((tab) => tab.id === id);
+const onTab = (does: ((tab: StripTab, at: Point) => void) | undefined) => (id: string, at: Point) => {
+    const tab = tabOf(id);
+    if (tab !== undefined) {
+        does?.(tab, at);
+    }
+};
 const carry = useStripCarry({
     strip: () => stripEl.value,
     bar: () => stripEl.value?.closest<HTMLElement>(`[data-window-bar]`),
-    elementOf: tabEl,
-    runOf: (id) => runOf(tabs, id).map((tab) => tab.id),
-    leaves: (id) => tabOf(id)?.out === undefined,
-    carrier: () => carrier,
-    moved: (id, to) => {
-        const tab = tabOf(id);
+    boxOf: (unit) => {
+        const [first, last] = [unitOf(tabs, unit)[0], unitOf(tabs, unit).at(-1)].map((tab) => (tab === undefined ? undefined : tabEl(tab.id)));
+        if (first === null || first === undefined || last === null || last === undefined) {
+            return undefined;
+        }
+        return { left: first.getBoundingClientRect().left, offset: first.offsetLeft, width: last.offsetLeft + last.offsetWidth - first.offsetLeft };
+    },
+    unitOf: (id) => unitOf(tabs, id)[0]?.id ?? id,
+    runOf: (unit) => unitsOf(runOf(tabs, unit)).map((tab) => tab.id),
+    carrier: () => (carrier === undefined ? undefined : { over: onTab(carrier.over), back: carrier.back, drop: onTab(carrier.drop) }),
+    moved: (unit, to) => {
+        const tab = tabOf(unit);
         if (tab !== undefined) {
-            emit(`move`, tab, to);
+            emit(`move`, tab, tabsBefore(runOf(tabs, unit), unit, to));
         }
     },
 });
@@ -172,69 +197,28 @@ const onPress = (event: PointerEvent, tab: StripTab): void => {
         carry.press(event, tab.id);
     }
 };
-// Out from the moment it leaves the strip, not once the app has said so; and here again over it.
-const outOf = (tab: StripTab): StripTab[`out`] =>
-    carry.lifted.value === tab.id ? `apart` : carry.carrying(tab.id) || docking?.id === tab.id ? undefined : tab.out;
-const comesBack = (tab: StripTab): boolean => outOf(tab) !== undefined && tab.compact !== true && tab.native !== true;
-const dockShift = (id: string): number => {
-    const own = docking?.id === id ? tabEl(id) : undefined;
-    const strip = stripEl.value;
-    if (own === null || own === undefined || docking === undefined || strip === undefined) {
-        return 0;
-    }
-    return docking.x - (strip.getBoundingClientRect().left - strip.scrollLeft + own.offsetLeft) - own.offsetWidth / 2;
-};
-const riding = (id: string): boolean => carry.carrying(id) || docking?.id === id;
-const busy = computed(() => carry.busy() || docking !== undefined);
 // One carried goes past the last tab over the rest of the bar, uncut, unless there are more tabs than are in sight: those
 // stay in their own stretch.
 const roams = ref(false);
-watch(busy, (on) => {
-    const strip = stripEl.value;
-    roams.value = on && strip !== undefined && strip.scrollWidth <= strip.clientWidth;
-});
+watch(
+    () => carry.busy(),
+    (on) => {
+        const strip = stripEl.value;
+        roams.value = on && strip !== undefined && strip.scrollWidth <= strip.clientWidth;
+    },
+);
+// What is in front, one tab or a few side by side.
+const front = computed(() => new Set(unitOf(tabs, activeId).map((tab) => tab.id)));
 // What a tab says of itself under the pointer; nothing while one is carried over it.
 const hoverOf = (tab: StripTab): TooltipValue => {
-    if (busy.value) {
+    if (carry.busy() || carry.lifted.value !== undefined) {
         return undefined;
-    }
-    if (outOf(tab) !== undefined) {
-        return { title: tab.label, note: tab.native === true ? tab.note : t(`browsers.tabWindow.ownWindow`) };
     }
     if (tab.compact === true) {
         return tab.label;
     }
     return tab.note === undefined || tab.note === `` ? undefined : { title: tab.label, note: tab.note };
 };
-
-// The place among its run a tab dropped at `x` would take: where the caller puts one that comes back.
-const placeAt = (id: string, x: number): number => {
-    const strip = stripEl.value;
-    const others = runOf(tabs, id).filter((tab) => tab.id !== id);
-    if (strip === undefined) {
-        return others.length;
-    }
-    const from = strip.getBoundingClientRect().left - strip.scrollLeft;
-    return others.filter((tab) => {
-        const el = tabEl(tab.id);
-        return el !== null && el !== undefined && from + el.offsetLeft + el.offsetWidth / 2 < x;
-    }).length;
-};
-defineExpose({ placeAt });
-
-// How far the others stand aside for one on its way back, as they do for one carried along the strip.
-const aside = computed((): ReadonlyMap<string, number> => {
-    const back = docking;
-    const width = back === undefined ? undefined : tabEl(back.id)?.offsetWidth;
-    if (back === undefined || width === undefined) {
-        return new Map();
-    }
-    const run = runOf(tabs, back.id).map((tab) => tab.id);
-    const from = run.indexOf(back.id);
-    const to = placeAt(back.id, back.x);
-    return new Map(run.map((id, index) => [id, stepsAside(index, from, to, width)]));
-});
-const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id ? dockShift(id) : (aside.value.get(id) ?? 0));
 </script>
 
 <template>
@@ -250,7 +234,7 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
         >
             <StripLift
                 v-if="indicator"
-                :left="indicator.left + (activeId === undefined ? 0 : shiftOf(activeId))"
+                :left="indicator.left + carry.shiftOf(activeId)"
                 :width="indicator.width"
                 :glide="gliding && !carry.carrying(activeId ?? ``)"
             />
@@ -293,14 +277,17 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
                         :data-selected="item.tab.id === activeId"
                         :data-seam="item.seam"
                         :data-tab-id="item.tab.id"
-                        :data-out="outOf(item.tab)"
+                        :data-front="front.has(item.tab.id)"
+                        :data-compact="item.tab.compact === true ? `` : undefined"
+                        :data-unit="placeInUnit(tabs, item.tab)"
                         class="browser-tab group/tab @container relative flex h-8 items-center transition-colors"
                         :class="[
-                            item.tab.compact === true ? 'w-11 shrink-0' : outOf(item.tab) === undefined ? 'w-60 min-w-14 shrink' : 'w-48 min-w-14 shrink',
-                            item.tab.id === activeId || outOf(item.tab) === `front` ? 'text-content' : 'text-muted hover:text-content',
-                            riding(item.tab.id) ? 'tab-carried' : busy ? 'tab-stepping' : '',
+                            item.tab.compact === true ? 'w-11 shrink-0' : 'w-60 min-w-14 shrink',
+                            item.tab.id === activeId ? 'text-content' : 'text-muted hover:text-content',
+                            carry.carrying(item.tab.id) ? 'tab-carried' : carry.busy() ? 'tab-stepping' : '',
+                            carry.lifted.value === item.tab.id ? 'opacity-45' : '',
                         ]"
-                        :style="shiftOf(item.tab.id) === 0 ? undefined : { translate: `${shiftOf(item.tab.id)}px` }"
+                        :style="carry.shiftOf(item.tab.id) === 0 ? undefined : { translate: `${carry.shiftOf(item.tab.id)}px` }"
                         v-middleclick="() => close(item.tab)"
                         @pointerdown="onPress($event, item.tab)"
                         @contextmenu.prevent="openMenu($event, item.tab)"
@@ -353,7 +340,6 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
                             />
                             <span class="min-w-0 flex-1 truncate @max-[4.5rem]:hidden">{{ item.tab.label }}</span>
                             <span v-if="item.tab.kind" class="sr-only">, {{ item.tab.kind }}</span>
-                            <span v-if="outOf(item.tab) !== undefined" class="sr-only">, {{ t(`browsers.tabWindow.ownWindow`) }}</span>
                         </button>
                         <!-- The window's picture is being recorded, and this tab is what it shows. -->
                         <span
@@ -383,24 +369,18 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
                         <button
                             v-if="item.tab.sound !== undefined"
                             type="button"
-                            :class="ui.iconButton({ size: `xs`, round: true, ...(item.tab.sound === `muted` ? { tone: `muted` } : {}) }, `@max-[6.5rem]:hidden`)"
+                            :class="
+                                ui.iconButton(
+                                    { size: `xs`, round: true, ...(item.tab.sound === `muted` ? { tone: `muted` } : {}) },
+                                    `@max-[6.5rem]:hidden`,
+                                )
+                            "
                             :aria-label="item.tab.sound === `muted` ? t(`browsers.browsers.unmuteTab`) : t(`browsers.browsers.muteTab`)"
                             :aria-pressed="item.tab.sound === `muted`"
                             v-tooltip.bottom="item.tab.sound === `muted` ? t(`browsers.browsers.unmuteTab`) : t(`browsers.browsers.playingAudio`)"
                             @click="emit('mute', item.tab)"
                         >
                             <Icon :name="item.tab.sound === `muted` ? `volume-off` : `volume-up`" class="text-3xs" />
-                        </button>
-                        <!-- In a window of its own: the mark says so, and pressing it puts the tab back. -->
-                        <button
-                            v-if="comesBack(item.tab)"
-                            type="button"
-                            :class="ui.iconButton({ size: `xs`, round: true }, item.tab.closable ? `@max-[10rem]:mr-1.5` : `mr-1.5`)"
-                            :aria-label="t(`browsers.tabWindow.putBack`)"
-                            v-tooltip.bottom="t(`browsers.tabWindow.putBack`)"
-                            @click="emit('putBack', item.tab)"
-                        >
-                            <Icon name="picture-in-picture" class="text-3xs" />
                         </button>
                         <button
                             v-if="item.tab.closable"
@@ -409,9 +389,11 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
                                 ui.iconButton(
                                     { size: `xs`, round: true },
                                     `mr-1.5 focus-visible:opacity-100`,
-                                    item.tab.id === activeId ? `` : `opacity-0 group-hover/tab:opacity-100 @max-[5.5rem]:hidden`,
-                                    // Beside the way back there is less room: the title has it, and the window its own ×.
-                                    comesBack(item.tab) && `@max-[10rem]:hidden`,
+                                    item.tab.id === activeId
+                                        ? ``
+                                        : front.has(item.tab.id)
+                                          ? `@max-[5.5rem]:hidden`
+                                          : `opacity-0 group-hover/tab:opacity-100 @max-[5.5rem]:hidden`,
                                 )
                             "
                             :aria-label="t(`browsers.browsers.closeTab`)"
@@ -435,11 +417,18 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
             type="button"
             :class="ui.iconButton({ size: coarse ? `lg` : `md`, round: true }, 'relative self-center')"
             :aria-label="newTabNote === undefined ? t(`browsers.browsers.newTab`) : `${t(`browsers.browsers.newTab`)}, ${newTabNote.note}`"
-            v-tooltip.bottom="newTabNote === undefined ? t(`browsers.browsers.newTab`) : { title: t(`browsers.browsers.newTab`), note: newTabNote.note }"
+            v-tooltip.bottom="
+                newTabNote === undefined ? t(`browsers.browsers.newTab`) : { title: t(`browsers.browsers.newTab`), note: newTabNote.note }
+            "
             @click="emit('quickOpen')"
         >
             <Icon name="plus" class="text-xs" />
-            <ViewBadgeChip v-if="newTabNote" :badge="{ count: newTabNote.count }" class="tab-waits pointer-events-none absolute -end-1 -top-0.5" aria-hidden="true" />
+            <ViewBadgeChip
+                v-if="newTabNote"
+                :badge="{ count: newTabNote.count }"
+                class="tab-waits pointer-events-none absolute -end-1 -top-0.5"
+                aria-hidden="true"
+            />
         </button>
         <button
             v-if="launcher"
@@ -452,6 +441,8 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
         >
             <Icon name="chevron-down" class="text-3xs" />
         </button>
+        <!-- What is open by its name, which the caller draws, for a strip with more on it than names have room for. -->
+        <slot name="list" :crowded="crowded" />
 
         <!-- The empty run of strip past the last tab: where a double-click opens another, as in any browser. -->
         <div class="min-w-4 flex-1 self-stretch" @dblclick="emit('quickOpen')" />
@@ -464,11 +455,27 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
 </template>
 
 <style scoped>
-/* PSEUDO-ELEMENTS, SIBLING STATE AND TRANSITION CLASSES, which no utility on the template can reach: the ring round a tab
-   in a window of its own, the hairline between tabs that steps aside for whichever one is selected or under the pointer (read off the NEXT tab through `:has()`), and the classes Vue's
-   TransitionGroup puts on a tab as it grows in and folds away. */
+/* PSEUDO-ELEMENTS, SIBLING STATE AND TRANSITION CLASSES, which no utility on the template can reach: the plate under tabs
+   that stand as one, the hairline between tabs that steps aside for whichever one is in front or under the pointer (read off
+   the NEXT tab through `:has()`), and the classes Vue's TransitionGroup puts on a tab as it grows in and folds away. */
 .browser-tab {
-    max-width: 15rem;
+    max-width: var(--tab-most, 15rem);
+    --tab-start: var(--radius-lg);
+    --tab-end: var(--radius-lg);
+}
+
+/* Those that stand as one are narrower than one by itself while there is room for all, and as narrow as any while there is
+   not. Only their ends are round. */
+.browser-tab[data-unit] {
+    --tab-most: 11rem;
+}
+
+.browser-tab:is([data-unit="first"], [data-unit="middle"]) {
+    --tab-end: 0px;
+}
+
+.browser-tab:is([data-unit="last"], [data-unit="middle"]) {
+    --tab-start: 0px;
 }
 
 /* A count on the strip: small enough to leave the + it stands on whole, its ring the strip's own ground. */
@@ -478,9 +485,33 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
 }
 
 /* A tab under the pointer previews the lifted one at half strength. */
-.browser-tab:not([data-selected="true"], [data-out], .tab-carried):hover {
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+.browser-tab:not([data-front="true"], .tab-carried):hover {
+    border-radius: var(--tab-start) var(--tab-end) 0 0;
     background: color-mix(in srgb, var(--color-card) 55%, transparent);
+}
+
+/* Behind, the ones that stand as one are on a plate of their own, clear of the strip's foot, which only what is in front runs
+   into. */
+.browser-tab[data-unit] {
+    isolation: isolate;
+}
+
+.browser-tab[data-unit][data-front="false"]:not(.tab-carried)::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0.1875rem 0;
+    border-radius: calc(var(--tab-start) - 2px) calc(var(--tab-end) - 2px) calc(var(--tab-end) - 2px) calc(var(--tab-start) - 2px);
+    background: color-mix(in srgb, var(--color-content) 6%, transparent);
+    pointer-events: none;
+}
+
+.browser-tab[data-unit="first"][data-front="false"]::after {
+    left: 0.1875rem;
+}
+
+.browser-tab[data-unit="last"][data-front="false"]::after {
+    right: 0.1875rem;
 }
 
 /* The seam between two runs (the pins and the web pages, one window's pages and the next's): a full-height hairline on
@@ -500,26 +531,6 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
     background: var(--color-line-strong);
 }
 
-/* IN A WINDOW OF ITS OWN: closed on every side, and clear of the strip's foot, which a tab of this window's runs into. Lit
-   while that window has the keyboard. */
-.browser-tab[data-out]::after {
-    content: "";
-    position: absolute;
-    inset: 0.1875rem 0.1875rem;
-    border-radius: var(--radius-md);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-content) 45%, transparent);
-    pointer-events: none;
-    transition: box-shadow 160ms ease;
-}
-
-.browser-tab[data-out]:hover::after {
-    background: color-mix(in srgb, var(--color-content) 4%, transparent);
-}
-
-.browser-tab[data-out="front"]::after {
-    box-shadow: inset 0 0 0 1px var(--color-primary-500);
-}
-
 .tab-rule {
     position: absolute;
     top: 0.5rem;
@@ -529,13 +540,17 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
     background: var(--color-line);
 }
 
-/* The hairline after a tab steps aside for the selected tab, one with a ring of its own and the one under the pointer, on
-   either side of it, and after the last tab of a run, where a seam or the + follows. */
-.browser-tab:is([data-selected="true"], [data-out], :hover) .tab-rule,
-.browser-tab:has(+ .browser-tab:is([data-selected="true"], [data-out], :hover)) .tab-rule,
+/* The hairline after a tab steps aside for what is in front and the one under the pointer, on either side of it, and after the
+   last tab of a run, where a seam or the + follows. Between two that stand as one it always is. */
+.browser-tab:not([data-unit="first"], [data-unit="middle"]):is([data-front="true"], :hover) .tab-rule,
+.browser-tab:not([data-unit="first"], [data-unit="middle"]):has(+ .browser-tab:is([data-front="true"], :hover)) .tab-rule,
 .browser-tab:not(:has(+ .browser-tab)) .tab-rule,
 .browser-tab:has(+ [data-seam="true"]) .tab-rule {
     display: none;
+}
+
+.browser-tab:is([data-unit="first"], [data-unit="middle"]) .tab-rule {
+    background: var(--color-line-strong);
 }
 
 /* A page that answers at once has its icon throughout; one that does not turns in its place. */
@@ -564,10 +579,23 @@ const shiftOf = (id: string): number => carry.shiftOf(id) + (docking?.id === id 
    never `transform`: that one is TransitionGroup's, which clears it off a tab each time the strip is drawn. */
 .tab-carried {
     z-index: 10;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-radius: var(--tab-start) var(--tab-end) 0 0;
     background: var(--color-card);
     box-shadow: 0 1px 6px color-mix(in srgb, var(--color-content) 18%, transparent);
     cursor: grabbing;
+}
+
+/* What is carried as one casts one shadow. */
+.tab-carried[data-unit="first"] {
+    clip-path: inset(-8px 0 0 -8px);
+}
+
+.tab-carried[data-unit="middle"] {
+    clip-path: inset(-8px 0 0 0);
+}
+
+.tab-carried[data-unit="last"] {
+    clip-path: inset(-8px -8px 0 0);
 }
 
 .tab-stepping {

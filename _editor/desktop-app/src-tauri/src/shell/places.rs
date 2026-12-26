@@ -1,156 +1,197 @@
-//! INTENTIC OS'S TWO PLACES. The whole screen is one of two windows at a time: Intentic Browser, which the computer starts
-//! with (browser/screen.rs), and This computer, the app's own window (frame.rs). Each fills a workspace of sway's that is its
-//! own, is known there by the title it wears for as long as it runs, and is what a press on the strip or a key goes to.
-//! Everything else on the screen floats over both and stays as the reader goes from one to the other: the browser's other
-//! windows, the app's cards, a folder's window, the windows of the sandboxes' own programs.
+//! INTENTIC OS'S SCREEN, AS SWAY HAS IT. Each monitor shows one window of Intentic Browser, whose strip is the monitor's bar
+//! (browser/screen.rs) and which fills a workspace of its own, known by the title that window wears. Everything else that is
+//! open stands in a tab of a strip, put over the tab's room or out of sight (programs.rs): This computer, which is the app's
+//! own window (frame.rs), the windows of the sandboxes' programs, and the app's on a folder. Only its cards float over all of
+//! it: the system settings, a link's, a question of its own.
+//!
+//! One thread hears sway and what the browser asks, and says to sway what follows, one command after another.
 
+use std::collections::{HashMap, HashSet};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
 
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
-use crate::browser::native::Native;
-use crate::browser::screen;
+use super::programs::{Kind, Programs, Rect, Strip, APART};
+use crate::browser::programs::{self as tabs, Window};
+use crate::browser::screen::{self, Monitor};
+use crate::browser::Program;
+use crate::seams::Standing;
 use crate::setup_link::ShellTarget;
 use crate::state::AppState;
 use crate::sway as ipc;
 use crate::windows::present::{Asked, Press};
 use crate::windows::{HOME, WORKSPACE};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Place {
-    Browser,
-    Computer,
+/// The most strips there are workspaces for: a monitor each, and the private tabs'.
+const STRIPS: u8 = 9;
+
+/// The workspace of strip `nth`, by which swaybar's text bar lists it where no page draws one.
+fn workspace(nth: u8) -> String {
+    format!("{}:{}", nth + 1, crate::browser::NAME)
 }
 
-impl Place {
-    /// Its workspace's name, by which swaybar's text bar lists it where no page draws one. The image binds Super+0 to 9.
-    fn workspace(self) -> &'static str {
-        match self {
-            Place::Browser => "1:Intentic Browser",
-            Place::Computer => "0:This computer",
-        }
-    }
+/* WHAT IS SEEN, for whoever asks from another thread. */
 
-    /// The title of the window that fills it.
-    fn window(self) -> &'static str {
-        match self {
-            Place::Browser => crate::browser::NAME,
-            Place::Computer => crate::frame::PLACE,
-        }
-    }
-
-    fn of(workspace: &str) -> Option<Self> {
-        [Place::Browser, Place::Computer]
-            .into_iter()
-            .find(|place| place.workspace() == workspace)
-    }
-
-    /// The place page `label` is drawn in, where it is drawn in one of them only.
-    fn drawing(label: &str) -> Option<Self> {
-        if label == HOME || label == WORKSPACE {
-            Some(Place::Computer)
-        } else {
-            screen::is(label).then_some(Place::Browser)
-        }
-    }
+#[derive(Default)]
+struct Seen {
+    strips: Vec<Strip>,
+    /// The workspaces on the monitors.
+    workspaces: HashSet<String>,
+    /// Where This computer's window is on one.
+    computer: Option<String>,
+    /// Where the tab of each window that stands in one is.
+    windows: Vec<(i64, Rect)>,
 }
 
-/// The place on the screen, or on its way there.
-static HERE: Mutex<Option<Place>> = Mutex::new(None);
+static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
 
-fn here() -> Option<Place> {
-    *HERE.lock().unwrap_or_else(PoisonError::into_inner)
+fn seen() -> MutexGuard<'static, Option<Seen>> {
+    SEEN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Whether page `label` is on the screen, as far as the place it is drawn in goes.
+/// Whether page `label` is on the screen, as far as the tab or the monitor it is drawn on goes.
 pub(super) fn shows(label: &str) -> bool {
-    match (Place::drawing(label), here()) {
-        (Some(drawn_in), Some(here)) => drawn_in == here,
-        _ => true,
-    }
-}
-
-/// `place` is the one on the screen now: whether it was not.
-fn arrive(app: &AppHandle, place: Place) -> bool {
-    let before = HERE
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .replace(place);
-    if before == Some(place) {
-        return false;
-    }
-    crate::shown::place_changed(app);
-    true
-}
-
-/// What sway is told before the first window is up: each place's window opens in its own workspace, whichever is on the
-/// screen, and any other floats and stays as the places change. A sandbox's is known by who sway says drew it, whatever
-/// it calls itself. The commands of a rule are in quotes: sway ends a rule at a bare comma, and does what follows at once.
-fn rules() -> String {
-    let of = |place: Place| {
-        format!(
-            "assign [title=\"^{}$\"] workspace \"{}\"",
-            place.window(),
-            place.workspace()
-        )
+    let seen = seen();
+    let Some(seen) = &*seen else {
+        return true;
     };
+    if label == HOME || label == WORKSPACE {
+        return seen.computer.is_some();
+    }
+    let strip = seen.strips.iter().find(|strip| strip.label == label);
+    strip.is_none_or(|strip| seen.workspaces.contains(&strip.workspace))
+}
+
+/// The strip of the monitor under a pointer `at` this place of the page of strip `label`.
+pub(super) fn strip_at(label: &str, at: (f64, f64)) -> Option<String> {
+    let seen = seen();
+    let strips = &seen.as_ref()?.strips;
+    let from = strips.iter().find(|strip| strip.label == label)?.rect;
+    let at = (from.x as f64 + at.0, from.y as f64 + at.1);
+    let there = strips
+        .iter()
+        .find(|strip| strip.label != label && strip.rect.has(at))?;
+    Some(there.label.clone())
+}
+
+/// What the tab of `window` shows now, as a JPEG, taken off the screen: with whatever stands over it.
+pub(super) fn picture_of(window: i64) -> Option<Vec<u8>> {
+    let rect = {
+        let seen = seen();
+        let windows = &seen.as_ref()?.windows;
+        windows.iter().find(|(id, _)| *id == window)?.1
+    };
+    let area = format!("{},{} {}x{}", rect.x, rect.y, rect.width, rect.height);
+    let taken = std::process::Command::new("grim")
+        .args(["-t", "jpeg", "-q", "85", "-g", &area, "-"])
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    taken.status.success().then_some(taken.stdout)
+}
+
+/* WHAT IS ASKED OF IT. */
+
+enum Say {
+    Sway(u32, Value),
+    /// sway's session went, or came again.
+    Gone,
+    Began,
+    Stands {
+        label: String,
+        tabs: Vec<u32>,
+        windows: Vec<Standing>,
+    },
+    Strips,
+    ToStrip(String),
+    ToComputer,
+    KeyboardTo(i64),
+    Ends {
+        window: i64,
+        stays: bool,
+    },
+}
+
+static SAY: OnceLock<Sender<Say>> = OnceLock::new();
+
+fn say(what: Say) {
+    if let Some(to) = SAY.get() {
+        let _ = to.send(what);
+    }
+}
+
+pub(super) fn stands(label: &str, tabs: Vec<u32>, windows: Vec<Standing>) {
+    let label = label.to_string();
+    say(Say::Stands {
+        label,
+        tabs,
+        windows,
+    });
+}
+
+pub(super) fn strips_changed() {
+    say(Say::Strips);
+}
+
+pub(super) fn to_strip(label: &str) {
+    say(Say::ToStrip(label.to_string()));
+}
+
+/// This computer's window has a tab, in front, from when it is up.
+pub(super) fn computer_shown() {
+    say(Say::ToComputer);
+}
+
+pub(super) fn keyboard_to(window: i64) {
+    say(Say::KeyboardTo(window));
+}
+
+pub(super) fn ends(window: i64, stays: bool) {
+    say(Say::Ends { window, stays });
+}
+
+fn sway(command: &str) -> bool {
+    let said = ipc::command(command);
+    if let Err(error) = &said {
+        eprintln!("intentic: sway did not take `{command}`: {error}");
+    }
+    said.is_ok()
+}
+
+/// What sway is told before the first window is up. Each strip's window opens on its own workspace; This computer's, and
+/// every window of a sandbox's, known by who sway says drew it whatever it calls itself, where nobody sees it until it has a
+/// tab; the app's others float. The commands of a rule are in quotes: sway ends a rule at a bare comma, and does what follows
+/// at once. Pure.
+fn rules(pid: u32) -> String {
+    let title = screen::title;
+    let strips = (0..STRIPS).map(|nth| {
+        let (title, workspace) = (title(nth), workspace(nth));
+        format!("assign [title=\"^{title}$\"] workspace \"{workspace}\"")
+    });
+    let browser = crate::browser::NAME;
+    let computer = crate::frame::PLACE;
     let floats = "\"floating enable, sticky enable\"";
-    [
-        of(Place::Browser),
-        of(Place::Computer),
-        format!(
-            "for_window [title=\"^(?!({}|{})$)\"] {floats}",
-            Place::Browser.window(),
-            Place::Computer.window()
-        ),
-        format!("for_window [sandbox_engine=\".+\"] {floats}"),
-    ]
-    .join("; ")
+    strips
+        .chain([
+            format!("assign [pid={pid} title=\"^{computer}$\"] workspace \"{APART}\""),
+            format!("assign [sandbox_engine=\".+\"] workspace \"{APART}\""),
+            format!("for_window [pid={pid} title=\"^(?!({browser}( [0-9])?|{computer})$)\"] {floats}"),
+            // A sign-in of a page's, which stands over the tab of that.
+            format!("for_window [app_id=\"^intentic-browser$\" title=\"^(?!{browser}( [0-9])?$)\"] \"floating enable\""),
+            format!("for_window [app_id=\"^xdg-desktop-portal\"] {floats}"),
+            // Where it is typed is for a press to say: with two windows side by side, the pointer only passes over one.
+            "focus_follows_mouse no".to_string(),
+        ])
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
-/// The window that fills `place` in a tree from `GET_TREE`. Pure.
-fn window_of(tree: &Value, place: Place) -> Option<i64> {
-    intentic_sway_ipc::windows(tree)
-        .into_iter()
-        .find(|window| {
-            window["type"] == "con"
-                && window["name"] == place.window()
-                && intentic_sway_ipc::sandbox_tier(window).is_none()
-        })?["id"]
-        .as_i64()
-}
-
-/// The commands that put `place` on the screen, the keyboard in its `window` where it has one yet. A window that fills the
-/// screen on its own, as a trusted sandbox's may, would hide it.
-fn there(place: Place, window: Option<i64>) -> String {
-    let mut commands = format!("fullscreen disable; workspace \"{}\"", place.workspace());
-    if let Some(id) = window {
-        commands.push_str(&format!("; [con_id={id}] focus"));
-    }
-    commands
-}
-
-/// `place` on the screen, in front of whatever floats there.
-pub(super) fn go(app: &AppHandle, place: Place) {
-    arrive(app, place);
-    let window = ipc::request(ipc::GET_TREE, "")
-        .ok()
-        .and_then(|tree| window_of(&tree, place));
-    if let Err(error) = ipc::command(&there(place, window)) {
-        eprintln!("intentic: sway did not go to {place:?}: {error}");
-    }
-}
-
-/// What a place holds opened, where its window is not up.
-fn open_place(app: &AppHandle, place: Place) {
-    match place {
-        Place::Browser => screen::show(app),
-        Place::Computer => to_computer(app),
-    }
-}
+/* THIS COMPUTER, and what else is asked for by name. */
 
 /// This computer: its first visit opens nothing there yet, each one after finds it as it was left, and asked for while it
 /// is on the screen it is its devices.
@@ -159,7 +200,7 @@ fn to_computer(app: &AppHandle) {
     let app = app.clone();
     let _ = app.clone().run_on_main_thread(move || {
         let press = Press::by(Asked::Shell);
-        let there = here() == Some(Place::Computer) && crate::frame::shown() == Some(HOME);
+        let there = shows(HOME) && crate::frame::shown() == Some(HOME);
         if there {
             crate::windows::show_device(&app, press);
         } else if VISITED.swap(true, Ordering::SeqCst) {
@@ -203,6 +244,10 @@ pub(super) fn bring_here(title: &'static str) -> bool {
 enum Key {
     /// Super+0 to 9: This computer, and the sandboxes as the strip counts them.
     Place(u8),
+    /// Super+Tab: the tab that was in front before this one.
+    Back,
+    /// Super+Right and Super+Left, along the strip: a program has every other key.
+    Along(isize),
     /// Super+D.
     NewTab,
     /// Super+Space.
@@ -221,6 +266,9 @@ fn key(event: &Value) -> Option<Key> {
         "desktop" => Some(Key::NewTab),
         "chat" => Some(Key::NewChat),
         "settings" => Some(Key::Settings),
+        "tab back" => Some(Key::Back),
+        "tab next" => Some(Key::Along(1)),
+        "tab previous" => Some(Key::Along(-1)),
         other => match other.strip_prefix("space ")?.as_bytes() {
             [digit @ b'0'..=b'9'] => Some(Key::Place(digit - b'0')),
             _ => None,
@@ -241,6 +289,8 @@ fn pressed(app: &AppHandle, key: Key) {
     match key {
         Key::Place(0) => to_computer(app),
         Key::Place(digit) => screen::show_nth(app, digit),
+        Key::Back => screen::turn(app, None),
+        Key::Along(step) => screen::turn(app, Some(step)),
         Key::NewTab => screen::new_tab(app),
         Key::NewChat => screen::new_chat(app),
         Key::Settings => {
@@ -249,36 +299,11 @@ fn pressed(app: &AppHandle, key: Key) {
             crate::windows::system_settings::requested(app, None);
         }
         // What the app draws the system on, in front with the keyboard, whatever had it.
-        Key::Attention => match here() {
-            Some(place) => go(app, place),
+        Key::Attention => match screen::label() {
+            Some(label) => to_strip(&label),
             None => screen::show(app),
         },
     }
-}
-
-/// sway put another workspace on the screen: a place gone to by sway's own key (Super+Tab), opened where nothing of it is up
-/// yet. One this app went to is there already.
-fn switched(app: &AppHandle) {
-    let Some(place) = focused_name().as_deref().and_then(Place::of) else {
-        return;
-    };
-    if !arrive(app, place) {
-        return;
-    }
-    let up = ipc::request(ipc::GET_TREE, "").is_ok_and(|tree| window_of(&tree, place).is_some());
-    if !up {
-        open_place(app, place);
-    }
-}
-
-fn focused_name() -> Option<String> {
-    ipc::request(ipc::GET_WORKSPACES, "")
-        .ok()?
-        .as_array()?
-        .iter()
-        .find(|row| row["focused"] == true)?["name"]
-        .as_str()
-        .map(str::to_string)
 }
 
 /// Whether swaybar's text bar is put away for this run of the app.
@@ -299,7 +324,7 @@ pub(super) fn put_text_bar_away() {
     });
 }
 
-/* THE WINDOWS OF THE SANDBOXES' PROGRAMS. */
+/* THE SANDBOXES ON THIS COMPUTER, as `ic` has them. */
 
 /// The platform id `ic sandbox list --json` gives the sandbox `slug` on this machine. Pure.
 fn platform_of<'a>(slug: &str, local: &'a Value) -> Option<&'a str> {
@@ -308,51 +333,6 @@ fn platform_of<'a>(slug: &str, local: &'a Value) -> Option<&'a str> {
         .iter()
         .find(|row| row["slug"].as_str() == Some(slug))?["platformId"]
         .as_str()
-}
-
-/// The windows of the sandboxes' apps on the screen, as sway attests whose each is, for the strip. Pure.
-fn native_windows(tree: &Value, local: &Value) -> Vec<Native> {
-    const LONGEST: usize = 200;
-    intentic_sway_ipc::windows(tree)
-        .into_iter()
-        .filter(|window| intentic_sway_ipc::sandbox_tier(window).is_some())
-        .filter_map(|window| {
-            let slug = window["sandbox_app_id"].as_str()?;
-            let called = [
-                &window["name"],
-                &window["app_id"],
-                &window["sandbox_app_id"],
-            ]
-            .into_iter()
-            .find_map(|name| name.as_str().map(str::trim).filter(|name| !name.is_empty()))?;
-            Some(Native {
-                window: window["id"].as_i64()?,
-                sandbox: platform_of(slug, local).map(str::to_string),
-                name: called.chars().take(LONGEST).collect(),
-                front: window["focused"] == true,
-            })
-        })
-        .collect()
-}
-
-/// Whether a sway event can hand the keyboard to another window: focus itself, a window opening, closing or moving
-/// away, a place chosen. Pure.
-fn moves_focus(kind: u32, event: &Value) -> bool {
-    match kind {
-        ipc::EVENT_WINDOW => matches!(
-            event["change"].as_str(),
-            Some("focus" | "new" | "close" | "move")
-        ),
-        ipc::EVENT_WORKSPACE => event["change"] == "focus",
-        _ => false,
-    }
-}
-
-/// Whether an app's window is called something else now, which its tab says. Pure.
-fn renames(kind: u32, event: &Value) -> bool {
-    kind == ipc::EVENT_WINDOW
-        && matches!(event["change"].as_str(), Some("title" | "app_id"))
-        && intentic_sway_ipc::sandbox_tier(&event["container"]).is_some()
 }
 
 fn local_sandboxes() -> Value {
@@ -369,33 +349,493 @@ fn local_sandboxes() -> Value {
     .unwrap_or(Value::Null)
 }
 
-/// How long what `ic` said of the sandboxes here is taken for true.
-const LOCAL_FOR: Duration = Duration::from_secs(10);
+/* THE MONITORS. */
 
-/// The sandboxes on this computer, asked of `ic` when a window of theirs says something and the last answer is old.
-#[derive(Default)]
-struct Local {
-    known: Value,
-    asked: Option<Instant>,
+/// The monitors that are on, left to right, the computer's own screen first. Pure.
+fn monitors(outputs: &Value) -> Vec<Monitor> {
+    let mut on: Vec<(bool, i64, Monitor)> = outputs
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|output| output["active"] == true)
+        .filter_map(|output| {
+            let id = output["name"].as_str()?;
+            let own = ["eDP", "LVDS", "DSI"]
+                .iter()
+                .any(|kind| id.starts_with(kind));
+            // A panel says a number for its model, which is no name to anybody.
+            let model = output["model"].as_str().map(str::trim).unwrap_or_default();
+            let is_name =
+                !own && !model.is_empty() && !model.starts_with("0x") && model != "Unknown";
+            let name = if is_name { model } else { "" };
+            Some((
+                !own,
+                output["rect"]["x"].as_i64().unwrap_or_default(),
+                Monitor {
+                    id: id.to_string(),
+                    name: name.to_string(),
+                },
+            ))
+        })
+        .collect();
+    on.sort_by_key(|(is_other, x, _)| (*is_other, *x));
+    on.into_iter().map(|(.., monitor)| monitor).collect()
 }
 
-impl Local {
-    fn refresh(&mut self) {
-        if self.asked.is_none_or(|asked| asked.elapsed() >= LOCAL_FOR) {
-            self.known = local_sandboxes();
-            self.asked = Some(Instant::now());
+fn look_at_monitors(app: &AppHandle) {
+    match ipc::request(ipc::GET_OUTPUTS, "") {
+        Ok(outputs) => screen::monitors(app, &monitors(&outputs)),
+        Err(error) => eprintln!("intentic: sway did not say which monitors there are: {error}"),
+    }
+}
+
+/// The monitor window `id` is on in `tree`. Pure.
+fn output_of(tree: &Value, id: i64) -> Option<&str> {
+    let outputs = tree["nodes"].as_array()?;
+    let has = |output: &&Value| {
+        let windows = intentic_sway_ipc::windows(output);
+        windows
+            .iter()
+            .any(|window| window["id"].as_i64() == Some(id))
+    };
+    outputs.iter().find(has)?["name"].as_str()
+}
+
+/// The workspaces to go to where a monitor shows one that is no strip's: the one of its own strip. Pure.
+fn left(workspaces: &Value, all: &[(String, u8, Option<String>)]) -> Vec<String> {
+    let rows = workspaces.as_array().into_iter().flatten();
+    rows.filter(|row| row["visible"] == true)
+        .filter(|row| {
+            let is_its = |nth: &u8| row["name"] == workspace(*nth).as_str();
+            !all.iter().any(|(_, nth, _)| is_its(nth))
+        })
+        .filter_map(|row| {
+            let output = row["output"].as_str()?;
+            let own = all.iter().find(|(.., on)| on.as_deref() == Some(output))?;
+            Some(workspace(own.1))
+        })
+        .collect()
+}
+
+/// The strips' windows in `tree`, each known by its title: never a sandbox's window that calls itself so, nor one that
+/// floats. Pure.
+fn strips(tree: &Value, all: &[(String, u8, Option<String>)]) -> Vec<Strip> {
+    let windows = intentic_sway_ipc::windows(tree);
+    let strip = |(label, nth, _): &(String, u8, Option<String>)| {
+        let title = screen::title(*nth);
+        let window = windows.iter().find(|window| {
+            window["type"] == "con"
+                && window["name"] == title.as_str()
+                && intentic_sway_ipc::sandbox_tier(window).is_none()
+        })?;
+        Some(Strip {
+            label: label.clone(),
+            workspace: workspace(*nth),
+            window: window["id"].as_i64()?,
+            rect: Rect::of(window)?,
+        })
+    };
+    all.iter().filter_map(strip).collect()
+}
+
+/* THE ONE THREAD. */
+
+struct Shell {
+    app: AppHandle,
+    programs: Programs,
+    strips: Vec<Strip>,
+    /// What sway was told of each strip's monitor.
+    ruled: HashMap<String, String>,
+    /// The strips' windows that were brought in sight on their monitors.
+    in_sight: HashSet<i64>,
+    local: Value,
+    /// This computer was asked for, whose window may not be up yet.
+    wants_computer: bool,
+    computer: Option<i64>,
+    /// The windows that have a tab, or had one that was closed.
+    offered: HashSet<i64>,
+    /// Asked to end by their tab, which stays until they do.
+    ending: HashSet<i64>,
+}
+
+impl Shell {
+    fn new(app: &AppHandle) -> Self {
+        Shell {
+            app: app.clone(),
+            programs: Programs::default(),
+            strips: Vec::new(),
+            ruled: HashMap::new(),
+            in_sight: HashSet::new(),
+            local: Value::Null,
+            wants_computer: false,
+            computer: None,
+            offered: HashSet::new(),
+            ending: HashSet::new(),
         }
     }
 
-    /// Tell the strip which windows they have open, and which has the keyboard.
-    fn tell_windows(&mut self, app: &AppHandle) {
-        let Ok(tree) = ipc::request(ipc::GET_TREE, "") else {
+    fn run(mut self, heard: &Receiver<Say>) {
+        while let Ok(what) = heard.recv() {
+            let mut next = Some(what);
+            // Whatever waits is heard before any of it is acted on: a drag of what divides two panes says a lot.
+            while let Some(what) = next {
+                self.hear(what);
+                next = heard.try_recv().ok();
+            }
+            self.settle();
+        }
+    }
+
+    fn hear(&mut self, what: Say) {
+        match what {
+            Say::Sway(kind, event) => self.heard(kind, &event),
+            Say::Began => {
+                look_at_monitors(&self.app);
+                self.look();
+                self.look_at_workspaces();
+            }
+            Say::Gone => {
+                for (window, _) in tabs::all(&self.app) {
+                    tabs::gone(&self.app, window);
+                }
+                *self = Shell::new(&self.app);
+            }
+            Say::Stands {
+                label,
+                tabs,
+                windows,
+            } => self.programs.stand(&label, tabs, windows),
+            Say::Strips => {
+                self.look();
+                self.look_at_workspaces();
+            }
+            Say::ToStrip(label) => {
+                // What stands there is first where it is to be: a window that fills the screen is left by going to another.
+                self.settle();
+                self.go_to(&label);
+            }
+            Say::ToComputer => {
+                self.wants_computer = true;
+                self.look();
+            }
+            Say::KeyboardTo(window) => {
+                self.settle();
+                let window = self.programs.typed_in(window);
+                sway(&format!("[con_id={window}] focus"));
+            }
+            Say::Ends { window, stays } => {
+                if stays {
+                    self.programs.gone(window);
+                    self.offered.remove(&window);
+                    sway(&format!(
+                        "[con_id={window}] unmark, move container to workspace \"{APART}\""
+                    ));
+                } else {
+                    self.ending.insert(window);
+                    sway(&format!("[con_id={window}] kill"));
+                }
+            }
+        }
+    }
+
+    fn heard(&mut self, kind: u32, event: &Value) {
+        let change = event["change"].as_str().unwrap_or_default();
+        let window = event["container"]["id"].as_i64();
+        match (kind, change) {
+            (ipc::EVENT_BINDING, _) => {
+                if let Some(key) = key(event) {
+                    pressed(&self.app, key);
+                }
+            }
+            (ipc::EVENT_OUTPUT, _) => look_at_monitors(&self.app),
+            (ipc::EVENT_WORKSPACE, _) => self.look_at_workspaces(),
+            (ipc::EVENT_WINDOW, "new") => self.look(),
+            (ipc::EVENT_WINDOW, "close") => {
+                let Some(window) = window else {
+                    return;
+                };
+                self.offered.remove(&window);
+                self.ending.remove(&window);
+                if self.computer == Some(window) {
+                    self.computer = None;
+                }
+                if self.programs.gone(window) {
+                    tabs::gone(&self.app, window);
+                }
+                self.offer();
+            }
+            (ipc::EVENT_WINDOW, "title") => {
+                let title = super::programs::called(&event["container"]);
+                let Some(window) = window else {
+                    return;
+                };
+                if self.programs.renamed(window, title.clone()) {
+                    tabs::called(&self.app, window, &title, None);
+                }
+                // A strip is known by its title, which it may only have now.
+                if self.strips.len() < screen::all().len() {
+                    self.look();
+                }
+            }
+            (ipc::EVENT_WINDOW, "focus") => {
+                let Some(window) = window else {
+                    return;
+                };
+                if let Some(strip) = self.strips.iter().find(|strip| strip.window == window) {
+                    self.is_at(strip);
+                } else if let Some(window) = self.programs.has_keys(window) {
+                    tabs::has_keys(&self.app, window);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The person is at `strip` now: unless the one they are to be at is on its way, and the keyboard with whatever is up yet.
+    fn is_at(&self, strip: &Strip) {
+        let is_up = |label: &String| self.strips.iter().any(|strip| strip.label == *label);
+        if screen::label().as_ref().is_none_or(is_up) {
+            screen::is_at(&strip.label);
+        }
+    }
+
+    /// Every window sway has: the strips, and what is new among the others.
+    fn look(&mut self) {
+        let Ok(mut tree) = ipc::tree() else {
             return;
         };
-        if !native_windows(&tree, &self.known).is_empty() {
-            self.refresh();
+        self.strips = strips(&tree, &screen::all());
+        if self.put_on_monitors(&tree) {
+            let Ok(now) = ipc::tree() else {
+                return;
+            };
+            tree = now;
+            self.strips = strips(&tree, &screen::all());
         }
-        crate::browser::native::heard(app, native_windows(&tree, &self.known));
+        for window in intentic_sway_ipc::windows(&tree) {
+            let Some(id) = window["id"].as_i64() else {
+                continue;
+            };
+            let mark = if intentic_sway_ipc::sandbox_tier(window).is_some() {
+                self.programs.opened(window)
+            } else {
+                self.own(id, window)
+            };
+            let Some(mark) = mark else {
+                continue;
+            };
+            sway(&mark);
+            // What asks something of whoever closed its window's tab is to be seen.
+            if let Some(Kind::OverWindow(of)) = self.programs.get(id).map(|known| &known.kind) {
+                if self.ending.contains(of) {
+                    tabs::select(&self.app, *of);
+                }
+            }
+        }
+        self.offer();
+    }
+
+    /// What is no sandbox's: This computer once it is asked for, a folder's window, and a sign-in a page opened.
+    fn own(&mut self, id: i64, window: &Value) -> Option<String> {
+        let title = window["name"].as_str().unwrap_or_default();
+        let in_tab = Kind::Tab { fixed: false };
+        if window["pid"].as_u64() == Some(u64::from(std::process::id())) {
+            if title == crate::frame::PLACE {
+                self.computer = Some(id);
+                let wanted = std::mem::take(&mut self.wants_computer);
+                if wanted && self.offered.contains(&id) {
+                    tabs::select(&self.app, id);
+                }
+                return wanted.then(|| self.programs.add(window, in_tab, None))?;
+            }
+            let mut windows = self.app.webview_windows().into_iter();
+            let is_folder = windows.any(|(label, window)| {
+                crate::windows::is_local_window(&label)
+                    && window.title().is_ok_and(|its| its == title)
+            });
+            return is_folder.then(|| self.programs.add(window, in_tab, None))?;
+        }
+        let is_strip = self.strips.iter().any(|strip| strip.window == id);
+        let is_browsers = window["app_id"] == crate::browser::identity::CLASS;
+        if !is_browsers || is_strip || title.starts_with(crate::browser::NAME) {
+            return None;
+        }
+        let (strip, tab) = screen::front(&self.app)?;
+        self.programs
+            .add(window, Kind::OverTab { strip, tab }, None)
+    }
+
+    /// Each window that is to have a tab and has none yet, once there is a strip for it.
+    fn offer(&mut self) {
+        if self.strips.is_empty() {
+            return;
+        }
+        let new: Vec<(i64, String, Option<String>)> = self
+            .programs
+            .tabs()
+            .filter(|(window, _)| !self.offered.contains(window))
+            .map(|(window, known)| (window, known.title.clone(), known.slug.clone()))
+            .collect();
+        for (window, title, slug) in new {
+            let is_computer = self.computer == Some(window);
+            let sandbox = slug.as_deref().and_then(|slug| self.platform(slug));
+            let program = match &slug {
+                Some(_) => Program::App,
+                None if is_computer => Program::Computer,
+                None => Program::Folder,
+            };
+            let asked = program != Program::App;
+            let opened = Window {
+                window,
+                program,
+                title,
+                sandbox,
+            };
+            tabs::opened(&self.app, &opened, asked);
+            self.offered.insert(window);
+        }
+    }
+
+    /// The person's sandbox that `ic` has as `slug`, asked of it again for one it did not know.
+    fn platform(&mut self, slug: &str) -> Option<String> {
+        let is_known = |local: &Value| {
+            let mut rows = local.as_array().into_iter().flatten();
+            rows.any(|row| row["slug"].as_str() == Some(slug))
+        };
+        if !is_known(&self.local) {
+            self.local = local_sandboxes();
+        }
+        platform_of(slug, &self.local).map(str::to_string)
+    }
+
+    fn look_at_workspaces(&mut self) {
+        let Ok(workspaces) = ipc::request(ipc::GET_WORKSPACES, "") else {
+            return;
+        };
+        let rows = || workspaces.as_array().into_iter().flatten();
+        let name = |row: &Value| row["name"].as_str().map(str::to_string);
+        let up = rows().filter(|row| row["visible"] == true).filter_map(name);
+        let up: HashSet<String> = up.collect();
+        let at = rows().find(|row| row["focused"] == true).and_then(name);
+        if let Some(strip) = self
+            .strips
+            .iter()
+            .find(|strip| Some(&strip.workspace) == at.as_ref())
+        {
+            self.is_at(strip);
+        }
+        self.leave_what_is_no_strips(&workspaces);
+        let is_news = {
+            let mut seen = seen();
+            let seen = seen.get_or_insert_with(Seen::default);
+            std::mem::replace(&mut seen.workspaces, up.clone()) != up
+        };
+        if is_news {
+            crate::shown::place_changed(&self.app);
+        }
+    }
+
+    /// A monitor is left with a workspace that nothing is on where the strip of it went, with a monitor that did, say: what it
+    /// shows is its own strip.
+    fn leave_what_is_no_strips(&self, workspaces: &Value) {
+        let left = left(workspaces, &screen::all());
+        for workspace in &left {
+            sway(&format!("workspace \"{workspace}\""));
+        }
+        if let Some(label) = screen::label().filter(|_| !left.is_empty()) {
+            self.go_to(&label);
+        }
+    }
+
+    /// Each strip's workspace on the monitor whose bar it is, and in sight there from when its window is up; the keyboard stays
+    /// where it is. Whether anything was moved.
+    fn put_on_monitors(&mut self, tree: &Value) -> bool {
+        let mut moved = false;
+        for (label, nth, monitor) in screen::all() {
+            let Some(monitor) = monitor.filter(|id| !id.is_empty()) else {
+                continue;
+            };
+            let workspace = workspace(nth);
+            let rule = format!("workspace \"{workspace}\" output \"{monitor}\"");
+            if self.ruled.get(&label) != Some(&rule) {
+                sway(&rule);
+                self.ruled.insert(label.clone(), rule);
+            }
+            let window = self.strips.iter().find(|strip| strip.label == label);
+            let Some(window) = window.map(|strip| strip.window) else {
+                continue;
+            };
+            if output_of(tree, window) != Some(monitor.as_str()) {
+                sway(&format!(
+                    "[con_id={window}] move workspace to output \"{monitor}\""
+                ));
+                moved = true;
+            }
+            if self.in_sight.insert(window) {
+                sway(&format!("workspace \"{workspace}\""));
+                moved = true;
+            }
+        }
+        if moved {
+            let windows = intentic_sway_ipc::windows(tree);
+            let has_keys = windows.iter().find(|window| window["focused"] == true);
+            match has_keys.and_then(|window| window["id"].as_i64()) {
+                Some(window) => {
+                    sway(&format!("[con_id={window}] focus"));
+                }
+                None => {
+                    if let Some(label) = screen::label() {
+                        self.go_to(&label);
+                    }
+                }
+            }
+        }
+        moved
+    }
+
+    /// The strip of window `label` on the screen, with the keyboard; the window that fills its monitor meanwhile, a game say,
+    /// is left to do so.
+    fn go_to(&self, label: &str) {
+        let Some((_, nth, _)) = screen::all().into_iter().find(|(own, ..)| own == label) else {
+            return;
+        };
+        sway(&format!("workspace \"{}\"", workspace(nth)));
+        let Ok(tree) = ipc::tree() else {
+            return;
+        };
+        let is_full = intentic_sway_ipc::windows(&tree).into_iter().any(|window| {
+            let id = window["id"].as_i64().unwrap_or_default();
+            window["fullscreen_mode"].as_i64().unwrap_or_default() != 0
+                && self.programs.stands_on(label, id)
+        });
+        let strip = self.strips.iter().find(|strip| strip.label == label);
+        if let Some(strip) = strip.filter(|_| !is_full) {
+            sway(&format!("[con_id={}] focus", strip.window));
+        }
+    }
+
+    /// Every window where it is to be, and whoever asks told where that is.
+    fn settle(&mut self) {
+        for command in self.programs.commands(&self.strips) {
+            sway(&command);
+        }
+        let windows = self.programs.tabs().filter_map(|(window, _)| {
+            let (_, room) = self.programs.room(window, &self.strips)?;
+            Some((window, room))
+        });
+        let windows: Vec<(i64, Rect)> = windows.collect();
+        let computer = self.computer.and_then(|window| self.programs.seen(window));
+        let computer = computer.map(|(workspace, _)| workspace.clone());
+        let is_news = {
+            let mut seen = seen();
+            let seen = seen.get_or_insert_with(Seen::default);
+            seen.strips.clone_from(&self.strips);
+            seen.windows = windows;
+            std::mem::replace(&mut seen.computer, computer.clone()) != computer
+        };
+        if is_news {
+            crate::shown::place_changed(&self.app);
+        }
     }
 }
 
@@ -404,33 +844,25 @@ pub(super) fn start(app: &AppHandle) {
     if std::env::var_os("SWAYSOCK").is_none() {
         return;
     }
-    if let Err(error) = ipc::command(&rules()) {
-        eprintln!("intentic: sway did not take where the windows go: {error}");
+    sway(&rules(std::process::id()));
+    // How many strips the browser begins with.
+    look_at_monitors(app);
+    let (to, from) = std::sync::mpsc::channel();
+    if SAY.set(to).is_err() {
+        return;
     }
-    let handle = app.clone();
+    let shell = Shell::new(app);
+    std::thread::spawn(move || shell.run(&from));
     // allow(product-polling): blocks on sway's events; the sleep is the retry after the subscription failed or the
     // session's socket went, until sway answers again (nothing announces it).
     std::thread::spawn(move || loop {
         if let Ok(mut events) = ipc::subscribe() {
-            let mut local = Local::default();
             // Those open since before this app was.
-            local.tell_windows(&handle);
+            say(Say::Began);
             while let Ok((kind, event)) = ipc::read_frame(&mut events) {
-                match kind {
-                    ipc::EVENT_BINDING => {
-                        if let Some(key) = key(&event) {
-                            pressed(&handle, key);
-                        }
-                    }
-                    ipc::EVENT_WORKSPACE if event["change"] == "focus" => switched(&handle),
-                    _ => {}
-                }
-                if moves_focus(kind, &event) || renames(kind, &event) {
-                    local.tell_windows(&handle);
-                }
+                say(Say::Sway(kind, event));
             }
-            // The session is gone, and with it whatever window had the keyboard.
-            crate::browser::native::heard(&handle, Vec::new());
+            say(Say::Gone);
         }
         std::thread::sleep(Duration::from_secs(3));
     });
@@ -457,6 +889,9 @@ mod tests {
         for (bound, key) in [
             ("Mod4+0 nop intentic-space 0", Key::Place(0)),
             ("Mod4+9 nop intentic-space 9", Key::Place(9)),
+            ("Mod4+Tab nop intentic-tab back", Key::Back),
+            ("Mod4+Right nop intentic-tab next", Key::Along(1)),
+            ("Mod4+Left nop intentic-tab previous", Key::Along(-1)),
             ("Mod4+d nop intentic-desktop", Key::NewTab),
             ("Mod4+space nop intentic-chat", Key::NewChat),
             ("Mod4+i nop intentic-settings", Key::Settings),
@@ -472,6 +907,7 @@ mod tests {
             "nop intentic-space 10",
             "nop intentic-space x",
             "nop intentic-space",
+            "nop intentic-tab",
             "nop intentic-settings-other",
             "exec nop intentic-desktop",
         ] {
@@ -496,96 +932,95 @@ mod tests {
         assert_eq!(pressed_as("exec nop intentic-attention"), None);
     }
 
+    /// A strip's window is a host program's, tiled: never one that floats, nor a sandbox's that calls itself so.
     #[test]
-    fn a_place_is_a_workspace_and_the_window_that_fills_it() {
-        for place in [Place::Browser, Place::Computer] {
-            assert_eq!(Place::of(place.workspace()), Some(place));
-        }
-        assert_eq!(Place::of("1"), None);
-        assert_eq!(Place::drawing(HOME), Some(Place::Computer));
-        assert_eq!(Place::drawing("files-1"), None, "it floats over both");
-        assert_eq!(
-            there(Place::Computer, Some(7)),
-            "fullscreen disable; workspace \"0:This computer\"; [con_id=7] focus"
-        );
-        assert_eq!(
-            there(Place::Browser, None),
-            "fullscreen disable; workspace \"1:Intentic Browser\""
-        );
-    }
-
-    /// The window that fills a place is a host program's, tiled there: never one that floats, nor a sandbox's that calls
-    /// itself so.
-    #[test]
-    fn a_window_that_only_calls_itself_a_place_is_none() {
-        let window = |id: i64, kind: &str, sandbox: Value| json!({"type":kind,"id":id,"pid":3,"name":"This computer","sandbox_engine":sandbox});
-        let tree = |windows: Vec<Value>| json!({"type":"root","nodes":[{"type":"workspace","nodes":windows}]});
+    fn a_window_that_only_calls_itself_a_strip_is_none() {
+        let window = |id: i64, kind: &str, sandbox: Value| {
+            json!({
+                "type": kind, "id": id, "pid": 3, "name": "Intentic Browser 2", "sandbox_engine": sandbox,
+                "rect": { "x": 1920, "y": 0, "width": 1280, "height": 1024 },
+            })
+        };
+        let tree = |windows: Vec<Value>| json!({ "type": "root", "nodes": [{ "type": "output", "name": "DP-2", "nodes": windows }] });
+        let all = vec![("browser-7".to_string(), 1, Some("DP-2".to_string()))];
         let impostors = vec![
             window(5, "con", json!("dev.intentic.sandbox")),
             window(6, "floating_con", Value::Null),
         ];
-        assert_eq!(window_of(&tree(impostors.clone()), Place::Computer), None);
+        assert_eq!(strips(&tree(impostors.clone()), &all), Vec::new());
         let mut with_it = impostors;
         with_it.push(window(7, "con", Value::Null));
-        assert_eq!(window_of(&tree(with_it.clone()), Place::Computer), Some(7));
-        assert_eq!(window_of(&tree(with_it), Place::Browser), None);
-    }
-
-    #[test]
-    fn each_place_keeps_its_own_window_and_the_rest_float_over_both() {
+        let tree = tree(with_it);
+        let strips = strips(&tree, &all);
         assert_eq!(
-            rules(),
-            "assign [title=\"^Intentic Browser$\"] workspace \"1:Intentic Browser\"; \
-             assign [title=\"^This computer$\"] workspace \"0:This computer\"; \
-             for_window [title=\"^(?!(Intentic Browser|This computer)$)\"] \"floating enable, sticky enable\"; \
-             for_window [sandbox_engine=\".+\"] \"floating enable, sticky enable\""
+            (strips.len(), strips[0].window, strips[0].rect.x),
+            (1, 7, 1920)
         );
+        assert_eq!(strips[0].workspace, "2:Intentic Browser");
+        assert_eq!(output_of(&tree, 7), Some("DP-2"));
+        assert_eq!(output_of(&tree, 8), None);
+    }
+
+    /// The strip of a monitor that went leaves its workspace on one that is left, empty.
+    #[test]
+    fn a_monitor_shows_its_own_strip_where_another_ones_is_gone() {
+        let row = |name: &str, output: &str, visible: bool| json!({ "name": name, "output": output, "visible": visible });
+        let on = |id: &str| Some(id.to_string());
+        let strip = |nth: u8, on: Option<String>| (format!("browser-{nth}"), nth, on);
+        let left_over = json!([
+            row("1:Intentic Browser", "DP-1", false),
+            row("2:Intentic Browser", "DP-1", true),
+        ]);
+        let one = [strip(0, on("DP-1"))];
+        assert_eq!(left(&left_over, &one), ["1:Intentic Browser"]);
+        // The other monitor's own, and the private tabs' wherever they are up.
+        let two = [strip(0, on("DP-2")), strip(1, on("DP-1"))];
+        assert!(left(&left_over, &two).is_empty());
+        let private = [strip(0, on("DP-1")), strip(1, None)];
+        assert!(left(&left_over, &private).is_empty());
+        assert!(left(&Value::Null, &one).is_empty());
     }
 
     #[test]
-    fn the_strip_hears_every_window_of_a_sandboxs_app_and_no_other() {
-        let local = json!([{"slug":"home","platformId":"box-a"},{"slug":"lab","platformId":null}]);
-        let tree = json!({"type":"root","nodes":[{"type":"workspace","nodes":[
-            {"type":"con","id":7,"pid":3,"name":"Blender","focused":true,"sandbox_engine":"dev.intentic.trusted-sandbox","sandbox_app_id":"home"},
-            {"type":"con","id":8,"pid":4,"name":" ","app_id":"doom","sandbox_engine":"dev.intentic.sandbox","sandbox_app_id":"lab"},
-            {"type":"floating_con","id":9,"pid":5,"name":"home","app_id":"dev.intentic.sandbox"},
-        ]}]});
+    fn the_computers_own_screen_comes_first_and_the_others_as_they_stand() {
+        let output = |name: &str, model: &str, x: i64, active: bool| json!({ "name": name, "model": model, "active": active, "rect": { "x": x } });
+        let said = monitors(&json!([
+            output("DP-3", "DELL U2720Q", 3840, true),
+            output("DP-1", "0x0A3B", 0, true),
+            output("eDP-1", "ATNA33", 1920, true),
+            output("HDMI-A-1", "TV", 0, false),
+        ]));
+        let said: Vec<(&str, &str)> = said
+            .iter()
+            .map(|monitor| (monitor.id.as_str(), monitor.name.as_str()))
+            .collect();
+        assert_eq!(said, [("eDP-1", ""), ("DP-1", ""), ("DP-3", "DELL U2720Q")]);
+        assert!(monitors(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn each_strip_has_a_workspace_and_every_other_window_waits_out_of_sight_or_floats() {
+        let rules = rules(12);
+        for rule in [
+            "assign [title=\"^Intentic Browser$\"] workspace \"1:Intentic Browser\"",
+            "assign [title=\"^Intentic Browser 9$\"] workspace \"9:Intentic Browser\"",
+            "assign [pid=12 title=\"^This computer$\"] workspace \"99:Out of sight\"",
+            "assign [sandbox_engine=\".+\"] workspace \"99:Out of sight\"",
+        ] {
+            assert!(rules.contains(rule), "{rule}");
+        }
+        // Whether a sandbox's window is a dialog is sway's word, which no rule of this app's writes over.
+        assert!(!rules.contains("sandbox_engine=\".+\"] \"floating"));
+        assert!(!SANDBOXES.contains("floating disable"));
+    }
+
+    #[test]
+    fn a_sandbox_is_known_by_the_name_ic_has_for_it() {
+        let local = json!([{ "slug": "home", "platformId": "box-a" }, { "slug": "lab", "platformId": null }]);
+        assert_eq!(platform_of("home", &local), Some("box-a"));
         assert_eq!(
-            native_windows(&tree, &local),
-            vec![
-                Native {
-                    window: 7,
-                    sandbox: Some("box-a".into()),
-                    name: "Blender".into(),
-                    front: true
-                },
-                Native {
-                    window: 8,
-                    sandbox: None,
-                    name: "doom".into(),
-                    front: false
-                },
-            ]
+            (platform_of("lab", &local), platform_of("x", &local)),
+            (None, None)
         );
-        let titled = |container: Value| json!({"change":"title","container":container});
-        assert!(renames(
-            ipc::EVENT_WINDOW,
-            &titled(tree["nodes"][0]["nodes"][0].clone())
-        ));
-        assert!(!renames(
-            ipc::EVENT_WINDOW,
-            &titled(tree["nodes"][0]["nodes"][2].clone())
-        ));
-    }
-
-    #[test]
-    fn the_keyboard_moves_as_windows_and_places_do() {
-        assert!(moves_focus(ipc::EVENT_WINDOW, &json!({"change":"focus"})));
-        assert!(moves_focus(
-            ipc::EVENT_WORKSPACE,
-            &json!({"change":"focus"})
-        ));
-        assert!(!moves_focus(ipc::EVENT_WINDOW, &json!({"change":"title"})));
-        assert!(!moves_focus(ipc::EVENT_BINDING, &json!({"change":"run"})));
     }
 }

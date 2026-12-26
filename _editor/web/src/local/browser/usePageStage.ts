@@ -2,16 +2,30 @@ import { within } from "@intentic/base/async";
 import { type ComputedRef, onBeforeUnmount, onMounted, type ShallowRef, watch } from "vue";
 import type { LocalBrowserCut, LocalBrowserHost, LocalBrowserPlace } from "../../app/environments/localHost";
 import { afterPaint } from "../../lib/afterPaint";
-import { overlaps, useCovers } from "./coverOf";
+import { isHint, overlaps, useCovers } from "./coverOf";
 import { useLeaving } from "./leaving";
 import { presented } from "./presented";
 
-// THE RECTANGLE THE WEB PAGE IS LAID OVER: said to the app as this page's layout moves, with what of this page's lies over
-// it, and taken back while this page draws there itself. Whatever is said is said so that nobody sees it happen: a part of
-// the page is cut out once what is to be seen there is drawn, and given back the moment it is not (leaving.ts).
+// THE RECTANGLE WHAT IS IN FRONT IS LAID OVER, one tab or a few side by side: said to the app as this page's layout moves,
+// with what of this page's lies over it, and which of those tabs this page draws itself. Whatever is said is said so that
+// nobody sees it happen: a part of the page is cut out once what is to be seen there is drawn, and given back the moment it
+// is not (leaving.ts).
+//
+// A PROGRAM'S WINDOW is the system's, and lies over all of this page's whatever engine draws that: nothing can be cut out of
+// it. So while anything hangs there, its pane has a picture of it instead.
 
 // Past this a dialog matters more than what is behind it.
 const PICTURE_MS = 300;
+// How long a program's window may take to be back over the picture of it.
+const BACK_MS = 250;
+
+/** One of the tabs in front. */
+export interface StagePane {
+    readonly id: number;
+    /** This page draws what is seen there: a new tab, the history, a document. */
+    readonly drawn: boolean;
+    readonly program: boolean;
+}
 
 /** Where `element` is drawn on this page, as the app lays a webview over it. */
 export const placeOf = (element: HTMLElement): LocalBrowserPlace => {
@@ -41,7 +55,8 @@ export const keptCuts = (before: readonly LocalBrowserCut[], now: readonly Local
 interface Said {
     readonly place: LocalBrowserPlace | undefined;
     readonly cuts: readonly LocalBrowserCut[];
-    readonly tab: number | undefined;
+    readonly tabs: readonly number[];
+    readonly own: readonly number[];
 }
 
 const same = (one: Said | undefined, other: Said): boolean => JSON.stringify(one) === JSON.stringify(other);
@@ -84,107 +99,114 @@ const useMoves = (stage: Readonly<ShallowRef<HTMLElement | null>>, moved: () => 
 export const usePageStage = (
     host: Pick<LocalBrowserHost, `place` | `picture` | `seesThrough`>,
     stage: Readonly<ShallowRef<HTMLElement | null>>,
-    /** Where the page's picture is drawn, while a dialog that takes the window stands over it. */
-    still: Readonly<ShallowRef<HTMLCanvasElement | null>>,
-    /** Whether there is a page to lay there; a new tab and the history are this page's own. */
-    wanted: ComputedRef<boolean>,
-    /** The tab in front. */
-    tab: ComputedRef<number | undefined>,
-    /** The page is on screen where it was not. */
-    laid: () => void,
+    /** The tabs in front, left to right. */
+    panes: ComputedRef<readonly StagePane[]>,
+    /** Where tab `id`'s picture is drawn, while something stands over it that it cannot be seen behind. */
+    stillOf: (id: number) => HTMLCanvasElement | null | undefined,
+    /** Tab `id` is laid where it was not. */
+    laid: (id: number) => void,
 ): void => {
+    const isLaid = (pane: StagePane): boolean => !pane.drawn;
     const leaving = useLeaving();
     // Nothing is put back where no web page is about to be seen in its place: this page is seen through, or draws there itself.
     const covers = useCovers(
         stage,
-        host.seesThrough === true ? undefined : { ...leaving, hold: (records) => (wanted.value ? leaving.hold(records) : undefined) },
+        host.seesThrough === true ? undefined : { ...leaving, hold: (records) => (panes.value.some(isLaid) ? leaving.hold(records) : undefined) },
     );
-    // Seen through its shade, a dialog has the page itself behind it.
-    const isStilled = (): boolean => covers.value.whole && host.seesThrough !== true;
+    // Seen through its shade, a dialog has the page itself behind it, and no program's window.
+    const isStilled = (pane: StagePane): boolean =>
+        isLaid(pane) && (pane.program ? covers.value.surfaces.some((surface) => !isHint(surface)) : covers.value.whole && host.seesThrough !== true);
     let said: Said | undefined;
     // The state asked for last: what an older one still waits for is dropped.
     let turn = 0;
+    const stills = new Set<number>();
 
-    const say = async (place: LocalBrowserPlace | undefined, cuts: readonly LocalBrowserCut[] = []): Promise<void> => {
-        const now: Said = { place, cuts, tab: tab.value };
+    const say = async (now: Said): Promise<void> => {
         const release = leaving.release();
         if (!same(said, now)) {
-            const back = said?.place === undefined && place !== undefined;
+            const isUp = (id: number, one: Said | undefined): boolean => one?.place !== undefined && one.tabs.includes(id) && !one.own.includes(id);
+            const before = said;
             said = now;
-            await host.place(place, cuts, now.tab);
-            if (back) {
-                laid();
-            }
+            await host.place(now.place, now.cuts, now.tabs, now.own);
+            now.tabs.filter((id) => isUp(id, now) && !isUp(id, before)).forEach(laid);
         }
         void release();
     };
-    const drop = (): void => {
-        if (still.value !== null) {
-            still.value.hidden = true;
+    const drop = (id: number): void => {
+        const canvas = stillOf(id);
+        stills.delete(id);
+        if (canvas !== null && canvas !== undefined) {
+            canvas.hidden = true;
         }
     };
-    const stillness = async (own: number): Promise<void> => {
-        const image = await imageOf(host.picture());
-        const canvas = still.value;
-        if (own === turn && image !== undefined && canvas !== null) {
+    const still = async (id: number, own: number): Promise<void> => {
+        const image = await imageOf(host.picture(id));
+        const canvas = stillOf(id);
+        if (own === turn && image !== undefined && canvas !== null && canvas !== undefined) {
+            stills.add(id);
             await draw(canvas, image);
         }
         image?.close();
-        if (own === turn) {
-            await say(undefined);
+    };
+    // Pictures of what is laid again go once that is there: a page is as soon as it is said, a program's window a moment later.
+    const dropped = (own: number, back: readonly StagePane[]): void => {
+        back.filter((pane) => !pane.program).forEach(({ id }) => drop(id));
+        const programs = back.filter((pane) => pane.program);
+        if (programs.length > 0) {
+            setTimeout(() => own === turn && programs.forEach(({ id }) => drop(id)), BACK_MS);
         }
     };
-    // What this page draws there is there before the web page over it goes.
-    const lift = async (own: number, element: HTMLElement | null): Promise<void> => {
-        await (element === null ? afterPaint() : presented(element));
-        if (own === turn) {
-            await say(undefined);
-            drop();
-        }
-    };
-    const lay = async (own: number, element: HTMLElement): Promise<void> => {
-        const { cuts, surfaces } = covers.value;
-        if (host.seesThrough === true) {
-            // Nothing is cut out of the page, so there is no hole to see before what goes there is drawn.
-            await say(placeOf(element), cuts);
-            return;
-        }
-        const drawn = Promise.all(surfaces.map(presented));
-        const kept = keptCuts(said?.cuts ?? [], cuts);
-        await say(placeOf(element), kept);
-        if (own !== turn || (isSame(kept, cuts) && still.value?.hidden !== false)) {
-            return;
-        }
-        await drawn;
-        if (own === turn) {
-            await say(placeOf(element), cuts);
-            drop();
-        }
-    };
+
     const settle = async (): Promise<void> => {
         turn += 1;
+        const own = turn;
         const element = stage.value;
-        if (!wanted.value || element === null) {
-            await lift(turn, element);
-        } else if (!isStilled()) {
-            await lay(turn, element);
-        } else if (said?.place !== undefined) {
-            await stillness(turn);
+        if (element === null || panes.value.length === 0) {
+            return;
+        }
+        const now = panes.value;
+        const { cuts: over, surfaces } = covers.value;
+        const place = placeOf(element);
+        const tabs = now.map(({ id }) => id);
+        const stilled = now.filter(isStilled).map(({ id }) => id);
+        const away = now.filter((pane) => pane.drawn || isStilled(pane)).map(({ id }) => id);
+        // Nothing is cut out of a page that is not there.
+        const cuts = away.length === now.length ? [] : over;
+        const kept = host.seesThrough === true ? cuts : keptCuts(said?.cuts ?? [], cuts);
+        // What this page draws in place of a page is there before that goes, and until then the page is.
+        const gone = away.filter((id) => said?.own.includes(id));
+        const drawn = Promise.all([
+            ...(isSame(kept, cuts) ? [] : surfaces.map(presented)),
+            ...(now.some((pane) => pane.drawn && !gone.includes(pane.id)) ? [presented(element)] : []),
+            ...stilled.filter((id) => !gone.includes(id)).map((id) => still(id, own)),
+        ]);
+        if (away.length < now.length) {
+            await say({ place, cuts: kept, tabs, own: gone });
+        }
+        if (own === turn) {
+            await drawn;
+        }
+        if (own === turn) {
+            await say({ place: placeOf(element), cuts, tabs, own: away });
+            dropped(
+                own,
+                now.filter(({ id }) => stills.has(id) && !away.includes(id)),
+            );
         }
     };
     const soon = (): void => void settle().catch((error: unknown) => console.warn(`browser: the page could not be placed`, error));
-    // Moved without a word: only a page that is on screen follows, a still one waits for its dialog to go.
+    // Moved without a word: only what is on screen follows, a still one waits for its dialog to go.
     const moved = (): void => {
-        if (wanted.value && !isStilled()) {
+        if (panes.value.some((pane) => isLaid(pane) && !isStilled(pane))) {
             soon();
         }
     };
 
-    watch([wanted, covers, tab], soon, { flush: `post` });
+    watch([panes, covers], soon, { flush: `post` });
     useMoves(stage, moved);
     onMounted(soon);
     onBeforeUnmount(() => {
         turn += 1;
-        void say(undefined);
+        void say({ place: undefined, cuts: [], tabs: [], own: [] });
     });
 };

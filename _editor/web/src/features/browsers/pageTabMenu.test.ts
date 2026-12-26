@@ -14,6 +14,10 @@ const words = {
     closeRight: `Close tabs to the right`,
     reopen: `Reopen closed tab`,
     recentlyClosed: `Recently closed`,
+    beside: `Open beside`,
+    split: `Split`,
+    part: `Show on its own`,
+    newWindow: `New window`,
 };
 
 const page = (id: string, extra: Partial<BrowserPage> = {}): BrowserPage => ({ id, url: `https://${id}.test/`, active: false, ...extra });
@@ -47,6 +51,26 @@ const run = (items: readonly MenuItem[], label: string): void => {
 };
 
 describe(`a web page tab's own menu`, () => {
+    test(`has where else it can stand, and of a program's window that alone`, () => {
+        const act = actions();
+        const said = (what: string) => (): void => void act.calls.push(what);
+        const places = {
+            beside: said(`beside`),
+            split: said(`split`),
+            part: said(`part`),
+            newWindow: said(`window`),
+            toWindow: [{ label: `Move to Dell`, monitor: true, run: said(`dell`) }],
+        };
+        const menu = (more: { program?: boolean } = {}): readonly MenuItem[] =>
+            tabMenu({ page: page(`a`), pages: [page(`a`)], closed: [], words, act: { ...act, ...places }, ...more });
+        const [all, close] = [`Open beside | Split | Show on its own | New window | Move to Dell`, `— | Close tab`];
+        expect(rows(menu())).toBe(`Reload | Duplicate | ${all} | Copy address | ${close}`);
+        expect(rows(menu({ program: true }))).toBe(`${all} | ${close}`);
+        expect(rows(tabMenu({ page: page(`a`), program: true, pages: [page(`a`)], closed: [], words, act }))).toBe(`Close tab`);
+        run(menu(), `Move to Dell`);
+        expect(act.calls).toEqual([`dell`]);
+    });
+
     test(`leaves out what would do nothing: no others to close, none to the right, nothing to copy or duplicate`, () => {
         const lone = page(`a`, { url: `about:blank` });
         expect(rows(tabMenu({ page: lone, pages: [lone], closed: [], words, act: actions() }))).toBe(`Reload | — | Close tab`);

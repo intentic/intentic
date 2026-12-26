@@ -102,9 +102,7 @@ pub(crate) fn changed(app: &AppHandle, was: Option<&str>, is: Option<&str>) {
 fn with_strip(app: &AppHandle) -> Vec<String> {
     let browser = app.state::<Browser>();
     let hosts = browser.hosts();
-    let strips = hosts
-        .iter()
-        .filter(|(label, host)| has_them(label, host) && host.out.is_none());
+    let strips = hosts.iter().filter(|(label, host)| has_them(label, host));
     strips.map(|(label, _)| label.clone()).collect()
 }
 

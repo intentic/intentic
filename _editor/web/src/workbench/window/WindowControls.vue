@@ -24,8 +24,8 @@ const t = useT();
    them read as the handle the frame used to be (windowGesture.ts). Nothing else is drawn: no bar, no strip, no fill. */
 
 const frameless = desktopFrameless();
-// On Intentic OS's screen a window is only ever closed.
-const closesOnly = onOsScreen();
+// On Intentic OS's screen every window of this kind is that screen, or stands in a tab of it, which is what closes it.
+const drawn = frameless && !onOsScreen();
 const maximized = ref(false);
 const controls = ref<HTMLElement>();
 /* The app's own screens follow this page's light; it cannot see this window's storage, so the scheme is announced, and
@@ -262,12 +262,8 @@ const onWindowEvent = (event: Event): void => {
 let stopWatching: (() => void) | undefined;
 let stopAnnouncing: (() => void) | undefined;
 
-onMounted(() => {
-    if (!frameless) {
-        return;
-    }
-    // What turns the reserve on for every bar in this window, and clears the corner on the entry screens (styles.css, @intentic/entry-css).
-    document.documentElement.setAttribute(`data-frameless`, closesOnly ? `close` : ``);
+/* The buttons have the corner of whichever bar ends there, and the page under them is the handle. */
+const holdCorner = (): void => {
     observer = typeof ResizeObserver === `undefined` ? undefined : new ResizeObserver(schedule);
     arrivals = typeof MutationObserver === `undefined` ? undefined : new MutationObserver(onArrivals);
     arrivals?.observe(document.body, { childList: true, subtree: true });
@@ -280,6 +276,17 @@ onMounted(() => {
     window.addEventListener(`keyup`, schedule, true);
     stopWatching = watch(() => route.fullPath, schedule);
     schedule();
+};
+
+onMounted(() => {
+    if (!frameless) {
+        return;
+    }
+    // What turns the reserve on for every bar in this window, and clears the corner on the entry screens (styles.css, @intentic/entry-css).
+    document.documentElement.setAttribute(`data-frameless`, drawn ? `` : `bare`);
+    if (drawn) {
+        holdCorner();
+    }
     /* The app is waiting to hear this, and that the first screen will be said when drawn (lib/windows/firstScreenDrawn.ts). */
     announceBarReady();
     announceDesktopMode(scheme.value, look.value);
@@ -316,20 +323,18 @@ onUnmounted(() => {
 
 <template>
     <!-- Fixed to the viewport, which is what keeps a press on them from being the window's (windowGesture.ts `inOverlay`). -->
-    <div v-if="frameless" ref="controls" class="window-controls" :class="{ 'window-controls-beside-bar': besideBar }">
-        <template v-if="!closesOnly">
-            <button type="button" class="window-control" :aria-label="t(`shell.windowControls.minimise`)" @click="workDesktopWindow(`minimize`)">
-                <Icon name="minus" class="text-sm" />
-            </button>
-            <button
-                type="button"
-                class="window-control"
-                :aria-label="maximized ? t(`shell.windowControls.restore`) : t(`shell.windowControls.maximise`)"
-                @click="workDesktopWindow(`maximize`)"
-            >
-                <Icon :name="maximized ? `restore` : `square`" class="text-sm" />
-            </button>
-        </template>
+    <div v-if="drawn" ref="controls" class="window-controls" :class="{ 'window-controls-beside-bar': besideBar }">
+        <button type="button" class="window-control" :aria-label="t(`shell.windowControls.minimise`)" @click="workDesktopWindow(`minimize`)">
+            <Icon name="minus" class="text-sm" />
+        </button>
+        <button
+            type="button"
+            class="window-control"
+            :aria-label="maximized ? t(`shell.windowControls.restore`) : t(`shell.windowControls.maximise`)"
+            @click="workDesktopWindow(`maximize`)"
+        >
+            <Icon :name="maximized ? `restore` : `square`" class="text-sm" />
+        </button>
         <button type="button" class="window-control window-control-close" :aria-label="t(`ui.action.close`)" @click="close">
             <Icon name="times" class="text-sm" />
         </button>

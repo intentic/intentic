@@ -1,6 +1,7 @@
-<!-- THIS COMPUTER ON THE BAR OF INTENTIC OS'S SCREEN: the one place of that screen that is no tab of the browser's, a press or
-     Super+0 away (the app's shell/places.rs). It stands first among the machine's own signs (shell/os/OsSigns.vue), drawn as
-     one of them and lit while it is what the screen shows; pressed then, it goes back to the tab that was in front.
+<!-- THIS COMPUTER ON THE BAR OF INTENTIC OS'S SCREEN: a press or Super+0 opens it in a tab, which is come back to after
+     (2026-12-26; until then it was the one place of that screen that was no tab). It stands first among the machine's own
+     signs (shell/os/OsSigns.vue), drawn as one of them and lit while that tab is in front; pressed then, it goes back to the
+     one that was in front before.
      (2026-12-25, the owner asked where it belongs; until then it was alone at the strip's left end, where a lone mark
      before the first tab says "all tabs" or "home" and not "the machine".) -->
 <script setup lang="ts">

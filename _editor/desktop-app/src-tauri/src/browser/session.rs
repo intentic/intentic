@@ -10,7 +10,6 @@
 
 use super::stands::{self, Stands};
 use super::tabs::{Drawn, Tab};
-pub use crate::windows::bounds::Frame;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -36,9 +35,14 @@ pub struct KeptTab {
     pub drawn: Option<Drawn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<String>,
-    /// It was in a window of its own, there.
+    /// The ones with the same number stood side by side, each with its part of the width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub out: Option<Frame>,
+    pub split: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share: Option<f64>,
+    /// The monitor of Intentic OS's screen it goes back to when that is there again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monitor: Option<String>,
     /// It is read as a document, from this block of it on (reading.rs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reading: Option<f64>,
@@ -60,25 +64,25 @@ pub struct Kept {
     pub tabs: Vec<KeptTab>,
     #[serde(default)]
     pub active: usize,
+    /// The monitor of Intentic OS's screen they were on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monitor: Option<String>,
     /// The sandbox in front of them, in a file from before a sandbox was a tab (2026-12-25): one of them now.
     #[serde(default, skip_serializing)]
     sandbox: Option<String>,
 }
 
 impl Kept {
-    /// What is worth keeping of `tabs`: every page, none of the new tabs. None when nothing is.
+    /// What is worth keeping of `tabs`: every page, none of the new tabs, nor what a window stands in. None when nothing is.
     pub fn of(tabs: &[Tab], active: Option<u32>, stands: &Stands) -> Option<Self> {
-        let pages: Vec<&Tab> = tabs.iter().filter(|tab| !tab.url.is_empty()).collect();
+        let is_kept = |tab: &&Tab| !tab.url.is_empty() && tab.program.is_none();
+        let pages: Vec<&Tab> = tabs.iter().filter(is_kept).collect();
         // A new tab in front leaves the page left of it there.
         let front = tabs.iter().position(|tab| Some(tab.id) == active);
-        let before = front.map_or(0, |front| {
-            tabs[..=front]
-                .iter()
-                .filter(|tab| !tab.url.is_empty())
-                .count()
-        });
+        let before = front.map_or(0, |front| tabs[..=front].iter().filter(is_kept).count());
         (!pages.is_empty()).then(|| Kept {
             sandbox: None,
+            monitor: None,
             active: before.saturating_sub(1),
             tabs: pages
                 .into_iter()
@@ -89,7 +93,9 @@ impl Kept {
                     pinned: tab.pinned,
                     drawn: tab.drawn,
                     sandbox: tab.sandbox.clone(),
-                    out: tab.frame.filter(|_| tab.window.is_some()),
+                    split: tab.split,
+                    share: tab.share,
+                    monitor: tab.monitor.clone(),
                     reading: tab.reading.map(|reading| reading.at),
                     // The editor finds its own way back to where it was, by its address.
                     stands: match tab.drawn {
@@ -103,6 +109,11 @@ impl Kept {
 }
 
 impl Kept {
+    /// The same, on `monitor` of Intentic OS's screen.
+    pub fn on(self, monitor: Option<String>) -> Self {
+        Kept { monitor, ..self }
+    }
+
     /// As a file from before a sandbox was a tab has it, with the one in front of its tabs among them, `at` its address.
     fn brought_up(mut self, at: &impl Fn(&str) -> String) -> Self {
         for tab in &mut self.tabs {
@@ -120,7 +131,9 @@ impl Kept {
                     pinned: false,
                     drawn: Some(Drawn::Editor),
                     sandbox: Some(sandbox),
-                    out: None,
+                    split: None,
+                    share: None,
+                    monitor: None,
                     reading: None,
                     stands: stands::Kept::default(),
                 },
@@ -278,12 +291,15 @@ mod tests {
                     pinned: false,
                     drawn: None,
                     sandbox: None,
-                    out: None,
+                    split: None,
+                    share: None,
+                    monitor: None,
                     reading: None,
                     stands: stands::Kept::default(),
                 })
                 .collect(),
             active,
+            monitor: None,
             sandbox: None,
         }
     }
@@ -316,23 +332,12 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_in_a_window_of_its_own_is_kept_with_where_that_stood() {
-        let mut open = tabs(&["https://a.test/", "https://b.test/"]);
-        let frame = Frame {
-            x: -40,
-            y: 12,
-            width: 900,
-            height: 700,
-        };
-        open[0].frame = Some(frame);
-        open[1].frame = Some(frame);
-        open[1].window = Some(crate::browser::tabs::Own::default());
-        let kept = of(&open, Some(1)).unwrap();
-        assert_eq!(kept.tabs[0].out, None, "back on the strip since");
-        assert_eq!(kept.tabs[1].out, Some(frame));
-        // A file from before any was is read as it always was.
-        let old: Kept =
-            serde_json::from_str(r#"{"tabs":[{"url":"https://a.test/"}],"active":0}"#).unwrap();
+    fn a_file_from_before_tabs_stood_side_by_side_is_read_as_it_was() {
+        // One of its tabs was in a window of its own, which is on the strip now.
+        let old: Kept = serde_json::from_str(
+            r#"{"tabs":[{"url":"https://a.test/","out":{"x":1,"y":2,"width":900,"height":700}}],"active":0}"#,
+        )
+        .unwrap();
         assert_eq!(old, self::kept(&["https://a.test/"], 0));
     }
 

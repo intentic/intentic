@@ -553,6 +553,7 @@ fn of(word: &Word) -> Option<u32> {
         | Word::Opens { page, .. }
         | Word::Dropped { page, .. }
         | Word::Key { page, .. }
+        | Word::Keyboard { page }
         | Word::Chosen { page, .. }
         | Word::Saved { page, .. }
         | Word::Copy { page, .. } => Some(*page),
@@ -689,6 +690,7 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
                 super::super::pressed(app, page, key, held);
             }
         }
+        Word::Keyboard { page } => super::super::keys_in_pane(app, page),
         Word::Chosen { page, ask, row } => {
             let up = with_page(app, page, |page| page.menu.take()).flatten();
             let does = up

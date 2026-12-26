@@ -1,8 +1,6 @@
 //! What the browser answers the layers under it (seams.rs), which know nothing of it.
 
-use super::{
-    agent_access, asking, docking, editor, looks, pinned, sandboxes, screen, view, view::View,
-};
+use super::{agent_access, asking, editor, looks, pinned, sandboxes, screen, view, view::View};
 use crate::seams::Page;
 use crate::setup_link::bar::Item;
 use crate::setup_link::WindowVerb;
@@ -41,10 +39,6 @@ impl crate::seams::Browser for Answers {
         }
     }
 
-    fn taken_hold_of(&self, app: &AppHandle, label: &str) {
-        docking::taken_hold_of(app, label);
-    }
-
     fn before_update(&self, app: &AppHandle, again: bool) {
         super::before_update(app, again);
     }
@@ -78,8 +72,8 @@ impl crate::seams::Browser for Answers {
         editor::leaves(app, label, url)
     }
 
-    fn floats(&self, app: &AppHandle, label: &str, url: &Url, size: Option<(f64, f64)>) -> bool {
-        editor::floats(app, label, url, size)
+    fn floats(&self, app: &AppHandle, label: &str, url: &Url) -> bool {
+        editor::floats(app, label, url)
     }
 
     fn signed_in(&self, app: &AppHandle, label: &str, path: &str) -> bool {

@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import { computed, createApp, shallowRef } from "vue";
-import type { LocalBrowserCut, LocalBrowserPlace } from "../../app/environments/localHost";
-import { keptCuts, usePageStage } from "./usePageStage";
+import type { LocalBrowserCut, LocalBrowserHost } from "../../app/environments/localHost";
+import { keptCuts, type StagePane, usePageStage } from "./usePageStage";
 
 const cut = (x: number, y: number, width: number, height: number): LocalBrowserCut => ({ x, y, width, height, round: 8 });
 
@@ -18,18 +18,21 @@ it.each<[string, LocalBrowserCut[], LocalBrowserCut[], LocalBrowserCut[]]>([
     expect(keptCuts(before, now)).toEqual(kept);
 });
 
-/** A page of the browser's with a web page laid over it, and what the app was told: where that is, or that it is away. */
-const laidOver = () => {
+/** A page of the browser's with tabs laid over it, and what the app was told: which are, and which this page has instead; and
+ *  which it has drawn a picture of by then. */
+const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => {
     const box = (element: HTMLElement): HTMLElement => {
         element.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 600);
         return element;
     };
-    const still = document.createElement(`canvas`);
-    still.hidden = true;
-    const told: { readonly isLaid: boolean; readonly isStill: boolean }[] = [];
+    const panes = shallowRef(first);
+    const stills = new Map([1, 2].map((id) => [id, Object.assign(document.createElement(`canvas`), { hidden: true })]));
+    const told: string[] = [];
     let heard = (): void => {};
-    const place = async (at: LocalBrowserPlace | undefined): Promise<void> => {
-        told.push({ isLaid: at !== undefined, isStill: !still.hidden });
+    const place: LocalBrowserHost[`place`] = async (at, cuts, tabs, own) => {
+        const laid = at === undefined ? [] : tabs.filter((id) => !own.includes(id));
+        const still = [...stills].flatMap(([id, canvas]) => (canvas.hidden ? [] : [id]));
+        told.push(`laid ${laid.join(`,`)} own ${own.join(`,`)} still ${still.join(`,`)} cuts ${cuts.length}`);
         heard();
     };
     const root = document.createElement(`div`);
@@ -37,13 +40,12 @@ const laidOver = () => {
     document.body.append(root);
     const app = createApp({
         setup: () => {
-            const host = { place, picture: async () => new Blob([`page`]) };
+            const host = { place, picture: async (id: number) => new Blob([`page ${id}`]), seesThrough };
             usePageStage(
                 host,
                 shallowRef(box(document.createElement(`main`))),
-                shallowRef(still),
-                computed(() => true),
-                computed(() => 1),
+                computed(() => panes.value),
+                (id) => stills.get(id),
                 () => {},
             );
             return () => null;
@@ -55,28 +57,28 @@ const laidOver = () => {
             act();
         });
     const dialog = box(document.createElement(`div`));
-    return { app, told, next, dialog, mount: () => void app.mount(root) };
+    const menu = document.createElement(`div`);
+    menu.getBoundingClientRect = () => new DOMRect(700, 0, 200, 300);
+    return { app, told, next, dialog, menu, panes, mount: () => void app.mount(root) };
 };
+const page = (id: number): StagePane => ({ id, drawn: false, program: false });
+const drawing = globalThis.createImageBitmap;
+beforeEach(() => {
+    globalThis.createImageBitmap = async () => ({ width: 1000, height: 600, close: () => {} });
+});
+afterEach(() => {
+    globalThis.createImageBitmap = drawing;
+    document.body.replaceChildren();
+    jest.restoreAllMocks();
+});
 
 describe(`a dialog that takes the window`, () => {
-    const drawing = globalThis.createImageBitmap;
-    afterEach(() => {
-        globalThis.createImageBitmap = drawing;
-        document.body.replaceChildren();
-        jest.restoreAllMocks();
-    });
-
-    it(`has the page's picture behind it before the page goes, and until it is back`, async () => {
-        globalThis.createImageBitmap = async () => ({ width: 1000, height: 600, close: () => {} });
-        const { app, told, next, dialog, mount } = laidOver();
+    it(`has the pages' pictures behind it before they go, and until they are back`, async () => {
+        const { app, told, next, dialog, mount } = laidOver([page(1), page(2)]);
         await next(mount);
         await next(() => document.body.append(dialog));
         await next(() => dialog.remove());
-        expect(told).toEqual([
-            { isLaid: true, isStill: false },
-            { isLaid: false, isStill: true },
-            { isLaid: true, isStill: true },
-        ]);
+        expect(told).toEqual([`laid 1,2 own  still  cuts 0`, `laid  own 1,2 still 1,2 cuts 0`, `laid 1,2 own  still 1,2 cuts 0`]);
         app.unmount();
     });
 
@@ -85,11 +87,36 @@ describe(`a dialog that takes the window`, () => {
         globalThis.createImageBitmap = async () => {
             throw new Error(`not a picture`);
         };
-        const { app, told, next, dialog, mount } = laidOver();
+        const { app, told, next, dialog, mount } = laidOver([page(1)]);
         await next(mount);
         await next(() => document.body.append(dialog));
-        expect(told.at(-1)).toEqual({ isLaid: false, isStill: false });
+        expect(told.at(-1)).toBe(`laid  own 1 still  cuts 0`);
         expect(warned).toHaveBeenCalledTimes(1);
         app.unmount();
     });
+});
+
+it(`has a picture of a program's window under whatever hangs over it, and the page beside it laid all the while`, async () => {
+    const { app, told, next, menu, mount } = laidOver([page(1), { id: 2, drawn: false, program: true }], { seesThrough: true });
+    await next(mount);
+    await next(() => document.body.append(menu));
+    // The page has the menu over it at once; the window goes once its picture is there.
+    await next(() => {});
+    await next(() => menu.remove());
+    expect(told).toEqual([
+        `laid 1,2 own  still  cuts 0`,
+        `laid 1,2 own  still  cuts 1`,
+        `laid 1 own 2 still 2 cuts 1`,
+        `laid 1,2 own  still 2 cuts 0`,
+    ]);
+    app.unmount();
+});
+
+it(`draws a new tab there before the page that was goes`, async () => {
+    const { app, told, next, panes, mount } = laidOver([page(1)]);
+    await next(mount);
+    await next(() => (panes.value = [page(1), { id: 2, drawn: true, program: false }]));
+    await next(() => {});
+    expect(told).toEqual([`laid 1 own  still  cuts 0`, `laid 1,2 own  still  cuts 0`, `laid 1 own 2 still  cuts 0`]);
+    app.unmount();
 });

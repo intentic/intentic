@@ -15,8 +15,13 @@ export interface TabMenuActions {
     readonly pin?: ((pinned: boolean) => void) | undefined;
     // Present where the window can mute a tab (the person's own window); absent, the row is not offered.
     readonly mute?: ((muted: boolean) => void) | undefined;
-    // Present where a tab can be in a window of its own: taken there, or, in one, put back on the strip.
-    readonly ownWindow?: { readonly out: boolean; readonly move: () => void } | undefined;
+    // Where else it can stand, each present where that would change something: beside the tab in front; with a new one beside
+    // it; by itself again, out of the ones it is beside; in a window of its own; on another strip, by its name.
+    readonly beside?: (() => void) | undefined;
+    readonly split?: (() => void) | undefined;
+    readonly part?: (() => void) | undefined;
+    readonly newWindow?: (() => void) | undefined;
+    readonly toWindow?: readonly { readonly label: string; readonly monitor: boolean; readonly run: () => void }[] | undefined;
     readonly copyAddress: () => void;
     // Present on a tab of another computer's browser: its address, never its sign-ins, in the reader's own.
     readonly openInYours?: (() => void) | undefined;
@@ -37,8 +42,10 @@ export interface TabMenuWords {
     readonly settings?: string | undefined;
     readonly pin?: string | undefined;
     readonly unpin?: string | undefined;
-    readonly takeOut?: string | undefined;
-    readonly putBack?: string | undefined;
+    readonly beside?: string | undefined;
+    readonly split?: string | undefined;
+    readonly part?: string | undefined;
+    readonly newWindow?: string | undefined;
     readonly mute: string;
     readonly unmute: string;
     readonly copyAddress: string;
@@ -63,6 +70,8 @@ const closedLabel = (tab: BrowserClosedTab): string => {
 
 export interface TabMenuInput {
     readonly page: BrowserPage;
+    // What it shows is no page, but a program's window: there is nothing to load again, copy or pin.
+    readonly program?: boolean | undefined;
     // The window's open tabs, in strip order.
     readonly pages: readonly BrowserPage[];
     // The pinned ones among them, which closing the others leaves.
@@ -88,10 +97,13 @@ const pinRows = ({ page, pinned = NONE_PINNED, words, act }: TabMenuInput): Menu
     return pin === undefined ? [] : [{ label: held ? words.unpin : words.pin, icon: `pin`, command: () => pin(!held) }];
 };
 
-const windowRows = ({ words, act: { ownWindow } }: TabMenuInput): MenuItem[] =>
-    ownWindow === undefined
-        ? []
-        : [{ label: ownWindow.out ? words.putBack : words.takeOut, icon: `picture-in-picture`, command: ownWindow.move }];
+const placeRows = ({ words, act }: TabMenuInput): MenuItem[] => [
+    ...(act.beside === undefined ? [] : [{ label: words.beside, icon: `split-columns`, command: act.beside }]),
+    ...(act.split === undefined ? [] : [{ label: words.split, icon: `split-columns`, command: act.split }]),
+    ...(act.part === undefined ? [] : [{ label: words.part, icon: `separate-tabs`, command: act.part }]),
+    ...(act.newWindow === undefined ? [] : [{ label: words.newWindow, icon: `browsers`, command: act.newWindow }]),
+    ...(act.toWindow ?? []).map(({ label, monitor, run }) => ({ label, icon: monitor ? `desktop` : `browsers`, command: run })),
+];
 
 // Where else its page can be opened: the reader's own browser, or a sandbox's.
 const elsewhereRows = ({ words, act }: TabMenuInput): MenuItem[] => [
@@ -103,14 +115,17 @@ const elsewhereRows = ({ words, act }: TabMenuInput): MenuItem[] => [
 const pageRows = (input: TabMenuInput): MenuItem[] => {
     const { page, words, act } = input;
     const reload: MenuItem = { label: words.reload, icon: `refresh`, command: act.reload };
+    if (input.program === true) {
+        return placeRows(input);
+    }
     if (page.url === `` || page.url === BLANK) {
-        return [reload, ...windowRows(input), ...muteRows(input)];
+        return [reload, ...placeRows(input), ...muteRows(input)];
     }
     return [
         reload,
         ...(act.duplicate === undefined ? [] : [{ label: words.duplicate, icon: `clone`, command: act.duplicate }]),
         ...pinRows(input),
-        ...windowRows(input),
+        ...placeRows(input),
         ...muteRows(input),
         { label: words.copyAddress, icon: `copy`, command: act.copyAddress },
         ...elsewhereRows(input),
@@ -141,4 +156,7 @@ const reopenRows = ({ closed, words, act }: TabMenuInput): MenuItem[] =>
               },
           ];
 
-export const tabMenu = (input: TabMenuInput): MenuItem[] => [...pageRows(input), { separator: true }, ...closeRows(input), ...reopenRows(input)];
+export const tabMenu = (input: TabMenuInput): MenuItem[] => {
+    const own = pageRows(input);
+    return [...own, ...(own.length === 0 ? [] : [{ separator: true }]), ...closeRows(input), ...reopenRows(input)];
+};

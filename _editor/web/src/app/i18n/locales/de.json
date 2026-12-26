@@ -1758,11 +1758,6 @@
             "found": "Gefunden",
             "showBar": "Lesezeichenleiste"
         },
-        "tabWindow": {
-            "ownWindow": "In eigenem Fenster",
-            "putBack": "Zurücklegen",
-            "takeOut": "In eigenes Fenster verschieben"
-        },
         "keys": {
             "left": "Links",
             "up": "Hoch",
@@ -7332,10 +7327,29 @@
             "activity": "Aktivität",
             "private": "Privat",
             "newPrivateWindow": "Neues privates Fenster",
-            "privateTitle": "Privates Fenster",
+            "newPrivateTab": "Neuer privater Tab",
+            "privateTabs": "{count} privater Tab | {count} private Tabs",
+            "privateTitle": "Privates Surfen",
             "privateNote": "Kein Verlauf, keine gespeicherten Anmeldungen, keine Agenten.",
             "pinTab": "Tab anheften",
             "unpinTab": "Tab lösen",
+            "tabPlace": {
+                "beside": "Daneben öffnen",
+                "split": "Teilen",
+                "part": "Einzeln anzeigen",
+                "newWindow": "In neues Fenster verschieben",
+                "toWindow": "Nach {name} verschieben",
+                "toOtherMonitor": "Auf den anderen Monitor verschieben"
+            },
+            "split": {
+                "divider": "Breite ändern"
+            },
+            "allTabs": {
+                "title": "Offene Tabs",
+                "find": "Tab suchen",
+                "elsewhere": "In anderen Fenstern",
+                "none": "Kein Tab gefunden"
+            },
             "pageBar": "Bedienelemente von {name}",
             "newTab": {
                 "placeholder": "Suchen, URL eingeben oder Sandbox nennen",

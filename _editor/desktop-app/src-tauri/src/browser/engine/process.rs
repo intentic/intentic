@@ -10,7 +10,6 @@ use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -41,18 +40,12 @@ enum Run {
 #[derive(Default)]
 pub struct Process {
     run: Mutex<Run>,
-    /// The system's number for the one started last.
-    pid: AtomicU32,
     changed: Condvar,
 }
 
 impl Process {
     fn run(&self) -> MutexGuard<'_, Run> {
         self.run.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub fn pid(&self) -> u32 {
-        self.pid.load(Ordering::Relaxed)
     }
 
     pub fn is_running(&self) -> bool {
@@ -153,12 +146,6 @@ fn start(app: &AppHandle, supply: &Supply) -> io::Result<Out> {
     }
     command.env(LIBRARIES, before(&supply.engine, libraries.as_deref()));
     let mut child = command.spawn()?;
-    let browser = app.state::<Browser>();
-    browser
-        .engine
-        .process
-        .pid
-        .store(child.id(), Ordering::Relaxed);
     // Its end of the socket is its own alone, or nobody would hear it end.
     drop(command);
     let (out, orders) = channel::<(Order, Vec<u8>)>();

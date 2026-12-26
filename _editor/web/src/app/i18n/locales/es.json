@@ -1758,11 +1758,6 @@
             "found": "Encontrados",
             "showBar": "Barra de marcadores"
         },
-        "tabWindow": {
-            "ownWindow": "En su propia ventana",
-            "putBack": "Devolver a su sitio",
-            "takeOut": "Mover a su propia ventana"
-        },
         "keys": {
             "left": "Izquierda",
             "up": "Arriba",
@@ -7332,10 +7327,29 @@
             "activity": "Actividad",
             "private": "Privada",
             "newPrivateWindow": "Nueva ventana privada",
-            "privateTitle": "Ventana privada",
+            "newPrivateTab": "Nueva pestaña privada",
+            "privateTabs": "{count} pestaña privada | {count} pestañas privadas",
+            "privateTitle": "Navegación privada",
             "privateNote": "Sin historial, sin sesiones guardadas, sin agentes.",
             "pinTab": "Fijar pestaña",
             "unpinTab": "Desfijar pestaña",
+            "tabPlace": {
+                "beside": "Abrir al lado",
+                "split": "Dividir",
+                "part": "Mostrar sola",
+                "newWindow": "Mover a una ventana nueva",
+                "toWindow": "Mover a {name}",
+                "toOtherMonitor": "Mover al otro monitor"
+            },
+            "split": {
+                "divider": "Cambiar el ancho"
+            },
+            "allTabs": {
+                "title": "Pestañas abiertas",
+                "find": "Buscar una pestaña",
+                "elsewhere": "En otras ventanas",
+                "none": "No se encontró ninguna pestaña"
+            },
             "pageBar": "Controles de {name}",
             "newTab": {
                 "placeholder": "Busca, escribe una URL o nombra un sandbox",

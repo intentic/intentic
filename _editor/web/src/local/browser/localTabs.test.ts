@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import type { LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
-import { addressShown, fileIconOf, frequentSites, nativeTabOf, placeOnStrip, pressedOf, sandboxPressed, stripTabOf } from "./localTabs";
+import { addressShown, fileIconOf, frequentSites, placeOnStrip, pressedOf, sandboxPressed, stripTabOf } from "./localTabs";
 
 const tab = (id: number, more: Partial<LocalBrowserTab> = {}): LocalBrowserTab => ({
     id,
@@ -10,7 +10,7 @@ const tab = (id: number, more: Partial<LocalBrowserTab> = {}): LocalBrowserTab =
     forward: false,
     ...more,
 });
-const state = (active: number | null, ...tabs: LocalBrowserTab[]): LocalBrowserState => ({ tabs, active, closed: [] });
+const state = (active: number | null, ...tabs: LocalBrowserTab[]): LocalBrowserState => ({ tabs, active, laid: [], closed: [] });
 
 // A chord as the page hears it, in the words a person says it.
 const press = (chord: string) => {
@@ -20,7 +20,6 @@ const press = (chord: string) => {
 };
 
 const THREE = state(2, tab(1), tab(2), tab(3));
-const APART = { window: { front: false } };
 
 it.each<[string, LocalBrowserState, ReturnType<typeof pressedOf>]>([
     [`Ctrl+t`, THREE, { act: { do: `open` } }],
@@ -34,9 +33,8 @@ it.each<[string, LocalBrowserState, ReturnType<typeof pressedOf>]>([
     [`Ctrl+8`, THREE, undefined],
     [`Alt+ArrowLeft`, THREE, { act: { do: `back`, id: 2 } }],
     [`Ctrl+Shift+N`, THREE, { show: `privateWindow` }],
-    // A tab in a window of its own is no stop on the way along the strip, and still counted by its place.
-    [`Ctrl+Tab`, state(1, tab(1), tab(2, APART), tab(3)), { act: { do: `select`, id: 3 } }],
-    [`Ctrl+2`, state(1, tab(1), tab(2, APART), tab(3)), { act: { do: `select`, id: 2 } }],
+    // Tabs side by side are each a stop on the way along the strip.
+    [`Ctrl+Tab`, state(1, tab(1, { split: 7 }), tab(2, { split: 7 }), tab(3)), { act: { do: `select`, id: 2 } }],
     // Only a page worth reading turns into a document, and back.
     [`F9`, THREE, undefined],
     [`F9`, state(1, tab(1, { readable: true })), { act: { do: `read`, id: 1, on: true } }],
@@ -72,24 +70,27 @@ it(`counts the sandboxes by the digit's key, whatever Alt makes of it on this ke
     ]);
 });
 
-const WORDS = { newTab: `New tab`, intentic: `Intentic`, runsHere: `Here`, streamed: `Streamed` };
+const WORDS = { newTab: `New tab`, intentic: `Intentic`, runsHere: `Here`, streamed: `Streamed`, thisComputer: `Ten komputer` };
 const SHOP = { id: `shop`, name: `Shop` };
 const EDITOR = tab(4, { drawn: `editor`, sandbox: `shop`, title: `Agents` });
 const BLENDER = tab(6, { drawn: `app`, sandbox: `shop`, title: `Blender` });
 
+const named = (one: LocalBrowserTab, box?: Parameters<typeof stripTabOf>[2]) => stripTabOf(one, WORDS, box, false);
+const PROGRAM = tab(8, { url: `intentic-window:41`, program: `app`, sandbox: `shop`, title: `Doom` });
 it.each([
-    [`a site by its title`, stripTabOf(tab(1, { title: `Docs` }), WORDS), `Docs`, `site1.example`],
-    [`a site with no title yet by its host`, stripTabOf(tab(1), WORDS), `site1.example`, `site1.example`],
-    [`a new tab as one`, stripTabOf(tab(1, { url: `` }), WORDS), `New tab`, undefined],
-    [`a sandbox by its own name, its page second`, stripTabOf(EDITOR, WORDS, SHOP), `Shop`, `Agents`],
-    [`a page of no sandbox before it says what it is`, stripTabOf(tab(5, { drawn: `editor` }), WORDS), `Intentic`, undefined],
-    [`a sandbox's app by where its picture comes from`, stripTabOf(BLENDER, WORDS, SHOP), `Blender`, `Shop · Streamed`],
-    [`one that runs here`, stripTabOf(BLENDER, WORDS, { ...SHOP, here: true }), `Blender`, `Shop · Here`],
-    [`one of a sandbox no longer listed`, stripTabOf(BLENDER, WORDS), `Blender`, undefined],
-    [`an app's own window`, nativeTabOf({ window: 41, name: `Doom`, front: true }, WORDS, SHOP), `Doom`, `Shop · Here`],
+    [`a site by its title`, named(tab(1, { title: `Docs` })), `Docs`, `site1.example`],
+    [`a site with no title yet by its host`, named(tab(1)), `site1.example`, `site1.example`],
+    [`a new tab as one`, named(tab(1, { url: `` })), `New tab`, undefined],
+    [`a sandbox by its own name, its page second`, named(EDITOR, SHOP), `Shop`, `Agents`],
+    [`a page of no sandbox before it says what it is`, named(tab(5, { drawn: `editor` })), `Intentic`, undefined],
+    [`a sandbox's app by where its picture comes from`, named(BLENDER, SHOP), `Blender`, `Shop · Streamed`],
+    [`one that runs here`, named(BLENDER, { ...SHOP, here: true }), `Blender`, `Shop · Here`],
+    [`one of a sandbox no longer listed`, named(BLENDER), `Blender`, undefined],
+    [`a program's window, never by its address`, named(PROGRAM, SHOP), `Doom`, `Shop · Here`],
+    [`This computer`, named(tab(9, { url: `intentic-window:7`, program: `computer`, title: `This computer` })), `Ten komputer`, undefined],
     [
         `a file under its whole address`,
-        stripTabOf(tab(1, { url: `file:///home/me/A%20scan.pdf`, title: `A scan.pdf` }), WORDS),
+        named(tab(1, { url: `file:///home/me/A%20scan.pdf`, title: `A scan.pdf` })),
         `A scan.pdf`,
         `file:///home/me/A scan.pdf`,
     ],
@@ -116,9 +117,15 @@ it(`offers each site once on a new tab, by its best page, eight at most`, () => 
 });
 
 it(`holds a pinned tab where a stray press does not close it, ahead of every other`, () => {
-    expect([stripTabOf(tab(1, { pinned: true }), WORDS).closable, stripTabOf(tab(1), WORDS).closable]).toEqual([false, true]);
+    expect([named(tab(1, { pinned: true })).closable, named(tab(1)).closable]).toEqual([false, true]);
     const tabs = [tab(1, { pinned: true }), tab(2, { pinned: true }), tab(3), tab(4)];
     expect([placeOnStrip(tabs, 2, 0), placeOnStrip(tabs, 4, 0)]).toEqual([0, 2]);
+});
+
+it(`counts the tabs before the place a split is let go at, itself left out and one beside a pinned one among the pinned`, () => {
+    // A pinned one, one it is beside, two side by side, and one alone.
+    const tabs = [tab(1, { pinned: true, split: 5 }), tab(2, { split: 5 }), tab(3, { split: 6 }), tab(4, { split: 6 }), tab(9)];
+    expect([placeOnStrip(tabs, 3, 0), placeOnStrip(tabs, 3, 1), placeOnStrip(tabs, 9, 0), placeOnStrip(tabs, 2, 0)]).toEqual([2, 3, 2, 0]);
 });
 
 it.each([

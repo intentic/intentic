@@ -1,5 +1,5 @@
 //! THE WINDOWS, and the pages in each. A window is filled by a page of the app's own, the strip and all that hangs from
-//! it, and holds the web's pages as views beside it, one of them seen.
+//! it, and holds the web's pages as views beside it, of which one is seen, or two or three side by side.
 //!
 //! A web page lies over the window's own, in the place left for it, and takes every press there. While something of the
 //! window's own hangs over it (a menu, a question), it is the other way round: the window's own page lies on top, seen
@@ -8,7 +8,7 @@
 use crate::client::{self, Shut};
 use crate::profiles;
 use crate::ui::{later, on_ui};
-use crate::wire::{Area, Front, Place, Profile, Step, Word, say};
+use crate::wire::{Area, Pane, Place, Profile, Step, Word, say};
 use cef::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -55,9 +55,8 @@ pub fn died(browser: i32) {
 
 #[derive(Default)]
 struct Laid {
-    front: Option<Front>,
-    keep: Option<u32>,
-    place: Option<Place>,
+    panes: Vec<Pane>,
+    keep: Vec<u32>,
     cuts: Vec<Area>,
 }
 
@@ -168,7 +167,7 @@ fn placed(place: &Place) -> Margins {
 const SHADE: i32 = 40;
 
 /// How much of the foot of a window this `tall` its own page leaves the web page while `cuts` of it hang over that: all
-/// below the lowest of them. Nothing where something of its own is beside the page too. Pure.
+/// below the lowest of them. Nothing where something of its own is beside the page too, another pane say. Pure.
 fn left(page: Margins, cuts: &[Area], tall: i32) -> i32 {
     if (page.left, page.right, page.bottom) != (0, 0, 0) {
         return 0;
@@ -180,6 +179,16 @@ fn left(page: Margins, cuts: &[Area], tall: i32) -> i32 {
 
 /* LAYING. */
 
+/// Where something of a window's lies in it.
+#[derive(Clone, Copy)]
+enum At {
+    /// The window's own page, which the window leaves room for by itself.
+    Own,
+    /// As it lies already, until what comes in its place is there.
+    Still,
+    There(Margins),
+}
+
 /// Everything in `window` where it is to be, the lowest first.
 fn lay(window: &str) {
     let Some((all, over, whole, layers, foot, hidden, is_begun)) = shell(|shell| {
@@ -190,49 +199,51 @@ fn lay(window: &str) {
                 .then(|| sheet.holds.clone())
                 .flatten()
         };
-        let Laid {
-            front,
-            keep,
-            place,
-            cuts,
-        } = &held.laid;
-        let own = (held.over.clone(), None);
+        let Laid { panes, keep, cuts } = &held.laid;
+        let own = (held.over.clone(), At::Own);
         let mut shown = Vec::new();
         let mut layers = Vec::new();
         let mut foot = 0;
         if let Some((id, holds)) = held.full.and_then(|id| Some((id, page(id)?))) {
             shown.push(id);
-            layers.extend([own, (holds, Some(Margins::default()))]);
-        } else if let Some(at) = place.as_ref().map(placed) {
-            // What hangs from the strip is not to be seen without it.
-            let at = if held.bare && cuts.is_empty() {
-                Margins::default()
-            } else {
-                at
+            layers.extend([own, (holds, At::There(Margins::default()))]);
+        } else {
+            let at = |pane: &Pane| {
+                let at = placed(&pane.place);
+                // What hangs from the strip is not to be seen without it.
+                if held.bare && cuts.is_empty() {
+                    Margins { top: 0, ..at }
+                } else {
+                    at
+                }
             };
-            let mut lay_page = |id: u32| {
+            let mut lay_page = |id: u32, at: At| {
                 let holds = page(id)?;
                 shown.push(id);
-                Some((holds, Some(at)))
+                Some((holds, at))
             };
-            let seen = front
-                .filter(|front| front.seen)
-                .map(|front| front.page)
-                .or(*keep);
-            if let Some(coming) = front.filter(|front| !front.seen) {
-                layers.extend(lay_page(coming.page));
+            // One that has not drawn yet lies under everything, and draws.
+            for pane in panes.iter().filter(|pane| !pane.seen) {
+                layers.extend(lay_page(pane.page, At::There(at(pane))));
             }
-            let seen = seen.and_then(&mut lay_page);
-            match seen {
-                Some(seen) if !cuts.is_empty() => {
-                    layers.extend([seen, own]);
-                    foot = left(at, cuts, held.all.bounds().height);
+            let mut seen = Vec::new();
+            for pane in panes.iter().filter(|pane| pane.seen) {
+                seen.extend(lay_page(pane.page, At::There(at(pane))));
+            }
+            // Over those: what was there before is seen until all of them are.
+            for id in keep {
+                seen.extend(lay_page(*id, At::Still));
+            }
+            if seen.is_empty() || cuts.is_empty() {
+                layers.push(own);
+                layers.extend(seen);
+            } else {
+                if let [(_, At::There(at))] = seen.as_slice() {
+                    foot = left(*at, cuts, held.all.bounds().height);
                 }
-                Some(seen) => layers.extend([own, seen]),
-                None => layers.push(own),
+                layers.extend(seen);
+                layers.push(own);
             }
-        } else {
-            layers.push(own);
         }
         let hidden: Vec<Panel> = shell
             .pages
@@ -262,8 +273,8 @@ fn lay(window: &str) {
     // The pages out of sight come first, wherever they stand among themselves.
     let first = all.child_view_count().saturating_sub(layers.len());
     // The highest first: what is moved up past them leaves the ones already in their places there.
-    for (at, (holds, margins)) in layers.into_iter().enumerate().rev() {
-        if let Some(margins) = margins {
+    for (at, (holds, lies)) in layers.into_iter().enumerate().rev() {
+        if let At::There(margins) = lies {
             inset(&holds, margins);
         }
         let view = &mut View::from(&holds);
@@ -274,7 +285,7 @@ fn lay(window: &str) {
         if !is_there {
             all.reorder_child_view(Some(view), at);
         }
-        see(&holds, margins.is_some() || is_begun);
+        see(&holds, is_begun || !matches!(lies, At::Own));
     }
 }
 
@@ -314,25 +325,12 @@ fn lay_soon(window: &str) {
     on_ui(move || lay(&window));
 }
 
-pub fn laid(
-    window: &str,
-    front: Option<Front>,
-    keep: Option<u32>,
-    place: Option<Place>,
-    cuts: Vec<Area>,
-) {
+pub fn laid(window: &str, panes: Vec<Pane>, keep: Vec<u32>, cuts: Vec<Area>) {
     let is_there = shell(|shell| {
         shell
             .windows
             .get_mut(window)
-            .map(|held| {
-                held.laid = Laid {
-                    front,
-                    keep,
-                    place: place.or(held.laid.place),
-                    cuts,
-                }
-            })
+            .map(|held| held.laid = Laid { panes, keep, cuts })
             .is_some()
     });
     if is_there {
@@ -691,23 +689,6 @@ fn active() -> Option<Window> {
     windows.into_iter().find(|window| window.is_active() == 1)
 }
 
-pub fn hide(label: &str) {
-    if let Some(window) = window(label) {
-        window.hide();
-        stands(label);
-    }
-}
-
-pub fn put(label: &str, x: f64, y: f64) {
-    if let Some(window) = window(label) {
-        let round = |at: f64| at.round() as i32;
-        window.set_position(Some(&Point {
-            x: round(x),
-            y: round(y),
-        }));
-    }
-}
-
 /// On top of every other, with the keyboard, wherever it was put away.
 pub fn focus(label: &str) {
     if let Some(window) = window(label) {
@@ -801,6 +782,19 @@ fn has_keyboard(label: &str) -> bool {
         pages.filter_map(|page| page.view.clone()).collect()
     });
     pages.iter().any(|page| page.has_focus() == 1)
+}
+
+/// Whether another page in the window of page `id` has the keyboard.
+pub fn is_typed_beside(id: u32) -> bool {
+    let others: Vec<BrowserView> = shell(|shell| {
+        let Some(window) = shell.pages.get(&id).map(|page| page.window.clone()) else {
+            return Vec::new();
+        };
+        let others = shell.pages.iter();
+        let others = others.filter(|(other, page)| **other != id && page.window == window);
+        others.filter_map(|(_, page)| page.view.clone()).collect()
+    });
+    others.iter().any(|page| page.has_focus() == 1)
 }
 
 pub fn keyboard(label: &str) {

@@ -6,7 +6,6 @@ import type {
     LocalBrowserAgents,
     LocalBrowserAsk,
     LocalBrowserAsking,
-    LocalBrowserCarry,
     LocalBrowserCut,
     LocalBrowserExtension,
     LocalBrowserPlace,
@@ -16,24 +15,25 @@ import type {
     LocalBrowserBlocker,
     LocalBrowserDark,
     LocalBrowserTab,
-    LocalBrowserNative,
     LocalBrowserTrouble,
 } from "@intentic/web/local-host";
 import { articleHtml, articlePicture } from "./devArticle";
 import { installDevOs, osVerb } from "./devOs";
-import { type DevWindow, devWindow } from "./devOwnWindow";
+import { broughtBeside, gone, led, moved, parted, splitOf } from "./devSplit";
 
-/* THE BROWSER STOOD IN FOR ON A DEV SERVER (src-tauri/src/browser.rs): its tabs kept here, and the page in front a frame laid
-   over the rectangle the editor leaves, above everything the editor draws, as the app's own webview is. A site that refuses
+/* THE BROWSER STOOD IN FOR ON A DEV SERVER (src-tauri/src/browser.rs): its tabs kept here, and each page in front a frame laid
+   over its part of the rectangle the editor leaves, above everything the editor draws, as the app's own webviews are. A site that refuses
    to be framed is drawn as its address, and one at `crash.` dies once it has loaded, until it is reloaded. What is dropped
    opens under its name alone, one that starts with a trouble's (`locked.zip`) as if it had it.
    `?tabs` starts with a few open, a sandbox and an app of one among them; `?sandbox=<id>` on one, `?slow=<s>` to load;
-   `?own=tab|app|sandbox` is a window with one of them in it, taken out of a strip; `?os` is Intentic OS's screen (devOs.ts). Any page but the front of its site is an article, and `?read` starts
+   `?split=2|3` starts with that many side by side, and `?windows` has other strips to send a tab to. `?os` is Intentic OS's
+   screen (devOs.ts), with a program's window in a tab, which nothing can be cut out of, and `?privateTabs=<n>` there. Any page but the front of its site is an article, and `?read` starts
    on one read as a document; one at `thin.` has nothing in it to read. */
 
 let next = 1;
 let state: { tabs: LocalBrowserTab[]; active: number | null; closed: LocalBrowserTab[] } = { tabs: [], active: null, closed: [] };
-let laid: number | null = null;
+// Intentic OS's private tabs, while the others are in front, or the others while those are.
+let apart: typeof state = { tabs: [], active: null, closed: [] };
 let bookmarks: unknown = [];
 let isDefault = false;
 let isPrivate = false;
@@ -181,8 +181,7 @@ const answered = (id: number, answer: string): void => {
 };
 const steps = new Map<number, { readonly urls: string[]; at: number }>();
 
-const frame = document.createElement(`iframe`);
-frame.style.cssText = `position:fixed;border:0;z-index:2147483647;display:none;background:white`;
+const frames = new Map<number, HTMLIFrameElement>();
 
 // `?boxes=<n>` lists that many of the person's sandboxes, and `?signedOut` nobody's. The first is pinned (`?pins=box2,box3`
 // others, or none), and has `?apps=<n>` of these in it, as any other has once it is pinned.
@@ -218,17 +217,22 @@ const roster = (): LocalBrowserRoster => ({
           })),
 });
 
-/* On Intentic OS's screen, a window an app of the sandbox on this computer drew itself: `?os`. */
-let natives: readonly LocalBrowserNative[] = query.has(`os`) ? [{ window: 41, sandbox: `box1`, name: `SuperTuxKart`, front: false }] : [];
+const WINDOWS = query.has(`os`)
+    ? [{ id: `DP-2`, name: `Dell U2720Q`, monitor: true }]
+    : [
+          { id: `browser-7`, name: `docs.rs` },
+          { id: `browser-9`, name: `Quarterly plan` },
+      ];
+let privateTabs = Number(query.get(`privateTabs`) ?? 0);
 
 const said = (): LocalBrowserState => ({
     tabs: [...state.tabs],
     active: state.active,
-    laid,
+    laid: laid(),
     closed: [...state.closed],
     private: isPrivate,
-    ...(query.has(`own`) ? { own: true } : query.has(`os`) ? { screen: true } : {}),
-    native: natives,
+    ...(query.has(`os`) ? { screen: true, privateTabs } : {}),
+    ...(query.has(`windows`) ? { windows: WINDOWS } : {}),
     dark,
     blocker,
     asking,
@@ -251,15 +255,26 @@ const appHtml = (title: string): string =>
     `<body style="margin:0;font:14px system-ui;background:#23272e;color:#e8eaed;display:grid;place-items:center;height:100vh"><h1>${title}</h1></body>`;
 const isArticle = (url: string): boolean => /^https?:/u.test(url) && new URL(url).pathname !== `/`;
 const siteHtml = (url: string): string => (isArticle(url) ? articleHtml(url) : pageHtml(url));
-const htmlOf = (tab: LocalBrowserTab): string => (tab.drawn === `editor` ? sandboxHtml(tab) : tab.drawn === `app` ? appHtml(tab.title ?? ``) : siteHtml(tab.url));
-let shown = ``;
-const draw = (): void => {
-    const tab = state.tabs.find((candidate) => candidate.id === state.active);
-    const key = tab === undefined ? `` : `${tab.id} ${tab.url}`;
-    if (tab !== undefined && tab.url !== `` && key !== shown) {
-        frame.srcdoc = htmlOf(tab);
+const htmlOf = (tab: LocalBrowserTab): string => {
+    if (tab.drawn === `editor`) {
+        return sandboxHtml(tab);
     }
-    shown = key;
+    return tab.drawn === `app` || tab.program !== undefined ? appHtml(tab.title ?? ``) : siteHtml(tab.url);
+};
+const inFront = () => splitOf(state.tabs, state.active);
+// One for each tab, made as it is first in front and kept until the tab goes, as its page is.
+const frameOf = (tab: LocalBrowserTab): HTMLIFrameElement => {
+    const made = frames.get(tab.id) ?? document.createElement(`iframe`);
+    if (!frames.has(tab.id)) {
+        made.style.cssText = `position:fixed;border:0;z-index:${tab.program === undefined ? 2147483646 : 2147483647};display:none;background:white`;
+        document.documentElement.append(made);
+        frames.set(tab.id, made);
+    }
+    if (made.dataset[`at`] !== tab.url) {
+        made.dataset[`at`] = tab.url;
+        made.srcdoc = htmlOf(tab);
+    }
+    return made;
 };
 
 const put = (id: number, change: Partial<LocalBrowserTab>): void => {
@@ -267,7 +282,7 @@ const put = (id: number, change: Partial<LocalBrowserTab>): void => {
 };
 
 const tell = (): void => {
-    draw();
+    lay();
     void emit(`browser://state`, said());
 };
 
@@ -304,9 +319,10 @@ const arrive = (id: number, url: string, step = false): void => {
     }, 600);
 };
 
-const open = (url: string | undefined): void => {
+const open = (url: string | undefined, beside?: number): void => {
     const id = next++;
-    state = { ...state, tabs: [...state.tabs, { id, url: ``, loading: false, back: false, forward: false }], active: id };
+    const tabs = [...state.tabs, { id, url: ``, loading: false, back: false, forward: false }];
+    state = { ...state, tabs: [...(beside === undefined ? tabs : broughtBeside(tabs, id, beside, `right`, () => next++))], active: id };
     if (url !== undefined) {
         arrive(id, url);
     }
@@ -325,93 +341,13 @@ window.addEventListener(`drop`, ({ defaultPrevented, dataTransfer }) => {
 
 const close = (id: number): void => {
     const at = state.tabs.findIndex((tab) => tab.id === id);
-    const tabs = state.tabs.filter((tab) => tab.id !== id);
-    const gone = state.tabs[at];
-    const closed = gone === undefined || gone.url === `` ? state.closed : [gone, ...state.closed];
-    state = { tabs, closed, active: state.active === id ? (tabs[Math.min(at, tabs.length - 1)]?.id ?? null) : state.active };
-};
-
-/* TABS IN WINDOWS OF THEIR OWN, by the tab. */
-const windows = new Map<number, { readonly window: DevWindow; front: boolean }>();
-let carried: { readonly id: number; readonly grip: readonly [number, number]; over: boolean } | undefined;
-
-const raise = (id: number | undefined): void => {
-    natives = natives.map((native) => ({ ...native, front: false }));
-    windows.forEach((one, other) => (one.front = other === id));
-    state = {
-        ...state,
-        tabs: state.tabs.map((tab) => {
-            const one = windows.get(tab.id);
-            const { window: _was, ...rest } = tab;
-            return one === undefined ? rest : { ...rest, window: { front: one.front } };
-        }),
-    };
-};
-
-// The tab beside the one that leaves is in front, or a new one.
-const beside = (id: number): void => {
-    const here = state.tabs.filter((tab) => tab.window === undefined || tab.id === id);
-    const at = here.findIndex((tab) => tab.id === id);
-    const neighbour = here[at + 1] ?? here[at - 1];
-    if (state.active === id) {
-        state = { ...state, active: neighbour?.id ?? null };
-    }
-    if (neighbour === undefined) {
-        open(undefined);
-    }
-};
-
-const takeOut = (id: number): DevWindow | undefined => {
-    const tab = state.tabs.find((candidate) => candidate.id === id);
-    if (windows.has(id) || tab === undefined) {
-        return undefined;
-    }
-    const made = devWindow((tab.drawn === `editor` ? nameOf(tab.sandbox) : tab.title) ?? tab.url, htmlOf(tab), () => {
-        raise(id);
-        tell();
-    });
-    beside(id);
-    windows.set(id, { window: made, front: false });
-    return made;
-};
-
-const putBack = (id: number, to?: number): void => {
-    windows.get(id)?.window.close();
-    windows.delete(id);
-    raise(undefined);
-    state = { ...state, active: id, tabs: state.tabs.filter((tab) => tab.url !== `` || tab.window !== undefined || tab.id === id) };
-    if (to !== undefined) {
-        move(id, to);
-    }
-};
-
-const carry = (step: LocalBrowserCarry): void => {
-    if (step.do === `lift`) {
-        const { id, grip, at } = step;
-        const made = takeOut(id);
-        carried = made === undefined ? undefined : { id, grip, over: false };
-        made?.at(at.x - grip[0], at.y - grip[1]);
-        raise(undefined);
-        return tell();
-    }
-    if (carried === undefined) {
-        return;
-    }
-    const { id, grip } = carried;
-    if (step.do === `move`) {
-        const made = windows.get(id)?.window;
-        made?.show(!step.over);
-        made?.at(step.at.x - grip[0], step.at.y - grip[1]);
-        carried.over = step.over;
-        return;
-    }
-    if (step.do === `cancel` || carried.over) {
-        putBack(id, step.do === `drop` ? step.to : undefined);
-    } else {
-        raise(id);
-    }
-    carried = undefined;
-    tell();
+    const beside = splitOf(state.tabs, id).find((tab) => tab.id !== id);
+    const tabs = [...gone(state.tabs, id)];
+    const was = state.tabs[at];
+    const closed = was === undefined || was.url === `` ? state.closed : [was, ...state.closed];
+    frames.get(id)?.remove();
+    frames.delete(id);
+    state = { tabs, closed, active: state.active === id ? (beside?.id ?? tabs[Math.min(at, tabs.length - 1)]?.id ?? null) : state.active };
 };
 
 const reopen = (id: number | undefined): void => {
@@ -420,10 +356,8 @@ const reopen = (id: number | undefined): void => {
     open(back?.url);
 };
 
-const move = (id: number, to: number): void => {
-    const tabs = state.tabs.filter((tab) => tab.id !== id);
-    tabs.splice(to, 0, ...state.tabs.filter((tab) => tab.id === id));
-    state = { ...state, tabs };
+const setTabs = (tabs: readonly LocalBrowserTab[]): void => {
+    state = { ...state, tabs: [...led(tabs)] };
 };
 
 const step = (id: number, by: number): void => {
@@ -483,10 +417,6 @@ const goInto = (path: string): void => {
     const sandbox = url.searchParams.get(`sandbox`) ?? /^\/s\/([^/]+)/u.exec(url.pathname)?.[1];
     const app = url.searchParams.get(`app`);
     const there = state.tabs.find((tab) => tab.sandbox === sandbox && (app === null ? tab.drawn === `editor` : tab.url === url.href));
-    if (there !== undefined && windows.has(there.id)) {
-        raise(there.id);
-        return;
-    }
     const isNew = state.tabs.some((tab) => tab.id === state.active && tab.url === ``);
     if (there === undefined && !isNew) {
         open(undefined);
@@ -495,7 +425,6 @@ const goInto = (path: string): void => {
     if (id === null) {
         return;
     }
-    raise(undefined);
     state = { ...state, active: id };
     if (app !== null) {
         put(id, { drawn: `app`, sandbox, url: url.href, title: url.searchParams.get(`name`) ?? app });
@@ -507,7 +436,6 @@ const goInto = (path: string): void => {
             slow.add(id);
             setTimeout(() => {
                 slow.delete(id);
-                place(placed, placedCuts);
                 tell();
             }, Number(query.get(`slow`)) * 1000);
         }
@@ -531,7 +459,7 @@ const pressBar = (id: number, item: string): void => {
 
 const pinTab = (id: number, pinned: boolean): void => {
     put(id, { pinned });
-    state = { ...state, tabs: [...state.tabs.filter((tab) => tab.pinned === true), ...state.tabs.filter((tab) => tab.pinned !== true)] };
+    setTabs(state.tabs);
 };
 // A sandbox is pinned with or without a tab, and pinned it has one, behind what is in front.
 const pinSandbox = (sandbox: string, pinned: boolean): void => {
@@ -555,14 +483,7 @@ const act = (asked: LocalBrowserAct): void => {
             pressBar(asked.id, asked.item);
             break;
         case `open`:
-            open(asked.url);
-            break;
-        case `raiseNative`:
-            raise(undefined);
-            natives = natives.map((native) => ({ ...native, front: native.window === asked.window }));
-            break;
-        case `closeNative`:
-            natives = natives.filter((native) => native.window !== asked.window);
+            open(asked.url, asked.beside);
             break;
         case `navigate`: {
             const to = URL.parse(asked.url);
@@ -586,33 +507,41 @@ const act = (asked: LocalBrowserAct): void => {
         case `readTo`:
             readTo(asked);
             break;
-        case `takeOut`:
-            takeOut(asked.id);
-            raise(asked.id);
+        case `beside`:
+            setTabs(broughtBeside(state.tabs, asked.id, asked.by ?? state.active ?? asked.id, asked.side, () => next++));
+            state = { ...state, active: asked.id };
             break;
-        case `putBack`:
-            if (asked.id !== undefined) {
-                putBack(asked.id, asked.to);
+        case `part`:
+            setTabs(parted(state.tabs, asked.id));
+            break;
+        case `share`: {
+            const shares = new Map(asked.shares);
+            setTabs(state.tabs.map((tab) => (shares.has(tab.id) ? { ...tab, share: shares.get(tab.id) ?? 1 } : tab)));
+            break;
+        }
+        case `toWindow`:
+            console.warn(`dev: tab ${asked.id} would be in ${asked.window ?? (asked.at === undefined ? `a new window` : `whatever is under the pointer`)}`);
+            close(asked.id);
+            break;
+        case `private`:
+            isPrivate = !isPrivate;
+            [state, apart] = [apart, state];
+            if (state.tabs.length === 0) {
+                Array.from({ length: Math.max(1, privateTabs) }).forEach(() => open(undefined));
+                privateTabs = state.tabs.length;
             }
             break;
         case `select`:
-            if (windows.has(asked.id)) {
-                raise(asked.id);
-            } else {
-                raise(undefined);
-                state = { ...state, active: asked.id };
-            }
+            state = { ...state, active: asked.id };
             break;
         case `close`:
-            windows.get(asked.id)?.window.close();
-            windows.delete(asked.id);
             close(asked.id);
             break;
         case `reopen`:
             reopen(asked.id);
             break;
         case `move`:
-            move(asked.id, asked.to);
+            setTabs(moved(state.tabs, asked.id, asked.to));
             break;
         case `pin`: {
             const { drawn, sandbox } = state.tabs.find((tab) => tab.id === asked.id) ?? {};
@@ -648,33 +577,55 @@ const outlineOf = (at: LocalBrowserPlace, cuts: readonly LocalBrowserCut[]): str
     return `path(evenodd, "M0 0h${at.width}v${at.height}h${-at.width}z${holes.join(``)}")`;
 };
 
-let placed: LocalBrowserPlace | null = null;
-let placedCuts: readonly LocalBrowserCut[] = [];
-const place = (at: LocalBrowserPlace | null, cuts: readonly LocalBrowserCut[]): void => {
-    [placed, placedCuts] = [at, cuts];
-    const isLate = state.active !== null && slow.has(state.active);
-    frame.style.display = at === null || isLate ? `none` : `block`;
-    if (!isLate && laid !== state.active) {
-        laid = state.active;
-        tell();
+let placed: { readonly at: LocalBrowserPlace; readonly cuts: readonly LocalBrowserCut[]; readonly own: readonly number[] } | null = null;
+const isUp = (tab: LocalBrowserTab): boolean => placed !== null && !placed.own.includes(tab.id) && !slow.has(tab.id) && tab.url !== ``;
+const laid = (): number[] => inFront().flatMap((tab) => (isUp(tab) && tab.program === undefined ? [tab.id] : []));
+const GAP = 8;
+const lay = (): void => {
+    const front = inFront();
+    const whole = front.reduce((sum, { share = 1 }) => sum + share, 0);
+    const room = (placed?.at.width ?? 0) - GAP * (front.length - 1);
+    let left = placed?.at.x ?? 0;
+    const seen = new Set<HTMLIFrameElement>();
+    for (const tab of front) {
+        const width = (room * (tab.share ?? 1)) / whole;
+        if (placed !== null && isUp(tab)) {
+            const at = { ...placed.at, x: left, width };
+            const frame = frameOf(tab);
+            seen.add(frame);
+            // A program's window is the system's: nothing of the page's is over it.
+            const cuts = tab.program === undefined ? placed.cuts : [];
+            const box = { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` };
+            Object.assign(frame.style, { ...box, display: `block`, clipPath: cuts.length === 0 ? `` : outlineOf(at, cuts) });
+            frame.style.filter = tab.look === `ours` ? `invert(.88) hue-rotate(180deg)` : ``;
+        }
+        left += width + GAP;
     }
-    if (at !== null) {
-        const box = { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` };
-        Object.assign(frame.style, { ...box, clipPath: cuts.length === 0 ? `` : outlineOf(at, cuts) });
+    [...frames.values()].filter((frame) => !seen.has(frame)).forEach((frame) => (frame.style.display = `none`));
+};
+const place = ({ place: at, cuts, own }: Pick<Given, `place` | `cuts` | `own`>): void => {
+    const before = laid().join(` `);
+    placed = at === null ? null : { at, cuts, own };
+    lay();
+    if (laid().join(` `) !== before) {
+        void emit(`browser://state`, said());
     }
 };
 
 // What the page looks like, drawn flat: enough to see that a menu over it leaves something in its place.
-const picture = async (): Promise<ArrayBuffer> => {
-    const canvas = new OffscreenCanvas(Math.max(1, frame.offsetWidth), Math.max(1, frame.offsetHeight));
+const picture = async (id: number): Promise<ArrayBuffer> => {
+    const frame = frames.get(id);
+    const canvas = new OffscreenCanvas(Math.max(1, frame?.offsetWidth ?? 1), Math.max(1, frame?.offsetHeight ?? 1));
     const pen = canvas.getContext(`2d`);
-    const tab = state.tabs.find((candidate) => candidate.id === state.active);
+    const tab = state.tabs.find((candidate) => candidate.id === id);
     if (pen !== null) {
-        pen.fillStyle = `#eef`;
+        pen.fillStyle = tab?.program === undefined ? `#eef` : `#23272e`;
         pen.fillRect(0, 0, canvas.width, canvas.height);
-        pen.fillStyle = `#223`;
+        pen.fillStyle = tab?.program === undefined ? `#223` : `#e8eaed`;
         pen.font = `bold 32px system-ui`;
-        pen.fillText(tab === undefined || tab.url === `` ? `` : new URL(tab.url).host, 64, 116);
+        pen.textAlign = tab?.program === undefined ? `left` : `center`;
+        const [x, y] = tab?.program === undefined ? [64, 116] : [canvas.width / 2, canvas.height / 2 + 12];
+        pen.fillText(tab === undefined || tab.url === `` ? `` : tab.program === undefined ? new URL(tab.url).host : (tab.title ?? ``), x, y);
     }
     return (await canvas.convertToBlob({ type: `image/jpeg` })).arrayBuffer();
 };
@@ -708,9 +659,9 @@ const history = () => ({
 /** What a command may be given. A type and no interface: only that is held to be one of Tauri's own arguments. */
 type Given = {
     readonly act: LocalBrowserAct;
-    readonly step: LocalBrowserCarry;
     readonly place: LocalBrowserPlace | null;
     readonly cuts: readonly LocalBrowserCut[];
+    readonly own: readonly number[];
     readonly nodes: unknown;
     readonly url: string;
     readonly site: string;
@@ -742,7 +693,6 @@ const lookVerbs = (given: Given): Verbs => ({
         if (tab !== undefined) {
             const on = given.on ?? tab.look !== `ours`;
             put(tab.id, { look: on ? `ours` : `off` });
-            frame.style.filter = on ? `invert(.88) hue-rotate(180deg)` : ``;
             tell();
         }
     },
@@ -821,13 +771,20 @@ const openApp = (title: string, sandbox: string): void => {
     };
 };
 const startWith = (): void => {
-    const only = query.get(`own`);
-    if (only === `tab`) {
+    const count = Number(query.get(`split`) ?? 0);
+    if (count > 1) {
         open(`https://news.ycombinator.com/`);
-    } else if (only === `app`) {
-        openApp(`Blender`, `box2`);
-    } else if (only === `sandbox`) {
         goInto(`/?sandbox=box1`);
+        open(`https://github.com/`);
+        const by = state.active ?? 0;
+        goInto(`/?sandbox=box2`);
+        act({ do: `beside`, id: state.active ?? 0, by, side: `right` });
+        if (count > 2) {
+            open(`https://social.example/`);
+            act({ do: `beside`, id: state.active ?? 0, by, side: `left` });
+        }
+        open(`https://docs.example/`);
+        act({ do: `select`, id: by });
     } else if (query.has(`read`)) {
         open(`https://review.example/harbour`);
         const [tab] = state.tabs;
@@ -849,7 +806,19 @@ const startWith = (): void => {
             open(undefined);
         }
         pins.forEach((id) => pinSandbox(id, true));
+        const program = { id: next++, url: `intentic-window:41`, title: `SuperTuxKart`, sandbox: `box1`, program: `app` } as const;
+        setTabs([...state.tabs, { ...program, loading: false, back: false, forward: false }]);
     }
+};
+// This computer has one tab, made as it is first asked for.
+const openComputer = (): void => {
+    const there = state.tabs.find((tab) => tab.program === `computer`);
+    const id = there?.id ?? next++;
+    if (there === undefined) {
+        const computer = { id, url: `intentic-window:7`, title: `This computer`, program: `computer` } as const;
+        setTabs([...state.tabs, { ...computer, loading: false, back: false, forward: false }]);
+    }
+    act({ do: `select`, id });
 };
 
 // What another window of the browser's would have open.
@@ -862,16 +831,14 @@ const ELSEWHERE: readonly LocalBrowserTab[] = [
 const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
     browser_roster: () => (isPrivate ? null : roster()),
     browser_state: () => {
-        document.documentElement.append(frame);
         if (state.tabs.length === 0) {
             startWith();
         }
         return said();
     },
     browser_act: () => act(given.act),
-    browser_carry: () => carry(given.step),
-    browser_place: () => place(given.place, given.cuts),
-    browser_picture: picture,
+    browser_place: () => place(given),
+    browser_picture: () => picture(Number(given.id)),
     browser_focus_page: () => undefined,
     browser_history: history,
     browser_elsewhere: () => (isPrivate ? [] : ELSEWHERE),
@@ -911,7 +878,7 @@ export const browserVerb = (command: string, args: InvokeArgs | undefined): (() 
 export const installDevBrowser = (): void => {
     isPrivate = new URLSearchParams(location.search).has(`private`);
     if (query.has(`os`)) {
-        installDevOs();
+        installDevOs(openComputer);
     }
     mockWindows(`browser-1`);
     mockIPC((command, args) => (browserVerb(command, args) ?? osVerb(command, args))?.(), { shouldMockEvents: true });

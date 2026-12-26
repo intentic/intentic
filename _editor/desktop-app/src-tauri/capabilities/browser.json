@@ -7,7 +7,6 @@
         "core:default",
         "allow-browser-state",
         "allow-browser-act",
-        "allow-browser-carry",
         "allow-browser-place",
         "allow-browser-picture",
         "allow-browser-focus-page",

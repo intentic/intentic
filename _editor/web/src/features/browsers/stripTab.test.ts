@@ -1,4 +1,4 @@
-import { initialOf, runOf, stripItems, type StripGroup, type StripTab } from "./stripTab";
+import { initialOf, placeInUnit, runOf, stripItems, type StripGroup, type StripTab, tabsBefore, unitsOf } from "./stripTab";
 
 const group = (id: string): StripGroup => ({ id, label: id, mark: { kind: `icon`, icon: `user` }, current: false });
 const tab = (id: string, extra: Partial<StripTab> = {}): StripTab => ({ id, label: id, icon: `globe`, closable: true, pinned: false, ...extra });
@@ -50,5 +50,19 @@ describe(`a tab's run, the tabs it can be dragged among`, () => {
         const tabs = [tab(`p1`, { pinned: true, movable: true }), tab(`p2`, { pinned: true, movable: true }), tab(`a`, { movable: true })];
         expect(runOf(tabs, `p2`).map((entry) => entry.id)).toEqual([`p1`, `p2`]);
         expect(runOf(tabs, `a`).map((entry) => entry.id)).toEqual([`a`]);
+    });
+});
+
+describe(`tabs that stand as one`, () => {
+    const tabs = [tab(`a`), tab(`b1`, { split: `7` }), tab(`b2`, { split: `7` }), tab(`b3`, { split: `7` }), tab(`c`)];
+
+    test(`are moved by the first of them, past each of the others at once`, () => {
+        expect(unitsOf(tabs).map((unit) => unit.id)).toEqual([`a`, `b1`, `c`]);
+        // Let go second among a, b and c, one alone has all three of b before it; and b, let go last, both of the others.
+        expect([tabsBefore(tabs, `a`, 1), tabsBefore(tabs, `c`, 1), tabsBefore(tabs, `b1`, 2)]).toEqual([3, 1, 2]);
+    });
+
+    test(`are round at their ends alone`, () => {
+        expect(tabs.map((one) => placeInUnit(tabs, one))).toEqual([undefined, `first`, `middle`, `last`, undefined]);
     });
 });

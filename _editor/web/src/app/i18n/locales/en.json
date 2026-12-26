@@ -1758,11 +1758,6 @@
             "found": "Found",
             "showBar": "Bookmarks bar"
         },
-        "tabWindow": {
-            "ownWindow": "In its own window",
-            "putBack": "Put back",
-            "takeOut": "Move to its own window"
-        },
         "keys": {
             "left": "Left",
             "up": "Up",
@@ -7332,10 +7327,29 @@
             "activity": "Activity",
             "private": "Private",
             "newPrivateWindow": "New private window",
-            "privateTitle": "Private window",
+            "newPrivateTab": "New private tab",
+            "privateTabs": "{count} private tab | {count} private tabs",
+            "privateTitle": "Private browsing",
             "privateNote": "No history, no sign-ins kept, no agents.",
             "pinTab": "Pin tab",
             "unpinTab": "Unpin tab",
+            "tabPlace": {
+                "beside": "Open beside",
+                "split": "Split",
+                "part": "Show on its own",
+                "newWindow": "Move to a new window",
+                "toWindow": "Move to {name}",
+                "toOtherMonitor": "Move to the other monitor"
+            },
+            "split": {
+                "divider": "Resize"
+            },
+            "allTabs": {
+                "title": "Open tabs",
+                "find": "Find a tab",
+                "elsewhere": "In other windows",
+                "none": "No tab found"
+            },
             "pageBar": "{name}'s controls",
             "newTab": {
                 "placeholder": "Search, type a URL or name a sandbox",

@@ -36,10 +36,12 @@ const drawn = (element: Element): boolean => {
 };
 
 const TOOLTIP = `.ui-tooltip, [role="tooltip"]`;
+/** Whether `surface` only says a word of what is under the pointer. */
+export const isHint = (surface: Element): boolean => surface.matches(TOOLTIP);
 
 // A lane that lets presses through (the notifications') is only as big as what stands in it; a tooltip does too, and is itself.
 const surfacesOf = (element: Element): readonly Element[] =>
-    getComputedStyle(element).pointerEvents === `none` && !element.matches(TOOLTIP) ? [...element.children].flatMap(surfacesOf) : [element];
+    getComputedStyle(element).pointerEvents === `none` && !isHint(element) ? [...element.children].flatMap(surfacesOf) : [element];
 
 // A list opened out of a menu's row is drawn beside the menu it belongs to, past its edges.
 const NESTED = `ul, [role="menu"], [role="listbox"]`;

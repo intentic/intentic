@@ -1,7 +1,7 @@
 //! THE APP'S COMMANDS, AS THE PAGE OF A WINDOW OF THE ENGINE'S CALLS THEM. Tauri answers only pages it draws itself, so each
 //! is named here a second time, with what it takes; a test holds this list to the app's own (lib.rs).
 
-use super::super::{asking, editor, own_window, sandboxes, send, view::View};
+use super::super::{asking, editor, sandboxes, send, view::View};
 use crate::browser as own;
 use crate::seams::{self, Said};
 use serde::de::DeserializeOwned;
@@ -83,9 +83,8 @@ macro_rules! commands {
 commands! {
     own::browser_state()
     own::browser_act(act)
-    own_window::browser_carry(step)
-    own::browser_place(place, cuts, tab)
-    own::browser_picture()
+    own::browser_place(place, cuts, tabs, own)
+    own::browser_picture(id)
     own::browser_focus_page()
     own::browser_reading(id)
     own::browser_reading_picture(id, url)

@@ -241,7 +241,7 @@ pub async fn browser_send(
     let held = app
         .state::<Browser>()
         .hosts()
-        .get(&super::screen::strip_of(webview.label()))
+        .get(webview.label())
         .filter(|host| host.private.is_none())
         .and_then(|host| host.tabs.get(id).cloned())
         // A sandbox's own page is one already.

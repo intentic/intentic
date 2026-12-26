@@ -236,7 +236,16 @@ class App {
     }
 
     lay(page: number, seen: boolean, menu = false): void {
-        this.send({ do: "lay", window: WINDOW, front: { page, seen }, keep: null, place: PLACE, cuts: menu ? [MENU] : [] });
+        this.send({ do: "lay", window: WINDOW, panes: [{ page, seen, place: PLACE }], keep: [], cuts: menu ? [MENU] : [] });
+    }
+
+    /** Two pages side by side. */
+    beside(left: number, right: number, menu = false): void {
+        const panes = [
+            { page: left, seen: true, place: LEFT },
+            { page: right, seen: true, place: RIGHT },
+        ];
+        this.send({ do: "lay", window: WINDOW, panes, keep: [], cuts: menu ? [MENU] : [] });
     }
 }
 
@@ -245,6 +254,9 @@ const WINDOW = "browser-1";
 const OTHER = "browser-2";
 const AREA = { x: 50, y: 40, width: 1000, height: 700 };
 const PLACE = { x: 0, y: 60, width: 1000, height: 640, viewport: 1000, tall: 700 };
+// Eight between them, where what divides them is the strip's own.
+const LEFT = { ...PLACE, width: 396 };
+const RIGHT = { ...PLACE, x: 404, width: 596 };
 const AWAY = { x: 300, y: 200, width: 600, height: 500 };
 const AWAY_PLACE = { x: 0, y: 60, width: 600, height: 440, viewport: 600, tall: 500 };
 const MENU = { x: 500, y: 40, width: 300, height: 200 };
@@ -376,7 +388,8 @@ const site = createServer((request, response) => {
         return;
     }
     response.setHeader("content-type", "text/html");
-    response.end(`<!doctype html><title>page</title><body style="margin:0;background:#ffcc88"><script>
+    const ground = request.url?.startsWith("/beside") ? "#88aaff" : "#ffcc88";
+    response.end(`<!doctype html><title>page</title><body style="margin:0;background:${ground}"><script>
 let drawn = 0; (function draw() { drawn++; requestAnimationFrame(draw); })();
 let pressed = 0; addEventListener("click", () => pressed++);</script>`);
 });
@@ -475,6 +488,50 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
     app.lay(8, true);
     await pause(300);
     await check("a page out of sight rests", async () => (await rate(7)) < 3);
+    await app.open(9, `${at}/beside`);
+    app.beside(8, 9);
+    await pause(500);
+    await check("two pages stand side by side, each as large as its pane", async () => {
+        const size = "innerWidth + 'x' + innerHeight";
+        return (await app.run(8, size)) === "396x640" && (await app.run(9, size)) === "596x640";
+    });
+    await check("both of them draw", async () => (await rate(8)) > 5 && (await rate(9)) > 5);
+    if (screen === "x11") {
+        await check("each lies in its own pane, with the strip's own page between them", async () => {
+            app.send({ do: "tell", window: WINDOW, script: "document.querySelector('#menu').style.display = 'none'; document.body.style.background = '#00ff00'" });
+            await pause(400);
+            return seen(200, 300) === "ffcc88" && seen(400, 300) === "00ff00" && seen(700, 300) === "88aaff";
+        });
+        const keyed = (): number | undefined => app.words.findLast(({ say }) => say === "keyboard")?.page;
+        await press(700, 300);
+        await check("a press in one has the keyboard there", async () => keyed() === 9 && (await app.run(9, "pressed")) === 1);
+        await press(200, 300);
+        await check("and in the other there", async () => keyed() === 8);
+        await check("a page beside it that goes elsewhere does not take it", async () => {
+            app.send({ do: "go", page: 9, url: `${at}/beside/on` });
+            await app.until("the page beside", ({ say, url }) => say === "address" && url === `${at}/beside/on`);
+            await pause(600);
+            return keyed() === 8;
+        });
+        app.send({ do: "tell", window: WINDOW, script: "document.querySelector('#menu').style.display = 'block'; document.body.style.background = 'transparent'" });
+        app.beside(8, 9, true);
+        await pause(500);
+        await check("a menu hangs over both", async () => seen(600, 150) === "107010" && seen(200, 150) === "ffcc88" && seen(700, 400) === "88aaff");
+    }
+    await check("what was there is seen until all that comes is", async () => {
+        const coming = { page: 7, seen: false, place: PLACE };
+        app.send({ do: "lay", window: WINDOW, panes: [coming], keep: [8, 9], cuts: [] });
+        await pause(400);
+        const drawn = [await rate(7), await rate(8), await rate(9)];
+        const looks = screen === "x11" ? [seen(100, 500), seen(700, 500)] : ["ffcc88", "88aaff"];
+        if (drawn.some((frames) => frames <= 5) || looks.join(",") !== "ffcc88,88aaff") {
+            throw new Error(`${drawn.join(",")} frames, ${looks.join(",")}`);
+        }
+        return true;
+    });
+    app.send({ do: "closePage", page: 9 });
+    app.lay(8, true);
+    await pause(300);
     await check("a page gone back to loads before it is anywhere else", async () => {
         app.send({ do: "go", page: 8, url: `${at}/three` });
         await app.until("page three", ({ say, url }) => say === "address" && url === `${at}/three`);
@@ -503,28 +560,13 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
     await check("a page goes to another window as it stands", async () => {
         await app.run(8, "void (globalThis.kept = 42)");
         app.send({ do: "rehost", page: 8, window: OTHER });
-        app.send({ do: "lay", window: OTHER, front: { page: 8, seen: true }, keep: null, place: AWAY_PLACE, cuts: [] });
+        app.send({ do: "lay", window: OTHER, panes: [{ page: 8, seen: true, place: AWAY_PLACE }], keep: [], cuts: [] });
         await pause(800);
         const [kept, size, drawn] = [await app.run(8, "kept"), await app.run(8, "innerWidth + 'x' + innerHeight"), await rate(8)];
         if (kept !== 42 || size !== "600x440" || drawn < 5) {
             throw new Error(`${String(kept)}, ${String(size)}, ${drawn} frames`);
         }
         return screen !== "x11" || seen(AWAY.x - AREA.x + 100, AWAY.y - AREA.y + 300) === "ffcc88";
-    });
-    if (screen === "x11") {
-        await check("a window is put where it is told to", async () => {
-            app.send({ do: "move", window: OTHER, x: 700, y: 300 });
-            await pause(500);
-            return app.stands(OTHER)?.area?.x === 700 && seen(700 - AREA.x + 100, 300 - AREA.y + 300) === "ffcc88";
-        });
-    }
-    await check("a window goes out of sight and comes back with its page", async () => {
-        app.send({ do: "hide", window: OTHER });
-        await pause(500);
-        const hidden = app.stands(OTHER)?.visible === false;
-        app.send({ do: "show", window: OTHER, quiet: true });
-        await pause(800);
-        return hidden && app.stands(OTHER)?.visible === true && (await rate(8)) > 5;
     });
     await check("a page outlives the window it was in", async () => {
         app.send({ do: "rehost", page: 8, window: WINDOW });

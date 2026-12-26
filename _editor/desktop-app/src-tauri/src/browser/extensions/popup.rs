@@ -156,6 +156,7 @@ fn build(
                             &host,
                             Act::Open {
                                 url: Some(url.to_string()),
+                                beside: None,
                             },
                         );
                     });

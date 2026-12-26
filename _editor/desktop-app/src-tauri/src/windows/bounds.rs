@@ -38,11 +38,6 @@ pub(crate) fn opening_bounds(available: Option<(f64, f64)>) -> ((f64, f64), (f64
     (size, (MIN_SIZE.0.min(size.0), MIN_SIZE.1.min(size.1)))
 }
 
-/// The least a window of the app's is drawn at on this screen.
-pub(crate) fn least(app: &AppHandle) -> (f64, f64) {
-    opening_bounds(work_area(app).map(|screen| screen.size)).1
-}
-
 /// Where a window stands, in the screens' own pixels: its corner, and the size of what is in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Frame {

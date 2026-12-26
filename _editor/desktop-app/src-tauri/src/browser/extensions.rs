@@ -401,7 +401,7 @@ pub async fn open(
         given(app, &page, id).await?;
     }
     let url = Some(url.to_string());
-    act_on(app, host.label(), Act::Open { url });
+    act_on(app, host.label(), Act::Open { url, beside: None });
     Ok(())
 }
 

@@ -247,9 +247,7 @@ impl Sheet {
             Some(id) => self
                 .app
                 .state::<Browser>()
-                .with_host_of(id, |label, host| {
-                    (host.tab() == Some(id)).then(|| label.to_string())
-                })
+                .with_host_of(id, |label, host| host.shows(id).then(|| label.to_string()))
                 .flatten(),
         };
         window.is_some_and(|window| {
@@ -314,11 +312,6 @@ pub fn editors(app: &AppHandle) -> Vec<Sheet> {
             id: Some(*id),
         })
         .collect()
-}
-
-/// The program, by the system's number for it.
-pub fn pid(app: &AppHandle) -> u32 {
-    app.state::<Browser>().engine.process.pid()
 }
 
 /// The app ends, and the engine before it.

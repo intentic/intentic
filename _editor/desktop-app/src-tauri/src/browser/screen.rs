@@ -1,114 +1,468 @@
-//! THE BROWSER AS THE SCREEN OF INTENTIC OS (2026-12-25). The computer starts with one window of the browser's, which fills
-//! it and is there for as long as the app runs: its strip is the system's bar (the places, what is open, the computer and
-//! whose it is), and a website, a sandbox and a new tab are all pages of it.
+//! THE BROWSER AS THE SCREEN OF INTENTIC OS (2026-12-25). The computer starts with one window of the browser's on each
+//! monitor, which fills it and is there for as long as the monitor is: its strip is that monitor's bar (what is open there, the
+//! computer and whose it is), and everything on the monitor is a tab of it, This computer and the programs that run here
+//! too (programs.rs). So a strip says what is on its own monitor and nothing else, and no window lies over another.
 //!
-//! This computer is the one place that is no page of that window. It is the app's own window (frame.rs), which fills the
-//! screen in its turn, a press on the strip away (shell/places.rs), and draws the same strip over itself: what it asks there
-//! is asked of this window ([`strip_of`]), and what this window is told of its tabs it is told too ([`mirror_of`]).
+//! A monitor that is unplugged hands its tabs to a strip that is left, and has them back when it returns.
 //!
-//! Every other window of the browser's floats over both, as one taken out of the strip does (own_window.rs).
+//! What is private has a strip of its own, which has the screen to itself while the person is at it ([`private`]): its tabs
+//! share a session apart from every other's, and it is gone with the last of them.
 
+use super::tabs::Tab;
 use super::{
-    act_on, ask, editor, open_host, open_host_as, own_window, pinned, view, Act, Ask, Browser,
-    Host, WINDOW,
+    act_on, ask, changed, editor, moving, pinned, put_up, view, Act, Ask, Browser, Host, Kept,
+    Permissions, NAME, WINDOW,
 };
 use crate::state::AppState;
-use crate::windows::HOME;
+use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use tauri::{AppHandle, Manager, Url};
 
-/// The label of the window that is the screen, while there is one.
-static SCREEN: Mutex<Option<String>> = Mutex::new(None);
-
-fn screen() -> MutexGuard<'static, Option<String>> {
-    SCREEN.lock().unwrap_or_else(PoisonError::into_inner)
+/// One there is, as the screen names it, and as the person would.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Monitor {
+    pub id: String,
+    pub name: String,
 }
 
+#[derive(Debug, Clone)]
+struct Strip {
+    /// Its window's.
+    label: String,
+    /// The monitor it is the bar of; none for the private tabs'.
+    on: Option<Monitor>,
+    /// Which of them it is, the first being 0: its window is known to the compositor by it, whatever monitor that is on.
+    nth: u8,
+}
+
+#[derive(Debug, Default)]
+struct Screens {
+    /// The monitors there are, the one the computer starts on first; none until that was said.
+    monitors: Vec<Monitor>,
+    strips: Vec<Strip>,
+    /// The one the person is at.
+    at: Option<String>,
+}
+
+static SCREENS: Mutex<Screens> = Mutex::new(Screens {
+    monitors: Vec::new(),
+    strips: Vec::new(),
+    at: None,
+});
+
+/// Which strips there are is changed by one at a time: a monitor that is heard of while the first ones are opened has one
+/// strip, not two.
+static TURN: Mutex<()> = Mutex::new(());
+
+fn turns() -> MutexGuard<'static, ()> {
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn screens() -> MutexGuard<'static, Screens> {
+    SCREENS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Screens {
+    fn strip(&self, label: &str) -> Option<&Strip> {
+        self.strips.iter().find(|strip| strip.label == label)
+    }
+
+    /// The monitor's strip the person is at, or was before the private tabs.
+    fn here(&self) -> Option<&Strip> {
+        let at = self.at.as_deref().and_then(|at| self.strip(at));
+        at.filter(|strip| strip.on.is_some())
+            .or_else(|| self.strips.iter().find(|strip| strip.on.is_some()))
+    }
+
+    /// Goes from the monitors there were to the ones there are `now`: a strip whose monitor went takes the place of one that
+    /// came. The strips left with none, and the monitors left with none. Pure.
+    fn turn_to(&mut self, now: &[Monitor]) -> (Vec<Strip>, Vec<Monitor>) {
+        self.monitors = now.to_vec();
+        let has_strip = |monitor: &Monitor, strips: &[Strip]| {
+            let mut on = strips.iter().filter_map(|strip| strip.on.as_ref());
+            on.any(|on| on.id == monitor.id)
+        };
+        let mut new: Vec<Monitor> = now
+            .iter()
+            .filter(|monitor| !has_strip(monitor, &self.strips))
+            .cloned()
+            .collect();
+        for strip in &mut self.strips {
+            let gone = |on: &Monitor| !now.iter().any(|monitor| monitor.id == on.id);
+            if strip.on.as_ref().is_some_and(gone) && !new.is_empty() {
+                strip.on = Some(new.remove(0));
+            }
+        }
+        let (left, stay) = std::mem::take(&mut self.strips)
+            .into_iter()
+            .partition(|strip| {
+                let on = strip.on.as_ref();
+                on.is_some_and(|on| !now.iter().any(|monitor| monitor.id == on.id))
+            });
+        self.strips = stay;
+        (left, new)
+    }
+
+    /// A strip for `on`, under the first number that is free. Pure.
+    fn add(&mut self, label: String, on: Option<Monitor>) {
+        let is_free = |nth: &u8| self.strips.iter().all(|strip| strip.nth != *nth);
+        let nth = (0..u8::MAX).find(is_free).unwrap_or(u8::MAX);
+        self.strips.push(Strip { label, on, nth });
+    }
+}
+
+/// The strip the person is at.
 pub fn label() -> Option<String> {
-    screen().clone()
+    screens().here().map(|strip| strip.label.clone())
 }
 
 pub fn is(label: &str) -> bool {
-    screen().as_deref() == Some(label)
+    screens().strip(label).is_some()
 }
 
-/// The window whose strip the page labelled `label` draws: its own, but for This computer's on Intentic OS.
-pub(super) fn strip_of(label: &str) -> String {
-    stands_for(label, crate::machine::kiosk())
-        .then(self::label)
-        .flatten()
-        .unwrap_or_else(|| label.to_string())
+/// Whether it is there for as long as its monitor is, with something on it whatever is closed.
+pub(super) fn stays(label: &str) -> bool {
+    screens()
+        .strip(label)
+        .is_some_and(|strip| strip.on.is_some())
 }
 
-/// Whether what the page `label` asks of a browser is asked of the screen. Pure.
-fn stands_for(label: &str, os: bool) -> bool {
-    os && label == HOME
+/// The person is at the strip of window `label` now.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn is_at(label: &str) {
+    let mut screens = screens();
+    if screens.strip(label).is_some() {
+        screens.at = Some(label.to_string());
+    }
 }
 
-/// The page that draws the strip of window `label` beside its own.
-pub(super) fn mirror_of(label: &str) -> Option<&'static str> {
-    is(label).then_some(HOME)
+/// What the window that is strip `nth` is called, by which the compositor knows where it goes. Pure.
+pub fn title(nth: u8) -> String {
+    if nth == 0 {
+        NAME.to_string()
+    } else {
+        format!("{NAME} {}", nth + 1)
+    }
 }
 
-/* ITS LIFE. */
+pub(super) fn title_of(label: &str) -> Option<String> {
+    screens().strip(label).map(|strip| title(strip.nth))
+}
 
-/// The windows the last run left, each as it was, the first of them being the screen; one on a new tab
-/// where there is none. The person's pinned sandboxes are on it either way (pinned.rs).
+/// Every strip's window, by the number it is known by, with the monitor it is on.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn all() -> Vec<(String, u8, Option<String>)> {
+    let screens = screens();
+    let strips = screens.strips.iter();
+    let of = |strip: &Strip| {
+        let on = strip.on.as_ref().map(|on| on.id.clone());
+        (strip.label.clone(), strip.nth, on)
+    };
+    strips.map(of).collect()
+}
+
+/// What the person would call the monitor whose bar the strip of `label` is, where there is another.
+pub(super) fn monitor_of(label: &str) -> Option<String> {
+    let screens = screens();
+    screens.strip(label)?.on.as_ref().map(|on| on.name.clone())
+}
+
+/// That monitor, as the screen names it.
+pub(super) fn monitor_id(label: &str) -> Option<String> {
+    let screens = screens();
+    let on = screens.strip(label)?.on.as_ref()?;
+    Some(on.id.clone()).filter(|id| !id.is_empty())
+}
+
+/// How many private tabs there are, for the strip of `label` to say; none where that is no monitor's bar.
+pub(super) fn private_tabs(hosts: &HashMap<String, Host>, label: &str) -> Option<usize> {
+    let screens = screens();
+    screens.strip(label)?;
+    let private = screens.strips.iter().find(|strip| strip.on.is_none())?;
+    let tabs = &hosts.get(&private.label)?.tabs;
+    Some(tabs.list().len())
+}
+
+/* THEIR LIVES. */
+
+/// The windows the last run left, each on the monitor it was on, or on the first; one on a new tab for a monitor that had
+/// none. The person's pinned sandboxes are on the first either way (pinned.rs).
 fn begin(app: &AppHandle) {
-    let browser = app.state::<Browser>();
-    let mut left = browser.session().take_left();
-    let first = (!left.is_empty()).then(|| left.remove(0));
-    let host = first.map(|kept| Host::restored(&browser, kept));
-    open(
-        app,
-        host.unwrap_or_else(|| Host::on_new_tab(&browser, None)),
-    );
-    if let Some(label) = label() {
-        pinned::begins(app, &label);
-    }
-    for kept in left {
-        open_host(app, Host::restored(&browser, kept));
-    }
-}
-
-/// `host` in a window that is the screen, unless there is one already.
-fn open(app: &AppHandle, host: Host) {
-    let label = {
-        let mut screen = screen();
-        if screen.is_some() {
+    let _turn = turns();
+    let monitors = {
+        let mut screens = screens();
+        if !screens.strips.is_empty() {
             return;
         }
-        let label = format!("{WINDOW}{}", app.state::<Browser>().id());
-        *screen = Some(label.clone());
-        label
+        if screens.monitors.is_empty() {
+            screens.monitors.push(Monitor::default());
+        }
+        screens.monitors.clone()
     };
-    open_host_as(app, label, host, |_| ());
+    let browser = app.state::<Browser>();
+    let mut left = browser.session().take_left();
+    let mut hosts: Vec<(Monitor, Option<Kept>)> = monitors
+        .into_iter()
+        .map(|monitor| {
+            let its = left
+                .iter()
+                .position(|kept| kept.monitor.as_deref() == Some(monitor.id.as_str()));
+            (monitor, its.map(|at| left.remove(at)))
+        })
+        .collect();
+    if let Some((_, first)) = hosts.first_mut().filter(|(_, kept)| kept.is_none()) {
+        *first = (!left.is_empty()).then(|| left.remove(0));
+    }
+    for (at, (monitor, kept)) in hosts.into_iter().enumerate() {
+        let host = kept.map(|kept| Host::restored(&browser, kept));
+        let mut host = host.unwrap_or_else(|| Host::on_new_tab(&browser, None));
+        if at == 0 {
+            // What was open on a monitor that is not here is not lost with it.
+            for kept in left.drain(..) {
+                let of = kept.monitor.clone();
+                host.tabs.join_end(super::tabs_of(&browser, kept).leave(of));
+            }
+        }
+        open(app, host, Some(monitor));
+        if let Some(label) = label().filter(|_| at == 0) {
+            pinned::begins(app, &label);
+        }
+    }
 }
 
-/// Its window just built comes up, where it fills the screen.
+/// `host` in a window that is the bar of monitor `on`, or the private tabs'. Its label.
+fn open(app: &AppHandle, host: Host, on: Option<Monitor>) -> String {
+    let browser = app.state::<Browser>();
+    let label = format!("{WINDOW}{}", browser.id());
+    // Whoever finds the strip finds its tabs.
+    browser.hosts().insert(label.clone(), host);
+    screens().add(label.clone(), on);
+    put_up(app, label.clone(), |_| ());
+    label
+}
+
+/// Its window just built comes up, where it fills its monitor: with the keyboard where it is the one the person is at.
 pub(super) fn comes_up(app: &AppHandle, label: &str) {
-    crate::seams::screen().to_browser(app);
-    view::reveal(app, label);
+    super::entitle(app, label);
+    crate::seams::screen().strips_changed(app);
+    if self::label().as_deref() == Some(label) || !stays(label) {
+        view::reveal(app, label);
+        crate::seams::screen().to_strip(app, label);
+    } else {
+        view::show(app, label, true);
+    }
+    returns(app, label);
 }
 
-/// Its window went, which nothing here asks for: `left`, what was in it, is in another. A page cannot leave the computer
-/// with no screen.
+/// These are the monitors there are now, the one the computer starts on first.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn monitors(app: &AppHandle, now: &[Monitor]) {
+    // While every one of them is off there is none, and nothing to change for that.
+    if now.is_empty() {
+        return;
+    }
+    let _turn = turns();
+    let (gone, new) = {
+        let mut screens = screens();
+        if screens.strips.is_empty() {
+            screens.monitors = now.to_vec();
+            return;
+        }
+        screens.turn_to(now)
+    };
+    for strip in gone {
+        hands_over(app, &strip);
+    }
+    for monitor in new {
+        let host = Host::on_new_tab(&app.state::<Browser>(), None);
+        open(app, host, Some(monitor));
+    }
+    crate::seams::screen().strips_changed(app);
+    let labels: Vec<String> = all().into_iter().map(|(label, ..)| label).collect();
+    for label in labels {
+        super::tell(app, &label);
+    }
+}
+
+/// The monitor of `strip` is gone: its tabs are at the end of a strip that is left, behind what is in front there.
+fn hands_over(app: &AppHandle, strip: &Strip) {
+    let Some(heir) = label() else {
+        return;
+    };
+    let browser = app.state::<Browser>();
+    {
+        let mut hosts = browser.hosts();
+        let Some(mut gone) = hosts.remove(&strip.label) else {
+            return;
+        };
+        let of = strip.on.as_ref().map(|on| on.id.clone());
+        if let Some(host) = hosts.get_mut(&heir) {
+            host.typed.extend(gone.typed.drain());
+            host.tabs.join_end(std::mem::take(&mut gone.tabs).leave(of));
+        }
+    }
+    changed(app, &heir);
+    // Emptied by the drawing just asked for, on the thread both run on.
+    let (handle, label) = (app.clone(), strip.label.clone());
+    let _ = app.run_on_main_thread(move || view::destroy(&handle, &label));
+}
+
+/// The strip of window `label` is up: the tabs its monitor had when it was here last are on it again.
+fn returns(app: &AppHandle, label: &str) {
+    let Some(id) = screens()
+        .strip(label)
+        .and_then(|strip| strip.on.as_ref().map(|on| on.id.clone()))
+    else {
+        return;
+    };
+    let browser = app.state::<Browser>();
+    let from: Vec<String> = {
+        let mut hosts = browser.hosts();
+        let mut back = Vec::new();
+        let mut from = Vec::new();
+        for (other, host) in hosts.iter_mut().filter(|(other, _)| *other != label) {
+            let its = host.tabs.of_monitor(&id);
+            if its.is_empty() {
+                continue;
+            }
+            for tab in its {
+                host.stage.left(tab.id);
+                back.push(tab);
+            }
+            if host.tab().is_none() && stays(other) {
+                host.tabs.open(Tab::new(browser.id(), ""));
+            }
+            from.push(other.clone());
+        }
+        match hosts.get_mut(label).filter(|_| !back.is_empty()) {
+            Some(host) => {
+                let is_new = host.tabs.list().iter().all(|tab| tab.url.is_empty());
+                let first = back[0].id;
+                host.tabs.join_end(back);
+                if is_new {
+                    host.tabs.drop_new();
+                    host.tabs.select(first);
+                }
+                host.stage.turned();
+            }
+            None => return,
+        }
+        from
+    };
+    changed(app, label);
+    for other in from {
+        changed(app, &other);
+    }
+}
+
+/// Its window went, which nothing here asks for but for the private tabs' last: `left`, what was in it, is in another. A page
+/// cannot leave a monitor with nothing on it.
 pub(super) fn gone(app: &AppHandle, label: &str, left: Host) {
-    failed(label);
-    open(app, left);
+    let on = {
+        let mut screens = screens();
+        let at = screens.strips.iter().position(|strip| strip.label == label);
+        at.and_then(|at| screens.strips.remove(at).on)
+    };
+    match on {
+        Some(monitor) => {
+            open(app, left, Some(monitor));
+        }
+        None => show(app),
+    }
 }
 
 /// Its window could not be made: whatever asks for it next tries again.
 pub(super) fn failed(label: &str) {
-    let mut screen = screen();
-    if screen.as_deref() == Some(label) {
-        *screen = None;
-    }
+    screens().strips.retain(|strip| strip.label != label);
 }
 
 /// The app is ending, and its windows with it: none of them is made again.
 pub(super) fn ends() {
-    *screen() = None;
+    screens().strips.clear();
+}
+
+/* WHAT IS PRIVATE. */
+
+/// From the strip of window `from` to the private tabs, or back from them to the monitor's own.
+pub(super) fn private(app: &AppHandle, from: &str) {
+    if !is(from) {
+        return;
+    }
+    if !stays(from) {
+        return show(app);
+    }
+    match private_strip() {
+        Some(label) => moving::raise(app, &label),
+        None => open_private(app, None),
+    }
+}
+
+/// The private tabs' window, while there are any.
+fn private_strip() -> Option<String> {
+    let screens = screens();
+    let private = screens.strips.iter().find(|strip| strip.on.is_none());
+    private.map(|strip| strip.label.clone())
+}
+
+fn open_private(app: &AppHandle, url: Option<&Url>) {
+    let host = Host {
+        private: Some(Permissions::default()),
+        ..Host::on_new_tab(&app.state::<Browser>(), url)
+    };
+    open(app, host, None);
+}
+
+/// What asks for another window of the browser's from the strip of `label`, on `url` or a new tab: a tab there, or among the
+/// private ones.
+pub(super) fn open_in(app: &AppHandle, label: &str, url: Option<Url>, is_private: bool) {
+    let there = match private_strip().filter(|_| is_private) {
+        None if is_private => return open_private(app, url.as_ref()),
+        Some(private) => private,
+        None => label.to_string(),
+    };
+    let new_tab = url.is_none();
+    let url = url.map(|url| url.to_string());
+    act_on(app, &there, Act::Open { url, beside: None });
+    moving::raise(app, &there);
+    if new_tab {
+        ask(app, &there, Ask::Address);
+    }
+}
+
+/// `host`, which would have a window of its own on any other computer: its tabs are on the strip the person is at, or among
+/// the private ones.
+pub(super) fn takes_in(app: &AppHandle, host: Host) {
+    let there = if host.private.is_some() {
+        private_strip()
+    } else {
+        up(app)
+    };
+    let Some(label) = there else {
+        if host.private.is_some() {
+            open(app, host, None);
+        }
+        return;
+    };
+    let mut new_tab = false;
+    {
+        let browser = app.state::<Browser>();
+        let mut hosts = browser.hosts();
+        if let Some(there) = hosts.get_mut(&label) {
+            let front = host.tab();
+            there.tabs.join_end(host.tabs.leave(None));
+            if let Some(front) = front {
+                there.tabs.select(front);
+                let is_new = |tab: &Tab| tab.url.is_empty();
+                new_tab = there.tabs.get(front).is_some_and(is_new);
+            }
+            there.stage.turned();
+        }
+    }
+    changed(app, &label);
+    moving::raise(app, &label);
+    if new_tab {
+        ask(app, &label, Ask::Address);
+    }
 }
 
 /* WHAT IS SHOWN THERE. */
@@ -121,10 +475,24 @@ fn up(app: &AppHandle) -> Option<String> {
     label()
 }
 
+/// The tab in front on the strip the person is at, private or not: what a page there opens over itself is over that.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn front(app: &AppHandle) -> Option<(String, u32)> {
+    let label = {
+        let screens = screens();
+        let at = screens.at.clone();
+        at.or_else(|| screens.here().map(|strip| strip.label.clone()))?
+    };
+    let browser = app.state::<Browser>();
+    let hosts = browser.hosts();
+    let front = hosts.get(&label)?.tab()?;
+    Some((label, front))
+}
+
 /// In front, as it was left.
 pub fn show(app: &AppHandle) {
     if let Some(label) = up(app) {
-        own_window::raise(app, &label);
+        moving::raise(app, &label);
     }
 }
 
@@ -132,7 +500,7 @@ pub fn show(app: &AppHandle) {
 fn act(app: &AppHandle, act: Act) {
     let done_in = up(app).and_then(|label| act_on(app, &label, act));
     if let Some(label) = done_in {
-        own_window::raise(app, &label);
+        moving::raise(app, &label);
     }
 }
 
@@ -153,7 +521,7 @@ pub fn show_nth(app: &AppHandle, digit: u8) {
 /// A web page, in a tab of its own.
 pub fn open_page(app: &AppHandle, url: &Url) {
     let url = Some(url.to_string());
-    act(app, Act::Open { url });
+    act(app, Act::Open { url, beside: None });
 }
 
 /// A new tab, the one there is where one stands empty, with the keyboard in its address bar.
@@ -165,16 +533,36 @@ pub fn new_tab(app: &AppHandle) {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
         let host = hosts.get(&label);
-        host.and_then(|host| Some(host.tabs.here().find(|tab| tab.url.is_empty())?.id))
+        host.and_then(|host| Some(host.tabs.list().iter().find(|tab| tab.url.is_empty())?.id))
     };
     act(
         app,
         match empty {
             Some(id) => Act::Select { id },
-            None => Act::Open { url: None },
+            None => Act::Open {
+                url: None,
+                beside: None,
+            },
         },
     );
     ask(app, &label, Ask::Address);
+}
+
+/// The tab along from the one in front there, or the one that was before it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn turn(app: &AppHandle, along: Option<isize>) {
+    let there = up(app).and_then(|label| {
+        let browser = app.state::<Browser>();
+        let hosts = browser.hosts();
+        let tabs = &hosts.get(&label)?.tabs;
+        match along {
+            Some(step) => tabs.along(step),
+            None => tabs.before().or_else(|| tabs.along(1)),
+        }
+    });
+    if let Some(id) = there {
+        act(app, Act::Select { id });
+    }
 }
 
 /// A new conversation in the sandbox in front there, or the first one open; in the person's first where there is none.
@@ -201,12 +589,85 @@ pub fn new_chat(app: &AppHandle) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn this_computer_draws_the_screens_strip_on_intentic_os_alone() {
-        assert!(stands_for("home", true));
-        assert!(!stands_for("home", false), "it has a browser of its own");
-        for label in ["browser-1", "files-1", "workspace"] {
-            assert!(!stands_for(label, true), "{label}");
+    fn monitor(id: &str) -> Monitor {
+        Monitor {
+            id: id.into(),
+            name: format!("Monitor {id}"),
         }
+    }
+
+    fn on(screens: &Screens) -> Vec<(&str, u8, Option<&str>)> {
+        screens
+            .strips
+            .iter()
+            .map(|strip| {
+                let on = strip.on.as_ref().map(|on| on.id.as_str());
+                (strip.label.as_str(), strip.nth, on)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_monitor_has_a_strip_and_one_that_goes_leaves_its_tabs_to_another() {
+        let mut screens = Screens::default();
+        screens.add("browser-1".into(), Some(monitor("A")));
+        screens.add("browser-2".into(), None);
+        let (gone, new) = screens.turn_to(&[monitor("A"), monitor("B")]);
+        assert!(gone.is_empty());
+        assert_eq!(new, [monitor("B")]);
+        screens.add("browser-3".into(), Some(monitor("B")));
+        assert_eq!(
+            on(&screens),
+            [
+                ("browser-1", 0, Some("A")),
+                ("browser-2", 1, None),
+                ("browser-3", 2, Some("B"))
+            ]
+        );
+        let (gone, new) = screens.turn_to(&[monitor("B")]);
+        assert_eq!(
+            (gone.len(), gone[0].label.as_str(), new.len()),
+            (1, "browser-1", 0)
+        );
+        // The private ones are on no monitor, and stay.
+        assert_eq!(
+            on(&screens),
+            [("browser-2", 1, None), ("browser-3", 2, Some("B"))]
+        );
+        // The first number is free again.
+        screens.add("browser-4".into(), Some(monitor("A")));
+        assert_eq!(on(&screens)[2], ("browser-4", 0, Some("A")));
+    }
+
+    #[test]
+    fn a_monitor_in_the_place_of_the_only_one_has_that_ones_strip() {
+        let mut screens = Screens::default();
+        screens.add("browser-1".into(), Some(monitor("A")));
+        let (gone, new) = screens.turn_to(&[monitor("B")]);
+        assert!(gone.is_empty() && new.is_empty());
+        assert_eq!(on(&screens), [("browser-1", 0, Some("B"))]);
+    }
+
+    #[test]
+    fn what_is_opened_goes_to_the_monitor_the_person_is_at() {
+        let mut screens = Screens::default();
+        screens.add("browser-1".into(), Some(monitor("A")));
+        screens.add("browser-2".into(), Some(monitor("B")));
+        screens.add("browser-3".into(), None);
+        let here = |screens: &Screens| screens.here().map(|strip| strip.label.clone());
+        assert_eq!(here(&screens).as_deref(), Some("browser-1"));
+        screens.at = Some("browser-2".into());
+        assert_eq!(here(&screens).as_deref(), Some("browser-2"));
+        // Nothing but what is private is put among the private ones.
+        screens.at = Some("browser-3".into());
+        assert_eq!(here(&screens).as_deref(), Some("browser-1"));
+    }
+
+    #[test]
+    fn the_first_strips_window_is_called_as_the_browser_is() {
+        assert_eq!(
+            (title(0).as_str(), title(1).as_str()),
+            (NAME, "Intentic Browser 2")
+        );
     }
 }

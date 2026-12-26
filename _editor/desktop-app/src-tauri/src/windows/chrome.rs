@@ -344,7 +344,6 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
         // region makes, reached by a link instead of by a command.
         WindowVerb::Drag => {
             let _ = window.start_dragging();
-            crate::seams::browser().taken_hold_of(app, label);
         }
         // A face comes back the way the tray brings it back, in the other face's place.
         WindowVerb::Raise if label == WORKSPACE => show_workspace(app, Press::by(Asked::Page)),

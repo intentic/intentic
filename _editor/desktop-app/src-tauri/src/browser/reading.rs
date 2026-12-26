@@ -451,7 +451,7 @@ pub(super) async fn picture(app: &AppHandle, label: &str, id: u32, url: &str) ->
 fn read_in(browser: &Browser, label: &str, id: u32) -> Option<(String, bool)> {
     let hosts = browser.hosts();
     let host = hosts.get(label)?;
-    let mut here = host.tabs.here();
+    let mut here = host.tabs.list().iter();
     let tab = here.find(|tab| tab.id == id && tab.reading.is_some())?;
     Some((tab.url.clone(), host.private.is_some()))
 }

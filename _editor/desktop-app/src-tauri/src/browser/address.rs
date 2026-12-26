@@ -34,6 +34,9 @@ pub fn web(address: &str) -> Option<Url> {
 /// The scheme an extension's own pages are at (extensions.rs). The engine lets no web page go to one it was not offered.
 pub const EXTENSION: &str = "chrome-extension";
 
+/// What the address of a tab begins with that a window stands in (tabs.rs `Program`), and no page.
+pub const WINDOW: &str = "intentic-window:";
+
 /// An address a tab may be on: a web page, or one of an extension's own, its settings most often.
 pub fn page(address: &str) -> Option<Url> {
     web(address).or_else(|| {

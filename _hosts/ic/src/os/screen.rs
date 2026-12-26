@@ -1216,7 +1216,7 @@ mod tests {
         let trusted = pattern(TRUSTED_ENGINE);
         // Today's rules for an ordinary sandbox, unchanged: amber title, tiled, no keyboard as it opens.
         assert!(rules.contains(&format!(
-            "for_window {ordinary} title_format \"<b>%sandbox_app_id</b> · %title\", border normal 3, floating disable\n"
+            "for_window {ordinary} title_format \"<b>%sandbox_app_id</b> · %title\", border normal 3\n"
         )));
         assert!(rules.contains(&format!("no_focus {ordinary}\n")));
         // A trusted one: a hairline, and the keyboard as it opens (no no_focus).

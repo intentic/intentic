@@ -346,8 +346,6 @@ fn carry_out(order: Order, bytes: &[u8]) {
             });
         }
         Order::Show { window, quiet } => windows::show(&window, quiet),
-        Order::Hide { window } => windows::hide(&window),
-        Order::Move { window, x, y } => windows::put(&window, x, y),
         Order::Focus { window } => windows::focus(&window),
         Order::Close { window } => {
             if let Some(window) = windows::window(&window) {
@@ -374,11 +372,10 @@ fn carry_out(order: Order, bytes: &[u8]) {
         Order::Keyboard { window } => windows::keyboard(&window),
         Order::Lay {
             window,
-            front,
+            panes,
             keep,
-            place,
             cuts,
-        } => windows::laid(&window, front, keep, place, cuts),
+        } => windows::laid(&window, panes, keep, cuts),
         Order::Page {
             window,
             page,

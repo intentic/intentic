@@ -18,11 +18,13 @@ const REPLY_LIMIT: Duration = Duration::from_secs(3);
 pub const RUN_COMMAND: u32 = 0;
 pub const GET_WORKSPACES: u32 = 1;
 pub const SUBSCRIBE: u32 = 2;
+pub const GET_OUTPUTS: u32 = 3;
 pub const GET_TREE: u32 = 4;
 pub const GET_VERSION: u32 = 7;
 
 /// The event types received on a subscription: the high bit set over the event's number.
 pub const EVENT_WORKSPACE: u32 = 0x8000_0000;
+pub const EVENT_OUTPUT: u32 = 0x8000_0001;
 pub const EVENT_WINDOW: u32 = 0x8000_0003;
 pub const EVENT_BINDING: u32 = 0x8000_0005;
 

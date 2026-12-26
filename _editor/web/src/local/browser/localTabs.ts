@@ -1,5 +1,5 @@
 import type { BrowserClosedTab, BrowserPage } from "@intentic/sandbox-contract/schemas/terminal";
-import type { LocalBrowserAct, LocalBrowserListed, LocalBrowserNative, LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
+import type { LocalBrowserAct, LocalBrowserListed, LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
 import type { StripTab } from "../../features/browsers/stripTab";
 import { type IconName, iconForEntry } from "@intentic/ui";
 import { primaryHeld } from "@intentic/ui/keys";
@@ -29,6 +29,11 @@ export const addressShown = (url: string): string => {
 export const fileIconOf = ({ url, title }: Pick<LocalBrowserTab, `url` | `title`>): IconName | undefined =>
     url.startsWith(`file:`) ? iconForEntry(title ?? ``, url.endsWith(`/`) ? `dir` : `file`) : undefined;
 
+const PROGRAM_ICONS: Readonly<Record<NonNullable<LocalBrowserTab[`program`]>, IconName>> = { app: `box`, computer: `desktop`, folder: `folder` };
+/** What fills a tab that has no page; undefined for one that has. */
+export const programIconOf = ({ program }: Pick<LocalBrowserTab, `program`>): IconName | undefined =>
+    program === undefined ? undefined : PROGRAM_ICONS[program];
+
 export interface TabWords {
     readonly newTab: string;
     /** A page of the person's own, before it says what it is. */
@@ -36,6 +41,8 @@ export interface TabWords {
     /** Where what a sandbox's tab shows is run: here, or there and its picture sent. */
     readonly runsHere: string;
     readonly streamed: string;
+    /** The computer's own screen, in the reader's language: the app knows it by one name. */
+    readonly thisComputer: string;
 }
 
 const placeOf = (box: LocalBrowserListed | undefined): StripTab[`place`] =>
@@ -44,6 +51,12 @@ const placeOf = (box: LocalBrowserListed | undefined): StripTab[`place`] =>
 // What a tab is of, by its glyph and its second line: a site, or a sandbox (`box`, as the roster has it), by its logo. The
 // sandbox itself goes by its own name, with the page of it as the second line; an app of one the other way round.
 const madeOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrowserListed | undefined): Pick<StripTab, `label` | `note` | `icon` | `place`> => {
+    const program = programIconOf(tab);
+    if (program !== undefined) {
+        const note = tab.program === `app` ? [box?.name, words.runsHere].filter((word) => word !== undefined).join(` · `) : undefined;
+        const label = tab.program === `computer` ? words.thisComputer : (tab.title ?? box?.name ?? ``);
+        return { label, note, icon: program, place: placeOf(box) };
+    }
     if (tab.drawn !== undefined) {
         const icon = tab.loading ? `spinner` : `box`;
         if (tab.drawn === `editor`) {
@@ -57,30 +70,19 @@ const madeOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrowserListed |
         : { label: tab.title ?? hostOf(tab.url), note: hostOf(tab.url), icon: tab.loading ? `spinner` : (fileIconOf(tab) ?? `globe`) };
 };
 
-export const stripTabOf = (tab: LocalBrowserTab, words: TabWords, box?: LocalBrowserListed): StripTab => ({
+/** The one that stands on the strip as tab `tab` does. `leads`: it is among the pinned ones there, itself pinned or beside one
+ *  that is. */
+export const stripTabOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrowserListed | undefined, leads: boolean): StripTab => ({
     id: String(tab.id),
     ...madeOf(tab, words, box),
-    out: tab.window === undefined ? undefined : tab.window.front ? `front` : `apart`,
+    split: tab.split === undefined ? undefined : String(tab.split),
     favicon: tab.favicon,
     spin: tab.loading,
     agent: tab.agent,
     closable: tab.pinned !== true,
     movable: true,
-    pinned: tab.pinned === true,
+    pinned: leads,
     compact: tab.pinned === true,
-});
-
-/** An app's own window on this computer, among the tabs: brought forward and closed from the strip. */
-export const nativeTabOf = (native: LocalBrowserNative, words: Pick<TabWords, `runsHere`>, box?: LocalBrowserListed): StripTab => ({
-    id: `native-${native.window}`,
-    label: native.name,
-    note: box === undefined ? words.runsHere : `${box.name} · ${words.runsHere}`,
-    icon: `window-maximize`,
-    place: placeOf(box),
-    out: native.front ? `front` : `apart`,
-    native: true,
-    closable: true,
-    pinned: false,
 });
 
 /** The page in a tab. */
@@ -116,11 +118,9 @@ const own =
     ({ active }) =>
         active === null ? undefined : { act: { do: act, id: active } };
 const front = (tab: LocalBrowserTab | undefined): Pressed | undefined => (tab === undefined ? undefined : { act: { do: `select`, id: tab.id } });
-// One in a window of its own is no stop on the way along the strip: it is not what the strip's own page can show.
 const along =
     (step: number): Answers =>
-    ({ tabs: every, active }) => {
-        const tabs = every.filter((tab) => tab.window === undefined);
+    ({ tabs, active }) => {
         const at = tabs.findIndex((tab) => tab.id === active);
         return front(at < 0 ? undefined : tabs[(at + step + tabs.length) % tabs.length]);
     };
@@ -174,9 +174,18 @@ export const sandboxPressed = (event: Pick<KeyboardEvent, `code` | `ctrlKey` | `
     return digit === undefined ? undefined : Number(digit) - 1;
 };
 
-/** Where a tab dragged to `to` among its own kind goes on the whole strip: the pinned ones come first. */
-export const placeOnStrip = (tabs: readonly LocalBrowserTab[], id: number, to: number): number =>
-    tabs.some((tab) => tab.id === id && tab.pinned === true) ? to : to + tabs.filter((tab) => tab.pinned === true).length;
+/** Whether `tab` is among the pinned ones, which are the strip's first: itself pinned, or beside one that is. */
+export const isAmongPinned = (tabs: readonly LocalBrowserTab[], tab: LocalBrowserTab): boolean =>
+    tab.pinned === true || (tab.split !== undefined && tabs.some((other) => other.split === tab.split && other.pinned === true));
+
+/** Where tab `id`, dragged after `to` of the other tabs of its own kind, goes on the whole strip: how many stand before it there,
+ *  with the ones that move along with it left out. */
+export const placeOnStrip = (tabs: readonly LocalBrowserTab[], id: number, to: number): number => {
+    const moved = tabs.find((tab) => tab.id === id);
+    const isPinned = moved !== undefined && isAmongPinned(tabs, moved);
+    const others = tabs.filter((tab) => tab.id !== id && (moved?.split === undefined || tab.split !== moved.split));
+    return isPinned ? to : to + others.filter((tab) => isAmongPinned(tabs, tab)).length;
+};
 
 const FREQUENT = 8;
 

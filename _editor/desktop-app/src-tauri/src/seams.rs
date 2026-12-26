@@ -62,8 +62,6 @@ pub trait Browser: Sync {
     fn mode_changed(&self, _app: &AppHandle) {}
     /// The person's preferences `changed`, from what they were before.
     fn prefs_changed(&self, _app: &AppHandle, _before: &Values, _changed: &Values) {}
-    /// The window page `label` is in is being moved by hand.
-    fn taken_hold_of(&self, _app: &AppHandle, _label: &str) {}
     /// An update is about to replace the app, which comes up `again` after it or not.
     fn before_update(&self, _app: &AppHandle, _again: bool) {}
     /// The engine every page of the app's own was drawn by is gone, and the windows left are to be built again.
@@ -90,14 +88,8 @@ pub trait Browser: Sync {
     fn leaves(&self, _app: &AppHandle, _label: &str, _url: &Url) -> bool {
         false
     }
-    /// Whether a panel page `label` has at `url` was given a window of the browser's, of that size.
-    fn floats(
-        &self,
-        _app: &AppHandle,
-        _label: &str,
-        _url: &Url,
-        _size: Option<(f64, f64)>,
-    ) -> bool {
+    /// Whether a panel page `label` has at `url` was given a tab of the browser's, side by side with that page.
+    fn floats(&self, _app: &AppHandle, _label: &str, _url: &Url) -> bool {
         false
     }
     /// Whether page `label` took the sign-in it had asked for, at `path`.
@@ -185,6 +177,18 @@ pub type Said = (i32, &'static str, Vec<u8>);
 #[cfg(target_os = "linux")]
 pub type Saying = std::pin::Pin<Box<dyn std::future::Future<Output = Said> + Send>>;
 
+/// A window that stands in a tab, and where, in the pixels of the window whose strip that is on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub struct Standing {
+    /// The screen's number for it.
+    pub window: i64,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
 /// The screen the app's windows stand on. Unanswered, it is any desktop's: every window of the app's is where the reader
 /// put it, and a link opens by the machine's own opener. On Intentic OS the app draws the screen itself (shell.rs).
 pub trait Screen: Sync {
@@ -192,10 +196,31 @@ pub trait Screen: Sync {
     fn shows(&self, _label: &str) -> bool {
         true
     }
-    /// The browser comes to the front of it.
-    fn to_browser(&self, _app: &AppHandle) {}
+    /// The browser's window `label`, the strip of a monitor of its, comes to the front with the keyboard.
+    fn to_strip(&self, _app: &AppHandle, _label: &str) {}
     /// This computer does.
     fn to_this_computer(&self, _app: &AppHandle) {}
+    /// Which strips there are, and which monitor each is on, changed.
+    fn strips_changed(&self, _app: &AppHandle) {}
+    /// The strip of the monitor that is under a pointer which strip `label`'s page has `at` this place of it, outside of it.
+    fn strip_at(&self, _app: &AppHandle, _label: &str, _at: (f64, f64)) -> Option<String> {
+        None
+    }
+
+    /* The windows that stand in the browser's tabs (browser/programs.rs). */
+
+    /// These `tabs` are in front on the strip of `label`, and these windows stand in them, each in its place; every other of
+    /// that strip's is out of sight.
+    fn stands(&self, _app: &AppHandle, _label: &str, _tabs: Vec<u32>, _windows: Vec<Standing>) {}
+    /// The keyboard to one of them.
+    fn keyboard_to(&self, _app: &AppHandle, _window: i64) {}
+    /// The tab of one was closed: it is to end, or, `stays`, only to be out of sight.
+    fn ends(&self, _app: &AppHandle, _window: i64, _stays: bool) {}
+    /// What one shows now, as a JPEG. Blocks.
+    fn picture_of(&self, _app: &AppHandle, _window: i64) -> Option<Vec<u8>> {
+        None
+    }
+
     /// Its size may have changed: a window that fills it has another.
     fn resized(&self, _app: &AppHandle) {}
     /// Opens `url` where a link out of the app goes.
