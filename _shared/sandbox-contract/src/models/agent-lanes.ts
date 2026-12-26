@@ -18,11 +18,11 @@ import {
 
 // Whether what a child agent stopped on is the reader's to answer rather than its parent's, given the lanes both stand
 // in and when the parent last moved. An ask only the owner can answer always is; anything else it stopped on (a spent
-// allowance, a failure, a stop, a question, a land conflict) is its parent's news while the parent supervises, and the
+// allowance, a failure, a stop, a question) is its parent's news while the parent supervises, and the
 // reader's once it no longer does: nothing running there to hear it and nothing armed to wake it, which is a parent out
 // of Active. That holds only until the parent moves past it (heardByParent). After that the stop is the family's
-// history, drawn in the tray, and no longer something the reader owes a press. The sandbox draws the same line for a
-// child's land news (subagents/child-lands.ts): the parent's while it has a live turn, the owner's after. A fresh
+// history, drawn in the tray, and no longer something the reader owes a press. A land refused by the parent's checkout is
+// the parent's for good and is left out before this is asked (board/places.ts underParent). A fresh
 // session a person opened is the exception: its parent never supervises it (nothing it does is reported there), so
 // whatever it stops on is the reader's from the start, through its parent's card, however busy the parent is. `family`
 // describes the child's supervisor (supervisorIdOf), which for one an orchestrator opened with `freshOf` is that agent,

@@ -1,6 +1,7 @@
 import { sharedTitleOf } from "../seal/seal-family.js";
 import { errorMessage } from "@intentic/base/errors";
 import { mapBounded } from "../../git/review/scan-repos.js";
+import { underParent } from "@intentic/sandbox-contract/models/board/places";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { parentOfActor } from "../../auth/principal.js";
 import type { Logger } from "pino";
@@ -211,23 +212,28 @@ export const forgetConversations = async (deps: AgentArchiveDeps, removed: reado
 
 // How a child agent can stand and still be news its parent has had. Every settled turn of a child reaches the parent
 // that started it (agent/subagents/child-report.ts), so a child that settled before its parent last moved was reported,
-// and the parent's own ending is the account of it. Not `ready` or `conflict` (work not landed), nor anything still
-// running or parked on an ask.
+// and the parent's own ending is the account of it. Not `ready` (work nobody judged yet), nor anything still running or
+// parked on an ask. A land its parent's checkout refused is left out before this is asked (places.ts underParent): the
+// parent settled it or said what it left, and filing the child keeps its branch.
 const SETTLED_CHILD: ReadonlySet<AgentSummary["status"]> = new Set(["landed", "idle", "error", "interrupted", "stopped"]);
 
 // Whether a child goes when its parent is filed: settled before the parent last moved, and waiting on nothing (no
 // flag raised, no land that broke, nothing carrying it on by itself (`next`), no watch armed, no message unsent). Left behind, it would stand
 // alone on the board once its parent is gone, an error card in Attention days after the work it belonged to landed.
 // The board reads the same line (agentStatus.heardByParent) to keep such a child from calling the reader.
-export const goesWithParent = (child: AgentSummary, parent: AgentSummary): boolean =>
-    child.archivedAt === undefined &&
-    SETTLED_CHILD.has(child.status) &&
-    child.updatedAt < parent.updatedAt &&
-    !Object.values(child.attention).some((flag) => flag === true) &&
-    child.landFailure === undefined &&
-    child.next === undefined &&
-    (child.watches ?? []).length === 0 &&
-    child.unsentAt === undefined;
+export const goesWithParent = (rider: AgentSummary, parent: AgentSummary): boolean => {
+    const child = underParent(rider, parent);
+    return (
+        child.archivedAt === undefined &&
+        SETTLED_CHILD.has(child.status) &&
+        child.updatedAt < parent.updatedAt &&
+        !Object.values(child.attention).some((flag) => flag === true) &&
+        child.landFailure === undefined &&
+        child.next === undefined &&
+        (child.watches ?? []).length === 0 &&
+        child.unsentAt === undefined
+    );
+};
 
 // What the unattended pass files: every agent aged out on its own, and with each the children that go with it, a
 // generation at a time, so a family leaves the board together as the board's own Archive takes it. A parent filed

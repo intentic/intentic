@@ -97,7 +97,7 @@ export const settleHeldChild = async (services: HeldWorkDeps, parent: ChildParen
     services.logger.info({ parent: parent.conversationId, child: childId }, "subagents: a parent recorded a held child's work as brought in by hand");
     return {
         ok: true,
-        note: "Recorded as brought in: it files as landed and no longer calls the owner. Nothing was written into any tree, and its branch keeps every commit.",
+        note: "Recorded as brought in: it files as landed. Nothing was written into any tree, and its branch keeps every commit.",
     };
 };
 

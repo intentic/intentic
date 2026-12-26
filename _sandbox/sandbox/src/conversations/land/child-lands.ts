@@ -144,7 +144,7 @@ export const childLandingWords = (
     const where = target.kind === "parent" ? "your checkout" : "the main tree you work in";
     const clashing = conflictPaths(child.landing.conflicts ?? []);
     if (clashing.length > 0) {
-        return `Its changes clash with the edits in ${where} on ${listed(clashing, PATHS_NAMED)}, so nothing of them was written there: they wait on its branch. Bring them in with conflict markers to resolve yourself (the merge tool, or \`agents merge ${childId}\` from a shell), or leave them. If you bring them in some other way (a patch, a port by hand), say so with the settle tool (\`agents settle ${childId}\`): otherwise the owner is still asked about this land after yours.`;
+        return `Its changes clash with the edits in ${where} on ${listed(clashing, PATHS_NAMED)}, so nothing of them was written there: they wait on its branch. This is yours to settle: the owner is not asked about it. Bring them in with conflict markers to resolve yourself (the merge tool, or \`agents merge ${childId}\` from a shell). If you bring them in some other way (a patch, a port by hand), say so with the settle tool (\`agents settle ${childId}\`). If you leave them out, say in your reply what is missing and why.`;
     }
     const { landedInto, repos } = child.placement;
     const landedHere = target.kind === "parent" ? landedInto !== undefined : repos.some(({ landedTip }) => landedTip !== undefined);
@@ -156,6 +156,19 @@ export const childLandingWords = (
         return undefined;
     }
     return whereLandedWords(target, landedInto, where, files);
+};
+
+/**
+ * Whether a clash holds a settled child's work off the checkout its parent works in, which only that parent can settle:
+ * its card asks the owner nothing (models/board/places.ts underParent), so the parent must hear of it.
+ */
+export const clashesWithParent = (agents: { readonly entry: (id: string) => PersistedAgent | undefined; readonly standingOf: (id: string) => LandStanding }, childId: string): boolean => {
+    const child = agents.entry(childId);
+    if (child === undefined || !isIsolated(child) || agents.standingOf(childId) !== "conflict") {
+        return false;
+    }
+    const target = recordedTargetOf(agents, child);
+    return target.kind === "parent" || !target.ruled;
 };
 
 /** A child's work reached the main tree: its parent hears so. */

@@ -7,7 +7,6 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import { t } from "@intentic/ui/i18n";
-import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import { rpcKey } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
 import { NO_ATTENTION } from "../../../models/agent-status/agentStatus-lanes";
@@ -15,7 +14,6 @@ import { closeSubagent, subagentOnScreen } from "../../../models/conversations/p
 import { useChat } from "../../../models/conversations/run/useChat";
 import { setAgents } from "../../../models/fleet/useAgents-registry";
 import { cardPress, cardsIn, freshBoards, mountBoard, settle } from "../../../testing/mountedBoard";
-import { router } from "../../../router";
 
 beforeEach(() => localStorage.clear());
 freshBoards();
@@ -91,41 +89,6 @@ it(`keeps the tray shut under a card the reader is not on, counting its family a
     [...(tray(board)?.querySelectorAll<HTMLButtonElement>(`button:not([aria-expanded])`) ?? [])].find((row) => row.textContent?.includes(`audit the deps`))?.click();
     await settle();
     expect(useChat().activeId.value).toBe(`audit`);
-});
-
-// 2026-12-26: a card that had landed stood in Attention over a child's "Land conflict", with no press on it and the child's
-// row out of sight: the card only ever offered its own asks.
-it(`offers a child's ask as its own press once it only stands in Attention for that child, leading to the child`, async () => {
-    activeSandboxId.value = `a1b2c3d4e5f6`;
-    const settled = { ...lead, status: `landed` as const, startedAt: undefined };
-    const held = helper(`git`, { title: `reduce the git code`, status: `conflict`, attention: { ...NO_ATTENTION, conflict: true }, branch: `agent/git` });
-    setAgents([settled, held], 100);
-    const board = await mountBoard();
-    const press = (): HTMLButtonElement | null => board.querySelector<HTMLButtonElement>(`[data-lane="attention"] [data-card-ask]`);
-    const walked = jest.spyOn(router, `push`).mockResolvedValue(undefined);
-
-    expect([cardsIn(board, `attention`), rows(board)]).toEqual([[`ship the release`], []]);
-    expect(press()?.textContent?.trim()).toBe(t(`agents.agentStatus.seeWhatBlocked`));
-    press()?.click();
-    await settle();
-    expect(walked.mock.calls).toEqual([[expect.stringMatching(/\/agents\/git$/u)]]);
-
-    // An ask answered in a chat opens the child's, and one of the card's own comes first.
-    const asking = helper(`git`, { title: `reduce the git code`, status: `awaiting`, attention: { ...NO_ATTENTION, question: true } });
-    setAgents([settled, asking], 101);
-    await settle();
-    expect(press()?.textContent?.trim()).toBe(t(`ui.action.answer`));
-    press()?.click();
-    await settle();
-    expect(useChat().activeId.value).toBe(`git`);
-
-    setAgents([{ ...settled, status: `awaiting`, attention: { ...NO_ATTENTION, plan: true } }, asking], 102);
-    await settle();
-    expect(press()?.textContent?.trim()).toBe(t(`agents.agentStatus.reviewPlan`));
-    press()?.click();
-    await settle();
-    expect(useChat().activeId.value).toBe(`lead`);
-    activeSandboxId.value = undefined;
 });
 
 // 2026-11-22, marta: a workflow run kept starting agents under a stopped card, and nothing on the board named it. Its row,

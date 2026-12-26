@@ -4,7 +4,7 @@ import { childActor } from "../../../auth/principal.js";
 import { fakeTurns } from "../../../seams/turn-starter.testing.js";
 import type { IsolatedAgent, PersistedAgent } from "../../registry/agents-store.js";
 import { conversationEntry, isolatedAgent } from "../../registry/agents-store.testing.js";
-import { type ChildNewsDeps, childLandingWords, reportChildConflict, reportChildLanded } from "../child-lands.js";
+import { type ChildNewsDeps, childLandingWords, clashesWithParent, reportChildConflict, reportChildLanded } from "../child-lands.js";
 import type { LandStanding } from "../standing.js";
 
 const registry = (...entries: PersistedAgent[]) => ({ entry: (id: string) => entries.find((entry) => entry.id === id) });
@@ -71,10 +71,18 @@ describe("where a child's work went, as its parent reads it beside the report", 
         {
             says: "held off by a clash, with the doors that bring it in",
             told: words({}, {}, { conflicts: [{ repo: "root", paths: [{ path: "app.ts", reason: "diverged" }], clean: 1 }, { repo: "api", paths: [{ path: "src/a.ts", reason: "diverged" }], clean: 0 }] }),
-            names: ["`app.ts`, `api/src/a.ts`", "agents merge c1", "agents settle c1"],
+            names: ["`app.ts`, `api/src/a.ts`", "agents merge c1", "agents settle c1", "the owner is not asked", "say in your reply what is missing"],
         },
     ])("$says", ({ told, names }) => {
         expect(names.filter((name) => told?.includes(name) !== true)).toEqual([]);
+    });
+
+    test("a clash is the parent's only while it stands, on a checkout this sandbox can write into", () => {
+        const child = isolatedAgent(ROOT, { id: "c1", identity: { startedBy: childActor("p1") } });
+        const clashes = (parent: PersistedAgent, standing: LandStanding) => clashesWithParent({ ...registry(parent, child), standingOf: () => standing }, "c1");
+        const here = isolatedAgent(ROOT, { id: "p1" });
+        expect([clashes(here, "conflict"), clashes(conversationEntry({ id: "p1" }), "conflict"), clashes(here, "landed")]).toEqual([true, true, false]);
+        expect([clashes(isolatedAgent(ROOT, { id: "p1", ...onRunner }), "conflict"), clashes({ ...here, archivedAt: 1 }, "conflict")]).toEqual([false, false]);
     });
 
     test("nothing for a child whose work lands as any conversation's does, or that left none", () => {

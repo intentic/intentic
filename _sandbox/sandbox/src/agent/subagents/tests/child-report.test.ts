@@ -207,6 +207,24 @@ describe("a spawned child's report", () => {
     });
 
     const PERSON = "owner@example.com";
+
+    // 2026-12-25: a message from another conversation woke a finished child, whose land then clashed with its parent's
+    // checkout: its chat said the parent was told, nobody had told it, and the clash went to the owner's board instead.
+    it.each([PERSON, childActor("another-1")])("tells the parent of a clash a turn %s started left on its checkout, and nothing else of that turn", async (actor) => {
+        const doors = doorsOf({ landingOf: () => "Its changes clash with the edits in your checkout." });
+        const deps: ChildReportDeps = { ...doors.deps, clashes: (id) => id === "sub-1" };
+        await reportChildTurn(deps, settledOf({ actor }));
+        expect(doors.started.map((started) => started.conversationId)).toEqual(["parent-1"]);
+        const prompt = doors.started[0]?.prompt ?? "";
+        expect(prompt).toContain("Its changes clash with the edits in your checkout.");
+        expect(prompt).toContain("You did not start this turn");
+        expect(prompt).not.toContain("Ported all 12 tests");
+        // One that failed or was stopped landed nothing: the clash still on the record is an older one.
+        await reportChildTurn(deps, settledOf({ actor, run: "run-2", failure: "Provider refused." }));
+        await reportChildTurn(deps, settledOf({ actor, run: "run-3", stopped: true }));
+        expect(doors.started).toHaveLength(1);
+    });
+
     it.each<[string, Parameters<typeof doorsOf>[0], string | undefined, number]>([
         // A daemon-started turn (a watch's wake, a resumed turn) is still the child's work for its parent.
         ["a turn the daemon started on the child", {}, undefined, 1],

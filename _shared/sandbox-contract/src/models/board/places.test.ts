@@ -58,6 +58,22 @@ describe("placesOf", () => {
         });
     });
 
+    // 2026-12-26: a parent that had taken a child's work in by hand and landed it stood in Attention under the child's
+    // "Land conflict". A land into the parent's checkout is the parent's to settle, before it finishes or in its reply.
+    it("asks the owner nothing for a child's land its parent's checkout refused, and all it asked besides", () => {
+        const refused = { status: "conflict", attention: { ...NO_ATTENTION, conflict: true }, updatedAt: 2_000 } as const;
+        const broke = { landFailure: { reason: "fatal: refused", at: 1 }, updatedAt: 2_000 } as const;
+        const asks = (parent: Partial<PlacedAgent>, over: Partial<PlacedAgent>) => placesOf([agent("p", parent), child("c", "p", over)]).get("c")?.rides?.asks;
+        expect([asks({ status: "landed" }, refused), asks({ status: "landed" }, broke), asks({ status: "running" }, refused)]).toEqual(["finished", "finished", "finished"]);
+        expect(attentionCalls([agent("p", { status: "landed" }), child("c", "p", refused)])).toEqual([]);
+        // The turn that ended badly, or a permission, is asked as it would be with no land behind it.
+        expect(asks({ status: "landed" }, { ...broke, status: "error" })).toBe("attention");
+        expect(asks({ status: "landed" }, { ...refused, attention: { ...refused.attention, permission: true } })).toBe("attention");
+        // Lands the owner has: into their own tree, where the parent's checkout is on another machine, and a session they opened.
+        expect(asks({ status: "landed", runner: "rog" }, refused)).toBe("attention");
+        expect(asks({ status: "landed" }, { ...refused, fresh: { of: "p" } })).toBe("attention");
+    });
+
     // The four readings the phone's own rules had missed by 2026-12-21.
     it("reads work left open, an agent whose children work, an orchestrator's review and an automation's earlier run", () => {
         const origin = { automationId: "nightly", provider: "schedule" };

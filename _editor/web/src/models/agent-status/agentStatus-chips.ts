@@ -3,7 +3,7 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { formatWhen } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { useVocabulary } from "../../workbench/views/vocabulary";
-import { attentionReason, endingReason, landFailure, parkVerb } from "./agentStatus-attention";
+import { attentionReason, endingReason, landFailure } from "./agentStatus-attention";
 import { failureKind, failureTone, failureWord } from "./agentStatus-failure";
 import { failureView } from "./failureView";
 import { agentDisplayTitle } from "./agentStatus-meta";
@@ -93,23 +93,17 @@ const CALLS_NAMED = 3;
 // one row each: what stopped it, and which child it is.
 // The card's own reason outranks it, since that is the ask the card's own presses answer (AgentCard), and it outranks
 // the card's unread mark, as any reason does.
-// `press`: the first of them that asks something, and its verb, which the card offers as its own press (AgentCard `childAsk`).
-export type FamilyChip = StandingChip & { readonly hint: Tip; readonly press?: { readonly verb: string; readonly child: string } };
-export const familyChip = (calls: readonly (AgentStanding & { readonly id: string; readonly title?: string })[]): FamilyChip | undefined => {
+export type FamilyChip = StandingChip & { readonly hint: Tip };
+export const familyChip = (calls: readonly (AgentStanding & { readonly title?: string })[]): FamilyChip | undefined => {
     const first = calls[0];
     if (first === undefined) {
         return undefined;
     }
-    const press = calls.flatMap((child) => {
-        const verb = parkVerb(child);
-        return verb === undefined ? [] : [{ verb, child: child.id }];
-    })[0];
     const why = (child: AgentStanding): string => attentionReason(child) ?? t(`shared.needs`);
     const rest = calls.length - CALLS_NAMED;
     return {
         label: calls.length === 1 ? why(first) : t(`agents.childRows.needYou`, { count: calls.length }, calls.length),
         ...(calls.every(limited) ? LIMIT_TAG : REASON_TAG),
-        ...(press === undefined ? {} : { press }),
         hint: {
             title: t(`agents.words.childAgents`),
             rows: calls.slice(0, CALLS_NAMED).map((child) => ({ label: why(child), value: agentDisplayTitle(child) })),

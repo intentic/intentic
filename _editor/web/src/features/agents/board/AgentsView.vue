@@ -179,13 +179,6 @@ const focus = useCardFocus({
     summon: summonChat,
 });
 const { focusAgent, focusSubagent, drillIn, reviewAgent, enterAgent, closeAgent, openSession } = focus;
-// A card's press for a child calling through it leads where the child's own card would.
-const answerChild = (card: FleetAgent, id: string): void => {
-    const child = childrenOf(card).find((rider) => rider.id === id);
-    if (child !== undefined) {
-        drillIn(child);
-    }
-};
 // A card's archive and restore take the children riding under it (boardTrays.familyOf), from the card and its menu alike;
 // an archive that takes any asks first, with the count (familyArchive.ts).
 const withFamilies = (ids: readonly string[]): string[] => lanes.withFamilies(ids, agents.agentById);
@@ -630,7 +623,6 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                                             :call="card.call"
                                             @open="(event) => focusAgent(agent, event)"
                                             @review="drillIn(agent)"
-                                            @answer="(id) => answerChild(agent, id)"
                                             @changes="reviewAgent(agent)"
                                             @enter="enterAgent(agent)"
                                             @resolve="resolveNow(agent.id, agent.sandboxId)"

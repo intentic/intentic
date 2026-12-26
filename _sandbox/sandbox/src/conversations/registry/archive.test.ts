@@ -166,12 +166,20 @@ describe("agedFamilies", () => {
         expect(goesWithParent(child("asks", "p", { status: "awaiting", attention: { ...none, question: true } }), parent)).toBe(false);
         expect(goesWithParent(child("needs", "p", { status: "idle", attention: { ...none, need: true } }), parent)).toBe(false);
         expect(goesWithParent(child("held", "p", { status: "ready" }), parent)).toBe(false);
-        expect(goesWithParent(child("refused", "p", { status: "conflict" }), parent)).toBe(false);
-        expect(goesWithParent(child("broke", "p", { landFailure: { reason: "fatal: refused", at: 1 } }), parent)).toBe(false);
         expect(goesWithParent(child("booked", "p", { failureCode: "rate_limit", next: { kind: "rerun", at: 1 } }), parent)).toBe(false);
         expect(goesWithParent(child("scheduled", "p", { next: { kind: "send", at: 1, count: 1 } }), parent)).toBe(false);
         expect(goesWithParent(child("words", "p", { unsentAt: 1 }), parent)).toBe(false);
         expect(goesWithParent(child("done", "p", { status: "landed" }), parent)).toBe(true);
+    });
+
+    // The board asks nobody for such a land under its parent, so left behind it would first be asked days after the parent went.
+    it("takes a child whose land its parent's checkout refused, and leaves one whose land is the owner's", () => {
+        const refused = child("refused", "p", { status: "conflict", attention: { ...card().attention, conflict: true } });
+        const broke = child("broke", "p", { landFailure: { reason: "fatal: refused", at: 1 } });
+        expect([goesWithParent(refused, parent), goesWithParent(broke, parent)]).toEqual([true, true]);
+        const away = { ...parent, runner: "omen" };
+        expect([goesWithParent(refused, away), goesWithParent(broke, away)]).toEqual([false, false]);
+        expect(goesWithParent({ ...refused, updatedAt: 6 * DAY }, parent)).toBe(false);
     });
 
     it("files no family whose parent has not aged out, and nothing with retention off", () => {

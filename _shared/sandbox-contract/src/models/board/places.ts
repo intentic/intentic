@@ -4,7 +4,7 @@ import type { BoardPlace, BoardRide, FleetLane } from "../../schemas/agent-board
 import { type AudienceFacts, heardBy, type Reader } from "../../schemas/agent-people.js";
 import { callsOwner, laneOf, runCallsOwner, supervisorIdOf } from "../agent-lanes.js";
 import { laterRunAnswers, movedAt, runStackOf, type StackMember, stackHeads } from "../agent-stack.js";
-import { type AgentStanding, heardByParent, turnWorking, unregistered } from "../agent-standing.js";
+import { type AgentStanding, heardByParent, personsSession, turnWorking, unregistered } from "../agent-standing.js";
 import { parentOf } from "../agent-starter.js";
 import { whyOf } from "./why.js";
 
@@ -42,7 +42,24 @@ const heldByWords = (agent: PlacedAgent): boolean => agent.fresh === undefined &
 // runner is the exception the sandbox makes too: its checkout is on another machine, so its children land on the owner's
 // tree under the owner's rules. An automation's or an extension's earlier run has no parent, only a later run whose card it
 // rides, and its work is the owner's to take.
-const ownerLands = (agent: PlacedAgent, card: PlacedAgent): boolean => parentOf(agent.startedBy) === undefined || card.runner !== undefined;
+const ownerLands = (agent: PlacedAgent, card: Pick<PlacedAgent, "runner">): boolean => parentOf(agent.startedBy) === undefined || card.runner !== undefined;
+
+/**
+ * A child as its parent's card weighs it: without its refused or broken land, where that land goes into the parent's
+ * checkout (ownerLands). Settling it is the parent's work, not the reader's: the sandbox tells the parent whoever started
+ * the turn (subagents/child-report.ts), again as the parent's own turn ends (held-children-close.ts), and what the parent
+ * leaves out it says in its reply. So a parent that finished is finished, whatever its children's branches still hold. On
+ * 2026-12-26 one that had brought a child's work in by hand and landed it stood in Attention under that child's "Land
+ * conflict", which nobody owed anything. A session a person opened on the work is theirs, its land with it.
+ */
+export const underParent = <Agent extends PlacedAgent>(agent: Agent, parent: Pick<PlacedAgent, "runner">): Agent => {
+    const landStopped = agent.status === "conflict" || agent.attention.conflict || agent.landFailure !== undefined;
+    if (!landStopped || ownerLands(agent, parent) || personsSession(agent)) {
+        return agent;
+    }
+    // Its own place on the board was read with that land in it.
+    return { ...agent, status: agent.status === "conflict" ? "idle" : agent.status, attention: { ...agent.attention, conflict: false }, landFailure: undefined, board: undefined };
+};
 
 // A child keeps a card of its own only for a press a row cannot carry: a land the owner owes it (ownerLands), landed work
 // the workspace no longer holds, words left in its composer. Whatever it asks of the reader rides up on its parent's card
@@ -63,10 +80,11 @@ export const standsAlone = (agent: PlacedAgent, card: PlacedAgent): boolean =>
 // leaves the card where its own standing puts it. Nor does a draft not sent yet (a fresh session being written) ask
 // anything: the card it was opened from stays where it stood rather than jumping lanes under the reader's press. In the
 // archive nothing is asking.
-const asksOf = (agent: PlacedAgent, above: PlacedAgent, over: PlacedAgent): FleetLane => {
-    if (agent.archivedAt !== undefined) {
+const asksOf = (rider: PlacedAgent, above: PlacedAgent, over: PlacedAgent): FleetLane => {
+    if (rider.archivedAt !== undefined) {
         return "finished";
     }
+    const agent = underParent(rider, above);
     const lane = laneOf(agent);
     const run = parentOf(agent.startedBy) === undefined;
     const overAt = run ? movedAt(above) : over.updatedAt;

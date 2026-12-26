@@ -191,6 +191,9 @@ describe("clearableOf", () => {
     it("takes a parent with the children whose stops it moved past, and leaves it while one is news it never had", () => {
         expect(cleared(parent, childAgent(`spent`, `p`, { status: `error`, updatedAt: 2_000 }), done)).toEqual([`done`, `p`, `spent`]);
         expect(cleared(parent, childAgent(`late`, `p`, { status: `error`, updatedAt: 9_500 }), done)).toEqual([]);
+        // A land the parent's checkout refused was the parent's to settle, whenever it was refused.
+        const refused = { status: `conflict`, attention: { ...NO_ATTENTION, conflict: true }, updatedAt: 9_500 } as const;
+        expect(cleared(parent, childAgent(`refused`, `p`, refused), done)).toEqual([`done`, `p`, `refused`]);
     });
 
     it("leaves every generation of a family with something still live in it", () => {

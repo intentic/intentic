@@ -30,7 +30,9 @@ hands-off one, for everyone on it.
    clean turn lands by itself, also while its agent still watches something outside (a release, a CI run, a timer); while
    a command of its own runs, it lands once that is done. A failed or stopped one never does. A land that conflicts with what the main line
    committed meanwhile is handed back to the agent once, as a turn of its own, to rebase. A second conflict waits for
-   the owner. A refused land loses nothing.
+   the owner. A refused land loses nothing. A subagent's work goes into its parent's checkout instead: a clash there is
+   told to the parent, which merges it, settles it or says in its reply what it left out. The owner's board never asks
+   about it.
    - Held work is retried whenever the main line moves under a file it changed. One that no longer merges says so at
      once: a notice in its record, an Activity row, "no longer merges" on its `agents ls` row, and `agents show` naming
      the files and whose landed work they clash with. Work that lands by itself gets one short resolve turn. A

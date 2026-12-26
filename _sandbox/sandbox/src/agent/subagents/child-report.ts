@@ -40,6 +40,8 @@ export interface ChildReportDeps {
     readonly killNote: (childId: string, failure: string) => Promise<string | undefined>;
     // Where the child's work went, in the parent's words (child-lands.ts childLandingWords).
     readonly landingOf: (childId: string) => string | undefined;
+    // Whether a clash holds its work off the parent's checkout (child-lands.ts clashesWithParent).
+    readonly clashes?: (childId: string) => boolean;
     // The runner the child's turn ran on, undefined for this sandbox (agents-store.ts worktreeOf).
     readonly machineOf?: (childId: string) => string | undefined;
     // Whether the child is moving itself onto a fallback (children.ts childMovingOn): the move says its own words.
@@ -75,10 +77,18 @@ const reportText = (settled: DomainEventMap["run.settled"], killed: string | und
 interface ReportTarget {
     readonly parent: string;
     readonly review?: ReviewKind;
+    // Somebody other than the parent started the turn, and the parent hears of it for the clash alone.
+    readonly uninvited?: true;
 }
 
-// The parent a child's turn reports to, by who the child is and who asked for the turn: nobody when a person started it
-// in the child's own chat, the child moves itself onto a fallback or is a workflow's worker, or the parent is gone. A
+// What stands for the child's own answer in such a report: it answered whoever wrote to it, not its parent.
+const uninvitedText = (child: string): string =>
+    `You did not start this turn: a person or another conversation wrote to it (\`agents show ${child}\` has what was said). You hear of it because its work now clashes with yours.`;
+
+// The parent a child's turn reports to, by who the child is and who asked for the turn: nobody when somebody else started
+// it, unless its work was then held off the parent's checkout by a clash, which only the parent can settle (2026-12-25: a
+// message from another conversation woke a finished child, its land clashed again, its chat said the parent was told, and
+// nobody had told it). Nobody either when the child moves itself onto a fallback or is a workflow's worker, or the parent is gone. A
 // review or test pass a person opened on another conversation's work reports to that work's conversation whoever started
 // its turn, the person in its own chat above all: they opened it so the work could land, which its origin fixes for. A
 // person's own ask on that work stays theirs and reports to nobody.
@@ -92,10 +102,13 @@ const reportsTo = (deps: ChildReportDeps, childId: string, actor: string | undef
         return kind === "ask" || deps.entryOf(of) === undefined ? undefined : { parent: of, review: kind };
     }
     const parent = parentOfActor(entry?.startedBy);
-    if (parent === undefined || (actor !== undefined && parentOfActor(actor) !== parent)) {
+    if (parent === undefined || deps.entryOf(parent) === undefined) {
         return undefined;
     }
-    return deps.entryOf(parent) === undefined ? undefined : { parent };
+    if (actor === undefined || parentOfActor(actor) === parent) {
+        return { parent };
+    }
+    return deps.clashes?.(childId) === true ? { parent, uninvited: true } : undefined;
 };
 
 // The same, and nobody either once a wait already took the ending.
@@ -105,6 +118,10 @@ const parentToTell = (
 ): (ReportTarget & { readonly profile: TurnProfile; readonly title: string | undefined }) | undefined => {
     const target = reportsTo(deps, settled.conversationId, settled.actor);
     if (target === undefined || subagentEndingReported(deps.conversations, settled.conversationId)) {
+        return undefined;
+    }
+    // A turn that failed or was stopped landed nothing: the clash on the record is an earlier turn's, told then.
+    if (target.uninvited === true && (settled.failure !== undefined || settled.stopped === true)) {
         return undefined;
     }
     const profile = deps.profileOf(target.parent);
@@ -188,7 +205,10 @@ export const reportChildTurn = async (deps: ChildReportDeps, ended: DomainEventM
             title: target.title,
             failed: settled.failure !== undefined,
             stopped: settled.stopped === true,
-            report: reportText(settled, settled.failure === undefined ? undefined : await deps.killNote(settled.conversationId, settled.failure)),
+            report:
+                target.uninvited === true
+                    ? uninvitedText(settled.conversationId)
+                    : reportText(settled, settled.failure === undefined ? undefined : await deps.killNote(settled.conversationId, settled.failure)),
             verification: await settledChildVerification(deps.conversations, settled.conversationId),
             landing: deps.landingOf(settled.conversationId),
             machine: deps.machineOf?.(settled.conversationId),

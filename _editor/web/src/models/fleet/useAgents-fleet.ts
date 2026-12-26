@@ -1,7 +1,7 @@
 import { sandboxValue } from "@intentic/extension-api";
 import type { QueuedServing } from "@intentic/sandbox-contract/schemas/agent";
 import type { AgentReaction, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import { cardsFor, finishedNeedsReland } from "@intentic/sandbox-contract/models/board/places";
+import { cardsFor, finishedNeedsReland, underParent } from "@intentic/sandbox-contract/models/board/places";
 import { useNow } from "@intentic/ui/async";
 import { computed, effectScope, watch } from "vue";
 import { type FleetLane, laneOf, NO_ATTENTION } from "../agent-status/agentStatus-lanes";
@@ -435,13 +435,18 @@ export const clearable = (agent: Pick<FleetAgent, "status" | "attention" | "arch
 // would strip the tray and leave the child loose in the archive; the family goes together once the parent is done.
 // A child whose stop its parent has moved past (agentStatus.heardByParent) is settled with its family as a Finished
 // child is, though its own standing reads Attention: it holds nothing live, and it goes when the family goes, or it
-// would be left loose in Attention with nobody under it to have heard it.
+// would be left loose in Attention with nobody under it to have heard it. So is one only its refused land holds there,
+// which was its parent's to settle (underParent).
 export const clearableOf = (grouped: Record<FleetLane, readonly FleetAgent[]>): FleetAgent[] => {
     const everyone = [...grouped.attention, ...grouped.active, ...grouped.finished];
     const byId = new Map(everyone.map((agent) => [agent.id, agent] as const));
     const heard = (agent: FleetAgent): boolean => {
         const parent = byId.get(parentOf(agent.startedBy) ?? ``);
-        return parent !== undefined && heardByParent(agent, parent.updatedAt);
+        if (parent === undefined) {
+            return false;
+        }
+        const child = underParent(agent, parent);
+        return laneOf(child) === `finished` || heardByParent(child, parent.updatedAt);
     };
     // Nor anything in a family with something still live in it: the board draws that family's card in the live lane, not in
     // Finished (childFold deals a family to the lane its children need), a child rides its eldest ancestor's card, and

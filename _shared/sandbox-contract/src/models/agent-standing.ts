@@ -248,8 +248,9 @@ export const personsSession = (agent: Pick<AgentStanding, "fresh">): boolean => 
 // the parent (subagents/child-report.ts: a parked `wait` takes it, or it wakes the parent like any wake), so a parent
 // that moved after the child stopped (ran a turn, landed) heard it, and its own ending is the account the reader gets:
 // an orchestrator that worked around three spent allowances and landed is done, not stuck. Only a turn's ending
-// counts. A question is still parked and waits for an answer whoever has moved since, and a land refused or broken
-// leaves work stuck on the child's branch that no report settles. A turn a person ran in the child's own chat is never
+// counts. A question is still parked and waits for an answer whoever has moved since, and a land refused or broken on
+// its way to the owner's tree is the owner's to press; one on its way into the parent's checkout is left out before this
+// is asked (board/places.ts underParent). A turn a person ran in the child's own chat is never
 // reported to the parent, and it ends after the parent's last move, so it still reads as unheard here. Nor is anything a
 // fresh session a person opened does, whenever its origin moved: it is the person's, so its stops are never the origin's
 // to have heard. One an orchestrator opened (`fresh.by`) is that agent's child here, and `parentAt` is that agent's clock.

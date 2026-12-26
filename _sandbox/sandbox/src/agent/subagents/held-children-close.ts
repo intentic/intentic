@@ -8,7 +8,8 @@ const NAMED_CHILDREN = 8;
 
 const childLine = (child: HeldChild): string => `- ${child.id}${child.title === undefined ? "" : ` ("${child.title}")`}`;
 
-// Held branches and the attention state they expose to the owner.
+// The owner's board says nothing of them (models/board/places.ts underParent), so what this turn leaves out reaches the
+// owner through its reply or not at all.
 const heldChildrenNote = (held: readonly HeldChild[]): string => {
     const named = held.slice(0, NAMED_CHILDREN).map(childLine);
     const rest = held.length - named.length;
@@ -16,7 +17,7 @@ const heldChildrenNote = (held: readonly HeldChild[]): string => {
         `${held.length === 1 ? "A subagent you started still holds work" : `${held.length} subagents you started still hold work`} on ${held.length === 1 ? "its branch" : "their branches"}, kept off your checkout by a land conflict:`,
         ...named,
         ...(rest > 0 ? [`- … +${rest} more`] : []),
-        "A held land appears in the owner’s attention list after supervision ends.",
+        "The owner is not told of this; it is yours to settle. Bring the work in with merge, or say with settle that you already did. If you leave any of it out and have not said so yet, say in your reply what is missing and why.",
     ].join("\n");
 };
 

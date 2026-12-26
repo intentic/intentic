@@ -24,7 +24,7 @@ agents spawn --provider <id> --model <id> --description "Port the parser" '<task
 agents wait
 ```
 
-A subagent's finished work comes back into the copy of the agent that started it, and lands with that work. If it clashes with that agent's edits, it stays on the subagent's copy until you run `agents merge <id>`, which brings that copy's work across.
+A subagent's finished work comes back into the copy of the agent that started it, and lands with that work. If it clashes with that agent's edits, that agent is told and brings it across with `agents merge <id>`, or says in its reply what it left out. You are not asked.
 
 ## Good to know
 

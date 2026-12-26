@@ -6,7 +6,7 @@ import { onChildSettled,childTurnResult,isWorker,resultWords } from "../agent/su
 import { onJobEnded } from "../agent/tools/jobs/job-ended.js";
 import { noteLinkCardSettled, noteLinkTurnAwaiting } from "../links/link-tasks.js";
 import { notePersonOpening } from "../account-routing/person-opening.js";
-import { childLandingWords, reportChildLanded } from "../conversations/land/child-lands.js";
+import { childLandingWords, clashesWithParent, reportChildLanded } from "../conversations/land/child-lands.js";
 import { draftHeldWork } from "../conversations/land/message/draft-ahead.js";
 import { afterLanded } from "../agent/subagents/starting/child-after.js";
 import { capacityNoticer } from "../agent/subagents/capacity-reopened.js";
@@ -91,6 +91,7 @@ const childReportDeps = (services: BootPhase["services"], logger: BootPhase["log
     },
     killNote: (childId, failure) => childKillNote(services, childId, failure),
     landingOf: (childId) => childLandingWords(services.agents, childId),
+    clashes: (childId) => clashesWithParent(services.agents, childId),
     machineOf: (childId) => worktreeOf(services.agents.entry(childId))?.runner,
     movingOn: (childId) => childMovingOn(services.conversations, childId),
     resultOf: (childId, closing, finished) => resultWords(childTurnResult(services.conversations, childId, closing, finished)),
