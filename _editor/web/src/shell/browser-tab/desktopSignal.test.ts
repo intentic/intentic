@@ -1,8 +1,8 @@
 import "@intentic/testing/dom";
 import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
-import { BURST, conversationPath, type NoticeChoice, type NoticeSubject, noticesFor, settledAsks } from "./desktopSignal";
-import type { NewsItems, TabFrame } from "../../workbench/browser-tab/tabSignal";
+import { BURST, conversationPath, type NoticeChoice, type NoticeSubject, noticesFor, settledNotices } from "./desktopSignal";
+import type { NewsItem } from "./fleetNews";
 
 // The tab's news as the desktop app's notifications: one per caller and per finished turn, a burst counted in one, the
 // system's sound once, and none at all where a chime rings for it.
@@ -14,30 +14,29 @@ const subject = (title: string, over: Partial<NoticeSubject> = {}): NoticeSubjec
     ...over,
 });
 
-// The fleet as the describers read it: every caller and every finished turn named after its key.
-const fleetNames = {
-    ask: (source: string, key: string): NoticeSubject | undefined =>
-        key === `gone` ? undefined : subject(key, { path: `/?sandbox=${source}&conversation=${key}` }),
-    finish: (key: string): NoticeSubject | undefined => subject(key, { line: `Turn finished` }),
-};
+// The fleet as the describer reads it: every agent named after itself.
+const named = ({ about, kind, sandbox }: NewsItem): NoticeSubject | undefined =>
+    about === `gone` ? undefined : subject(about, kind === `asks` ? { path: `/?sandbox=${sandbox}&conversation=${about}` } : { line: `Turn finished` });
+
+const item = (kind: NewsItem[`kind`], about: string): NewsItem => ({ id: `sbx/agent/${about}/${kind}-1`, kind, source: `agent`, sandbox: `sbx`, about, at: 1 });
+const asked = (...about: string[]): NewsItem[] => about.map((id) => item(`asks`, id));
+const finished = (...about: string[]): NewsItem[] => about.map((id) => item(`finished`, id));
 
 const all: NoticeChoice = { asks: true, finished: true, chimed: false, sound: true };
 
-const asked = (...keys: string[]): NewsItems[`asked`] => keys.map((key) => ({ source: `sbx`, key }));
-
 describe(`the notifications for a reading's news`, () => {
     it(`is one per caller and per finished turn, what needs the reader first, and only the first makes a sound`, () => {
-        const notices = noticesFor({ asked: asked(`a`), finished: [`sbx/b`] }, fleetNames, all);
+        const notices = noticesFor([...finished(`b`), ...asked(`a`)], named, all);
         expect(notices).toEqual([
-            { key: `asks:sbx/a`, kind: `asks`, title: `a`, body: `Needs you · Question`, path: `/?sandbox=sbx&conversation=a`, silent: false },
-            { key: `finished:sbx/b`, kind: `finished`, title: `sbx/b`, body: `Turn finished`, path: `/?conversation=sbx/b`, silent: true },
+            { key: `news:sbx/agent/a/asks-1`, kind: `asks`, title: `a`, body: `Needs you · Question`, path: `/?sandbox=sbx&conversation=a`, silent: false },
+            { key: `news:sbx/agent/b/finished-1`, kind: `finished`, title: `b`, body: `Turn finished`, path: `/?conversation=b`, silent: true },
         ]);
     });
 
     it(`counts a burst in one notification, naming what it counts and opening the board of the sandbox it is about`, () => {
         const keys = Array.from({ length: BURST + 1 }, (_, index) => `agent${index}`);
         activeSandboxId.value = `sbx`;
-        const burst = noticesFor({ asked: asked(...keys), finished: [] }, fleetNames, all);
+        const burst = noticesFor(asked(...keys), named, all);
         activeSandboxId.value = undefined;
         expect(burst).toEqual([
             {
@@ -49,8 +48,8 @@ describe(`the notifications for a reading's news`, () => {
                 silent: false,
             },
         ]);
-        const finished = noticesFor({ asked: [], finished: keys.map((key) => `sbx/${key}`) }, fleetNames, all);
-        expect(finished.map((notice) => [notice.key, notice.title])).toEqual([[`finished:many`, `4 turns finished`]]);
+        const endings = noticesFor(finished(...keys), named, all);
+        expect(endings.map((notice) => [notice.key, notice.title])).toEqual([[`finished:many`, `4 turns finished`]]);
     });
 
     it(`opens an agent on this computer in the window that told of it, by that window's own addresses`, () => {
@@ -59,41 +58,29 @@ describe(`the notifications for a reading's news`, () => {
         try {
             expect(conversationPath(`local-w1`, `a`)).toBe(`/agents?focus=a`);
             const keys = Array.from({ length: BURST + 1 }, (_, index) => `agent${index}`);
-            expect(noticesFor({ asked: asked(...keys), finished: [] }, fleetNames, all).map((notice) => notice.path)).toEqual([`/agents`]);
+            expect(noticesFor(asked(...keys), named, all).map((notice) => notice.path)).toEqual([`/agents`]);
         } finally {
             delete window.__INTENTIC_LOCAL__;
         }
     });
 
     it(`makes no sound where a chime rings for it, or inside the gap since the last one`, () => {
-        const items = { asked: asked(`a`), finished: [] };
-        expect(noticesFor(items, fleetNames, { ...all, chimed: true }).map((notice) => notice.silent)).toEqual([true]);
-        expect(noticesFor(items, fleetNames, { ...all, sound: false }).map((notice) => notice.silent)).toEqual([true]);
+        const items = asked(`a`);
+        expect(noticesFor(items, named, { ...all, chimed: true }).map((notice) => notice.silent)).toEqual([true]);
+        expect(noticesFor(items, named, { ...all, sound: false }).map((notice) => notice.silent)).toEqual([true]);
     });
 
     it(`says nothing of a kind the reader turned off, nor of what it cannot name`, () => {
-        const items = { asked: asked(`a`, `gone`), finished: [`sbx/b`] };
-        expect(noticesFor(items, fleetNames, { ...all, asks: false }).map((notice) => notice.key)).toEqual([`finished:sbx/b`]);
-        expect(noticesFor(items, fleetNames, { ...all, finished: false }).map((notice) => notice.key)).toEqual([`asks:sbx/a`]);
+        const items = [...asked(`a`, `gone`), ...finished(`b`)];
+        expect(noticesFor(items, named, { ...all, asks: false }).map((notice) => notice.key)).toEqual([`news:sbx/agent/b/finished-1`]);
+        expect(noticesFor(items, named, { ...all, finished: false }).map((notice) => notice.key)).toEqual([`news:sbx/agent/a/asks-1`]);
         // The first that makes it up is the one with the sound, whichever kind it is.
-        expect(noticesFor(items, fleetNames, { ...all, asks: false })[0]?.silent).toBe(false);
+        expect(noticesFor(items, named, { ...all, asks: false })[0]?.silent).toBe(false);
     });
 });
 
-const frame = (asks: Record<string, readonly string[]>): TabFrame => ({
-    asks: new Map(Object.entries(asks).map(([source, keys]) => [source, new Set(keys)] as const)),
-    working: new Set(),
-    settled: new Set(),
-    landing: new Set(),
-});
-
-describe(`the asks to take down`, () => {
-    it(`are those the reading no longer holds, in a source it still reads`, () => {
-        const posted = new Set([`asks:sbx/a`, `asks:sbx/b`, `asks:sbx#held/w1`, `finished:sbx/c`, `asks:gone/x`]);
-        expect(settledAsks(posted, frame({ sbx: [`b`], [`sbx#held`]: [] }))).toEqual([`asks:sbx/a`, `asks:sbx#held/w1`]);
-    });
-
-    it(`are none while every caller still calls`, () => {
-        expect(settledAsks(new Set([`asks:sbx/a`]), frame({ sbx: [`a`] }))).toEqual([]);
-    });
+it(`takes down what stands no more, whichever kind it was, and leaves what is not one piece of news`, () => {
+    const up = new Set([`news:sbx/agent/a/asks-1`, `news:sbx/agent/b/finished-1`, `news:sbx/agent/c/asks-1`, `asks:many`, `test`]);
+    expect(settledNotices(up, asked(`c`))).toEqual([`news:sbx/agent/a/asks-1`, `news:sbx/agent/b/finished-1`]);
+    expect(settledNotices(up, [...asked(`a`, `c`), ...finished(`b`)])).toEqual([]);
 });

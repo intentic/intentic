@@ -4,6 +4,7 @@ import { AgentNextSchema } from "./agent-next.js";
 import { AgentPressSchema } from "./agent-press.js";
 import { chatCardFields } from "./chat-state.js";
 import { BoardPlaceSchema } from "./agent-board.js";
+import { CardHearsSchema, CardNewsSchema } from "./agent-news.js";
 import { z } from "zod";
 import { AgentHarnessSchema, AgentOriginSchema, AgentProviderSchema, ConversationQueueSchema, ForkedFromSchema, FreshSessionSchema } from "./agent.js";
 import { OpeningExtensionSchema } from "./opening-extension.js";
@@ -355,6 +356,14 @@ export const AgentSummarySchema = z.object({
     // over the whole roster, so no client folds the board by rules of its own.
     board: BoardPlaceSchema.optional().describe(
         "Where its card belongs on the board, as the sandbox reads it: which lane and why, and whose card it rides under, among the archived ones for an archived conversation. Absent on the answer to a press made while nobody follows the roster, and from a sandbox older than it.",
+    ),
+    // What it has to tell the reader it was sent to, once it has stood (agent-news.ts): the one thing a sound, a mark or a
+    // notification is made from.
+    news: CardNewsSchema.optional().describe(
+        "What this conversation has to tell you, once it has held for a few seconds: that it waits on you, or that a turn you wait for ended. Absent when there is nothing, when it is not yours to hear, once you opened an ending or the ask was answered.",
+    ),
+    hears: CardHearsSchema.optional().describe(
+        "Which of its news reach you. Absent from a sandbox older than it, whose `news` is absent for the same reason.",
     ),
     provider: AgentProviderSchema.describe("Which model provider it runs on."),
     harness: AgentHarnessSchema.describe("Which agentic loop it runs on."),

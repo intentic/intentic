@@ -18649,6 +18649,9 @@
             "words": "Co zostanie wysłane"
         },
         "goTo": "Przejdź do alertu",
+        "missed": {
+            "title": "Minął czas {count} alertu | Minął czas {count} alertów | Minął czas {count} alertów"
+        },
         "news": {
             "ranOut": "Czas minął, zanim odpowiedź została wysłana"
         }

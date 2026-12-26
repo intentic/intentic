@@ -8,7 +8,8 @@ import { planParts } from "@intentic/sandbox-contract/text/title";
 import type { LandingDelivery } from "@intentic/sandbox-contract/schemas/project-delivery";
 import type { RosterFrames } from "@intentic/sandbox-contract/events/system-events";
 import { type RosterListener, rosterSends } from "./projection/roster-sends.js";
-import { placedRoster } from "./projection/board-places.js";
+import { placedRoster, type RosterCard } from "./projection/board-places.js";
+import type { NewsMarks } from "../news/news-marks.js";
 import { withGitCallerPart } from "@intentic/base/git";
 import { freshness } from "@intentic/base/held";
 import { oneLine } from "@intentic/base/one-line";
@@ -175,6 +176,10 @@ const openedEntry = (
             ...servicesOfConversation(held, turn, entryOf),
         },
         profile: settingsOf(held.profile, turn.profile),
+        typed: turn.typed,
+        // What was told stands: an ending is told by its own turn. A turn of a conversation the sandbox never told
+        // anything of starts it, so what this one comes to is news.
+        news: held.news ?? {},
         // Retire the old binding before a new runtime can fail without minting a session of its own.
         sessionId: routingFor(held.profile, turn.profile).continues ? held.sessionId : undefined,
         ending: { kind: "interrupted" },
@@ -285,6 +290,7 @@ const settledEntry =(entry: PersistedAgent, flush: SettleFlush, now: number): Pe
         ...carried,
         ...opt("sessionId", flush.sessionId ?? entry.sessionId),
         ...opt("context", settledContext(entry, flush)),
+        ...opt("typed", entry.typed ?? (flush.steered === true ? "steered" : undefined)),
         // The one field here that can be true even of a turn that ended perfectly cleanly.
         ...opt("unfinished", unfinishedOf(entry, flush, now)),
         // A turn that touched no code brings no proof, and the branch's last record stands.
@@ -334,7 +340,7 @@ export interface AgentsRegistry {
     readonly adopted: (ids: readonly string[]) => void;
     readonly ids: () => string[];
     // The board's roster, live agents only; archived ones are excluded here and from every broadcast.
-    readonly list: () => AgentSummary[];
+    readonly list: () => RosterCard[];
     // The archive, newest first; read on demand, never broadcast.
     readonly listArchived: () => AgentSummary[];
     readonly get: (id: string) => AgentSummary | undefined;
@@ -485,6 +491,12 @@ export interface AgentsRegistry {
     // paints without waiting. A listener asking for `changes` is handed a send only progress raised as just the cards
     // that moved since the send before; every other send, and every send to any other listener, is the whole roster.
     readonly subscribe: (listener: RosterListener, frames?: RosterFrames) => () => void;
+    // Told that a card may have moved, handed none of them (projection/roster-sends.ts): for what reads the roster in its
+    // own time. `progressed` when only a running turn's frame moved one. Answers the unsubscribe.
+    readonly onMoved: (listener: (progressed: boolean) => void) => () => void;
+    // Records what of these conversations' news was told (news/news-marks.ts), in one write, and sends the cards carrying
+    // it. Leaves `updatedAt` alone: telling somebody is not the conversation doing something.
+    readonly markTold: (told: ReadonlyMap<string, NewsMarks>) => Promise<void>;
     // Bumped on every broadcast, so a browser reconciling this stream against its own GET and optimistic writes can
     // tell which snapshot is newer. Resets to 0 on reboot; a fresh connection adopts the first roster it sees.
     readonly revision: () => number;
@@ -1004,12 +1016,12 @@ export const createFleet = (
         return { ...card, press: pressOf(rested, state?.resume.held), chat: chatOf(rested, state, coming) };
     };
 
-    const list = (): AgentSummary[] => placedRoster(boardEntries().map(summaryOf));
+    const list = (): RosterCard[] => placedRoster(boardEntries().map(summaryOf));
 
     // The cards these conversations show, for those still on the board; and one card answered alone, placed where the
     // listeners were last told it belongs, since a place is read off the whole roster, which one card must not cost.
     const cardsOf = (ids: readonly string[]): AgentSummary[] => ids.map(entryOf).flatMap((entry) => (entry === undefined || entry.archivedAt !== undefined ? [] : [summaryOf(entry)]));
-    const cardOf = (entry: PersistedAgent): AgentSummary => ({ ...summaryOf(entry), ...opt("board", sends.placeOf(entry.id)) });
+    const cardOf = (entry: PersistedAgent): RosterCard => ({ ...summaryOf(entry), ...sends.placeOf(entry.id) });
 
     // Applies `change` to the entry and writes it, answering the summary it left; undefined for an unknown id. A change
     // that turns out to be none answers undefined, which writes nothing and answers the card as it stands.
@@ -1345,6 +1357,17 @@ export const createFleet = (
             broadcast();
         },
         subscribe: sends.subscribe,
+        onMoved: sends.onMoved,
+        markTold: async (told) => {
+            replaceMany(
+                [...told].flatMap(([id, news]) => {
+                    const entry = entryOf(id);
+                    return entry === undefined ? [] : [{ ...entry, news }];
+                }),
+            );
+            await persist();
+            broadcast();
+        },
         revision: sends.revision,
     };
     return { agents, conversations };

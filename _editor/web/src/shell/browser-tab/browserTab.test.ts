@@ -24,7 +24,7 @@ import { setAgents } from "../../models/fleet/useAgents-registry";
 import { receiveReaderNote } from "../../workbench/browser-tab/readerHere";
 import { chimeAsks, chimeFinished } from "../../workbench/browser-tab/tabPreferences";
 import { startBrowserTab } from "./browserTab";
-import { STANDS_MS } from "./newsHold";
+import { STANDS_MS } from "./newsBeforeDesk";
 
 const card = (over: Partial<AgentSummary> = {}): AgentSummary => ({
     id: `a1`,
@@ -39,13 +39,15 @@ const card = (over: Partial<AgentSummary> = {}): AgentSummary => ({
 const asks = { ...NO_ATTENTION, leftOpen: true };
 
 let rev = 0;
-// One roster frame, and what the runner made of it.
+// One roster frame, and what the runner made of it. A card at work is on a turn of its own, answered at an instant of its own.
+let turn = 1_000;
 const says = async (over: Partial<AgentSummary>): Promise<void> => {
     rev += 1;
-    setAgents([card(over)], rev, true);
+    turn += over.status === undefined ? 1 : 0;
+    setAgents([card({ answeredAt: turn, ...over })], rev, true);
     await nextTick();
 };
-const scope = effectScope(true);
+let scope = effectScope(true);
 
 beforeEach(async () => {
     jest.useFakeTimers();
@@ -54,6 +56,7 @@ beforeEach(async () => {
     chimeAsks.value = true;
     chimeFinished.value = true;
     rung.mockReset();
+    scope = effectScope(true);
     scope.run(startBrowserTab);
     await says({});
 });
@@ -62,46 +65,85 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
+// The clock moved on, and what came due told.
+const passes = async (ms: number): Promise<void> => {
+    jest.advanceTimersByTime(ms);
+    await nextTick();
+};
+const HEARS = { asks: true, finished: true };
+const reader = async (focused: boolean): Promise<void> => {
+    receiveReaderNote({ kind: `focus`, id: `window`, focused, sandbox: `sbx-1` });
+    await nextTick();
+};
+
 // Nobody has the focus in a test page: the reader is away throughout, as somebody in another app is.
-it(`rings for what stands, and never for a card on its way to somewhere else`, async () => {
+it(`rings once for each piece of news the sandbox puts on a card while the reader is away, and for nothing else`, async () => {
+    const now = Date.now();
+    const told = { status: `idle` as const, answeredAt: now, hears: HEARS };
+    // An ending on the board with no news on it: somebody else's, or one still settling.
+    await says(told);
+    jest.advanceTimersByTime(60_000);
+    expect(rung.mock.calls).toEqual([]);
+    const news = { id: `finished-1`, kind: `finished` as const, at: now + 10_000 };
+    await says({ ...told, news });
+    await says({ ...told, news, title: `Renamed` });
+    expect(rung.mock.calls).toEqual([[`finished`]]);
+    // Gone and back, as a card that moved to Attention and out again shows it: the same news.
+    await says({ ...told, hears: HEARS });
+    await says({ ...told, news });
+    expect(rung.mock.calls).toHaveLength(1);
+    await says({ ...told, attention: asks, news: { id: `asks-1`, kind: `asks`, at: now + 30_000 } });
+    expect(rung.mock.calls).toEqual([[`finished`], [`asks`]]);
+
+    // Told while the reader was here, or before this page was open: the board says it.
+    rung.mockReset();
+    await reader(true);
+    await says({ ...told, news: { ...news, id: `finished-2` } });
+    await reader(false);
+    await says({ ...told, news: { ...news, id: `finished-2` } });
+    await says({ ...told, news: { ...news, id: `finished-0`, at: now - 60_000 } });
+    expect(rung.mock.calls).toEqual([]);
+});
+
+// compat(daemon<1.476.0): a sandbox that puts no news on its cards is read by this window alone
+it(`rings for what stands on an older sandbox, and never for a card on its way to somewhere else`, async () => {
     // A turn that ended, and nothing after it.
     await says({ status: `idle` });
     expect(rung.mock.calls).toEqual([]);
-    jest.advanceTimersByTime(STANDS_MS.finished);
+    await passes(STANDS_MS.finished);
     expect(rung.mock.calls).toEqual([[`finished`]]);
 
     // Another turn takes the card back to Active before it has stood in Finished.
     rung.mockReset();
     await says({});
     await says({ status: `landed` });
-    jest.advanceTimersByTime(STANDS_MS.finished - 1);
+    await passes(STANDS_MS.finished - 1);
     await says({});
-    jest.advanceTimersByTime(60_000);
+    await passes(60_000);
     expect(rung.mock.calls).toEqual([]);
 
     // Its closing words, read a few seconds on, ask something: one sound, the ask's.
     await says({ status: `landed` });
-    jest.advanceTimersByTime(6_000);
+    await passes(6_000);
     await says({ status: `landed`, attention: asks });
-    jest.advanceTimersByTime(60_000);
+    await passes(60_000);
     expect(rung.mock.calls).toEqual([[`asks`]]);
 
     // The reader comes back before it has stood: the board tells them.
     rung.mockReset();
     await says({});
     await says({ status: `landed` });
-    receiveReaderNote({ kind: `focus`, id: `window`, focused: true, sandbox: `sbx-1` });
-    await nextTick();
-    receiveReaderNote({ kind: `focus`, id: `window`, focused: false });
-    await nextTick();
-    jest.advanceTimersByTime(60_000);
+    await reader(true);
+    await passes(3_000);
+    await reader(false);
+    await passes(60_000);
     expect(rung.mock.calls).toEqual([]);
 
     // A review the reader opened on a card, which hangs under it as a subagent would.
     const review = { startedBy: `agent:a0`, owner: { email: `ada@example.com`, since: 1 }, fresh: { of: `a0`, kind: `review` as const, at: 1 } };
     await says(review);
     await says({ ...review, status: `idle` });
-    jest.advanceTimersByTime(STANDS_MS.finished);
+    await passes(STANDS_MS.finished);
     expect(rung.mock.calls).toEqual([[`finished`]]);
     rung.mockReset();
 
@@ -109,10 +151,10 @@ it(`rings for what stands, and never for a card on its way to somewhere else`, a
     const run = { extension: { id: `intentic.pipelines`, job: `pipeline-repair` } };
     await says(run);
     await says({ ...run, status: `idle` });
-    jest.advanceTimersByTime(60_000);
+    await passes(60_000);
     expect(rung.mock.calls).toEqual([]);
     await says(run);
     await says({ ...run, status: `error` });
-    jest.advanceTimersByTime(STANDS_MS.asks);
+    await passes(STANDS_MS.asks);
     expect(rung.mock.calls).toEqual([[`asks`]]);
 });

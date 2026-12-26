@@ -23,6 +23,7 @@ import {
     UnfinishedWorkSchema,
     LeftOpenSchema,
 } from "@intentic/sandbox-contract/schemas/agents";
+import { TYPED_BY } from "@intentic/sandbox-contract/models/board/endings";
 import { LandingDeliverySchema } from "@intentic/sandbox-contract/schemas/project-delivery";
 import { LimitPolicySchema, MemoryKillPolicySchema, RetryPolicySchema, RoomPolicySchema } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { Logger } from "pino";
@@ -34,6 +35,7 @@ import { defineDocument } from "../../store/evolution/documents.js";
 import { type ManifestProblem, recordManifestProblems } from "../../store/manifest/manifest-problems.js";
 import { TurnQueueSchema } from "../actor/conversation-queue.js";
 import { StoredLimitHoldSchema } from "../actor/limit-hold.js";
+import { NewsMarksSchema } from "../news/news-marks.js";
 import { LandMarksSchema } from "./land-marks.js";
 import { nextProfile, StandingPickSchema } from "./pick/standing-pick.js";
 import { opt } from "../../opt.js";
@@ -247,7 +249,6 @@ const LandingSchema = z.object({
     removedBy: RemoverSchema.optional(),
     delivery: LandingDeliverySchema.optional(),
 });
-type Landing = z.infer<typeof LandingSchema>;
 
 // What people left on it rather than anything it did: its name (with the source that ranks it, and the naming pass's one
 // work word, never displayed), who answers for it, a standing ask to land, every mark in press order, and when each person
@@ -354,6 +355,13 @@ export const PersistedAgentSchema = z.object({
     // What a person picked for its next turn since the last one began (standing-pick.ts), beside `profile`, which says what
     // the last one ran on; cleared by the turn that begins. Added 2026-12-23, optional: a row from before it has no pick.
     pick: StandingPickSchema.optional(),
+    // How a person had a hand in its last turn (sandbox-contract board/endings.ts), which says whose its ending is: said
+    // again by every turn that begins, absent for one nobody typed. Added 2026-12-26, optional: a row from before it
+    // reads as whoever opened it.
+    typed: z.enum(TYPED_BY).optional(),
+    // What of its news was told (news-marks.ts). Added 2026-12-26, optional: a row without it is from before the sandbox
+    // told any, so how it stands is taken as told.
+    news: NewsMarksSchema.optional(),
 });
 export type PersistedAgent = z.infer<typeof PersistedAgentSchema>;
 

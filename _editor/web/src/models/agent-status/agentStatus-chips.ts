@@ -114,9 +114,9 @@ export const familyChip = (calls: readonly (AgentStanding & { readonly title?: s
 };
 
 /**
- * The corner of a card holding reviews or tests the reader opened on its work (`unread`) that ended since they looked. The
- * tab's chime and the phone tell the reader of such an ending (sandbox-contract board/endings.ts), and it has no card of
- * its own to say so, only a row in this one's tray: without the word here a sound led to a board where nothing was new.
+ * The corner of a card holding endings of the reader's own (`unread`, endingNews.ts): a review they opened on its work, a
+ * turn they sent in a subagent's chat. The tab's chime and the phone tell them of such an ending, and it has no card of its
+ * own to say so, only a row in this one's tray: without the word here a sound led to a board where nothing was new.
  */
 export const familyNews = (unread: readonly (AgentStanding & { readonly title?: string; readonly unread: boolean; readonly seenAt?: number })[]): FamilyChip | undefined => {
     const rows = unread.flatMap((session) => {

@@ -44,7 +44,7 @@ export const alertsContract = {
             method: "GET",
             path: "/alerts",
             summary: "What needs a hand right now",
-            description: "The open alerts, and those that ended in the last few minutes with what came of them.",
+            description: "The open alerts, those that ended in the last few minutes with what came of them, and those whose time ran out while you were away.",
         })
         .output(AlertsListSchema),
     answer: personDoor
@@ -52,7 +52,7 @@ export const alertsContract = {
             method: "POST",
             path: "/alerts/{id}/answer",
             summary: "Answer an alert",
-            description: "Sends one of its choices, edited or not, or skips it. `hold` answers nothing yet: it gives somebody still writing at least two minutes more, once. Refused once it lapsed or somebody else answered.",
+            description: "Sends one of its choices, edited or not, or skips it. `hold` answers nothing yet: it gives somebody still writing at least two minutes more, once. `seen` says you were shown that its time ran out. The others are refused once it lapsed or somebody else answered.",
         })
         // A card's answer is a person's: never an extension's, whatever its manifest declares.
         .meta({ extension: false })

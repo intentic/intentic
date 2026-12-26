@@ -18649,6 +18649,9 @@
             "words": "Ce qui est envoyé"
         },
         "goTo": "Aller à l'alerte",
+        "missed": {
+            "title": "Le temps s'est écoulé pour une alerte | Le temps s'est écoulé pour {count} alertes"
+        },
         "news": {
             "ranOut": "Le temps s'est écoulé avant l'envoi de votre réponse"
         }

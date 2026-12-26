@@ -28,6 +28,10 @@ export const isFailedAlert = (alert: Pick<Alert, `state` | `outcome`>): boolean 
 export const frontAlert = (alerts: readonly Alert[], putAway: ReadonlySet<string>): Alert | undefined =>
     alerts.find(isOpenAlert) ?? alerts.find(isSendingAlert) ?? alerts.find((alert) => isFailedAlert(alert) && !putAway.has(alert.id));
 
+/** Those whose time ran out and this person was never shown: what the sound they missed was about, the newest first. */
+export const missedAlerts = (alerts: readonly Alert[], putAway: ReadonlySet<string>): readonly Alert[] =>
+    alerts.filter((alert) => alert.missed === true && !putAway.has(alert.id));
+
 export interface AlertClock {
     /** `12:07`, never below zero. */
     readonly text: string;

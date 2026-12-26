@@ -144,7 +144,9 @@ export const sealedCard = (summary: AgentSummary, caller: Caller | undefined): A
         view.readers = [asPerson(author)];
     }
     const attention = { ...NO_ATTENTION, conflict: summary.attention.conflict };
-    const card: AgentSummary = { ...pick(summary), id: summary.id, status: summary.status, provider: summary.provider, harness: summary.harness, updatedAt: summary.updatedAt, attention, seal: view };
+    // Nothing it tells is theirs: whose turn ended, and that it asks something, are its words too.
+    const hears = { asks: false, finished: false };
+    const card: AgentSummary = { ...pick(summary), id: summary.id, status: summary.status, provider: summary.provider, harness: summary.harness, updatedAt: summary.updatedAt, attention, hears, seal: view };
     // Placed by what it shows: a lane read off its need, or off work it left undone, would say what the card does not.
     return summary.board === undefined ? card : { ...card, board: placeShown(card, summary.board) };
 };

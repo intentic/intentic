@@ -1,5 +1,5 @@
 import type { Alert } from "@intentic/sandbox-contract/schemas/alerts";
-import { alertNews, frontAlert } from "./alertDesk";
+import { alertNews, frontAlert, missedAlerts } from "./alertDesk";
 import { alertEdited, alertFolded, alertTouched, alertWords, foldAlert, goToAlert, keepAlertDrafts, pickAlertChoice, writeAlertWords } from "./alertDrafts";
 
 const MINUTE = 60_000;
@@ -28,6 +28,14 @@ describe(`the alert in front`, () => {
         expect(frontAlert([FAILED, sending], none)?.id).toBe(`sending`);
         expect(frontAlert([FAILED], none)?.id).toBe(`failed`);
         expect(frontAlert([FAILED, alert({ state: `skipped` })], new Set([`failed`]))).toBeUndefined();
+    });
+
+    it(`is none for those that ran out unseen, which stand together until they are put away`, () => {
+        const ran = [alert({ id: `later`, state: `lapsed`, missed: true }), alert({ id: `earlier`, state: `lapsed`, missed: true })];
+        const all = [...ran, alert({ id: `seen`, state: `lapsed` })];
+        expect(frontAlert(all, new Set())).toBeUndefined();
+        expect(missedAlerts(all, new Set())).toEqual(ran);
+        expect(missedAlerts(all, new Set([`later`])).map(({ id }) => id)).toEqual([`earlier`]);
     });
 });
 

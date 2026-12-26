@@ -47,7 +47,7 @@ export const createAlertsRoutes = ({ alerts }: Pick<Services, "alerts">) => {
             const { id, ...outcome } = input;
             return answered(() => alerts.done(id, outcome));
         }),
-        list: i.list.handler(() => alerts.list()),
+        list: i.list.handler(({ context }) => alerts.list(context.identity?.email)),
         answer: i.answer.handler(({ input, context }) => answered(() => alerts.answer(input.id, input.answer, context.identity?.email))),
     };
 };

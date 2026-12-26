@@ -179,7 +179,7 @@ test("a reader hears the cards of what they took part in and did not turn off, a
 
 test("a held wake waits on whoever runs the sandbox, and on nobody else", () => {
     const held = [{ id: `wake-1` }];
-    expect([needsReader(fleet, held, OWNER), needsReader(fleet, held, ADA)]).toEqual([3, 2]);
+    expect([needsReader(fleet, held, OWNER), needsReader(fleet, held, ADA)]).toEqual([2, 2]);
 });
 
 // A subagent carries the owner its parent had, not the people who joined the parent since.
@@ -188,9 +188,11 @@ test("what a subagent asks is asked of the people on the card it rides under", (
     expect([asksReader(family, ADA)(`sub`), asksReader(family, { ...ADA, email: `cy@example.com` })(`sub`)]).toEqual([true, false]);
 });
 
-// As on the daemon: a card nobody hears is an agent stopped for good, so one whose only person turned it off goes up too.
-test("a card nobody took part in, or whose people all turned it off, waits on whoever runs the sandbox", () => {
-    expect(callsFor(fleet, OWNER).map((call) => call.id)).toEqual([`muted`, `program`]);
+// As on the daemon: a card nobody takes part in is an agent stopped for good unless they hear it. One whose only person
+// turned it off has somebody, whose answer it is, also where that person is the one who runs the sandbox.
+test("a card nobody took part in waits on whoever runs the sandbox, and one its person turned off on nobody", () => {
+    expect(callsFor(fleet, OWNER).map((call) => call.id)).toEqual([`program`]);
+    expect(callsFor(fleet, { ...ADA, operates: true }).map((call) => call.id)).toEqual([`mine`, `joined`, `program`]);
     expect(callsFor(fleet, { ...OWNER, operates: false })).toEqual([]);
 });
 

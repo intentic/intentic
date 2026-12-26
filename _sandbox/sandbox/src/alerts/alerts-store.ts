@@ -9,6 +9,10 @@ import { opt } from "../opt.js";
 /** How long an alert that ended is still listed, so the card that held it can say what came of it. */
 export const ALERT_KEPT_MS = 10 * 60_000;
 
+/** How long one whose time ran out stands for whoever has not been shown that, and how many do: the newest. */
+export const ALERT_MISSED_MS = 24 * 60 * 60_000;
+export const ALERTS_MISSED_MOST = 10;
+
 /** Open at once. Past it a raise is refused: a stack of interruptions is a list, and lists have their own pages. */
 export const ALERTS_OPEN_MOST = 3;
 
@@ -57,7 +61,8 @@ interface AlertStoreDeps {
 export interface AlertStore {
     readonly raise: (input: AlertRaise, conversationId: string | undefined) => Alert;
     readonly get: (id: string) => Alert | undefined;
-    readonly list: () => AlertsList;
+    /** As `by` reads them: which ran out without their being shown it is each person's own. */
+    readonly list: (by?: string) => AlertsList;
     /** The alert once it is no longer open, or as it stands when `ms` pass or `signal` aborts. */
     readonly wait: (id: string, ms: number, signal: AbortSignal) => Promise<Alert>;
     readonly answer: (id: string, answer: AlertAnswer, by: string | undefined) => Alert;
@@ -75,6 +80,8 @@ interface Held {
     endedAt: number | undefined;
     /** Somebody writing was given their extra time. */
     extended: boolean;
+    /** Who was shown that its time ran out. */
+    readonly seenBy: Set<string | undefined>;
 }
 
 const OVER: Readonly<Record<Exclude<Alert["state"], "open">, string>> = {
@@ -97,7 +104,19 @@ const nextAt = ({ alert, nudgeAt, endedAt }: Held): number => {
         return Math.min(alert.expiresAt, nudgeAt ?? alert.expiresAt);
     }
     const ended = endedAt ?? alert.expiresAt;
-    return isSendingAlert(alert) ? ended + ALERT_CARRIED_OUT_MS : ended + ALERT_KEPT_MS;
+    return ended + (isSendingAlert(alert) ? ALERT_CARRIED_OUT_MS : alert.state === "lapsed" ? ALERT_MISSED_MS : ALERT_KEPT_MS);
+};
+
+// Whether it ended so lately that what came of it is still news to everyone.
+const justEnded = ({ alert, endedAt }: Held, at: number): boolean => (endedAt ?? alert.expiresAt) + ALERT_KEPT_MS > at;
+
+// One alert as `by` is told it, or nothing where it is over for them.
+const toldTo = (entry: Held, by: string | undefined, at: number): readonly Alert[] => {
+    const { alert, seenBy } = entry;
+    if (alert.state !== "lapsed") {
+        return [alert];
+    }
+    return seenBy.has(by) ? (justEnded(entry, at) ? [alert] : []) : [{ ...alert, missed: true }];
 };
 
 const byUrgency = (left: Alert, right: Alert): number =>
@@ -110,6 +129,7 @@ const heldFrom = ({ minutes, ...said }: AlertRaise, conversationId: string | und
         nudgeAt: at + Math.round(lasts * NUDGE_AFTER),
         endedAt: undefined,
         extended: false,
+        seenBy: new Set(),
     };
 };
 
@@ -184,6 +204,12 @@ const createClock = ({ now, changed, nudged, ended, wake = defaultWake }: AlertS
         for (const entry of held.values()) {
             moved = moveOn(entry, at) || moved;
         }
+        // A night of alerts nobody was there for is a few rows to read, not all of them.
+        const missed = [...held.values()].filter((entry) => entry.alert.state === "lapsed" && !justEnded(entry, at));
+        for (const { alert } of missed.slice(0, Math.max(0, missed.length - ALERTS_MISSED_MOST))) {
+            held.delete(alert.id);
+            moved = true;
+        }
         disarm?.();
         const soonest = Math.min(...[...held.values()].map(nextAt));
         disarm = Number.isFinite(soonest) ? wake(Math.max(0, soonest - at), settle) : undefined;
@@ -228,9 +254,10 @@ export const createAlertStore = (deps: AlertStoreDeps): AlertStore => {
             return alert;
         },
         get: (id) => held.get(id)?.alert,
-        list: () => {
+        list: (by) => {
             settle();
-            return { alerts: [...held.values()].map((entry) => entry.alert).toSorted(byUrgency), now: now() };
+            const at = now();
+            return { alerts: [...held.values()].flatMap((entry) => toldTo(entry, by, at)).toSorted(byUrgency), now: at };
         },
         wait: async (id, ms, signal) => {
             const entry = entryOf(id);
@@ -241,6 +268,13 @@ export const createAlertStore = (deps: AlertStoreDeps): AlertStore => {
         },
         answer: (id, answer, by) => {
             const entry = entryOf(id);
+            if (answer.kind === "seen") {
+                if (entry.alert.state === "lapsed" && !entry.seenBy.has(by)) {
+                    entry.seenBy.add(by);
+                    changed();
+                }
+                return entry.alert;
+            }
             if (entry.alert.state !== "open") {
                 throw new AlertRefused("over", OVER[entry.alert.state]);
             }

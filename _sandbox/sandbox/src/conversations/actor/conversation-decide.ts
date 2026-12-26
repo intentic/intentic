@@ -81,6 +81,7 @@ export interface BeginTurn {
     readonly extension?: PersistedAgent["identity"]["extension"]; // The extension whose backend opened it, as the door verified its token.
     readonly startIn?: string;
     readonly startedBy?: string; // Who asked for this turn, as the daemon verified it.
+    readonly typed?: "sent"; // A person wrote its words and sent them here themselves (turn-placement.ts personSent).
     readonly owner?: Pick<SessionOwner, "email" | "name">; // The member the conversation belongs to when this turn opens it.
     readonly areas?: readonly string[]; // The fence that member holds, as area ids.
     readonly checkoutPaths?: readonly string[];
@@ -117,6 +118,8 @@ export interface SettleFlush {
     readonly stopped: StopEnding | undefined;
     // How the entry stood before a turn called back unsent, which it goes back to; absent for any other settle.
     readonly before?: EntryBefore | undefined;
+    // A person's words joined the settling turn while it ran.
+    readonly steered?: true;
     readonly ending: TurnCompletion;
     readonly failure: FailedEnding | undefined;
     readonly usage: TurnUsage;
@@ -495,7 +498,7 @@ const onBegin = (state: ConversationState, turn: BeginTurn, now: number, entry: 
                 lastAt: now,
                 promptToFile: session === undefined ? turn.prompt : undefined,
                 endingBefore: endingSetAside(entry?.ending),
-                entryBefore: entry === undefined ? undefined : { ending: entry.ending, sessionId: entry.sessionId, profile: entry.profile, pick: entry.pick },
+                entryBefore: entry === undefined ? undefined : { ending: entry.ending, sessionId: entry.sessionId, profile: entry.profile, pick: entry.pick, typed: entry.typed },
                 keptWarm: kept === undefined || kept.ended !== undefined ? undefined : { forMs: now - kept.since, refreshes: kept.refreshes },
             },
             journal: staged === undefined ? state.journal : { ...staged, written: true },
@@ -555,6 +558,7 @@ const onSettle = (state: ConversationState, entry: PersistedAgent | undefined, k
         answeredAt: running === undefined ? undefined : turn.answeredAt,
         stopped: running?.stopping,
         ...opt("before", running?.stopping === "unsent" ? turn.entryBefore : undefined),
+        ...(running !== undefined && state.steered ? { steered: true as const } : {}),
         ending: running === undefined ? "none" : turn.failure !== undefined || running.stopping !== undefined ? "cut" : "clean",
         failure: turn.failure,
         usage: turn.usage,

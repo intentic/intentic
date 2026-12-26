@@ -11,7 +11,12 @@ import { readerView, type SealHold, sealedCard, sealedFrom, readVia } from "./se
 import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { supervisorOf } from "./principal.js";
 import { opt } from "../opt.js";
-import { type MarkedSummary, ownSeen } from "./scope/read-markers.js";
+import { EVERYONES } from "@intentic/sandbox-contract/models/board/places";
+import type { Reader } from "@intentic/sandbox-contract/schemas/agent-people";
+import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
+import type { RosterCard } from "../conversations/registry/projection/board-places.js";
+import { hearsOf, newsOf } from "./scope/card-news.js";
+import { ownSeen } from "./scope/read-markers.js";
 
 // What a caller may see of the fleet, on two independent narrowings. A GUEST sees the conversations they own or
 // started and nothing else. A FENCED member — anyone granted areas of the workspace — sees only conversations whose
@@ -97,16 +102,28 @@ export const visibleTo = (caller: Caller | undefined, agent: Provenance): boolea
  * Either way with their own read marker as its `seenAt` and nobody else's (scope/read-markers.ts): the
  * roster's pushes are built once for every listener, and this is where each one becomes a reader's.
  */
-export const framedSummary = (caller: Caller | undefined, summary: MarkedSummary, now: number = Date.now()): AgentSummary | undefined => {
+export const framedSummary = (caller: Caller | undefined, summary: RosterCard, now: number = Date.now()): AgentSummary | undefined => {
     if (!listedTo(caller, summary)) {
         return undefined;
     }
-    const own = ownNotify(caller, ownSeen(caller, summary));
+    const own = ownNotify(caller, ownNews(caller, summary));
     if (own.seal === undefined) {
         return own;
     }
     const via = readVia(caller?.email, own.seal, now);
     return via === undefined ? sealedCard(own, caller) : readerView(own, via);
+};
+
+/** The caller as the board's rules read them; no identity is the owner's own tools, whose everything is. */
+export const boardReader = (caller: Caller | undefined): Reader => (caller === undefined ? EVERYONES : { email: caller.email, operates: tierAtLeast(caller.tier, "maintainer") });
+
+// What of its news is this reader's to hear, and what it has to tell them now, worked out here from everybody's answers and
+// from what was told of it, neither of which crosses the wire (scope/card-news.ts).
+const ownNews = (caller: Caller | undefined, summary: RosterCard): AgentSummary => {
+    const { told: _told, askedOn: _people, ...marked } = summary;
+    const card = ownSeen(caller, marked);
+    const reader = boardReader(caller);
+    return { ...card, hears: hearsOf(summary, reader), ...opt("news", newsOf(summary, reader, card.seenAt)) };
 };
 
 // How much of a conversation reaches a person is their own business: each reader is shown their own answer alone. The

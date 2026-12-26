@@ -82,10 +82,11 @@ const nowhere = (): Provenance | undefined => undefined;
 describe("framedEvent", () => {
     const mine = { id: "c1", owner: { email: "dee@example.com" } };
     const theirs = { id: "c2", owner: { email: "ada@example.com" } };
+    const framedMine = { ...mine, hears: { asks: true, finished: true } };
 
     test("the roster frame keeps only the guest's own conversations", () => {
         const framed = framedEvent(guest, undefined, { kind: "agents", agents: [mine, theirs] as never, rev: 3 }, nowhere);
-        expect(framed).toEqual({ kind: "agents", agents: [mine], rev: 3 } as never);
+        expect(framed).toEqual({ kind: "agents", agents: [framedMine], rev: 3 } as never);
     });
 
     // A change frame is cut the same way, and still sent with nothing left in it: the reader follows its revision line.
@@ -94,7 +95,7 @@ describe("framedEvent", () => {
         // SAFETY: framedEvent reads only a card's provenance, which is all these cards carry.
         expect(framedEvent(guest, undefined, { ...changed, agents: [mine, theirs] as never }, nowhere)).toEqual({
             ...changed,
-            agents: [mine],
+            agents: [framedMine],
         } as never);
         // SAFETY: as above, provenance is all framedEvent reads of a card.
         expect(framedEvent(guest, undefined, { ...changed, agents: [theirs] as never }, nowhere)).toEqual({ ...changed, agents: [] });

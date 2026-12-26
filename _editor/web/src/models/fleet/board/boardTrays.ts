@@ -2,9 +2,9 @@ import type { SubagentSession } from "@intentic/sandbox-contract/schemas/termina
 import { computed, type Ref, shallowRef } from "vue";
 import { holdsTerm } from "./holdsTerm";
 import type { SubagentRoster } from "../subagentRoster";
-import { personsSession } from "@intentic/sandbox-contract/models/agent-standing";
 import { type FamilyChip, familyChip, familyNews } from "../../agent-status/agentStatus-chips";
-import { laneOf } from "../../agent-status/agentStatus-lanes";
+import { boardReader } from "../boardReader";
+import { endingNews } from "../endingNews";
 import { clearable, type FleetAgent, withKeptWords } from "../useAgents-fleet";
 import { insideRun } from "../useWorkflowRuns";
 import {
@@ -81,12 +81,13 @@ export const useBoardTrays = (host: TraysHost) => {
         }
         return chips;
     });
-    // The reader's own reviews and tests under a card that ended since they looked. Apart from the calls, so that a chip
+    // The endings under a card that are the reader's to hear and not opened yet: a review of theirs, a turn they sent in a
+    // subagent's own chat. What a card's children answer to is on the board, that card if nothing else. Apart from the calls, so that a chip
     // there stays the same object while only a tray moves.
     const newsChips = computed(() => {
         const chips = new Map<string, FamilyChip>();
         for (const [key, children] of scope.boardChildren.value) {
-            const chip = familyNews(children.filter((child) => child.unread && personsSession(child) && laneOf(child) === `finished`));
+            const chip = familyNews(children.filter((child) => endingNews(child, boardReader.value, () => true)));
             if (chip !== undefined) {
                 chips.set(key, chip);
             }

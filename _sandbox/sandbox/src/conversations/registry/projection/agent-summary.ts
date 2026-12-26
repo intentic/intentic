@@ -160,7 +160,7 @@ export const queueClause = ({ queue }: PersistedAgent): Pick<AgentSummary, "queu
 
 // What the card says the conversation is: where it works, where it came from and as whom, its name, who answers for it
 // and what people left on it, and the settings its last turn ran under.
-const describe = ({ placement, identity, profile, social, sessionId, archivedAt, commits, freshPending, seal, pick }: PersistedAgent) => ({
+const describe = ({ placement, identity, profile, social, sessionId, archivedAt, commits, freshPending, seal, pick, news }: PersistedAgent) => ({
     provider: profile.provider,
     harness: profile.harness,
     // `branches`: what it was started from and lands onto instead of the main line (land/branch-repos.ts).
@@ -200,6 +200,8 @@ const describe = ({ placement, identity, profile, social, sessionId, archivedAt,
     ...opt("seenAt", social.seenAt),
     ...opt("seenBy", social.seenBy),
     ...opt("seenBefore", social.seenBefore),
+    // What of its news was told, for framedSummary to make each reader's own `news` of.
+    ...opt("told", news),
     ...opt("unsentAt", social.unsentAt),
     ...opt("archivedAt", archivedAt),
 });

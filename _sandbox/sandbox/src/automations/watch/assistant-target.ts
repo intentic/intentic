@@ -14,7 +14,7 @@ import { continueConversation, conversationWake, type Observed, type TargetOutco
 // An automation whose fire goes to one person's assistant (AutomationTargetSchema `assistant`): the conversation they keep
 // with this sandbox (conversations/home/). It is theirs, so what the fire says there is latched to them exactly as their
 // own words would be: their access, their fence, their privacy. What it answers reaches their devices as its words
-// (push/push-audience.ts notifyTurnFinished).
+// (push/news-push.ts).
 
 type Roster = Pick<Services, "auth" | "ownerEmail" | "members">;
 

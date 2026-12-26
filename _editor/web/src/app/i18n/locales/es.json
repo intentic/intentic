@@ -18649,6 +18649,9 @@
             "words": "Lo que se envía"
         },
         "goTo": "Ir a la alerta",
+        "missed": {
+            "title": "Se acabó el tiempo de una alerta | Se acabó el tiempo de {count} alertas"
+        },
         "news": {
             "ranOut": "El tiempo se acabó antes de enviar tu respuesta"
         }

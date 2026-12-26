@@ -18649,6 +18649,9 @@
             "words": "Was gesendet wird"
         },
         "goTo": "Zum Alarm springen",
+        "missed": {
+            "title": "Für einen Alarm lief die Zeit ab | Für {count} Alarme lief die Zeit ab"
+        },
         "news": {
             "ranOut": "Die Zeit lief ab, bevor deine Antwort gesendet wurde"
         }

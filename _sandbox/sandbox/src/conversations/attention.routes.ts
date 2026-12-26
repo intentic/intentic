@@ -1,11 +1,9 @@
 import { agentsContract } from "@intentic/sandbox-contract/contracts/agents.contract";
-import { EVERYONES, fleetAttention, needsReader } from "@intentic/sandbox-contract/models/board/places";
-import type { Reader } from "@intentic/sandbox-contract/schemas/agent-people";
-import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
+import { fleetAttention, needsReader } from "@intentic/sandbox-contract/models/board/places";
 import { turnWorking } from "@intentic/sandbox-contract/models/agent-standing";
 import { implement } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
-import { framedSummary, theirs } from "../auth/fleet-scope.js";
+import { boardReader, framedSummary, theirs } from "../auth/fleet-scope.js";
 import { heldWakesShown } from "../automations/held-wakes-shown.js";
 import type { Services } from "../composition.js";
 import { homeConversationOf } from "./home/home-conversation.js";
@@ -39,10 +37,9 @@ export const createAttentionRoutes = (services: Pick<Services, "agents" | "heldW
         attentionMine: i.attentionMine.handler(async ({ context }) => {
             const caller = context.identity;
             const { agents, held } = await boardOf(caller);
-            // No identity is the loopback owner, who answers for the whole sandbox.
-            const reader: Reader = caller === undefined ? EVERYONES : { email: caller.email, operates: tierAtLeast(caller.tier, "maintainer") };
             return {
-                needsYou: needsReader(agents, held, reader),
+                needsYou: needsReader(agents, held, boardReader(caller)),
+                // No identity is the loopback owner, who answers for the whole sandbox.
                 working: agents.filter((agent) => turnWorking(agent) && (caller === undefined || theirs(caller, agent))).length,
             };
         }),

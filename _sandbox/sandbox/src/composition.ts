@@ -77,7 +77,8 @@ import { turnNotice, turnRunOf } from "./conversations/actor/conversation-holdin
 import { automationsListen } from "./automations/announced-events.js";
 import { clearTurnTaint } from "./guard/turn-taint.js";
 import { awaitingResolved } from "./push/notifications.js";
-import { notifyTurnFinished } from "./push/push-audience.js";
+import { pushNews } from "./push/news-push.js";
+import { type NewsDesk, openNewsDesk } from "./conversations/news/news-desk.js";
 import { rosterReader } from "./auth/members/member-caller.js";
 import { mentionsOfRun } from "./conversations/people/take-part.js";
 import { notifyAwaiting } from "./push/awaiting-detail.js";
@@ -235,6 +236,8 @@ export interface Services
     readonly pushSender: PushSender;
     // What turns and the fleet announce; `wireReactions` below subscribes what reacts to it.
     readonly events: DomainEvents;
+    // Decides what of the fleet is news, for every window's sound and every phone's push (conversations/news/news-desk.ts).
+    readonly newsDesk: NewsDesk;
     // Everything a stopped conversation holds (processes, terminals, browsers, temp), reclaimed on its own clock.
     readonly reaper: ResourceReaper;
     // What a panel's preview hostname actually serves; the panels list only advertises a URL where it answers.
@@ -780,6 +783,15 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         // shield is composed in this same object. A tap opens this sandbox once its announce has named its platform row (push.ts).
         pushSender: createPushSender(push, logger, rosterReader(whole), (text) => whole().privacyShield.redactForDisplay(text), () => readPlatformRow(config.historyRoot)),
         events,
+        newsDesk: openNewsDesk({
+            agents,
+            turns: (ended) => events.subscribe("turn.finished", ended),
+            told: (news) =>
+                pushNews({ agents, pushSender: whole().pushSender, roster: rosterReader(whole) }, news).catch((error: unknown) =>
+                    logger.warn({ err: error, conversationId: news.card.id }, "news: telling the devices failed"),
+                ),
+            failed: (error) => logger.warn({ err: error }, "news: reading what the fleet has to tell failed"),
+        }),
         reaper,
         // Each source reads the finished services per call; none runs before composing returns.
         environmentSources: environmentSourcesOf(whole),
@@ -816,6 +828,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
 // list main() registers with its shutdown and a suite runs when it is done with a composed daemon, so the two cannot
 // keep different rosters. A member that starts something when it is built gains its stop here, beside its creation.
 export const servicesTeardown = (services: Services): readonly (() => unknown)[] => [
+    () => services.newsDesk.stop(),
     () => services.resources.stop(),
     () => services.perf.stop(),
     () => services.ciHooks.stop(),
@@ -832,8 +845,8 @@ export const servicesTeardown = (services: Services): readonly (() => unknown)[]
 ];
 
 // What reacts to the turns' and the fleet's announcements, subscribed in this order: automations to workspace events and
-// what a phone reports, the owner's devices to a turn that parks or ends, history to a main tree a turn changed. Shared
-// with the route harness, so a suite's turn reaches the same reactions.
+// what a phone reports, the owner's devices to a turn that parks (one that ends is the news desk's), history to a main
+// tree a turn changed. Shared with the route harness, so a suite's turn reaches the same reactions.
 export const wireReactions = (services: Services): void => {
     automationsListen(services);
     services.events.subscribe("turn.awaiting", ({ conversationId, awaiting, requestId, insist }) =>
@@ -845,7 +858,6 @@ export const wireReactions = (services: Services): void => {
             ...(insist === true ? { insist } : {}),
         }),
     );
-    services.events.subscribe("turn.finished", (finished) => notifyTurnFinished(services, finished));
     services.events.subscribe("run.started", (started) => mentionsOfRun(services, started));
     services.events.subscribe("tree.changed", ({ label }) =>
         services.history.snapshot("turn", label).catch((error: unknown) => services.logger.warn({ err: error }, "history: turn snapshot failed")),

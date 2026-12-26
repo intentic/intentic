@@ -41,6 +41,32 @@ export const turnFinished = (conversationId: string, prompt: string, outcome: { 
     tag: `turn-${conversationId}`,
 });
 
+// What a conversation left waiting on a person with no card of its own to answer, by why its card in Attention says it is
+// there (sandbox-contract schemas/agent-board.ts BoardWhy); one that failed is `turnFinished`'s, in the failure's words.
+const LEFT_WAITING = {
+    held: { title: "A message is waiting for memory", named: "a message is waiting for memory", body: "The sandbox was short of memory and kept it back." },
+    conflict: { title: "Changes could not land", named: "its changes could not land", body: "They clash with the workspace. Open it to settle them." },
+    edits: { title: "Changes could not land", named: "your edits block its changes", body: "Your own uncommitted edits are in the way." },
+    couldntLand: { title: "Changes could not land", named: "its changes could not land", body: "Landing them broke. Open it to see why." },
+    leftOpen: { title: "Something was left for you", named: "something left for you", body: "It finished and left something only you can do or answer." },
+    needsInput: { title: "A command needs your input", named: "a command needs your input", body: "It is waiting at a prompt." },
+    none: { title: "An agent needs you", named: "needs you", body: "It stopped and is waiting on you." },
+} as const;
+export type LeftWaiting = keyof typeof LEFT_WAITING;
+export const isLeftWaiting = (why: string): why is LeftWaiting => Object.hasOwn(LEFT_WAITING, why);
+
+// Under the turn's own tag: it is what that turn came to, so it stands in for the word of its ending.
+export const leftWaiting = (conversationId: string, why: LeftWaiting, conversationTitle: string | undefined): PushNotification => {
+    const words = LEFT_WAITING[why];
+    const who = summarize(conversationTitle ?? "", 40);
+    return {
+        title: who === "" ? words.title : `${who}: ${words.named}`,
+        body: words.body,
+        url: conversationUrl(conversationId),
+        tag: `turn-${conversationId}`,
+    };
+};
+
 // Long enough to read a short message whole on a phone that opens the notification out, as it would any chat's.
 const SPOKEN_CHARS = 400;
 

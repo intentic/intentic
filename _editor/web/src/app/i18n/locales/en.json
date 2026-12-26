@@ -18649,6 +18649,9 @@
             "words": "What gets sent"
         },
         "goTo": "Go to the alert",
+        "missed": {
+            "title": "Time ran out on an alert | Time ran out on {count} alerts"
+        },
         "news": {
             "ranOut": "Time ran out before your reply was sent"
         }

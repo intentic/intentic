@@ -14,11 +14,12 @@ import { chimeAlerts, noticeAsks } from "../../workbench/browser-tab/tabPreferen
 import { registerBuiltin } from "../../workbench/commands/builtinCommands";
 import { type NotificationInput, useNotifications } from "../../workbench/notifications/notifications";
 import AlertCard from "./AlertCard.vue";
+import MissedAlerts from "./MissedAlerts.vue";
 
 // How an alert reaches somebody at a screen: its card over whatever they are doing, a sound
 // though they are here, once more if they leave it alone, and the desktop app's own notification while they are in another
 // app. A phone, and a reader away from every screen, is the daemon's push. What came of it is a receipt, since by then
-// nothing is asked of anyone.
+// nothing is asked of anyone. One whose time ran out with nobody here stands until it is put away (MissedAlerts.vue).
 
 const noticeKey = (id: string): string => `alert:${id}`;
 
@@ -59,12 +60,21 @@ const cardOf = (alert: Alert): NotificationInput => ({
     story: `alert-${alert.id}`,
 });
 
+const missedCard = (count: number): NotificationInput => ({
+    kind: `alert`,
+    title: t(`alerts.missed.title`, { count }, count),
+    body: MissedAlerts,
+    story: `alerts-missed`,
+});
+
 export const startAlertWatch = (): void => {
-    const { read, front, ahead } = useAlertDesk();
+    const { read, front, missed, ahead, putAway } = useAlertDesk();
     const { hold, report } = useNotifications();
     const { user } = useAuth();
 
-    const stopHolding = hold(`alert`, () => (front.value === undefined ? undefined : cardOf(front.value)));
+    const stopHolding = hold(`alert`, () =>
+        front.value !== undefined ? cardOf(front.value) : missed.value.length > 0 ? missedCard(missed.value.length) : undefined,
+    );
 
     const unbindShortcut = bindShortcut(() => (front.value !== undefined && isOpenAlert(front.value) ? front.value : undefined));
 
@@ -86,6 +96,10 @@ export const startAlertWatch = (): void => {
     };
     const ended = (alert: Alert): void => {
         quiet(alert.id);
+        // It ran out in front of the reader: its card said so to the second, and what came of it is said when it is known.
+        if (alert.missed === true && readerHere.value) {
+            putAway([alert]);
+        }
         // Its time ran out under somebody's hands: what they typed is theirs to use still.
         if (alert.state === `lapsed` && alertEdited(alert)) {
             const words = alertWords(alert);
@@ -93,11 +107,11 @@ export const startAlertWatch = (): void => {
         }
     };
     // Its raiser's own word for what came of it: to whoever answered, and to everyone here for one nobody did. A failure
-    // stays on the card instead, with the words that did not go out.
+    // stays on the card instead, with the words that did not go out, and so does whatever came of a missed one.
     const settled = (alert: Alert): void => {
         const { outcome, answer } = alert;
         const mine = answer?.by === undefined || answer.by === user.value?.email;
-        if (outcome?.ok !== true || !mine) {
+        if (outcome?.ok !== true || !mine || missed.value.some(({ id }) => id === alert.id)) {
             return;
         }
         const { url } = outcome;

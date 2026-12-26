@@ -22,7 +22,7 @@ const ENTRY: PersistedAgent = isolatedAgent([]);
 const ARCHIVED: PersistedAgent = { ...ENTRY, archivedAt: 2_000 };
 const SESSIONED: PersistedAgent = { ...ENTRY, sessionId: "s-0" };
 // What a turn's begin keeps of the entry, for a call back to leave it as it was.
-const standing = ({ ending, sessionId, profile, pick }: PersistedAgent): EntryBefore => ({ ending, sessionId, profile, pick });
+const standing = ({ ending, sessionId, profile, pick, typed }: PersistedAgent): EntryBefore => ({ ending, sessionId, profile, pick, typed });
 // The in-flight record a journalled run files for its turn.
 const IN_FLIGHT: JournalledTurn = { kind: "turn", turn: { conversationId: "c1", prompt: "go" }, startedAt: 900, attempts: 0 };
 

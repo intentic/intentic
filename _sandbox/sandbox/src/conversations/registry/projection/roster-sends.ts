@@ -1,7 +1,6 @@
 import type { RosterFrames } from "@intentic/sandbox-contract/events/system-events";
-import type { BoardPlace } from "@intentic/sandbox-contract/schemas/agent-board";
-import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import { placedAmong } from "./board-places.js";
+import { opt } from "../../../opt.js";
+import { type CardPlacing, placedAmong, type RosterCard } from "./board-places.js";
 
 // How the fleet roster goes out: who listens, the revision line each send is tagged with, and the window running turns'
 // progress waits in. A listener that asked for changes takes a send only progress raised as the cards it moved, since
@@ -9,7 +8,7 @@ import { placedAmong } from "./board-places.js";
 
 // One roster send as a listener hears it: the whole live roster (`whole`), or only the cards running turns moved since
 // the send before, with every card that move placed elsewhere, which only a listener that asked for changes is handed.
-export type RosterListener = (agents: AgentSummary[], rev: number, whole: boolean) => void;
+export type RosterListener = (agents: RosterCard[], rev: number, whole: boolean) => void;
 
 export interface RosterSends {
     // An immediate whole roster at the current revision, then every send; answers the unsubscribe.
@@ -19,18 +18,22 @@ export interface RosterSends {
     // A running turn moved this conversation's card; out within the window.
     readonly progress: (id: string) => void;
     readonly revision: () => number;
-    // Where the listeners were last told this conversation's card belongs; undefined while nobody listens.
-    readonly placeOf: (id: string) => BoardPlace | undefined;
+    // Tells the listener that a card may have moved, handing it none: a send builds every card only for a listener, and
+    // one that reads the roster in its own time (news/news-desk.ts) must not cost the fleet that on every tool call.
+    // `progressed` for a running turn's own frames, which come many a second; answers the unsubscribe.
+    readonly onMoved: (listener: (progressed: boolean) => void) => () => void;
+    // Where the listeners were last told this conversation's card belongs; empty while nobody listens.
+    readonly placeOf: (id: string) => CardPlacing;
 }
 
 // What a send reads off the registry: the live roster whole, each card with its place on the board; and the cards of
 // these conversations still on it, not placed yet (board-places.ts).
 export interface RosterSource {
-    readonly list: () => AgentSummary[];
-    readonly cardsOf: (ids: readonly string[]) => AgentSummary[];
+    readonly list: () => RosterCard[];
+    readonly cardsOf: (ids: readonly string[]) => RosterCard[];
 }
 
-const byId = (roster: readonly AgentSummary[]): Map<string, AgentSummary> => new Map(roster.map((card) => [card.id, card]));
+const byId = (roster: readonly RosterCard[]): Map<string, RosterCard> => new Map(roster.map((card) => [card.id, card]));
 
 export const rosterSends = (source: RosterSource, windowMs: number): RosterSends => {
     const listeners = new Map<RosterListener, RosterFrames>();
@@ -43,7 +46,13 @@ export const rosterSends = (source: RosterSource, windowMs: number): RosterSends
     // that asked for changes.
     const moved = new Set<string>();
     // The roster as every listener holds it, which a card's move is weighed against.
-    let held = new Map<string, AgentSummary>();
+    let held = new Map<string, RosterCard>();
+    const watchers = new Set<(progressed: boolean) => void>();
+    const moving = (progressed: boolean): void => {
+        for (const told of watchers) {
+            told(progressed);
+        }
+    };
 
     // Only progress asked for this send when `progressed`, so a listener that asked for changes is handed just the cards
     // that moved; any other send could have moved or removed any card, and goes whole to everyone. Each answer is built
@@ -53,8 +62,8 @@ export const rosterSends = (source: RosterSource, windowMs: number): RosterSends
         sentAt = Date.now();
         const ids = [...moved];
         moved.clear();
-        let roster: AgentSummary[] | undefined;
-        let changed: AgentSummary[] | undefined;
+        let roster: RosterCard[] | undefined;
+        let changed: RosterCard[] | undefined;
         for (const [listener, frames] of listeners) {
             if (progressed && frames === "changes") {
                 changed ??= placedAmong(held, source.cardsOf(ids));
@@ -92,6 +101,7 @@ export const rosterSends = (source: RosterSource, windowMs: number): RosterSends
             revision += 1;
             clearTimeout(sending);
             send(false);
+            moving(false);
         },
         // Every running turn's tool calls, usage and todos land here. A send costs every card for a listener taking the
         // whole roster, so progress goes out at most once a window: after a quiet spell at once, the rest of a burst
@@ -99,6 +109,7 @@ export const rosterSends = (source: RosterSource, windowMs: number): RosterSends
         progress: (id) => {
             revision += 1;
             moved.add(id);
+            moving(true);
             if (sending !== undefined) {
                 return;
             }
@@ -110,6 +121,13 @@ export const rosterSends = (source: RosterSource, windowMs: number): RosterSends
             sending = setTimeout(() => send(true), wait);
         },
         revision: () => revision,
-        placeOf: (id) => (listeners.size === 0 ? undefined : held.get(id)?.board),
+        onMoved: (listener) => {
+            watchers.add(listener);
+            return () => watchers.delete(listener);
+        },
+        placeOf: (id) => {
+            const card = listeners.size === 0 ? undefined : held.get(id);
+            return card === undefined ? {} : { ...opt("board", card.board), ...opt("askedOn", card.askedOn) };
+        },
     };
 };

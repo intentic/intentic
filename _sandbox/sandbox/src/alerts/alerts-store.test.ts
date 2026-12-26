@@ -1,5 +1,5 @@
 import type { Alert, AlertRaise } from "@intentic/sandbox-contract/schemas/alerts";
-import { ALERT_CARRIED_OUT_MS, ALERT_HOLD_MS, ALERT_KEPT_MS, ALERTS_OPEN_MOST, AlertRefused, createAlertStore } from "./alerts-store.js";
+import { ALERT_CARRIED_OUT_MS, ALERT_HOLD_MS, ALERT_KEPT_MS, ALERT_MISSED_MS, ALERTS_MISSED_MOST, ALERTS_OPEN_MOST, AlertRefused, createAlertStore } from "./alerts-store.js";
 
 const RAISE: AlertRaise = {
     title: "theo posted on X",
@@ -134,6 +134,34 @@ test("an answer nobody carried out stops saying it is on its way, then is forgot
     pass(ALERT_KEPT_MS);
     expect(store.get(id)).toBeUndefined();
     expect(armed()).toBe(false);
+});
+
+// Its push is gone with it, so without this whoever was away finds nothing that says what rang.
+test("one that ran out stands for each person until they were shown it, and for a day at most", () => {
+    const { store, pass } = standing();
+    const { id } = store.raise(RAISE, undefined);
+    const missedBy = (by: string): readonly (boolean | undefined)[] => store.list(by).alerts.map((alert) => alert.missed);
+    store.answer(id, { kind: "seen" }, "ada");
+    expect(missedBy("ada")).toEqual([undefined]);
+    pass(15 * MINUTE);
+    expect(missedBy("ada")).toEqual([true]);
+    store.answer(id, { kind: "seen" }, "ada");
+    // Just over, so what came of it can still be said to the one who saw it end.
+    expect([missedBy("ada"), missedBy("grace")]).toEqual([[undefined], [true]]);
+    pass(ALERT_KEPT_MS);
+    expect([missedBy("ada"), missedBy("grace")]).toEqual([[], [true]]);
+    pass(ALERT_MISSED_MS);
+    expect(missedBy("grace")).toEqual([]);
+});
+
+test("a night of alerts nobody was there for leaves the newest of them", () => {
+    const { store, pass } = standing();
+    const raised = Array.from({ length: ALERTS_MISSED_MOST + 2 }, () => {
+        const { id } = store.raise(RAISE, undefined);
+        pass(30 * MINUTE);
+        return id;
+    });
+    expect(store.list("ada").alerts.map(({ id }) => id)).toEqual(raised.slice(2).toReversed());
 });
 
 test("a wait answers with the alert still open once its hold is up", async () => {

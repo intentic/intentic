@@ -107,11 +107,15 @@ export const AlertSchema = AlertRaiseSchema.omit({ minutes: true }).extend({
         })
         .optional(),
     outcome: AlertOutcomeSchema.optional(),
+    missed: z
+        .boolean()
+        .optional()
+        .describe("Its time ran out and you have not been shown that yet. Worked out for whoever lists the alerts, so one person seeing it leaves it standing for the others."),
 });
 export type Alert = z.infer<typeof AlertSchema>;
 
 export const AlertsListSchema = z.object({
-    alerts: z.array(AlertSchema).describe("Every open alert, soonest to lapse first, then those that ended in the last few minutes."),
+    alerts: z.array(AlertSchema).describe("Every open alert, soonest to lapse first, then those that ended in the last few minutes, and for up to a day those whose time ran out unseen by you."),
     now: z.number().int().describe("The sandbox's clock at this answer, so a countdown is right on a computer whose own clock is not."),
 });
 export type AlertsList = z.infer<typeof AlertsListSchema>;
@@ -126,6 +130,8 @@ export const AlertAnswerSchema = AlertIdSchema.extend({
         z.object({ kind: z.literal("skip") }),
         // Still being written as its time runs out: two more minutes, once, so its raiser does not act under a person's hands.
         z.object({ kind: z.literal("hold") }),
+        // Its time ran out and this person was shown so: it is no longer `missed` for them.
+        z.object({ kind: z.literal("seen") }),
     ]),
 });
 export type AlertAnswer = z.infer<typeof AlertAnswerSchema>["answer"];

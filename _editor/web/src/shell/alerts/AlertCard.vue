@@ -176,7 +176,7 @@ const shortcut = computed(() => commandShortcut(`alerts.goTo`));
                         type="button"
                         :class="ui.iconButton(`-mr-1`)"
                         :aria-label="t(`ui.action.dismiss`)"
-                        @click="putAway(front.id)"
+                        @click="putAway([front])"
                     >
                         <Icon name="times" class="text-xs" />
                     </button>

@@ -1,6 +1,7 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { inGitCallerPart, withGitCallerPart } from "@intentic/base/git";
 import { type FreshSession, profileOf } from "@intentic/sandbox-contract/schemas/agent";
+import { spokenByPerson } from "@intentic/sandbox-contract/schemas/speaker";
 import type { SnapshotTurn } from "@intentic/sandbox-contract/schemas/history";
 import type { WorktreeSyncCause } from "@intentic/sandbox-contract/events/sandbox-notice";
 import { landAgent } from "../../../conversations/land/land.js";
@@ -141,6 +142,12 @@ const freshSessionOf = (input: TurnInput, now: number): FreshSession | undefined
         ? undefined
         : { of: input.freshOf.conversationId, kind: input.freshOf.kind, at: now, ...opt("by", parentOfActor(input.actor)) };
 
+// Whether a person wrote this turn's words and sent them here, so its ending is theirs to hear (board/endings.ts). Not
+// where they are only named for it: an extension's run names whom it runs for, a wake of an automation whom it answers,
+// and a composed errand whoever pressed for it or whose work it is about.
+const personSent = (input: TurnInput): boolean =>
+    spokenByPerson(input.speaker) && input.extension === undefined && input.origin === undefined && input.errand === undefined;
+
 // What a conversation's turn begins as: its profile whole, and what an opening turn decides. Placement is the
 // conversation's: a fresh one takes the request's, later turns follow the registry's own record.
 export const conversationIdentity = (
@@ -161,6 +168,7 @@ export const conversationIdentity = (
     ...opt("extension", input.extension),
     // A fresh session hangs under the conversation whose work it starts from, as that one's child would; the person
     // stays its speaker and owner.
+    ...opt("typed", personSent(input) ? ("sent" as const) : undefined),
     ...opt("startedBy", input.freshOf === undefined ? input.actor : childActor(input.freshOf.conversationId)),
     ...opt("owner", input.owner),
     ...opt("areas", input.areas),

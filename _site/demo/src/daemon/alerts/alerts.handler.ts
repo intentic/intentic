@@ -11,10 +11,11 @@ import { chatAlert, type DemoAlert, launchAlert, priceAlert, richAlert } from ".
 //   rich    a long post with a picture, quoting another
 //   chat    a customer's message rather than a post
 //   fails   the reply does not go out, so what the card hands back can be looked at
+//   missed  three whose time ran out before the visit, for what a reader who was away finds
 // No other visit raises one: an interruption nobody asked for is no way to meet the product.
 
-type Script = `now` | `soon` | `two` | `rich` | `chat` | `fails`;
-const SCRIPTS: readonly Script[] = [`now`, `soon`, `two`, `rich`, `chat`, `fails`];
+type Script = `now` | `soon` | `two` | `rich` | `chat` | `fails` | `missed`;
+const SCRIPTS: readonly Script[] = [`now`, `soon`, `two`, `rich`, `chat`, `fails`, `missed`];
 
 const asked = new URL(window.location.href).searchParams.get(`alert`);
 const script = SCRIPTS.find((candidate) => candidate === asked);
@@ -48,14 +49,25 @@ const raise = (alert: DemoAlert, seconds: number): void => {
         if (left > 0) {
             setTimeout(lapse, left);
         } else {
-            change(alert.id, { state: `lapsed` });
+            change(alert.id, { state: `lapsed`, missed: true });
         }
     };
     setTimeout(lapse, seconds * SECOND);
 };
 
 const QUARTER_HOUR = 15 * 60;
-if (script !== undefined) {
+const ranOut = (alert: DemoAlert, minutesAgo: number, outcome?: Alert[`outcome`]): Alert => {
+    const raisedAt = Date.now() - minutesAgo * 60 * SECOND;
+    return { ...alert, state: `lapsed`, missed: true, raisedAt, expiresAt: raisedAt + QUARTER_HOUR * SECOND, ...(outcome === undefined ? {} : { outcome }) };
+};
+if (script === `missed`) {
+    const at = Date.now();
+    alerts = [
+        ranOut(launchAlert(at), 40),
+        ranOut(chatAlert(at), 95, { ok: true, words: `The first reply was sent`, at }),
+        ranOut(priceAlert(at), 310, { ok: false, words: `The price had moved again`, at }),
+    ];
+} else if (script !== undefined) {
     setTimeout(() => {
         const at = Date.now() - 70 * SECOND;
         raise((script === `chat` ? chatAlert : script === `rich` ? richAlert : launchAlert)(at), script === `soon` ? 30 : QUARTER_HOUR);
@@ -66,11 +78,21 @@ if (script !== undefined) {
 }
 
 export const alertsDoors = {
-    list: () => ({ alerts: [...alerts].sort((left, right) => Number(isOpenAlert(right)) - Number(isOpenAlert(left)) || left.expiresAt - right.expiresAt), now: Date.now() }),
+    list: () => ({
+        alerts: [...alerts].sort(
+            (left, right) =>
+                Number(isOpenAlert(right)) - Number(isOpenAlert(left)) || (isOpenAlert(left) ? left.expiresAt - right.expiresAt : right.raisedAt - left.raisedAt),
+        ),
+        now: Date.now(),
+    }),
     answer: ({ id, answer }) => {
         const alert = alerts.find((candidate) => candidate.id === id);
         if (alert === undefined) {
             return refuse(`This visit raised no alert.`);
+        }
+        if (answer.kind === `seen`) {
+            change(id, { missed: false });
+            return { ...alert, missed: false };
         }
         if (!isOpenAlert(alert)) {
             return refuse(`Its time ran out.`, 409);

@@ -141,7 +141,7 @@ test("every member and guest has a home conversation of their own, derived from 
     const { routes } = routesOver([home]);
     expect(await call(routes.home, undefined, { context: asMember("ann@example.com", "maintainer") })).toEqual({
         conversationId: id,
-        agent: home,
+        agent: { ...home, hears: { asks: true, finished: true } },
         lands: "itself",
     });
     // A collaborator's home may not merge here: what it accepts waits for a maintainer. Bob's is not opened yet.

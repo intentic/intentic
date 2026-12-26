@@ -6,12 +6,11 @@ import type { AgentStanding } from "../../models/agent-status/agentStatus-standi
 import { fleet } from "../../models/fleet/useAgents-fleet";
 import { heldWakes } from "../../models/fleet/useAgents-registry";
 import { localFace } from "../../app/environments/local";
-import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { here, hereIn, page } from "../../lib/routes/links";
 import { clearDesktopNotices, type DesktopNotice, desktopNotices, postDesktopNotice, withdrawDesktopNotice } from "../../app/environments/desktopNotices";
 import { CHIME_GAP_MS } from "../../workbench/browser-tab/chimes";
 import { noticeAsks, noticeFinished } from "../../workbench/browser-tab/tabPreferences";
-import type { NewsItems, TabFrame } from "../../workbench/browser-tab/tabSignal";
+import type { NewsItem } from "./fleetNews";
 
 // The tab's news as the desktop app's notifications (desktop-app notice.rs): the one way this window reaches a reader
 // who is in another app, since no push reaches it. The same news the chimes ring for (browserTab.ts), for the same
@@ -20,7 +19,7 @@ import type { NewsItems, TabFrame } from "../../workbench/browser-tab/tabSignal"
 // - a burst (a workflow's agents all finishing together) is one notification counting them, not a column of them;
 // - the system's sound for the first one only, never again within the chimes' own gap, and none at all when a chime
 //   rings for it (the reader chose that sound);
-// - an ask answered elsewhere (the phone, another tab) is taken down, and everything is taken down the moment the reader
+// - an ask answered, or an ending read, elsewhere (the phone, another tab) is taken down, and everything is taken down the moment the reader
 //   is back in the app, where the board says it all.
 // Rejected (2026-10-02): a notification while the reader is in the app (the board and the tab already show it there),
 // one for work starting, and one for an automation's or a subagent's turn finishing, which nobody is waiting on.
@@ -45,14 +44,18 @@ export interface NoticeChoice {
     readonly sound: boolean;
 }
 
-// The notifications for one reading's news, in the order they go up: what needs the reader first.
+// The notifications for this news, in the order they go up: what needs the reader first.
 export const noticesFor = (
-    items: NewsItems,
-    describe: { readonly ask: (source: string, key: string) => NoticeSubject | undefined; readonly finish: (key: string) => NoticeSubject | undefined },
+    items: readonly NewsItem[],
+    describe: (item: NewsItem) => NoticeSubject | undefined,
     choice: NoticeChoice,
 ): readonly DesktopNotice[] => {
     const notices: Omit<DesktopNotice, `silent`>[] = [];
-    const group = (kind: DesktopNotice[`kind`], keyed: readonly (readonly [string, NoticeSubject])[], many: (count: number) => string): void => {
+    const group = (kind: DesktopNotice[`kind`], many: (count: number) => string): void => {
+        const keyed = items.flatMap((item) => {
+            const subject = item.kind === kind ? describe(item) : undefined;
+            return subject === undefined ? [] : [[noticeKey(item), subject] as const];
+        });
         if (keyed.length > BURST) {
             notices.push({ key: `${kind}:many`, kind, title: many(keyed.length), body: keyed.map(([, subject]) => subject.title).join(` · `), path: boardPath() });
             return;
@@ -62,39 +65,24 @@ export const noticesFor = (
         }
     };
     if (choice.asks) {
-        const asked = items.asked.flatMap(({ source, key }) => {
-            const subject = describe.ask(source, key);
-            return subject === undefined ? [] : [[askKey(source, key), subject] as const];
-        });
-        group(`asks`, asked, (count) => t(`shell.desktopSignal.manyAsks`, { count }, count));
+        group(`asks`, (count) => t(`shell.desktopSignal.manyAsks`, { count }, count));
     }
     if (choice.finished) {
-        const finished = items.finished.flatMap((key) => {
-            const subject = describe.finish(key);
-            return subject === undefined ? [] : [[`finished:${key}`, subject] as const];
-        });
-        group(`finished`, finished, (count) => t(`shell.desktopSignal.manyFinished`, { count }, count));
+        group(`finished`, (count) => t(`shell.desktopSignal.manyFinished`, { count }, count));
     }
     const sounds = choice.sound && !choice.chimed;
     return notices.map((notice, index) => ({ ...notice, silent: !sounds || index > 0 }));
 };
 
-// One ask's notification key: its source (a sandbox, or its held wakes) and the caller.
-const askKey = (source: string, key: string): string => `asks:${source}/${key}`;
+const noticeKey = (item: NewsItem): string => `news:${item.id}`;
 
-// The asks the page has a notification up for that the reading no longer holds: answered elsewhere, or let go. Only a
-// source the reading still has can say so; one it dropped (a sandbox switched away from) vouches for nothing.
-export const settledAsks = (posted: ReadonlySet<string>, after: TabFrame): readonly string[] =>
-    [...after.asks].flatMap(([source, keys]) =>
-        [...posted].filter((notice) => {
-            const prefix = `asks:${source}/`;
-            return notice.startsWith(prefix) && !keys.has(notice.slice(prefix.length));
-        }),
-    );
+/** The notifications this page has up for news that stands no more: answered elsewhere, let go, or read on a phone. */
+export const settledNotices = (posted: ReadonlySet<string>, standing: readonly NewsItem[]): readonly string[] => {
+    const up = new Set(standing.map(noticeKey));
+    return [...posted].filter((key) => key.startsWith(`news:`) && !up.has(key));
+};
 
 /* WHAT AN AGENT'S NOTIFICATION SAYS, read off the fleet as the board draws it. */
-
-const HELD = `#held`;
 
 // Where a press opens it: the workspace, by the address a phone's push uses too; for an agent on this computer, the board
 // of the window that said so, which the app brings back there (notice.rs).
@@ -108,35 +96,22 @@ const askLine = (agent: AgentStanding): string => {
     return reason === undefined || reason === t(`agents.agentStatus.needsYou`) ? t(`shell.desktopSignal.needsYou`) : t(`shell.desktopSignal.needsYouFor`, { reason });
 };
 
-const describeAsk = (source: string, key: string): NoticeSubject | undefined => {
-    const held = source.endsWith(HELD);
-    const sandbox = held ? source.slice(0, -HELD.length) : source;
-    // Only the sandbox in front of the reader has its asks read (browserTab.ts); other sandboxes' are Home's to show.
-    if (sandbox !== activeSandboxId.value) {
+const describe = ({ source, kind, sandbox, about }: NewsItem): NoticeSubject | undefined => {
+    if (source === `wake`) {
+        const wake = heldWakes.value.find((entry) => entry.id === about);
+        return wake === undefined
+            ? undefined
+            : { title: t(`shell.desktopSignal.heldTitle`), line: wake.title ?? t(`shell.desktopSignal.heldLine`), path: hereIn(sandbox, page.agents()) };
+    }
+    const agent = fleet.value.find((entry) => entry.id === about);
+    if (agent === undefined) {
         return undefined;
     }
-    if (held) {
-        const wake = heldWakes.value.find((entry) => entry.id === key);
-        if (wake === undefined) {
-            return undefined;
-        }
-        return {
-            title: t(`shell.desktopSignal.heldTitle`),
-            line: wake.title ?? t(`shell.desktopSignal.heldLine`),
-            path: hereIn(sandbox, page.agents()),
-        };
-    }
-    const agent = fleet.value.find((entry) => entry.id === key);
-    return agent === undefined ? undefined : { title: agentDisplayTitle(agent), line: askLine(agent), path: conversationPath(sandbox, key) };
-};
-
-// A finished turn's frame key is `<sandbox>/<agent>`, and only the sandbox in front of the reader has its turns read.
-const describeFinish = (key: string): NoticeSubject | undefined => {
-    const at = key.indexOf(`/`);
-    const sandbox = key.slice(0, at);
-    const id = key.slice(at + 1);
-    const agent = sandbox === activeSandboxId.value ? fleet.value.find((entry) => entry.id === id) : undefined;
-    return agent === undefined ? undefined : { title: agentDisplayTitle(agent), line: t(`shell.desktopSignal.finished`), path: conversationPath(sandbox, id) };
+    return {
+        title: agentDisplayTitle(agent),
+        line: kind === `asks` ? askLine(agent) : t(`shell.desktopSignal.finished`),
+        path: conversationPath(sandbox, about),
+    };
 };
 
 /* WHAT IS UP, so what is settled can be taken down and the reader's return clears only what there is. */
@@ -148,14 +123,14 @@ let soundedAt = Number.NEGATIVE_INFINITY;
 // Whether this page has cleared once, which also clears what a page before it left up.
 let clearedOnce = false;
 
-/** Tells the desktop app this reading's news, for a reader who is away. */
-export const tellDesktop = (items: NewsItems, chimed: boolean, now: number = Date.now()): void => {
+/** Tells the desktop app this news, for a reader who is away. */
+export const tellDesktop = (items: readonly NewsItem[], chimed: boolean, now: number = Date.now()): void => {
     if (!desktopNotices()) {
         return;
     }
     const notices = noticesFor(
         items,
-        { ask: describeAsk, finish: describeFinish },
+        describe,
         { asks: noticeAsks.value, finished: noticeFinished.value, chimed, sound: now - soundedAt >= CHIME_GAP_MS || now < soundedAt },
     );
     for (const notice of notices) {
@@ -167,9 +142,9 @@ export const tellDesktop = (items: NewsItems, chimed: boolean, now: number = Dat
     }
 };
 
-/** Takes down the notifications for asks this reading no longer holds. */
-export const settleDesktop = (after: TabFrame): void => {
-    for (const key of settledAsks(posted, after)) {
+/** Takes down the notifications for news that is not among `standing` any more. */
+export const settleDesktop = (standing: readonly NewsItem[]): void => {
+    for (const key of settledNotices(posted, standing)) {
         posted.delete(key);
         withdrawDesktopNotice(key);
     }

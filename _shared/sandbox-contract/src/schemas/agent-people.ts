@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { starterLook } from "../models/agent-starter.js";
+import type { CardHears } from "./agent-news.js";
 
 // THE PEOPLE ON A CONVERSATION'S CARD: who answers for it, and who marked it. Their own module so agents.ts, the fleet's
 // summary, stays within its size; agents.ts re-exports every name, so importers keep reading them from there.
@@ -87,6 +88,10 @@ export interface AudienceFacts {
     readonly startedBy?: string | undefined;
     readonly participants?: readonly Pick<Participant, "email">[] | undefined;
     readonly notify?: readonly Pick<NotifyChoice, "email" | "level">[] | undefined;
+    // The answer itself, on a card the daemon sent this reader (AgentSummary.hears), where the choices beside it are the
+    // reader's own alone: a window never knew that a card's only person had turned it off, so that it now fell to whoever
+    // runs the sandbox (2026-12-26). Absent from a sandbox older than it, and on the daemon's own records.
+    readonly hears?: CardHears | undefined;
 }
 
 const same = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
@@ -120,14 +125,18 @@ export interface Reader {
 }
 
 /**
- * Whether this news of a conversation is the reader's to hear: theirs by `hears`, or a card waiting on somebody that nobody
- * hears, which is an agent stopped for good unless whoever runs the sandbox does (the daemon's push/push-audience.ts).
+ * Whether this news of a conversation is the reader's to hear: theirs by `hears`, or a card waiting on somebody in one
+ * nobody takes part in, which is an agent stopped for good unless whoever runs the sandbox hears it (`unattended`, which
+ * the daemon's push/push-audience.ts asks too).
  */
 export const heardBy = (facts: AudienceFacts, reader: Reader, news: ConversationNews): boolean => {
+    if (facts.hears !== undefined) {
+        return facts.hears[news];
+    }
     if (reader.email === undefined || hears(facts, reader.email, news)) {
         return true;
     }
-    return news === "asks" && reader.operates && audienceOf(facts, "asks").length === 0;
+    return news === "asks" && reader.operates && unattended(facts);
 };
 
 /** The facts the rule reads, off a stored conversation record (the daemon's registry entry). */
@@ -138,13 +147,23 @@ export const recordFacts = (record: { readonly identity: { readonly startedBy?: 
     notify: record.social.notify,
 });
 
-/** Everyone this news is for, lowercased, each once, in the order they came to it. */
-export const audienceOf = (facts: AudienceFacts, news: ConversationNews): string[] => {
-    const candidates = [
+// Everyone with a part in it or an answer about it, lowercased, each once, in the order they came to it.
+const peopleOf = (facts: AudienceFacts): string[] => {
+    const people = [
         facts.owner?.email,
         personStarter(facts.startedBy),
         ...(facts.participants ?? []).map((person) => person.email),
         ...(facts.notify ?? []).map((choice) => choice.email),
     ].flatMap((email) => (email === undefined ? [] : [email.toLowerCase()]));
-    return [...new Set(candidates)].filter((email) => hears(facts, email, news));
+    return [...new Set(people)];
 };
+
+/** Everyone this news is for, lowercased, each once, in the order they came to it. */
+export const audienceOf = (facts: AudienceFacts, news: ConversationNews): string[] => peopleOf(facts).filter((email) => hears(facts, email, news));
+
+/**
+ * Whether nobody takes part in it, so what it asks waits on whoever runs the sandbox. Somebody who turned it off still
+ * does: their answer is theirs to give, and falling to the operators it reached people who had no part in it, and the
+ * very person who had turned it off where they run the sandbox (until 2026-12-26).
+ */
+export const unattended = (facts: AudienceFacts): boolean => peopleOf(facts).length === 0;

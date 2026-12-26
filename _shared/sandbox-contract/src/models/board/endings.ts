@@ -18,27 +18,40 @@ import { personsSession } from "../agent-standing.js";
  */
 export type AnswersTo = "reader" | "agent" | "run" | "workflow";
 
+/**
+ * A person wrote the words its last turn answers: `sent`, they started it, or `steered`, they joined one already running.
+ */
+export const TYPED_BY = ["sent", "steered"] as const;
+export type TypedBy = (typeof TYPED_BY)[number];
+
 /** What says who opened a conversation; a roster card and a stored record both carry it. */
 export interface OpenedFacts extends Pick<StackMember, "id" | "origin" | "extension"> {
     readonly startedBy?: string | undefined;
     readonly fresh?: Parameters<typeof supervisorIdOf>[0]["fresh"];
     readonly workflow?: object | undefined;
+    /** How a person had a hand in its last turn, off the daemon's record; no card says it. */
+    readonly typed?: TypedBy | undefined;
 }
 
 /**
  * Who `agent`'s endings answer to. `hears`: whether that conversation is there to hear it; a subagent whose parent is gone
  * or filed away has nobody but its reader. A review or a test a person opened on somebody's work is theirs, although it
- * hangs under the card it judges (personsSession).
+ * hangs under the card it judges (personsSession). So is a turn they sent themselves in a subagent's own chat or in an
+ * automation's or an extension's: a parent is not told of one (the daemon's subagents/child-report.ts), and nobody else
+ * waits for it. Joining a subagent's turn leaves it its parent's, who still gets the report.
  */
 export const answersTo = (agent: OpenedFacts, hears: (id: string) => boolean): AnswersTo => {
     if (agent.workflow !== undefined) {
         return "workflow";
     }
+    if (agent.typed === "sent") {
+        return "reader";
+    }
     const supervisor = personsSession(agent) ? undefined : supervisorIdOf(agent);
     if (supervisor !== undefined && hears(supervisor)) {
         return "agent";
     }
-    return runStackOf(agent) === undefined ? "reader" : "run";
+    return runStackOf(agent) === undefined || agent.typed === "steered" ? "reader" : "run";
 };
 
 /** Whether a turn of `agent`'s that ended well is news to this reader: theirs to wait on, and not turned off. */
