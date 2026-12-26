@@ -409,8 +409,8 @@ const rejudged = async (id: string): Promise<ResolveAsk> => {
     }
 };
 
-// What the agent's next turn is picked to run on: an open chat's current selection, else the registry's last run. The
-// account that paid for that run rides with it. Absent for an agent that has never run one, leaving the tab's picks alone.
+// What the agent's next turn is picked to run on, else its last run (useAgents-fleet.ts onNextPick), with the account that
+// pays for it. Absent for an agent that has never run one, leaving the tab's picks alone.
 const wearAgentRun = (conversation: Conversation, agent: FleetAgent | undefined): void => {
     if (agent === undefined) {
         return;

@@ -48,6 +48,9 @@ export interface FleetAgent extends Omit<AgentSummary, "status"> {
     readonly unsent: boolean;
     // When the composer first held something unsent, so the mark can show how long it's been standing.
     readonly draftAt?: number;
+    // What its last turn ran on, where the card names the pick for the next one instead (onNextPick): whose session
+    // `sessionId` is, which a pick on another provider does not take along.
+    readonly ran?: Pick<AgentSummary, "provider" | "harness" | "account">;
 }
 
 // How many finished entries show before the rest collapse behind one row; older ones remain reachable.
@@ -103,6 +106,27 @@ const spendOf = (serves: QueuedServing | undefined): Pick<FleetAgent, "model" | 
     ...(serves?.effort === undefined ? {} : { effort: serves.effort }),
     ...(serves?.account === undefined ? {} : { account: serves.account }),
 });
+
+// WHAT A REGISTERED CARD NAMES IS WHAT ITS NEXT TURN GOES ON: the roster's fields are the last turn's, so a pick made since
+// stands over them, as the open composer has it or else as the sandbox holds it (`picked`), and the card says the same with
+// its chat open or closed. The login goes with the model it pays for. Left the roster's until 2026-12-26, it was looked up
+// among the wrong provider's accounts once a pick crossed providers: a scheduled chat moved from Codex to Claude named no
+// account beside one that named the very same pick's. The sandbox's word on it outranks the composer's, which may stand on
+// a default; and a running turn keeps the login that is paying for it.
+const onNextPick = (agent: AgentSummary, serves: QueuedServing | undefined): AgentSummary & Pick<FleetAgent, "ran"> => {
+    const { picked, provider, harness, account } = agent;
+    const next = serves ?? picked;
+    if (next === undefined) {
+        return agent;
+    }
+    const stays = next.agent === provider;
+    // What a pick leaves out stays the conversation's own on the provider it runs on (AgentPickSchema); a composer leaves
+    // nothing out, so what it does not name is the model's default.
+    const model = next.model ?? (serves === undefined && stays ? agent.model : undefined);
+    const effort = next.effort ?? (serves === undefined && stays && model === agent.model ? agent.effort : undefined);
+    const held = picked?.agent === next.agent && !turnInFlight(agent) ? picked.account : undefined;
+    return { ...agent, provider: next.agent, harness: next.harness, model, effort, account: held ?? (stays ? account : next.account), ran: { provider, harness, account } };
+};
 
 // A card no turn has started wears the reader's own marks on it (composerDrafts `draftReactions`), as a registered card
 // wears the registry's: `reactions` reads the same either way. None leaves the field absent, as the roster does.
@@ -272,33 +296,19 @@ export const fleet = computed<FleetAgent[]>(() => {
                 return [];
             }
             const tab = unsent.get(agent.id);
-            // An open conversation's selection is where its NEXT turn goes; the roster's provider/model describe the
-            // last one. Overlay the pick so the card and composer cannot disagree after a model switch, including one
-            // made to escape a spent allowance. Account deliberately stays the roster's: that chip says who served
-            // the last turn, not a routing prediction.
             const open = live.get(agent.id);
             const card: FleetAgent = {
-                ...agent,
+                ...onNextPick(agent, open?.serves),
                 open: open !== undefined,
                 unread: unreadSince(agent),
                 unsent: tab !== undefined,
                 draftAt: tab?.at,
             };
-            const picked: FleetAgent =
-                open === undefined
-                    ? card
-                    : {
-                          ...card,
-                          provider: open.serves.agent,
-                          harness: open.serves.harness,
-                          model: open.serves.model,
-                          effort: open.serves.effort,
-                      };
             // `running`, not the client-only `starting`: this agent IS registered, and `starting` would seed its next
             // tab as unregistered. The turn's own start rides with it, or the card's elapsed clock would count from
             // the previous turn.
             const startedAt = sendingNow(agent, open);
-            const shown = overlaid(startedAt === undefined ? picked : asStarted(picked, startedAt), agent, undefined);
+            const shown = overlaid(startedAt === undefined ? card : asStarted(card, startedAt), agent, undefined);
             return shown === undefined ? [] : [endedHere(shown, open)];
         }),
         ...drafts,

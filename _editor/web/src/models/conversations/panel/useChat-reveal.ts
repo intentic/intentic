@@ -197,12 +197,13 @@ export interface AgentTabSeed {
     // posture.
     branch?: string;
     account?: string;
-    // The model picked for the next turn where a live selection reached the card, else what its last turn ran with;
-    // absent only for an agent that has never run one.
+    // The model picked for the next turn, else what its last turn ran with; absent only for an agent that has never run one.
     model?: string;
     effort?: string;
     thinking?: boolean;
     fast?: boolean;
+    // What its last turn ran on, and so its session, where the fields above are a pick made since (FleetAgent.ran).
+    ran?: { readonly provider: AgentProvider; readonly harness: AgentHarness; readonly account?: string | undefined } | undefined;
     // The role the conversation acts as, so the chat lands under it in the rail's Roles cut.
     actsAs?: string;
     // Whether the fleet actually knows this agent; false only for the board's client-only draft card.
@@ -214,6 +215,7 @@ export interface AgentTabSeed {
 
 export const agentTabOf = (agent: AgentTabSeed): StoredTab => {
     const registered = agent.registered ?? true;
+    const { provider, harness, account } = agent.ran ?? agent;
     return {
         conversationId: agent.id,
         standing: agent.standing,
@@ -232,12 +234,8 @@ export const agentTabOf = (agent: AgentTabSeed): StoredTab => {
         fast: agent.fast,
         actsAs: agent.actsAs,
         title: agent.title,
-        // `agent.account` serves both fields but means two things: as the tab's pick, where the next turn goes; on the
-        // session, what the last one actually ran under. They start equal; a switch afterward moves only the pick.
-        session:
-            agent.sessionId === undefined
-                ? undefined
-                : { id: agent.sessionId, provider: agent.provider, harness: agent.harness, account: agent.account },
+        // The tab's own fields are where the next turn goes; the session's are what the last one actually ran under.
+        session: agent.sessionId === undefined ? undefined : { id: agent.sessionId, provider, harness, account },
     };
 };
 

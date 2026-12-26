@@ -52,6 +52,7 @@ import { nextTick, ref } from "vue";
 import { NO_ATTENTION } from "../agent-status/agentStatus-lanes";
 import { discardDraft, heldDrafts, markDraft, writeDraft } from "../conversations/drafts/composerDrafts";
 import { holdInLine, lineAsk, lineDrawn } from "../conversations/drafts/lineDraft";
+import { agentTabOf } from "../conversations/panel/useChat-reveal";
 import { previewOf } from "../conversations/panel/useChat-strip";
 import { Conversation } from "../conversations/session/conversation";
 import type { Strip, TabFacts } from "../conversations/tabs/tabFacts";
@@ -74,6 +75,7 @@ import {
     windowFinished,
     withKeptWords,
 } from "./useAgents-fleet";
+import { agentSeed } from "./useAgents-actions";
 import { applyRosterChanges, auditRoster, setAgents } from "./useAgents-registry";
 import { clockOffset, resetSandboxClock } from "../agent-status/sandboxClock";
 import { childAgent, fleetAgent, idsOf } from "../../testing/fleetAgent";
@@ -379,6 +381,49 @@ it("names on a registered card the model its open composer has picked", () => {
     setAgents([card(`spent`, { status: `error`, provider: `codex`, model: `gpt-6-luna` })], 1);
     conversation.selection.apply({ kind: `selectModel`, pick: { provider: `claude`, value: `claude-opus-5-5` } });
     expect(useAgents().agentById(`spent`)).toMatchObject({ provider: `claude`, model: `claude-opus-5-5` });
+});
+
+// What a person picked for the next turn, as the sandbox holds it (AgentSummary.picked): the login goes with the model it
+// pays for. Two scheduled chats on one account read apart, one of them started on Codex and moved to Claude (2026-12-26).
+describe("a card with a pick standing", () => {
+    const PICKED = { agent: `claude`, harness: `native`, model: `claude-opus-5-5`, effort: `high`, account: `acct-picked` } as const;
+    const CODEX = { provider: `codex`, model: `gpt-6-luna`, effort: `low`, account: `acct-codex` } as const;
+    const ON_PICK = { provider: `claude`, model: `claude-opus-5-5`, effort: `high`, account: `acct-picked` };
+
+    it("names the picked model and login across providers, its chat open or closed", async () => {
+        setAgents([card(`moved`, { ...CODEX, picked: PICKED })], 1);
+        expect(useAgents().agentById(`moved`)).toMatchObject({ open: false, ...ON_PICK });
+        const conversation = openTab(`moved`, { registered: true });
+        conversation.selection.apply({ kind: `set`, picks: { provider: `claude`, model: `claude-opus-5-5`, effortPick: `high`, account: `acct-picked` } });
+        await nextTick();
+        expect(useAgents().agentById(`moved`)).toMatchObject({ open: true, ...ON_PICK });
+    });
+
+    it.each([
+        [`names no login where the pick crossed providers and left it to the sandbox`, card(`a1`, { ...CODEX, picked: { ...PICKED, account: undefined } }), undefined],
+        [`keeps its own login where the pick named none on the same provider`, card(`a1`, { ...CODEX, picked: { agent: `codex`, harness: `native` } }), `acct-codex`],
+        [`keeps the login a running turn is on while another of its provider is picked`, running(`a1`, { ...CODEX, picked: { agent: `codex`, harness: `native`, account: `acct-next` } }), `acct-codex`],
+        [`goes on the picked login of the same provider once that turn is over`, card(`a1`, { ...CODEX, picked: { agent: `codex`, harness: `native`, account: `acct-next` } }), `acct-next`],
+    ])("%s", (_case, agent, account) => {
+        setAgents([agent], 1);
+        expect(useAgents().agentById(`a1`)?.account).toBe(account);
+    });
+
+    it("keeps its own model and effort where the pick names neither on its provider", () => {
+        setAgents([card(`a1`, { ...CODEX, picked: { agent: `codex`, harness: `native`, account: `acct-next` } })], 1);
+        expect(useAgents().agentById(`a1`)).toMatchObject({ model: `gpt-6-luna`, effort: `low` });
+    });
+
+    // The session is still the last run's: opened as the pick's, a Codex session was handed to Claude.
+    it("opens its chat on the pick, over the session its last turn left", () => {
+        setAgents([card(`moved`, { ...CODEX, sessionId: `sess-codex`, picked: PICKED })], 1);
+        expect(agentTabOf(agentSeed(useAgents().agentById(`moved`)!))).toMatchObject({
+            provider: `claude`,
+            model: `claude-opus-5-5`,
+            account: `acct-picked`,
+            session: { id: `sess-codex`, provider: `codex`, harness: `native`, account: `acct-codex` },
+        });
+    });
 });
 
 // A draft is the fleet's one client-only card, latched one way (never registered) rather than derived from "absent on the

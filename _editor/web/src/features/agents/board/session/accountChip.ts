@@ -36,8 +36,8 @@ export interface AccountBadge {
 /**
  * The account chip for a session, or nothing when unnamable (a routed pool, the container's env token, a disconnected
  * login, an unloaded account list); a raw id is a UUID, so naming it wrong is worse than silence.
- * `ran` is what the daemon recorded as having actually served the last turn (AgentSummary.account), not the composer's
- * current pick.
+ * `ran` is the card's account: the one that served its last turn, or the one picked for its next (useAgents-fleet.ts
+ * onNextPick).
  */
 const accountBadge = (accounts: readonly OauthAccount[], ran: string | undefined): AccountBadge | undefined => {
     const entry = accounts.find((account) => account.id === ran);

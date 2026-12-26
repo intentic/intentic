@@ -57,16 +57,17 @@ const box = computed(() =>
 // The cost is a figure of the peek (a total with no denominator, asking no press): in the summary row it was a stat,
 // and a stat takes a row of its own, so it cost every finished card a line. The diff rides the branch's line (CardDiff),
 // and a stack's its title row (CardStackFigures).
-// Which provider/model the next turn is picked to run on: an open conversation's selection reaches this card through
-// the fleet projection, so this agrees with the composer even before that turn starts. The tile wears no provider mark.
+// Which provider/model the next turn is picked to run on: the pick reaches this card through the fleet projection
+// (useAgents-fleet.ts onNextPick), so this agrees with the composer even before that turn starts. The tile wears no
+// provider mark.
 const model = computed(() => {
     if (props.stacked === true) {
         return undefined;
     }
     return props.agent.model === undefined ? providerLabel(props.agent.provider) : modelLabelFor(props.agent.provider, props.agent.model);
 });
-// Which login actually served this turn (the turn's own session frame, not the composer's pick), read against the
-// window's account list; said by the peek alone when it is the owner's own (sessionLogin).
+// Which login pays for that model, by the same projection, read against the window's account list; said by the peek alone
+// when it is the owner's own (sessionLogin).
 const login = computed(() => sessionLogin(providerAccounts.value[props.agent.provider] ?? [], props.agent.account, provenance.value));
 const account = computed(() => (props.stacked === true ? undefined : (login.value.badge ?? keyBadge(apiKeyName(props.agent.provider)))));
 // A lone key's name is among the first things to go; a login's, or one key's of several, is the last.

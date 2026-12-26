@@ -182,6 +182,7 @@ export const agentSeed = (
         | "limitHeld"
         | "next"
         | "seal"
+        | "ran"
     >,
 ): AgentTabSeed => ({
     id: agent.id,
@@ -198,6 +199,7 @@ export const agentSeed = (
     // erases the card under the click and pins the empty tab open past the focus-leave sweep.
     registered: !unregistered(agent.status),
     sessionId: agent.sessionId,
+    ran: agent.ran,
     // Never the title of a conversation sealed from the reader, which its tab calls what it is (sealView.ts).
     title: isSealed(agent) ? sealedTitle() : agent.title,
     account: agent.account,
