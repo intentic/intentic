@@ -65,8 +65,6 @@ const LISTED_FIRST_PARTY_VIEWS = [
     `issues`,
     `knowledge`,
     `logs`,
-    `maintenance`,
-    `maintenance-repo`,
     `needs`,
     `network`,
     `network-settings`,

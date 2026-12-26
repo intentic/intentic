@@ -2,7 +2,7 @@ import { type Disposable, type OperationRun, operationKey } from "@intentic/exte
 import type { NoticeModel } from "@intentic/extension-ui";
 import { host } from "./host";
 import { t } from "./i18n.js";
-import { type FixRequest, type Item, type ItemAction, refOf, routes, type WriteRequest } from "./wire";
+import { type FixRequest, type Item, type ItemAction, refOf, routes, type ScannersRequest, type ScannersVerb, type WriteRequest } from "./wire";
 
 // A WRITE ON THE FORGE (merge, close, comment, reopen) IS A RUN OF THE WINDOW'S LEDGER (`api.operations`), not the page's.
 // Held in the page, pressing Merge and leaving the inbox, or cancelling its dialog while it loaded, lost GitHub's answer:
@@ -16,9 +16,10 @@ export type WriteVerb = Exclude<ItemAction, `fix`>;
 const PRESSES = `forge`;
 // A write's value is the sentence it went with ("Merged #12."), said on the inbox, or as the receipt when none is open.
 const PRESS = operationKey<string>()((item: string, verb: WriteVerb) => `${PRESSES}/${encodeURIComponent(item)}/${verb}`);
+const SCANNERS = operationKey<string>()((verb: ScannersVerb) => `${PRESSES}/scanners/${verb}`);
 
 /** A POST to the extension's own backend, as every press makes it. */
-export const post = <T>(path: string, body: FixRequest | WriteRequest | undefined): Promise<T> =>
+export const post = <T>(path: string, body: FixRequest | WriteRequest | ScannersRequest | undefined): Promise<T> =>
     host().backend.json<T>(path, { method: `POST`, headers: { "content-type": `application/json` }, body: JSON.stringify(body ?? {}) });
 
 // What a write carries: a merge is held to the head the reader saw; a comment, or a close, its words where it has any.
@@ -49,6 +50,24 @@ export const pressWrite = async (item: Item, verb: WriteVerb, body: string, sett
                 void settle();
             }
             return t(`press.${verb}.done`, { ref });
+        },
+    });
+};
+
+/** Switches GitHub's dependency alerts on for `repos`, or leaves them off and never asks again (scanners.ts). */
+export const pressScanners = async (verb: ScannersVerb, repos: readonly string[], settle: () => Promise<void>): Promise<void> => {
+    await host().operations.start(SCANNERS(verb), {
+        what: t(`scanners.${verb}.what`),
+        tag: PRESSES,
+        failed: t(`scanners.${verb}.failed`),
+        done: (said) => said,
+        task: async () => {
+            try {
+                await post<{ readonly ok: true }>(routes.scanners(verb), { repos: [...repos] });
+            } finally {
+                void settle();
+            }
+            return t(`scanners.${verb}.done`, { count: repos.length }, repos.length);
         },
     });
 };

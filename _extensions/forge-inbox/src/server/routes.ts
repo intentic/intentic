@@ -1,11 +1,11 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { ExtensionCaller } from "@intentic/extension-api";
-import { type Detail, FixRequestSchema, type Item, type ItemAction, ItemActionSchema, type Snapshot, WriteRequestSchema } from "../wire.js";
+import { type Detail, FixRequestSchema, type Item, type ItemAction, ItemActionSchema, ScannersRequestSchema, ScannersVerbSchema, type Snapshot, WriteRequestSchema } from "../wire.js";
 import { ActionRefused, type Service } from "./service.js";
 
 /* THE VIEW'S DOORS, under /x/<id>: the snapshot and an item read whole are reads anyone who reaches the view may make; a
-   press that writes on the forge (comment, close, reopen, merge) is held to a maintainer of this sandbox, since it lands
-   in a project other people read, under the owner's own account; Fix or Review with agent starts the turn as whoever
+   press that writes on the forge (comment, close, reopen, merge, GitHub's dependency alerts switched on) is held to a
+   maintainer of this sandbox, since it lands in a project other people read, under the owner's own account; Fix or Review with agent starts the turn as whoever
    pressed, and the sandbox holds that to their own access (POST /agent's collaborator floor), as Product health's and the
    Pipelines board's Fix do. Nothing else writes: not this backend on a round, not an agent. */
 
@@ -78,6 +78,22 @@ export const routesOf = (service: Service, callerOf: (request: Request) => Exten
         return attempt.kind === `busy` ? json({ error: attempt.reason, conversationId: attempt.conversationId }, 409) : json({ conversationId: attempt.conversationId });
     };
 
+    const scanners = async (request: Request, asked: string): Promise<Response> => {
+        const verb = ScannersVerbSchema.safeParse(asked);
+        if (!verb.success) {
+            return json({ error: `no such press` }, 404);
+        }
+        if (!mayWrite(callerOf(request))) {
+            return json({ error: FORBIDDEN }, 403);
+        }
+        const input = ScannersRequestSchema.safeParse(await bodyOf(request));
+        if (!input.success) {
+            return json({ error: `the press names the repositories it is about` }, 400);
+        }
+        await service.scanners(verb.data, input.data.repos);
+        return json({ ok: true });
+    };
+
     const detail = async (id: string): Promise<Response> => {
         const item = await service.item(id);
         return item === undefined ? json({ error: `the forge no longer lists that as open; read the board again` }, 404) : json(await service.detail(item));
@@ -93,6 +109,9 @@ export const routesOf = (service: Service, callerOf: (request: Request) => Exten
             if (head === `refresh` && id === undefined && request.method === `POST`) {
                 await service.refresh();
                 return json(await service.snapshot());
+            }
+            if (head === `scanners` && id !== undefined && verb === undefined && request.method === `POST`) {
+                return await scanners(request, id);
             }
             if (head === `items` && id !== undefined && verb === `detail` && extra === undefined && request.method === `GET`) {
                 return await detail(id);

@@ -35,7 +35,7 @@ const USAGE = `extension — run an installed extension from a checkout of its s
   extension dev <name> --off        go back to the pinned version; the checkout is left as it is
   extension reload <name>           after rebuilding the checkout: restart its backend and processes on the new build
 
-  <name> is its short name (maintenance), its id (intentic.maintenance) or its connection id (intentic-maintenance).
+  <name> is its short name (deployments), its id (intentic.deployments) or its connection id (intentic-deployments).
   --json                            machine-readable output for list
 
 The checkout must hold the same extension with the same powers, built. Change the extension there, never in

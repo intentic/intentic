@@ -6,7 +6,7 @@
 // Invariants sit between goal and done: constraints on how, restated in full each time.
 //
 // Shared by every brief the editor and the daemon write for an agent (an extension update's read, a capability audit, a
-// device-sync conflict). The maintenance extension's chore prompts were its first users and keep a copy of their own.
+// device-sync conflict).
 
 export interface Ask {
     readonly subject: string;

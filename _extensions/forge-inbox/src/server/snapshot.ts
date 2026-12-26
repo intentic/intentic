@@ -1,7 +1,7 @@
 import { ciFixBase, fnvDigest, latestFixAttempt } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
-import type { Item, ItemAgent, Snapshot } from "../wire.js";
+import type { Item, ItemAgent, RepoState, Snapshot } from "../wire.js";
 import type { State } from "./state.js";
 
 /* WHAT THE VIEW, THE BADGE AND THE AGENT'S TOOLS READ: the last round's items joined with the agent on each. The agent is
@@ -44,6 +44,9 @@ const joined = (item: Item, roster: readonly AgentSummary[], known: readonly str
     pipelines: pipelinesOf(item, roster, known),
 });
 
+// A repository somebody left the dependency alerts off for is not asked about.
+const asked = (state: State, repo: RepoState): RepoState => (state.leftOff.includes(repo.repo) ? { ...repo, off: undefined } : repo);
+
 /** The snapshot for the repositories mapped now; a repository no longer mapped is not shown. */
 export const snapshotOf = (state: State, roster: readonly AgentSummary[], repos: readonly string[]): Snapshot => {
     const live = new Set(repos);
@@ -55,7 +58,7 @@ export const snapshotOf = (state: State, roster: readonly AgentSummary[], repos:
     // An item closed from here and not listed open again since.
     const closed = Object.values(state.closed).filter((item) => live.has(item.repo) && !listedIds.has(item.id));
     return {
-        repos: repos.map((repo) => state.repos[repo]).filter((repo) => repo !== undefined),
+        repos: repos.flatMap((repo) => (state.repos[repo] === undefined ? [] : [asked(state, state.repos[repo])])),
         items: [...listed, ...closed].map((item) => joined(item, roster, known, state)),
     };
 };

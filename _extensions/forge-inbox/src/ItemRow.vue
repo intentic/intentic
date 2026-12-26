@@ -20,6 +20,7 @@ import { host } from "./host";
 import { t } from "./i18n.js";
 import ItemEvidence from "./ItemEvidence.vue";
 import { agentAsked, agentFree, loudPress, owedOf } from "./owed";
+import PackageList from "./PackageList.vue";
 import { descriptionOf, handleOf, type SectionId } from "./sections";
 import type { Item, ItemAction } from "./wire";
 
@@ -188,7 +189,8 @@ const { mobile } = useDevice();
                         <template #icon><Icon :name="action.icon" /></template>
                     </Button>
                 </div>
-                <AlertList v-if="item.alerts" :alerts="item.alerts" />
+                <PackageList v-if="item.alerts && item.kind === `dependabot`" :alerts="item.alerts" :page="item.url" />
+                <AlertList v-else-if="item.alerts" :alerts="item.alerts" />
                 <ItemEvidence v-else :item="item" :open="open" :now="now" />
             </div>
         </template>

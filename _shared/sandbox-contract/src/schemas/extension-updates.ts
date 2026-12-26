@@ -159,7 +159,7 @@ export const ExtensionDevSchema = z.object({
     path: z
         .string()
         .describe(
-            "The source checkout it was pointed at, such as extensions/maintenance: relative to the workspace, or to the conversation's own copy of it when `conversation` is set.",
+            "The source checkout it was pointed at, such as extensions/deployments: relative to the workspace, or to the conversation's own copy of it when `conversation` is set.",
         ),
     conversation: z
         .string()
@@ -284,7 +284,7 @@ const devTarget = z
     .string()
     .min(1)
     .describe(
-        "Which installed extension: its connection id (intentic-maintenance), its manifest id (intentic.maintenance) or its short name (maintenance).",
+        "Which installed extension: its connection id (intentic-deployments), its manifest id (intentic.deployments) or its short name (deployments).",
     );
 export const ExtensionDevSetInputSchema = z.object({
     id: devTarget,

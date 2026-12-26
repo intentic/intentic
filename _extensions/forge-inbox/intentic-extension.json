@@ -3,7 +3,7 @@
     "publisher": "intentic",
     "name": "forge-inbox",
     "title": "Issues & PRs",
-    "description": "Open issues and pull requests from your repositories",
+    "description": "Open issues, pull requests and security alerts from your repositories",
     "version": "1.0.0",
     "category": "work",
     "icon": "pull-request",
@@ -17,6 +17,7 @@
             "POST /forge/items",
             "POST /forge/items/read",
             "POST /forge/alerts",
+            "POST /forge/alerts/on",
             "POST /forge/items/comment",
             "POST /forge/items/close",
             "POST /forge/items/reopen",
@@ -41,8 +42,8 @@
         "modelRoles": [
             {
                 "id": "forge-fix",
-                "label": "Issue fixes and PR reviews",
-                "explanation": "The agent on an issue, a pull request or a batch of security alerts, from Issues & PRs. On a rung, the sandbox starts it by itself, once: on what somebody who can write to the repository opened, on malware at once, and once a day on a repository's new code scanning alerts together.",
+                "label": "Issues, PRs and security alerts",
+                "explanation": "The agent on an issue, a pull request or a batch of security alerts, from Issues & PRs. On a rung, the sandbox starts it by itself, once: on what somebody who can write to the repository opened, on malware at once, and once a day on a repository's new vulnerable packages and code scanning alerts.",
                 "icon": "pull-request",
                 "setup": "high"
             }

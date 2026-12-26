@@ -7,10 +7,6 @@
         "repo": "intentic/extension-documentation",
         "sha": "34d9f6551841c7035bad872e3f333d53f4a23a8e"
     },
-    "intentic.maintenance": {
-        "repo": "intentic/extension-maintenance",
-        "sha": "a4a940c090fb45c8ca8b7bd082a5ff59267f30ef"
-    },
     "intentic.deployments": {
         "repo": "intentic/extension-deployments",
         "sha": "b99a0543c3958164fa308257e17fa2fa2b2b90f6"

@@ -1,7 +1,7 @@
-import { timeAgo } from "@intentic/extension-ui/format";
+import { formatWhen, timeAgo } from "@intentic/extension-ui/format";
 import { t } from "./i18n.js";
 import { atWork, owedOf } from "./owed";
-import { type Item, refOf } from "./wire";
+import { type Alert, type Item, refOf } from "./wire";
 
 /* HOW THE VIEW READS THE SNAPSHOT: which section an item sits in, in the order they owe a decision, the repositories in
    the order they ask, and the one line under a row's title. Pure, so the order that decides what a reader sees first is
@@ -75,9 +75,12 @@ export const telling = (item: Item, inView: readonly Item[]): readonly string[] 
 
 /** What stands between a pull request and a merge, or what is true of an issue, in a few words; undefined when the
  *  section already says it. */
-export const factOf = (item: Item): string | undefined => {
+export const factOf = (item: Item, now: number = Date.now()): string | undefined => {
     if (item.lane === `closed`) {
         return t(`describe.closedHere`);
+    }
+    if (item.batchAt !== undefined) {
+        return item.batchAt > now ? t(`describe.nextBatch`, { when: formatWhen(item.batchAt, now) }) : t(`describe.nextBatchSoon`);
     }
     if (item.blocked !== undefined) {
         return t(`describe.blocked`);
@@ -107,10 +110,47 @@ export const factOf = (item: Item): string | undefined => {
     return item.lane === `merge` ? t(`describe.into`, { base: pull.base }) : undefined;
 };
 
-/** What an item is called beside its title: its number on the forge, or how many alerts a batch still holds. */
+export interface VulnerablePackage {
+    readonly name: string;
+    // Its worst alert, whose severity and words stand for it, and how many more it has.
+    readonly worst: Alert;
+    readonly more: number;
+    readonly paths: readonly string[];
+    // The version that settles all of them; undefined while one of them has none.
+    readonly fixedIn: string | undefined;
+    readonly dev: boolean;
+}
+
+const VERSIONS = new Intl.Collator(`en`, { numeric: true });
+
+/** A batch of vulnerable packages by package, in the order its alerts come (the worst first): one upgrade settles all of
+ *  a package's alerts, so a reader is shown the package once. */
+export const packagesOf = (alerts: readonly Alert[]): VulnerablePackage[] =>
+    [...Map.groupBy(alerts, (alert) => alert.rule)].flatMap(([name, own]) => {
+        const [worst] = own;
+        const fixes = own.map((alert) => alert.fixedIn).filter((version) => version !== undefined);
+        return worst === undefined
+            ? []
+            : [
+                  {
+                      name,
+                      worst,
+                      more: own.length - 1,
+                      paths: [...new Set(own.map((alert) => alert.path).filter((path) => path !== undefined))],
+                      fixedIn: fixes.length < own.length ? undefined : fixes.toSorted(VERSIONS.compare).at(-1),
+                      dev: own.every((alert) => alert.dev === true),
+                  },
+              ];
+    });
+
+/** What an item is called beside its title: its number on the forge, or how much a batch still holds. */
 export const handleOf = (item: Item): string => {
     if (item.alerts === undefined) {
         return refOf(item);
+    }
+    if (item.kind === `dependabot`) {
+        const packages = packagesOf(item.alerts).length;
+        return t(`describe.dependabot`, { count: packages }, packages);
     }
     const count = item.alerts.length;
     return item.kind === `malware` ? t(`describe.malware`, { count }, count) : t(`describe.codeScanning`, { count }, count);
@@ -122,8 +162,9 @@ export const descriptionOf = (item: Item, now: number, labels: readonly string[]
     [
         handleOf(item),
         item.author === undefined ? undefined : item.own ? t(`describe.you`) : item.author,
-        timeAgo(item.updatedAt, { now, days: true }),
-        factOf(item),
+        // What waits for the next batch is dated by that, not by the last.
+        item.batchAt === undefined ? timeAgo(item.updatedAt, { now, days: true }) : undefined,
+        factOf(item, now),
         ...labels,
     ]
         .filter((part) => part !== undefined && part !== ``)

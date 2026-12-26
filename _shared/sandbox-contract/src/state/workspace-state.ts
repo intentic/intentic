@@ -232,13 +232,14 @@ const STATE_FILES = [
         why: "Where releases before 2026-11-24 kept the account outbox; it now waits on the history volume, and nothing reads this copy.",
         portability: "carry",
     },
-    // The maintenance extension keeps its ledger and probe evidence here, taking over from the daemon's chores store.
+    // Where the Maintenance extension, removed on 2026-12-26, kept its ledger and evidence. Nothing writes or reads it now,
+    // but for a sandbox that still has that extension installed.
     {
         path: ".intentic/records/chores/",
         invalidates: [],
-        why: "Declared by the intentic.maintenance extension's contributes.files, `maintenance-report`/`maintenance-runs` are its query keys, not core's.",
+        why: "Declared by the intentic.maintenance extension's contributes.files, which is no longer listed; its query keys were never core's.",
         portability: "carry",
-        outsideWriter: "the intentic.maintenance extension's backend",
+        outsideWriter: "the intentic.maintenance extension's backend, where it is still installed",
     },
     // Documentation staging tree (documentation extension's paths.ts): generation writes here, the owner approves
     // here, publishing copies into the repo. `authored`: draft READMEs, searchable like a post draft.

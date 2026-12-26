@@ -11,7 +11,7 @@ import type { DismissedRecommendation } from "./dismissals-store.js";
 
 // FIRST-PARTY EXTENSIONS THAT LEFT THE IMAGE (2026-11-23). e-urzad and prawo were baked into every sandbox image
 // (/opt/extensions/<name>) and e-urzad's view was compiled into the editor; they now ship from their own repositories,
-// like knowledge and maintenance. A sandbox that used one would lose it silently on its next image, so the Extension
+// like knowledge and deployments. A sandbox that used one would lose it silently on its next image, so the Extension
 // tile recommends installing it from its repository at the commit pinned below: the ordinary git install, where the
 // owner reads and approves its powers like any other. Nothing here installs anything.
 //

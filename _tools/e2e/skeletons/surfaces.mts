@@ -59,7 +59,6 @@ const VIEWS = [
     `inbox`,
     `asks`,
     `documentation`,
-    `maintenance`,
     `workflows`,
     `issues`,
     `acceptance`,
@@ -134,9 +133,8 @@ export const DEMO_SURFACES: readonly DemoSurface[] = [
     { name: `view-documentation-group`, path: `${inDemo(pages.extension(`documentation`))}?repo=web&doc=group:selling` },
     { name: `view-documentation-part`, path: `${inDemo(pages.extension(`documentation`))}?repo=web&doc=part:checkout` },
     pressed(`view-automations-list`, pages.extension(`automations`), `List`),
-    pressed(`view-maintenance-everything`, pages.extension(`maintenance`), `Everything`),
     // A folder's own panel, behind the cog on its tile at home, which has a button of its own once a file is open.
-    ...[`Git`, `Docs`, `Maintenance`].map((tab) => ({
+    ...[`Git`, `Docs`].map((tab) => ({
         ...pressed(`folder-${tab.toLowerCase()}`, pages.workspace(`README.md`), `Show home`, `Manage`, tab),
         wide: true as const,
     })),

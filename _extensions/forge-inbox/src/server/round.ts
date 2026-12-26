@@ -1,6 +1,6 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
-import type { Alert, Item, RepoState } from "../wire.js";
+import type { Alert, AlertKind, Item, RepoState } from "../wire.js";
 import { batched, batchItems } from "./alerts.js";
 import type { ForgeDaemon, ForgeRepo } from "./daemon.js";
 import { fixedByOf, type Git, readCommits } from "./fixed-by.js";
@@ -76,7 +76,7 @@ const repoStateOf = ({ repo, host, project, url, login }: ForgeRepo, polledAt: n
 });
 
 // `alerts` is absent when they were not asked for this round, or could not be read (`alertsProblem`): the last read stands.
-type AlertsRead = { readonly alerts?: readonly Alert[]; readonly alertsProblem?: string };
+type AlertsRead = { readonly alerts?: readonly Alert[]; readonly off?: AlertKind[] | undefined; readonly alertsProblem?: string };
 type Read = ({ readonly ok: true; readonly items: Item[]; readonly truncated: boolean } & AlertsRead) | { readonly ok: false; readonly problem: string };
 
 const readAlerts = async (deps: RoundDeps, repo: ForgeRepo): Promise<AlertsRead> => {
@@ -85,7 +85,7 @@ const readAlerts = async (deps: RoundDeps, repo: ForgeRepo): Promise<AlertsRead>
     }
     deps.alertsAskedAt.set(repo.repo, deps.now());
     try {
-        return { alerts: await deps.daemon.alerts(repo.repo) };
+        return await deps.daemon.alerts(repo.repo);
     } catch (error) {
         deps.log(`could not read the security alerts of ${repo.project}: ${errorMessage(error)}`);
         return { alertsProblem: errorMessage(error) };
@@ -160,6 +160,7 @@ export const keptRead = (state: State, repo: ForgeRepo, read: Read, now: number)
     const repoState: RepoState = {
         ...repoStateOf(repo, now, read.truncated),
         alertsProblem: read.alerts === undefined ? (read.alertsProblem ?? before?.alertsProblem) : undefined,
+        off: read.alerts === undefined ? before?.off : read.off,
     };
     const batches = read.alerts === undefined ? state.batches : batched(state.batches, repo.repo, read.alerts, now);
     const alertItems = read.alerts === undefined ? (state.items[repo.repo] ?? []).filter((item) => item.alerts !== undefined) : batchItems(batches, repoState, read.alerts);

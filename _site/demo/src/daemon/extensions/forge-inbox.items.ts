@@ -1,4 +1,4 @@
-import { alertBatch, type DemoAlert } from "./forge-inbox.alerts";
+import { alertBatches, type DemoAlert } from "./forge-inbox.alerts";
 
 // The open issues and pull requests the demo's Issues & PRs board lists (forge-inbox.backend.ts), of acme-shop's two
 // repositories: web on GitHub and api on GitLab.
@@ -37,7 +37,7 @@ export interface DemoItem {
     readonly repo: string;
     readonly host: string;
     readonly project: string;
-    readonly kind: `issue` | `pull` | `code-scanning`;
+    readonly kind: `issue` | `pull` | DemoAlert[`kind`];
     readonly number: number;
     readonly title: string;
     readonly url: string;
@@ -57,6 +57,7 @@ export interface DemoItem {
     readonly agent?: DemoAgent;
     readonly closedAt?: number;
     readonly alerts?: readonly DemoAlert[];
+    readonly batchAt?: number;
     // The block on whoever opened it (fixture/automations/blocks.ts): no agent is started on it by itself.
     readonly blocked?: string;
 }
@@ -300,4 +301,4 @@ const quietSeed = (now: number): DemoItem[] => [
     }),
 ];
 
-export const seed = (now: number): DemoItem[] => [...owedSeed(now), alertBatch(WEB, now), ...quietSeed(now)];
+export const seed = (now: number): DemoItem[] => [...owedSeed(now), ...alertBatches(WEB, now), ...quietSeed(now)];

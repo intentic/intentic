@@ -43,7 +43,10 @@
         "closedHere": "cerrada desde aquí",
         "blocked": "bloqueado",
         "malware": "{count} alerta de malware | {count} alertas de malware",
+        "dependabot": "{count} paquete vulnerable | {count} paquetes vulnerables",
         "codeScanning": "{count} alerta de análisis de código | {count} alertas de análisis de código",
+        "nextBatch": "próximo lote {when}",
+        "nextBatchSoon": "próximo lote en unos minutos",
         "fixedPushed": "arreglada en {sha}, subida",
         "fixedLocal": "arreglada en {sha}, aún sin subir",
         "assigned": "asignada a {who}",
@@ -144,5 +147,29 @@
         "noDescription": "Sin descripción.",
         "comments": "{count} comentario | {count} comentarios",
         "deleted": "una cuenta eliminada"
+    },
+    "package": {
+        "fixedIn": "corregido en {version}",
+        "noFix": "aún sin versión corregida",
+        "dev": "solo desarrollo",
+        "more": "y {count} más"
+    },
+    "scanners": {
+        "off": "Las alertas de Dependabot están desactivadas en {count} repositorio. | Las alertas de Dependabot están desactivadas en {count} repositorios.",
+        "turnOn": "Activar",
+        "leaveOff": "Dejar desactivadas",
+        "header": "¿Activar las alertas de Dependabot?",
+        "description": "GitHub comprobará si las dependencias de estos repositorios tienen vulnerabilidades conocidas o malware.",
+        "codeScanning": "El análisis de código también está desactivado en {count} de ellos. Consume minutos de GitHub Actions, así que actívalo allí. | El análisis de código también está desactivado en {count} de ellos. Consume minutos de GitHub Actions, así que actívalo allí.",
+        "on": {
+            "what": "Activando las alertas de Dependabot",
+            "done": "Las alertas de Dependabot están activadas en {count} repositorio. | Las alertas de Dependabot están activadas en {count} repositorios.",
+            "failed": "No se pudieron activar las alertas de Dependabot en todos."
+        },
+        "leave": {
+            "what": "Dejando desactivadas las alertas de Dependabot",
+            "done": "Las alertas de Dependabot siguen desactivadas en {count} repositorio. | Las alertas de Dependabot siguen desactivadas en {count} repositorios.",
+            "failed": "No se pudo guardar."
+        }
     }
 }

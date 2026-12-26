@@ -62,8 +62,6 @@
     "devDependencies": {
         "@intentic/constants": "workspace:*",
         "@oxlint/plugins": "catalog:",
-        "@stryker-mutator/api": "catalog:",
-        "@stryker-mutator/core": "catalog:",
         "@types/node": "catalog:",
         "@typescript/typescript6": "catalog:",
         "bun": "catalog:",

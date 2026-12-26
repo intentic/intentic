@@ -131,7 +131,6 @@ export const demoRegistry = (): Marketplace => ({
             pushedAt: PUSHED,
             checks: { sha: KNOWLEDGE.commit, manifest: `ok`, bundle: `none` },
         },
-        running(`intentic.maintenance`, `work`, `wrench`, `Each repository's routine upkeep, decided from evidence`),
         // First-party and optional: the page that designs workflows and loops, which a sandbox runs without. Core's own
         // install hints (the composer's Run-through menu) open this row.
         {

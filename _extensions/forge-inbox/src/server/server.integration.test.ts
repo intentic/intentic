@@ -59,8 +59,9 @@ const DispatchSchema = z.looseObject({ provider: z.string(), type: z.string(), c
 interface Forge {
     issues: { readonly number: number }[];
     pulls: object[];
-    // GitHub's open security alerts.
+    // GitHub's open security alerts, and the lists switched off.
     alerts: object[];
+    off: string[] | undefined;
     // Every write the forge was asked for, `path body`.
     readonly writes: string[];
     // What a merge answers.
@@ -84,7 +85,11 @@ const daemonOf = (state: Daemon) => async (request: Request): Promise<Response |
         case `POST /forge/items`:
             return Response.json({ issues: state.forge.issues, pulls: state.forge.pulls, truncated: false });
         case `POST /forge/alerts`:
-            return Response.json({ alerts: state.forge.alerts });
+            return Response.json({ alerts: state.forge.alerts, off: state.forge.off });
+        case `POST /forge/alerts/on`:
+            state.forge.writes.push(`${pathname} ${await request.text()}`);
+            state.forge.off = undefined;
+            return Response.json({ ok: true });
         case `POST /forge/items/read`:
             return Response.json({
                 state: `open`,
@@ -128,7 +133,7 @@ const running = (id: string): AgentSummary => ({ id, status: `running`, provider
 let fake: FakeExtension;
 let daemon: Daemon;
 
-const start = async (over: Partial<Pick<Forge, `issues` | `pulls` | `alerts`>> & Pick<FakeExtensionOptions, `attempt`> = {}): Promise<void> => {
+const start = async (over: Partial<Pick<Forge, `issues` | `pulls` | `alerts` | `off`>> & Pick<FakeExtensionOptions, `attempt`> = {}): Promise<void> => {
     daemon = {
         blocked: new Set(),
         agents: [],
@@ -137,6 +142,7 @@ const start = async (over: Partial<Pick<Forge, `issues` | `pulls` | `alerts`>> &
             issues: over.issues ?? [issue(72), issue(74, { author: `someone`, association: `NONE` })],
             pulls: over.pulls ?? [pull(70, { checks: `failure` }), pull(71)],
             alerts: over.alerts ?? [],
+            off: over.off,
             writes: [],
             merge: { merged: true },
         },
@@ -276,7 +282,7 @@ test(`what a blocked account sends is listed apart, starts nobody, and its words
     expect((await itemOf(`intentic:issue:80`))?.blocked).toBeUndefined();
 });
 
-test(`a repository's code scanning alerts are owed one agent between them, malware its own beside it, and a new alert the same day none`, async () => {
+test(`a repository's code scanning alerts are owed one agent between them, malware its own beside it, and a new alert the same day waits in sight`, async () => {
     const alert = (kind: string, number: number, rule: string) => ({
         kind,
         number,
@@ -298,8 +304,27 @@ test(`a repository's code scanning alerts are owed one agent between them, malwa
     daemon.forge.alerts.push(alert(`code-scanning`, 12, `js/c`));
     await refresh();
     expect(await owed()).toEqual([]);
-    expect((await items()).map((item) => [item.id, item.agent?.stance])).toEqual(batches.map((id) => [id, `working`]));
+    expect((await items()).map((item) => [item.id, item.agent?.stance])).toEqual([...batches.map((id) => [id, `working`]), [`intentic:code-scanning:waiting`, undefined]]);
+    expect((await press(`intentic:code-scanning:waiting`, `fix`)).status).toBe(409);
     expect(daemon.dispatched).toEqual([]);
+});
+
+test(`dependency alerts that are off are asked about until a maintainer switches them on, or leaves them off for good`, async () => {
+    const off = async () => SnapshotSchema.parse(await (await fake.route(`/snapshot`)).json()).repos.map((repo) => repo.off);
+    const answer = (verb: string, caller?: Parameters<FakeExtension[`route`]>[2]) => fake.route(`/scanners/${verb}`, { method: `POST`, body: JSON.stringify({ repos: [`intentic`] }) }, caller);
+    await start({ off: [`malware`, `dependabot`, `code-scanning`] });
+    expect(await off()).toEqual([[`malware`, `dependabot`, `code-scanning`]]);
+    expect([(await answer(`on`, as(`writer`))).status, (await answer(`leave`, as(`writer`))).status]).toEqual([403, 403]);
+    expect(daemon.forge.writes).toEqual([]);
+    expect((await answer(`on`)).status).toBe(200);
+    expect(daemon.forge.writes).toEqual([`/forge/alerts/on {"repo":"intentic"}`]);
+    // Off the question at once, before the forge is read again.
+    expect(await off()).toEqual([[`code-scanning`]]);
+
+    daemon.forge.off = [`malware`, `dependabot`];
+    expect((await answer(`leave`)).status).toBe(200);
+    await refresh();
+    expect(await off()).toEqual([undefined]);
 });
 
 test(`an item is read whole with the owner's comments marked, and the agent's tools list what is owed and hand over its brief`, async () => {

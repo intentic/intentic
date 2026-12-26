@@ -2,7 +2,7 @@ import { Delayer, type Periodic, startPeriodic } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { ExtensionCaller, ExtensionHealth, ExtensionServerApi, Problem, ProblemAttempt } from "@intentic/extension-api";
 import type { CiFeedEvent } from "@intentic/sandbox-contract/schemas/ci";
-import type { Detail, FixRequest, Item, Snapshot } from "../wire.js";
+import type { Detail, FixRequest, Item, ScannersVerb, Snapshot } from "../wire.js";
 import { type ForgeDaemon, type ForgeItem, itemRefOf } from "./daemon.js";
 import type { Git } from "./fixed-by.js";
 import { closedItem } from "./lanes.js";
@@ -60,6 +60,8 @@ export interface Service {
     readonly close: (item: Item, comment: string | undefined) => Promise<void>;
     readonly reopen: (item: Item) => Promise<void>;
     readonly merge: (item: Item, sha: string | undefined) => Promise<void>;
+    // GitHub's dependency alerts for these repositories: switched on, or left off and never asked about again.
+    readonly scanners: (verb: ScannersVerb, repos: readonly string[]) => Promise<void>;
     readonly start: () => void;
     readonly stop: () => void;
     readonly health: () => ExtensionHealth;
@@ -177,6 +179,36 @@ const writesOf = (deps: ServiceDeps, reread: (repo: string) => Promise<void>, nu
         },
     };
 };
+
+// GitHub's dependency alerts, a person's one answer for every repository they saw listed. Each is asked for by itself, so
+// one GitHub refuses leaves the rest switched on, and is said in its words.
+const scannersOf =
+    (deps: ServiceDeps, reread: (repos: readonly string[]) => void): Service[`scanners`] =>
+    async (verb, repos) => {
+        if (verb === `leave`) {
+            await deps.state.update((state) => ({ ...state, leftOff: [...new Set([...state.leftOff, ...repos])] }));
+            return;
+        }
+        const on: string[] = [];
+        const refusals: string[] = [];
+        for (const repo of repos) {
+            try {
+                await deps.daemon.alertsOn(repo);
+                on.push(repo);
+            } catch (error) {
+                refusals.push(`${repo}: ${errorMessage(error)}`);
+            }
+        }
+        // Gone from the question at once; the next round reads what GitHub found.
+        await deps.state.update((state) => ({
+            ...state,
+            repos: Object.fromEntries(Object.entries(state.repos).map(([name, repo]) => [name, on.includes(name) ? { ...repo, off: repo.off?.filter((kind) => kind === `code-scanning`) } : repo])),
+        }));
+        reread(on);
+        if (refusals.length > 0) {
+            throw new ActionRefused(refusals.join(`\n`));
+        }
+    };
 
 interface AgentDesk {
     readonly fix: Service[`fix`];
@@ -305,6 +337,12 @@ export const createService = (deps: ServiceDeps): Service => {
         },
         fix: desk.fix,
         ...writesOf(deps, round, nudge),
+        scanners: scannersOf(deps, (repos) => {
+            for (const repo of repos) {
+                alertsAskedAt.delete(repo);
+            }
+            nudge();
+        }),
         start: () => {
             periodic ??= startPeriodic({
                 warmupMs: FIRST_MS,

@@ -43,7 +43,10 @@
         "closedHere": "fermé d'ici",
         "blocked": "bloqué",
         "malware": "{count} alerte de malware | {count} alertes de malware",
+        "dependabot": "{count} paquet vulnérable | {count} paquets vulnérables",
         "codeScanning": "{count} alerte d’analyse de code | {count} alertes d’analyse de code",
+        "nextBatch": "prochain lot {when}",
+        "nextBatchSoon": "prochain lot dans quelques minutes",
         "fixedPushed": "corrigé dans {sha}, poussé",
         "fixedLocal": "corrigé dans {sha}, pas encore poussé",
         "assigned": "assigné à {who}",
@@ -144,5 +147,29 @@
         "noDescription": "Aucune description.",
         "comments": "{count} commentaire | {count} commentaires",
         "deleted": "un compte supprimé"
+    },
+    "package": {
+        "fixedIn": "corrigé dans {version}",
+        "noFix": "pas encore de version corrigée",
+        "dev": "développement seulement",
+        "more": "et {count} de plus"
+    },
+    "scanners": {
+        "off": "Les alertes Dependabot sont désactivées dans {count} dépôt. | Les alertes Dependabot sont désactivées dans {count} dépôts.",
+        "turnOn": "Activer",
+        "leaveOff": "Laisser désactivées",
+        "header": "Activer les alertes Dependabot ?",
+        "description": "GitHub vérifiera si les dépendances de ces dépôts ont des vulnérabilités connues ou contiennent un malware.",
+        "codeScanning": "L’analyse de code est aussi désactivée dans {count} d’entre eux. Elle consomme des minutes GitHub Actions : activez-la là-bas. | L’analyse de code est aussi désactivée dans {count} d’entre eux. Elle consomme des minutes GitHub Actions : activez-la là-bas.",
+        "on": {
+            "what": "Activation des alertes Dependabot",
+            "done": "Les alertes Dependabot sont activées dans {count} dépôt. | Les alertes Dependabot sont activées dans {count} dépôts.",
+            "failed": "Les alertes Dependabot n’ont pas pu être activées partout."
+        },
+        "leave": {
+            "what": "Les alertes Dependabot restent désactivées",
+            "done": "Les alertes Dependabot restent désactivées dans {count} dépôt. | Les alertes Dependabot restent désactivées dans {count} dépôts.",
+            "failed": "Impossible d’enregistrer ce choix."
+        }
     }
 }

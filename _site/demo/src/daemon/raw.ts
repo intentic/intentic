@@ -1,9 +1,8 @@
 import type { SandboxVitals } from "@intentic/sandbox-contract/netd/generated/browser-wire";
-import { type RawContext, type RawRoutes } from "@intentic/contract-serve";
+import type { RawContext, RawRoutes } from "@intentic/contract-serve";
 import { workspaceRoutes } from "./workspace/workspace.routes";
 import { workspaceRaw } from "./workspace/rawFile";
 import { repoAppsBackend } from "./workspace/graph";
-import { maintenanceBackend } from "./extensions/maintenance.backend";
 import { issuesBackend } from "./extensions/issues.backend";
 import { deploymentsBackend } from "./extensions/deployments.backend";
 import { pipelinesBackend } from "./board/ci.handler";
@@ -31,7 +30,7 @@ const documentBytes = (bytes: Uint8Array<ArrayBuffer>): Response =>
     new Response(bytes, { status: 200, headers: { "content-type": `application/vnd.openxmlformats-officedocument.wordprocessingml.document` } });
 
 // Every extension backend the demo stands in for, by method and path.
-const backends: Readonly<Record<string, (context: RawContext) => Response | Promise<Response>>> = { ...repoAppsBackend, ...maintenanceBackend, ...issuesBackend, ...visitorChatBackend, ...pipelinesBackend, ...productHealthBackend, ...forgeInboxBackend, ...networkBackend, ...deploymentsBackend };
+const backends: Readonly<Record<string, (context: RawContext) => Response | Promise<Response>>> = { ...repoAppsBackend, ...issuesBackend, ...visitorChatBackend, ...pipelinesBackend, ...productHealthBackend, ...forgeInboxBackend, ...networkBackend, ...deploymentsBackend };
 
 // The routes the daemon serves outside oRPC that the app reaches here, keyed as the contract declares them.
 export const raw = {

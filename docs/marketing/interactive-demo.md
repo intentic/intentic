@@ -112,7 +112,6 @@ Per surface, the routes it actually calls and what the fixture answers with:
 | Sessions window | `GET /sessions?query=` (searchable), `GET /sessions/{id}` | 12 conversations from 90 seconds to 6 days old |
 | Workspace | `GET /workspace/tree`, `/workspace/children`, `/workspace/file`, `/workspace/raw`, `POST /workspace/upload-diff`, `POST /workspace/upload`, `DELETE /workspace/entry`, `/git/repos`, `/git/changes`, `/git/{repo}/file-diff` | `acme-shop`: a `web` and an `api` repo over one flat path → content table, ~60 files, 5 dirty ones across both. Reads that miss answer "nothing there", writes land in the table, including a dropped folder, which the queue walks for real and uploads file by file |
 | Sandbox hub | `GET /info`, `/settings`, `/settings/savings`, `/system/usage`, `/secrets/inventory`, `/ports`, `/environment`, `/members`, `/extensions`, `/vpn` | a measured cleaner-savings report; the rest answer their empty shape, which is the truth about a recording |
-| Maintenance | `GET /chores`, `POST /chores/ledger`, `/chores/probe` | four probes per repo and the cheap signals behind them, chosen to produce one row of every state the book distinguishes: due, snoozed, clear, unmeasured, not-applicable. The ledger is real state (a snooze holds; a finished run promotes into a row); re-running a probe refuses |
 | Acceptance | `GET /workspace/children`, `/workspace/file`, `/workspace/raw`, `/panels`, `POST /workspace/upload` | five stories in two repos and one recorded run: a pass, a fail with a defect, a blocked story, and a fourth never tested. Its screenshots are the same storefront pages the browser view plays |
 | Documentation | `GET /workspace/children`, `/workspace/file` | `web` published (a map, a reading order, three pages, one marked stale because the fleet is editing that very directory) and `api` staged: the draft that lights the rail badge and the "nothing is in the repository until you publish it" banner |
 | Terminal | `GET /system/terminals` + the `/system/terminal` WebSocket | the featured turn's own tmux session, replaying its test run: xterm renders the ANSI for real |
@@ -168,7 +167,7 @@ would reload into the state the visitor just left.
 
 **`GET /panels` decides which of those rows a visitor can even reach.** It carries the per-repo facts every
 extension's `detect()` runs over, so a fixture that answered it with an empty list: as this one did at first:
-has no Documentation, Acceptance, Maintenance or Preview in the rail at all, and no way to tell that anything is
+has no Documentation, Acceptance or Preview in the rail at all, and no way to tell that anything is
 missing: an extension that detects nothing contributes nothing, silently. `web` ships a dev server and both
 repos carry `docs/user-stories`, which is the evidence those three areas activate on.
 

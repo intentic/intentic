@@ -43,7 +43,10 @@
         "closedHere": "von hier geschlossen",
         "blocked": "blockiert",
         "malware": "{count} Malware-Warnung | {count} Malware-Warnungen",
+        "dependabot": "{count} verwundbares Paket | {count} verwundbare Pakete",
         "codeScanning": "{count} Code-Scanning-Warnung | {count} Code-Scanning-Warnungen",
+        "nextBatch": "nächster Stapel {when}",
+        "nextBatchSoon": "nächster Stapel in wenigen Minuten",
         "fixedPushed": "behoben in {sha}, gepusht",
         "fixedLocal": "behoben in {sha}, noch nicht gepusht",
         "assigned": "zugewiesen an {who}",
@@ -144,5 +147,29 @@
         "noDescription": "Keine Beschreibung.",
         "comments": "{count} Kommentar | {count} Kommentare",
         "deleted": "ein gelöschtes Konto"
+    },
+    "package": {
+        "fixedIn": "behoben in {version}",
+        "noFix": "noch keine korrigierte Version",
+        "dev": "nur Entwicklung",
+        "more": "und {count} weitere"
+    },
+    "scanners": {
+        "off": "Dependabot-Warnungen sind in {count} Repository ausgeschaltet. | Dependabot-Warnungen sind in {count} Repositorys ausgeschaltet.",
+        "turnOn": "Einschalten",
+        "leaveOff": "Ausgeschaltet lassen",
+        "header": "Dependabot-Warnungen einschalten?",
+        "description": "GitHub prüft dann die Abhängigkeiten dieser Repositorys auf bekannte Schwachstellen und Malware.",
+        "codeScanning": "Auch Code-Scanning ist in {count} davon ausgeschaltet. Es verbraucht GitHub-Actions-Minuten, schalte es also dort ein. | Auch Code-Scanning ist in {count} davon ausgeschaltet. Es verbraucht GitHub-Actions-Minuten, schalte es also dort ein.",
+        "on": {
+            "what": "Dependabot-Warnungen werden eingeschaltet",
+            "done": "Dependabot-Warnungen sind in {count} Repository eingeschaltet. | Dependabot-Warnungen sind in {count} Repositorys eingeschaltet.",
+            "failed": "Dependabot-Warnungen ließen sich nicht überall einschalten."
+        },
+        "leave": {
+            "what": "Dependabot-Warnungen bleiben ausgeschaltet",
+            "done": "Dependabot-Warnungen bleiben in {count} Repository ausgeschaltet. | Dependabot-Warnungen bleiben in {count} Repositorys ausgeschaltet.",
+            "failed": "Das ließ sich nicht speichern."
+        }
     }
 }

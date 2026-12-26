@@ -123,7 +123,7 @@ const placeOf = async (roots: DevRoots, real: string): Promise<DevPlace | { read
     return place;
 };
 
-// The place in words, for a sentence: "extensions/maintenance", or "extensions/maintenance in conversation <id>".
+// The place in words, for a sentence: "extensions/deployments", or "extensions/deployments in conversation <id>".
 export const displayOf = (place: DevPlace): string => {
     const path = place.path === "" ? "the workspace root" : place.path;
     return place.conversation === undefined ? path : `${path} in conversation ${place.conversation}`;

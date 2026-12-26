@@ -341,13 +341,41 @@ describe("github's security alerts", () => {
         security_vulnerability: { severity: "critical", vulnerable_version_range: ">= 0" },
     };
 
-    it("reads the open malware and code scanning alerts, a rule with no security severity placed by its own", async () => {
+    const vulnerable = (number: number, more: object = {}) => ({
+        number,
+        html_url: `https://github.com/intentic/intentic/security/dependabot/${number}`,
+        dependency: { package: { ecosystem: "npm", name: "tar" }, manifest_path: "pnpm-lock.yaml", scope: "development" },
+        security_advisory: { summary: "tar can write outside its folder", classification: "general" },
+        security_vulnerability: { severity: "high", vulnerable_version_range: "< 7.5.4", first_patched_version: { identifier: "7.5.4" } },
+        ...more,
+    });
+    // GitHub's own words for a repository whose scanners are off, seen 2026-12-22.
+    const dependabotOff = Response.json({ message: "Dependabot alerts are disabled for this repository." }, { status: 403 });
+    const codeOff = Response.json({ message: "no analysis found" }, { status: 404 });
+
+    it("reads the open alerts of each list, a rule with no security severity placed by its own", async () => {
         const { client } = github({
             "GET /dependabot/alerts?classification=malware&state=open": [malware],
-            "GET /code-scanning/alerts?page=1&state=open": [scanned(1032), scanned(19, { security_severity_level: null, severity: "error" })],
+            "GET /dependabot/alerts?classification=general&state=open": [
+                vulnerable(161),
+                vulnerable(162, { dependency: { package: { name: "zod" }, scope: "runtime" }, security_vulnerability: { severity: "medium", vulnerable_version_range: "< 4.0.1", first_patched_version: null } }),
+            ],
+            "GET /code-scanning/alerts?state=open": [scanned(1032), scanned(19, { security_severity_level: null, severity: "error" })],
         });
-        expect(await client.alerts?.(GITHUB)).toEqual([
+        expect((await client.alerts?.(GITHUB))?.alerts).toEqual([
             { kind: "malware", number: 160, rule: "evil-pkg", severity: "critical", message: "Malware in evil-pkg (affected: >= 0)", path: "pnpm-lock.yaml", url: malware.html_url },
+            {
+                kind: "dependabot",
+                number: 161,
+                rule: "tar",
+                severity: "high",
+                message: "tar can write outside its folder",
+                path: "pnpm-lock.yaml",
+                fixedIn: "7.5.4",
+                dev: true,
+                url: "https://github.com/intentic/intentic/security/dependabot/161",
+            },
+            { kind: "dependabot", number: 162, rule: "zod", severity: "medium", message: "tar can write outside its folder (affected: < 4.0.1)", url: "https://github.com/intentic/intentic/security/dependabot/162" },
             {
                 kind: "code-scanning",
                 number: 1032,
@@ -363,20 +391,37 @@ describe("github's security alerts", () => {
     });
 
     it("reads on past a full page, so an alert already handed out is never taken for closed", async () => {
-        const { client } = github({
-            "GET /dependabot/alerts": [],
-            "GET /code-scanning/alerts?page=1&": Array.from({ length: 100 }, (_, index) => scanned(index + 1)),
-            "GET /code-scanning/alerts?page=2&": [scanned(101)],
+        // Dependabot refuses `page=`, so the next page is the one its `Link` header names, asked of the account's own API.
+        const page = (first: number, next?: string) =>
+            Response.json(
+                Array.from({ length: 100 }, (_, index) => vulnerable(first + index)),
+                next === undefined ? {} : { headers: { link: `<https://elsewhere.example/repositories/1/dependabot/alerts?classification=general&after=${next}>; rel="next", <https://api.github.com/x>; rel="first"` } },
+            );
+        const { client, asks } = github({
+            "GET /dependabot/alerts?classification=malware": [],
+            "GET /dependabot/alerts?classification=general&after=c2": page(101),
+            "GET /dependabot/alerts?classification=general": page(1, "c2"),
+            "GET /code-scanning/alerts": [],
         });
-        expect(await client.alerts?.(GITHUB)).toHaveLength(101);
+        expect((await client.alerts?.(GITHUB))?.alerts).toHaveLength(200);
+        expect(asks()).toContain("GET /dependabot/alerts?classification=general&after=c2");
     });
 
-    it("reads a scanner switched off as no alerts, and a token that may not read them as GitHub's refusal", async () => {
-        const off = github({
-            "GET /dependabot/alerts": Response.json({ message: "Dependabot alerts are disabled for this repository." }, { status: 403 }),
-            "GET /code-scanning/alerts": Response.json({ message: "no analysis found" }, { status: 404 }),
-        });
-        expect(await off.client.alerts?.(GITHUB)).toEqual([]);
+    it("says which scanners are switched off, but only where the account may switch them on", async () => {
+        const read = async (repository: object) =>
+            await github({ "GET /dependabot/alerts": dependabotOff, "GET /code-scanning/alerts": codeOff, "GET ": repository }).client.alerts?.(GITHUB);
+        expect(await read({ archived: false, permissions: { admin: true } })).toEqual({ alerts: [], off: ["malware", "dependabot", "code-scanning"] });
+        expect(await read({ archived: false, permissions: { admin: false } })).toEqual({ alerts: [] });
+        expect(await read({ archived: true, permissions: { admin: true } })).toEqual({ alerts: [] });
+    });
+
+    it("switches Dependabot's alerts on", async () => {
+        const { client, asks } = github({ "PUT /vulnerability-alerts": new Response(null, { status: 204 }) });
+        await client.alertsOn?.(GITHUB);
+        expect(asks()).toEqual(["PUT /vulnerability-alerts"]);
+    });
+
+    it("takes a token that may not read them for GitHub's refusal, not for a scanner switched off", async () => {
         const barred = github({ "GET /dependabot/alerts": Response.json({ message: "Resource not accessible by personal access token" }, { status: 403 }) });
         await expect(barred.client.alerts?.(GITHUB)).rejects.toThrow("Resource not accessible");
     });

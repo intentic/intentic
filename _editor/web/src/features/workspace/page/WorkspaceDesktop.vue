@@ -273,7 +273,7 @@ watch(
     { immediate: true },
 );
 
-// Repos a directory-surface extension serves (Git, Docs, Maintenance, Apps, UI); selecting one opens its management tab,
+// Repos a directory-surface extension serves (Git, Docs, Apps, UI); selecting one opens its management tab,
 // not an editor.
 const { panels } = usePanels();
 const { capabilities } = useCapabilities();

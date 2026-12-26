@@ -19,7 +19,7 @@ while hands-off (**Accept** for Land, **Back up** for Push). The table is in
 | **Inbox** (`/ext/inbox`) | problems found in the work, below |
 | **Asks** (`/ext/asks`) | everything waiting on a person's answer, below |
 | **Automations**, **Workflows** | what starts by itself (`automations-and-extensions.md`). Workflows is an extension that designs chains of steps |
-| Acceptance, Deployments, Maintenance, Documentation | extensions, there once installed |
+| Acceptance, Deployments, Documentation | extensions, there once installed |
 
 A tile that only signals (Messages, Apps, Inbox, Asks and the extensions') waits behind **More** until it has
 something to show. At the rail's foot: the **Connections** door, the terminal (developers) and **Browsers**: the agents'

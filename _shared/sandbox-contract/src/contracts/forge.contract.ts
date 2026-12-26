@@ -53,10 +53,20 @@ export const forgeContract = {
             path: "/forge/alerts",
             summary: "A repository's open security alerts",
             description:
-                "The malware alerts on its dependencies and the code scanning alerts on its default branch, asked of GitHub now. A repository whose scanners are switched off has none, and neither has one on GitLab.",
+                "The malware and vulnerability alerts on its dependencies and the code scanning alerts on its default branch, asked of GitHub now. A repository whose scanners are switched off has none, and says which are off; one on GitLab has none.",
         })
         .input(ForgeItemsParamSchema)
         .output(ForgeAlertsResponseSchema),
+    alertsOn: procedure
+        .route({
+            method: "POST",
+            path: "/forge/alerts/on",
+            summary: "Switch a repository's dependency alerts on",
+            description: "Has GitHub watch its dependencies for known vulnerabilities and malware, as the connected account, which must administer it. Refused for a repository on GitLab.",
+        })
+        .meta({ control: "never", panel: false })
+        .input(ForgeItemsParamSchema)
+        .output(OkSchema),
     comment: procedure
         .route({ method: "POST", path: "/forge/items/comment", summary: "Comment on an issue or pull request", description: "Posts a comment as the connected account." })
         .meta({ control: "never", panel: false })

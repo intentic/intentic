@@ -8,10 +8,12 @@ import { z } from "zod";
 
 const HostSchema = z.enum([`github`, `gitlab`]);
 
-// GitHub's two lists of security alerts, by the name each has in its address (`/security/<kind>`).
-export const AlertKindSchema = z.enum([`malware`, `code-scanning`]);
+// GitHub's three lists of security alerts, by the name each has in its address (`/security/<kind>`): `dependabot` is the
+// known vulnerabilities in what the lockfiles name.
+export const AlertKindSchema = z.enum([`malware`, `dependabot`, `code-scanning`]);
+export type AlertKind = z.infer<typeof AlertKindSchema>;
 
-// `malware` and `code-scanning` are a batch of those alerts under one agent (server/alerts.ts).
+// An alert kind is a batch of those alerts under one agent, or the ones waiting for the next batch (server/alerts.ts).
 export const ItemKindSchema = z.enum([`issue`, `pull`, ...AlertKindSchema.options]);
 
 // What an item asks of somebody, read off the forge (server/lanes.ts), before the agent on it is joined in:
@@ -85,13 +87,16 @@ export const AlertSchema = z.object({
     kind: AlertKindSchema,
     // Its number on its own list, which is not an issue's number.
     number: z.number().int().positive(),
-    // The scanner's rule, or for malware the package.
+    // The scanner's rule, or for a dependency the package.
     rule: z.string(),
     severity: z.enum([`critical`, `high`, `medium`, `low`]),
     // Shown as text, never markup: a scanner quotes what it found.
     message: z.string(),
     path: z.string().optional(),
     line: z.number().optional(),
+    // For a vulnerable package: the first version without it, and whether only development uses it.
+    fixedIn: z.string().optional(),
+    dev: z.boolean().optional(),
     url: z.string(),
 });
 export type Alert = z.infer<typeof AlertSchema>;
@@ -125,6 +130,8 @@ export const ItemSchema = z.object({
     pull: PullFactsSchema.optional(),
     // The alerts of a batch still open, worst first; only on a batch.
     alerts: z.array(AlertSchema).optional(),
+    // When the next batch is cut (ms), on the alerts that wait for it: they have no agent, and take none until then.
+    batchAt: z.number().optional(),
     lane: ItemLaneSchema,
     pipelines: PipelinesRunSchema.optional(),
     fixedBy: FixedBySchema.optional(),
@@ -147,6 +154,8 @@ export const RepoStateSchema = z.object({
     problem: z.string().optional(),
     // Why its security alerts could not be read, while its issues and pull requests could.
     alertsProblem: z.string().optional(),
+    // GitHub's lists switched off for it, which the connected account may switch on; none once the owner left them off.
+    off: z.array(AlertKindSchema).optional(),
     truncated: z.boolean(),
 });
 export type RepoState = z.infer<typeof RepoStateSchema>;
@@ -208,9 +217,17 @@ export const WriteRequestSchema = z.object({
 });
 export type WriteRequest = z.infer<typeof WriteRequestSchema>;
 
+// Which repositories a press on GitHub's dependency alerts is about: the ones the person saw listed.
+export const ScannersRequestSchema = z.object({ repos: z.array(z.string()).min(1) });
+export type ScannersRequest = z.infer<typeof ScannersRequestSchema>;
+// `on` has GitHub watch their dependencies; `leave` stops asking about them, for good.
+export const ScannersVerbSchema = z.enum([`on`, `leave`]);
+export type ScannersVerb = z.infer<typeof ScannersVerbSchema>;
+
 export const routes = {
     snapshot: `/snapshot`,
     refresh: `/refresh`,
+    scanners: (verb: ScannersVerb) => `/scanners/${verb}`,
     detail: (id: string) => `/items/${encodeURIComponent(id)}/detail`,
     item: (id: string, verb: ItemAction) => `/items/${encodeURIComponent(id)}/${verb}`,
 } as const;

@@ -106,17 +106,16 @@ export const INBOX_VIEW_ID = `inbox`;
 export const ASKS_VIEW_ID = `asks`;
 
 // Every tile here badges when it needs the owner, and lights while a run of its own is in flight; being
-// on the rail by lighting up costs them nothing. acceptance, deployments, maintenance and documentation (below) are LISTED
+// on the rail by lighting up costs them nothing. acceptance, deployments and documentation (below) are LISTED
 // first-party extensions, installed from the registry: their tiles are declared here so an install lands them in the
-// band a product decision put them in, not at the end of the column like an unlisted stranger. Deployments sits directly
-// above Maintenance, so the judge band reads down the road a change travels once CI has spoken.
+// band a product decision put them in, not at the end of the column like an unlisted stranger.
 const judge = (): RailGroup => ({
     id: `judge`,
     label: t(`views.registry.judge`),
     // Asks leads the band: nothing in it moves until a person answers. It lists what agents wait on too, which the Agents
     // tile counts; its own count is only what no other tile counts (features/asks/asksList.ts). It took the Approvals
     // tile's place on 2026-12-19; the Needs you tile led here from 2026-10-04 to 2026-10-12, with a count of its own.
-    items: [signal(ASKS_VIEW_ID), signal(`acceptance`), signal(`deployments`), signal(`maintenance`)],
+    items: [signal(ASKS_VIEW_ID), signal(`acceptance`), signal(`deployments`)],
 });
 // Authored once, then left alone. Automations never badges: a held wake is a card on the board, counted on Agents.
 // Workflows is a LISTED first-party extension like the judge band's (installed from the registry), declared here so an

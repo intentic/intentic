@@ -37,9 +37,9 @@ export const installedCopyOf = (file: string, bakedRoot: string | undefined): Co
 
 // What the note says about the copy; every field but the id is best-effort.
 interface CopyFacts {
-    // The manifest id, e.g. intentic.maintenance; the directory name when the manifest can't be read.
+    // The manifest id, e.g. intentic.deployments; the directory name when the manifest can't be read.
     readonly id: string;
-    // What `extension dev` takes: the manifest's own name, e.g. maintenance.
+    // What `extension dev` takes: the manifest's own name, e.g. deployments.
     readonly short: string;
     readonly url?: string | undefined;
     readonly ref?: string | undefined;

@@ -21,7 +21,7 @@ import { fixBase } from "./snapshot.js";
    listener, which the owner's floor for strangers holds. What the agent does is the press's own turn: an issue's fix waits
    on its branch for review, a pull request's review reports to the owner, and nothing is written on the forge. A batch of
    security alerts is about the default branch, which only writers push to, so it starts too; it is cut at most once a day
-   a repository, and malware at once (alerts.ts). */
+   a repository and kind, and malware at once (alerts.ts). What waits for the next batch starts nobody. */
 
 // The job its agents run as, this extension's own (`contributes.modelRoles`).
 export const FORGE_FIX = `forge-fix`;

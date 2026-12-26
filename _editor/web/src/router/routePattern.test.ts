@@ -61,7 +61,7 @@ describe(`routePatternOf`, () => {
 // a rail tile, a command.
 it(`knows the product's own words, and keeps an owner's out`, () => {
     const route = productRouteWords();
-    expect([`approvals`, `run`, `maintenance`, `saldeo`].map((value) => route[`ext`]?.(value))).toEqual([true, true, true, false]);
+    expect([`approvals`, `run`, `documentation`, `saldeo`].map((value) => route[`ext`]?.(value))).toEqual([true, true, true, false]);
     // `logs` is a page an extension of ours adds to the sandbox's settings.
     expect([`guardrails`, `profile`, `logs`, `acme`].map((value) => route[`tab`]?.(value))).toEqual([true, true, true, false]);
 

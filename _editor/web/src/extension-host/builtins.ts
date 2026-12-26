@@ -20,7 +20,7 @@ import * as viewers from "@intentic/ext-viewers";
 // Only the INCLUDED first-party set: a sandbox is not itself without these. They are the extensions
 // _extensions/delivery.json marks `image` whose package exports a module (tests/builtins.test.ts holds the list to it).
 // Those it marks `registry`, and the first-party ones in repositories of their own (acceptance, documentation, e-urzad,
-// maintenance, knowledge, deployments, issues, prawo, workflows), arrive blob-loaded like any install.
+// knowledge, deployments, issues, prawo, workflows), arrive blob-loaded like any install.
 
 // The package namespace of a compiled-in extension: an ExtensionModule that also exports the manifest the daemon lists
 // it under. Typed on the array below so a package that stops exporting one fails here.

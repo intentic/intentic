@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import { INK } from "./severity";
 import type { Alert } from "./wire";
 
 // What opens under a batch of security alerts: each one still open, worst first, linked to its page on GitHub. The
 // scanner's words, drawn as text.
 defineProps<{ alerts: readonly Alert[] }>();
 
-const INK = { critical: `text-danger`, high: `text-warning`, medium: `text-muted`, low: `text-subtle` } as const;
 const placeOf = (alert: Alert): string | undefined => (alert.line === undefined ? alert.path : `${alert.path}:${alert.line}`);
 </script>
 

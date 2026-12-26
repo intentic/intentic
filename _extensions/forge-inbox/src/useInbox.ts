@@ -9,6 +9,7 @@ import { host } from "./host";
 import { t } from "./i18n.js";
 import { attentionOf } from "./owed";
 import { post } from "./presses";
+import { unwatched } from "./scanners";
 import { handleOf } from "./sections";
 import { type Detail, type FixRequest, type FixResponse, type Item, routes, type Snapshot } from "./wire";
 
@@ -26,26 +27,28 @@ export const snapshotQuery = () => ({
     queryFn: (): Promise<Snapshot> => host().backend.json<Snapshot>(routes.snapshot),
 });
 
-// The items as the last read found them, on their own poll from activation: the tile's badge and the Inbox's rows read
-// them while the view is closed. Read fresh each time, so a press's refresh shows the agent it started.
-const { state: polled, start: startPoll, refresh: refreshPoll } = sandboxPoll<readonly Item[] | undefined>({
+// The board as the last read found it, on its own poll from activation: the tile's badge and the Inbox's rows read it
+// while the view is closed. Read fresh each time, so a press's refresh shows the agent it started.
+const { state: polled, start: startPoll, refresh: refreshPoll } = sandboxPoll<Snapshot | undefined>({
     host,
     everyMs: POLL_MS,
     initial: () => undefined,
-    read: async (api) => (await api.sandbox.fetch({ ...snapshotQuery(), staleTime: 0 })).items,
+    read: (api) => api.sandbox.fetch({ ...snapshotQuery(), staleTime: 0 }),
 });
 export { polled, refreshPoll, startPoll };
 
-// The badge: what the items owe the reader (owed.ts), never cleared by looking.
+// The badge: what the items owe the reader (owed.ts), and the one question about repositories nobody scans; never cleared
+// by looking.
 export const badge = (): ViewBadge | undefined => {
-    const attention = attentionOf(polled.value ?? []);
-    if (attention.owed === 0) {
+    const attention = attentionOf(polled.value?.items ?? []);
+    const owed = attention.owed + (unwatched(polled.value?.repos ?? []).length > 0 ? 1 : 0);
+    if (owed === 0) {
         return undefined;
     }
-    const tooltip = [t(`badge.owed`, { count: attention.owed }, attention.owed), attention.handled === 0 ? undefined : t(`badge.handled`, { count: attention.handled })]
+    const tooltip = [t(`badge.owed`, { count: owed }, owed), attention.handled === 0 ? undefined : t(`badge.handled`, { count: attention.handled })]
         .filter((part) => part !== undefined)
         .join(` · `);
-    return { count: attention.owed, tooltip, tone: attention.tone };
+    return { count: owed, tooltip, tone: attention.tone };
 };
 
 // The card the agents board draws while an agent is started on `item`, from its press until the agent's own card arrives.

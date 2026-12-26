@@ -286,33 +286,6 @@
                 }
             },
             {
-                "name": "intentic.maintenance",
-                "description": "Maintenance, the chore book as a first-class surface: what routine upkeep each repository is owed, the evidence that decided it, and the turn that does it",
-                "version": "1.0.0",
-                "kind": "extension",
-                "trust": "listed",
-                "securityReview": {
-                    "sha": "0683b85ac11a725102ac836be90256a6ed1aa27b",
-                    "url": "https://github.com/intentic/extension-maintenance.git",
-                    "policy": "intentic-internal-deterministic-v1",
-                    "reviewer": "intentic-deterministic-only",
-                    "reviewedAt": "2026-12-20T16:20:48.832Z",
-                    "runId": "50649366164",
-                    "deterministic": {
-                        "policy": "intentic-extension-deterministic-v1",
-                        "scanner": "trivy",
-                        "version": "0.72.0",
-                        "runId": "50649366164"
-                    }
-                },
-                "icon": "wrench",
-                "source": {
-                    "source": "github",
-                    "repo": "intentic/extension-maintenance",
-                    "sha": "0683b85ac11a725102ac836be90256a6ed1aa27b"
-                }
-            },
-            {
                 "name": "intentic.saldeo",
                 "description": "SaldeoSMART for the agent and the owner — match bank payments to open invoices, confirm, and have the agent mark them paid",
                 "version": "1.0.0",
@@ -554,17 +527,6 @@
                     "manifest": "ok",
                     "bundle": "ok",
                     "engines": "^2.0.0"
-                }
-            },
-            {
-                "name": "intentic.maintenance",
-                "stars": 0,
-                "pushedAt": "2026-12-20T14:36:21Z",
-                "checks": {
-                    "sha": "0683b85ac11a725102ac836be90256a6ed1aa27b",
-                    "manifest": "ok",
-                    "bundle": "ok",
-                    "engines": "^2.52.0"
                 }
             },
             {

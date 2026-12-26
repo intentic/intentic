@@ -2,7 +2,7 @@ import type { ViewRegistration } from "@intentic/extension-api";
 import type { ActiveExtension } from "../../../workbench/views/registry";
 import { directoryTabs } from "./directoryTabs";
 
-// The management panel is the only way in to a repository's git history, docs and maintenance, so which tabs it shows
+// The management panel is the only way in to a repository's git history, docs and dependencies, so which tabs it shows
 // and which one it opens on is the whole affordance: a wrong order silently buries one.
 
 const tab = (id: string, repo: string, surface: ViewRegistration[`surface`] = `directory`): ActiveExtension => ({

@@ -43,7 +43,10 @@
         "closedHere": "zamknięte stąd",
         "blocked": "zablokowane",
         "malware": "{count} alert o malware | {count} alerty o malware | {count} alertów o malware",
+        "dependabot": "{count} podatny pakiet | {count} podatne pakiety | {count} podatnych pakietów",
         "codeScanning": "{count} alert skanowania kodu | {count} alerty skanowania kodu | {count} alertów skanowania kodu",
+        "nextBatch": "następna partia {when}",
+        "nextBatchSoon": "następna partia za kilka minut",
         "fixedPushed": "naprawione w {sha}, wypchnięte",
         "fixedLocal": "naprawione w {sha}, jeszcze nie wypchnięte",
         "assigned": "przypisane do {who}",
@@ -144,5 +147,29 @@
         "noDescription": "Brak opisu.",
         "comments": "{count} komentarz | {count} komentarze | {count} komentarzy",
         "deleted": "usunięte konto"
+    },
+    "package": {
+        "fixedIn": "naprawione w {version}",
+        "noFix": "brak naprawionej wersji",
+        "dev": "tylko deweloperskie",
+        "more": "i {count} więcej"
+    },
+    "scanners": {
+        "off": "Alerty Dependabota są wyłączone w {count} repozytorium. | Alerty Dependabota są wyłączone w {count} repozytoriach. | Alerty Dependabota są wyłączone w {count} repozytoriach.",
+        "turnOn": "Włącz",
+        "leaveOff": "Zostaw wyłączone",
+        "header": "Włączyć alerty Dependabota?",
+        "description": "GitHub sprawdzi zależności tych repozytoriów pod kątem znanych podatności i malware.",
+        "codeScanning": "Skanowanie kodu też jest wyłączone w {count} z nich. Zużywa minuty GitHub Actions, więc włącz je tam. | Skanowanie kodu też jest wyłączone w {count} z nich. Zużywa minuty GitHub Actions, więc włącz je tam. | Skanowanie kodu też jest wyłączone w {count} z nich. Zużywa minuty GitHub Actions, więc włącz je tam.",
+        "on": {
+            "what": "Włączanie alertów Dependabota",
+            "done": "Alerty Dependabota są włączone w {count} repozytorium. | Alerty Dependabota są włączone w {count} repozytoriach. | Alerty Dependabota są włączone w {count} repozytoriach.",
+            "failed": "Nie wszędzie udało się włączyć alerty Dependabota."
+        },
+        "leave": {
+            "what": "Alerty Dependabota zostają wyłączone",
+            "done": "Alerty Dependabota zostają wyłączone w {count} repozytorium. | Alerty Dependabota zostają wyłączone w {count} repozytoriach. | Alerty Dependabota zostają wyłączone w {count} repozytoriach.",
+            "failed": "Nie udało się tego zapisać."
+        }
     }
 }

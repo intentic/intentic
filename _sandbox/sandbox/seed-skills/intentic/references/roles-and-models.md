@@ -150,8 +150,8 @@ is a default, though, and a model chosen for the turn wins.
   gone is stepped over. The sandbox's jobs are helpers (**Commit messages**, **Conversation titles**, **Safety judge**,
   **Loop verdicts**, **Hand-off summaries**, **Spoken replies**, **Left-open work**, **New chat routing**, **Subagent
   sizing**, **Images**) and runs (**Fixes**, **Approvals queue**, **Extension update reviews**, **Loop iterations**).
-  Extensions add theirs (`contributes.modelRoles`: **Pipeline fixes**, **Deployment fixes**, **Maintenance chores**,
-  **Refactors**, **Documentation runs**, **Acceptance runs**). A helper with no models does not run. A run with none
+  Extensions add theirs (`contributes.modelRoles`: **Pipeline fixes**, **Deployment fixes**,
+  **Issues, PRs and security alerts**, **Documentation runs**, **Acceptance runs**). A helper with no models does not run. A run with none
   opens on a connected provider. **Images** keeps only models that can draw (`make_image`): a signed-in provider that
   draws, or an image model on a connection (OpenRouter, any OpenAI-compatible server), used only while the rung holds it
   because each picture is paid for. Records ▸ Usage shows **Cost by job**.

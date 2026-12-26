@@ -68,7 +68,16 @@ export const createForgeRoutes = (services: Services, fetchFn: FetchFn = fetch) 
         })),
         items: i.items.handler(({ input }) => onRepo(input.repo, (client, project) => client.list(project))),
         item: i.item.handler(({ input }) => onRepo(input.repo, (client, project) => client.read(project, input.kind, input.number))),
-        alerts: i.alerts.handler(({ input }) => onRepo(input.repo, async (client, project) => ({ alerts: (await client.alerts?.(project)) ?? [] }))),
+        alerts: i.alerts.handler(({ input }) => onRepo(input.repo, async (client, project) => (await client.alerts?.(project)) ?? { alerts: [] })),
+        alertsOn: i.alertsOn.handler(async ({ input }) => {
+            await onRepo(input.repo, async (client, project) => {
+                if (client.alertsOn === undefined) {
+                    throw new Error("GitLab keeps no dependency alerts to switch on here");
+                }
+                await client.alertsOn(project);
+            });
+            return { ok: true as const };
+        }),
         comment: i.comment.handler(async ({ input }) => {
             await onRepo(input.repo, (client, project) => client.comment(project, input.kind, input.number, input.body));
             return { ok: true as const };

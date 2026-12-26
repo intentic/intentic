@@ -27,7 +27,6 @@ const LINES = {
     "intentic.issues": "An inbox for the bugs your users report",
     "intentic.knowledge": "People, projects and decisions your agents look up",
     "intentic.logs": "Terminal captures, run logs and the daemon log in one place",
-    "intentic.maintenance": "Each repository's routine upkeep, decided from evidence and done by agents",
     "intentic.prawo": "Polish statutes and court rulings for your agent, with citations",
     "intentic.saldeo": "Match bank payments to open invoices in SaldeoSMART",
     "intentic.windows-apps": "Windows apps and games through Wine, Proton or a Windows VM",

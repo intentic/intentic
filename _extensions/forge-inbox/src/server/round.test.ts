@@ -49,13 +49,14 @@ test(`an item just closed from here and still listed open is the forge being beh
 
 test(`the last alerts read stand through a round that did not ask, or was refused, saying why until a read goes through`, () => {
     const both = [`intentic:issue:72`, `intentic:code-scanning:1027`];
-    const first = keptRead(freshState(), repo, read([anIssue()], { alerts: [anAlert()] }), NOW).state;
+    const first = keptRead(freshState(), repo, read([anIssue()], { alerts: [anAlert()], off: [`dependabot`] }), NOW).state;
     const refused = keptRead(first, repo, read([anIssue()], { alertsProblem: `403` }), NOW + 1).state;
     const unasked = keptRead(refused, repo, read([anIssue()]), NOW + 2).state;
     expect([listed(first), listed(refused), listed(unasked)]).toEqual([both, both, both]);
-    expect(unasked.repos[`intentic`]?.alertsProblem).toBe(`403`);
+    expect(unasked.repos[`intentic`]).toMatchObject({ alertsProblem: `403`, off: [`dependabot`] });
     const settled = keptRead(unasked, repo, read([anIssue()], { alerts: [] }), NOW + 3).state;
     expect(settled.repos[`intentic`]?.alertsProblem).toBeUndefined();
+    expect(settled.repos[`intentic`]?.off).toBeUndefined();
     expect(listed(settled)).toEqual([`intentic:issue:72`]);
 });
 

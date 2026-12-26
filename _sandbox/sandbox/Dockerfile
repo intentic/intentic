@@ -340,7 +340,7 @@ COPY _extensions/microsoft-365/intentic-extension.json /opt/extensions/microsoft
 # (image and web bundle built from different commits), and a module with no manifest shows as "unlisted".
 #
 # Only the INCLUDED set is here: the work loop, the windows onto engines the daemon runs regardless, and the
-# data packs above. acceptance, documentation, e-urzad, maintenance, knowledge, deployments, issues, prawo and workflows are first-party
+# data packs above. acceptance, documentation, e-urzad, knowledge, deployments, issues, prawo and workflows are first-party
 # too, but a sandbox is itself without them, so they are listed in the registry and installed from Extensions →
 # Browse (each is its own repository, intentic/extension-<name>); nothing of theirs is baked. network, repo-apps,
 # visitor-chat and whatsapp left this image on 2026-12-14 the same way; their source is in _extensions, marked `registry`.

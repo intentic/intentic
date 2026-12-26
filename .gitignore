@@ -87,11 +87,6 @@ Thumbs.db
 # the process died between the two — at which point it is a stray file to overwrite, not a change to review.
 .intentic-head.vitest.config.mts
 
-# Stryker's sandbox and incremental state, behind the `test-strength` chore. Configured to /tmp in
-# stryker.conf.mjs; named here as well because a run given no config writes them into the repo.
-/.stryker-tmp
-/reports/mutation
-
 # intentic dogfood / demo (local only): when this repo is itself opened as a workspace, the daemon writes its
 # config, records and caches here. `checks.json` and `run.json` are the exceptions and are ours to commit — this
 # repository telling any sandbox what to run on it (rules/repo-checks.ts) and what it can run on the owner's computers

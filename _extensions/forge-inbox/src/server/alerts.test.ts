@@ -1,5 +1,5 @@
 import { anAlert, DAY, NOW } from "../item.testing.js";
-import type { RepoState } from "../wire.js";
+import type { Alert, RepoState } from "../wire.js";
 import { batched, batchItems } from "./alerts.js";
 
 /* When GitHub's security alerts become an agent's work, and how many at a time. */
@@ -49,4 +49,23 @@ test(`a batch is one item: its open alerts worst first, its id kept as they clos
     expect(shown(alerts)).toEqual([[`intentic:code-scanning:3`, [`fix`], [2, 1, 3]]]);
     expect(shown(alerts.slice(0, 1))).toEqual([[`intentic:code-scanning:3`, [`fix`], [1]]]);
     expect(shown([])).toEqual([]);
+});
+
+test(`vulnerable packages go out by package, twenty a day, each with all of its alerts`, () => {
+    const advisory = (number: number, rule: string, severity: Alert[`severity`] = `low`) => anAlert({ kind: `dependabot`, number, rule, severity });
+    const lone = Array.from({ length: 21 }, (_, index) => advisory(100 + index, `pkg-${index + 10}`));
+    // tar's worst alert is critical, so its milder one goes out with it, ahead of every other package.
+    const open = [...lone, advisory(1, `tar`), advisory(2, `tar`, `critical`), advisory(3, `tar`)];
+    const batches = batched({}, `intentic`, open, NOW);
+    expect(numbersOf(batches)).toEqual([[2, 1, 3, ...lone.slice(0, 19).map((alert) => alert.number)]]);
+    expect(batchItems(batches, repo, open)[0]?.title).toBe(`tar, pkg-10, pkg-11 +17`);
+});
+
+test(`what waits for the next batch is an item of its own, with no press, until it is cut`, () => {
+    const batches = batched({}, `intentic`, many(1), NOW);
+    const shown = (now: number): readonly (readonly unknown[])[] =>
+        batchItems(batched(batches, `intentic`, many(3), now), repo, many(3)).map((item) => [item.id, item.lane, item.actions, item.alerts?.map((alert) => alert.number), item.batchAt]);
+    const cut = [`intentic:code-scanning:1`, `fix`, [`fix`], [1], undefined];
+    expect(shown(NOW + HOUR)).toEqual([cut, [`intentic:code-scanning:waiting`, `others`, [], [2, 3], NOW + DAY]]);
+    expect(shown(NOW + DAY)).toEqual([cut, [`intentic:code-scanning:3`, `fix`, [`fix`], [2, 3], undefined]]);
 });

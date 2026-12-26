@@ -26,7 +26,7 @@ import { windowRole } from "../lib/windows/windowRole";
 
 // A POPPED-OUT PANEL'S WINDOW RUNS ITS PANEL, NOT A SECOND APP. People keep the chat in a window of its own beside the
 // main one, both visible, and this runtime ran in full in each: the background loader warmed the board, the changes,
-// every extension's view (the maintenance report among them, the daemon's slowest read) in a window that draws none of
+// every extension's view (the daemon's slowest reads among them) in a window that draws none of
 // them, and the restart, update and drafting notices were watched twice for one reader. The main window keeps those
 // (the registry runs `session` runners there alone); a floating one keeps the live connection and presence (its own idle
 // signal). Decided by address at load (lib/windows/windowRole.ts): this runtime starts before the floating route has

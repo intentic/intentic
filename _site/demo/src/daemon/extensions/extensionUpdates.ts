@@ -97,9 +97,9 @@ const seed = (): void => {
     }
     // The other shape an offer takes: new code under the version string it already carries, told apart by its commit, and
     // one power that is a sentence rather than a route.
-    const recommitted = rows.find((extension) => extension.id === `intentic.maintenance`);
+    const recommitted = rows.find((extension) => extension.id === `intentic.documentation`);
     if (recommitted !== undefined) {
-        const addsPowers = [`its backend checks "Maintenance chore" watches for the sandbox's automations`];
+        const addsPowers = [`its backend checks "Stale page" watches for the sandbox's automations`];
         const update: ExtensionUpdate = {
             ref: `b02f9157ce4d0a83b6f1e29c57d8043ab91e6f2c`,
             version: recommitted.manifest.version,

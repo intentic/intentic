@@ -23,10 +23,12 @@ const StateSchema = z.object({
     closed: z.record(z.string(), ItemSchema).default({}),
     // The batches GitHub's security alerts were cut into (alerts.ts), by item id: when, and the alerts in each.
     batches: z.record(z.string(), z.object({ repo: z.string(), kind: AlertKindSchema, at: z.number(), alerts: z.array(z.number()) })).default({}),
+    // Repositories whose dependency alerts are off on GitHub and stay so, on a person's word: never asked about again.
+    leftOff: z.array(z.string()).default([]),
 });
 export type State = z.infer<typeof StateSchema>;
 
-export const freshState = (): State => ({ repos: {}, items: {}, seen: {}, failing: {}, woken: {}, closed: {}, batches: {} });
+export const freshState = (): State => ({ repos: {}, items: {}, seen: {}, failing: {}, woken: {}, closed: {}, batches: {}, leftOff: [] });
 
 export type StateDocument = ServerDocument<State>;
 

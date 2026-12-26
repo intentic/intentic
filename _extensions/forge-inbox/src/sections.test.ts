@@ -1,7 +1,13 @@
-import { anAgent, anIssue, aPull, DAY, NOW } from "./item.testing.js";
-import { descriptionOf, repoGroupsOf, sectionsOf, telling } from "./sections.js";
+import { extensionIdOf } from "@intentic/extension-manifest";
+import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
+import { messages } from "./i18n.js";
+import { aBatch, anAgent, anAlert, anIssue, aPull, DAY, NOW } from "./item.testing.js";
+import { manifest } from "./manifest.js";
+import { descriptionOf, packagesOf, repoGroupsOf, sectionsOf, telling } from "./sections.js";
 
-/* The order a reader sees: sections by what they owe, repositories by how much. */
+/* The order a reader sees: sections by what they owe, repositories by how much; and what a batch of alerts reads as. */
+
+await registerExtensionMessages(extensionIdOf(manifest), messages);
 
 test(`sections come in the order they owe a decision, what needs nobody last, the latest moved first in each`, () => {
     const items = [
@@ -48,4 +54,23 @@ test(`a label every item in view wears is dropped, once there are enough to tell
 test(`a row's line starts with the number as its forge writes it, and ends with the labels worth reading`, () => {
     expect(descriptionOf(anIssue(), NOW, [`bug`])).toMatch(/^#72 · someone · .+ · bug$/u);
     expect(descriptionOf(aPull({ host: `gitlab` }), NOW)).toMatch(/^!71 · /u);
+});
+
+test(`vulnerable packages read one line a package: its worst alert, and the version that settles all of them`, () => {
+    const advisory = (rule: string, number: number, fixedIn: string | undefined, dev?: boolean) =>
+        anAlert({ kind: `dependabot`, rule, number, fixedIn, dev, path: `pnpm-lock.yaml` });
+    const alerts = [
+        advisory(`tar`, 1, `7.5.9`, true),
+        advisory(`tar`, 2, `7.5.10`, true),
+        advisory(`zod`, 3, `3.22.3`),
+        advisory(`zod`, 4, undefined),
+    ];
+    expect(packagesOf(alerts).map((one) => [one.name, one.worst.number, one.more, one.paths, one.fixedIn, one.dev])).toEqual([
+        [`tar`, 1, 1, [`pnpm-lock.yaml`], `7.5.10`, true],
+        [`zod`, 3, 1, [`pnpm-lock.yaml`], undefined, false],
+    ]);
+    const batch = aBatch({ kind: `dependabot`, alerts, author: undefined });
+    expect(descriptionOf(batch, NOW)).toBe(`2 vulnerable packages · 1d ago`);
+    expect(descriptionOf({ ...batch, lane: `others`, batchAt: NOW + DAY }, NOW)).toMatch(/^2 vulnerable packages · next batch \w+/u);
+    expect(descriptionOf({ ...batch, lane: `others`, batchAt: NOW }, NOW)).toBe(`2 vulnerable packages · next batch in a few minutes`);
 });

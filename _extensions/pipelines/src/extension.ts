@@ -27,8 +27,7 @@ export const activate = (api: IntenticApi, context: ExtensionContext): void => {
                 forgeConnected(capabilities)
                     ? /* `bolt`, not `sitemap`. A CI pipeline IS a job graph, so `sitemap` was the apt glyph, but
                        * Workflows is a fan-out of agents and has the better claim on a tree, and two tiles sharing
-                       * a silhouette in a 44px column is worse than either being slightly less apt (the argument
-                       * ext-maintenance already made against `list-check`). A bolt says "this fires on its own and
+                       * a silhouette in a 44px column is worse than either being slightly less apt. A bolt says "this fires on its own and
                        * either lands or doesn't", which is the whole of what the tile reports. */
                       [{ key: `pipelines`, title: t(`extension.pipelines`), icon: `bolt` }]
                     : [],

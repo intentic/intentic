@@ -134,11 +134,11 @@ export const automationCatalog = async (services: ExtensionHost): Promise<Automa
     const installed = await installedExtensions(services);
     const kinds = declaredKindsOf(installed);
     const sources: TriggerSource[] = [...CORE_TRIGGER_SOURCES];
-    // (2026-11-26) Every template is an extension's (`contributes.automationTemplates`), offered while it is on: the code
-    // chores, the agent-work review and the dreaming session the maintenance extension's, failing CI the pipelines
-    // extension's, the release watches and the linked-sandboxes digest the connectors extension's, a page watch the
-    // automations extension's, bug reports the issues extension's and the Visitor chat the visitor-chat extension's
-    // (each with its source, since their moves). The daemon's own sources (CI, s2s, phone) offer none.
+    // (2026-11-26) Every template is an extension's (`contributes.automationTemplates`), offered while it is on: a page
+    // watch, the code chores, the agent-work review and the dreaming session the automations extension's, failing CI the
+    // pipelines extension's, the release watches and the linked-sandboxes digest the connectors extension's, bug reports
+    // the issues extension's and the Visitor chat the visitor-chat extension's (each with its source, since their moves).
+    // The daemon's own sources (CI, s2s, phone) offer none.
     const templates: AutomationTemplate[] = [];
     const providers = new Set(sources.map((source) => source.provider));
     const ids = new Set<string>();

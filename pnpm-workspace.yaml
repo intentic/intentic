@@ -158,12 +158,6 @@ overrides:
   # which glob 14 still exports from its CommonJS entry. 14.0.6 is the floor: below it `ignore` patterns skip
   # the braceExpandMax limit `pattern` gets (GHSA-qxr8-q827-836c).
   "archiver-utils>glob": 14.0.7
-  # @stryker-mutator/core pins minimatch ~10.2.4, and the globParts amplification in firstPhasePreProcess covers
-  # every release below 11.0.1 (GHSA-g3hv-75wg-m249) with no 10.x backport. Core imports only the named
-  # `minimatch` and `Minimatch` exports, which 11 keeps. 11.0.8 is the floor: 11.0.0-11.0.6 compile long
-  # wildcard patterns in quadratic time and everything through 11.0.7 has an escape() that does not round-trip
-  # (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4). glob 14.0.7's ^11.0.5 dedupes onto this copy.
-  "@stryker-mutator/core>minimatch": 11.0.10
 
 # 1440 IS ALSO PNPM'S OWN DEFAULT, and stating it is not redundant: `minimumReleaseAgeStrict` defaults to true
 # only when the age is set explicitly, false when it is inherited. So the pair below is today's behaviour
@@ -327,11 +321,6 @@ catalog:
     "@slack/socket-mode": 3.1.0
     "@slack/web-api": 8.2.0
     "@stricli/core": 1.3.0
-    # Types for stryker.conf.mjs's options, held to core's own version.
-    "@stryker-mutator/api": 10.0.0
-    # Mutation testing, behind the `test-strength` chore and opted into by stryker.conf.mjs at the repo root. A real
-    # dependency rather than `pnpm dlx`: under dlx Stryker resolves its plugins from the working directory and finds none.
-    "@stryker-mutator/core": 10.0.0
     "@tailwindcss/vite": 4.3.5
     "@tanstack/query-persist-client-core": 5.104.5
     "@tanstack/vue-query": 5.104.5

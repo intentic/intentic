@@ -128,7 +128,7 @@ const installedFromRepos = (): Omit<ExtensionSummary, "enabled">[] => (deskEditi
 const compiledExtensions = (): Omit<ExtensionSummary, "enabled">[] =>
     [...builtinModules].map(([id, module]) => ({ id, manifest: module.manifest, commit: `demo`, source: `builtin` }));
 
-// The LISTED first-party extensions (acceptance, documentation, maintenance, deployments, issues), vendored
+// The LISTED first-party extensions (acceptance, documentation, deployments, issues, workflows), vendored
 // at the registry's pinned commits by scripts/sync-extensions.mjs and read here exactly as an installed checkout: the
 // manifest is the row, the bundle is what `GET /extensions/{id}/bundle` serves. A pin the sync has not fetched yet is
 // simply not installed in this recording.

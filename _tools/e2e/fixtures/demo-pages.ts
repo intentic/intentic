@@ -26,7 +26,7 @@ const SETTINGS_TABS = [
     `data-protection`,
     `activity`,
 ] as const;
-const EXTENSION_VIEWS = [`approvals`, `workflows`, `pipelines`, `maintenance`, `documentation`] as const;
+const EXTENSION_VIEWS = [`approvals`, `workflows`, `pipelines`, `documentation`] as const;
 
 /** Every screen the rail, the hub and the palette reach, the settings' sections included, each inside the demo's sandbox but Home. */
 export const DEMO_SCREENS: readonly string[] = [

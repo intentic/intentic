@@ -71,9 +71,8 @@ const runFrame = (event: DomainEventMap["run.settled"]): ExtensionEvent => ({
     closing: event.closing.slice(0, EXTENSION_RUN_CLOSING_MAX),
 });
 
-// Whether any agent turn runs in the sandbox, told to `send` now and again each time it flips; answers the stop. The
-// question the maintenance extension's probe sweep asks before it measures anything (its src/server/probe-runner.ts),
-// which the daemon asked itself while the sweep was its own.
+// Whether any agent turn runs in the sandbox, told to `send` now and again each time it flips; answers the stop. For an
+// extension that would measure something heavy, and waits until no agent is at work.
 const watchActivity = (services: Pick<Services, "conversations" | "events">, send: (live: boolean) => void): (() => void) => {
     const live = (): boolean => services.conversations.liveSessionIds().length > 0;
     let told = live();

@@ -1,9 +1,8 @@
 // maintenance: the standing evidence a chore is decided from
 import { z } from "zod";
-// FROZEN (2026-11-26): the maintenance extension's backend measures and serves this evidence now (its
-// src/chores/schema.ts), and the daemon's GET /chores, POST /chores/probe and POST /chores/ledger are gone. Only the
-// demo's stand-in for that backend still reads the shapes (_site/demo/src/fixture/chores.ts); taking them out narrows
-// contract.lock.json, which a landing has to declare. The extension-readiness schemas at the bottom stay: the extensions
+// FROZEN (2026-11-26): the daemon's GET /chores, POST /chores/probe and POST /chores/ledger went to the Maintenance
+// extension, and that extension was removed on 2026-12-26, so nothing here reads these shapes. They stay until extension
+// API 3.0.0: taking them out narrows contract.lock.json, which a landing has to declare. The extension-readiness schemas at the bottom stay: the extensions
 // contract reads them.
 
 export const PROBE_IDS = ["outdated", "audit", "knip", "jscpd", "ui", "bundle", "mutation"] as const;

@@ -1,11 +1,11 @@
 import type { ExtensionServerApi } from "@intentic/extension-api";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
-import type { Alert, Item } from "../wire.js";
+import type { Alert, AlertKind, Item } from "../wire.js";
 
 /* WHAT THE BACKEND ASKS THE DAEMON, each route declared in the manifest's `permissions.daemon`: the forges' issues and
    pull requests and GitHub's security alerts through the core's connected accounts (GET /forge/repos, POST
-   /forge/items…), the runs the Pipelines board shows (GET /ci/runs) and the conversations its agents run in. Everything
+   /forge/items…, /forge/alerts…), the runs the Pipelines board shows (GET /ci/runs) and the conversations its agents run in. Everything
    else reads the daemon through this alone, save the agents it puts on items (`api.problems`), so a test stands one in. */
 
 type Rpc = ExtensionServerApi["daemon"]["rpc"];
@@ -39,8 +39,10 @@ export interface ForgeDaemon {
     readonly repos: () => Promise<readonly ForgeRepo[]>;
     readonly items: (repo: string) => Promise<ForgeItems>;
     readonly item: (ref: ItemRef) => Promise<ForgeItem>;
-    // A repository's open malware and code scanning alerts.
-    readonly alerts: (repo: string) => Promise<readonly Alert[]>;
+    // A repository's open security alerts, and which of GitHub's lists are switched off for it.
+    readonly alerts: (repo: string) => Promise<{ readonly alerts: readonly Alert[]; readonly off?: AlertKind[] | undefined }>;
+    // Has GitHub watch a repository's dependencies.
+    readonly alertsOn: (repo: string) => Promise<void>;
     readonly comment: (ref: ItemRef, body: string) => Promise<void>;
     readonly close: (ref: ItemRef, comment: string | undefined) => Promise<void>;
     readonly reopen: (ref: ItemRef) => Promise<void>;
@@ -56,7 +58,10 @@ export const daemonOf = ({ rpc }: Pick<ExtensionServerApi["daemon"], "rpc">): Fo
     repos: async () => (await rpc.forge.repos()).repos,
     items: (repo) => rpc.forge.items({ repo }),
     item: (ref) => rpc.forge.item(ref),
-    alerts: async (repo) => (await rpc.forge.alerts({ repo })).alerts,
+    alerts: (repo) => rpc.forge.alerts({ repo }),
+    alertsOn: async (repo) => {
+        await rpc.forge.alertsOn({ repo });
+    },
     comment: async (ref, body) => {
         await rpc.forge.comment({ ...ref, body });
     },

@@ -75,8 +75,7 @@ test("an essential extension cannot be switched off, reads enabled over a stale 
     await writeFile(join(workspace.root, ".intentic/config/extension-enablement.json"), JSON.stringify({ "intentic.automations": false }));
 
     const rows = (await client.extensions.list()).extensions;
-    // The only one: maintenance and workflows are listed rather than baked, maintenance's probe sweep follows its own
-    // switch, and a workflow run is stopped from the agents board.
+    // The only one: workflows is listed rather than baked, and a workflow run is stopped from the agents board.
     expect(rows.filter((extension) => extension.essential === true)).toMatchObject([{ id: "intentic.automations", enabled: true }]);
 
     expect(await errorCode(client.extensions.setEnabled({ id: "intentic.automations", enabled: false }))).toBe("BAD_REQUEST");

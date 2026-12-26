@@ -15,7 +15,7 @@ import type { Service } from "./service.js";
 
 const ItemsArgsSchema = z.object({
     repo: z.string().optional().describe(`Only this repository, by its folder in the workspace.`),
-    kind: ItemKindSchema.optional().describe(`Only issues (\`issue\`), pull requests (\`pull\`), malware alerts (\`malware\`) or code scanning alerts (\`code-scanning\`).`),
+    kind: ItemKindSchema.optional().describe(`Only issues (\`issue\`), pull requests (\`pull\`), malware alerts (\`malware\`), vulnerable packages (\`dependabot\`) or code scanning alerts (\`code-scanning\`).`),
     owed: z.boolean().optional().describe(`Only what asks the owner for something now (true), as the board's badge counts it.`),
     // The inbox server's filter (2026-12-19): a repository, as `repo` names it.
     where: z.string().optional().describe(`Only this repository; the same as \`repo\`.`),
@@ -26,7 +26,7 @@ const BriefArgsSchema = z.object({ id: z.string().describe(`An item's id, as \`i
 const itemLine = (item: Item): string => {
     const owes = owedOf(item);
     if (item.alerts !== undefined) {
-        return `- ${alertsWords(item, item.alerts)} in ${item.repo}: ${item.title} (worst ${item.alerts[0]?.severity ?? `unknown`}${owes === undefined ? `` : `, owed: ${owes}`})${item.agent === undefined ? `` : ` · agent ${item.agent.conversationId}: ${item.agent.label}`} · id ${item.id} · ${item.url}`;
+        return `- ${alertsWords(item, item.alerts)} in ${item.repo}: ${item.title} (worst ${item.alerts[0]?.severity ?? `unknown`}${owes === undefined ? `` : `, owed: ${owes}`}${item.batchAt === undefined ? `` : `, waiting for the next batch at ${new Date(item.batchAt).toISOString()}`})${item.agent === undefined ? `` : ` · agent ${item.agent.conversationId}: ${item.agent.label}`} · id ${item.id} · ${item.url}`;
     }
     const pull = item.pull === undefined ? `` : ` · ${item.pull.draft ? `draft, ` : ``}checks ${item.pull.checks}, into ${item.pull.base}`;
     const agent = item.agent === undefined ? `` : ` · agent ${item.agent.conversationId}: ${item.agent.label}`;
@@ -51,7 +51,7 @@ export const toolsOf = (service: Service, now: () => number): readonly ToolDefin
             const items = snapshot.items.filter(
                 (item) => (scope === undefined || item.repo === scope) && (input.kind === undefined || item.kind === input.kind) && (input.owed !== true || owedOf(item) !== undefined),
             );
-            const read = snapshot.repos.map((repo) => `${repo.repo} (${repo.project} on ${repo.host}) read ${repo.polledAt === undefined ? `never` : new Date(repo.polledAt).toISOString()}${repo.problem === undefined ? `` : `; could not read: ${repo.problem}`}${repo.truncated ? `; more are open than one read lists` : ``}${repo.alertsProblem === undefined ? `` : `; could not read its security alerts: ${repo.alertsProblem}`}`);
+            const read = snapshot.repos.map((repo) => `${repo.repo} (${repo.project} on ${repo.host}) read ${repo.polledAt === undefined ? `never` : new Date(repo.polledAt).toISOString()}${repo.problem === undefined ? `` : `; could not read: ${repo.problem}`}${repo.truncated ? `; more are open than one read lists` : ``}${repo.alertsProblem === undefined ? `` : `; could not read its security alerts: ${repo.alertsProblem}`}${repo.off === undefined || repo.off.length === 0 ? `` : `; switched off on GitHub: ${repo.off.join(`, `)} alerts`}`);
             return [`Repositories: ${read.join(` · `)}`, items.length === 0 ? `Nothing open.` : items.map(itemLine).join(`\n`)].join(`\n\n`);
         },
     },

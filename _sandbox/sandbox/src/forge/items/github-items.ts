@@ -5,7 +5,7 @@ import { opt } from "../../opt.js";
 import { type FetchFn, githubHeaders, json, posted } from "../http.js";
 import type { ForgeProject } from "../projects.js";
 import { refusalOf, throwOn } from "../refusals.js";
-import { githubAlerts } from "./github-alerts.js";
+import { githubAlerts, switchOnGithubAlerts } from "./github-alerts.js";
 import { whileStill } from "./github-still.js";
 import { type ForgeItemsClient, ITEMS_READ, type MergeAsk } from "./items-client.js";
 
@@ -239,6 +239,7 @@ export const githubItems = (fetchFn: FetchFn): ForgeItemsClient => {
             return { state: pull.merged === true ? "merged" : pull.state === "open" ? "open" : "closed", body: pull.body ?? "", comments, diff };
         },
         alerts: (project) => githubAlerts(fetchFn, project),
+        alertsOn: (project) => switchOnGithubAlerts(fetchFn, project),
         comment: (project, _kind, number, body) => send(project, "POST", `/issues/${number}/comments`, { body }, "GitHub refused the comment"),
         close: async (project, kind, number, comment) => {
             if (comment !== undefined) {

@@ -19,7 +19,6 @@ import { acceptanceFiles } from "./acceptance";
 import { PRICING_SHOT, PRICING_SHOT_PATH, SUPPORT_SWEEP_PATH, SUPPORT_SWEEP_SHOT } from "./browserShots";
 import { BRIEF, BRIEF_PATH } from "./home/research";
 import { CHECKOUT_SHOT, CHECKOUT_SHOT_PATH, SHIPPING_AFTER, SHIPPING_PATH } from "./home/shop";
-import { choreFiles } from "./chores";
 import { DESK_AGENT_DELTAS, DESK_CHANGES, DESK_DIFFS, DESK_ORIGIN_AGENTS, DESK_REPOS, DESK_SOURCES, deskSessions } from "./desk";
 import { HANDOVER_CHANGE, HANDOVER_CHANGE_PATH, HANDOVER_DOCX, HANDOVER_PATH } from "./document";
 import { documentationFiles } from "./docs";
@@ -723,7 +722,7 @@ const FILES = new Map<string, string | number>(
         ? []
         : deskEdition
           ? DESK_SOURCES
-          : [...SOURCES, ...memoryFiles(), ...noteFiles(), ...acceptanceFiles(RECORDED_AT), ...documentationFiles(RECORDED_AT), ...choreFiles(RECORDED_AT)],
+          : [...SOURCES, ...memoryFiles(), ...noteFiles(), ...acceptanceFiles(RECORDED_AT), ...documentationFiles(RECORDED_AT)],
 );
 
 // Daemon's ignore scope; node_modules stays listed since a tree without it looks uninstalled.

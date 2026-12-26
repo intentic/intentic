@@ -80,6 +80,7 @@ export const cooledItems = (client: ForgeItemsClient, fetchFn: FetchFn, listLimi
         list: guardOf(fetchFn, listLimit)(client.list),
         read: guard(client.read),
         ...opt("alerts", client.alerts === undefined ? undefined : guard(client.alerts)),
+        ...opt("alertsOn", client.alertsOn === undefined ? undefined : guard(client.alertsOn)),
         comment: guard(client.comment),
         close: guard(client.close),
         reopen: guard(client.reopen),

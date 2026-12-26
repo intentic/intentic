@@ -48,6 +48,78 @@
                 "description": "Tell me when the text of a web page changes, a status page, a pricing page, a changelog.",
                 "prompt": "The page you were watching changed; what changed is below.",
                 "note": "checks hourly · only when its text changes"
+            },
+            {
+                "id": "review-agent-work",
+                "title": "Review agent work",
+                "icon": "eye",
+                "trigger": {
+                    "kind": "workspace",
+                    "event": "turn.settled"
+                },
+                "description": "After every isolated agent turn, read its diff and report what it got wrong, before you decide to land it.",
+                "guard": "printf '%s' \"$AUTOMATION_PAYLOAD\" | jq -r '.repos[] | \"\\(.dir) \\(.from)\"' | while read -r dir from; do git -C \"$dir\" diff --numstat \"$from\"; done | awk '{ n += $1 + $2 } END { exit !(n >= 20) }'",
+                "prompt": "An agent just finished a turn. $AUTOMATION_PAYLOAD is a JSON object describing what changed. For each entry in its `repos`, `git -C <dir> diff <from>` is exactly that repo's change, committed and uncommitted both. Look at nothing else: the rest of the workspace is not what this run is about.\n\nReview that diff. Report findings that would change what someone does next: correctness bugs, unhandled edge cases, behaviour that contradicts this repo's own conventions, and tests that should exist for this change but don't. Cite file:line for each one and keep it to what you can point at. If the change is fine, say so in one line: do not manufacture findings to look useful.",
+                "note": "skips changes under 20 lines",
+                "offer": "create",
+                "chore": true
+            },
+            {
+                "id": "dreaming-session",
+                "title": "Dreaming session",
+                "icon": "moon",
+                "trigger": {
+                    "kind": "schedule",
+                    "cron": "0 5 * * *",
+                    "afterSessions": 30
+                },
+                "description": "Look back over the sessions this sandbox has run, and change one thing about how the next ones will go.",
+                "prompt": "Dream about how this sandbox works, and change one thing about it.\n\nUnder this brief is the list of sessions somebody has run here since you last did this: id, title, when, how many turns each took, what it cost. `agents show <id> --transcript --last 40` reads any of them back and `agents find '<text>'` finds the ones that said a particular thing. Read enough of them to see a PATTERN rather than an anecdote: what this sandbox is actually asked for, where the same ground is covered from cold every time, and where the owner has had to correct the same thing more than once.\n\nThen pick ONE improvement, the most substantial one available, in one of these four areas:\n- ROLES. A category of job that keeps coming back deserves a card that starts it with the right context, the right accounts and the right corner of the workspace, instead of the whole toolbox and a cold read. Create one, sharpen one, or delete one no session has needed (.intentic/config/roles.json, and the Roles page draws it).\n- A CAPABILITY TO ASK FOR. Something you kept working around because this sandbox is not connected to it: a service, an account, one of the owner's own machines. Raise it with the `capabilities` skill, so it arrives as a card they can approve, and say which sessions it would have changed.\n- THE IMAGE. A tool that would have made the searching, reading or artifact-making in those sessions materially cheaper, proposed as a Dockerfile step through the `environment` skill. Installing it at runtime is not the answer: it does not survive, which is exactly why this is one of the four.\n- A MISTAKE THAT KEEPS HAPPENING. Where the record shows the same correction being typed again, the fix is a mechanism rather than a resolution: a check in the repository's own .intentic/checks.json, a skill, or a line in the workspace's own AGENTS.md that would have prevented it.\n\nThe sessions woke you; they did not decide anything. A count is not a pattern, and one bad afternoon is not a standing problem: quote what you actually read. If they genuinely show nothing worth changing, say so in one line and stop, inventing an improvement to look useful costs more than the turn that found nothing.\n\nDo the one thing you chose, in full, and nothing else: this lands as a single diff for someone who did not watch you work, and a night that rewrote five files about four ideas is one nobody can review. Where the change is an ASK rather than an edit, raise it through the skill that owns it instead of describing it in your summary. Finish with a short note: what the sessions showed, in numbers; what you changed or asked for; and what you considered and rejected, so the next one of these does not spend its night re-proposing it.",
+                "note": "nightly · wakes once 30 new sessions have run",
+                "offer": "create",
+                "chore": true
+            },
+            {
+                "id": "dependency-updates",
+                "title": "Update dependencies",
+                "icon": "arrow-circle-up",
+                "trigger": {
+                    "kind": "schedule",
+                    "cron": "0 4 1 * *"
+                },
+                "description": "Take the updates every repository has waiting, majors one at a time, and say which were left and why.",
+                "prompt": "Update the dependencies of every repository in this workspace that has a lockfile, one repository at a time.\n\nList what is behind with the repository's own package manager (`pnpm outdated -r`, `npm outdated`, `cargo update --dry-run`, whichever it uses). A folder with a lockfile of its own is a tree of its own. Take these too where the repository pins them: GitHub Actions by commit, with the version in the comment beside it, and container images by digest.\n\nLeave alone:\n- what something else already moves: a version a scheduled workflow, Renovate or Dependabot bumps;\n- a pin whose comment says why it stays;\n- a release less than seven days old, since a broken or hostile one is usually pulled by then;\n- a major an earlier run of this automation left for a reason that still holds (`automations show` lists the runs).\n\nTake the patch and minor updates in one pass. Then take the majors one at a time, reading each one's changelog for breaking changes first. A major that needs more than a mechanical change stays where it is: say what it would take. Bump a version where it is declared, once (a workspace's catalog, not each manifest that names it), and let the package manager write the lockfile.\n\nAfter the first pass and after each major, run the type-check and the tests of what it touched, never the whole suite: this machine is shared. An update that fails them and is not simple to fix goes back.\n\nEnd with one line a repository: what moved, and every major left with its reason. A repository with nothing behind needs no line.",
+                "note": "monthly, on the 1st",
+                "offer": "create",
+                "chore": true
+            },
+            {
+                "id": "dead-code",
+                "title": "Clear out dead code",
+                "icon": "trash",
+                "trigger": {
+                    "kind": "schedule",
+                    "cron": "0 4 8 * *"
+                },
+                "description": "Delete the files, exports and dependencies nothing in a repository references any more.",
+                "prompt": "Clear out dead code in every repository of this workspace, one repository at a time.\n\nFind it with the repository's own tool where it has one configured, otherwise with the usual one for its language (`npx knip` for JavaScript and TypeScript, `vulture` for Python). Skip a repository no such tool can read.\n\nCheck each finding against how the file is really used before you delete it. These tools are wrong about whatever is reached from outside the repository: a package's public entry points, files a bundler or framework loads by convention, types only another package reads. Delete what nothing reaches. Where a finding is wrong and will come back, put the exception in the tool's own configuration, so the next run does not weigh it again.\n\nRun the type-check and the tests of what you changed, never the whole suite: this machine is shared.\n\nEnd with one line a repository: what went, and what you kept that the tool would have deleted. If nothing is dead anywhere, say so in one line.",
+                "note": "monthly, on the 8th",
+                "offer": "create",
+                "chore": true
+            },
+            {
+                "id": "build-review",
+                "title": "Review CI, images and deprecated APIs",
+                "icon": "bolt",
+                "trigger": {
+                    "kind": "schedule",
+                    "cron": "0 4 15 */3 *"
+                },
+                "description": "What each repository's pipeline and container images pay for on every run, and the APIs that will break at the next upgrade.",
+                "prompt": "Review how each repository in this workspace is built and what it will trip over at its next upgrade. Report only: change nothing.\n\nThree things, each where the repository has it:\n- PIPELINES. Dependency installs with no cache, outputs built again in a later job, steps that are serial for no reason, jobs that repeat each other's work. Read the times of recent runs rather than guessing from the file.\n- CONTAINER IMAGES. Layers ordered so that a source edit reinstalls the dependencies, build tools left in the final stage, a build context that sends the whole repository, package caches never cleaned.\n- DEPRECATED APIS. Calls its own dependencies, runtime or framework have announced they will remove, with the release that removes them.\n\nKeep only what is worth somebody's time: at most five findings a repository, the costliest first, each with the file and line, what it costs, and the change that ends it. A step that is slow because it has to be is not a finding. If a repository has nothing worth changing, say so in one line rather than looking for something.",
+                "note": "every three months · reports only",
+                "offer": "create",
+                "chore": true
             }
         ],
         "files": [

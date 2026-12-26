@@ -1,9 +1,18 @@
+import type { IntenticApi } from "@intentic/extension-api";
+import { extensionIdOf } from "@intentic/extension-manifest";
+import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
+import { unstubbed } from "@intentic/testing";
+import { bindHost } from "./host.js";
+import { messages } from "./i18n.js";
 import { findingOf, findingsOf } from "./inboxSource.js";
-import { aBatch, anAgent, anIssue, aPull, pullFacts } from "./item.testing.js";
-import type { Item } from "./wire.js";
+import { aBatch, anAgent, anIssue, aPull, NOW, pullFacts } from "./item.testing.js";
+import { manifest } from "./manifest.js";
+import type { Item, RepoState } from "./wire.js";
 
 /* The board's items as the Inbox's findings: whose move by the board's own rule, and its press only where the board's
    row would offer it. */
+
+await registerExtensionMessages(extensionIdOf(manifest), messages);
 
 const failing = pullFacts({ checks: `failure` });
 
@@ -14,6 +23,7 @@ test.each<[string, Item, string, string, boolean | undefined]>([
     [`a pull request whose checks fail`, aPull({ lane: `checks`, pull: failing }), `you`, `warning`, true],
     [`a pull request waiting on others`, aPull({ lane: `others` }), `others`, `info`, undefined],
     [`code scanning alerts`, aBatch(), `you`, `info`, false],
+    [`alerts waiting for the next batch`, aBatch({ lane: `others`, actions: [], batchAt: NOW }), `others`, `info`, undefined],
     [`malware nobody is on`, aBatch({ kind: `malware` }), `you`, `danger`, true],
     [`malware an agent works on`, aBatch({ kind: `malware`, agent: anAgent(`working`) }), `agent`, `info`, undefined],
 ])(`%s: whose move, how loud, and the press`, (_, item, move, severity, loud) => {
@@ -23,5 +33,28 @@ test.each<[string, Item, string, string, boolean | undefined]>([
 
 test(`what is closed from here, and a failing run the Pipelines board shows, are left out`, () => {
     const items = [anIssue(), aPull({ lane: `pipelines` }), anIssue({ number: 9, lane: `closed` })];
-    expect(findingsOf(items).map((finding) => finding.id)).toEqual([`intentic:issue:72`]);
+    expect(findingsOf({ items, repos: [] }).map((finding) => finding.id)).toEqual([`intentic:issue:72`]);
+});
+
+test(`repositories nobody scans are one row between them, for a reader who may switch the alerts on`, () => {
+    const repoOf = (repo: string, off?: RepoState[`off`]): RepoState => ({
+        repo,
+        host: `github`,
+        project: `acme/${repo}`,
+        url: `https://github.com/acme/${repo}`,
+        truncated: false,
+        off,
+    });
+    const repos = [
+        repoOf(`web`, [`malware`, `dependabot`]),
+        repoOf(`api`, [`malware`, `dependabot`, `code-scanning`]),
+        repoOf(`docs`, [`code-scanning`]),
+        repoOf(`shop`),
+    ];
+    const rowsFor = (tier: ReturnType<IntenticApi[`sandbox`][`tier`]>) => {
+        bindHost(unstubbed<IntenticApi>(`host`, { sandbox: unstubbed<IntenticApi[`sandbox`]>(`sandbox`, { tier: () => tier }) }));
+        return findingsOf({ items: [], repos }).map(({ title, move }) => [title, move]);
+    };
+    expect(rowsFor(`maintainer`)).toEqual([[`Dependabot alerts are off in 2 repositories.`, `you`]]);
+    expect(rowsFor(`writer`)).toEqual([]);
 });

@@ -26,8 +26,10 @@ import { host } from "./host";
 import { t } from "./i18n.js";
 import ItemRow from "./ItemRow.vue";
 import { owedOf } from "./owed";
-import { pressingItem, pressNotices, pressWrite, watchPresses } from "./presses";
+import { pressingItem, pressNotices, pressScanners, pressWrite, watchPresses } from "./presses";
 import PressDialog, { type PendingWrite } from "./PressDialog.vue";
+import { mayWrite, unwatched } from "./scanners";
+import ScannersNotice from "./ScannersNotice.vue";
 import { repoGroupsOf, sectionOf, sectionsOf, telling } from "./sections";
 import { fixCardOf, fixRequestOf, useInbox } from "./useInbox";
 import type { Item, ItemAction, RepoState } from "./wire";
@@ -45,7 +47,7 @@ const now = useNow(true, 60_000);
 const pressNotice = ref<NoticeModel | undefined>(undefined);
 
 // Writing on the forge is the maintainer floor, as the backend holds it; below it the page reads and starts agents.
-const canWrite = computed(() => api.sandbox.tier() === `owner` || api.sandbox.tier() === `maintainer`);
+const canWrite = computed(mayWrite);
 
 const repos = computed<readonly RepoState[]>(() => snapshot.value?.repos ?? []);
 const items = computed<readonly Item[]>(() => snapshot.value?.items ?? []);
@@ -120,6 +122,9 @@ const problems = computed(() =>
     ]),
 );
 
+// The repositories in view whose dependencies GitHub does not watch, asked about once between them.
+const unscanned = computed(() => unwatched(repos.value).filter((repo) => scopeRepo.value === undefined || repo.repo === scopeRepo.value));
+
 // ---- presses ----------------------------------------------------------------------------------------------------------
 
 // The item a press is under way on: an agent being started from here, or a write on the forge, which the window's ledger
@@ -178,6 +183,7 @@ const connectLink = computed(() => appLink(api.href(connectPage), () => api.navi
         <template #strips>
             <NoticeStack :of="notices" />
             <Notice v-for="problem in problems" :key="problem.key" :tone="problem.tone">{{ problem.text }}</Notice>
+            <ScannersNotice v-if="unscanned.length > 0" :repos="unscanned" :busy="busy !== undefined" @press="(verb, names) => pressScanners(verb, names, settle)" />
         </template>
 
         <template #detail>

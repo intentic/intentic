@@ -43,7 +43,10 @@
         "closedHere": "closed from here",
         "blocked": "blocked",
         "malware": "{count} malware alert | {count} malware alerts",
+        "dependabot": "{count} vulnerable package | {count} vulnerable packages",
         "codeScanning": "{count} code scanning alert | {count} code scanning alerts",
+        "nextBatch": "next batch {when}",
+        "nextBatchSoon": "next batch in a few minutes",
         "fixedPushed": "fixed in {sha}, pushed",
         "fixedLocal": "fixed in {sha}, not pushed yet",
         "assigned": "assigned to {who}",
@@ -144,5 +147,29 @@
         "noDescription": "No description.",
         "comments": "{count} comment | {count} comments",
         "deleted": "a deleted account"
+    },
+    "package": {
+        "fixedIn": "fixed in {version}",
+        "noFix": "no fixed version yet",
+        "dev": "development only",
+        "more": "and {count} more"
+    },
+    "scanners": {
+        "off": "Dependabot alerts are off in {count} repository. | Dependabot alerts are off in {count} repositories.",
+        "turnOn": "Turn on",
+        "leaveOff": "Leave off",
+        "header": "Turn on Dependabot alerts?",
+        "description": "GitHub then checks what these repositories depend on for known vulnerabilities and malware.",
+        "codeScanning": "Code scanning is off in {count} of them too. It uses GitHub Actions minutes, so turn it on there. | Code scanning is off in {count} of them too. It uses GitHub Actions minutes, so turn it on there.",
+        "on": {
+            "what": "Turning on Dependabot alerts",
+            "done": "Dependabot alerts are on in {count} repository. | Dependabot alerts are on in {count} repositories.",
+            "failed": "Couldn't turn on Dependabot alerts everywhere."
+        },
+        "leave": {
+            "what": "Leaving Dependabot alerts off",
+            "done": "Dependabot alerts stay off in {count} repository. | Dependabot alerts stay off in {count} repositories.",
+            "failed": "Couldn't save that."
+        }
     }
 }
