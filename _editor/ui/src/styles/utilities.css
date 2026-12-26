@@ -62,6 +62,24 @@
         scrollbar-gutter: stable;
     }
 
+/* A SCROLLBAR ONLY WHILE ITS BOX IS POINTED AT, for boxes side by side that say themselves that more follows (the board's
+   lanes, whose cards dissolve at both ends): at rest even `.ui-softscroll`'s whisper ruled them into columns. In this layer,
+   so no skin's thumb is drawn at rest, and in the skin's own ink on hover. The gutter is kept, so nothing moves. */
+    .scrollbar-hover {
+        scrollbar-width: thin;
+        scrollbar-gutter: stable;
+        scrollbar-color: transparent transparent;
+        transition: scrollbar-color var(--motion-hover);
+    }
+
+    .scrollbar-hover:hover {
+        scrollbar-color: var(--ui-scrollbar-ink, color-mix(in srgb, var(--color-content) 16%, transparent)) transparent;
+    }
+
+    .scrollbar-hover:not(:hover)::-webkit-scrollbar-thumb {
+        background: transparent;
+    }
+
 /* NO SCROLLBAR AT ALL, on a box that still scrolls. */
     .scrollbar-none {
         scrollbar-width: none;
