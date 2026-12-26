@@ -161,7 +161,7 @@ const addTile: Recipe<object> = recipe((props: { class?: ClassArg[] }) => addTil
 export interface ChipVariants {
     /** Lit: the filter is applied, the option is the chosen one. */
     on?: boolean;
-    /** `sm` 20px (a list header's fold, a viewer toolbar's toggle, a token in a field), `md` 26px (default: the dense
+    /** `sm` 20px (a viewer toolbar's toggle, a token in a field), `md` 26px (default: the dense
      *  control's height, as `<Button size="small">` and the `sm` field), `lg` 32px (a phone bar's filter, a chip floating
      *  over content, a pane's main control). */
     size?: `sm` | `md` | `lg`;

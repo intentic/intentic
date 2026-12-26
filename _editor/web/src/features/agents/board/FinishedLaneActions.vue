@@ -34,12 +34,13 @@ const words = useVocabulary();
 
 <template>
     <template v-if="fit !== `tile` && !view.archive">
-        <!-- The lane's fold, both ways, in one place: the cards it leaves out when folded, the way back once opened. Sized
-             as the archive counter beside it (sm, 20px), so the header's chips read as one set. -->
+        <!-- The lane's fold, both ways, in one place: the cards it leaves out when folded, the way back once opened. Bare
+             words, never louder than Clear: older sessions are the least of what this header offers, and on a pill they were
+             its loudest mark. `touch-target` also raises it over the card box, whose bleed reaches up here (laneBox.ts). -->
         <button
             v-if="tailed && !filtering"
             type="button"
-            :class="ui.chip({ size: `sm` }, `shrink-0`)"
+            :class="ui.textButton({ tone: `subtle`, size: `xs`, flush: true }, `touch-target min-h-6 shrink-0`)"
             data-fold
             @click="emit(`fewer`)"
         >
@@ -47,8 +48,8 @@ const words = useVocabulary();
         </button>
         <!-- The archive's door: a bare glyph, its count in the hover and the label. The count was a figure nobody acts on (4738
              or 4739), and a pill round it read as a status tag rather than a way in. It lights while a card lands in it
-             (archiveDoor.ts), the one moment the door has news. xs (20px), the chip beside it's height, so the row stays one set.
-             Not under a query, whose matches in the archive are listed under the lanes already (BeyondResults). -->
+             (archiveDoor.ts), the one moment the door has news. Not under a query, whose matches in the archive are
+             listed under the lanes already (BeyondResults). -->
         <button
             v-if="archiveSize > 0 && !filtering"
             type="button"
