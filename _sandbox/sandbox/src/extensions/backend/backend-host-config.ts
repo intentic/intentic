@@ -44,6 +44,13 @@ export interface BackendHostExtension {
     readonly appSource?: boolean | undefined;
 }
 
+// What decides that a backend changed: everything it is handed at activation and the code it runs. The supervisor asks it
+// whether a running host needs telling, the host which backends to replace, so a field one missed would leave a backend
+// running on what it was handed before. The whole object, so a new field is in it by itself; its token never moves it,
+// minted once per daemon.
+export const activationKeyOf = (extension: BackendHostExtension): string =>
+    JSON.stringify({ ...extension, daemonPermissions: [...extension.daemonPermissions].toSorted(), appSource: extension.appSource === true });
+
 export interface BackendDeviceConfig {
     // Loopback port the host serves on, assigned by the supervisor, which also proxies to it.
     readonly port: number;

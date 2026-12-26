@@ -350,3 +350,29 @@ test("a reload the host took for a superseded converge is recorded, so the newer
     expect(reloads).toHaveLength(2);
     expect(hosts).toHaveLength(1);
 });
+
+// (2026-12-25) A converge that read the manifest before an update's swap and the bundle after it hands the host the new
+// code with the old declarations, which its activation refuses. The converge after the swap reads the same bundle, so
+// only the declarations tell the two apart.
+test("a converge that finds only the declared watch kinds or app source moved replaces the backend", async () => {
+    jest.useFakeTimers();
+    const declaring = (contributes: object): InstalledExtension => ({
+        ...extension,
+        manifest: ExtensionManifestSchema.parse({ ...extension.manifest, contributes }),
+    });
+    const watch = { id: "due", label: "Due", description: "Something is due.", sentence: "{what} is due", fields: [{ key: "what", label: "What" }] };
+    const backend = backendOf();
+    await backend.start();
+    expect(hosts).toHaveLength(1);
+
+    enabledExtensions.mockImplementation(async () => [declaring({ watchKinds: [watch] })]);
+    backend.restart();
+    await advanceTimersByTimeAsync(300);
+    await waitFor(() => expect(hosts).toHaveLength(2));
+    await waitFor(() => expect(backend.status().state).toBe("running"));
+
+    enabledExtensions.mockImplementation(async () => [declaring({ watchKinds: [watch], appSources: { label: "Echo apps" } })]);
+    backend.restart();
+    await advanceTimersByTimeAsync(300);
+    await waitFor(() => expect(hosts).toHaveLength(3));
+});

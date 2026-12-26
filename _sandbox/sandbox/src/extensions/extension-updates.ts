@@ -339,11 +339,27 @@ const watchExtensionHealth = async (
     scheduleHealthProbes(services, healthVerdicts(services), { id, identity, fromRef, at, autoRevert });
 };
 
-/** At boot, after extension startup: every unfinished watch gets both probes back, including its revert path. */
+// A verdict that a version still installed came up broken, judged again: what broke it may not outlive the daemon that
+// saw it, and nothing else would take the verdict back. Without a revert, which was decided when it was first judged.
+const judgedAgain = async (root: string, identity: string, record: UpdateRecord): Promise<UpdateRecord> => {
+    if (record.health?.state !== "unhealthy" || record.health.autoReverted === true) {
+        return record;
+    }
+    const { detail: _detail, ...health } = record.health;
+    const watch = { ...health, state: "watching" as const, at: new Date().toISOString() };
+    await patchRecord(root, identity, (current) => ({ ...current, health: watch }));
+    return { ...record, health: watch };
+};
+
+/**
+ * At boot, after extension startup: every unfinished watch gets both probes back, including its revert path, and every
+ * version left installed as broken is watched again.
+ */
 export const resumeExtensionHealthWatches = async (services: Services, earlyMs = EARLY_PROBE_MS, finalMs = FINAL_PROBE_MS): Promise<void> => {
     const state = await readExtensionUpdateState(services.workspace.root);
     const targets = await installedTargets(services);
-    for (const [identity, record] of Object.entries(state.extensions)) {
+    for (const [identity, recorded] of Object.entries(state.extensions)) {
+        const record = await judgedAgain(services.workspace.root, identity, recorded);
         if (record.health?.state !== "watching") {
             continue;
         }

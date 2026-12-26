@@ -24,6 +24,7 @@ import { prepareExtensionDirs } from "../runtime/extension-state.js";
 import { whilePresent } from "../../system/presence.js";
 import { forwardHostOutput, healthOnceListening } from "./backend-proxy.js";
 import {
+    activationKeyOf,
     BACKEND_CONFIG_ENV,
     BACKEND_HOST_HEADER,
     type BackendExtensionStatus,
@@ -156,16 +157,12 @@ const bundleDigest = async (dir: string, server: string): Promise<string> =>
         () => "unreadable",
     );
 
-// What one backend is handed at activation and the code it runs; tokens are minted once per daemon and so never move it.
-const extensionKeyOf = ({ id, dir, server, daemonPermissions, declared, bundle, stateDir, cacheDir }: BackendHostExtension): string =>
-    JSON.stringify({ id, dir, server, daemonPermissions: [...daemonPermissions].toSorted(), declared, bundle, stateDir, cacheDir });
-
 // Everything the host process is handed that it cannot re-read at request time: which backends, from where, their code,
 // and what each is told at activation.
 const hostKeyOf = (workspaceRoot: string, runnable: readonly BackendHostExtension[]): string =>
     JSON.stringify({
         workspaceRoot,
-        extensions: runnable.map(extensionKeyOf).toSorted(),
+        extensions: runnable.map(activationKeyOf).toSorted(),
     });
 
 export interface ExtensionBackendOptions {
@@ -319,10 +316,10 @@ export const createExtensionBackend = (
         if (spawned.workspaceRoot !== workspaceRoot) {
             return false;
         }
-        const wanted = new Map(next.map((extension) => [extension.id, extensionKeyOf(extension)]));
+        const wanted = new Map(next.map((extension) => [extension.id, activationKeyOf(extension)]));
         return spawned.runnable.every(
             (extension) =>
-                wanted.get(extension.id) === extensionKeyOf(extension) || hostStatuses.find((status) => status.id === extension.id)?.reloadable === true,
+                wanted.get(extension.id) === activationKeyOf(extension) || hostStatuses.find((status) => status.id === extension.id)?.reloadable === true,
         );
     };
 

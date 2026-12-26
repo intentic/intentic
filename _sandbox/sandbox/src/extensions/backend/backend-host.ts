@@ -8,6 +8,7 @@ import { PUBLIC_DOOR_HEADER, readPublicDoorVerification } from "@intentic/sandbo
 import { tokenEquals } from "../../auth/token-equals.js";
 import { answerHostDoor } from "./backend-host-doors.js";
 import {
+    activationKeyOf,
     BACKEND_HOST_HEADER,
     type BackendDeviceConfig,
     type BackendExtensionStatus,
@@ -31,21 +32,6 @@ interface LoadedExtension {
     readonly slots?: ServerApiSlots;
     readonly activation?: ServerActivation;
 }
-
-// What a reload compares to decide an extension changed: everything it is handed at activation and the code it runs.
-const activationKeyOf = (extension: BackendHostExtension): string =>
-    JSON.stringify({
-        dir: extension.dir,
-        server: extension.server,
-        bundle: extension.bundle,
-        stateDir: extension.stateDir,
-        cacheDir: extension.cacheDir,
-        daemonToken: extension.daemonToken,
-        daemonPermissions: [...extension.daemonPermissions].toSorted(),
-        declared: extension.declared,
-        watchKinds: extension.watchKinds,
-        appSource: extension.appSource === true,
-    });
 
 const loadOne = async (config: BackendDeviceConfig, extension: BackendHostExtension): Promise<LoadedExtension> => {
     const slots = createServerApi({

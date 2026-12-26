@@ -23,7 +23,7 @@ import type { Services } from "../composition.js";
 import { readExtensionEnablement } from "../capabilities/extension-inventory/extension-enablement.js";
 import { writeExtension } from "./extensions-slice.testing.js";
 import { EARLY_PROBE_MS } from "./extension-health.js";
-import { applyExtensionUpdate, checkExtensionUpdates, previousVersionOf, readExtensionUpdateState, resumeExtensionHealthWatches } from "./extension-updates.js";
+import { applyExtensionUpdate, checkExtensionUpdates, extensionUpdatesDocument, previousVersionOf, readExtensionUpdateState, resumeExtensionHealthWatches } from "./extension-updates.js";
 import { readUpdatePolicies, writeUpdatePolicy } from "./extension-update-policy.js";
 
 // Update lifecycle end-to-end (discover, preview, apply, revert), driven over the daemon's HTTP surface, browser-style.
@@ -387,6 +387,25 @@ describe("the health watch's minute", () => {
         await waitFor(async () => expect((await record())?.health).toMatchObject({ ...health, fromRef: author.v1 }), SETTLES);
         expect(await version()).toBe(ending);
         expect((await record())?.healthWatch).toBeUndefined();
+    });
+
+    // (2026-12-25) A backend that failed only in the daemon that took the update came up fine from the next boot on, under
+    // a warning nothing took back.
+    test.each<[string, "same" | "broken", object]>([
+        ["healthy once it comes up", "same", { state: "healthy" }],
+        ["still broken, and left installed", "broken", { state: "unhealthy", detail: expect.stringContaining("worker") }],
+    ])("a version left installed as broken is judged again at boot: %s", async (_found, release, health) => {
+        const { workspace, svc, version, record } = await installed(await registryRepo(author[release]), { at: author[release] });
+        const runs = await version();
+        const broken = { state: "unhealthy", detail: "its backend failed to activate", fromRef: author.v1, at: "2026-12-25T00:11:41.237Z" };
+        await mkdir(join(workspace.root, ".intentic/records"), { recursive: true });
+        await writeFile(join(workspace.root, extensionUpdatesDocument.path), JSON.stringify({ extensions: { "acme.demo": { health: broken } } }));
+
+        jest.useRealTimers();
+        await resumeExtensionHealthWatches(svc, 1, 2);
+        await waitFor(async () => expect((await record())?.health).toMatchObject({ ...health, fromRef: author.v1 }), SETTLES);
+        expect((await record())?.health?.at).not.toBe(broken.at);
+        expect(await version()).toBe(runs);
     });
 
     test("ends with a revert by hand: its probe judges nothing, and puts nothing back", async () => {
