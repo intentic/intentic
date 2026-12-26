@@ -55,8 +55,6 @@
     "_editor/web/src/features/chat/transcript/pages/pageTheme.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/chat/wake/wakeRoute.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/sandbox/diagnosis/probes.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/setup/desktopRun.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/setup/flow/useHostedLane.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/setup/flow/useRunStep.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/workspace/viewers/proseDiff.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/lib/markdown/renderMarkdown.ts": {
@@ -74,12 +72,7 @@
     "_editor/web/src/models/fleet/useAgents-fleet.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/providers/pickerRunSettings.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/sandbox/devices/useRunners.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/models/terminal/useBackgroundProcesses.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/models/voice/useWakeListener.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_editor/web/src/models/voice/wakeWord.ts": "standing when the check arrived (2026-10-16)",
+    "_editor/web/src/models/voice/useWakeListener.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/workspace/viewers/htmlDocument.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/shell/browser-tab/tabSignal.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/workbench/operations/operations.ts": "standing when the check arrived (2026-10-16)",
