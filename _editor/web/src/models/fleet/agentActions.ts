@@ -2,7 +2,7 @@ import { useAudience } from "../../app/useAudience";
 import type { AgentChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { AgentReaction, AgentSpan, AgentSummary, LandMode, LandResult, NotifyLevel } from "@intentic/sandbox-contract/schemas/agents";
-import { type AgentRunChoice, useDevice } from "@intentic/ui";
+import type { AgentRunChoice } from "@intentic/ui";
 import type { Conversation } from "../conversations/session/conversation";
 import type { ChatAttachment } from "../conversations/transcript/transcript";
 import { errands } from "../conversations/run/errands";
@@ -20,9 +20,7 @@ import { agentTabOf, composingConversation, draftConversation } from "../convers
 import { queryClient } from "../../lib/queryPersistence";
 import { projectScope } from "../../app/projectScope";
 import { ensureProjectRole, projectRoleId } from "../sandbox/roles/projectRole";
-import { navigation } from "../../workbench/navigation/navigation";
 import { useVocabulary } from "../../workbench/views/vocabulary";
-import { here, page } from "../../lib/routes/links";
 import { otherBoxes, refreshAcross } from "../sandbox/live/fleetAcross";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { agentBlockers, blockersOf, resolvePrompt, userBlockers } from "../conversations/review/conflictResolution";
@@ -30,7 +28,7 @@ import { type AgentStanding, awaitingUser, turnInFlight } from "../agent-status/
 import type { FleetAgent } from "./useAgents-fleet";
 import { claim, underClaim } from "./useAgents-provisional";
 import { useAgents } from "./useAgents";
-import { agentSeed, openById } from "./useAgents-actions";
+import { agentSeed, openById, revealConversation, showById } from "./useAgents-actions";
 import { agentReviewKeys, archived, registry } from "./useAgents-registry";
 import { rpcPrefix, workingReviewKeys } from "../../lib/queryKeys";
 import { t } from "@intentic/ui/i18n";
@@ -165,8 +163,7 @@ export const composeAgent = (prompt: string): void => {
 export const composeAbout = (id: string, words: string): void => {
     const card = useAgents().agentById(id);
     if (card !== undefined && card.status !== `draft`) {
-        openById(id);
-        revealConversation({ conversationId: id });
+        showById(id);
         return;
     }
     const open = openConversation(id);
@@ -187,14 +184,6 @@ export const composeAbout = (id: string, words: string): void => {
 export const showComposer = (conversation: Conversation): void => {
     summonChat({ kind: `reveal`, verb: `show`, entries: [conversation], focus: conversation.conversationId, caret: true });
     revealConversation(conversation);
-};
-
-// The navigation half of a summons: mobile has no docked panel, so the agent's own screen is where the summoned chat
-// shows. Local only, since a background window navigating itself would yank the route from under whoever returns to it.
-export const revealConversation = (conversation: Pick<Conversation, "conversationId">): void => {
-    if (useDevice().mobile.value) {
-        void navigation().push(here(page.agent(conversation.conversationId)));
-    }
 };
 
 // Work an agent left off its own branch (a copy on another branch, or on none) never lands. The ask goes into that

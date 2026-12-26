@@ -287,7 +287,7 @@ useStepLanding(REBUILD_ANCHOR, rebuildStep);
                  Spinning only for its own press: a runtime install dismissed at the foot of the card holds these too,
                  but a wait drawn up here would be pinned to the wrong button. -->
             <template v-if="proposal">
-                <p class="text-xs text-content">{{ proposalSummary }}</p>
+                <p class="text-xs wrap-break-word text-content">{{ proposalSummary }}</p>
                 <div v-if="canOperate" class="flex flex-wrap items-center gap-2">
                     <Button tier="accent" :label="t(`ui.action.approve`)" size="small" :disabled="busy || !reviewed" :loading="busy && decidedAt === `step`" @click="approve">
                         <template #icon><Icon name="check" /></template>

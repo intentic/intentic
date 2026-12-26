@@ -47,7 +47,7 @@ class AccessibilityTest {
             ActivityScenario.launch<android.app.Activity>(preview("PreviewBoard"))
             settle()
             onView(isRoot()).perform(closeSoftKeyboard())
-            onView(withText("Review the store migration plan")).check { view, _ -> requireNotNull(view) }
+            onView(withText("Soft deletes for users")).check { view, _ -> requireNotNull(view) }
         }
     }
 

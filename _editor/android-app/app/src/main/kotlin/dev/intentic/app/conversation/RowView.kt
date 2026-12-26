@@ -85,6 +85,10 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         private set
     var touchY = 0f
         private set
+    private var touchRawY = 0f
+
+    /** How far up the row has gone since the finger went down on it: an answer going on moves it under a finger that is still. */
+    val gone: Int get() = (touchRawY - touchY).toInt() - IntArray(2).also(::getLocationOnScreen)[1]
 
     /** What a tap on one of the row's presses does: its `Spans.ACT_*` and the value it acts on. */
     var onPress: ((action: Int, value: Int) -> Unit)? = null
@@ -160,7 +164,8 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
     // The room its date takes above the row.
     private fun dated(): Int = if (row?.day == null) 0 else look.dayHeight
 
-    private fun top(): Int = dated() + gap + if (inBubble) paddingY else if (boxed) boxPadding else 0
+    /** Where the row's text starts under its top. */
+    fun top(): Int = dated() + gap + if (inBubble) paddingY else if (boxed) boxPadding else 0
 
     private fun column(): Int = width - paddingLeft - paddingRight - if (boxed) 2 * boxPadding else 0
 
@@ -258,6 +263,7 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
             MotionEvent.ACTION_DOWN -> {
                 touchX = event.x
                 touchY = event.y
+                touchRawY = event.rawY
                 longPressed = false
                 dragging = -1
                 grabbed = if (row == null) -1 else wideAt(row, event.y)

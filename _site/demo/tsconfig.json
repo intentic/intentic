@@ -3,7 +3,7 @@
         "rootDir": "../..",
         "tsBuildInfoFile": "./.cache/tsbuildinfo",
         "types": ["vite/client"],
-/* This is the one project that type-checks a Vite config (`./vite.config.ts` and the app's `vite.shared.ts`, both below: only the files listed here are checked, own-files.mjs). */
+/* This is the one project that type-checks a Vite config (`./vite.config.ts`, the app's `vite.shared.ts` and `vite.start.ts`, all below: only the files listed here are checked, own-files.mjs). */
         "allowImportingTsExtensions": true,
 /* The app's own path map, verbatim: this checks the app's source. */
         "paths": {
@@ -35,6 +35,6 @@
         }
     },
 /* The app's ambient declarations, for the same reason as the path map above: this checks the app's source. */
-    "include": ["./src/**/*.ts", "./vite.config.ts", "../../_editor/web/vite.shared.ts", "../../_editor/web/env.d.ts", "../../_editor/web/src/virtual-modules.d.ts"],
+    "include": ["./src/**/*.ts", "./vite.config.ts", "../../_editor/web/vite.shared.ts", "../../_editor/web/vite.start.ts", "../../_editor/web/env.d.ts", "../../_editor/web/src/virtual-modules.d.ts"],
     "extends": "@intentic/tsconfig/tsconfig.vue.json"
 }

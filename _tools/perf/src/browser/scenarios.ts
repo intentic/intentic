@@ -1,5 +1,7 @@
 import type { Locator } from "playwright";
-import { inflateTranscript } from "../mobile/page-scripts.js";
+import { APP_QUERY, standInForApp } from "../mobile/app-page.js";
+import { layoutShift } from "../mobile/measures.js";
+import { inflateTranscript, observePerformance } from "../mobile/page-scripts.js";
 import type { Session } from "./session.js";
 
 // Fake ms every page gets before its window opens: the featured run replays its recording until it parks on the plan
@@ -23,6 +25,14 @@ const FRAME_MS = 16;
 const LONG_ROWS = 2_002;
 // The curated recording's conversation with the most to draw: prompts, answers, edits with diffs, a job row.
 const LONG_CHAT = "cnv_soft_deletes";
+const PHONE = { width: 412, height: 869 } as const;
+/** The views phone-first-views opens, each by what its count is stored under. */
+export const FIRST_VIEWS = [
+    ["shift.apps", "/ext/run"],
+    ["shift.history", "/workspace?panel=history"],
+] as const;
+// Fake ms between two frames of a view filling: short of the 200 a wait keeps quiet for, so what that leaves empty is drawn.
+const FILL_MS = 50;
 
 export interface Scenario {
     readonly name: string;
@@ -61,6 +71,12 @@ const aim = async (session: Session, target: Locator): Promise<Point> => {
     await session.quiesce();
     return point;
 };
+
+// What moved in each of phone-first-views' views, in thousandths of the screen, for its count to read.
+let shifted: Readonly<Record<string, number>> = {};
+
+const takeShift = (session: Session): Promise<number> =>
+    session.page.evaluate(() => window.perfMobile?.shifts.splice(0) ?? []).then((shifts) => Math.round(layoutShift(shifts) * 1000));
 
 // Where chat-edge-drag's prepare left the pointer, on the edge, for its act to drag from without querying the page.
 let chatEdge: Point = { x: 0, y: 0 };
@@ -153,6 +169,30 @@ export const SCENARIOS: readonly Scenario[] = [
         navigations: 1,
         frames: false,
         count: async (session) => ({ "chat.rows": await session.page.evaluate(() => document.querySelectorAll(".chat-message").length) }),
+    },
+    {
+        name: "phone-first-views",
+        about: "the Android app sends its page to Apps and History for the first time: how much of the screen moves as each fills",
+        // The views open here and not in `act`: their modules arrive in batches the browser cuts by its own time, each a
+        // call of the app's observer (lib/streamBudget.ts), so the calls differ from run to run. What moved does not.
+        prepare: async (session) => {
+            await session.page.setViewportSize(PHONE);
+            await session.page.addInitScript(observePerformance);
+            await session.page.addInitScript(standInForApp, 0);
+            await session.open(`/demo/workspace?${APP_QUERY}`, SETTLE_MS);
+            await takeShift(session);
+            shifted = {};
+            for (const [name, path] of FIRST_VIEWS) {
+                await session.page.evaluate((to) => window.intenticEmbed?.open(to), path);
+                await session.advance(TAIL_MS, FILL_MS);
+                await session.advance(TAIL_MS);
+                shifted = { ...shifted, [name]: await takeShift(session) };
+            }
+        },
+        act: async () => undefined,
+        navigations: 0,
+        frames: false,
+        count: async () => shifted,
     },
     {
         name: "workspace-open-file",

@@ -56,7 +56,7 @@ watch(scroller, (el, _was, onCleanup) => {
         <!-- `touch-none`: the browser must not read the drag as a scroll, or the sheet never sees the move. The handle bar
      is its `::before`: drawn, never in the accessibility tree. -->
         <div
-            class="shrink-0 cursor-grab touch-none pb-2 pt-1 before:mx-auto before:mt-2 before:block before:h-1 before:w-9 before:rounded-full before:bg-line-strong active:cursor-grabbing"
+            class="shrink-0 cursor-grab touch-none select-none pb-2 pt-1 before:mx-auto before:mt-2 before:block before:h-1 before:w-9 before:rounded-full before:bg-line-strong active:cursor-grabbing"
             @pointerdown="drag.grip.down"
             @pointermove="drag.grip.move"
             @pointerup="drag.grip.up"

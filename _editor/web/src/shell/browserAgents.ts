@@ -1,8 +1,8 @@
 import { turnWorking } from "../models/agent-status/agentStatus-standing";
 import { agentDisplayTitle } from "../models/agent-status/agentStatus-meta";
 import { agentById } from "../models/fleet/useAgents-fleet";
-import { openById } from "../models/fleet/useAgents-actions";
-import { openConversation, revealConversation } from "../models/fleet/agentActions";
+import { openById, revealConversation } from "../models/fleet/useAgents-actions";
+import { openConversation } from "../models/fleet/agentActions";
 import { summonChat } from "../models/conversations/run/summon";
 import { useChat } from "../models/conversations/run/useChat";
 import { provideAgentTurns } from "../features/browsers/agentTurns";

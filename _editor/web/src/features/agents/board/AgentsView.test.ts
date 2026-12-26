@@ -12,7 +12,7 @@ import { endpointsLoaded } from "../../../models/providers/providerCatalog";
 import { buildIdeas, buildPrompt } from "../../../models/starters/buildIdeas";
 import { NO_ATTENTION } from "../../../models/agent-status/agentStatus-lanes";
 import { fleetAgent } from "../../../testing/fleetAgent";
-import { cardPress, cardsIn, dealt, freshBoards, mountBoard, scrolledTo, settle } from "../../../testing/mountedBoard";
+import { cardPress, cardsIn, dealt, freshBoards, mountBoard, redrawn, scrolledTo, settle } from "../../../testing/mountedBoard";
 
 beforeEach(() => localStorage.clear());
 freshBoards();
@@ -73,6 +73,26 @@ it(`adds a column when the modifier says so, and collapses the split to the one 
     expect(useChat().panes.value).toEqual([`a1`]);
     // The cards that left the screen stay open; one click in the rail brings either back.
     expect(useChat().conversations.value.map((open) => open.conversationId)).toEqual(expect.arrayContaining([`a0`, `a1`, `a2`]));
+});
+
+// The roster ticks about once a second per running turn, and a word typed into a chat moves the board too: with cards in
+// several lanes and groups, every one of them was drawn again at each.
+it(`draws again only the card that moved, over a board of several lanes`, async () => {
+    const roster = [landed(0), landed(1, { status: `running` }), landed(2, { status: `running` }), landed(3), landed(4, { attention: { ...NO_ATTENTION, conflict: true } })];
+    setAgents(roster, 100);
+    const board = await mountBoard();
+    expect(cardsIn(board, `active`)).toHaveLength(2);
+    redrawn.length = 0;
+
+    setAgents(roster.map((agent) => (agent.id === `a1` ? { ...agent, title: `agent one` } : agent)), 101);
+    await settle();
+    expect([...new Set(redrawn)]).toEqual([`agent one`]);
+
+    redrawn.length = 0;
+    useChat().active.value.draft.value = `a word`;
+    await settle();
+    // The chat typed into stands on the board as a card of its own, still unnamed.
+    expect(redrawn.filter((title) => title !== ``)).toEqual([]);
 });
 
 describe(`the card's menu`, () => {

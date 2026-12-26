@@ -176,4 +176,10 @@ const confirmRestore = (id: string): void => {
     content-visibility: auto;
     contain-intrinsic-size: auto 34px;
 }
+/* A phone's row is a thumb tall (its button's max-md:min-h-11): held shorter, each grew as it was first drawn and moved the rest. */
+@media (width < 48rem) {
+    .cv-row {
+        contain-intrinsic-size: auto 2.75rem;
+    }
+}
 </style>

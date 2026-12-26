@@ -77,12 +77,7 @@ const previous = computed(() => {
 const comparedTo = computed(() =>
     preset.value === `all`
         ? undefined
-        : t(`sandbox.sandboxUsage.vsPrevious`, {
-              range:
-                  rangePresets()
-                      .find((entry) => entry.value === preset.value)
-                      ?.label.toLowerCase() ?? ``,
-          }),
+        : t(`sandbox.sandboxUsage.vsPrevious`, { range: rangePresets().find((entry) => entry.value === preset.value)?.label ?? `` }),
 );
 
 // Lists every provider the ledger has ever seen, not just this window, so options don't appear or vanish as the
@@ -126,7 +121,7 @@ const savingsPeriod = computed(() => (preset.value === `all` ? t(`sandbox.sandbo
         <Await :of="loaded" imprint="sandbox.usage" :label="t(`sandbox.sandboxUsage.readingLedger`)">
             <!-- Until it has been seen once, the outline the wait for this part's code draws too (UsageSpendOutline.vue). -->
             <template #fallback><UsageSpendOutline :filters="false" :measure /></template>
-            <template #failed="{ error }"><Notice :of="unread(error)" /></template>
+            <template #failed="{ error, retry }"><Notice :of="unread(error)" :retry /></template>
 
             <!-- An answered ledger with no rows is the only thing that may say "never run". -->
             <template #default="{ data: ledger, refreshing }">

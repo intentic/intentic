@@ -442,7 +442,7 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                         </Row>
                     </RowGroup>
                 </template>
-                <template #failed="{ error }"><Notice :of="listNoticeOf(error)" /></template>
+                <template #failed="{ error, retry }"><Notice :of="listNoticeOf(error)" :retry /></template>
 
                 <!-- Nothing at all: a reader arriving deliberately is owed why, and the way to everything else waiting on them. -->
                 <div v-if="isEmpty" :class="ui.emptyState(`flex flex-col items-center gap-3 py-8`)">

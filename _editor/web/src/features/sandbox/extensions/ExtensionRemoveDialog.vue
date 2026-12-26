@@ -133,8 +133,8 @@ const processesLine = computed(() => {
                     </Section>
                 </div>
             </template>
-            <template #failed="{ error }">
-                <Notice :of="{ tone: `danger`, title: t(`sandbox.extensionRemoveDialog.couldntRead`), detail: error }" />
+            <template #failed="{ error, retry }">
+                <Notice :of="{ tone: `danger`, title: t(`sandbox.extensionRemoveDialog.couldntRead`), detail: error }" :retry />
             </template>
             <template #default="{ data: plan }">
                 <div class="flex flex-col gap-4">

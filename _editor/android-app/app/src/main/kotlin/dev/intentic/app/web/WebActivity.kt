@@ -122,8 +122,7 @@ class WebActivity : ComponentActivity(), WebScreen {
     /** The page moved: its name on the bar, and the route to come back to. */
     override fun routed(path: String, title: String, canGoBack: Boolean) {
         this.canGoBack = canGoBack
-        spot.at = path
-        spot.deep = canGoBack || keptDeep
+        spot.routed(path, canGoBack, keptDeep)
         routeTitle = title
         say()
     }

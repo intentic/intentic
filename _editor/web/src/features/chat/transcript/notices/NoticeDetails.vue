@@ -61,7 +61,7 @@ const SENT_HEADINGS = {
 const copied = computed(() => cardCopy({ line: props.line ?? ``, said: quoted.value, incident: props.incident, sent: props.sent }));
 
 // Another agent's entry opens its chat beside this one.
-const { agentById, open: openAgent } = useAgents();
+const { agentById, show: openAgent } = useAgents();
 const openable = (entry: WakeEntry): boolean => entry.agentId !== undefined && agentById(entry.agentId) !== undefined;
 const openEntry = (entry: WakeEntry): void => {
     const card = entry.agentId === undefined ? undefined : agentById(entry.agentId);

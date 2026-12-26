@@ -5,6 +5,7 @@ import Icon from "../primitives/Icon.vue";
 import { type NoticeModel, noticeLook, NOTICE_ICON, type NoticeSize, type NoticeTone } from "./notice.js";
 import type { IconName } from "../../icons/iconSets.js";
 import { ui } from "../../lib/ui.js";
+import { useT } from "../../i18n/index.js";
 
 const {
     of,
@@ -12,6 +13,7 @@ const {
     size = `md`,
     strip = false,
     dismissLabel = ``,
+    retry,
 } = defineProps<{
     /** The data case: a failure the app already turned into a sentence. */
     of?: NoticeModel;
@@ -23,9 +25,12 @@ const {
     /** Laid along a pane's top edge rather than standing in it: full width, square, a rule only underneath. */
     strip?: boolean;
     dismissLabel?: string;
+    /** Asks again for what could not be read: what `Await` hands its `#failed`, passed on. */
+    retry?: (() => void) | undefined;
 }>();
 const emit = defineEmits<{ dismiss: [] }>();
 
+const t = useT();
 const shown = computed<NoticeTone>(() => of?.tone ?? tone ?? `info`);
 
 // twMerge, not append: caller classes override the box's own; append lets emit order pick the winner instead.
@@ -54,6 +59,9 @@ const role = computed(() => (attrs[`role`] as string | undefined) ?? (shown.valu
         <span v-if="slots.actions" class="flex shrink-0 flex-wrap items-center gap-1"><slot name="actions" /></span>
         <button v-if="of?.action !== undefined" type="button" :class="ui.textButton({ flush: true }, `shrink-0 font-medium`)" @click="of.action.run()">
             {{ of.action.label }}
+        </button>
+        <button v-else-if="retry !== undefined" type="button" :class="ui.textButton({ flush: true }, `shrink-0 font-medium`)" @click="retry()">
+            {{ t(`ui.action.tryAgain`) }}
         </button>
         <button
             v-if="dismissLabel !== ``"

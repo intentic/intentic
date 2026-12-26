@@ -71,7 +71,7 @@ export const useChatTrays = (host: ChatTraysHost) => {
             host.press(event, child.id);
             return;
         }
-        agents.open(child, `peek`);
+        agents.show(child, `peek`);
     };
     // An in-process one: its transcript, in its parent's column.
     const openSubagent = (card: FleetAgent, subagent: SubagentSession): void => {

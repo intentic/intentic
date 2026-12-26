@@ -65,6 +65,22 @@ class ShellTest {
     }
 
     @Test
+    fun aDockNameIsWholeAtEveryTextSize() {
+        // "Messages" is 48 wide at 11, a tile's room 54: whole up to 12.4.
+        val room = 54f
+        for (scale in listOf(0.85f, 1f, 1.15f, 1.3f, 1.5f, 2f)) {
+            val base = dockType(11f * scale, 11f, most = 1.3f)
+            val least = dockType(9.5f * scale, 9.5f, most = 1f)
+            val (words, size) = fitName("Messages", room, base, least) { it.length * 6f * base / 11f }
+            // What the dock draws it at (fitNames), and how wide that is.
+            val drawn = maxOf(size, least)
+            assertEquals("Messages", words)
+            assertTrue("cut short at $scale", "Messages".length * 6f * drawn / 11f <= room + 0.01f)
+            assertTrue("above its cap at $scale", drawn <= base)
+        }
+    }
+
+    @Test
     fun aPathThatIsATabsOwnOpensInThatTab() {
         val all = Tab.entries.toSet()
         assertEquals(Tab.MESSAGES, tabFor("/messages", all))
@@ -113,6 +129,25 @@ class ShellTest {
         assertEquals("Sandbox", placeName("Sandbox settings", deep = true, head = "", route = "Sandbox"))
         assertEquals("Launch plan", placeName("", deep = false, head = "Launch plan", route = ""))
         assertEquals("", placeName("", deep = false, head = "", route = ""))
+    }
+
+    @Test
+    fun aSheetOverTheFirstPageIsNoOtherPage() {
+        val spot = Spot("/sandbox")
+        spot.routed("/sandbox/overview?sandbox=a", step = false, kept = false)
+        // The page says its route again as a sheet opens on it: Back is the page's, and the bar keeps the word pressed.
+        spot.routed("/sandbox/overview?sandbox=a", step = true, kept = false)
+        assertFalse(spot.deep)
+        // A page gone to from there is another one, with a sheet of its own or without, until Back returns.
+        spot.routed("/sandbox/agent?sandbox=a", step = true, kept = false)
+        assertTrue(spot.deep)
+        spot.routed("/sandbox/agent?sandbox=a", step = true, kept = false)
+        assertTrue(spot.deep)
+        spot.routed("/sandbox/overview?sandbox=a", step = false, kept = false)
+        assertFalse(spot.deep)
+        // One the page was put back on past its first.
+        spot.routed("/sandbox/agent?sandbox=a", step = false, kept = true)
+        assertTrue(spot.deep)
     }
 
     @Test

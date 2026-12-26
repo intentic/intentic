@@ -461,7 +461,7 @@ const confirmRemove = async (): Promise<void> => {
              as the list last looked in this sandbox. -->
         <Await :of="loaded" imprint="sandbox.roles" :label="t(`sandbox.sandboxRoles.readingSandboxsRoles`)">
             <template #fallback><RolesOutline /></template>
-            <template #failed="{ error }"><Notice :of="unread(error)" /></template>
+            <template #failed="{ error, retry }"><Notice :of="unread(error)" :retry /></template>
 
             <!-- Never empty: the two built-ins lead the grid, so a sandbox with no cards of its own still shows who its
                  chats and runs act as. Roles may exist without connected accounts. -->

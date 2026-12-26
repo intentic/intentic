@@ -33,7 +33,6 @@ import dev.intentic.app.push.Notice
 import dev.intentic.app.push.Offers
 import dev.intentic.app.push.Shade
 import dev.intentic.app.state.AppState
-import dev.intentic.app.ui.Looks
 import dev.intentic.app.ui.MainActivity
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -52,7 +51,7 @@ import kotlinx.serialization.json.JsonPrimitive
 class PreviewAssistant : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        intent.getStringExtra("theme")?.let { Looks.choose(it, null) }
+        PreviewStage.from(this)
         said = if (intent.getBooleanExtra("empty", false)) emptyList() else TALK
         Calls.preview = ::answer
         // After the core's first word, which would otherwise come after the fixture and sign it out.
@@ -80,6 +79,7 @@ class PreviewAssistant : Activity() {
             Event.Sandboxes(EventSandboxesInner(sandboxes = listOf(row(OPEN, "house", "guest", access)) + others, open = OPEN)),
             Event.Link(EventLinkInner(sandbox = OPEN, state = link)),
         ).forEach(AppState::apply)
+        if (intent.getStringExtra("then") != "removed") PreviewStage.keep(Event.Sandboxes(EventSandboxesInner(sandboxes = AppState.snapshot.sandboxes, open = OPEN)))
         if (intent.getBooleanExtra("notify", false)) {
             val words = Notice("turn-$HOME", OPEN, "Your assistant", TOLD, "/?conversation=$HOME", waiting = false, silent = false)
             Shade(applicationContext).post(words, Offers.of(words, asks = null, card = null, canLand = false))

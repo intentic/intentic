@@ -1,16 +1,18 @@
 <!-- THE HEAD OF ONE LISTENING OR WATCHING SESSION'S OWN SCREEN (ListeningTranscript.vue, WatchingSession.vue): the way back
-     to the computer, what is heard or seen, whether it still runs, and its Stop while it does. The line under the name is
-     the caller's. -->
+     to the part of the computer it was started from, what is heard or seen, whether it still runs, and its Stop while it
+     does. The line under the name is the caller's. -->
 <script setup lang="ts">
 import { Button, Icon, PageHeader, Row, StatusBadge, ui, useDevice } from "@intentic/ui";
 import type { IconName } from "@intentic/ui/icons";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
-import { boardRoute, deviceRoute } from "../../../models/sandbox/devices/deviceLinks";
+import { boardRoute, doorRoute } from "../../../models/sandbox/devices/deviceLinks";
 
-const { machineKey, icon, running, liveLabel, stopping } = defineProps<{
+const { machineKey, part, icon, running, liveLabel, stopping } = defineProps<{
     machineKey: string | undefined;
+    /** The part of the computer's page that starts and lists such sessions. */
+    part: `sound` | `camera`;
     /** Undefined until the session is read: only the way back is drawn. */
     name: string | undefined;
     icon: IconName;
@@ -23,7 +25,7 @@ const emit = defineEmits<{ stop: [] }>();
 const t = useT();
 // A phone's screen is headed by the session's name, with the way back beside it.
 const { mobile } = useDevice();
-const back = computed(() => (machineKey === undefined ? boardRoute() : deviceRoute(machineKey)));
+const back = computed(() => (machineKey === undefined ? boardRoute() : doorRoute(machineKey, part)));
 </script>
 
 <template>

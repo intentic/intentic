@@ -24,6 +24,13 @@ priv fn drawn(seen: [mobile.bridge.Event]) -> Option<Vec<str>> {
     last
 }
 
+/// The sandbox the last word about them left open; `None` when none is, or when nothing was said.
+priv fn left_open(seen: [mobile.bridge.Event]) -> Option<str> {
+    let last: Option<str> = .None
+    for event in seen { if event is .Sandboxes { open, .. } { last = open.clone() } }
+    last
+}
+
 /// Whether the last word about the sandboxes was that they could not be read.
 priv fn never_read(seen: [mobile.bridge.Event]) -> bool {
     let last = false
@@ -95,6 +102,42 @@ test "a first list that cannot be read is said as unread, not as none, and opens
             s.finish(move hands)
         }
         s.close()
+    }
+}
+
+test "the only sandbox deleted leaves none open, after a restart too, and the next one made opens" {
+    provide { Props.Real } {
+        let store = "/tmp/intentic-mobile-gone-${std.sys.Clock.wall().ns}"
+        let s = Stage.open(store, Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_1"])
+            // Its daemon answers nothing, so the link goes on trying while the list is read.
+            s.fake.on("POST", "/rpc/sandbox/identity-assertion", refusal(503, ""))
+            let (_, seen) = s.ask(.SignInWithGoogle { id_token: "google-id-token" })
+            assert left_open(seen) == .Some("sbx_1")
+            s.answers(listing([]), identity("db-1"))
+            let (outcome, gone) = s.ask(.RefreshSandboxes)
+            assert outcome == .Done
+            assert drawn(gone) == .Some([]) && left_open(gone) is .None
+            s.finish(move hands)
+        }
+        s.close()
+
+        let again = Stage.open(store, Pace.quick())?
+        scope {
+            let hands = fork { again.run() }
+            again.platform([])
+            let first = again.until("the sandboxes") { event => event is .Sandboxes { .. } }
+            assert first is .Sandboxes { open: .None, .. }
+            again.up("sbx_2", [])
+            again.answers(listing([again.sandbox("sbx_2")]), identity("db-1"))
+            assert again.call(.RefreshSandboxes) == .Done
+            again.link("sbx_2", .Live)
+            again.finish(move hands)
+        }
+        again.close()
+        std.sys.Fs.remove(store)?
     }
 }
 

@@ -456,10 +456,13 @@ class Ui(val context: Context) {
         window.attributes = window.attributes.apply { fitInsetsTypes = WindowInsets.Type.statusBars() or WindowInsets.Type.ime() }
         window.isNavigationBarContrastEnforced = false
         WindowCompat.getInsetsController(window, face).isAppearanceLightNavigationBars = !night
-        val own = face.paddingBottom
+        // The bar is along the foot, or down one side with its three buttons on a phone held sideways. (2026-12-25) There a
+        // sheet's last column, its rename and its switches, lay under Back and Recents.
+        val (left, right, foot) = Triple(face.paddingLeft, face.paddingRight, face.paddingBottom)
         fun clear(root: View) {
-            val bar = ViewCompat.getRootWindowInsets(root)?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: return
-            if (face.paddingBottom != own + bar) face.setPadding(face.paddingLeft, face.paddingTop, face.paddingRight, own + bar)
+            val bar = ViewCompat.getRootWindowInsets(root)?.getInsets(WindowInsetsCompat.Type.navigationBars()) ?: return
+            if (face.paddingLeft == left + bar.left && face.paddingRight == right + bar.right && face.paddingBottom == foot + bar.bottom) return
+            face.setPadding(left + bar.left, face.paddingTop, right + bar.right, foot + bar.bottom)
         }
         // Samsung's Android tells the window there is no bar before it has its place, and nothing once it does: the last row
         // then lay under the buttons. So the screen it opens over is asked first, and the window itself once it is laid out.

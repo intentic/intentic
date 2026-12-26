@@ -35,7 +35,7 @@ const HOLD_BUDGET_MS = 2_500;
 // A wait that ends in a moment says nothing about itself; past this, how long it has run is worth a look.
 const SAY_ELAPSED_AFTER_MS = 5_000;
 
-const { of, imprint, label } = defineProps<{
+const { of, imprint, label, room } = defineProps<{
     of: Loaded<T>;
     /**
      * The name the region's look is remembered under, in the sandbox's store. Carry what the region is about when it
@@ -45,6 +45,11 @@ const { of, imprint, label } = defineProps<{
     imprint?: string | undefined;
     /** What a screen reader hears while the region waits; the kit's "Loading…" by default. */
     label?: string | undefined;
+    /**
+     * Keeps the placeholder's room from the first frame, empty until the placeholder may be seen. For a region with more
+     * of the page under it, which otherwise stands in its place for that moment and is then pushed down.
+     */
+    room?: boolean;
 }>();
 
 defineSlots<{
@@ -169,6 +174,10 @@ const spoken = computed(() => label ?? t(`ui.status.loading`));
     </template>
     <slot v-else-if="of.state === `idle`" name="idle" />
     <template v-else>
+        <div v-if="room && waiting && !revealed" class="invisible" aria-hidden="true">
+            <SkeletonSnapshot v-if="imprint !== undefined" :of="imprint"><slot name="fallback" /></SkeletonSnapshot>
+            <slot v-else name="fallback" />
+        </div>
         <template v-if="revealed">
             <SkeletonSnapshot v-if="imprint !== undefined" :of="imprint" :label="spoken">
                 <slot v-if="$slots[`fallback`]" name="fallback" />

@@ -23,7 +23,6 @@ import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.core.SessionStateSignedInInner
 import dev.intentic.app.state.AppState
-import dev.intentic.app.ui.Looks
 import dev.intentic.app.ui.MainActivity
 import dev.intentic.app.web.WebHost
 
@@ -39,7 +38,7 @@ import dev.intentic.app.web.WebHost
 class PreviewFirst : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        intent.getStringExtra("theme")?.let { Looks.choose(it, null) }
+        PreviewStage.from(this)
         intent.getStringExtra("web")?.let {
             WebHost.base = it
             WebHost.sessionless = true
@@ -48,11 +47,11 @@ class PreviewFirst : Activity() {
         made = intent.getBooleanExtra("made", false)
         failures = 2
         Calls.preview = ::answer
-        // After the core's first word, which would otherwise come after the fixture.
+        // After the core's first words, who is signed in and what they have, which would otherwise come after the fixture.
         var shown = false
         var watch: AutoCloseable? = null
         watch = AppState.watch { snapshot ->
-            if (snapshot.session == null || shown) return@watch
+            if (snapshot.session == null || !snapshot.listed || shown) return@watch
             shown = true
             Handler(Looper.getMainLooper()).post {
                 watch?.close()

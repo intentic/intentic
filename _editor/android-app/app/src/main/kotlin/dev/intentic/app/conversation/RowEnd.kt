@@ -17,3 +17,21 @@ data class RowEnd(val beside: Press?, val corner: Press) {
             )
     }
 }
+
+/**
+ * The presses of one place, whose action changes under the finger: the second tap of a quick double tap is the first
+ * press said twice, never the action that took its place. (2026-12-25) Send empties the box, which puts dictation in its
+ * corner, so a double tap on Send sent the message and opened Android's speech screen; one on Stop the same.
+ */
+internal class PlacePresses(private val within: Long) {
+    private var last: Any? = null
+    private var at = 0L
+
+    /** Whether a press of [action] at [now] (uptime, ms) is one of its own. */
+    fun takes(action: Any?, now: Long): Boolean {
+        if (last != null && action != last && now - at < within) return false
+        last = action
+        at = now
+        return true
+    }
+}

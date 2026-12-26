@@ -193,3 +193,21 @@ it(`leads Needs attention with the credentials agents asked for and still wait o
     expect(all.indexOf(`dashboard.stripe.com`)).toBeLessThan(all.indexOf(`ROOT_PASSWORD`));
     expect(el.querySelector(`[data-secret-want] a[href="intentic://passwords?view=requests"]`)).not.toBeNull();
 });
+
+// Passwords is the desktop app's: nothing on a phone hears its link, and pressing it there did nothing (2026-12-26).
+it(`offers no way into Passwords on a phone, and still says where the answer waits`, () => {
+    needs.value = [{ id: `n1`, origin: { kind: `site`, host: `dashboard.stripe.com` }, username: `ada@acme.dev`, detail: ``, machine: `rog`, state: `pending`, at: Date.now() }];
+    const said = Object.getOwnPropertyDescriptor(navigator, `userAgent`);
+    Object.defineProperty(navigator, `userAgent`, { configurable: true, value: `Mozilla/5.0 (Linux; Android 16; SM-S928B) Mobile Safari/537.36` });
+    try {
+        const el = mount();
+        expect(text(el)).toContain(`Waiting for your answer in Passwords on rog`);
+        expect(el.querySelector(`[data-open-passwords]`)).toBeNull();
+    } finally {
+        if (said === undefined) {
+            Reflect.deleteProperty(navigator, `userAgent`);
+        } else {
+            Object.defineProperty(navigator, `userAgent`, said);
+        }
+    }
+});

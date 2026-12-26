@@ -75,7 +75,7 @@ const label = computed(() =>
     ),
 );
 
-const { agentById, open: openAgent } = useAgents();
+const { agentById, show: openAgent } = useAgents();
 const { canReview } = useTier();
 // A fresh session can be cut from this work now, by a reader who may start one. Offered on a check the work has moved
 // past or one that didn't finish; the agent's own check is its next turn's to run.

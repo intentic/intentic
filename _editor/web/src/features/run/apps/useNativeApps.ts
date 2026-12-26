@@ -26,7 +26,7 @@ import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { rpcPrefix } from "../../../lib/queryKeys";
 import { uuid } from "../../../lib/uuid";
 import { startAgent, startFix } from "../../../models/fleet/agentActions";
-import { openById } from "../../../models/fleet/useAgents-actions";
+import { showById } from "../../../models/fleet/useAgents-actions";
 import { screenRoute } from "../../../models/sandbox/devices/deviceLinks";
 import { openScreenBeside } from "../../../models/sandbox/devices/remote/screenPlaces";
 import { openAppOnStrip } from "../../../workbench/browsers/appTab";
@@ -43,8 +43,14 @@ export function useNativeApps(active: Ref<boolean>) {
     // compat(daemon<1.467.0): GET /apps (nativeApps.state). A daemon from before native apps has none: the view then
     // simply has no docks and no Get apps.
     const available = computed(() => supportsRoute(`nativeApps.state`));
-    const { query, error } = useSandboxQuery({ ...rpcQuery(`nativeApps.state`), enabled: computed(() => active.value && available.value) });
-    return { state: computed(() => query.data.value), error, available };
+    const { query, error, loaded } = useSandboxQuery({ ...rpcQuery(`nativeApps.state`), enabled: computed(() => active.value && available.value) });
+    return {
+        state: computed(() => query.data.value),
+        error,
+        available,
+        // Answered, given up, or never to be asked.
+        settled: computed(() => !available.value || loaded.value.state !== `waiting`),
+    };
 }
 
 // The read as the view made it, for its lanes' docks; undefined while unread or where the daemon has none.
@@ -95,14 +101,14 @@ const agentPresses = (router: Router, press: Press) => ({
         }
         press(pressKey.fix(`${job.source}/${job.id}`), t(`run.apps.askingFix`, { name: job.name }), t(`run.apps.couldntAskFix`, { name: job.name }), async () => {
             const { conversation } = await sandboxRpc.nativeApps.fix({ job: { id: job.id, source: job.source } });
-            openById(conversation);
+            showById(conversation);
         });
     },
     // An agent on an installed app whose last open failed.
     fixApp: (app: InstalledApp): void =>
         press(pressKey.fix(app.key), t(`run.apps.askingFix`, { name: app.name }), t(`run.apps.couldntAskFix`, { name: app.name }), async () => {
             const { conversation } = await sandboxRpc.nativeApps.fix({ key: app.key });
-            openById(conversation);
+            showById(conversation);
         }),
     // The window an installer asks its question in: on the sandbox's desktop a Browsers tab of that window, on a
     // computer that computer's screen.

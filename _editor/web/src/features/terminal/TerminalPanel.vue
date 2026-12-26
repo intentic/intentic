@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, ContextMenu, EmptyState, formatCount, Icon, Modal, ResizeSeam, type Tip, toneTint, ui, useDevice } from "@intentic/ui";
+import { Button, ContextMenu, EmptyState, formatCount, Icon, Modal, ResizeSeam, type Tip, toneTint, ui, useBackDismiss, useDevice } from "@intentic/ui";
 import type { Disposable } from "@intentic/extension-api";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
@@ -150,6 +150,8 @@ const { finding, findQuery, findInput, findLabel, runFind, findNext, findPreviou
     sessionOf: terminalSessionOf,
 });
 onBeforeUnmount(unbindFind);
+// On a phone the bar comes from a menu and lies over the terminal, so Back takes it away before it leaves the page.
+useBackDismiss(computed({ get: () => phone.value && finding.value, set: closeFind }));
 // Docked, the panel tucks into its bookmark on the window's bottom edge when its top edge is dragged past half its floor
 // (usePanelHeight.ts). Tucked, it keeps its height out of sight under the page, never resized, so its shells keep their
 // grid and it comes back as it was left; only its bookmark stands above the edge.

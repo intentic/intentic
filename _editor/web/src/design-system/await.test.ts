@@ -10,10 +10,12 @@
 // - a long wait says how long it has run and offers to ask again; a failure says so, with a retry.
 import "@intentic/testing/dom";
 import { type Loaded, loadedFrom, type ReadFacts, useLoaded } from "@intentic/extension-api";
-import { Await, MINIMUM_HOLD_MS, REVEAL_DELAY_MS } from "@intentic/ui";
+import { Await, MINIMUM_HOLD_MS, Notice, REVEAL_DELAY_MS } from "@intentic/ui";
 import { IMPRINT_VERSION, type SkeletonImprint } from "@intentic/ui/skeleton-imprint";
 import { clearImprints, configureSkeletonSnapshots, imprintOf, rememberImprint } from "@intentic/ui/skeleton-store";
 import { IconStub } from "@intentic/ui/testing";
+import { globSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { type App, type Component, createApp, defineComponent, h, nextTick, ref, type Ref, shallowRef } from "vue";
 
 const NAME = `test.region`;
@@ -154,6 +156,23 @@ describe(`<Await>`, () => {
     });
 
     // The look every later wait is drawn from: taken through <Await>'s two boxless wrappers, from the answer's own box.
+    // Under the environment's chips stands what was installed at runtime: drawn in their place for a moment, it was pushed
+    // half a screen down as their outline came.
+    it(`keeps its placeholder's room from the first frame where asked to, with nothing to see in it yet`, async () => {
+        const read = shallowRef(waiting());
+        const host = mount(() => h(Await, { of: read.value, room: true }, { default: answer, ...FALLBACK }));
+        const unseen = (): boolean[] =>
+            [...host.querySelectorAll(`[data-fallback]`)].map((mark) => mark.closest(`.invisible[aria-hidden="true"]`) !== null);
+        expect(unseen()).toEqual([true]);
+        await advance(REVEAL_DELAY_MS);
+        expect(unseen()).toEqual([false]);
+
+        read.value = ready(`rows`);
+        await flush();
+        await advance(MINIMUM_HOLD_MS);
+        expect([unseen(), host.textContent]).toEqual([[], `rows`]);
+    });
+
     it(`remembers the answer it drew as the region's look`, async () => {
         const box = jest.spyOn(Element.prototype, `getBoundingClientRect`).mockImplementation(function measure(this: Element): DOMRect {
             const [width, height] = this.hasAttribute(`data-answer`) ? [200, 16] : [0, 0];
@@ -278,4 +297,26 @@ describe(`<Await>`, () => {
         [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Try again`))?.click();
         expect(retry).toHaveBeenCalledTimes(1);
     });
+
+    it(`offers the same way under a view's own words`, async () => {
+        const retry = jest.fn();
+        const failed = (read: { error: string; retry: (() => void) | undefined }) =>
+            h(Notice, { of: { tone: `danger`, title: `Couldn't read the rules.`, detail: read.error }, retry: read.retry });
+        const host = mount(() => h(Await, { of: { state: `failed`, error: `the daemon said no`, retry } }, { default: answer, failed }));
+        await flush();
+        expect(host.textContent).toContain(`Couldn't read the rules.`);
+        [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Try again`))?.click();
+        expect(retry).toHaveBeenCalledTimes(1);
+    });
+});
+
+// A failure with nothing to press is where a phone's reader is left after a tunnel: seventeen views wrote words of their
+// own over the kit's and dropped its "Try again" (2026-12-26).
+it(`has every view that words its own failure say how to try again`, () => {
+    const repo = join(import.meta.dir, `../../../..`);
+    // A card that shows under a pointer and is read again when it next opens.
+    const reopened = [`_editor/web/src/parts/workspace/FileRefPeek.vue`];
+    const views = globSync([`_editor/web/src/**/*.vue`, `_extensions/*/src/**/*.vue`], { cwd: repo });
+    const without = views.filter((view) => /#failed="\{(?![^}]*\bretry\b)[^}]*\}"/.test(readFileSync(join(repo, view), `utf8`)));
+    expect(without).toEqual(reopened);
 });

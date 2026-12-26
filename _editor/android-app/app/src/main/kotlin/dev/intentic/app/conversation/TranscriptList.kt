@@ -3,7 +3,6 @@ package dev.intentic.app.conversation
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.graphics.Rect
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -89,8 +88,10 @@ class TranscriptList(
     var fresh = 0
         private set
 
+    private val layout = RowsLayout(context) { moved(0) }
+
     val view: RecyclerView = RecyclerView(context).apply {
-        layoutManager = Rows(context).apply { stackFromEnd = true }
+        layoutManager = layout
         adapter = rows
         itemAnimator = null
         setItemViewCacheSize(VIEW_CACHE)
@@ -135,9 +136,8 @@ class TranscriptList(
         val agent = agent ?: return
         when (action) {
             Spans.ACT_FOLD -> {
-                // The row opens downwards, as on the web: its top stays where the finger found it (see [hold]), and the
-                // list stops following, since the reader is reading that row.
-                view.layoutManager?.findViewByPosition(index)?.let { holding = index to it.top }
+                // The row opens downwards, as on the web: the list stops following, since the reader is reading that row,
+                // and so its top stays where the finger found it.
                 leave()
                 Calls.send(Request.Fold(RequestFoldInner(agent = agent, index = index.toUInt(), part = value.toUInt())))
             }
@@ -180,30 +180,12 @@ class TranscriptList(
         }
     }
 
-    // The row a press opened or folded, and where its top was: kept there when its new height is first drawn.
-    private var holding: Pair<Int, Int>? = null
-
-    // A row swapped for its selectable stand-in, or back: the list lays out from its end, so a stand-in of another
-    // height (a code block wraps in it) would move every row above it; its top is kept instead.
-    private fun keep(index: Int) {
-        val top = view.layoutManager?.findViewByPosition(index)?.top ?: return
-        holding = index to top
+    // A row swapped for its selectable stand-in, or back, which may be of another height (a code block wraps in it): its
+    // top stays. One picked in its menu goes back to the [top] it was pressed at: the answer written while the menu was
+    // open has moved it up the list, maybe out of it, and the word under the finger with it.
+    private fun keep(index: Int, top: Int?) {
+        layout.still(index, top ?: layout.topOf(index) ?: return)
         leave()
-        hold()
-    }
-
-    private fun hold() {
-        val (index, top) = holding ?: return
-        holding = null
-        view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                view.viewTreeObserver.removeOnPreDrawListener(this)
-                val moved = (view.layoutManager?.findViewByPosition(index)?.top ?: return true) - top
-                if (moved == 0) return true
-                view.scrollBy(0, moved)
-                return false
-            }
-        })
     }
 
     /**
@@ -228,11 +210,11 @@ class TranscriptList(
                 framing = true
                 Choreographer.getInstance().postFrameCallback(frame)
             }
-            hold()
             return
         }
         settle()
         val pinned = follow.following
+        if (!pinned && notice !is Notice.All) layout.still()
         val before = rows.count
         rows.shifted(notice)
         rows.count = counter.count
@@ -251,6 +233,7 @@ class TranscriptList(
             // A change outside a stream (a card answered): laid out again when the list binds it.
             is Notice.Changed -> {
                 cache.changed(notice.at, notice.count)
+                if (!pinned) layout.findFirstVisibleItemPosition().takeIf { it in notice.at until notice.at + notice.count }?.let { rebuilt(it) { cache.get(it) } }
                 rows.notifyItemRangeChanged(notice.at, notice.count, REBUILT)
             }
             is Notice.Removed -> {
@@ -271,13 +254,14 @@ class TranscriptList(
             reader?.moved()
         }
         if (notice !is Notice.Changed) reader?.changed()
-        hold()
         main.post(::askOlder)
     }
 
     // Whether the list still follows its bottom after it moved by [dy]; one that follows yet was left short of it by
     // anything but the reader goes back.
     private fun moved(dy: Int) {
+        // While words are being picked, only the reader's scroll to the bottom has it follow again, no layout that ends there.
+        if (dy == 0 && rows.picking) return
         val bottom = !view.canScrollVertically(1)
         if (follow.scrolled(dy, bottom)) {
             if (follow.following) fresh = 0
@@ -352,12 +336,22 @@ class TranscriptList(
     private fun settle() {
         if (streamed.isEmpty()) return
         val cache = rowsFor()
+        if (!follow.following && streamed.first() <= layout.findLastVisibleItemPosition()) layout.still()
         for (index in streamed) {
             if (index >= rows.count) continue
-            cache.build(index, growing = live)
+            rebuilt(index) { cache.build(index, growing = live) }
             rows.notifyItemChanged(index, REBUILT)
         }
         streamed.clear()
+    }
+
+    // Row [index] laid out anew by [build]. The line a reader up the list has at its top stays there, though something came
+    // before it in its row: a step the agent takes is said over what it wrote, which moved an answer being read two lines.
+    private inline fun rebuilt(index: Int, build: () -> Built) {
+        val shown = layout.findViewByPosition(index) as? RowView
+        val was = shown?.row
+        val now = build()
+        if (was != null && !follow.following) layout.slide(index, was.moved(view.paddingTop - shown.top - shown.top(), now))
     }
 
     fun close() {
@@ -401,19 +395,6 @@ class TranscriptList(
                 view.post { view.viewTreeObserver.removeOnDrawListener(this) }
             }
         })
-    }
-
-    /**
-     * The list's layout, which leaves its place alone for the row a long press made selectable: that row takes focus,
-     * and a list scrolls a focused child's whole height on screen, which for a tall row was a jump of hundreds of
-     * pixels under the finger (the native inventory's long-press jump).
-     */
-    private class Rows(context: Context) : LinearLayoutManager(context) {
-        override fun onRequestChildFocus(parent: RecyclerView, state: RecyclerView.State, child: View, focused: View?): Boolean =
-            child is SelectableRow || super.onRequestChildFocus(parent, state, child, focused)
-
-        override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean =
-            if (child is SelectableRow) false else super.requestChildRectangleOnScreen(parent, child, rect, immediate, focusedChildVisible)
     }
 
     private companion object {

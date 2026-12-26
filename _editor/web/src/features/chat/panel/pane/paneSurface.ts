@@ -86,7 +86,7 @@ export const paneSurface = (conversation: () => Conversation, router: Router, su
                     navigate(here(page.agent(id)));
                     return;
                 }
-                agents.open(child, `peek`);
+                agents.show(child, `peek`);
                 return;
             }
             const chat = conversation();

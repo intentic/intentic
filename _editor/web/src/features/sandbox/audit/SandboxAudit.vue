@@ -180,7 +180,7 @@ const clearFilters = (): void => {
     actionFilter.value = ``;
 };
 const filters = computed(() => ({ actor: actorQuery.value.trim(), action: actionFilter.value === `` ? undefined : actionFilter.value }));
-const { records, error: listError, isLoading, hasOlder, loadingOlder, loadOlder } = useAuditLog(filters);
+const { records, error: listError, retry, isLoading, hasOlder, loadingOlder, loadOlder } = useAuditLog(filters);
 const days = computed(() => byDay(toEntries(records.value)));
 
 const opened = ref<string>();
@@ -299,7 +299,7 @@ const rowTone = (entry: AuditEntry): `default` | `warning` | `danger` => {
         </FilterBar>
 
         <section :aria-label="t(`sandbox.sandboxAudit.records`)">
-            <Notice v-if="listError !== undefined" tone="danger">{{ listError }}</Notice>
+            <Notice v-if="listError !== undefined" tone="danger" :retry>{{ listError }}</Notice>
             <AuditRecordsOutline v-else-if="isLoading" />
             <div v-else-if="days.length === 0" :class="ui.emptyState(`flex flex-col items-center gap-2 py-10`)">
                 <span>{{ filtering ? t(`sandbox.sandboxAudit.nothingMatchesFilter`) : t(`sandbox.sandboxAudit.empty`) }}</span>
@@ -327,7 +327,7 @@ const rowTone = (entry: AuditEntry): `default` | `warning` | `danger` => {
                                     <!-- The target claims no width of its own (`w-0 grow`): it fills what the action and the facts leave and is cut
                                          first, so a long id never pushes who and when onto a second line. -->
                                     <span class="flex min-w-0 items-baseline gap-1.5 text-xs">
-                                        <span class="shrink-0 font-medium text-content">{{ actionTitle(entry.action) }}</span>
+                                        <span class="min-w-0 font-medium text-content">{{ actionTitle(entry.action) }}</span>
                                         <span v-if="entry.target !== undefined" class="w-0 min-w-0 grow truncate font-normal text-muted" v-tooltip.top.overflow="entry.target">
                                             {{ entry.target }}
                                         </span>

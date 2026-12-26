@@ -128,10 +128,10 @@ const proposalNotice = (id: string) => {
         <template #fallback>
             <RowGroup :label="t(`sandbox.agentPrivacyShield.leaks.title`)"><SkeletonRows :rows="3" description /></RowGroup>
         </template>
-        <template #failed="{ error: unread }">
+        <template #failed="{ error: unread, retry }">
             <RowGroup :label="t(`sandbox.agentPrivacyShield.leaks.title`)">
                 <RowNote variant="block"
-                    ><Notice tone="danger">{{ unread }}</Notice></RowNote
+                    ><Notice tone="danger" :retry>{{ unread }}</Notice></RowNote
                 >
             </RowGroup>
         </template>

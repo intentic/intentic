@@ -3,6 +3,7 @@ import type { UsageRollupRow } from "@intentic/sandbox-contract/schemas/provider
 import { Card, formatCompact, formatElapsed, formatPercent } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
+import { phoneTextScale } from "../../../app/environments/phoneTextScale";
 import { providerGroup, providerGroupLabel } from "../../../models/providers/providerCatalog";
 import UsageColumnChart from "./UsageColumnChart.vue";
 import {
@@ -95,6 +96,8 @@ const figureEms = computed(() =>
         ),
     ),
 );
+// Over the phone's own font size, which is laid on top of whatever is asked for here.
+const figureSize = computed(() => `min(3.25rem, ${(100 / (figureEms.value * phoneTextScale())).toFixed(2)}cqi)`);
 
 const delta = computed(() => (previousTotals.value === undefined ? undefined : deltaPercent(figure.value, measureOf(previousTotals.value, measure))));
 // Arrowed, never colour alone; up is `warning` where it costs money, `danger` stays for real breakage.
@@ -198,7 +201,7 @@ const pin = (index: number | undefined): void => {
                     <div class="@container/figure min-w-0">
                         <div
                             class="truncate font-semibold leading-none tracking-tight tabular-nums text-content"
-                            :style="{ fontSize: `min(3.25rem, ${(100 / figureEms).toFixed(2)}cqi)` }"
+                            :style="{ fontSize: figureSize }"
                         >
                             <span v-if="floor" class="mr-[0.1em] align-top text-[0.5em] font-medium text-muted">≥</span>{{ figureText }}
                         </div>

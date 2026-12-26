@@ -6,6 +6,7 @@ import {
     EmptyState,
     explorerColorClass,
     iconForEntry,
+    Notice,
     ResizeSeam,
     SegmentedControl,
     StatusBadge,
@@ -24,6 +25,7 @@ import type { FileDiff } from "@intentic/sandbox-contract/schemas/history";
 import type { LineStat } from "@intentic/code-read";
 import { computed, nextTick, ref, type Ref, useTemplateRef, watch } from "vue";
 import { useRouter } from "vue-router";
+import { useOwnBar } from "../../../app/environments/nativeBar";
 import { here, page } from "../../../lib/routes/links";
 import ReviewStat from "../../workspace/changes/ReviewStat.vue";
 import { boxNameOf, openInSandbox } from "../../../models/fleet/fleetScope";
@@ -416,7 +418,8 @@ const select = (file: AgentReviewFile): void => {
 };
 
 // A phone's diff takes the whole screen, so the phone's own back closes it as its arrow does, rather than leaving the
-// review; the list under it is kept, and comes back at the file last read.
+// review; the list under it is kept, and comes back at the file last read. In the Android app its bar is then the
+// screen's only one (nativeBar.ts).
 const covering = computed<boolean>({
     get: () => mobile.value && selected.value !== undefined,
     set: (open) => {
@@ -426,6 +429,7 @@ const covering = computed<boolean>({
     },
 });
 useBackDismiss(covering);
+useOwnBar(() => covering.value);
 watch(covering, (open) => (reading.value = open));
 watch(selectedKey, async (key, last) => {
     if (mobile.value && key === undefined && last !== undefined) {
@@ -1018,7 +1022,7 @@ const seamWidth = computed<number>({
                                 :label="t(`workspace.diffSkeleton.readingFile`)"
                             >
                                 <template #fallback><ReviewWaitLine :label="t(`workspace.diffSkeleton.readingFile`)" class="px-4" /></template>
-                                <template #failed="{ error }"><p class="p-4 text-xs text-danger">{{ error }}</p></template>
+                                <template #failed="{ error, retry }"><Notice tone="danger" class="m-2" :retry>{{ error }}</Notice></template>
                                 <template #default="{ data: body, refreshError }">
                                     <p v-if="refreshError !== undefined" class="p-4 text-xs text-danger">{{ refreshError }}</p>
                                     <!-- One box around whichever viewer FileDiffPane picks. -->

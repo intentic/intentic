@@ -56,6 +56,8 @@ jest.doMock(`../../app/clientDiagnostics`, () => ({
 }));
 
 const { extensionsLoaded, loadExtensions, retireExtensions } = await import("../loader");
+const { queryClient } = await import("../../lib/queryPersistence");
+const { rpcKey } = await import("../../lib/queryKeys");
 const { extensionStatuses } = await import("../../workbench/views/extensionStatuses");
 
 const manifest = (name: string, settings = false): ExtensionManifest =>
@@ -85,6 +87,7 @@ beforeEach(() => {
     state.activated.length = 0;
     state.deactivatedAll = 0;
     reported.length = 0;
+    queryClient.clear();
 });
 
 test(`an extension whose activate() throws is recorded with the code it ran, and reported beyond the Extensions tab`, async () => {
@@ -200,4 +203,17 @@ test(`the pass after a switch is the one that counts: its writes land`, async ()
     expect(state.activated).toEqual([`maintenance`]);
     expect(badge.value).toBe(3);
     expect(extensionsLoaded.value).toBe(true);
+});
+
+// The host's watch and its loader both ask as the sandbox answers, and a phone waited out two reads of one list there.
+test(`a start reads the list once for everyone who asks, and a later pass reads it anew`, async () => {
+    const list = jest.fn(async () => listing([compiled(`maintenance`)]));
+    state.list = list;
+    const [watched] = await Promise.all([queryClient.fetchQuery({ queryKey: rpcKey(`extensions.list`), queryFn: list }), loadExtensions(bindings)]);
+
+    expect(watched.extensions.map(({ id }) => id)).toEqual(state.activated);
+    expect(list).toHaveBeenCalledTimes(1);
+
+    await loadExtensions(bindings);
+    expect(list).toHaveBeenCalledTimes(2);
 });

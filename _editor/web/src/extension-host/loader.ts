@@ -11,6 +11,8 @@ import { type ExtensionHostStatus, extensionsLoaded, extensionStatuses } from ".
 import { extensionSettingsStore } from "../features/extensions/useExtensionSettings";
 import { sandboxError, sandboxRequest } from "../client/sandbox/sandboxClient";
 import { sandboxRpc } from "../client/sandbox/sandboxRpc";
+import { rpcKey } from "../lib/queryKeys";
+import { queryClient } from "../lib/queryPersistence";
 import { readFailure } from "../client/sandbox/useDaemonRoutes";
 import { createExtensionApi, deactivateAllExtensions, deactivateExtension, type HostBindings } from "./apiImpl";
 import { builtinModules } from "./builtins";
@@ -218,6 +220,12 @@ export const retireExtensions = (): void => {
     extensionsLoaded.value = false;
 };
 
+// Into the entry every reader of the list draws from (useExtensions), the host's own watch among them: both ask as the
+// sandbox answers, and each asking for itself was two reads of one list on every start. Never one kept from before: a pass
+// follows a switch flipped or an install as often as a start.
+const readList = () =>
+    queryClient.fetchQuery({ queryKey: rpcKey(`extensions.list`), queryFn: async () => sandboxRpc.extensions.list(), staleTime: 0, retry: false });
+
 const loadPass = async (host: HostBindings): Promise<void> => {
     const startedIn = scope;
     // The sandbox this pass's list and bundles come from: the bundle cache is keyed by it, and a pass it no longer is
@@ -227,7 +235,7 @@ const loadPass = async (host: HostBindings): Promise<void> => {
     let summaries: readonly ExtensionSummary[] = [];
     let listFailure: string | undefined;
     try {
-        summaries = (await sandboxRpc.extensions.list()).extensions;
+        summaries = (await readList()).extensions;
     } catch (error) {
         listFailure = readFailure(error);
     }

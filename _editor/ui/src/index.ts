@@ -70,7 +70,7 @@ export { default as BottomSheet } from "./components/layout/BottomSheet.vue";
 // A phone screen's one creating press, floating over its bottom-right corner.
 export { default as FloatingAction } from "./components/layout/FloatingAction.vue";
 // For the app's router: a pick that closes a sheet navigates only once the sheet's history entry is gone.
-export { overlayBackSettled, useBackDismiss } from "./composables/useBackDismiss.js";
+export { closeOverlays, overlayBackSettled, overlayEntries, useBackDismiss } from "./composables/useBackDismiss.js";
 // <Avatar> for things rather than people: the logo, then glyph, then initials fallback ladder.
 export { default as BrandMark } from "./components/brand/BrandMark.vue";
 // PrimeVue's Button wrapped so a press whose handler returns a promise locks the button and shows a working state
@@ -285,6 +285,7 @@ export { FACE_SIZES, type RoleLike } from "./components/brand/roleFace.js";
 export { default as ScrollFrame } from "./components/layout/ScrollFrame.vue";
 export { default as Picker } from "./components/forms/Picker.vue";
 export { type PickerGroup, type PickerOption, type PickerOptions } from "./components/forms/picker.js";
+export { default as Popover } from "./components/overlays/Popover.vue";
 export { default as ProgressRing } from "./components/charts/ProgressRing.vue";
 // Borderless writing field, `ui.input()`'s counterpart for prose; grows with its content.
 export { default as ProseField } from "./components/forms/ProseField.vue";

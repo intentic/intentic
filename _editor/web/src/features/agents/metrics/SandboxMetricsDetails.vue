@@ -6,7 +6,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, inject, ref } from "vue";
 import { agentDisplayTitle } from "../../../models/agent-status/agentStatus-meta";
 import { useAgents } from "../../../models/fleet/useAgents";
-import { openById } from "../../../models/fleet/useAgents-actions";
+import { showById } from "../../../models/fleet/useAgents-actions";
 import { CARD_METRICS_KEY, HEAVY_SESSION_SHARE } from "../../../models/sandbox/liveMetrics";
 import { useSandboxReadout } from "./sandboxFigures";
 
@@ -64,7 +64,7 @@ const titleOf = (key: string): string => {
 const open = (key: string): void => {
     const id = cards?.value?.runs.get(key)?.opens ?? key;
     const agent = agentById(id);
-    openById(id, agent === undefined ? undefined : agentDisplayTitle(agent));
+    showById(id, agent === undefined ? undefined : agentDisplayTitle(agent));
 };
 </script>
 

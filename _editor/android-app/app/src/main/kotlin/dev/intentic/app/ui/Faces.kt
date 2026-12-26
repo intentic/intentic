@@ -93,8 +93,15 @@ class Plate(
     private var face: Bitmap? = null
 
     override fun onBoundsChange(bounds: Rect) {
+        // Less than nothing, too: a press's insets come off a view that has no size yet, as Android asks of every view
+        // laid out from the right before it measures it. (2026-12-25) The lip of such a plate ended the app on a phone
+        // in Arabic or Hebrew, as the board opened.
+        if (bounds.isEmpty) {
+            face = null
+            return
+        }
         if (baked) {
-            face = if (bounds.isEmpty) null else bake(bounds.width(), bounds.height())
+            face = bake(bounds.width(), bounds.height())
             box.set(bounds)
             return
         }
@@ -149,6 +156,7 @@ class Plate(
     }
 
     override fun draw(canvas: Canvas) {
+        if (bounds.isEmpty) return
         shadow?.draw(canvas, bounds)
         if (baked) {
             face?.let { canvas.drawBitmap(it, bounds.left.toFloat(), bounds.top.toFloat(), Baked.paint) }

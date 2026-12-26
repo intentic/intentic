@@ -9,7 +9,9 @@
 
     <!-- Backed up: the core's store (drafts, the cached board) restores onto a new phone. The key that seals its
          sessions is wrapped by this phone's Keystore and kept in noBackupFilesDir, so a restored store reads as
-         signed out rather than failing. -->
+         signed out rather than failing.
+         Laid out from the left on every phone: the app speaks no language read from the right (locales.xml), and its
+         hand-drawn rows are made for these. Words of a person's own in Arabic or Hebrew still read from the right. -->
     <application
         android:name=".IntenticApp"
         android:localeConfig="@xml/locales"
@@ -17,7 +19,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="${appLabel}"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:supportsRtl="true"
+        android:supportsRtl="false"
         android:theme="@style/Theme.Intentic">
 
         <!-- singleTask: the browser's sign-in link lands on this one instance, and closes the tab it came from. The shell's
@@ -73,9 +75,12 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Kept when the phone turns, as the others are: made again, it lost the reader's place, an edit under way and
+             any sheet over it. -->
         <activity
             android:name=".conversation.ConversationActivity"
             android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
 
         <activity

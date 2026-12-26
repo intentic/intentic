@@ -168,9 +168,9 @@ const commandSummary = (program: string): string => {
          are entries, so a block of its height) and decisions with their reason under them and a verdict at their end. -->
     <Await :of="loaded" imprint="sandbox.agent.safety-log">
         <template #fallback><SafetyLogOutline /></template>
-        <template #failed="{ error: unread }">
+        <template #failed="{ error: unread, retry }">
             <RowGroup :label="t(`sandbox.words.recentDecisions`)">
-                <RowNote variant="block"><Notice tone="danger">{{ unread }}</Notice></RowNote>
+                <RowNote variant="block"><Notice tone="danger" :retry>{{ unread }}</Notice></RowNote>
             </RowGroup>
         </template>
         <div class="flex flex-col gap-3">

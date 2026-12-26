@@ -44,13 +44,20 @@ object Looks {
         generation++
     }
 
+    /** What a preview has the screens wear over the phone's own settings (its size of text); null in use. */
+    @Volatile var trial: Configuration? = null
+
     /** Called from an activity's attachBaseContext, before anything reads its resources. */
     fun apply(activity: ContextThemeWrapper, base: Configuration) {
-        val night = night ?: return
-        val mode = if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
-        activity.applyOverrideConfiguration(
-            Configuration().apply { uiMode = (base.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode },
-        )
+        val night = night
+        val trial = trial
+        if (night == null && trial == null) return
+        val worn = if (trial == null) Configuration() else Configuration(trial)
+        if (night != null) {
+            val mode = if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+            worn.uiMode = (base.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
+        }
+        activity.applyOverrideConfiguration(worn)
     }
 
     /** An activity made under an older look is made again: called from its onResume with the generation it was made in. */

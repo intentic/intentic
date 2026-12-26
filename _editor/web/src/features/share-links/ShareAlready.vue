@@ -114,7 +114,9 @@ const update = (row: SharedAlready): Promise<void> =>
             <span class="block font-medium">{{ failed.title }}</span>
             {{ failed.why }}
         </Notice>
-        <ul class="flex max-h-60 flex-col gap-3 overflow-auto">
+        <!-- Under a finger the sheet is what scrolls: the buttons' taller touch areas stand past this list's edges, and gave
+             it bars of its own both ways around two lines. -->
+        <ul class="flex max-h-60 flex-col gap-3 overflow-auto pointer-coarse:max-h-none pointer-coarse:overflow-visible">
             <li v-for="row in rows" :key="keyOf(row)" class="flex flex-col gap-1.5">
                 <AddressField
                     v-if="row.url"

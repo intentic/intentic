@@ -104,11 +104,12 @@ class PlannedAct(
  */
 object ConfirmRules {
     // Whole words where a longer one means something else: Entfernung is a distance, borrador a draft, Kupon a voucher.
+    // Spanish pays as pago, paga and pague: "page" is the English one, on every "Next page".
     private val RISKY = Regex(
         listOf(
             """pay\p{L}*|buy\p{L}*|purchas\p{L}*|send\s+money|delet\p{L}*|remov\p{L}*|transfer\p{L}*""",
             """bezahl\p{L}*|zahlen|zahle|zahlung\p{L}*|kaufen?|kostenpflichtig\p{L}*|bestellen|überweis\p{L}*|geld\s+senden|lösch\p{L}*|entfernen?""",
-            """pagar\p{L}*|pag[aoue]|pague|compr(?:ar|a|e|o)|enviar\s+dinero|elimin\p{L}*|borr(?:ar|a|e)|quitar""",
+            """pagar\p{L}*|pag[ao]|pague|compr(?:ar|a|e|o)|enviar\s+dinero|elimin\p{L}*|borr(?:ar|a|e)|quitar""",
             """achet\p{L}*|achats?|commander|virements?|virer|envoyer\s+de\s+l['’]argent|supprim\p{L}*|effac\p{L}*|retirer""",
             """(?:za)?płać|zapłac\p{L}*|płac\p{L}*|płatnoś\p{L}*|kup|kupić|kupuj\p{L}*|kupuję|przelej|przelew\p{L}*|wyślij\s+pieniądze|usuń|usuwa\p{L}*|usuną\p{L}*|skasuj|kasuj""",
         ).joinToString("|", prefix = """(?<![\p{L}\p{N}_])(?:""", postfix = """)(?![\p{L}\p{N}_])"""),

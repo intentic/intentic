@@ -39,6 +39,7 @@ import dev.intentic.app.core.RequestSearchAgentsInner
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.state.Snapshot
 import dev.intentic.app.ui.Ui
+import dev.intentic.app.ui.padForBars
 import dev.intentic.app.web.WebActivity
 
 /**
@@ -114,7 +115,7 @@ class BoardView(
     }
 
     private val header = BoardHeader(ui, sandboxes, account, moonPressed) { query, mine -> filtered(query, mine) }
-    private val banner = LinkBanner(activity, ui, asksOnly = true)
+    private val banner = LinkBanner(activity, ui, asksOnly = true).apply { padForBars(top = false, bottom = false) }
     private val emptyText = ui.body("", muted = true).apply { gravity = Gravity.CENTER }
     private val empty = ui.column(emptyText).apply {
         gravity = Gravity.CENTER_HORIZONTAL
@@ -130,6 +131,8 @@ class BoardView(
         itemAnimator = null
         // A card's face casts its drop below and beside it (Ui.cardFace), past its own bounds.
         clipChildren = false
+        // One card at a time: a second finger down on another opened both, one conversation over the other.
+        isMotionEventSplittingEnabled = false
     }
     private val refresh = SwipeRefreshLayout(activity).apply {
         addView(list)
@@ -202,6 +205,8 @@ class BoardView(
             addView(refresh)
             addView(empty, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             addView(above)
+            // A phone on its side has its cutout and its buttons beside the cards. (2026-12-25) They stood under both.
+            padForBars(top = false, bottom = false)
         }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         ItemTouchHelper(Swipe()).attachToRecyclerView(list)
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -315,10 +320,13 @@ class BoardView(
         }
         this.rows = rows
         shown = if (archiveOpen) archive.orEmpty() else board.orEmpty()
-        val rewind = toStart
-        toStart = false
         cards.submitList(rows) {
-            if (rewind) list.scrollToPosition(0)
+            // Owed until rows are up: a list given another before its own was worked out never says it is, and closing
+            // the search draws twice. (2026-12-25) The board came back scrolled to whatever the search had found.
+            if (toStart) {
+                toStart = false
+                list.scrollToPosition(0)
+            }
             revealOwed()
             // What was drawn may have ended the list's scroll, with none said.
             list.post(::foot)
@@ -328,7 +336,9 @@ class BoardView(
         val found = if (filter.searching) matchCount(if (archiveOpen) shown else shown + archive.orEmpty(), filter) else 0
         val asking = filter.searching && heard != filter.term
         header.matches(found.takeIf { filter.searching && !(asking && it == 0) })
-        val drawn = rows.any { it is BoardRow.Card || (it is BoardRow.Elsewhere && snapshot.open != null) }
+        // What waits in other sandboxes is not this one's work: without a card of its own the board still says so.
+        // (2026-12-25) One line of theirs left it saying only "Finished", over an empty screen.
+        val drawn = rows.any { it is BoardRow.Card }
         val words = if (drawn) null else emptyWords(asking)
         empty.visibility = if (words == null) View.GONE else View.VISIBLE
         emptyText.text = words.orEmpty()

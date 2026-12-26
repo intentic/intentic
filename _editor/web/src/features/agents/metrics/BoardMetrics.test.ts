@@ -23,7 +23,7 @@ const opened = jest.fn();
 jest.doMock("../../../models/fleet/useAgents", () => ({
     useAgents: () => ({ agentById: (id: string) => (id === `a1` ? { title: `Wire the checkout`, status: `running` } : undefined) }),
 }));
-jest.doMock("../../../models/fleet/useAgents-actions", () => ({ openById: opened }));
+jest.doMock("../../../models/fleet/useAgents-actions", () => ({ showById: opened }));
 
 const { default: BoardMetrics } = await import("./BoardMetrics.vue");
 const { metricsAsked } = await import("./boardMetricsAsk");

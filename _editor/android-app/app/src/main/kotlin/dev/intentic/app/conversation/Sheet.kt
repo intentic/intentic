@@ -20,6 +20,7 @@ import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import dev.intentic.app.R
+import dev.intentic.app.ui.SheetFrame
 import dev.intentic.app.ui.Ui
 
 /**
@@ -167,14 +168,9 @@ class Sheet(private val activity: Activity, heading: CharSequence?, private val 
         val rows = ScrollView(activity).apply { addView(list) }
         val whole = ui.column(top, rows).apply { background = ui.sheetFace() }
         rows.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, if (searched) 0 else LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        val tallest = (activity.resources.displayMetrics.heightPixels * TALLEST).toInt()
-        dialog.setContentView(object : FrameLayout(activity) {
-            // Most of the screen at most, and never more than the keyboard leaves: longer rows scroll under the heading.
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val given = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) tallest else MeasureSpec.getSize(heightMeasureSpec)
-                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(minOf(tallest, given), if (searched) MeasureSpec.EXACTLY else MeasureSpec.AT_MOST))
-            }
-        }.apply { addView(whole, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, if (searched) FrameLayout.LayoutParams.MATCH_PARENT else FrameLayout.LayoutParams.WRAP_CONTENT)) })
+        dialog.setContentView(SheetFrame(activity, TALLEST, fills = searched, shut = dialog::dismiss).apply {
+            addView(whole, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, if (searched) FrameLayout.LayoutParams.MATCH_PARENT else FrameLayout.LayoutParams.WRAP_CONTENT))
+        })
         dialog.window?.apply {
             ui.sheetWindow(this, whole)
             @Suppress("DEPRECATION")

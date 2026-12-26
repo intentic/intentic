@@ -34,9 +34,9 @@ const neverMask = (value: string): void => {
 <template>
     <Await :of="loaded" imprint="sandbox.activity.privacy">
         <template #fallback><PrivacyShieldRecordOutline /></template>
-        <template #failed="{ error }">
+        <template #failed="{ error, retry }">
             <RowGroup :label="t(`sandbox.agentPrivacyShield.activity`)">
-                <RowNote variant="block"><Notice tone="danger">{{ error }}</Notice></RowNote>
+                <RowNote variant="block"><Notice tone="danger" :retry>{{ error }}</Notice></RowNote>
             </RowGroup>
         </template>
         <template #default="{ data: entries, refreshError }">

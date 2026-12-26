@@ -289,6 +289,5 @@ export type {
 // `Select`/`InputText`/`Dialog`.
 // `Popover` stays only where `AnchoredOverlay`/`ResponsiveOverlay` don't yet cover a menu shape.
 export type { MenuItem } from "primevue/menuitem";
-export { default as Popover } from "primevue/popover";
-// PrimeVue's names and look, the kit's own components: a list draws one a row.
-export { Checkbox, ToggleSwitch } from "@intentic/ui";
+// PrimeVue's names and look, the kit's own components: a list draws one a row, and a phone's back closes a popover.
+export { Checkbox, Popover, ToggleSwitch } from "@intentic/ui";

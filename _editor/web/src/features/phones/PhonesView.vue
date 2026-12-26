@@ -59,10 +59,10 @@ const rows = computed(() =>
                 <RowGroup><SkeletonRows :rows="4" description meta /></RowGroup>
             </Page>
         </template>
-        <template #failed="{ error }">
+        <template #failed="{ error, retry }">
             <Page>
                 <PageHeader :title="t(`phoneRules.page.title`)" />
-                <Notice tone="danger">{{ error }}</Notice>
+                <Notice tone="danger" :retry>{{ error }}</Notice>
             </Page>
         </template>
         <PhonePage v-if="shown !== undefined" :key="shown.phone" :phone="shown" />
@@ -80,7 +80,7 @@ const rows = computed(() =>
                                 loud
                                 :label="t(`phoneRules.door.asks`, { count: row.asks }, row.asks)"
                             />
-                            <StatusBadge v-else size="xs" :variant="row.tone" :label="row.words" />
+                            <StatusBadge v-else size="xs" :variant="row.tone" :label="row.words" class="whitespace-normal text-end" />
                         </template>
                     </Row>
                 </RouterLink>

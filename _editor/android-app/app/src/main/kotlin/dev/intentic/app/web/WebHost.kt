@@ -77,10 +77,8 @@ object WebHost {
     private var drawn: String? = null
     private var asked: String? = null
 
-    // From an ask to the route it lands on, what the page says of its head is still the last page's; [opened] once the
-    // page itself has been asked, before which a route it says is the last one finishing.
-    private var moving = false
-    private var opened = false
+    // From an ask to the route it lands on, what the page says of its head is still the last page's.
+    private val move = Move()
 
     // The screen the last route led to is not drawn yet, and the page will say when it is.
     private var later = false
@@ -198,8 +196,7 @@ object WebHost {
     fun show(path: String) {
         if (!loaded || failure != null || stalled(ready, SystemClock.elapsedRealtime() - loadedAt)) return load(path)
         asked = path
-        moving = true
-        opened = false
+        move.asked()
         later = false
         coverFor(path)
         whenUp {
@@ -208,12 +205,12 @@ object WebHost {
             bar()
             adopt(sandboxOf(path)) {
                 if (asked != path) return@adopt
-                opened = true
+                move.begun()
                 // False for a screen the app draws (or a path the page refuses): the app shows it itself, as it would
                 // had the page handed it over.
                 run("window.intenticEmbed.open(${quoted(path)})") { answer ->
                     if (answer != "true") {
-                        moving = false
+                        move.over()
                         uncover()
                         Bridge.open(path)
                     }
@@ -228,16 +225,19 @@ object WebHost {
     /**
      * The page said it routed to [path]: once that route is drawn, the cover asked for it comes down. A route lands before
      * the shell or the view it leads to has come, and says that word of the drawing follows ([later]): then the cover waits
-     * for [painted].
+     * for [painted]. Answers whether this is the route the app sent the page to.
      */
-    internal fun routed(path: String, later: Boolean) {
+    internal fun routed(path: String, later: Boolean): Boolean {
         drawn = path
+        val landed = move.landed()
         // Said before the page was asked, it is the page finishing the last one.
-        if (!opened) return
-        moving = false
+        if (!move.hasBegun) return false
         this.later = later
-        val asked = covering ?: return
-        if (later) return
+        if (!later) covering?.let { drawnUnder(it, path) }
+        return landed
+    }
+
+    private fun drawnUnder(asked: String, path: String) {
         if (place(asked) != place(path)) {
             // A redirect, once the page has had a moment to say another.
             main.removeCallbacks(uncoverLate)
@@ -266,7 +266,7 @@ object WebHost {
 
     /** The page's head, for the bar of the screen showing it. */
     internal fun headed(title: String, own: Boolean) {
-        if (!moving) screen?.headed(title, own)
+        if (!move.under) screen?.headed(title, own)
     }
 
     /**
@@ -373,8 +373,7 @@ object WebHost {
         drawn = null
         loaded = true
         ready = false
-        moving = true
-        opened = true
+        move.begun()
         later = false
         loadedAt = SystemClock.elapsedRealtime()
         loads += 1
@@ -557,8 +556,7 @@ object WebHost {
         ready = false
         loadedAt = SystemClock.elapsedRealtime()
         if (!itself) return
-        moving = true
-        opened = true
+        move.begun()
         (drawn ?: asked)?.let(::coverFor)
         screen?.headed("", false)
     }
@@ -609,6 +607,9 @@ object WebHost {
                 allowContentAccess = false
                 mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 userAgentString = "$userAgentString IntenticApp/${BuildConfig.VERSION_NAME}"
+                // Focus given to the view (as the app comes back to the front) stays where it is on the page. By default it goes to
+                // the page's first link or button, which then stands ringed, or shows itself. (2026-12-26)
+                setNeedInitialFocus(false)
             }
             // The page wears the app's look itself; the WebView must not darken it a second time.
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {

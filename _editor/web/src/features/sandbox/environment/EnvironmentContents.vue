@@ -151,14 +151,15 @@ const removeOne = (item: EnvironmentItem): void => {
     <div class="flex flex-col gap-6">
         <!-- Loading draws the sections as they last looked in this sandbox; until then, under their real headings, chip shapes
              and a line of names, so it reads as the same two kinds of list at a glance. -->
-        <Await :of="loaded" imprint="sandbox.environment.contents" :label="t(`sandbox.environmentContents.checkingInstalledVersions`)">
+        <!-- With its room kept: what was installed at runtime stands under it. -->
+        <Await :of="loaded" imprint="sandbox.environment.contents" room :label="t(`sandbox.environmentContents.checkingInstalledVersions`)">
             <template #fallback>
                 <div role="status" aria-busy="true" :aria-label="t(`sandbox.environmentContents.checkingInstalledVersions`)">
                     <EnvironmentContentsOutline />
                 </div>
             </template>
-            <template #failed="{ error }">
-                <Notice :of="{ tone: `warning`, title: t(`sandbox.environmentContents.couldNotRead`), detail: error }" />
+            <template #failed="{ error, retry }">
+                <Notice :of="{ tone: `warning`, title: t(`sandbox.environmentContents.couldNotRead`), detail: error }" :retry />
             </template>
             <template #default="{ refreshError }">
                 <!-- Spaced as the column it sits in; only drawn with something in it, or an empty box would add a gap of its own. -->

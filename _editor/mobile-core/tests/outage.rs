@@ -100,6 +100,14 @@ fn drawn(seen: &[Event]) -> Option<Vec<String>> {
     })
 }
 
+/// The sandbox the last `Sandboxes` event left open.
+fn open(seen: &[Event]) -> Option<String> {
+    seen.iter().rev().find_map(|event| match event {
+        Event::Sandboxes { open, .. } => Some(open.clone()),
+        _ => None,
+    })?
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_the_platforms_own_word_signs_out_or_forgets_a_sandbox() {
     let server = MockServer::start().await;
@@ -218,6 +226,29 @@ async fn only_the_platforms_own_word_signs_out_or_forgets_a_sandbox() {
     let (seen, outcome) = through_reply(&events, refreshing);
     assert_eq!(outcome, Outcome::Done);
     assert_eq!(drawn(&seen), Some(vec![ids[0].clone()]));
+
+    // The last one gone too: none is open, though that one was, and the next there is opens by itself.
+    answering(
+        &server,
+        ResponseTemplate::new(200).set_body_json(&empty),
+        identity("db-1"),
+    )
+    .await;
+    let refreshing = core.call(Request::RefreshSandboxes);
+    let (seen, outcome) = through_reply(&events, refreshing);
+    assert_eq!(outcome, Outcome::Done);
+    assert_eq!((drawn(&seen), open(&seen)), (Some(Vec::new()), None));
+    one["sandboxes"] = json!([list["sandboxes"][1].clone()]);
+    answering(
+        &server,
+        ResponseTemplate::new(200).set_body_json(&one),
+        identity("db-1"),
+    )
+    .await;
+    let refreshing = core.call(Request::RefreshSandboxes);
+    let (seen, outcome) = through_reply(&events, refreshing);
+    assert_eq!(outcome, Outcome::Done);
+    assert_eq!(open(&seen), Some(ids[1].clone()));
 
     // The platform's own refusal ends the session, and with it everything kept.
     answering(

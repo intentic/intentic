@@ -331,7 +331,7 @@ const asText = computed(() => line !== undefined || edit.isDirty(path));
 // the tab opened (an extension activating late, a restored tab, a local window's one document) re-resolves it.
 const claimed = computed(() => claimOf(path, meta?.size, asText.value));
 
-type Trigger = readonly [string, unknown, string | undefined, string | undefined, boolean];
+type Trigger = readonly [string, unknown, string | undefined, string | undefined, boolean, number];
 // Whether a refire is the same file in the same scope, claimed by the same viewer, changing on disk, rather than another
 // file or another surface taking the tab.
 const sameFileRefire = (previous: Trigger | undefined, currentPath: string): boolean =>
@@ -399,6 +399,12 @@ const reads = (file: OpenFile): boolean => file.kind === `code` || file.kind ===
 const drawn = (): boolean => text.value !== null || viewerComponent.value !== undefined || (!loading.value && error.value === null && !reads(open.value));
 // Set while a tab waits for the sandbox having read nothing, so the answer reads it from scratch.
 const held = ref(false);
+// The reader asks for a failed file again: nothing else reads one that failed while its sandbox went on answering.
+const attempts = ref(0);
+const tryAgain = (): void => {
+    held.value = true;
+    attempts.value += 1;
+};
 const holdForAnswer = (currentPath: string): void => {
     // Whatever read is still out lands nowhere: it was made to a sandbox that has stopped answering.
     latest();
@@ -411,7 +417,7 @@ watch(
     // changeEpochOf is the complete change signal; the tree's size isn't a trigger, or a post-save refetch would
     // race markSaved. Scope is a trigger too: the same path in another copy is a different file. So is the claiming
     // viewer: one registering (or going) re-resolves the tab. And so is whether there is anything to ask (above).
-    (): Trigger => [path, changeEpochOf(path, viewScope.value), viewAgent.value, claimed.value, answers.value] as const,
+    (): Trigger => [path, changeEpochOf(path, viewScope.value), viewAgent.value, claimed.value, answers.value, attempts.value] as const,
     ([currentPath, , , , answering], previous, onCleanup) => {
         if (!answering) {
             if (!sameFileRefire(previous, currentPath) || !drawn()) {
@@ -860,7 +866,11 @@ const onEditorSave = (value: string): void =>
             <!-- Ahead of every other surface, including the editor's: this is the reader's own choice for formats that have another view. -->
             <DerivedTextView v-if="showDerived" :path="path" :only="derivedOnly" :downloadable="derivedDownloadable" @download="download" />
             <AccessGate v-else-if="refused" :reason="refused" :place="basename(path)" size="panel" />
-            <EmptyState v-else-if="error" tone="danger" :title="error" class="h-full" />
+            <EmptyState v-else-if="error" tone="danger" :title="error" class="h-full">
+                <template #actions>
+                    <Button size="small" tier="accent" :label="t(`ui.action.tryAgain`)" @click="tryAgain()" />
+                </template>
+            </EmptyState>
             <!-- Text waits as the lines it will be, anything else as a spinner, since its shape is not known. From the second
                  wait on, this file as it last looked here stands in. -->
             <Await v-else :of="fileLoaded" :imprint="`file:${path}`">

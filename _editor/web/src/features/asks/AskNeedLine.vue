@@ -4,7 +4,7 @@ import { timeAgo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, provide } from "vue";
 import { CARD_HEADER_TAIL, CARD_TITLE_PRESS } from "../../components/ChatCard.vue";
-import { openById } from "../../models/fleet/useAgents-actions";
+import { showById } from "../../models/fleet/useAgents-actions";
 import ChatDockRow from "../chat/panel/dock/ChatDockRow.vue";
 import NeedCard from "../needs/NeedCard.vue";
 import { useNeedReach } from "../needs/needReach";
@@ -27,7 +27,7 @@ provide(
 );
 provide(
     CARD_TITLE_PRESS,
-    computed(() => ({ label: t(`chat.askDock.openChat`), press: () => openById(props.item.need.conversationId, props.item.context) })),
+    computed(() => ({ label: t(`chat.askDock.openChat`), press: () => showById(props.item.need.conversationId, props.item.context) })),
 );
 </script>
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useT } from "@intentic/ui/i18n";
-import { passwordsLink, passwordsRequestsLink } from "../../capabilities/connect/secrets/keyringWords";
+import { opensPasswords, passwordsLink, passwordsRequestsLink } from "../../capabilities/connect/secrets/keyringWords";
 
 // The quiet way from a keyring row in the Secrets view to Passwords in the Intentic app on the reader's computer, where
 // the owner's passwords are kept, shared and answered for. A link the app hears rather than a page here: Passwords is the
@@ -13,6 +13,7 @@ const { entry, requests = false } = defineProps<{ entry?: string | undefined; re
 
 <template>
     <a
+        v-if="opensPasswords()"
         :href="requests ? passwordsRequestsLink : passwordsLink(entry)"
         class="touch-target text-2xs text-link hover:underline"
         data-open-passwords

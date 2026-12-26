@@ -55,6 +55,7 @@ const applyRepair = async (path: string, action: ManifestRepairAction): Promise<
             icon="exclamation-triangle"
             tone="warning"
             hit="pair"
+            :toggle-label="notice.file"
             :open="opened[notice.path] === true"
             @update:open="toggle(notice.path, $event)"
         >

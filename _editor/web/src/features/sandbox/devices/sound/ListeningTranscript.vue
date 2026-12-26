@@ -48,6 +48,7 @@ const { stopping, failure, stop } = useSessionStop();
     <div class="flex flex-col gap-6">
         <SessionHead
             :machine-key="machineKey"
+            part="sound"
             :name="name"
             :icon="session === undefined ? `microphone` : sourceIcon(kindOf(session.source))"
             :running="session !== undefined && running(session)"

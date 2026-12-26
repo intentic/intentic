@@ -115,7 +115,13 @@ class BoardHeader(
     // The filter, in the bar's place while searching.
     private val input = EditText(context).apply {
         hint = context.getString(R.string.agents_words_filter_by_messages)
-        contentDescription = context.getString(R.string.agents_agents_view_filter_agents_by_messages)
+        // What it looks through, as the box's hint: said as its name, a screen reader would read that and never the words typed.
+        accessibilityDelegate = object : AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.hintText = context.getString(R.string.agents_agents_view_filter_agents_by_messages)
+            }
+        }
         inputType = InputType.TYPE_CLASS_TEXT
         imeOptions = EditorInfo.IME_ACTION_SEARCH
         isSingleLine = true

@@ -156,7 +156,7 @@ const inDesktopApp = desktopApp() !== undefined;
                             </div>
                         </div>
                     </template>
-                    <template #failed="{ error }"><Notice :of="unread(error)" /></template>
+                    <template #failed="{ error, retry }"><Notice :of="unread(error)" :retry /></template>
 
                     <p v-if="rows.length === 0" :class="ui.emptyState()">{{ t(`sandbox.deviceBoard.noDevicePairedSandbox`) }}</p>
 

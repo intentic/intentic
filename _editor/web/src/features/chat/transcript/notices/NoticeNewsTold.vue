@@ -12,12 +12,12 @@ const { news } = defineProps<{
 }>();
 
 const t = useT();
-const { agentById, open } = useAgents();
+const { agentById, show } = useAgents();
 
 const openSender = (): void => {
     const card = agentById(news.from);
     if (card !== undefined) {
-        open(card, `peek`);
+        show(card, `peek`);
     }
 };
 </script>

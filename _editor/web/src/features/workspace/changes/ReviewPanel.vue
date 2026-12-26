@@ -1284,7 +1284,7 @@ defineExpose({
                                 <span class="truncate whitespace-nowrap">{{ t(`workspace.reviewPanel.noUpstreamYet`) }}</span>
                             </span>
                             <span v-else class="flex-1"></span>
-                            <div class="ml-auto flex shrink-0 items-center gap-1">
+                            <div class="ml-auto flex flex-wrap items-center justify-end gap-1">
                                 <!-- Show terminal controls only when a terminal exists. -->
                                 <button
                                     v-if="outgoing === `flow` && pushFlow.running.value && pushFlow.terminal.value !== undefined"

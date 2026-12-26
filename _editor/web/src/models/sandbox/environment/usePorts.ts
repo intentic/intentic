@@ -1,5 +1,5 @@
 import type { PortSummary } from "@intentic/sandbox-contract/schemas/ports";
-import { computed, type ComputedRef } from "vue";
+import { computed } from "vue";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 
@@ -9,10 +9,11 @@ import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 
 // `offered` adds the servers an agent's turn left running for the person (PortSummary.job) to the forwarded ones: the
 // ports Preview has something to say about.
-export function usePorts(): { forwarded: ComputedRef<PortSummary[]>; offered: ComputedRef<PortSummary[]> } {
-    const { query } = useSandboxQuery(rpcQuery(`ports.list`));
+export function usePorts() {
+    const { query, loaded } = useSandboxQuery(rpcQuery(`ports.list`));
     return {
-        forwarded: computed(() => (query.data.value?.ports ?? []).filter((port) => port.forwarded)),
-        offered: computed(() => (query.data.value?.ports ?? []).filter((port) => port.forwarded || port.job !== undefined)),
+        forwarded: computed<PortSummary[]>(() => (query.data.value?.ports ?? []).filter((port) => port.forwarded)),
+        offered: computed<PortSummary[]>(() => (query.data.value?.ports ?? []).filter((port) => port.forwarded || port.job !== undefined)),
+        loaded,
     };
 }

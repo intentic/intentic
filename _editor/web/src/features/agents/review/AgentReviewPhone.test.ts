@@ -9,6 +9,10 @@ import * as actualUi from "@intentic/ui";
 
 // The review on a phone, where the list and the open file take turns on the whole screen.
 
+// The page is the Android app's from the first read of the flags on, so the tab says so before anything is loaded.
+for (const [key, value] of [[``, `native`], [`.back`, `app`], [`.bar`, `1`]] as const) {
+    sessionStorage.setItem(`intentic.embed${key}`, value);
+}
 globalThis.Element.prototype.scrollIntoView ??= (): void => {};
 const realUi = { ...actualUi };
 jest.doMock("@intentic/ui", () => ({ ...realUi, useDevice: () => ({ ...realUi.useDevice(), mobile: ref(true) }) }));
@@ -17,6 +21,7 @@ jest.doMock("../../workspace/viewers/BinaryDiffView.vue", () => ({ default: { re
 const { default: AgentReviewPanel } = await import("./AgentReviewPanel.vue");
 const { useAgentChanges } = await import("./useAgentChanges");
 const { router } = await import("../../../router");
+const { installNativeBar } = await import("../../../app/environments/nativeBar");
 
 const AGENT = `a1`;
 const file = (path: string) => ({ path, status: `modified` as const, additions: 10, deletions: 1, landed: false });
@@ -86,4 +91,17 @@ it(`back from an open file is back to the list it was opened from`, async () => 
     await settle(20);
     expect([openFile(el), listShown(el)]).toEqual([undefined, true]);
     expect(reading).toEqual([true, false]);
+});
+
+// Its bar, arrow included, is the screen's: the app's own stood over it with a second arrow until 2026-12-26.
+it(`takes the Android app's bar down over an open file, and puts it back over the list`, async () => {
+    const own: boolean[] = [];
+    window.intenticNative = { head: (_title, whole) => void own.push(whole) };
+    installNativeBar();
+    const el = await mount();
+    await press(el, row(`b.ts`));
+    expect(own.at(-1)).toBe(true);
+    await press(el, named(`Back to the file list`));
+    expect(own.at(-1)).toBe(false);
+    delete window.intenticNative;
 });

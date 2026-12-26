@@ -23,11 +23,17 @@ priv fn Stage.serves(s: Stage, listed: Vec<str>, tier: mobile.wire.MemberTier, p
     s.fake.on("GET", "/sbx_shared/events", streamed([HEARTBEAT]))
 }
 
+/// The shared sandbox's row, where `event` has it say `access`.
+priv fn row_saying(event: mobile.bridge.Event, access: mobile.bridge.SandboxAccess) -> Option<mobile.bridge.SandboxRow> {
+    if event is .Sandboxes { sandboxes, .. } { for row in sandboxes { if row.id == "sbx_shared" && row.access == .Some(access.clone()) { return .Some(row.clone()) } } }
+    .None
+}
+
 /// The shared sandbox's row, once it says `access`.
 priv fn Stage.access(s: Stage, access: mobile.bridge.SandboxAccess) -> mobile.bridge.SandboxRow needs { std.sys.Clock, Process } {
     loop {
         let event = s.until("the access") { event => event is .Sandboxes { .. } }
-        if event is .Sandboxes { sandboxes, .. } { for row in sandboxes { if row.id == "sbx_shared" && row.access == .Some(access.clone()) { return row.clone() } } }
+        if row_saying(event, access) is .Some(row) { return row }
     }
 }
 
@@ -96,10 +102,13 @@ test "an assistant is all they have and the app is told" {
             s.daemon("sbx_own", [])
             s.serves(["sbx_shared", "sbx_own"], .Writer, writer, opened, "[]")
             // This server is not where the last one was, and the boot may have asked for the list before it had an answer.
-            let _ = s.begin(.RefreshSandboxes)
-            let _ = s.access(.Full)
-            let _ = s.begin(.RefreshSandboxes)
-            let _ = s.until("the new role") { event => event is .Sandboxes { sandboxes, .. } && sandboxes[0].role == "writer" }
+            // Each is waited for: one still reading when the answers change below finds the sandbox gone and goes on by itself, with no refusal.
+            let (outcome, seen) = s.ask(.RefreshSandboxes)
+            assert outcome == .Done
+            if !seen.any({ event => row_saying(event, .Full) is .Some(_) }) { let _ = s.access(.Full) }
+            let (outcome, seen) = s.ask(.RefreshSandboxes)
+            assert outcome == .Done
+            assert seen.any({ event => event is .Sandboxes { sandboxes, .. } && sandboxes[0].role == "writer" })
 
             // And taken out of it: the daemon knows them and lets them in no more, the platform lists it no more, and the app goes on to the sandbox
             // they still have.

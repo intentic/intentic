@@ -1,5 +1,5 @@
 import type { Budget } from "../baseline.js";
-import { DRAG_MOVES, IDLE_MS, TICK_MS, TYPED } from "./scenarios.js";
+import { DRAG_MOVES, FIRST_VIEWS, IDLE_MS, TICK_MS, TYPED } from "./scenarios.js";
 
 const IDLE_TICKS = IDLE_MS / TICK_MS;
 
@@ -21,8 +21,9 @@ export const BROWSER_BUDGETS: readonly Budget[] = [
     },
     {
         name: "chat-typing: Vue renders per keystroke",
-        // Recorded at 82 renders over 20 keystrokes (4.1 each): the chat pane once a key, and the rail's card and unsent
-        // mark for the draft. Six leaves room for one more dependant and fails when the draft becomes a dependency of the
+        // Recorded at 98 renders over 20 keystrokes (4.9 each, 2026-12-26): the chat pane once a key, and the rail's card
+        // and unsent mark for the draft. It was 7.2 while every card of the board and the line of what the last turn left
+        // were drawn again with each key. Six leaves room for one more dependant and fails when the draft becomes a dependency of the
         // transcript's rows or of the rail as a whole.
         claim: "a keystroke in the composer redraws what shows the draft, not the transcript or the rail around it",
         reads: ["chat-typing"],
@@ -50,5 +51,14 @@ export const BROWSER_BUDGETS: readonly Budget[] = [
         reads: ["chat-edge-drag"],
         value: (measured) => measured["chat-edge-drag"]!["vue.renders"]! / DRAG_MOVES,
         max: 5,
+    },
+    {
+        name: "phone-first-views: thousandths of the screen that moved, in the view that moved most",
+        // Recorded at 4 for Apps and 0 for History (2026-12-26). Apps read 178 while its rows, its dock and its ports each
+        // drew as their own read came back, and History 184 while a row off screen held less room than a phone gives it.
+        claim: "a view opened for the first time on a phone holds the room of what it is still reading",
+        reads: ["phone-first-views"],
+        value: (measured) => Math.max(...FIRST_VIEWS.map(([name]) => measured["phone-first-views"]![name]!)),
+        max: 30,
     },
 ];

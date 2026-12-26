@@ -44,7 +44,10 @@ export function useActivity(window: Ref<TimeWindow>) {
         error: feed.error.value?.message,
         fetching: feed.isFetching.value,
         wanted: true,
-        retry: () => void feed.refetch(),
+        retry: () => {
+            void feed.refetch();
+            void status.refetch();
+        },
     }));
     const pages = computed(() => feed.data.value?.pages.length ?? 0);
     // Whether history reaches the window's edge; false drives the pull below and, if capped, `truncated`.
@@ -72,8 +75,9 @@ export function useActivity(window: Ref<TimeWindow>) {
     return {
         events,
         status: computed<ActivityStatus | undefined>(() => status.data.value),
-        // A feed that failed with nothing to show says so in the timeline (`loaded`); this is the rest.
-        error: computed(() => (loaded.value.state === `failed` ? statusError.value : (feed.error.value?.message ?? statusError.value))),
+        // A feed that failed with nothing to show says so in the timeline (`loaded`), once for both reads: the status beside
+        // it fails for the same reason, and its words over the timeline's were the same words twice.
+        error: computed(() => (loaded.value.state === `failed` ? undefined : (feed.error.value?.message ?? statusError.value))),
         loaded,
         // True when the window needs more than the page bound allows; the feed is a prefix, and says so.
         truncated: computed(() => !covered.value && pages.value >= MAX_PAGES),

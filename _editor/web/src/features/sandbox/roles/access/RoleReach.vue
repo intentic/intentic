@@ -249,9 +249,9 @@ const line = computed(() => {
         <template #fallback>
             <RowGroup :label="t(`sandbox.roleAccess.heldTo`)" role="status" aria-busy="true"><SkeletonRows :rows="4" description meta /></RowGroup>
         </template>
-        <template #failed="{ error }">
+        <template #failed="{ error, retry }">
             <RowGroup :label="t(`sandbox.roleAccess.heldTo`)">
-                <RowNote variant="block"><Notice :of="{ tone: `danger`, title: t(`sandbox.roleAccess.couldntRead`), detail: error }" /></RowNote>
+                <RowNote variant="block"><Notice :of="{ tone: `danger`, title: t(`sandbox.roleAccess.couldntRead`), detail: error }" :retry /></RowNote>
             </RowGroup>
         </template>
 

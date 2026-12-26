@@ -4,7 +4,7 @@ import { CopyButton } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import type { SecretRow } from "../../../sandbox/secrets/secretRows";
-import { keyringEditCommand, keyringModeWords, keyringStanding, passwordsLink } from "./keyringWords";
+import { keyringEditCommand, keyringModeWords, keyringStanding, opensPasswords, passwordsLink } from "./keyringWords";
 import { capitalized } from "./secretFacts";
 import SecretFact from "./SecretFact.vue";
 import { FIXED_VALUE, VALUE_NOTE, VALUE_TEXT } from "./secretLook";
@@ -38,9 +38,13 @@ const typedNote = computed<string | undefined>(() => {
             </span>
         </SecretFact>
         <SecretFact :label="t(`capabilities.secretDevice.changeLabel`)">
-            <a :href="passwordsLink(row.entry.key)" class="self-start pt-1 text-sm leading-5 text-link hover:underline" data-open-passwords>{{
-                t(`sandbox.sandboxSecrets.openInPasswords`)
-            }}</a>
+            <a
+                v-if="opensPasswords()"
+                :href="passwordsLink(row.entry.key)"
+                class="self-start pt-1 text-sm leading-5 text-link hover:underline"
+                data-open-passwords
+                >{{ t(`sandbox.sandboxSecrets.openInPasswords`) }}</a
+            >
             <span class="flex min-w-0 items-start gap-1.5 py-0.5">
                 <code class="min-w-0 [overflow-wrap:anywhere] font-mono text-xs leading-5 text-content" data-keyring-command>{{ command }}</code>
                 <CopyButton :text="command" :aria-label="t(`capabilities.secretDevice.copyCommand`)" />

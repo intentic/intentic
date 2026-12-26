@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Await, Row, RowGroup, SkeletonRows } from "@intentic/ui";
+import { Await, Notice, Row, RowGroup, RowNote, SkeletonRows } from "@intentic/ui";
 import { useRepoChecks } from "../../../../models/sandbox/environment/useRepoChecks";
 import RepoCheckRow from "../../../../components/RepoCheckRow.vue";
 import { useT } from "@intentic/ui/i18n";
@@ -56,14 +56,11 @@ const { loaded, pending, adopt } = useRepoChecks();
                 <SkeletonRows :rows="2" description control />
             </RowGroup>
         </template>
-        <template #failed="{ error }">
+        <template #failed="{ error, retry }">
             <RowGroup :label="t(`sandbox.agentRepoChecks.checksAfterEdits`)">
-                <Row
-                    icon="exclamation-triangle"
-                    tone="danger"
-                    :title="t(`sandbox.agentRepoChecks.couldntReadWhatRepositories`)"
-                    :description="error"
-                />
+                <RowNote variant="block"
+                    ><Notice :of="{ tone: `danger`, title: t(`sandbox.agentRepoChecks.couldntReadWhatRepositories`), detail: error }" :retry
+                /></RowNote>
             </RowGroup>
         </template>
     </Await>

@@ -46,7 +46,7 @@ const hint = computed(
     }),
 );
 
-const { fleet, open } = useAgents();
+const { fleet, show } = useAgents();
 // Only a session still on the board: an archived one is done, and the next press starts afresh.
 const running = computed(() => (session === undefined ? undefined : fleet.value.find((agent) => agent.id === session.conversationId)));
 
@@ -60,7 +60,7 @@ const run = (): void => {
 <template>
     <Row icon="sparkles" :title="t(`sandbox.agentPrivacyShield.leaks.harden.title`)" :description="t(`sandbox.agentPrivacyShield.leaks.harden.description`)">
         <template #control>
-            <Button v-if="running !== undefined" size="small" tier="quiet" @click="open(running)">{{ t(`sandbox.agentPrivacyShield.leaks.harden.open`) }}</Button>
+            <Button v-if="running !== undefined" size="small" tier="quiet" @click="show(running)">{{ t(`sandbox.agentPrivacyShield.leaks.harden.open`) }}</Button>
             <AgentRunButton
                 :label="t(`sandbox.agentPrivacyShield.leaks.harden.run`, { count: confirmed })"
                 :picker="picker"

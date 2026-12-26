@@ -1,5 +1,6 @@
 import "@intentic/testing/dom";
 import { waitFor } from "@intentic/testing/bun";
+import { useBackDismiss } from "@intentic/ui";
 import { activeLocale, setLocale } from "@intentic/ui/i18n";
 import { useTextSize } from "@intentic/ui/text-size";
 import { useTheme } from "@intentic/ui/theme";
@@ -279,6 +280,46 @@ describe(`the app asking for a step back`, () => {
             { kind: `routed`, path: `/sandbox/access?sandbox=sbx_1`, title: `Sandbox`, canGoBack: false },
             { kind: `routed`, path: `/sandbox/models?sandbox=sbx_1`, title: `Sandbox`, canGoBack: true },
         ]);
+    });
+
+    // No route tells of a sheet's own entry, and the app asks for a step only where it was told there is one: with a sheet
+    // up over the page it had opened, back closed the whole screen (2026-12-26).
+    it(`tells the app of the step a sheet makes over the page it opened, and that it went with the sheet`, async () => {
+        const { router, history } = stage(3);
+        await router.push(inside(page.sandboxSettings(`models`)));
+        const app = appHearing();
+        const sheet = ref(false);
+        const scope = effectScope();
+        scope.run(() => useBackDismiss(sheet));
+        const said = { kind: `routed`, path: `/sandbox/models?sandbox=sbx_1`, title: `Sandbox` } as const;
+
+        sheet.value = true;
+        history.forward();
+        await waitFor(() => expect(app.told).toEqual([{ ...said, canGoBack: true }]));
+
+        sheet.value = false;
+        history.stepBack();
+        await waitFor(() => expect(app.told).toEqual([{ ...said, canGoBack: true }, { ...said, canGoBack: false }]));
+        scope.stop();
+    });
+
+    // The page stays warm between the app's screens: a file left with its menu open kept that menu, with that file's name,
+    // over the next file the app asked for (2026-12-26).
+    it(`closes every open sheet as the app shows another page`, async () => {
+        const { router, embed } = stage(3);
+        await router.push(inside(page.sandboxSettings(`models`)));
+        const menu = ref(true);
+        const rename = ref(true);
+        const scope = effectScope();
+        scope.run(() => {
+            useBackDismiss(menu);
+            useBackDismiss(rename);
+        });
+
+        expect(embed.open(`/sandbox/access`)).toBe(true);
+        expect([menu.value, rename.value]).toEqual([false, false]);
+        await waitFor(() => expect(router.currentRoute.value.path).toBe(`/sandbox/access`));
+        scope.stop();
     });
 });
 

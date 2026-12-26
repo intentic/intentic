@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SkillSummary } from "@intentic/sandbox-contract/schemas/settings";
-import { Await, Button, Card, Icon, Modal, Notice, Row, SearchBar, Section, useDevice, useRemembered } from "@intentic/ui";
+import { Await, Button, Card, Icon, Modal, Notice, SearchBar, Section, useDevice, useRemembered } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { here, page } from "../../../../lib/routes/links";
@@ -114,9 +114,9 @@ const openFileFromSheet = (path: string): void => {
                 </div>
             </Section>
         </template>
-        <template #failed="{ error }">
+        <template #failed="{ error, retry }">
             <Section :label="t(`sandbox.agentSkills.skills`)">
-                <Card><Row icon="exclamation-triangle" :description="error" /></Card>
+                <Notice tone="danger" :retry>{{ error }}</Notice>
             </Section>
         </template>
         <template #default="{ refreshError }">

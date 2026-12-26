@@ -53,10 +53,10 @@ const open = ref<string>();
         <template #fallback>
             <RowGroup :label="t(`phoneRules.timeline.title`)"><SkeletonRows :rows="4" description /></RowGroup>
         </template>
-        <template #failed="{ error }">
+        <template #failed="{ error, retry }">
             <RowGroup :label="t(`phoneRules.timeline.title`)">
                 <RowNote variant="block"
-                    ><Notice tone="danger">{{ error }}</Notice></RowNote
+                    ><Notice tone="danger" :retry>{{ error }}</Notice></RowNote
                 >
             </RowGroup>
         </template>

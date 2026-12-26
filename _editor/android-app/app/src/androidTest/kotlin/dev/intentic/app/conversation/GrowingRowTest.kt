@@ -24,6 +24,7 @@ class GrowingRowTest {
         repeat(3) { round ->
             append("Reading the handler first, since the route and the job have to agree on what a **deleted user** is.\n\n")
             repeat(3) { append("$paragraph\n\n") }
+            append("• `liveUsers()` now filters on `deleted_at`, so every read path skips a retired row.\n• The purge job takes rows older than **30 days** and removes them for good.\n\n")
             append("> A quote that runs over two lines of the phone, so that its bar is drawn beside both of them and beside no other.\n> And its second paragraph, which the cut may fall before.\n\n")
             append("~~~export const purge$round = (before: Date) => db.delete(users).where(lt(users.deletedAt, before));\nawait purge$round(new Date());~~~\n\n")
         }

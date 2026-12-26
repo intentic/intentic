@@ -4,7 +4,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { agentDisplayTitle } from "../../../../models/agent-status/agentStatus-meta";
 import { useAgents } from "../../../../models/fleet/useAgents";
-import { openById } from "../../../../models/fleet/useAgents-actions";
+import { showById } from "../../../../models/fleet/useAgents-actions";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import ComposerSendLater from "../../composer/later/ComposerSendLater.vue";
 import type { BookedGroup } from "../../../../models/conversations/drafts/bookings";
@@ -43,7 +43,7 @@ const awaited = computed(() => {
     const agent = agentById(id);
     // A review booked on that agent's work waits for its turn to end, not for its land, and says so.
     const turn = props.group.booking.kind === `after` && props.group.booking.turn === true;
-    return { title: agent === undefined ? undefined : agentDisplayTitle(agent), turn, open: (): void => openById(id) };
+    return { title: agent === undefined ? undefined : agentDisplayTitle(agent), turn, open: (): void => showById(id) };
 });
 
 // Sooner than booked: for a spent allowance, that it may still be spent; for another agent's work, that it goes without

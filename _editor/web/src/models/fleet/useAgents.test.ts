@@ -59,6 +59,7 @@ import { useChat } from "../conversations/run/useChat";
 import { useNotifications } from "../../workbench/notifications/notifications";
 import { receiveFloatingNote } from "../../workbench/window/floating";
 import { queryClient } from "../../lib/queryPersistence";
+import { rpcKey } from "../../lib/queryKeys";
 import { desyncAgents, useAgents } from "./useAgents";
 import {
     canArchive,
@@ -876,6 +877,14 @@ describe("tabs the daemon retired", () => {
         setAgents([card(`b`)], 6);
         expect(openTabs()).toContain(`reopened`);
     });
+});
+
+// The board asks on every hello, and the pipelines' badge by the contract's own key: the second is answered by the first.
+it("keeps the list it read as the contract's own answer, for whoever asks by that", async () => {
+    const read = { agents: [], rev: 1, held: [] };
+    daemon.list.mockResolvedValue(read as never);
+    await useAgents().refresh();
+    expect(queryClient.getQueryData<unknown>(rpcKey(`agents.list`))).toEqual(read);
 });
 
 // The approvals queue reaches the browser only through a roster read, so a read already on its way can still list the row

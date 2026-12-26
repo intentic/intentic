@@ -194,12 +194,12 @@ const ciUrl = (repo: CiRepo): string => (repo.host === `github` ? `${repo.url}/a
 const counts = computed<TallyItem[]>(() => {
     const count = (...statuses: PipelineRun["status"][]): number => scopedRuns.value.filter((run) => statuses.includes(run.status)).length;
     return [
-        { label: `failed`, value: count(`failed`), variant: `danger` },
-        { label: `running`, value: count(`running`), variant: `info` },
+        { label: t(`pipelinesView.tally.failed`), value: count(`failed`), variant: `danger` },
+        { label: t(`pipelinesView.tally.running`), value: count(`running`), variant: `info` },
         // Kept separate from `running`: '4 running' must never silently include queued work. Zero shows no chip.
-        { label: `queued`, value: count(`queued`), variant: `neutral` },
-        { label: `passed`, value: count(`success`), variant: `success`, always: true },
-        { label: `other`, value: count(`canceled`, `skipped`), variant: `neutral` },
+        { label: t(`pipelinesView.tally.queued`), value: count(`queued`), variant: `neutral` },
+        { label: t(`pipelinesView.tally.passed`), value: count(`success`), variant: `success`, always: true },
+        { label: t(`pipelinesView.tally.other`), value: count(`canceled`, `skipped`), variant: `neutral` },
     ];
 });
 

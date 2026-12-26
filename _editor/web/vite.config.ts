@@ -5,6 +5,7 @@ import { defineConfig, type Plugin } from "vite";
 import { BUILD_ID, buildStamp, shared, sharedCacheConfig } from "./vite.shared.ts";
 import { offlinePrecache } from "./vite.offline.ts";
 import { runtimeConfig } from "./vite.runtime-config.ts";
+import { startFiles } from "./vite.start.ts";
 
 // Resolve a path relative to this config file (which lives at the app root, _editor/web/).
 const here = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
@@ -57,11 +58,14 @@ const cache = sharedCacheConfig(
     here(`.`),
 );
 
+// What the start needs, in a few files (vite.start.ts).
+const start = startFiles(here(`./src/main.ts`));
+
 export default defineConfig(({ command }) => ({
     ...shared,
     // runtimeConfig: /assets/js/env.js, served in dev and emitted by a build (vite.runtime-config.ts); before
     // offlinePrecache, the chunks public/sw.js keeps for when this origin cannot answer (vite.offline.ts).
-    plugins: [...shared.plugins, buildStamp(), contractFreshness(), runtimeConfig(), offlinePrecache(BUILD_ID), cache.plugin],
+    plugins: [...shared.plugins, buildStamp(), contractFreshness(), runtimeConfig(), offlinePrecache(BUILD_ID), start.plugin, cache.plugin],
     cacheDir: cache.cacheDir,
     server: {
         host: "localhost",
@@ -92,7 +96,7 @@ export default defineConfig(({ command }) => ({
             // Non-ASCII written as escapes: one `…` or `ł` anywhere in a chunk makes V8 hold the whole script as UTF-16,
             // two bytes a character. Every large chunk had one, so the page's 12.6 M characters of script took 22.5 MB as
             // strings, and Monaco's 3.7 M took 7.5 MB (2026-11-21). Escaped, each is one byte a character.
-            output: { charset: `ascii` },
+            output: { charset: `ascii`, ...start.output },
         },
     },
 }));

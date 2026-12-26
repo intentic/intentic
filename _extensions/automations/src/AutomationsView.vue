@@ -131,9 +131,11 @@ const createAt = ref<number | undefined>(undefined);
 // exactly as in the list. The list opens its rows in place instead.
 const openedId = useRemembered<string | undefined>(`automations.calendar.open`, undefined, `place`);
 const openedAutomation = computed(() => automations.value.find((automation) => automation.id === openedId.value));
-// The card the calendar opened, brought into view: the click that opened it may be a screen further down.
+// The card a press further down opened, brought into view: a slot of the calendar can be a screen below it, and a
+// suggestion under the list is always several, where the press seemed to do nothing. That one is shown from its top:
+// the draft is taller than a phone, and `nearest` would stop at its end.
 const topCard = ref<HTMLElement>();
-const revealTop = (): void => void nextTick(() => topCard.value?.scrollIntoView({ block: `nearest`, behavior: `smooth` }));
+const revealTop = (block: ScrollLogicalPosition = `nearest`): void => void nextTick(() => topCard.value?.scrollIntoView({ block, behavior: `smooth` }));
 
 const topError = computed(() => actionError.value ?? listError.value ?? catalogError.value);
 
@@ -255,6 +257,7 @@ const createPrefill = ref<AutomationTemplate | undefined>(undefined);
 const openFromSuggestion = (recipe: AutomationTemplate): void => {
     createPrefill.value = recipe;
     createOpen.value = true;
+    revealTop(`start`);
 };
 const closeComposer = (): void => {
     createOpen.value = false;

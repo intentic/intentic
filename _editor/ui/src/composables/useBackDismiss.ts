@@ -1,4 +1,4 @@
-import { onScopeDispose, watch, type Ref } from "vue";
+import { onScopeDispose, readonly, ref, watch, type Ref } from "vue";
 
 // On a phone, back is the dismiss gesture: without this an open sheet is invisible to history and back leaves the
 // page instead of closing it. An open overlay holds one history entry; back pops that entry and closes only it.
@@ -64,14 +64,33 @@ const retreat = (): void => {
  *  guard, so a navigation started by a pick in a sheet is pushed only after the sheet's entry is gone. */
 export const overlayBackSettled = (): Promise<void> | undefined => traversing;
 
+// How many overlays hold an entry now. No navigation tells of one, and the Android app asks a page for a step back only
+// where it was told there is one (router/nativeHandoff.ts).
+const held = ref(0);
+export const overlayEntries: Readonly<Ref<number>> = readonly(held);
+
+const closers = new Set<() => void>();
+/** Closes every open overlay that back would, the one on top first: the page under them is about to be another. */
+export const closeOverlays = (): void => {
+    for (const close of [...closers].toReversed()) {
+        close();
+    }
+};
+
 export const useBackDismiss = (open: Ref<boolean>): void => {
     let ticket: number | undefined;
     let claimedPosition: number | undefined;
 
+    const close = (): void => {
+        open.value = false;
+    };
+
     const release = (): void => {
         removeEventListener(`popstate`, onPop);
+        closers.delete(close);
         ticket = undefined;
         claimedPosition = undefined;
+        held.value -= 1;
     };
 
     // Whether the entry the page stands on is this overlay's own.
@@ -88,7 +107,7 @@ export const useBackDismiss = (open: Ref<boolean>): void => {
             return;
         }
         release();
-        open.value = false;
+        close();
     }
 
     const claim = (): void => {
@@ -98,6 +117,8 @@ export const useBackDismiss = (open: Ref<boolean>): void => {
         claimedPosition = position;
         history.pushState({ ...state, position, [TICKET]: ticket }, ``);
         addEventListener(`popstate`, onPop);
+        closers.add(close);
+        held.value += 1;
     };
 
     // Closed by a choice rather than by back: the entry is spent here so one back press still goes up a level.

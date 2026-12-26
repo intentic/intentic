@@ -28,7 +28,7 @@ const details = computed(() => portFacts(entry));
 </script>
 
 <template>
-    <DisclosureRow ref="row" v-model:open="open" density="compact" hit="pair">
+    <DisclosureRow ref="row" v-model:open="open" density="compact" hit="pair" :toggle-label="entry.title">
         <!-- The origin glyph and the port number share the lead column; the trailing chevron is the pair's hit area. -->
         <template #lead="{ iconClass }">
             <Icon :name="ORIGIN_ICONS[entry.origin]" class="shrink-0 text-muted" :class="iconClass" />

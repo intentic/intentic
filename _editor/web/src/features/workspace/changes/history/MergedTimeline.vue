@@ -2,7 +2,7 @@
      were released, and the rest of a busy day behind one line (models/changes/merged/mergedTimeline.ts decides all three). -->
 <script setup lang="ts">
 import type { DiffPayload } from "@intentic/extension-api";
-import { Await, Button, Icon, SkeletonRows } from "@intentic/ui";
+import { Await, Button, Icon, Notice, SkeletonRows } from "@intentic/ui";
 import { formatDayHeading } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, reactive, ref } from "vue";
@@ -38,6 +38,9 @@ const drawn = (day: TimelineDay) =>
 <template>
     <Await :of="loaded" imprint="workspace.history">
         <template #fallback><SkeletonRows :rows="8" description /></template>
+        <template #failed="{ error, retry }">
+            <Notice :of="{ tone: `danger`, title: t(`ui.await.couldntLoad`), detail: error }" class="m-2" :retry />
+        </template>
         <div class="pb-3">
             <p v-if="days.length === 0" class="px-3 py-2 text-xs text-muted">{{ t(`workspace.historyPanel.empty`) }}</p>
             <section v-for="day in days" :key="day.day">

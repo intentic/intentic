@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.InputType
@@ -171,11 +172,13 @@ class Composer(
     private inner class Press : android.widget.ImageView(activity) {
         var action: Action? = null
             private set
+        private val presses = PlacePresses(DOUBLE_TAP)
 
         init {
             scaleType = ScaleType.CENTER
             layoutParams = LayoutParams(ui.dp(TOOL), ui.dp(TOOL))
             setOnClickListener {
+                if (!presses.takes(action, SystemClock.uptimeMillis())) return@setOnClickListener
                 when (action) {
                     mic -> dictate()
                     stopFace -> stop()
@@ -1164,6 +1167,8 @@ class Composer(
         const val TOOL_RADIUS = 13f
         const val TOOL_GAP = 2
         const val SIDE_GAP = 8
+        /** How soon a press after another is the same double tap, ms: Android's own time for one, and the second tap's own. */
+        const val DOUBLE_TAP = 400L
         const val GLYPH = 20
         /** The sheet's model press: 36 wide (the mock's `.cbtn.model`). */
         const val MODEL_SHEET = 36

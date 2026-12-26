@@ -54,7 +54,7 @@ afterEach(() => {
     }
 });
 
-const mount = (hit: `header` | `pair`, slots: Slots): Harness => {
+const mount = (hit: `header` | `pair`, slots: Slots, named: { title?: string; toggleLabel?: string } = {}): Harness => {
     const host = document.createElement(`div`);
     document.body.append(host);
     const open = ref(false);
@@ -64,6 +64,7 @@ const mount = (hit: `header` | `pair`, slots: Slots): Harness => {
                 DisclosureRow,
                 {
                     hit,
+                    ...named,
                     density: `compact`,
                     open: open.value,
                     "onUpdate:open": (next: boolean) => {
@@ -131,6 +132,13 @@ it(`gives a press on the headline's link to the link, and not to the row`, async
     const row = linked();
     await press(row.find(`.name`));
     expect({ visited: row.visits(), open: row.isOpen() }).toEqual({ visited: 1, open: false });
+});
+
+// The chevron is a mark alone, so a reader that speaks said "button" and nothing of which row it opens.
+it(`names the trailing chevron after its row`, () => {
+    const slot = { title: () => h(`span`, `A turn that failed`) };
+    expect(mount(`pair`, slot, { title: `A turn that failed` }).toggle().getAttribute(`aria-label`)).toBe(`A turn that failed`);
+    expect(mount(`pair`, slot, { title: `A turn that failed`, toggleLabel: `What failed` }).toggle().getAttribute(`aria-label`)).toBe(`What failed`);
 });
 
 it(`opens from the trailing chevron, and from the keyboard on it`, async () => {

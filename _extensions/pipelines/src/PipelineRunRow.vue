@@ -288,12 +288,12 @@ const fixDetail = computed((): Tip | undefined => {
     if (state === undefined || agent === undefined) {
         return undefined;
     }
-    const facts = state.kind !== `landed`;
+    const counted = state.kind !== `landed`;
     const files = agent.diff?.files ?? 0;
     return {
         title: state.label,
         tone: stanceTone(state.kind),
-        rows: facts
+        rows: counted
             ? [
                   // Only past the first, as on the chip: "attempt 3" is the story, "attempt 1" noise.
                   { label: t(`tip.attempt`), value: attemptNumber.value !== undefined && attemptNumber.value > 1 ? attemptNumber.value : `` },
@@ -481,11 +481,12 @@ const openStartOver = (): void => {
                 </div>
 
                 <!-- Time + actions -->
-                <div class="flex shrink-0 items-center gap-2">
+                <!-- On a phone two long labels (German's fix and re-run) are wider than the row: the second goes under the first. -->
+                <div class="flex items-center gap-2" :class="mobile ? `min-w-0` : `shrink-0`">
                     <span v-if="!mobile" class="text-2xs text-subtle" v-tooltip.top="formatTimestamp(run.createdAt)">
                         {{ timeAgo(run.createdAt) }}
                     </span>
-                    <div class="flex items-center gap-1">
+                    <div class="flex items-center gap-1" :class="mobile ? `flex-wrap` : ``">
                         <!-- Under a failing-main banner the banner is the fix's one home; the row keeps Re-run and Cancel. -->
                         <template v-if="ownsFix">
                             <!-- A branch agent is shown when the run has no agent of its own. -->

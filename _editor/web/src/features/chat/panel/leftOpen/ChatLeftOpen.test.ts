@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { LeftOpen, LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
-import { computed, nextTick, ref } from "vue";
+import { type App, computed, nextTick, ref } from "vue";
 import * as useSandboxOriginal from "../../../../client/sandbox/useSandbox";
 import { conversationView, PANE_VIEW } from "../../../../models/conversations/panel/useChat-view";
 import { Conversation } from "../../../../models/conversations/session/conversation";
@@ -32,6 +32,17 @@ const { forgetLeftAnswers, isAnswered, leftAnswer } = await import("./leftAnswer
 
 const mount = mounting();
 let run = 0;
+// Each time the line itself is drawn again: nothing on the page tells one drawn for nothing.
+const redrawn = jest.fn();
+const counting = (app: App): void => {
+    app.mixin({
+        updated() {
+            if (this.$options.__name === `ChatLeftOpen`) {
+                redrawn();
+            }
+        },
+    });
+};
 
 // The line over a chat whose last reply left these, whose next turn would run on an account reading as given.
 const draw = (items: readonly LeftOpenItem[], on: { spentReopensAt?: number; servingState?: AccountState; connected?: boolean; card?: Partial<FleetAgent> } = {}) => {
@@ -50,7 +61,7 @@ const draw = (items: readonly LeftOpenItem[], on: { spentReopensAt?: number; ser
         spentReopensAt: ref(on.spentReopensAt),
     };
     const draftMessage = (words: string): void => void (chat.draft.value = words);
-    const element = mount(ChatLeftOpen, {}, { provides: [provided(PANE_VIEW, view), provided(CHAT_SURFACE, { imageUrl: () => undefined, draftMessage })] });
+    const element = mount(ChatLeftOpen, {}, { provides: [provided(PANE_VIEW, view), provided(CHAT_SURFACE, { imageUrl: () => undefined, draftMessage })], plugins: [counting] });
     const named = (button: HTMLButtonElement): string => (button.textContent?.trim() || button.getAttribute(`aria-label`)) ?? ``;
     const buttons = (within: Element = element) => [...within.querySelectorAll(`button`)];
     const rowOf = (item: LeftOpenItem): Element => [...element.querySelectorAll(`[data-left-open-item]`)].find((row) => row.textContent?.includes(item.text))!;
@@ -183,6 +194,21 @@ describe(`with something asked`, () => {
         await pick(DROP, `Yes`);
         expect([button(`Yes`)?.getAttribute(`aria-pressed`), button(`Send answer`)?.disabled]).toEqual([`false`, true]);
     });
+});
+
+// It was drawn again for every key typed into the message box.
+it(`is drawn again when the message takes one of its items, and for no other key`, async () => {
+    const { chat, words } = draw([DROP, EXCEL]);
+    redrawn.mockClear();
+    for (const typed of [`S`, `St`, `Str`]) {
+        chat.draft.value = typed;
+        await nextTick();
+    }
+    expect(redrawn).not.toHaveBeenCalled();
+    chat.draft.value = EXCEL.text;
+    await nextTick();
+    expect(redrawn).toHaveBeenCalledTimes(1);
+    expect(words()).not.toContain(EXCEL.text);
 });
 
 it(`draws nothing while a turn streams, whose own closing says it anew`, async () => {

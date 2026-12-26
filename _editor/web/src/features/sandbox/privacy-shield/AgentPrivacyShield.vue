@@ -142,9 +142,9 @@ const LEARN_COMMAND = `privacy learn <file> --column …`;
              rows sit straight in the group, so nothing smaller can hold the imprint. -->
         <Await :of="loaded" imprint="sandbox.agent.privacy-shield">
             <template #fallback><PrivacyShieldRowOutline /></template>
-            <template #failed="{ error: unread }">
+            <template #failed="{ error: unread, retry }">
                 <RowGroup :label="t(`sandbox.agentPrivacyShield.title`)">
-                    <RowNote variant="block"><Notice tone="danger">{{ unread }}</Notice></RowNote>
+                    <RowNote variant="block"><Notice tone="danger" :retry>{{ unread }}</Notice></RowNote>
                 </RowGroup>
             </template>
             <RowGroup data-setting="privacy-shield-personal-data" :label="t(`sandbox.agentPrivacyShield.title`)">
@@ -296,9 +296,9 @@ const LEARN_COMMAND = `privacy learn <file> --column …`;
                     </RowNote>
                 </RowGroup>
             </template>
-            <template #failed="{ error: unread }">
+            <template #failed="{ error: unread, retry }">
                 <RowGroup :label="t(`sandbox.agentPrivacyShield.datasets`)">
-                    <RowNote variant="block"><Notice tone="danger">{{ unread }}</Notice></RowNote>
+                    <RowNote variant="block"><Notice tone="danger" :retry>{{ unread }}</Notice></RowNote>
                 </RowGroup>
             </template>
             <RowGroup :label="t(`sandbox.agentPrivacyShield.datasets`)">

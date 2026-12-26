@@ -11,7 +11,6 @@ import dev.intentic.app.core.EventSandboxesInner
 import dev.intentic.app.core.Placement
 import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.state.AppState
-import dev.intentic.app.ui.Looks
 import dev.intentic.device.Graph
 import dev.intentic.device.IntenticDevice
 import dev.intentic.device.policy.Switch
@@ -31,7 +30,7 @@ import org.json.JSONObject
 class PreviewPhone : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        intent.getStringExtra("theme")?.let { Looks.choose(it, null) }
+        PreviewStage.from(this)
         val state = intent.getStringExtra("state") ?: "full"
         // After the core's own first words, which would otherwise come after the sandboxes named here.
         CoreStart.then {

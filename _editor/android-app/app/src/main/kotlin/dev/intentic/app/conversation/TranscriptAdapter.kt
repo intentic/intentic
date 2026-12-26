@@ -20,8 +20,8 @@ class TranscriptAdapter(
     private val actions: CardActions,
     /** A tap on a row's press: the row, the press's `Spans.ACT_*`, and what it acts on. */
     private val pressed: (position: Int, action: Int, value: Int) -> Unit,
-    /** A row about to be swapped for its stand-in or back: the list keeps its top where it is. */
-    private val keep: (position: Int) -> Unit,
+    /** A row about to be swapped for its stand-in or back: the list keeps its top at `top`, or where it is. */
+    private val keep: (position: Int, top: Int?) -> Unit,
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     private val buttons = CardButtons(ui, actions)
     private val side = look.dp(SIDE)
@@ -29,6 +29,13 @@ class TranscriptAdapter(
     private var selecting = RecyclerView.NO_POSITION
     private var touchX = 0f
     private var touchY = 0f
+    private var held: Press? = null
+
+    /** Whether words of a row are being picked. */
+    val picking: Boolean get() = selecting != RecyclerView.NO_POSITION
+
+    /** A long press: the row, its top on the list as the finger went down, and where on the row it did. */
+    private class Press(var position: Int, val top: Int, val x: Float, val y: Float)
 
     class Holder(view: View) : RecyclerView.ViewHolder(view)
 
@@ -66,7 +73,11 @@ class TranscriptAdapter(
             val position = holder.bindingAdapterPosition
             val x = drawn.touchX + (if (view === drawn) 0 else view.paddingLeft)
             val y = drawn.touchY
-            if (position != RecyclerView.NO_POSITION) actions.rowMenu(position, cache().get(position).text) { select(position, x, y) }
+            if (position != RecyclerView.NO_POSITION) {
+                val top = view.top - (view.layoutParams as RecyclerView.LayoutParams).topMargin + drawn.gone
+                val press = Press(position, top, x, y).also { held = it }
+                actions.rowMenu(position, cache().get(position).text) { select(press) }
+            }
             true
         }
         return holder
@@ -85,14 +96,20 @@ class TranscriptAdapter(
         cache().buildAhead(position - AHEAD, position + AHEAD)
     }
 
-    private fun select(position: Int, x: Float, y: Float) {
-        if (position == RecyclerView.NO_POSITION) return
+    // The words being picked hold still while the row goes on under them: put in again they lose the pick, and with it
+    // the copy toolbar. The row is drawn with all that came since when they are let go.
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: List<Any>) {
+        if (holder.itemView !is SelectableRow || payloads.isEmpty()) onBindViewHolder(holder, position)
+    }
+
+    private fun select(press: Press) {
+        if (press.position !in 0 until count) return
         unselect()
-        selecting = position
-        touchX = x
-        touchY = y
-        keep(position)
-        notifyItemChanged(position)
+        selecting = press.position
+        touchX = press.x
+        touchY = press.y
+        keep(press.position, press.top)
+        notifyItemChanged(press.position)
     }
 
     /** Back to the drawn row, once the copy toolbar is gone. */
@@ -100,21 +117,23 @@ class TranscriptAdapter(
         val was = selecting
         selecting = RecyclerView.NO_POSITION
         if (was != RecyclerView.NO_POSITION && was < count) {
-            keep(was)
+            keep(was, null)
             notifyItemChanged(was)
         }
     }
 
-    /** A structural change moves the selected row with the rest, or ends the selection. */
+    /** A structural change moves the selected row, and the one a menu is open on, with the rest, or ends the selection. */
     fun shifted(notice: Notice) {
-        if (selecting == RecyclerView.NO_POSITION) return
-        selecting = when (notice) {
-            is Notice.Inserted -> if (notice.at <= selecting) selecting + notice.count else selecting
-            is Notice.Removed -> if (selecting in notice.at until notice.at + notice.count) RecyclerView.NO_POSITION
-                else if (notice.at < selecting) selecting - notice.count else selecting
-            is Notice.All -> RecyclerView.NO_POSITION
-            is Notice.Changed -> selecting
-        }
+        selecting = if (notice is Notice.All) RecyclerView.NO_POSITION else moved(selecting, notice)
+        held?.let { it.position = moved(it.position, notice) }
+    }
+
+    private fun moved(position: Int, notice: Notice): Int = when {
+        position == RecyclerView.NO_POSITION -> position
+        notice is Notice.Inserted && notice.at <= position -> position + notice.count
+        notice is Notice.Removed && position in notice.at until notice.at + notice.count -> RecyclerView.NO_POSITION
+        notice is Notice.Removed && notice.at < position -> position - notice.count
+        else -> position
     }
 
     companion object {

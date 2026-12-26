@@ -74,6 +74,8 @@ import ChatUnsentNote from "../composer/unsent/ChatUnsentNote.vue";
 import { agentDisplayTitle, keptSeparate } from "../../../models/agent-status/agentStatus-meta";
 import { agentSeed } from "../../../models/fleet/useAgents-actions";
 import { summonChat } from "../../../models/conversations/run/summon";
+import { backTo } from "../../../lib/routes/backTo";
+import { here, page } from "../../../lib/routes/links";
 import { agentTabOf } from "../../../models/conversations/panel/useChat-reveal";
 import { parentCardOf, writesTo, writeTo } from "../../../models/conversations/panel/subagentView";
 import ChatRunThroughMenu from "../models/run-settings/ChatRunThroughMenu.vue";
@@ -125,6 +127,7 @@ const { reachable, connection } = useSandbox();
 const denied = computed(() => connection.value.failure?.kind === `forbidden`);
 const blocked = computed(() => connection.value.failure !== undefined && isBlocked(connection.value.failure));
 const { mobile } = useDevice();
+const router = useRouter();
 const { isGuest, canShip } = useTier();
 const readOnly = useDriveRefusal(() => props.conversation.conversationId); // a viewer, a writer with agents off, a seal read-only: one quiet line
 // Plain words name the assistant and simplify shaping controls. Model and effort remain available to non-guests
@@ -162,17 +165,21 @@ const subagentOf = computed(() => {
 });
 // Whether the box itself is drawn: not where the subagent bar or a reader's read-only line stands in its place.
 const composing = computed(() => subagentOf.value === undefined && readOnly.value === undefined);
-// Back to the parent, in this chat's own column: the child was a look, and the column goes back to whose it is.
+// Back to the parent, in this chat's own column: the child was a look, and the column goes back to whose it is. On a
+// phone the column is the child's own screen, so the parent's is the one gone back to.
 const backToParent = (): void => {
     const parent = subagentOf.value?.parent;
     if (parent !== undefined) {
         summonChat({ kind: `reveal`, verb: `focus`, entries: [agentTabOf(agentSeed(parent))], focus: parent.id, caret: false });
+        if (mobile.value) {
+            backTo(router, here(page.agent(parent.id)));
+        }
     }
 };
 
 // The roster the board's trays read too (one cache), so a subagent's card says how it is doing after its turn stopped.
 const { sessions: subagents } = useSubagentRoster();
-provide(CHAT_SURFACE, paneSurface(() => props.conversation, useRouter(), () => subagents.value));
+provide(CHAT_SURFACE, paneSurface(() => props.conversation, router, () => subagents.value));
 
 const { composerCap, grow } = useComposerSize({ scroller, footer, input });
 const { pin } = usePaneScroll({

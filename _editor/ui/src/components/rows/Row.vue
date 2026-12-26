@@ -322,11 +322,11 @@ const washes = computed(() => interactive || selected || href !== undefined || a
             </div>
         </component>
         <!-- `ml-auto` only bites on the line this wraps onto, where it keeps the cluster on the row's right edge rather than under the icon. -->
-        <!-- Never wider than the row: a cluster that outgrows even a line of its own (a member's role, areas and remove on a phone) breaks between its own items instead of running off the card's edge. -->
+        <!-- Never wider than the row: a cluster that outgrows even a line of its own (a member's role, areas and remove on a phone) breaks between its own items instead of running off the card's edge. Facts alone break within themselves, so the chevron is never left on a line of its own. -->
         <div
             v-if="($slots[`meta`] && place !== `under`) || ($slots[`control`] && place === undefined) || $slots[`chevron`] || chevron || href !== undefined"
-            class="flex max-w-full flex-wrap items-center justify-end gap-2"
-            :class="wideControl ? `grow basis-auto` : `ml-auto shrink-0`"
+            class="flex max-w-full items-center justify-end gap-2"
+            :class="[wideControl ? `grow basis-auto` : `ml-auto shrink-0`, $slots[`control`] && place === undefined ? `flex-wrap` : ``]"
         >
             <!-- Facts, not controls: tabular so a column of sizes/times lines up, muted so the row's name still leads. -->
             <div v-if="$slots[`meta`] && place !== `under`" class="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 text-2xs tabular-nums text-subtle">

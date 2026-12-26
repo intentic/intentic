@@ -9,7 +9,7 @@ import type { WaitKind } from "../../../../models/conversations/panel/pendingAsk
 import { agentDisplayTitle } from "../../../../models/agent-status/agentStatus-meta";
 import { agentTabOf } from "../../../../models/conversations/panel/useChat-reveal";
 import { summonChat } from "../../../../models/conversations/run/summon";
-import { agentSeed } from "../../../../models/fleet/useAgents-actions";
+import { agentSeed, revealConversation } from "../../../../models/fleet/useAgents-actions";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import ChatDockRow from "../dock/ChatDockRow.vue";
 import { kindWord } from "./askWords";
@@ -26,6 +26,7 @@ const open = (): void => {
     const child = agent.value;
     if (child !== undefined) {
         summonChat({ kind: `reveal`, verb: `focus`, entries: [agentTabOf(agentSeed(child))], focus: child.id, caret: false });
+        revealConversation({ conversationId: child.id });
     }
 };
 </script>

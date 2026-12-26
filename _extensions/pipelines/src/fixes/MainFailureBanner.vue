@@ -501,7 +501,8 @@ onBeforeUnmount(() => {
                         class="group/row grid min-h-7 min-w-0 items-baseline"
                         :class="named ? `col-span-2 grid-cols-subgrid` : ``"
                     >
-                        <span v-if="named" class="font-semibold text-content">{{ workflow.named ? workflow.name : `` }}</span>
+                        <!-- A long name takes more lines, never the jobs' own room: on a phone they and the press were pushed off the card. -->
+                        <span v-if="named" class="max-w-28 wrap-break-word font-semibold text-content @md:max-w-64">{{ workflow.named ? workflow.name : `` }}</span>
                         <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                             <a
                                 :href="workflow.url"

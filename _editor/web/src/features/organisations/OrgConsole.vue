@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { OrgDetail } from "@intentic/api-contract";
-import { Button, Notice, Row, RowGroup, RowNote, ui, useRemembered } from "@intentic/ui";
+import { Button, Notice, Row, RowGroup, RowNote, SkeletonRows, ui, useRemembered } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -41,9 +41,11 @@ const name = ref(``);
 
 const creating = useOperation<OrgDetail>(`account/org/new`);
 const busy = creating.busy;
+// The read that failed, the list's before the picked organisation's.
+const unread = computed(() => [list, detail].find((read) => read.error.value !== null));
 const notice = computed(() => {
-    const failed = list.error.value ?? detail.error.value;
-    return failed === null ? creating.failure.value : noticeFrom(failed, t(`organisations.console.couldntLoad`));
+    const failed = unread.value?.error.value ?? undefined;
+    return failed === undefined ? creating.failure.value : noticeFrom(failed, t(`organisations.console.couldntLoad`));
 });
 
 const open = (orgId: string): void => {
@@ -100,8 +102,9 @@ const openInWorkspace = async (): Promise<void> => {
         <div v-if="!pageDetail.hosted && pageDetail.offered.value" class="flex justify-end">
             <DetailSwitch v-model="level" page :label="t(`settings.section.organisation`)" />
         </div>
-        <Notice v-if="notice" :of="notice" />
-        <RowGroup :label="t(`organisations.console.yours`)">
+        <Notice v-if="notice" :of="notice" :retry="unread === undefined ? undefined : () => void unread?.refetch()" />
+        <!-- Not before the list is read or waited for: its frame alone was a line across the page under the failure. -->
+        <RowGroup v-if="list.data.value !== undefined || list.isLoading.value" :label="t(`organisations.console.yours`)">
             <Row
                 v-for="org in orgs"
                 :key="org.id"
@@ -112,6 +115,7 @@ const openInWorkspace = async (): Promise<void> => {
                 :selected="picked?.id === org.id"
                 @click="open(org.id)"
             />
+            <SkeletonRows v-if="list.isLoading.value" :rows="1" description />
             <RowNote v-if="list.isSuccess.value && orgs.length === 0">{{ t(`organisations.console.none`) }}</RowNote>
             <RowNote v-if="canCreate" variant="block">
                 <form class="flex flex-wrap items-center gap-2" @submit.prevent="create">

@@ -85,11 +85,12 @@ watch(
 
 <template>
     <div v-if="ask !== undefined" class="flex min-w-0 flex-col gap-1">
-        <div class="flex min-w-0 items-center gap-2">
+        <!-- A finger has no hover to read the rest with, so there the words are whole and the presses go under them. -->
+        <div class="flex min-w-0 items-center gap-2 pointer-coarse:flex-wrap pointer-coarse:justify-end">
             <!-- Dotted under the words when there is a command behind them: the cue that resting on the card shows it. -->
-            <p class="flex min-w-0 flex-1 items-center gap-1.5 text-2xs leading-snug text-content" data-permission-ask>
+            <p class="flex min-w-0 flex-1 items-center gap-1.5 text-2xs leading-snug text-content pointer-coarse:basis-full" data-permission-ask>
                 <Icon name="shield" class="shrink-0 text-2xs text-accent" /><span
-                    class="truncate"
+                    class="truncate pointer-coarse:whitespace-normal pointer-coarse:wrap-anywhere"
                     :class="program !== undefined && `underline decoration-subtle decoration-dotted underline-offset-3`"
                     >{{ line }}</span
                 >

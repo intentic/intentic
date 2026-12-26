@@ -192,7 +192,14 @@
         "pipelines": "Pipeline'y",
         "runs": "przebiegi: {runs}",
         "thisRepo": "to repozytorium",
-        "readingLogs": "Czytanie logów nieudanych zadań"
+        "readingLogs": "Czytanie logów nieudanych zadań",
+        "tally": {
+            "failed": "nieudane",
+            "running": "w toku",
+            "queued": "w kolejce",
+            "passed": "udane",
+            "other": "inne"
+        }
     },
     "runSide": {
         "notListed": "Przebiegu #{number} z {repo} nie ma wśród ostatnich przebiegów, które przechowuje sandbox.",

@@ -29,7 +29,7 @@ export function useAuditLog(filters: MaybeRefOrGetter<AuditFilters>) {
         }
         return read;
     });
-    const { query, error } = useSandboxQuery(rpcQuery(`audit.list`, input, { unpersisted: true }));
+    const { query, error, loaded } = useSandboxQuery(rpcQuery(`audit.list`, input, { unpersisted: true }));
     const older = ref<AuditRecord[]>([]);
     const olderNext = ref<number>();
     const loadingOlder = ref(false);
@@ -59,7 +59,9 @@ export function useAuditLog(filters: MaybeRefOrGetter<AuditFilters>) {
             loadingOlder.value = false;
         }
     };
-    return { records, error, isLoading: query.isLoading, hasOlder: computed(() => next.value !== undefined), loadingOlder, loadOlder };
+    // Asks a list that could not be read again.
+    const retry = computed(() => (loaded.value.state === `failed` ? loaded.value.retry : undefined));
+    return { records, error, retry, isLoading: query.isLoading, hasOlder: computed(() => next.value !== undefined), loadingOlder, loadOlder };
 }
 
 // The chain check reads every record kept, so it runs when the page opens and again on asking, never on a timer.

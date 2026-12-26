@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.TypedValue
 import android.view.ActionMode
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
@@ -96,11 +97,14 @@ class SelectableRow(context: Context, private val look: RowLook, private val don
 
     private fun pressAt(x: Float, y: Float) {
         val now = SystemClock.uptimeMillis()
-        val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
+        // A finger's, said so: for a press of no source newer Androids show neither the handles nor the copy toolbar, as for
+        // a mouse. (2026-12-25, Android 17) The word was marked and could not be copied, and Back left the conversation.
+        fun press(action: Int) = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, x, y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+        val down = press(MotionEvent.ACTION_DOWN)
         text.onTouchEvent(down)
         text.performLongClick(x, y)
         // Lifted where it went down: the editor puts up the copy toolbar when the long press ends.
-        val up = MotionEvent.obtain(now, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0)
+        val up = press(MotionEvent.ACTION_UP)
         text.onTouchEvent(up)
         down.recycle()
         up.recycle()

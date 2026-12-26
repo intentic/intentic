@@ -276,6 +276,17 @@ describe(`a change heard before the file has been read`, () => {
         expect(element.textContent).not.toContain(`The disk is full.`);
         expect(code()?.textContent).toBe(`hello`);
     });
+
+    it(`is read again on the reader's press where its read failed and nothing on disk changed`, async () => {
+        answer = () => Promise.reject(new Error(`The disk is full.`));
+        const { element, code } = mount(`notes.txt`);
+        await settle();
+        answer = (path) => text(path, `hello`);
+        [...element.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Try again`))?.click();
+        await settle();
+        expect(element.textContent).not.toContain(`The disk is full.`);
+        expect([code()?.textContent, reads.length]).toEqual([`hello`, 2]);
+    });
 });
 
 // The desktop app opened one document on its own: that document is the window's to change, and nothing else in its

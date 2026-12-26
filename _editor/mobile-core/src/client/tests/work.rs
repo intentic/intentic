@@ -125,6 +125,8 @@ async fn a_call_that_comes_before_the_kept_state_was_read_finds_it() {
         secret_key: TEST_KEY.into(),
     };
     let store = Store::open(Path::new(":memory:"), Sealer::new(TEST_KEY).unwrap()).unwrap();
+    store.put_secret("platform", "a cookie").unwrap();
+    store.put("email", "ada@example.com").unwrap();
     store.put("open", "sbx_1").unwrap();
     let kept = serde_json::json!({
         "drafts": { "cnv_new": { "text": "Half a thought", "attachments": [], "since": 5 } },

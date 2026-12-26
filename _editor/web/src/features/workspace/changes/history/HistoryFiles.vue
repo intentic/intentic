@@ -100,4 +100,10 @@ const listed = (group: FileGroup<T>): readonly T[] => (whole.has(group.key) ? gr
     content-visibility: auto;
     contain-intrinsic-size: auto 22px;
 }
+/* A phone's row is a thumb tall (its button's max-md:min-h-11): held shorter, each grew as it was first drawn and moved the rest. */
+@media (width < 48rem) {
+    .hf-file {
+        contain-intrinsic-size: auto 2.75rem;
+    }
+}
 </style>

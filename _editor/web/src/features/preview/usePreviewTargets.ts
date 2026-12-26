@@ -21,11 +21,11 @@ export function usePreviewTargets(active: Ref<boolean>) {
     const { files: publicFiles, loaded: publicRead } = usePublicOutbox();
     // The ports the shell already reads for its exposure indicator (forwarded, and servers agents left for the person);
     // this adds no request.
-    const { offered } = usePorts();
+    const { offered, loaded: portsRead } = usePorts();
 
     // The repositories that have apps: a monorepo's `_apps/`, and the sandbox targets a .intentic/run.json declares.
     const monorepos = computed(() => panels.value.filter((panel) => panel.monorepo || panel.sandboxTargets === true).map((panel) => panel.repo));
-    const { query: appsQuery } = useSandboxQuery({
+    const { query: appsQuery, loaded: appsRead } = useSandboxQuery({
         // Keyed on the monorepo list, held as one element so a single repo's read can never share the entry; a repo
         // appearing or vanishing refetches, matching the daemon's `apps` push.
         queryKey: computed(() => APPS.of([...monorepos.value])),
@@ -93,6 +93,9 @@ export function usePreviewTargets(active: Ref<boolean>) {
         // Whether "the live app" can be picked: the apps have answered and the outbox read is not still out. A failed
         // outbox read only leaves its files out of the pick; it never holds the apps that did answer.
         pickable: computed(() => panelsRead.value.state === `ready` && publicRead.value.state !== `waiting`),
+        // Whether every read the list is made of has answered or given up, the additive ones too: from here on a target
+        // comes or goes because one did, and not because another read came in.
+        settled: computed(() => [panelsRead, publicRead, portsRead, appsRead].every((read) => read.value.state !== `waiting`)),
         start,
         stop,
         forward,

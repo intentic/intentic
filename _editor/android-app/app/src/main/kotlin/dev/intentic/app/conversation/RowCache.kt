@@ -10,6 +10,7 @@ import android.text.Layout
 import android.text.Spannable
 import android.text.Spanned
 import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.style.LeadingMarginSpan
 import android.text.style.TabStopSpan
@@ -116,7 +117,18 @@ class Built(
     val said: IntRange? = null,
     /** What it was styled with, kept while it grows for its next version to compare with. */
     val marks: List<Mark>? = null,
-)
+) {
+    /** How far down the line [y] into this text stands in [now], the row's next version; 0 where it stayed or is gone. */
+    fun moved(y: Int, now: Built): Int {
+        val index = pieces.indexOfLast { it.top <= y }
+        val piece = pieces.getOrNull(index) ?: return 0
+        if (now.pieces.getOrNull(index) === piece) return 0
+        val line = piece.layout.getLineForVertical(y - piece.top)
+        val to = Growth.whereTo(text.toString(), piece.layout.getLineStart(line), now.text.toString()) ?: return 0
+        val into = now.pieces.lastOrNull { it.start <= to } ?: return 0
+        return into.top + into.layout.getLineTop(into.layout.getLineForOffset(to)) - (piece.top + piece.layout.getLineTop(line))
+    }
+}
 
 /**
  * The conversation's laid-out rows, the spike's arm A: building a row (the core
@@ -189,7 +201,7 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         val grows = growing && !user && spans != null && index in 0 until set.size
         val available = (if (user) (width * USER_SHARE).toInt() - 2 * look.dp(BUBBLE_PADDING) else width - 2 * inset(kind)).coerceAtLeast(1)
         val paint = look.paintFor(kind)
-        val pieces = if (kind == Spans.VIEW_HIDDEN) NO_PIECES else {
+        var pieces = if (kind == Spans.VIEW_HIDDEN) NO_PIECES else {
             if (spans != null) pushEnds(styled, marks, paint, available)
             val before = if (grows) set.built[index]?.takeIf { it.kind == kind && it.marks != null } else null
             val kept = before?.let { Kept(it.pieces, Growth.sameUntil(it.text.toString(), it.marks.orEmpty(), text, marks)) }
@@ -199,7 +211,16 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         if (user) {
             // Without a line's trailing newline, which getLineWidth counts as wide as a space: the bubble stood wider than
             // its words by it, and the selectable stand-in, given that width, broke its lines elsewhere.
-            for (piece in pieces) for (line in 0 until piece.layout.lineCount) widest = maxOf(widest, piece.layout.getLineMax(line))
+            var fromRight = false
+            for (piece in pieces) for (line in 0 until piece.layout.lineCount) {
+                widest = maxOf(widest, piece.layout.getLineMax(line))
+                fromRight = fromRight || piece.layout.getParagraphDirection(line) == Layout.DIR_RIGHT_TO_LEFT
+            }
+            // Words read from the right end at their layout's right edge, which is the bubble's only once the two are as
+            // wide. (2026-12-25) Laid out for the widest bubble, a short message in Arabic or Hebrew stood outside its
+            // own, its first letters off the screen. No line is wider than this, so each breaks where it did.
+            val narrow = ceil(widest).toInt().coerceAtLeast(1)
+            if (fromRight && narrow < available) pieces = lay(styled, null, paint, narrow, bodySpacing, grows = false, kept = null)
         }
         val card = if (kind == Spans.VIEW_CARD) source.card(index)?.let(Wire::decodeCard) else null
         val page = if (kind == Spans.VIEW_PAGE) source.pageId(index) else card?.pageId
@@ -239,7 +260,7 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
             val inset = if (code) look.dp(CODE_INSET) else 0
             val indent = if (isWide) indentAt(text, start) else 0
             val width = if (!isWide) available else maxOf(available - inset, ceil(Layout.getDesiredWidth(text, start, end, paint)).toInt() + indent + look.dp(WIDE_END))
-            val piece = Piece(layout(text, start, end, paint, width, spacing), top + pad, start, end, isWide, code, indent, pad, inset, wash, cut)
+            val piece = Piece(layout(text, start, end, paint, width, spacing, isWide), top + pad, start, end, isWide, code, indent, pad, inset, wash, cut)
             top = piece.next
             pieces.add(piece)
         }
@@ -356,10 +377,13 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         }
     }
 
-    // Layout's break strategy constants are LineBreaker's under other names (API 29); lint reads them as wrong.
+    // Layout's break strategy constants are LineBreaker's under other names (API 29); lint reads them as wrong. Code, an
+    // output and a table ([wide]) read from the left whatever is in them, as on the web: a line of Arabic or Hebrew in one
+    // would else stand at the far end of its widest line, off the screen until it is scrolled there.
     @SuppressLint("WrongConstant")
-    private fun layout(text: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int, spacing: Float): StaticLayout =
+    private fun layout(text: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int, spacing: Float, wide: Boolean = false): StaticLayout =
         StaticLayout.Builder.obtain(text, start, end, paint, width.coerceAtLeast(1))
+            .setTextDirection(if (wide) TextDirectionHeuristics.LTR else TextDirectionHeuristics.FIRSTSTRONG_LTR)
             .setLineSpacing(0f, spacing)
             .setIncludePad(false)
             .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)

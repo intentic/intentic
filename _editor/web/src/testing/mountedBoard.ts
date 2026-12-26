@@ -17,6 +17,9 @@ globalThis.Element.prototype.scrollIntoView = function scrollIntoView(this: Elem
     scrolledTo.push(this.getAttribute(`aria-label`) ?? ``);
 };
 
+/** Cards the board drew again, by title. A card drawn for nothing changes nothing on the page, so only this tells. */
+export const redrawn: string[] = [];
+
 let app: App | undefined;
 
 export const settle = async (): Promise<void> => {
@@ -31,6 +34,14 @@ export const mountBoard = async (props: { withCorner?: boolean } = {}): Promise<
     app = createApp({ render: () => h(AgentsView, props) });
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
+    app.mixin({
+        updated() {
+            const { agent } = this.$props as { agent?: { title?: string } };
+            if (this.$options.__name === `AgentCard`) {
+                redrawn.push(agent?.title ?? ``);
+            }
+        },
+    });
     app.use(router);
     app.use(VueQueryPlugin, { queryClient });
     app.use(PrimeVue);
@@ -62,6 +73,7 @@ export const freshBoards = (): void => {
     beforeEach(async () => {
         resetSandboxScope();
         scrolledTo.length = 0;
+        redrawn.length = 0;
         await nextTick();
     });
     afterEach(() => {

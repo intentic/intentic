@@ -28,11 +28,11 @@ import { useChangesChip, useChangesTab } from "./sidebarParts";
 import { commonestLang } from "../changes/changeRows";
 import { useDiffStat } from "../changes/useDiffStat";
 import { useChanges } from "../../../models/changes/useChanges";
-import { useMonaco } from "../files/useMonaco";
 import { useUploadQueue } from "../files/upload/useUploadQueue";
 import { useExplorerSearch } from "../search/useExplorerSearch";
 import { matchToggles } from "../../../models/workspace/search/useSearchOptions";
 import { useWorkspaceRoute } from "../health/useWorkspaceRoute";
+import { backTo } from "../../../lib/routes/backTo";
 import { here, page } from "../../../lib/routes/links";
 import { useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTabs";
 import { useWorkspaceTree } from "../../../models/workspace/tree/useWorkspaceTree";
@@ -60,6 +60,7 @@ import { phoneFileActions } from "./mobile/phoneFileActions";
 import PhoneFileRow from "./mobile/PhoneFileRow.vue";
 import PhoneFileSheet from "./mobile/PhoneFileSheet.vue";
 import PhoneFolderRows from "./mobile/PhoneFolderRows.vue";
+import { useEditorWarmth } from "./mobile/useEditorWarmth";
 import { useKeptPlace } from "./mobile/useKeptPlace";
 import { nearFolder, usePhoneFind } from "./mobile/usePhoneFind";
 import { withProvisionalEntries } from "../../../models/workspace/files/provisionalEntries";
@@ -210,23 +211,12 @@ const diff = useLoaded(() => ({
 // Presence: announces which file this tab has open.
 watch(openPath, (path) => reportOpenPath(path), { immediate: true });
 onBeforeUnmount(() => reportOpenPath(undefined));
-// Loads Monaco (+ Shiki bridge) once the reader has reached into the files and rests, rather than up front (useMonaco.ts
-// warmMonaco) or at the touch: it holds a phone's page for half a second, just as what was touched is drawn. Not over an
-// open file, which asks for it itself where it needs it.
-const { ensureMonaco, ensureLanguage } = useMonaco();
-const REST_MS = 1_000;
-let resting: ReturnType<typeof setTimeout> | undefined;
-const warmAtRest = (): void => {
-    clearTimeout(resting);
-    resting = setTimeout(() => {
-        if (openPath.value === undefined) {
-            const lang = segment.value === `changes` ? commonestLang(changes.repos.value) : undefined;
-            void ensureMonaco().then((monaco) => ensureLanguage(monaco, lang));
-        }
-    }, REST_MS);
-};
+const { warmAtRest } = useEditorWarmth({
+    open: openPath,
+    diff: computed(() => diffTab.value?.path),
+    lang: () => (segment.value === `changes` ? commonestLang(changes.repos.value) : undefined),
+});
 onMounted(() => rootEl.value?.addEventListener(`pointerdown`, warmAtRest, { passive: true }));
-onBeforeUnmount(() => clearTimeout(resting));
 
 const openMeta = computed(() => entry(openPath.value));
 
@@ -625,7 +615,7 @@ const addActions = computed<readonly ActionItem[]>(() => [
                     :path="openPath"
                     :meta="openMeta"
                     :line="jumpIn(openPath)"
-                    @gone="router.replace({ path: here(page.workspace()), query: route.query })"
+                    @gone="backTo(router, { path: here(page.workspace()), query: route.query })"
                 />
             </div>
             <DiffFileBar v-if="reading && reading.total > 0" :index="reading.index" :total="reading.total" @step="reading.step">

@@ -44,13 +44,15 @@ internal const val FIXTURE = "soft-deletes.json"
  * card of each kind a person answers, for the deck over the composer.
  *
  * With `--ez specimen true` it shows the core's specimen instead (`_editor/mobile-core/fixtures/specimen.json`): one of
- * every kind of row a transcript has, to look at in light and dark.
+ * every kind of row a transcript has, to look at in light and dark. `--ez odd true` shows words that break layouts
+ * ([PreviewOdd]) the same way.
  *
  * `--es state running` (or `ready`, `idle`) gives the fixture a card on a made-up board and the session's facts, so the
  * header has its ring and `+64 −12`, and `ready` puts the land row in the deck.
  */
 class PreviewConversation : ConversationActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        PreviewStage.from(this)
         if (!intent.hasExtra(EXTRA_AGENT)) intent.putExtra(EXTRA_AGENT, FIXTURE_AGENT)
         // No sandbox answers here, so the composer's model picker reads this list instead.
         if (Catalog.providers.isEmpty()) Catalog.providers = MODELS
@@ -102,8 +104,9 @@ class PreviewConversation : ConversationActivity() {
     }
 
     override fun open(agent: String, failed: (String) -> Unit) {
-        if (intent.getBooleanExtra("specimen", false)) {
-            val specimen = assets.open(SPECIMEN).use { it.readBytes().decodeToString() }
+        val odd = intent.getBooleanExtra("odd", false)
+        if (odd || intent.getBooleanExtra("specimen", false)) {
+            val specimen = if (odd) PreviewOdd.rows() else assets.open(SPECIMEN).use { it.readBytes().decodeToString() }
             Calls.send(Request.OpenSpecimen(RequestOpenSpecimenInner(agent = agent, json = specimen))) { outcome ->
                 if (outcome is Outcome.Failed) Log.e(TAG, "the specimen did not open: ${outcome.content.message}")
             }

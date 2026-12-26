@@ -111,7 +111,12 @@ class ConversationScreen(
     private val again: TextView
     private val middle: LinearLayout
     private val link = LinkBanner(activity, ui).apply { padForBars(top = false, bottom = false) }
-    private val sayLink = Runnable { link.render(AppState.snapshot) }
+    private val sayLink = Runnable {
+        linkOwed = false
+        link.render(AppState.snapshot)
+    }
+    // [sayLink] is on its way (Handler.hasCallbacks says so only from Android 10).
+    private var linkOwed = false
     private var refused: String? = null
     private var reached = false
     private val speech = Speech(activity.applicationContext) { dock.reading(it) }
@@ -248,8 +253,10 @@ class ConversationScreen(
         val banner = bannerOf(snapshot.link, snapshot.openSandbox?.name, activity, ages)
         if (banner == null || link.visibility == View.VISIBLE) {
             main.removeCallbacks(sayLink)
+            linkOwed = false
             link.render(snapshot)
-        } else if (!main.hasCallbacks(sayLink) && (rowsCame || banner.signInAgain || banner.passkey != null)) {
+        } else if (!linkOwed && (rowsCame || banner.signInAgain || banner.passkey != null)) {
+            linkOwed = true
             main.postDelayed(sayLink, LINK_GRACE)
         }
     }

@@ -192,7 +192,14 @@
         "pipelines": "Pipelines",
         "runs": "{runs} Läufe",
         "thisRepo": "dieses Repo",
-        "readingLogs": "Liest die Logs der fehlgeschlagenen Jobs"
+        "readingLogs": "Liest die Logs der fehlgeschlagenen Jobs",
+        "tally": {
+            "failed": "fehlgeschlagen",
+            "running": "laufen",
+            "queued": "eingereiht",
+            "passed": "bestanden",
+            "other": "andere"
+        }
     },
     "runSide": {
         "notListed": "Lauf #{number} von {repo} gehört nicht zu den letzten Läufen, die die Sandbox vorhält.",

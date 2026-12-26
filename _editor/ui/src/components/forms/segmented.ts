@@ -55,10 +55,11 @@ export const segmented = tv({
         { variant: `pills`, stretch: false, size: `sm`, class: { option: `px-2.5` } },
         { variant: `pills`, stretch: false, size: `xs`, class: { option: `px-1.5` } },
         // The stretch variant keeps wrapping: it owns a full-width track with room to grow, and its labels are sentences.
+        // Words first, then whole pills: five kinds of trigger on a phone stood past the track and off the screen.
         {
             variant: `pills`,
             stretch: true,
-            class: { track: `w-full gap-1 rounded-lg border border-line bg-canvas`, option: `flex flex-1 items-center justify-center text-center` },
+            class: { track: `w-full flex-wrap gap-1 rounded-lg border border-line bg-canvas`, option: `flex flex-1 items-center justify-center text-center` },
         },
         { variant: `pills`, stretch: true, size: `sm`, class: { track: `p-1`, option: `min-h-9 px-2 text-xs` } },
         { variant: `pills`, stretch: true, size: `xs`, class: { track: `p-0.5`, option: `min-h-6 px-1.5 text-2xs` } },

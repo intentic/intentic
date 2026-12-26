@@ -1,6 +1,8 @@
+import { closeOverlays, overlayBackSettled, overlayEntries } from "@intentic/ui";
 import { receivePreferenceChange } from "@intentic/ui/preference";
 import { useTheme } from "@intentic/ui/theme";
 import { type DaemonSession, DaemonSessionSchema } from "@intentic/sandbox-contract/schemas/system";
+import { watch } from "vue";
 import type { LocationQuery, RouteLocationNormalized, RouteLocationRaw, Router } from "vue-router";
 import { z } from "zod";
 import {
@@ -235,13 +237,24 @@ export const installNativeApp = (router: Router, host: NativeAppHost): void => {
         return !tellNative({ kind: `open`, path });
     });
 
+    let said: { readonly kind: `routed`; readonly path: string; readonly title: string; readonly canGoBack: boolean } | undefined;
     router.afterEach((to, _from, failure) => {
         root = opening > 0 ? position() : (root ?? position());
         if (failure === undefined) {
-            const said = { kind: `routed`, path: nativeRoutedPath(to), title: to.meta.title?.() ?? ``, canGoBack: canGoBack() } as const;
+            said = { kind: `routed`, path: nativeRoutedPath(to), title: to.meta.title?.() ?? ``, canGoBack: canGoBack() };
             tellNative(nativeTakesBack() ? { ...said, later: true } : said);
             void tellWhenDrawn();
             bar.settled();
+        }
+    });
+
+    // An open sheet is a step back no route tells of. The app asks for a step only where it was told there is one, so
+    // with a sheet up over the page it opened, back left the whole screen (2026-12-26, on the phone).
+    watch(overlayEntries, async () => {
+        await overlayBackSettled();
+        if (said !== undefined && said.canGoBack !== canGoBack()) {
+            said = { ...said, canGoBack: canGoBack() };
+            tellNative(said);
         }
     });
 
@@ -259,6 +272,8 @@ export const installNativeApp = (router: Router, host: NativeAppHost): void => {
                 return false;
             }
             opening += 1;
+            // Left with a file's menu open and asked for another file, the page kept the first one's menu over it.
+            closeOverlays();
             void host.show(path).finally(() => {
                 opening -= 1;
                 root = position();

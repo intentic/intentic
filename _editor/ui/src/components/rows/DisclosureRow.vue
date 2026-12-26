@@ -36,7 +36,7 @@ const {
     // Forwarded to <Row> verbatim (the props a disclosure row actually uses); `class` lands on the wrapper.
     icon?: IconName;
     title?: string;
-    /** Accessible name for the chevron when the title is a separate link. */
+    /** The chevron's name to a screen reader in `pair` with a `#title` slot; `title` names it by itself. */
     toggleLabel?: string;
     description?: string;
     wideControl?: boolean;
@@ -189,7 +189,7 @@ const wrapperBleed = computed(() => (flushInline && (wrapperSelect.value !== `` 
                     type="button"
                     :aria-expanded="open"
                     :aria-controls="bodyId"
-                    :aria-label="toggleLabel"
+                    :aria-label="toggleLabel ?? title"
                     class="flex shrink-0 cursor-pointer items-center rounded-sm text-subtle hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary-500"
                     @click="onPairClick"
                 >

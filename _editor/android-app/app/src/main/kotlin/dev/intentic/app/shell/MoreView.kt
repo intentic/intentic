@@ -136,6 +136,7 @@ class MoreView(
             // The groups' drops fall past their edges.
             clipChildren = false
             clipToPadding = false
+            padForBars(top = false, bottom = false)
         }
         addView(
             scroller.apply {

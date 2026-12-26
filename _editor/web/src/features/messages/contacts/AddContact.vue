@@ -3,6 +3,7 @@ import type { S2sDirectoryHit } from "@intentic/sandbox-contract/schemas/s2s";
 import { Avatar, Button, Row, RowGroup, RowNote, SearchBar, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from "vue";
+import { useOwnBar } from "../../../app/environments/nativeBar";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { pairableSandboxes } from "../../../components/ownSandboxes";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
@@ -36,6 +37,7 @@ const emit = defineEmits<{ done: [contact: string]; cancel: [] }>();
 
 const t = useT();
 const { mobile } = useDevice();
+useOwnBar(() => props.compact === true);
 const { contacts, loaded: contactsRead } = useContacts();
 const { sandboxes, activeSandboxId } = useSandbox();
 

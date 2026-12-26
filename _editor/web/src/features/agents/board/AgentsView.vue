@@ -28,6 +28,7 @@ import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { computerAgents } from "../../../client/sandbox/useDaemonRoutes";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { listedViewMissing, WORKFLOWS } from "../../../workbench/views/listedViews";
+import type { FleetLane } from "../../../models/agent-status/agentStatus-lanes";
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
 import { useJobLabel } from "../../../models/agent-status/extensionRuns";
 import { pendingOn } from "../../../models/fleet/useAgents-provisional";
@@ -47,11 +48,11 @@ import LaneSkeleton from "./cards/LaneSkeleton.vue";
 import { markHinted } from "../../tour/tourMarks";
 import ChildRows from "../../../parts/fleet/ChildRows.vue";
 import { CHILD_ROWS } from "../../../models/fleet/board/childRows";
-import { cardKey } from "../../../models/fleet/board/childFold";
 import HeldWakeCard from "./cards/HeldWakeCard.vue";
 import LaunchCards from "./cards/LaunchCards.vue";
 import AttentionElsewhere from "./cards/AttentionElsewhere.vue";
 import WorkflowRunCard from "./cards/WorkflowRunCard.vue";
+import LaneCards from "./LaneCards.vue";
 import LaneGroupBlock from "./LaneGroupBlock.vue";
 import FinishedLaneActions from "./FinishedLaneActions.vue";
 import BoardSearch from "./BoardSearch.vue";
@@ -71,6 +72,7 @@ import { useBoardPresses } from "./view/boardPresses";
 import { useBoardScope } from "../../../models/fleet/board/boardScope";
 import { useStarters } from "../../../models/starters/starters";
 import { useBoardView } from "./view/boardView";
+import type { LaneGroup } from "./view/laneGroups";
 import { barPin, CORNER_PAD, GRID_PAD, HEADER_PAD, LANE_GLYPH, useBoardGrid } from "./view/boardGrid";
 import { useBoardCards } from "./view/boardOpening";
 import { useCornerFit } from "./view/cornerFit";
@@ -179,10 +181,6 @@ const familyArchive = useFamilyArchive({ archive, familyIds, agentById: agents.a
 const { pending: pendingFamilyArchive, heading: familyArchiveHeading } = familyArchive;
 // A card a thumb swipes aside on a touch screen runs its own filing press (cardSwipe.ts): an archive asks first when it
 // takes children along, and leaves the same receipt with Undo a touch screen gets for one card.
-const swipeOf = (agent: FleetAgent) => {
-    const swipe = coarse.value ? cardSwipeOf(agent) : undefined;
-    return swipe === undefined ? undefined : cardSwipeAction(swipe);
-};
 const swipeCard = (agent: FleetAgent): void => {
     switch (cardSwipeOf(agent)) {
         case `archive`:
@@ -285,6 +283,32 @@ const { drawnLanes, bareLane, saysEmpty, content } = usePhoneLanes({ mobile, hea
 const { narrow, fit, placed, laneGrid, placeOf, above, spans, sayInHeader, toggleFinished } = useBoardGrid({ board: boardEl, view, move, content, saysEmpty, filtering, first, waiting, dragging, anchored: computed(() => withCorner) });
 // Finished's routines are rows where a row has the width (LaneGroupBlock): a mini or tile card is already slimmer than one.
 const rowFit = computed(() => fit.value === `full` || fit.value === `compact`);
+// What a card of a lane is drawn from, read here and nowhere in its markup below: a card with none of it changed is not
+// drawn again (LaneCards), and the roster ticks about once a second per running turn.
+const cardIn = (lane: FleetLane, group: LaneGroup) => (agent: FleetAgent) => ({
+    agent,
+    lane,
+    fit: fit.value,
+    dense: narrow.value || group.rows,
+    row: group.key === `routines` && rowFit.value,
+    dragging: draggedId.value === agent.id && dragging.value,
+    pending: pendingFor(agent),
+    ringed: ringed(agent.id),
+    still: agent.id !== highlightId.value,
+    found: foundAs(agent),
+    snippet: snippetOf(agent),
+    idMatch: idMatchOf(agent),
+    query: needle.value,
+    matchCase: matchCase.value,
+    family: familyOf(agent).length,
+    call: callOf(agent),
+    swipe: coarse.value ? cardSwipeOf(agent) : undefined,
+    moving: isMovingLane(agent.id),
+    // A mini or tile card has no width for its children's rows: its corner names a child's ask (`call`), its chat the rest.
+    tray: fit.value === `full` || fit.value === `compact`,
+    trayLive: !narrow.value && lane !== `finished`,
+    trayCompact: fit.value === `compact` || group.key === `routines`,
+});
 // A slim board's header (boardGrid.ts `CardFit`): the owner filter a picker, the field a glyph that takes the row once open,
 // and only what still fits beside them; a sliver of a board keeps the field alone.
 const slim = computed(() => fit.value !== `full` && !mobile.value);
@@ -536,59 +560,38 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                         :class="spans(lane.key) ? 'grid grid-cols-2 items-start' : 'flex flex-col'"
                     >
                         <LaneGroupBlock v-for="(group, at) in opening.groupsFor(lane.key)" :key="group.key" :group="group" :first="at === 0" :rows="rowFit" :spans="spans(lane.key)" :fill="lane.key === 'finished' ? fill : undefined">
-                            <!-- Skips a card whose inputs haven't changed (the roster ticks about once a second per running turn); keyed by box and id, since across sandboxes an id is not a card (a person's home conversation is named alike in every one). -->
-                            <Transition
-                                v-for="agent in lane.key === 'finished' && group.key === 'lane' ? fill.drawn(group.shown) : group.shown"
-                                :key="cardKey(agent)"
-                                v-memo="[
-                                    agent,
-                                    narrow,
-                                    fit,
-                                    draggedId === agent.id && dragging,
-                                    familyOf(agent).length,
-                                    callOf(agent),
-                                    lane.key,
-                                    pendingFor(agent),
-                                    ringed(agent.id),
-                                    foundAs(agent),
-                                    snippetOf(agent),
-                                    idMatchOf(agent),
-                                    needle,
-                                    matchCase,
-                                    isMovingLane(agent.id),
-                                    coarse,
-                                ]"
-                                :name="isMovingLane(agent.id) ? undefined : 'lane'"
-                                :css="!isMovingLane(agent.id)"
+                            <LaneCards
+                                v-slot="{ card, card: { agent } }"
+                                :cards="(lane.key === 'finished' && group.key === 'lane' ? fill.drawn(group.shown) : group.shown).map(cardIn(lane.key, group))"
                                 :appear="boardDrawn && !fill.filling.value"
                             >
                                 <!-- A card and the children riding under it (ChildRows), one unit to the lane: they arrive, leave, space and slide as one (laneMotion). -->
                                 <div class="flex flex-col" data-fold-unit data-reveal>
                                     <!-- Swiped aside on a touch screen, the card files itself (cardSwipe.ts); its ⋯ keeps the same press. -->
                                     <SwipeRow
-                                        :action="swipeOf(agent)"
-                                        :disabled="pendingFor(agent) !== undefined"
-                                        :class="group.key === `routines` && rowFit ? `rounded-lg` : `rounded-2xl`"
+                                        :action="card.swipe && cardSwipeAction(card.swipe)"
+                                        :disabled="card.pending !== undefined"
+                                        :class="card.row ? `rounded-lg` : `rounded-2xl`"
                                         @commit="swipeCard(agent)"
                                     >
                                         <AgentCard
                                             :ref="(el) => setCardEl(agent.id, el)"
                                             :agent="agent"
-                                            :dense="narrow || group.rows"
-                                            :fit="fit"
-                                            :row="group.key === `routines` && rowFit"
-                                            :dragging="draggedId === agent.id && dragging"
-                                            :pending="pendingFor(agent)"
-                                            :selected="ringed(agent.id)"
-                                            :still="agent.id !== highlightId"
-                                            :found="foundAs(agent)"
-                                            :match="snippetOf(agent)"
-                                            :id-match="idMatchOf(agent)"
-                                            :query="needle"
-                                            :match-case="matchCase"
-                                            :family="familyOf(agent).length"
-                                            :placed="lane.key"
-                                            :call="callOf(agent)"
+                                            :dense="card.dense"
+                                            :fit="card.fit"
+                                            :row="card.row"
+                                            :dragging="card.dragging"
+                                            :pending="card.pending"
+                                            :selected="card.ringed"
+                                            :still="card.still"
+                                            :found="card.found"
+                                            :match="card.snippet"
+                                            :id-match="card.idMatch"
+                                            :query="card.query"
+                                            :match-case="card.matchCase"
+                                            :family="card.family"
+                                            :placed="card.lane"
+                                            :call="card.call"
                                             @open="(event) => focusAgent(agent, event)"
                                             @review="drillIn(agent)"
                                             @changes="reviewAgent(agent)"
@@ -603,22 +606,21 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                                             @archive="familyArchive.request(agent)"
                                             @restore="restore(familyIds(agent))"
                                             @close="closeAgent(agent)"
-                                            @grab="(event, card) => grabCard(event, agent, card)"
+                                            @grab="(event, box) => grabCard(event, agent, box)"
                                             menus
                                             @menu="(event, presses) => openCardMenu(agent, event, presses)"
                                         />
                                     </SwipeRow>
-                                    <!-- A mini or tile card has no width for its rows: its corner names a child's ask (`call`), its chat the rest. -->
                                     <ChildRows
-                                        v-if="fit === `full` || fit === `compact`"
+                                        v-if="card.tray"
                                         :agent="agent"
-                                        :focused="ringed(agent.id)"
-                                        :live="!narrow && lane.key !== `finished`"
-                                        :compact="fit === `compact` || group.key === `routines`"
-                                        :class="draggedId === agent.id && dragging ? `opacity-40` : ``"
+                                        :focused="card.ringed"
+                                        :live="card.trayLive"
+                                        :compact="card.trayCompact"
+                                        :class="card.dragging ? `opacity-40` : ``"
                                     />
                                 </div>
-                            </Transition>
+                            </LaneCards>
                         </LaneGroupBlock>
                     </div>
                     <!-- The lane's fold lives in its header (FinishedLaneActions); a tile board's header has no room for it, so

@@ -164,6 +164,13 @@ impl State {
             .map(|sandbox| sandbox.id.clone())
     }
 
+    /// A sandbox is open, and still among the account's.
+    fn has_open(&self) -> bool {
+        self.open
+            .as_ref()
+            .is_some_and(|open| self.sandboxes.iter().any(|sandbox| &sandbox.id == open))
+    }
+
     /// The open sandbox's link goes on.
     fn linked(&self) -> bool {
         self.link.as_ref().is_some_and(|link| !link.is_finished())
@@ -475,7 +482,6 @@ impl Client {
         let cookie: Option<String> = self.stored(|store| store.secret(PLATFORM));
         let email: Option<String> = self.stored(|store| store.get(EMAIL));
         let sandboxes: Option<Vec<SandboxSummary>> = self.stored(|store| store.get_json(SANDBOXES));
-        let open: Option<String> = self.stored(|store| store.get(OPEN));
         let signed_in = match (cookie, email) {
             (Some(cookie), Some(email)) => Some(SignedInAs {
                 cookie,
@@ -484,6 +490,15 @@ impl Client {
             }),
             _ => None,
         };
+        // One the kept list does not hold was deleted, or is shared with them no more; and signed out, none is open.
+        let there = |open: &String| match &sandboxes {
+            Some(kept) => kept.iter().any(|sandbox| &sandbox.id == open),
+            None => true,
+        };
+        let open: Option<String> = signed_in
+            .as_ref()
+            .and_then(|_| self.stored(|store| store.get(OPEN)))
+            .filter(there);
         {
             let mut state = self.state().await;
             state.picture = signed_in.as_ref().and_then(|_| self.kept_picture());
@@ -900,15 +915,15 @@ impl Client {
             .await
     }
 
-    /// The app asked for the sandboxes again: with none open, the first there is now opens.
+    /// The app asked for the sandboxes again: with none open, or one that is gone, the first there is now opens.
     async fn sandboxes_again(&'static self) -> Result<(), SessionError> {
         self.refresh_sandboxes().await?;
         let next = {
             let state = self.state().await;
-            if state.open.is_none() {
-                state.first_open()
-            } else {
+            if state.has_open() {
                 None
+            } else {
+                state.first_open()
             }
         };
         if let Some(next) = next {
@@ -956,6 +971,15 @@ impl Client {
         });
         state.sandboxes = kept.sandboxes;
         state.listed = true;
+        // The open one is gone and there is no other to go on to: none is open, which is what the app then shows.
+        // (2026-12-25) It showed an empty board to somebody whose only sandbox was deleted, and did not open the next one
+        // they made.
+        if state.open.is_some() && !state.has_open() && state.first_open().is_none() {
+            state.open = None;
+            if let Some(link) = state.link.take() {
+                link.abort();
+            }
+        }
         self.say_sandboxes(&state);
         self.daemon_known.notify_waiters();
         Ok(())

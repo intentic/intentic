@@ -1,5 +1,9 @@
 import type { AgentStopAnswer, AgentSummary, LeftOpen } from "@intentic/sandbox-contract/schemas/agents";
 import type { TurnBreak, TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
+import { useDevice } from "@intentic/ui";
+import { embedded } from "../../app/environments/nativeApp";
+import { here, page } from "../../lib/routes/links";
+import { navigation } from "../../workbench/navigation/navigation";
 import { standingFrom, unregistered } from "../agent-status/agentStatus-standing";
 import { useChat } from "../conversations/run/useChat";
 import { agentTabOf, type AgentTabSeed } from "../conversations/panel/useChat-reveal";
@@ -232,4 +236,24 @@ export const openById = (conversationId: string, title?: string): void => {
         focus: tab,
         caret: false,
     });
+};
+
+// The navigation half of a summons: a phone has no docked panel, so the agent's own screen is where the summoned chat
+// shows (the Android app's own screen for it, however wide the device). Local only, since a background window navigating
+// itself would yank the route from under whoever returns to it.
+export const revealConversation = (conversation: { readonly conversationId: string }): void => {
+    if (embedded() || useDevice().mobile.value) {
+        void navigation().push(here(page.agent(conversation.conversationId)));
+    }
+};
+
+// A press that opens a chat from a page that is not the board (an ask, a run in a list, another agent's notice): `open`
+// and where it shows. `open` alone pointed a panel no phone draws, so until 2026-12-26 those presses did nothing there.
+export const show = (agent: Parameters<typeof agentSeed>[0], mode: "peek" | "keep" = `keep`): void => {
+    open(agent, mode);
+    revealConversation({ conversationId: agent.id });
+};
+export const showById = (conversationId: string, title?: string): void => {
+    openById(conversationId, title);
+    revealConversation({ conversationId });
 };

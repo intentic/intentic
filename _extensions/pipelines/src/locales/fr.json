@@ -192,7 +192,14 @@
         "pipelines": "Pipelines",
         "runs": "{runs} exécutions",
         "thisRepo": "ce dépôt",
-        "readingLogs": "Lecture des logs des jobs en échec"
+        "readingLogs": "Lecture des logs des jobs en échec",
+        "tally": {
+            "failed": "en échec",
+            "running": "en cours",
+            "queued": "en file d'attente",
+            "passed": "réussies",
+            "other": "autres"
+        }
     },
     "runSide": {
         "notListed": "L'exécution #{number} de {repo} ne fait pas partie des exécutions récentes que la sandbox conserve.",

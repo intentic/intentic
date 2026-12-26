@@ -10,6 +10,7 @@ import android.widget.ScrollView
 import androidx.annotation.ColorRes
 import androidx.core.view.ViewCompat
 import dev.intentic.app.R
+import dev.intentic.app.ui.SheetFrame
 import dev.intentic.app.ui.Ui
 
 /**
@@ -60,7 +61,7 @@ class Sheet(private val activity: Activity) {
         if (prepared) return
         prepared = true
         body.background = ui.sheetFace()
-        dialog.setContentView(ScrollView(activity).apply { addView(body) })
+        dialog.setContentView(SheetFrame(activity, 1f, shut = dialog::dismiss).apply { addView(ScrollView(activity).apply { addView(body) }) })
         dialog.window?.let { ui.sheetWindow(it, body) }
     }
 

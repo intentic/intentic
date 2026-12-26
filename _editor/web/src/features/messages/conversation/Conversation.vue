@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { S2sSentBy, S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
-import { Avatar, Await, Button, toneFill, useDevice } from "@intentic/ui";
+import { Avatar, Await, Button, toneFill, useBackDismiss, useDevice } from "@intentic/ui";
 import { formatDayHeading } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useOwnBar } from "../../../app/environments/nativeBar";
 import { useAuth } from "../../../client/auth/useAuth";
 import { useTier } from "../../../client/sandbox/useTier";
 import { partnerAvatar } from "../../../models/messages/sandboxFace";
@@ -54,6 +55,8 @@ const t = useT();
 const { mobile } = useDevice();
 const route = useRoute();
 const router = useRouter();
+// Folded to one column its bar is the screen's whole bar, way back included (ConversationBar.vue).
+useOwnBar(() => props.compact === true);
 const { canShip } = useTier();
 const { user } = useAuth();
 const { agentById } = useAgents();
@@ -199,6 +202,16 @@ const toggleInfo = (): void => {
 // On a phone the composer steps aside while words are searched for or a sent message is reworded: the keyboard is up for
 // another field, and what is left of the screen is for the messages.
 const composerAside = computed(() => mobile.value && (finding.value || editing.value !== undefined));
+// Each covers what was being read, so Back ends it before it leaves the conversation.
+useBackDismiss(
+    computed({
+        get: () => composerAside.value,
+        set: () => {
+            closeFind();
+            editing.value = undefined;
+        },
+    }),
+);
 const sent = (): void => {
     unreadFrom.value = undefined;
     followNext();

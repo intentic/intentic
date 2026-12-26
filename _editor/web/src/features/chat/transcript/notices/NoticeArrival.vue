@@ -38,7 +38,7 @@ const props = defineProps<{
 
 const t = useT();
 const { audience, maker } = useAudience();
-const { agentById, open: openAgent } = useAgents();
+const { agentById, show: openAgent } = useAgents();
 
 // SAFETY of `[0]!`: a group or an arrival is never empty (noticeLayout.ts draws a group at its first row).
 const head = computed(() => props.rows[0]!);

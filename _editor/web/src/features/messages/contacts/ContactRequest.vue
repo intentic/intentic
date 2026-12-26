@@ -4,6 +4,7 @@ import { Avatar, Button, ConfirmDialog, Notice, ui, useDevice } from "@intentic/
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef } from "vue";
+import { useOwnBar } from "../../../app/environments/nativeBar";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
 import Fingerprint from "../../../parts/messages/Fingerprint.vue";
 import { grantsLine } from "../../../models/messages/grantWords";
@@ -28,6 +29,7 @@ const emit = defineEmits<{ closed: [] }>();
 
 const t = useT();
 const { mobile } = useDevice();
+useOwnBar(() => props.compact === true);
 // Answered under a thumb on a phone, so at a form's size there.
 const size = computed(() => (mobile.value ? undefined : `small`));
 const { busy, notice, accept, block } = useContactWrite(() => props.contact.id);

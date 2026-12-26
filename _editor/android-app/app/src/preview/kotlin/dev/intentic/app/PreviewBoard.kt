@@ -76,7 +76,6 @@ import dev.intentic.app.core.WhenAway
 import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.shell.AccountPlaces
 import dev.intentic.app.state.AppState
-import dev.intentic.app.ui.Looks
 import dev.intentic.app.ui.MainActivity
 import dev.intentic.app.web.WebHost
 import java.io.File
@@ -95,6 +94,9 @@ import java.util.UUID
  * no agent at work whose clock counts the seconds, so a board standing still has nothing on it that moves. `--ei rows 60`
  * has every card open into PreviewConversation's fixture with that many rows, so opening one can be timed.
  *
+ * `--es cards none` is a sandbox where no agent works, with an archive; `--es cards odd` words that break layouts
+ * ([PreviewOdd]).
+ *
  * The board's own requests are answered here too ([FixtureAsks.board]): a card archived, restored or continued moves,
  * and a search finds what [FixtureAsks.said] quotes, the archive's one card included ("the invoices").
  *
@@ -112,7 +114,7 @@ import java.util.UUID
 class PreviewBoard : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        intent.getStringExtra("theme")?.let { Looks.choose(it, null) }
+        PreviewStage.from(this)
         intent.getStringExtra("web")?.let {
             WebHost.base = it
             WebHost.sessionless = true
@@ -212,27 +214,32 @@ class PreviewBoard : Activity() {
         // The account's deleted sandboxes that can still come back, as the platform would say them.
         AccountPlaces.ask = { answered -> answered(DELETED) }
         val waiting = listOf(SandboxWaiting(sandbox = "sb2", needsYou = 2u, working = 0u, asleep = true), SandboxWaiting(sandbox = "sb4", needsYou = 0u, asleep = false))
+        val board = when (intent.getStringExtra("cards")) {
+            "none" -> emptyList()
+            "odd" -> PreviewOdd.TITLES.flatMapIndexed { at, words ->
+                listOf(
+                    card("odd$at", words, BoardLane.Attention, at * minute, "error").copy(standing = Standing.Error, failure = words, continues = true),
+                    card("oddrun$at", words, BoardLane.Active, at * minute, "working").copy(working = true, startedAt = now - 65_000, tool = "Bash", activity = words),
+                )
+            }
+            else -> cards
+        }
         listOf(
             Event.Session(EventSessionInner(SessionState.SignedIn(SessionStateSignedInInner("preview@example.com", accountPicture())))),
-            Event.Board(EventBoardInner(sandbox = "demo", cards = cards)),
+            Event.Board(EventBoardInner(sandbox = "demo", cards = board)),
             Event.Sandboxes(EventSandboxesInner(sandboxes = sandboxes, open = "demo")),
             Event.Link(EventLinkInner(sandbox = "demo", state = link(intent.getStringExtra("link")))),
-            Event.Counts(EventCountsInner(sandbox = "demo", counts = FixtureAsks.counted(cards))),
+            Event.Counts(EventCountsInner(sandbox = "demo", counts = FixtureAsks.counted(board))),
             Event.Waiting(EventWaitingInner(sandboxes = waiting)),
         ).forEach(AppState::apply)
-        FixtureAsks.board = cards
+        FixtureAsks.board = board
         FixtureAsks.filed = listOf(card("x1", "Read the invoice exports", BoardLane.Finished, 20 * 24 * 60 * minute).copy(archived = true, archivedAt = now - 12 * 24 * 60 * minute))
         BoardAsks.source = FixtureAsks
         // The core's own first word on the watch of other sandboxes (signed out here: nothing waits) comes once the board
         // shows, after this fixture: what waits is said again past it.
         Handler(Looper.getMainLooper()).postDelayed({ AppState.apply(Event.Waiting(EventWaitingInner(sandboxes = waiting))) }, WAITING_AGAIN)
         // So does the core's word that a signed-out account has no sandboxes, whenever it says it: the fixture's again.
-        kept?.close()
-        kept = AppState.watch { said ->
-            if (said.session is SessionState.SignedIn && said.sandboxes.isEmpty()) {
-                Handler(Looper.getMainLooper()).post { AppState.apply(Event.Sandboxes(EventSandboxesInner(sandboxes = sandboxes, open = "demo"))) }
-            }
-        }
+        PreviewStage.keep(Event.Sandboxes(EventSandboxesInner(sandboxes = sandboxes, open = "demo")))
         try {
             startActivity(forward())
         } catch (_: SecurityException) {
@@ -383,7 +390,6 @@ class PreviewBoard : Activity() {
     }
 
     private companion object {
-        var kept: AutoCloseable? = null
         const val WAITING_AGAIN = 2_000L
         const val PICTURE_W = 540
         const val LOGO_SIDE = 256

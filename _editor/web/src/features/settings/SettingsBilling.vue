@@ -90,8 +90,8 @@ const checkout = async (tier: string): Promise<void> => {
     <div class="@container flex flex-col gap-8">
         <!-- The page as it last looked here while the plan is read, else the outline of one. -->
         <Await :of="loaded" imprint="settings.billing" :label="t(`settings.settingsBilling.readingPlan`)">
-            <template #failed="{ error: failure }">
-                <Notice :of="{ tone: `danger`, title: t(`settings.settingsBilling.couldntLoadYourPlan`), detail: failure }" />
+            <template #failed="{ error: failure, retry }">
+                <Notice :of="{ tone: `danger`, title: t(`settings.settingsBilling.couldntLoadYourPlan`), detail: failure }" :retry />
             </template>
             <template #fallback>
                 <div class="flex flex-col gap-8" role="status" aria-busy="true" :aria-label="t(`settings.settingsBilling.readingPlan`)">

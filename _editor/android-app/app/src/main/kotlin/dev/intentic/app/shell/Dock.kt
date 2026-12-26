@@ -293,6 +293,12 @@ internal class ScrollTurn(private val far: Int) {
 }
 
 /**
+ * The type of the dock, whose height is fixed: a size as the reader's text size has it ([scaled], from sp), but at most
+ * [most] times the size it is drawn for ([plain], from dp), as a tab bar's is.
+ */
+internal fun dockType(scaled: Float, plain: Float, most: Float): Float = min(scaled, plain * most)
+
+/**
  * The words a dock tile shows of [label] in [room] px, and the largest size up to [base] they fit at, measured by
  * [wide] at [base]: the whole name where it fits at [least] or more, else its first word, at whatever size that fits
  * (which the dock never sets below [least]; past it, the words are cut short).
@@ -385,7 +391,9 @@ private class Capsule(private val ui: Ui) : ViewGroup(ui.context) {
     private fun fitNames() {
         val tiles = (0 until childCount).mapNotNull { getChildAt(it) as? TileView }.filter { it.visibility != GONE && it.width > 0 }
         if (tiles.isEmpty()) return
-        val least = ui.sp(LEAST_NAME_SP)
+        // Not grown with the reader's text size, as no room for it does. (2026-12-25) At a large one it passed the size
+        // the names are held to, and "Agents" was drawn as a larger "Age…".
+        val least = dockType(ui.sp(LEAST_NAME_SP), ui.px(LEAST_NAME_SP), most = 1f)
         val size = tiles.minOf { it.fit(least) }.coerceAtLeast(least)
         for (tile in tiles) tile.sized(size)
     }
@@ -502,8 +510,7 @@ private class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(u
     private val pickedFace = ui.face(R.font.public_sans, ui.weight(600))
     private val name = TextPaint(ui.paint(Ui.Type(LABEL_SP, 500, 1f), rest)).apply {
         textAlign = Paint.Align.CENTER
-        // The dock's height is fixed: its names grow with the reader's text size up to a point, as a tab bar's do.
-        textSize = min(ui.sp(LABEL_SP), ui.px(LABEL_SP * MOST_SCALE))
+        textSize = dockType(ui.sp(LABEL_SP), ui.px(LABEL_SP), MOST_SCALE)
     }
     private val base = name.textSize
     private var words: String = label
@@ -516,7 +523,10 @@ private class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(u
         style = Paint.Style.STROKE
         strokeWidth = ui.px(3f)
     }
-    private val badgeInk = ui.paint(BADGE_TYPE, ui.color(R.color.badge_content)).apply { textAlign = Paint.Align.CENTER }
+    private val badgeInk = ui.paint(BADGE_TYPE, ui.color(R.color.badge_content)).apply {
+        textAlign = Paint.Align.CENTER
+        textSize = dockType(ui.sp(BADGE_TYPE.sp), ui.px(BADGE_TYPE.sp), MOST_SCALE)
+    }
     private var badgeText = ""
     private val mark: ImageView? = if (tab == Tab.RUN) {
         ImageView(context).apply {
@@ -717,7 +727,7 @@ private class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(u
     private companion object {
         const val GLYPH = 22
         const val NAME_GAP = 4
-        /** A name's size, and the most it grows with the reader's text size. */
+        /** A name's size, and the most it and a count grow with the reader's text size. */
         const val LABEL_SP = 11f
         const val MOST_SCALE = 1.3f
         /** What a name leaves of its tile's width. */

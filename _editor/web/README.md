@@ -25,6 +25,7 @@ One static build serves every environment. The browser tab, the Desktop app, the
 - [src/extension-host/loader.ts](src/extension-host/loader.ts): lists and activates extensions.
 - [src/shell/WorkspaceShell.vue](src/shell/WorkspaceShell.vue): the shell around every screen.
 - [vite.shared.ts](vite.shared.ts): build settings, shared with the demo.
+- [vite.start.ts](vite.start.ts): the few files the start is built into.
 
 ## Commands
 

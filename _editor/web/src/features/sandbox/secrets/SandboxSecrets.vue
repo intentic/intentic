@@ -279,7 +279,14 @@ const generateOne = async (): Promise<void> => {
                                     spellcheck="false"
                                     :class="ui.input('min-w-0 w-full shrink-0 font-mono @lg/secret-form:w-44')"
                                 />
-                                <SecretField class="min-w-0 flex-1" :secret-key="newKey" :disabled="!newKeyValid" no-hint @saved="newKey = ``" />
+                                <SecretField
+                                    class="min-w-0 flex-1"
+                                    :secret-key="newKey"
+                                    :placeholder="newKey === `` ? t(`capabilities.secretEntryRow.value`) : undefined"
+                                    :disabled="!newKeyValid"
+                                    no-hint
+                                    @saved="newKey = ``"
+                                />
                             </div>
                             <span v-if="newKeyProblem" :class="newKeyTaken ? `text-2xs text-subtle` : `text-2xs text-warning`">
                                 {{ newKeyProblem }}

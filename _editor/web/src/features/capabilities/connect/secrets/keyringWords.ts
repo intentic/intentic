@@ -1,6 +1,7 @@
 import type { KeyringShareMode, KeyringSource } from "@intentic/sandbox-contract/schemas/keyring";
 import type { SandboxKeyring } from "@intentic/sandbox-contract/schemas/secrets";
 import { t } from "@intentic/ui/i18n";
+import { phoneBrowser } from "../../../../client/endpoint/endpoint";
 
 // The words a secret kept on one of the owner's computers is said in, wherever it is drawn: its row, the need card that
 // keeps one there, the keyrings panel. One spelling of each share mode, so the card that chose it and the row that shows
@@ -46,6 +47,9 @@ export const passwordsLink = (name?: string): string => (name === undefined ? `i
  * row's way there). An app from before `view` (2026-12-05) opens Passwords on its list.
  */
 export const passwordsRequestsLink = `intentic://passwords?view=requests`;
+
+/** Whether this device can hold the app those links open: a phone cannot, and the press there did nothing at all. */
+export const opensPasswords = (userAgent: string = navigator.userAgent): boolean => !phoneBrowser(userAgent);
 
 /** A keyring's standing as a short phrase: offline, locked or unlocked. */
 export const keyringStanding = (keyring: Pick<SandboxKeyring, `online` | `locked`>): string => {

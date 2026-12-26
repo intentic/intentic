@@ -34,7 +34,14 @@ sealed interface PageMessage {
     data class SetLook(val look: String) : PageMessage
 
     /** The page moved; [later] while its first screen is still to be drawn, which [Drawn] says. */
-    data class Routed(val path: String, val title: String, val canGoBack: Boolean, val later: Boolean = false) : PageMessage
+    data class Routed(val path: String, val title: String, val canGoBack: Boolean, val later: Boolean = false) : PageMessage {
+        /**
+         * Whether the page has a step of its own behind this route. None behind the one the app sent it to ([landed]),
+         * whatever it says. (2026-12-25) The live page, older than this app, tells there of the entry before the app's,
+         * which its own `back()` then refuses.
+         */
+        fun hasStep(landed: Boolean) = canGoBack && !landed
+    }
 
     data object Drawn : PageMessage
 
@@ -139,8 +146,8 @@ internal object Bridge {
         when (val message = PageMessage.of(json)) {
             is PageMessage.Routed -> {
                 WebHost.up()
-                WebHost.routed(message.path, message.later)
-                WebHost.screen?.routed(message.path, message.title, message.canGoBack)
+                val landed = WebHost.routed(message.path, message.later)
+                WebHost.screen?.routed(message.path, message.title, message.hasStep(landed))
                 WebHost.goOn()
             }
             is PageMessage.Open -> open(message.path)

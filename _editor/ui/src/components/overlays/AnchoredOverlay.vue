@@ -1,6 +1,8 @@
 <!-- Measure anchored overlays against their trigger's document. -->
 <script setup lang="ts">
 import { computed, type CSSProperties, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { useBackDismiss } from "../../composables/useBackDismiss.js";
+import { useDevice } from "../../composables/useDevice.js";
 import { type Cross, placeAnchored, type Placement, type Side } from "../../lib/anchorPlacement.js";
 import { useOverlayNest } from "./overlayNest.js";
 import { provideSurfaceGround } from "./surfaceGround.js";
@@ -36,6 +38,11 @@ const {
 provideSurfaceGround();
 
 const open = defineModel<boolean>({ required: true });
+
+// On a phone back closes the panel, as it does a sheet: it left the page under one that has no press to close it but a
+// press away.
+const { mobile } = useDevice();
+useBackDismiss(computed({ get: () => mobile.value && open.value && anchor !== undefined && anchor !== null, set: (up) => (open.value = up) }));
 
 const box = ref<HTMLElement>();
 // Panels opened from inside this one (a picker in a popover) count as inside it (overlayNest.ts).

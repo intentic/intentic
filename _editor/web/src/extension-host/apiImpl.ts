@@ -21,6 +21,7 @@ import { useChat } from "../models/conversations/run/useChat";
 import { accountsOf } from "../models/conversations/accounts/useChat-accounts";
 import { useAgents } from "../models/fleet/useAgents";
 import { startAgent } from "../models/fleet/agentActions";
+import { revealConversation } from "../models/fleet/useAgents-actions";
 import { draftFromBranch } from "../models/fleet/branches/branchStart";
 import { hostLaunchAgent } from "./agentLaunch";
 import { modelRungs } from "./modelRungs";
@@ -37,6 +38,7 @@ import { useSandboxQuery } from "../client/sandbox/useSandboxQuery";
 import { useTerminalPanel } from "../models/terminal/useTerminalPanel";
 import { remoteApi } from "../models/sandbox/devices/remote/remoteApi";
 import { openDeviceTerminal } from "../features/sandbox/devices/remote/remoteActions";
+import { embedded } from "../app/environments/nativeApp";
 import { sandboxKey } from "../app/storage/activeSandbox";
 import { rpcKey } from "../lib/queryKeys";
 import { useSandbox } from "../client/sandbox/useSandbox";
@@ -144,7 +146,7 @@ const openFleetAgent = async (id: string): Promise<boolean> => {
     }
     const agent = agents.agentById(id);
     if (agent !== undefined) {
-        agents.open(agent);
+        agents.show(agent);
     }
     return agent !== undefined;
 };
@@ -479,6 +481,8 @@ export const createExtensionApi = (
                             focus: conversationId,
                             caret: false,
                         });
+                        // The app knows no tab of this page's, so it is asked for the conversation itself.
+                        revealConversation({ conversationId: embedded() ? id : conversationId });
                     }
                 })(),
             // Open (or focus) the docked chat for a fleet agent by its id, the same thing a card press on

@@ -115,17 +115,11 @@ impl Client {
                 return;
             }
             let next = {
-                let mut state = self.state().await;
-                let listed = state.sandboxes.iter().any(|summary| summary.id == sandbox);
-                if listed || state.open.as_ref() != Some(&sandbox) {
+                let state = self.state().await;
+                if state.open.as_ref() != Some(&sandbox) || state.has_open() {
                     return;
                 }
-                let next = state.first_open();
-                if next.is_none() {
-                    state.open = None;
-                    self.say_sandboxes(&state);
-                }
-                next
+                state.first_open()
             };
             if let Some(next) = next {
                 self.open(next).await;

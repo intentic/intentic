@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
+import android.graphics.Rect
 import android.os.Looper
 import android.text.TextUtils
 import android.view.MotionEvent
@@ -26,6 +27,7 @@ import dev.intentic.app.conversation.AskCardView
 import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.CardAnswer
+import dev.intentic.app.ui.SheetFrame
 import dev.intentic.app.ui.Ui
 import kotlin.math.abs
 
@@ -133,7 +135,7 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
             prepared = true
             body.background = ui.sheetFace()
             ViewCompat.setAccessibilityPaneTitle(body, context.getString(R.string.chat_ask_dock_waiting_on_you))
-            dialog.setContentView(body)
+            dialog.setContentView(SheetFrame(activity, 1f, shut = dialog::dismiss).apply { addView(body, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)) })
             dialog.window?.let { window ->
                 ui.sheetWindow(window, body)
                 // Other's field: the keyboard pushes the sheet up rather than covering it.
@@ -410,6 +412,13 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
             val childHeight = MeasureSpec.makeMeasureSpec(cap.toInt(), MeasureSpec.AT_MOST)
             for (at in 0 until childCount) getChildAt(at).measure(childWidth, childHeight)
             setMeasuredDimension(width, current?.measuredHeight ?: 0)
+        }
+
+        // The next ask waits beside this one, and on a phone held sideways the sheet goes on there, under the system's bar:
+        // nothing of it is drawn past this pager's own sides.
+        override fun onSizeChanged(width: Int, height: Int, before: Int, tall: Int) {
+            super.onSizeChanged(width, height, before, tall)
+            clipBounds = Rect(0, -height, width, 2 * height)
         }
 
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {

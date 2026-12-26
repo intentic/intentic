@@ -42,6 +42,7 @@ import dev.intentic.app.state.AppState
 class PreviewNotify : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PreviewStage.from(this)
         val answer = intent.getStringExtra("answer") ?: "done"
         val only = intent.getStringExtra("only")
         AnswerReceiver.sender = { request, answered ->

@@ -58,10 +58,10 @@ const verified = computed(() => offer.value?.trust === `verified`);
 // still resolves by id through the chat route.
 const reviewAt = (conversationId: string): string => here(page.agent(conversationId));
 const openReview = (conversationId: string): void => {
-    const { agentById, open } = useAgents();
+    const { agentById, show } = useAgents();
     const agent = agentById(conversationId);
     if (agent !== undefined) {
-        open(agent);
+        show(agent);
     } else {
         void navigation().push(reviewAt(conversationId));
     }

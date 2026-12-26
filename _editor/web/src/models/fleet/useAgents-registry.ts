@@ -478,6 +478,8 @@ export const refresh = async (): Promise<void> => {
     if (issuedAt !== epoch || !current()) {
         return;
     }
+    // The answer of whoever reads the fleet by its contract too: the pipelines' badge starts by asking for this very list.
+    queryClient.setQueryData<ProcedureOutput<`agents.list`>>(rpcKey(`agents.list`), body);
     // Goes through setAgents, not a raw assignment, so a slow read can't undo a newer frame from the stream.
     setAgents(body.agents, body.rev);
     setHeldWakes(body.held);

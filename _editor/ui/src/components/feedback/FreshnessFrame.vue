@@ -123,13 +123,14 @@ const why = computed(() => {
                 aria-hidden="true"
             />
         </Transition>
-        <!-- Centred under the edge: a page's header keeps its title at the left and its actions at the right. -->
+        <!-- Centred under the edge: a page's header keeps its title at the left and its actions at the right. A narrow page
+             has no such gap (a hub's tabs run under it), and a finger cannot hover it, so there a tap goes through. -->
         <p
             v-if="age !== undefined"
             v-tooltip.bottom="why"
             role="status"
             tabindex="0"
-            class="ui-enter pointer-events-auto mt-1.5 flex items-center gap-1.5 rounded-full border border-line bg-card px-2.5 py-0.5 text-2xs tabular-nums text-muted shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40"
+            class="ui-enter pointer-events-auto pointer-coarse:pointer-events-none mt-1.5 flex items-center gap-1.5 rounded-full border border-line bg-card px-2.5 py-0.5 text-2xs tabular-nums text-muted shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40"
         >
             <Icon v-if="warned" name="exclamation-circle" class="text-warning" aria-hidden="true" />
             <!-- Still checking: the edge's breath, not a spinner, which would be the busiest thing on the page. -->

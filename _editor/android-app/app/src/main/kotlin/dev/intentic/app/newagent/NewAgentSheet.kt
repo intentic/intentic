@@ -295,6 +295,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
             back.isEnabled = true
             visibility = VISIBLE
             host.sheetShown(true)
+            removeCallbacks(over)
             card.animate().cancel()
             card.scaleX = 1f
             card.scaleY = 1f
@@ -326,6 +327,8 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         card.animate().translationY(card.height.toFloat()).setDuration(CLOSE_MS).setInterpolator(AccelerateInterpolator()).withEndAction(::gone).start()
         scrim.animate().alpha(0f).setDuration(CLOSE_MS).start()
     }
+
+    private val over = Runnable(::gone)
 
     private fun gone() {
         if (showing) return
@@ -383,8 +386,10 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
             .alpha(0f)
             .setDuration(COLLAPSE_MS)
             .setInterpolator(DecelerateInterpolator(1.5f))
-            .withEndAction(::gone)
             .start()
+        // The scrim takes a press a while longer than it is seen. (2026-12-25) A second tap on Send fell on the board, on
+        // whatever stood under it: it approved a plan.
+        postDelayed(over, SEND_AGAIN_MS)
         scrim.animate().alpha(0f).setDuration(COLLAPSE_MS).start()
     }
 
@@ -593,6 +598,9 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         const val OPEN_MS = 220L
         const val CLOSE_MS = 180L
         const val COLLAPSE_MS = 260L
+
+        /** From Send, how long the board under the sheet takes no press: past a double tap's second. */
+        const val SEND_AGAIN_MS = 450L
         const val SETTLE_MS = 120L
         const val BACK_PEEK = 64f
         const val COLLAPSED_X = 0.92f

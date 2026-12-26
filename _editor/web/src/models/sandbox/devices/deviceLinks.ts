@@ -25,8 +25,14 @@ export const PART_QUERY = `part`;
 
 export const deviceRoute = (key: string): RouteLocationRaw => ({ path: here(page.devices()), query: { device: key } });
 
+/** The parts of a machine's page that screens of their own are opened from, and that their way back goes to. */
+export type DoorPart = `remote` | `sound` | `camera`;
+
+/** One machine's page at one of those parts. */
+export const doorRoute = (key: string, part: DoorPart): RouteLocationRaw => ({ path: here(page.devices()), query: { device: key, [PART_QUERY]: part } });
+
 /** One machine's page at its remote access, where its screens are opened from. */
-export const remoteRoute = (key: string): RouteLocationRaw => ({ path: here(page.devices()), query: { device: key, [PART_QUERY]: `remote` } });
+export const remoteRoute = (key: string): RouteLocationRaw => doorRoute(key, `remote`);
 
 /** The Backups section's anchor on a machine's page (features/sandbox/devices/backups/DeviceBackups.vue). */
 export const BACKUPS_ANCHOR = `backups`;

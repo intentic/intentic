@@ -268,8 +268,7 @@ class Shell(
         awaiting = null
         if (asked != null && section(asked) != section(path)) return
         val spot = place?.spot ?: if (tab.web) spots.getOrPut(tab) { rootOf(tab) } else return
-        spot.at = path
-        spot.deep = canGoBack || keptDeep
+        spot.routed(path, canGoBack, keptDeep)
         routeTitle = title
         namePlace()
     }
@@ -605,7 +604,16 @@ class Shell(
 }
 
 /** Where the page of a web tab or a place is, and whether it is [deep]er than the one it was opened on. */
-internal class Spot(var at: String, var deep: Boolean = false)
+internal class Spot(var at: String, var deep: Boolean = false) {
+    /**
+     * The page says it is on [path], and whether it has a step back ([step]); [kept] where it was put back past its first
+     * page. A step on the page it is already on (a sheet open over it) is Back's to take, and no other page to name.
+     */
+    fun routed(path: String, step: Boolean, kept: Boolean) {
+        deep = kept || step && (deep || path != at)
+        at = path
+    }
+}
 
 /** Whether [spot] is another page than the [first] one, its sandbox and its place on the page aside. */
 internal fun pastFirst(spot: Spot, first: String): Boolean = spot.deep && bare(spot.at) != bare(first)

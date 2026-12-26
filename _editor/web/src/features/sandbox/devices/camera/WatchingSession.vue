@@ -81,6 +81,7 @@ const { stopping, failure, stop } = useWatchingStop();
     <div class="flex flex-col gap-6">
         <SessionHead
             :machine-key="machineKey"
+            part="camera"
             :name="name"
             icon="camera"
             :running="running"

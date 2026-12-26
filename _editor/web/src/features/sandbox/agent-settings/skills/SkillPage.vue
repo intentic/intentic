@@ -228,8 +228,8 @@ const LABEL = `text-xs text-subtle pt-0.5`;
                         </span>
                     </div>
                 </template>
-                <template #failed="{ error }">
-                    <p class="text-sm text-danger">{{ error }}</p>
+                <template #failed="{ error, retry }">
+                    <Notice tone="danger" :retry>{{ error }}</Notice>
                 </template>
                 <template #default>
                     <!-- Gone since the tab was opened (deleted elsewhere, its connection removed): said, never a blank page. -->

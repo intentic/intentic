@@ -12,7 +12,7 @@ import { type RunRepo, runLanesOf } from "./runLanes";
 // `docked` names the places with programs installed (apps/nativeApps.ts), each a lane for its dock; the rail's tile
 // counts runs only and leaves it out.
 export function useRunLanes(active: Ref<boolean>, pollMs?: number, docked?: Ref<ReadonlySet<string>>) {
-    const { repos: declared, devices, error: readError } = useRunTargets(active);
+    const { repos: declared, devices, error: readError, refetch: readAgain } = useRunTargets(active);
     const { allPanels } = usePanels();
     const live = usePreviewTargets(active);
 
@@ -45,5 +45,5 @@ export function useRunLanes(active: Ref<boolean>, pollMs?: number, docked?: Ref<
         }),
     );
 
-    return { declared, readError, repos, live, lanes };
+    return { declared, readError, readAgain, repos, live, lanes };
 }

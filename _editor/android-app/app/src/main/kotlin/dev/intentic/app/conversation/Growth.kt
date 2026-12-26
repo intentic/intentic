@@ -21,6 +21,25 @@ object Growth {
     }
 
     /**
+     * Where the words at [at] of a row's text went in its next version: the nearest place that reads on as they did.
+     * Null where none does, or nothing is left to read there. Fewer words are looked for when the longer run is not found:
+     * what an answer last said may read otherwise once it is whole.
+     */
+    fun whereTo(old: String, at: Int, new: String): Int? {
+        for (length in RUNS) {
+            val words = old.substring(at, minOf(at + length, old.length))
+            if (words.isBlank()) return null
+            val ahead = new.indexOf(words, at)
+            val behind = new.lastIndexOf(words, at)
+            if (ahead < 0 && behind < 0) continue
+            return if (behind < 0 || ahead >= 0 && ahead - at <= at - behind) ahead else behind
+        }
+        return null
+    }
+
+    private val RUNS = intArrayOf(400, 80, 24)
+
+    /**
      * Where the prose `[start, end)` is cut first: after the first newline at least [PIECE] characters on, or [end].
      * Never at its end otherwise, so a cut made once stands however much is written after it.
      */

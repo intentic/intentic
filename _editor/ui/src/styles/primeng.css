@@ -410,6 +410,8 @@
 /* 16px, AND THE DESIGN SIZE ONLY ONCE THERE IS A KEYBOARD. */
         font-size: var(--text-base);
         line-height: var(--text-base--line-height);
+/* A hint longer than a phone's field ends in an ellipsis rather than half a word. */
+        text-overflow: ellipsis;
         transition:
             border-color var(--motion-hover),
             box-shadow var(--motion-hover),
@@ -475,6 +477,7 @@
 /* The same 16px floor as the framed field, and it matters MORE here: these are the composer, the command palette and every SearchBar. */
         font-size: var(--text-base);
         line-height: var(--text-base--line-height);
+        text-overflow: ellipsis;
     }
 
     @media (width >= 48rem) {

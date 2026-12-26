@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.core.view.ViewCompat
 import dev.intentic.app.R
+import dev.intentic.app.ui.SheetFrame
 import dev.intentic.app.ui.Ui
 
 /**
@@ -78,13 +79,9 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
         }).apply {
             background = ui.sheetFace()
         }
-        // At most most of the screen: a long model list scrolls inside the sheet, under its title and search.
-        val tallest = (activity.resources.displayMetrics.heightPixels * 0.85f).toInt()
-        dialog.setContentView(object : FrameLayout(activity) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(tallest, MeasureSpec.AT_MOST))
-            }
-        }.apply { addView(frame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)) })
+        // A long model list scrolls inside the sheet, under its title and search. (2026-12-25) Held to a share of the
+        // screen alone, its last rows lay under the keyboard, and off the screen once the phone was turned.
+        dialog.setContentView(SheetFrame(activity, 0.85f, shut = dialog::dismiss).apply { addView(frame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)) })
         frame.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
         dialog.window?.apply {
             ui.sheetWindow(this, frame)

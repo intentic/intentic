@@ -202,11 +202,20 @@ export const closeDiffEditor = (editor: Monaco.editor.IStandaloneDiffEditor): vo
     held?.modified.dispose();
 };
 
+/** Readies the editor for a file in `lang`: the grammar is asked for beside the editor, so neither waits out the other's fetch. */
+const warmEditor = (lang: string | undefined): void => {
+    if (lang !== undefined) {
+        // allow(silent-catch): asked for again below, where a grammar that does not load is reported.
+        void useHighlighter().ensureLang(lang).catch(() => undefined);
+    }
+    void ensureMonaco().then((monaco) => ensureLanguage(monaco, lang));
+};
+
 /** Whether an editor in this language would stand coloured without waiting for Monaco or a grammar. */
 const isWarm = (lang: string | undefined): boolean => standing && (lang === undefined || bridged.has(lang));
 
 export function useMonaco() {
-    return { ensureMonaco, ensureLanguage, isWarm };
+    return { ensureMonaco, ensureLanguage, warmEditor, isWarm };
 }
 
 /**

@@ -1,6 +1,7 @@
 package dev.intentic.app.conversation
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,5 +56,27 @@ class GrowthTest {
             before = now
         }
         assertTrue(before.size > 5)
+    }
+
+    @Test
+    fun `words are found where something came before them, or went`() {
+        val old = "One line.\nAnother line.\nThe line being read, and mo"
+        val at = old.indexOf("The line")
+        assertEquals(at, Growth.whereTo(old, at, "${old}re of it.\nThe end."))
+        assertEquals(at + 6, Growth.whereTo(old, at, "Read.\n${old}re of it."))
+        assertEquals(at - 10, Growth.whereTo(old, at, "${old.removePrefix("One line.\n")}re of it."))
+        // The last of it reads otherwise once it is whole.
+        assertEquals(at, Growth.whereTo(old, at, old.replace("and mo", "and **more**")))
+        assertNull(Growth.whereTo(old, at, "Another answer."))
+        assertNull(Growth.whereTo("One.\n\n", 5, "One.\n\nTwo."))
+    }
+
+    @Test
+    fun `of words said twice the nearest are meant`() {
+        val round = "The tests pass, and so does the build.\nNext I run the migration.\n"
+        val old = round.repeat(20)
+        val at = 7 * round.length
+        assertEquals(at, Growth.whereTo(old, at, round.repeat(22)))
+        assertEquals(at + 5, Growth.whereTo(old, at, "Bash\n${round.repeat(22)}"))
     }
 }

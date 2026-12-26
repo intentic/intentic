@@ -88,7 +88,7 @@ const onContextMenu = (event: Event): void => {
                 </span>
                 <span class="flex min-w-0 flex-1 items-baseline gap-2">
                     <span
-                        class="min-w-0 flex-1 text-xs"
+                        class="min-w-0 flex-1 text-xs wrap-break-word"
                         :class="[
                             open ? `font-medium` : headline ? `line-clamp-2` : `truncate`,
                             row.reverted ? `text-subtle line-through` : open || row.weight !== `small` ? `text-content` : `text-muted`,
@@ -131,5 +131,11 @@ const onContextMenu = (event: Event): void => {
 .mt-row {
     content-visibility: auto;
     contain-intrinsic-size: auto 32px;
+}
+/* A phone's row is a thumb tall (its button's max-md:min-h-11): held shorter, each grew as it was first drawn and moved the rest. */
+@media (width < 48rem) {
+    .mt-row {
+        contain-intrinsic-size: auto 2.75rem;
+    }
 }
 </style>

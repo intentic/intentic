@@ -4,6 +4,7 @@ import { noteStop, parseRecord, PREVIEW_IDLE_MS, RECORD_ENV, TOUCH_EVERY_MS, tou
 import { packageRoot, repoRoot } from "@intentic/constants/node";
 import { defineConfig, type Plugin } from "vite";
 import { MONACO_WORKER, buildStamp, shared, sharedCacheConfig } from "../../_editor/web/vite.shared.ts";
+import { startFiles } from "../../_editor/web/vite.start.ts";
 
 // Builds the same source as the app via `shared` (../../_editor/web/vite.shared.ts), differing only in entry, serving
 // and output. `base: /demo/` gives vue-router its history prefix. Builds into the site's `public/demo/` (gitignored) so
@@ -156,9 +157,12 @@ const cache = sharedCacheConfig(
     here(``),
 );
 
+// The app's start in a few files, as its own build has them (vite.start.ts).
+const start = startFiles(fromRoot(`_editor/web/src/main.ts`));
+
 export default defineConfig({
     ...shared,
-    plugins: [...shared.plugins, buildStamp(), elementWorker(), spaFallback(), cache.plugin, previewKeeper()],
+    plugins: [...shared.plugins, buildStamp(), elementWorker(), spaFallback(), start.plugin, cache.plugin, previewKeeper()],
     // The shared resolve, its source-first conditions with it; only the aliases above are added.
     resolve: { ...shared.resolve, alias },
     optimizeDeps,
@@ -198,6 +202,6 @@ export default defineConfig({
         // Off: matches the app build, so route CSS doesn't arrive under an open DevTools Styles editor.
         cssCodeSplit: false,
         // One document, same as the app: a floating panel is a route, not a page of its own.
-        rolldownOptions: { input: { index: here(`index.html`) } },
+        rolldownOptions: { input: { index: here(`index.html`) }, output: start.output },
     },
 });
