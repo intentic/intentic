@@ -239,7 +239,7 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         id: `agent-changelog`,
         ...FINISHING,
         title: () => t(`sandbox.agentChangelog.changelog`),
-        terms: () => [t(`sandbox.search.agentChangelog`)],
+        terms: () => [t(`sandbox.agentChangelog.releaseNotesInCommits`), t(`sandbox.search.agentChangelog`)],
     },
     {
         id: `agent-turn-breaks`,

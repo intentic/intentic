@@ -7004,10 +7004,8 @@
     "sandbox": {
         "agentChangelog": {
             "changelog": "Dziennik zmian",
-            "offEverywhere": "Wyłączone we wszystkich repozytoriach.",
-            "onEverywhere": "Włączone we wszystkich repozytoriach.",
-            "onInSome": "Włączone w {on} z {total} repozytoriów.",
-            "releaseNoteWithEachCommit": "Informacja o wydaniu przy każdym commicie",
+            "off": "Wył.",
+            "releaseNotesInCommits": "Pisz informacje o wydaniu w commitach",
             "workspaceRepository": "Repozytorium przestrzeni roboczej"
         },
         "agentClock": {
@@ -12826,16 +12824,10 @@
         },
         "explainers": {
             "changelog": {
-                "label": "Jak działa lista zmian",
-                "title": "Informacje o wydaniu dla każdego repozytorium",
-                "experience": "Krótka notatka opisuje zmiany widoczne dla użytkowników. Refaktoryzacje i inne zmiany wewnętrzne mogą nie mieć notatki, nawet gdy opcja jest włączona.",
-                "tokens": "Notatka powstaje wraz z opisem commita, poza rozmową z agentem.",
-                "enabled": "Repozytorium włączone",
-                "disabled": "Repozytorium wyłączone",
-                "commit": "Commit",
-                "withNote": "Notatka dla użytkowników",
-                "withoutNote": "Bez notatki o wydaniu",
-                "perRepo": "Domyślnie wyłączone. Każde repozytorium wybierasz osobno."
+                "title": "Jedno zdanie dla użytkowników w wiadomości commita",
+                "note": "Wyniki nie skaczą już podczas pisania.",
+                "noticed": "Gdy użytkownicy zauważą zmianę",
+                "internal": "Pomijana przy refaktoryzacji, testach i porządkach"
             },
             "schematic": "Szkic mechanizmu, nie liczby z twojego sandboxa.",
             "inTheChat": "W czacie",

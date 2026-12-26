@@ -1,35 +1,34 @@
+<!-- The (i) of the Changelog group: a commit message as it is written with the setting on, its line for users marked, then
+     which changes get one. -->
 <script setup lang="ts">
-import { Icon } from "@intentic/ui";
+import { Icon, InfoHint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import Explainer from "./Explainer.vue";
-import { ARROW, BOX, BOX_FADED, BOX_GOOD, LANE } from "../../../../../components/explainerAtoms";
+import HintCard from "../../../../../components/hint/HintCard.vue";
+import { AREA_GOOD, FIGURE } from "../../../../../components/explainerAtoms";
 
 const t = useT();
+
+// A sample subject and the trailer's own name, which no language translates.
+const SUBJECT = `fix(search): debounce the query input`;
+const TRAILER = `Release-Note:`;
 </script>
 
 <template>
-    <Explainer
-        :label="t(`sandbox.explainers.changelog.label`)"
-        :title="t(`sandbox.explainers.changelog.title`)"
-        :experience="t(`sandbox.explainers.changelog.experience`)"
-        :tokens="t(`sandbox.explainers.changelog.tokens`)"
-    >
-        <div class="flex flex-col gap-1">
-            <span :class="LANE">{{ t(`sandbox.explainers.changelog.enabled`) }}</span>
-            <div class="flex flex-wrap items-center gap-1">
-                <span :class="BOX"><Icon name="save" />{{ t(`sandbox.explainers.changelog.commit`) }}</span>
-                <Icon name="arrow-right" :class="ARROW" />
-                <span :class="BOX_GOOD"><Icon name="book" />{{ t(`sandbox.explainers.changelog.withNote`) }}</span>
+    <InfoHint :label="t(`settings.explainers.about`, { name: t(`sandbox.agentChangelog.changelog`) })" wide>
+        <HintCard :title="t(`sandbox.explainers.changelog.title`)">
+            <!-- The figure is the message itself: a frame drawn inside it for the commit would be a third around one line. -->
+            <figure :class="FIGURE" class="font-mono text-2xs">
+                <span class="px-2 text-muted">{{ SUBJECT }}</span>
+                <span class="rounded-md px-2 py-1" :class="AREA_GOOD"
+                    ><span class="font-medium">{{ TRAILER }}</span> {{ t(`sandbox.explainers.changelog.note`) }}</span
+                >
+            </figure>
+            <div class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1.5 text-muted">
+                <Icon name="check" class="text-success" aria-hidden="true" />
+                <span>{{ t(`sandbox.explainers.changelog.noticed`) }}</span>
+                <Icon name="minus" class="text-subtle" aria-hidden="true" />
+                <span>{{ t(`sandbox.explainers.changelog.internal`) }}</span>
             </div>
-        </div>
-        <div class="flex flex-col gap-1">
-            <span :class="LANE">{{ t(`sandbox.explainers.changelog.disabled`) }}</span>
-            <div class="flex flex-wrap items-center gap-1">
-                <span :class="BOX"><Icon name="save" />{{ t(`sandbox.explainers.changelog.commit`) }}</span>
-                <Icon name="arrow-right" :class="ARROW" />
-                <span :class="BOX_FADED"><Icon name="minus" />{{ t(`sandbox.explainers.changelog.withoutNote`) }}</span>
-            </div>
-        </div>
-        <p class="m-0 text-2xs text-muted">{{ t(`sandbox.explainers.changelog.perRepo`) }}</p>
-    </Explainer>
+        </HintCard>
+    </InfoHint>
 </template>

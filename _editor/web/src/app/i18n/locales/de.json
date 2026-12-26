@@ -7962,10 +7962,8 @@
     "sandbox": {
         "agentChangelog": {
             "changelog": "Änderungsprotokoll",
-            "offEverywhere": "In keinem Repository aktiv.",
-            "onEverywhere": "In jedem Repository aktiv.",
-            "onInSome": "In {on} von {total} Repositorys aktiv.",
-            "releaseNoteWithEachCommit": "Release-Notiz zu jedem Commit",
+            "off": "Aus",
+            "releaseNotesInCommits": "Versionshinweise in Commits schreiben",
             "workspaceRepository": "Repository des Arbeitsbereichs"
         },
         "agentClock": {
@@ -13784,16 +13782,10 @@
         },
         "explainers": {
             "changelog": {
-                "label": "So funktioniert das Änderungsprotokoll",
-                "title": "Versionshinweise für jedes Repository einzeln",
-                "experience": "Ein kurzer Hinweis erklärt Änderungen, die Nutzer bemerken. Refactorings und andere interne Änderungen können auch bei aktivierter Option ohne Hinweis bleiben.",
-                "tokens": "Der Hinweis wird zusammen mit der Commit-Nachricht verfasst, außerhalb der Unterhaltung mit dem Agenten.",
-                "enabled": "Repository aktiviert",
-                "disabled": "Repository deaktiviert",
-                "commit": "Commit",
-                "withNote": "Versionshinweis für Nutzer",
-                "withoutNote": "Kein Versionshinweis",
-                "perRepo": "Standardmäßig aus. Für jedes Repository einzeln wählbar."
+                "title": "Eine Zeile für Nutzer in der Commit-Nachricht",
+                "note": "Ergebnisse springen beim Tippen nicht mehr.",
+                "noticed": "Dabei, wenn Nutzer die Änderung bemerken",
+                "internal": "Weggelassen bei Refactorings, Tests und Wartung"
             },
             "schematic": "Eine Skizze des Ablaufs, keine Messwerte Ihrer Sandbox.",
             "inTheChat": "Im Chat",

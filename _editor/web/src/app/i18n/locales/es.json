@@ -7962,10 +7962,8 @@
     "sandbox": {
         "agentChangelog": {
             "changelog": "Registro de cambios",
-            "offEverywhere": "Desactivado en todos los repositorios.",
-            "onEverywhere": "Activado en todos los repositorios.",
-            "onInSome": "Activado en {on} de {total} repositorios.",
-            "releaseNoteWithEachCommit": "Nota de versión en cada commit",
+            "off": "No",
+            "releaseNotesInCommits": "Escribir notas de versión en los commits",
             "workspaceRepository": "Repositorio del espacio de trabajo"
         },
         "agentClock": {
@@ -13784,16 +13782,10 @@
         },
         "explainers": {
             "changelog": {
-                "label": "Cómo funciona el registro de cambios",
-                "title": "Notas de versión para cada repositorio",
-                "experience": "Una nota breve explica los cambios que los usuarios notarán. Las refactorizaciones y otros cambios internos pueden no llevar nota, incluso con la opción activada.",
-                "tokens": "La nota se redacta junto con el mensaje del commit, fuera de la conversación con el agente.",
-                "enabled": "Repositorio activado",
-                "disabled": "Repositorio desactivado",
-                "commit": "Commit",
-                "withNote": "Nota de versión para usuarios",
-                "withoutNote": "Sin nota de versión",
-                "perRepo": "Desactivado por defecto. Se elige por separado para cada repositorio."
+                "title": "Una línea para los usuarios en el mensaje del commit",
+                "note": "Los resultados ya no saltan mientras escribes.",
+                "noticed": "Se escribe cuando los usuarios notarán el cambio",
+                "internal": "Se omite en refactorizaciones, pruebas y mantenimiento"
             },
             "schematic": "Un esquema del mecanismo, no las cifras de tu sandbox.",
             "inTheChat": "En el chat",
