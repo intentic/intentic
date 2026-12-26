@@ -108,9 +108,7 @@
     transition: opacity 1.8s ease-in-out;
 }
 
-/* OVER A PICTURE every card is the one solid slate wherever it stands, and so are the agents under it and a lane's plate
-   of routines: glass took on the sky behind it, and on a board of states a card's colour reads as one. Usage left alone
-   is glass. */
+/* Session cards and routines keep their state colours on solid slate. Usage left and child trays share the glass below. */
 [data-skin="sanctum-sunset"][data-wallpaper] .agents-board .session-card {
     --session-card-fill-hi: var(--sunset-pane-hi);
     --session-card-fill-lo: var(--sunset-pane-lo);
@@ -124,14 +122,14 @@
     box-shadow: var(--sunset-ledge), var(--wallpaper-card-drop);
     text-shadow: none;
 }
-[data-skin="sanctum-sunset"][data-wallpaper] .agents-board .board-plate:not(.ground-rows) {
+[data-skin="sanctum-sunset"][data-wallpaper] .agents-board :is(.board-plate:not(.ground-rows), .child-tray) {
     background: linear-gradient(180deg, rgb(24 30 50 / 0.52), rgb(18 23 40 / 0.52)) border-box;
     -webkit-backdrop-filter: blur(24px) saturate(1.4) brightness(0.8);
     backdrop-filter: blur(24px) saturate(1.4) brightness(0.8);
 }
 /* Over the dusk, which is dark already, a dark tint made it one more solid card: here the glass is a breath of light, thin
    enough for the ridges and the mist to be made out through it, on a drop that lets it float (2026-12-26, the owner). */
-[data-skin="sanctum-sunset"][data-wallpaper="sunset"] .agents-board .board-plate:not(.ground-rows) {
+[data-skin="sanctum-sunset"][data-wallpaper="sunset"] .agents-board :is(.board-plate:not(.ground-rows), .child-tray) {
     --color-muted: #c9baa2;
     --color-subtle: #bbab91;
     background: linear-gradient(180deg, rgb(190 200 235 / 0.07), rgb(190 200 235 / 0.045)) border-box;
@@ -146,7 +144,7 @@
     --color-subtle: var(--role-muted);
 }
 
-/* THE AGENTS UNDER A CARD stand on a small plate of the same slate, tucked a little inside the card's left edge. Every
+/* THE AGENTS UNDER A CARD stand on glass, tucked a little inside the card's left edge. Every
    name in it starts under the card's title; the gutter to its left holds what a row is, by its shape: the elbow of an
    agent that hangs off the card, a run's glyph, a fold's chevron. */
 [data-skin="sanctum-sunset"][data-wallpaper] .agents-board .child-tray {
@@ -155,10 +153,6 @@
     margin-right: -1.5rem;
     padding: 0.1875rem 0.25rem;
     border-radius: 0.75rem;
-    background: var(--sunset-pane);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    box-shadow: var(--sunset-ledge), var(--wallpaper-card-drop);
     text-shadow: none;
 }
 [data-skin="sanctum-sunset"][data-wallpaper] .agents-board .child-tray .child-row {

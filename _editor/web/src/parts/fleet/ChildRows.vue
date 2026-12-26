@@ -146,14 +146,14 @@ const inset = computed(() => (props.rail || props.compact ? `ml-9.25` : props.li
         :aria-label="drawn ? label : undefined"
         :data-tray="shown ? `open` : `shut`"
         class="relative flex flex-col"
-        :class="[inset, { 'child-tray': drawn }]"
+        :class="[inset, { 'child-tray pt-1': drawn }]"
     >
         <!-- What keeps starting the rows below: its Stop is the one press that ends it, so it is drawn under any card. -->
-        <div v-if="runs.length > 0" class="flex flex-col pt-1">
+        <div v-if="runs.length > 0" class="flex flex-col">
             <ScriptRunRow v-for="run in runs" :key="run.id" :run="run" @stop="pressStopFamily(agent, run)" />
         </div>
         <!-- A child asking the reader keeps its row under any card: the one row that is news whichever card is looked at. -->
-        <div v-if="tray.asks.length > 0" class="flex flex-col" :class="runs.length === 0 ? `pt-1` : ``">
+        <div v-if="tray.asks.length > 0" class="flex flex-col">
             <ChildRow
                 v-for="child in tray.asks"
                 :key="child.id"
@@ -173,7 +173,7 @@ const inset = computed(() => (props.rail || props.compact ? `ml-9.25` : props.li
         <!-- The rest folds open and shut (trayFold): the box takes its height at once and the rows slide out from under the card, on the compositor. -->
         <Transition :css="false" @enter="openTray" @leave="trayFold.leave">
             <div v-if="shown" data-tray-fold>
-                <div class="flex flex-col" :class="tray.asks.length === 0 && runs.length === 0 ? `pt-1` : ``">
+                <div class="flex flex-col">
                     <ListFill :pitch="ROW_PX" :least="leastOf(tray.lead)">
                         <template v-for="child in tray.lead" :key="child.id">
                             <!-- A spawned child whose first turn has not begun: a stand-in where its row will arrive, whose press
