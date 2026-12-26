@@ -84,7 +84,9 @@ const phoneChange = (now: number): Need[] => {
                       device: `Samsung Galaxy S24`,
                       before,
                       rules: [
-                          ...before.filter((rule) => rule.id !== `feeds`).map((rule) => (rule.id === `videos` && rule.kind === `limit` ? { ...rule, minutes: 90 } : rule)),
+                          ...before
+                              .filter((rule) => rule.id !== `feeds`)
+                              .map((rule) => (rule.id === `videos` && rule.kind === `limit` ? { ...rule, minutes: 90 } : rule)),
                           { id: `rule-5`, kind: `block`, enabled: true, apps: { only: [`com.reddit.frontpage`] }, act: `stop` },
                       ],
                   },
@@ -162,7 +164,11 @@ const seed = (now: number): Need[] => [
                 note: `Playwright 1.60 is published, with the retry fix`,
                 prompt: `Playwright 1.60 is out with the fix for retried fixtures. Bump it, drop the workaround in signup.spec.ts, and run the signup suite twenty times to see whether the flake is gone.`,
             },
-            firstCheck: { pass: false, saw: `no published version of @playwright/test satisfies >=1.60.0 yet (latest is 1.59.2)`, at: now - minutes(2) },
+            firstCheck: {
+                pass: false,
+                saw: `no published version of @playwright/test satisfies >=1.60.0 yet (latest is 1.59.2)`,
+                at: now - minutes(2),
+            },
         },
         title: `Run an automation unattended: Playwright 1.60 is published, with the retry fix`,
         why: `the flake's real fix ships in Playwright 1.60; until then the workaround stays`,
@@ -207,7 +213,12 @@ export const answerDemoNeed = (id: string, answer: NeedAnswer): Need =>
     settle(id, (need) => {
         switch (answer.kind) {
             case `decline`:
-                return { ...need, status: `declined`, outcome: answer.note === undefined ? `` : `They said: ${answer.note}`, answeredBy: `demo@intentic.dev` };
+                return {
+                    ...need,
+                    status: `declined`,
+                    outcome: answer.note === undefined ? `` : `They said: ${answer.note}`,
+                    answeredBy: `demo@intentic.dev`,
+                };
             case `accept`:
                 return { ...need, status: `working` };
             case `approve`:
@@ -222,10 +233,22 @@ export const answerDemoNeed = (id: string, answer: NeedAnswer): Need =>
                     };
                 }
                 if (need.subject.kind === `phone-rules`) {
-                    return { ...need, status: `met`, outcome: `The rules on ${need.subject.phone} are the ones you asked for.`, told: `turn`, answeredBy: `demo@intentic.dev` };
+                    return {
+                        ...need,
+                        status: `met`,
+                        outcome: `The rules on ${need.subject.phone} are the ones you asked for.`,
+                        told: `turn`,
+                        answeredBy: `demo@intentic.dev`,
+                    };
                 }
                 return need.subject.kind === `automation`
-                    ? { ...need, status: `met`, outcome: `The automation ${need.subject.automation.id} is saved and switched on.`, told: `turn`, answeredBy: `demo@intentic.dev` }
+                    ? {
+                          ...need,
+                          status: `met`,
+                          outcome: `The automation ${need.subject.automation.id} is saved and switched on.`,
+                          told: `turn`,
+                          answeredBy: `demo@intentic.dev`,
+                      }
                     : { ...need, status: `working`, answeredBy: `demo@intentic.dev` };
             case `apply`:
             case `grant`:
@@ -281,9 +304,71 @@ export const demoGrants = (now: number = Date.now()): StandingGrants => {
             releases: [],
         },
     ];
-    ownerWide ??= [{ kind: `command-policy`, line: `Deleting build directories under /work is fine.`, at: now - minutes(120), by: `demo@intentic.dev` }];
+    ownerWide ??= [
+        { kind: `command-policy`, line: `Deleting build directories under /work is fine.`, at: now - minutes(120), by: `demo@intentic.dev` },
+        ...(demoMode.id === `full`
+            ? ([
+                  {
+                      kind: `extension`,
+                      id: `intentic.documentation`,
+                      powers: [
+                          `runs a UI bundle in your browser`,
+                          `runs a backend bundle inside the daemon's extension host`,
+                          `a rail view "Documentation"`,
+                      ],
+                      at: now - minutes(240),
+                  },
+                  {
+                      kind: `hook-set`,
+                      digest: `a`.repeat(64),
+                      hooks: [`PreToolUse (Bash): ./scripts/guard.sh`, `PostToolUse (Write): ./scripts/format.sh`],
+                      at: now - minutes(180),
+                  },
+              ] satisfies StandingGrants[`ownerWide`])
+            : []),
+    ];
     stacks ??= [
-        { repo: `shop`, stack: `web`, device: `studio-mac`, secrets: [`DB_URL`, `STRIPE_KEY`], grantedBy: `demo@intentic.dev`, grantedAt: new Date(now - minutes(300)).toISOString() },
+        {
+            repo: `shop`,
+            stack: `web`,
+            device: `studio-mac`,
+            secrets: [`DB_URL`, `STRIPE_KEY`],
+            grantedBy: `demo@intentic.dev`,
+            grantedAt: new Date(now - minutes(300)).toISOString(),
+        },
+        ...(demoMode.id === `full`
+            ? [
+                  {
+                      repo: `infra`,
+                      stack: `platform-api`,
+                      device: `build-server`,
+                      secrets: [
+                          `ACME_PLATFORM__BETTER_AUTH_SECRET`,
+                          `ACME_PLATFORM__EMAIL_API_KEY`,
+                          `ACME_PLATFORM__FCM_SERVICE_ACCOUNT`,
+                          `ACME_PLATFORM__GOOGLE_CLIENT_SECRET`,
+                          `ACME_PLATFORM__HOSTED_FLY_API_TOKEN`,
+                          `ACME_PLATFORM__HOSTED_PLAN_STRIPE_LIVE_SECRET_KEY`,
+                          `ACME_PLATFORM__HOSTED_PLAN_STRIPE_LIVE_WEBHOOK_SECRET`,
+                          `ACME_PLATFORM__HOSTED_PLAN_STRIPE_SECRET_KEY`,
+                          `ACME_PLATFORM__HOSTED_PLAN_STRIPE_WEBHOOK_SECRET`,
+                          `ACME_PLATFORM__IDENTITY_SIGNING_KEY`,
+                          `ACME_PLATFORM__INGRESS_PLATFORM_TOKEN`,
+                          `ACME_PLATFORM__INGRESS_SIGNING_KEY`,
+                          `ACME_PLATFORM__CLOUDFLARE_API_TOKEN`,
+                          `ACME_PLATFORM__PLATFORM_TUNNEL_TOKEN`,
+                          `ACME_PLATFORM__POSTGRES_PASSWORD`,
+                          `ACME_PLATFORM__SECRETS_KEY`,
+                          `ACME_PLATFORM__SHARE_S3_ACCESS_KEY_ID`,
+                          `ACME_PLATFORM__SHARE_S3_SECRET_ACCESS_KEY`,
+                          `ACME_PLATFORM__SIGN_IN_REVIEW_CODE`,
+                          `ACME_PLATFORM__TRIAL_KEYS`,
+                      ],
+                      grantedBy: `demo@intentic.dev`,
+                      grantedAt: new Date(now - minutes(4_000)).toISOString(),
+                  },
+              ]
+            : []),
     ];
     return { conversations: grants, ownerWide, unreadable: [], stacks };
 };
@@ -326,7 +411,9 @@ export const revokeDemoGrant = (grant: GrantRevoke): void => {
         return;
     }
     grants = demoGrants()
-        .conversations.map((conversation) => (conversation.conversationId === grant.conversationId ? withoutGrant(conversation, grant) : conversation))
+        .conversations.map((conversation) =>
+            conversation.conversationId === grant.conversationId ? withoutGrant(conversation, grant) : conversation,
+        )
         .filter(
             (conversation) =>
                 conversation.installs ||

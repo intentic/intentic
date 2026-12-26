@@ -8,9 +8,9 @@
 import { extensionIdOf, type ModelRoleContribution } from "@intentic/extension-manifest";
 import type { ConversationGrantRevoke, GrantRevoke, OwnerGrant, StandingGrants } from "@intentic/sandbox-contract/schemas/standing-grants";
 import type { StackGrant } from "@intentic/sandbox-contract/schemas/stack-grants";
-import { Button, type IconName, Notice, Row, RowGroup, RowNote, timeAgo } from "@intentic/ui";
+import { Button, DisclosureRow, type IconName, Notice, Row, RowGroup, RowNote, timeAgo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, inject, watch } from "vue";
+import { computed, inject, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { useAuth } from "../../../client/auth/useAuth";
 import { useOperations } from "../../../workbench/operations/operations";
@@ -45,7 +45,14 @@ interface Item {
     readonly note?: string;
     // An extension approved to start agent runs: the jobs it declares, each on the setup it spends, under its row.
     readonly runs?: { readonly extension: string; readonly jobs: readonly ModelRoleContribution[] | undefined } | undefined;
+    // The exact inventory a compact row stands for, read on demand instead of overwhelming every closed row.
+    readonly details?: { readonly label?: string; readonly values: readonly string[]; readonly mono?: boolean };
 }
+
+// One open inventory is enough: opening another closes the first, so a long secret list never pushes the rest away.
+const openOwner = ref<string>();
+const line = (...parts: readonly (string | undefined)[]): string =>
+    parts.filter((part): part is string => part !== undefined && part !== ``).join(` · `);
 
 // The reader's own yes reads as "you": in a box with one owner every row would otherwise repeat their address.
 const whoOf = (who: string): string => (who.toLowerCase() === user.value?.email?.toLowerCase() ? t(`needs.grants.you`) : who);
@@ -114,8 +121,9 @@ const ownerItemOf = (grant: OwnerGrant): Item => {
         return {
             grant: { kind: grant.kind, what: grant.digest },
             icon: `wrench`,
-            label: t(`needs.grants.hookSet`, { what: grant.hooks.join(`; `) }),
-            note: timeAgo(grant.at, { days: true }),
+            label: t(`needs.grants.hookSet`),
+            note: line(t(`needs.grants.hookCount`, { count: grant.hooks.length }), timeAgo(grant.at, { days: true })),
+            details: { values: grant.hooks },
         };
     }
     // Starting agent runs leads its powers, since it is the one that spends the owner's subscriptions, and its jobs sit
@@ -129,14 +137,14 @@ const ownerItemOf = (grant: OwnerGrant): Item => {
     return {
         grant: { kind: grant.kind, what: grant.id },
         icon: `box`,
-        label: t(`needs.grants.extension`, { what: grant.id }),
+        label: grant.id,
         runs,
-        note: [
-            powers.length === 0 ? `` : t(`needs.grants.extensionPowers`, { what: powers.join(`; `) }),
+        note: line(
+            t(`needs.grants.explainer.extension`),
+            powers.length === 0 ? undefined : t(`needs.grants.powerCount`, { count: powers.length }),
             timeAgo(grant.at, { days: true }),
-        ]
-            .filter((part) => part !== ``)
-            .join(` · `),
+        ),
+        details: powers.length === 0 ? undefined : { label: t(`needs.grants.extensionPowers`), values: powers },
     };
 };
 
@@ -146,8 +154,13 @@ const stackItemOf = (stack: StackGrant): Item => {
     return {
         grant: { kind: `stack`, repo: stack.repo, stack: stack.stack, device: stack.device },
         icon: `key`,
-        label: t(`needs.grants.stack`, { stack: stack.stack, device: stack.device, what: stack.secrets.join(`, `) }),
-        note: `${stack.repo} · ${stack.grantedBy === undefined ? when : t(`needs.grants.allowedBy`, { who: whoOf(stack.grantedBy), when })}`,
+        label: t(`needs.grants.stack`, { stack: stack.stack, device: stack.device }),
+        note: line(
+            t(`needs.grants.secretCount`, { count: stack.secrets.length }),
+            stack.repo,
+            stack.grantedBy === undefined ? when : t(`needs.grants.allowedBy`, { who: whoOf(stack.grantedBy), when }),
+        ),
+        details: { label: t(`needs.grants.secretNames`), values: stack.secrets, mono: true },
     };
 };
 
@@ -280,12 +293,19 @@ const pageOf = (conversationId: string): string => here(page.agent(conversationI
             <RowNote v-if="unreadable.length > 0" variant="block"
                 ><Notice tone="warning" size="sm">{{ t(`needs.grants.unreadable`, { what: unreadableWhat }) }}</Notice></RowNote
             >
-            <Row v-for="item in ownerItems" :key="keyOf(item.grant)" :icon="item.icon" :description="item.note" indent>
+            <DisclosureRow
+                v-for="item in ownerItems"
+                :key="keyOf(item.grant)"
+                :icon="item.icon"
+                :description="item.note"
+                :disabled="item.details === undefined && item.runs === undefined"
+                :open="openOwner === keyOf(item.grant)"
+                body="drawer"
+                controls="under"
+                @update:open="(open: boolean) => (openOwner = open ? keyOf(item.grant) : undefined)"
+            >
                 <template #title>
                     <span class="break-words">{{ item.label }}</span>
-                </template>
-                <template v-if="item.runs !== undefined && agentRunJobs !== undefined" #below>
-                    <component :is="agentRunJobs" class="text-2xs" :extension="item.runs.extension" :jobs="item.runs.jobs" />
                 </template>
                 <template #control>
                     <Button
@@ -297,7 +317,33 @@ const pageOf = (conversationId: string): string => here(page.agent(conversationI
                         @click="takeBack(item)"
                     />
                 </template>
-            </Row>
+                <template #below>
+                    <div class="flex flex-col gap-4">
+                        <div v-if="item.details !== undefined">
+                            <h4 v-if="item.details.label !== undefined" class="mb-2 text-xs font-medium text-muted">{{ item.details.label }}</h4>
+                            <ul v-if="item.details.mono" class="grid grid-cols-1 gap-x-6 gap-y-2 @2xl:grid-cols-2">
+                                <li
+                                    v-for="value in item.details.values"
+                                    :key="value"
+                                    class="min-w-0 font-mono text-xs leading-5 text-content [overflow-wrap:anywhere]"
+                                >
+                                    {{ value }}
+                                </li>
+                            </ul>
+                            <ul v-else class="ms-4 flex list-disc flex-col gap-1.5 text-xs leading-5 text-muted marker:text-subtle">
+                                <li v-for="value in item.details.values" :key="value" class="ps-1 [overflow-wrap:anywhere]">{{ value }}</li>
+                            </ul>
+                        </div>
+                        <component
+                            :is="agentRunJobs"
+                            v-if="item.runs !== undefined && agentRunJobs !== undefined"
+                            class="text-2xs"
+                            :extension="item.runs.extension"
+                            :jobs="item.runs.jobs"
+                        />
+                    </div>
+                </template>
+            </DisclosureRow>
         </RowGroup>
         <RowGroup v-if="rows.length > 0" :label="t(`needs.grants.title`)">
             <template #info>

@@ -554,7 +554,33 @@ it(`takes each owner-wide yes back by its own name`, async () => {
     ];
     await mount();
     await openPart(`Allowed`);
-    await waitFor(() => expect(shown()).toContain(`web on rog may receive DB_URL`));
+    await waitFor(() => expect(shown()).toContain(`web on rog`));
+
+    // A closed row says what the grant reaches, not every name it holds. The exact inventories are one press away.
+    expect(shown()).toContain(`acme.toolbox`);
+    expect(shown()).toContain(`1 permission`);
+    expect(shown()).not.toContain(`runs a backend bundle inside the daemon's extension host`);
+    expect(shown()).toContain(`1 secret`);
+    expect(shown()).not.toContain(`DB_URL`);
+    expect(shown()).toContain(`Claude Code hooks`);
+    expect(shown()).toContain(`1 hook`);
+    expect(shown()).not.toContain(`./guard.sh`);
+
+    const toggle = (name: string): HTMLButtonElement | undefined =>
+        [...document.body.querySelectorAll<HTMLButtonElement>(`button[aria-expanded]`)].find((button) => button.textContent?.includes(name));
+    toggle(`acme.toolbox`)?.click();
+    await settle();
+    expect(shown()).toContain(`runs a backend bundle inside the daemon's extension host`);
+    toggle(`Claude Code hooks`)?.click();
+    await settle();
+    expect(shown()).not.toContain(`runs a backend bundle inside the daemon's extension host`);
+    expect(shown()).toContain(`./guard.sh`);
+    toggle(`web on rog`)?.click();
+    await settle();
+    expect(shown()).not.toContain(`./guard.sh`);
+    expect(shown()).toContain(`Allowed secrets`);
+    expect(shown()).toContain(`DB_URL`);
+
     for (const button of [...document.body.querySelectorAll(`button`)].filter((each) => each.textContent?.trim() === `Revoke`)) {
         button.click();
         await settle();
