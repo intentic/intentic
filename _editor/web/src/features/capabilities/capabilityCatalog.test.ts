@@ -70,7 +70,6 @@ const catalogAt = (slice: string, filter = ``) => {
         contributionOf: (kind: string, id: string) => (kind === SENTRY.kind && id === SENTRY.id ? SENTRY : undefined),
         advanced: ref(true),
         machines: ref<RailOptions[`machines`]>(undefined),
-        reading: ref(false),
     };
     const scope = effectScope();
     scopes.push(scope);
@@ -78,21 +77,23 @@ const catalogAt = (slice: string, filter = ``) => {
 };
 
 describe(`the rail`, () => {
-    it(`describes the page as Connected while what is connected is still being read, and keeps the words once it is`, () => {
+    it(`describes the page as All before and after what is connected is read`, () => {
         const { state, catalog } = catalogAt(``);
         const settled = catalog.description.value;
-        state.reading.value = true;
         state.capabilities.value = [];
         state.syncOnly.value = [];
         expect(catalog.activeScope.value.key).toBe(`all`);
         expect(catalog.description.value).toBe(settled);
     });
 
-    it(`follows the URL's slice, and reads none or an unknown one as Connected while anything is connected`, () => {
+    it(`follows the URL's slice, and reads none or an unknown one as All even while anything is connected`, () => {
         const { state, catalog } = catalogAt(`no-such-slice`);
-        expect([catalog.activeScope.value.key, catalog.inCategory.value]).toEqual([`connected`, false]);
+        expect([catalog.activeScope.value.key, catalog.inCategory.value]).toEqual([`all`, false]);
 
         state.scope.value = ``;
+        expect(catalog.activeScope.value.key).toBe(`all`);
+
+        state.scope.value = `connected`;
         expect(catalog.activeScope.value.key).toBe(`connected`);
 
         state.scope.value = `devices`;

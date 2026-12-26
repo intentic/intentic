@@ -68,7 +68,7 @@ import { machinesOf } from "@intentic/sandbox-contract/schemas/devices";
 import { usePageDetail } from "../../parts/sandbox/pageDetail";
 import DetailSwitch from "../../parts/sandbox/DetailSwitch.vue";
 import { listedRegion } from "./model/listedRegion";
-import { ADVANCED_CATEGORIES, ALL, CONNECTED, MACHINES, RECOMMENDED } from "./model/slices";
+import { ADVANCED_CATEGORIES, ALL, CONNECTED, MACHINES } from "./model/slices";
 import { paneScroll, usePhoneScreens } from "./phoneScreens";
 import { isExtensionKind } from "../../models/capabilities/connections";
 
@@ -182,7 +182,6 @@ const catalog = useCapabilityCatalog({
     contributionOf,
     advanced: detail.advanced,
     machines,
-    reading: computed(() => listed.value.state === `waiting`),
 });
 const { tiles, pinnedScopes, allScope, categoryScopes, showingConnections, description: sliceDescription } = catalog;
 const activeScope = computed(() =>
@@ -194,7 +193,7 @@ const installsExtension = computed(() => selected.value !== undefined && isExten
 // A git install's tile is an extension's, which no slice of this page describes or lists.
 const sliceWords = computed(() => (onDevices.value || installsExtension.value ? `` : sliceDescription.value));
 const railActive = computed(() => (installsExtension.value ? `` : activeScope.value.key));
-// The rail's pick as the address spells it (`` for none, which the page resolves to Connected or All): the Devices row
+// The rail's pick as the address spells it (`` for none, which the page resolves to All): the Devices row
 // goes to the board's own address, and any other row from there comes back to this page's, with that slice in its query.
 const railScope = computed<string>({
     get: () => (onDevices.value ? MACHINES : page.scope.value),
@@ -228,8 +227,8 @@ const { screen, title: screenTitle } = usePhoneScreens({ mobile, tile, selected,
 const description = computed(() =>
     screen.value === undefined || (screen.value === `catalog` && !pinnedScopes.value.some((scope) => scope.key === CONNECTED)) ? sliceWords.value : ``,
 );
-// Its menu names what there is to add; what is connected and the Devices board are screens of their own.
-const railPinned = computed(() => (screen.value === undefined ? pinnedScopes.value : pinnedScopes.value.filter((scope) => scope.key === RECOMMENDED)));
+// The Devices board is a screen of its own; Connected stays reachable on a phone now that bare /connections opens All.
+const railPinned = computed(() => (screen.value === undefined ? pinnedScopes.value : pinnedScopes.value.filter((scope) => scope.key !== MACHINES)));
 const railShown = computed(() => screen.value === undefined || screen.value === `catalog`);
 const catalogHref = computed(() => here(pages.capabilities(undefined, { query: { category: ALL } }), route));
 const view = ref<ComponentPublicInstance>();

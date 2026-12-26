@@ -68,15 +68,16 @@ describe(`the rail`, () => {
         expect(simple.pinned).toEqual([{ key: CONNECTED, label: `Connected`, icon: `check-circle`, total: 1, connected: 1, tiles: 1 }]);
     });
 
-    it(`lands no slice, an unknown or an emptied one on Connected while anything is connected, else on All`, () => {
+    it(`lands no slice, an unknown or an emptied one on All even while anything is connected`, () => {
         const scopes = railScopes(tiles, { machines: { count: 2 } });
 
         expect(activeScopeOf(scopes, `data`).key).toBe(`data`);
         expect(activeScopeOf(scopes, ALL)).toBe(scopes.all);
-        expect(activeScopeOf(scopes, ``).key).toBe(CONNECTED);
-        expect(activeScopeOf(scopes, `no-such-slice`).key).toBe(CONNECTED);
+        expect(activeScopeOf(scopes, CONNECTED).key).toBe(CONNECTED);
+        expect(activeScopeOf(scopes, ``).key).toBe(ALL);
+        expect(activeScopeOf(scopes, `no-such-slice`).key).toBe(ALL);
         // The Devices board has an address of its own, never a slice of this one.
-        expect(activeScopeOf(scopes, MACHINES).key).toBe(CONNECTED);
+        expect(activeScopeOf(scopes, MACHINES).key).toBe(ALL);
         // Connected once nothing is connected: the row is gone, and so is the slice.
         expect(activeScopeOf(railScopes(catalogTiles([GITHUB], [], () => undefined)), CONNECTED).key).toBe(ALL);
     });

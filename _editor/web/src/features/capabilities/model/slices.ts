@@ -33,8 +33,7 @@ export const catalogTiles = (
         return { entry, instances, connected: instances.length, recommendation: recommendationFor(entry.id) };
     });
 
-// The slices the rail offers beyond categories. No slice named (``) is the page's own choice: what is connected, once
-// anything is, else the catalog (`activeScopeOf`).
+// The slices the rail offers beyond categories. No slice named (``) opens on the catalog (`activeScopeOf`).
 export const ALL = `all`;
 export const CONNECTED = `connected`;
 export const RECOMMENDED = `recommended`;
@@ -117,11 +116,9 @@ export const railScopes = (allTiles: readonly CatalogTile[], { machines, advance
 };
 
 // No slice named, an unknown one (a stale link, Connected once empty, a category Simple does not list) falls back to
-// Connected while anything is connected, else to the catalog, rather than a blank grid.
+// the catalog (All), rather than a blank grid.
 export const activeScopeOf = (scopes: RailScopes, key: string): CapabilityScope =>
-    [...scopes.pinned, scopes.all, ...scopes.categories].find((scope) => scope.key === key && scope.key !== MACHINES) ??
-    scopes.pinned.find((scope) => scope.key === CONNECTED) ??
-    scopes.all;
+    [...scopes.pinned, scopes.all, ...scopes.categories].find((scope) => scope.key === key && scope.key !== MACHINES) ?? scopes.all;
 
 // Tiles a slice covers; Connected renders them as connection rows instead (connectionRows). Anything else is a category.
 export const tilesInScope = (tiles: readonly CatalogTile[], key: string): readonly CatalogTile[] => {

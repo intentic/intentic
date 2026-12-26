@@ -39,8 +39,8 @@ export const usePhoneScreens = (host: PhoneScreensHost) => {
         if (host.tile.value !== ``) {
             return `entry`;
         }
-        // Until the read lands, an address that names no slice is the list: what the page nearly always opens on.
-        const listing = host.reading.value ? host.scope.value === `` || host.scope.value === CONNECTED : host.showingConnections.value;
+        // Until the read lands, only an address naming Connected is the list; a bare address opens the catalog (All).
+        const listing = host.reading.value ? host.scope.value === CONNECTED : host.showingConnections.value;
         return listing ? `list` : `catalog`;
     });
     const title = computed(() => {

@@ -36,12 +36,10 @@ export interface CatalogHost {
     readonly advanced: Readonly<Ref<boolean>>;
     // How many computers the Devices board holds, for a reader it is offered to; undefined for anyone else.
     readonly machines: Readonly<Ref<RailOptions[`machines`]>>;
-    // What is connected is still being read, so which slice an address naming none opens is not known yet.
-    readonly reading?: Readonly<Ref<boolean>>;
 }
 
 export const useCapabilityCatalog = (host: CatalogHost) => {
-    const { entries, capabilities, recommendationFor, scope, search, sources, syncOnly, contributionOf, advanced, machines, reading } = host;
+    const { entries, capabilities, recommendationFor, scope, search, sources, syncOnly, contributionOf, advanced, machines } = host;
     const tiles = computed(() => catalogTiles(entries.value, capabilities.value, recommendationFor));
     const rail = computed(() => railScopes(tiles.value, { machines: machines.value, advanced: advanced.value }));
     const pinnedScopes = computed(() => rail.value.pinned);
@@ -58,8 +56,7 @@ export const useCapabilityCatalog = (host: CatalogHost) => {
     const connectionGroups = computed(() => groupConnections(matching(connections.value, search.value, (row) => row.haystack)));
     const showingConnections = computed(() => activeScope.value.key === CONNECTED);
     const nothingMatches = computed(() => (showingConnections.value ? connectionGroups.value.length === 0 : groupedCatalog.value.length === 0));
-    // Until then the page describes what it nearly always opens: the catalog's own words stood for a moment, and changed.
-    const description = computed(() => sliceDescription(reading?.value === true && scope.value === `` ? CONNECTED : activeScope.value.key));
+    const description = computed(() => sliceDescription(activeScope.value.key));
     return {
         tiles,
         pinnedScopes,

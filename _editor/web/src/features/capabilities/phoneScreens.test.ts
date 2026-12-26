@@ -18,12 +18,13 @@ const page = (at: { mobile?: boolean; tile?: string; known?: boolean; scope?: st
 };
 
 describe(`the Connections page on a phone`, () => {
-    it(`opens on what is connected, before the read lands and after`, () => {
-        expect(page({ reading: true })).toEqual([`list`, `Connections`]);
+    it(`opens on what is connected when the address names it, before the read lands and after`, () => {
+        expect(page({ scope: `connected`, reading: true })).toEqual([`list`, `Connections`]);
         expect(page({ connections: true })).toEqual([`list`, `Connections`]);
     });
 
-    it(`opens the catalog where the address names a slice of it, or where nothing is connected`, () => {
+    it(`opens the catalog when no slice or a catalog slice is named, before the read lands and after`, () => {
+        expect(page({ reading: true })).toEqual([`catalog`, `Add a connection`]);
         expect(page({ scope: `all`, reading: true })).toEqual([`catalog`, `Add a connection`]);
         expect(page({ scope: `all` })).toEqual([`catalog`, `Add a connection`]);
         expect(page({})).toEqual([`catalog`, `Add a connection`]);

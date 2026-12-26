@@ -1,7 +1,7 @@
 import { allLoaded, type Loaded } from "@intentic/extension-api";
 import { computed, type ComputedRef, type Ref } from "vue";
 import type { RouteLocationNormalizedLoaded } from "vue-router";
-import { CONNECTED } from "./slices";
+import { ALL, CONNECTED } from "./slices";
 
 // WHAT THE PAGE LISTS COMES FROM BOTH READS: what is connected, and the tiles the extensions add. Until 2026-12-23 it drew
 // before either, as a catalogue of the eight tiles the app itself brings, Devices 0, and that same catalogue at the address
@@ -34,8 +34,8 @@ export const listedRegion = (
             if (tile.value !== ``) {
                 return `connections:tile/${tile.value}`;
             }
-            return slice.value === `` ? `connections.list` : `connections:${slice.value}`;
+            return slice.value === `` ? `connections:${ALL}` : `connections:${slice.value}`;
         }),
-        outline: computed(() => ({ tile: tile.value !== ``, category: slice.value !== `` && slice.value !== CONNECTED })),
+        outline: computed(() => ({ tile: tile.value !== ``, category: slice.value !== CONNECTED })),
     };
 };
