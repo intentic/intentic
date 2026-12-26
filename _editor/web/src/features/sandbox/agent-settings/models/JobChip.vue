@@ -40,7 +40,7 @@ const label = computed(() => {
         @pointerdown="emit(`grab`, $event, $event.currentTarget as HTMLElement)"
         @click="emit(`open`, $event.currentTarget as HTMLElement)"
     >
-        <RoleFace v-if="worn !== undefined" :role="{ id: worn.role, label: worn.label }" :size="16" aria-hidden="true" />
+        <RoleFace v-if="worn !== undefined" :role="{ id: worn.role, label: worn.label }" :size="16" class="ms-1.5" aria-hidden="true" />
         <Icon v-else :name="icon" class="text-2xs" aria-hidden="true" />
         <span>{{ label }}</span>
         <span v-if="note?.warn === true" class="flex items-center gap-1 text-warning">
