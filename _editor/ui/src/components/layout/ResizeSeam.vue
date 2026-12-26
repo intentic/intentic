@@ -1,4 +1,6 @@
-<!-- The drag strip between two panes that resizes one of them, via usePointerResize: pointer capture rather than window listeners. -->
+<!-- The drag strip between two panes that resizes one of them, via usePointerResize: pointer capture rather than window listeners.
+     Under the pointer it shows a GRIP, a small neutral pill where the hand is, and never a line or a tint down the pane: the
+     panes already meet in a quiet seam, and a lit one read as one more heavy border (2026-12-26, the owner). -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount } from "vue";
 import { usePointerResize } from "../../composables/usePointerResize.js";
@@ -117,6 +119,23 @@ const end = (event: PointerEvent): void => {
     releaseDocument();
 };
 
+// The grip stands where the pointer is along the seam, as a share of its length, so it holds at any interface scale. Held
+// still through a drag, where it was taken. Written to the element, not to state: following the pointer redraws nothing else.
+const follow = (event: PointerEvent): void => {
+    if (resizing.value) {
+        return;
+    }
+    const seam = event.currentTarget as HTMLElement;
+    const { left, top, width, height } = seam.getBoundingClientRect();
+    const share = axis === `x` ? (event.clientY - top) / height : (event.clientX - left) / width;
+    seam.style.setProperty(`--grip`, `${(share * 100).toFixed(2)}%`);
+};
+
+const onPointermove = (event: PointerEvent): void => {
+    follow(event);
+    move(event);
+};
+
 // A drag interrupted by the pane unmounting must not leave the document uncursored and unselectable, nor a preview drawn.
 // Only clear document styles when THIS seam is actively resizing so an idle seam unmounting never breaks another drag.
 onBeforeUnmount(() => {
@@ -161,11 +180,36 @@ const SHAPE = {
     "edge-y-before": `absolute inset-x-0 bottom-0 h-1.5 cursor-row-resize`,
 } as const;
 
-const shape = computed<string>(() => (place === `between` ? SHAPE[`between-${axis}`] : SHAPE[`edge-${axis}-${pane}`]));
+// The grip across the strip: centred on the line where the panes meet, which is the strip's middle in flow and its outer
+// side on an edge.
+const GRIP_ACROSS: Record<keyof typeof SHAPE, string> = {
+    "between-x": `inset-x-px`,
+    "between-y": `inset-y-px`,
+    "edge-x-after": `-left-0.5 w-1`,
+    "edge-x-before": `-right-0.5 w-1`,
+    "edge-y-after": `-top-0.5 h-1`,
+    "edge-y-before": `-bottom-0.5 h-1`,
+};
+
+const kind = computed<keyof typeof SHAPE>(() => (place === `between` ? `between-${axis}` : `edge-${axis}-${pane}`));
+
+// And along it: kept half a dragged grip clear of the seam's ends, so it is never cut. The keyboard's stands in the middle.
+const GRIP_ALONG = {
+    x: `top-[clamp(2.25rem,var(--grip,50%),calc(100%-2.25rem))] -translate-y-1/2 group-focus-visible/seam:top-1/2`,
+    y: `left-[clamp(2.25rem,var(--grip,50%),calc(100%-2.25rem))] -translate-x-1/2 group-focus-visible/seam:left-1/2`,
+} as const;
+
+// At rest it is gone, and it waits a moment before it comes, so a pointer crossing from pane to pane raises nothing.
+const GRIP_REST = {
+    x: `h-13 scale-y-40 opacity-0 group-hover/seam:scale-y-100 group-hover/seam:opacity-100 group-hover/seam:delay-120 group-focus-visible/seam:scale-y-100 group-focus-visible/seam:opacity-100`,
+    y: `w-13 scale-x-40 opacity-0 group-hover/seam:scale-x-100 group-hover/seam:opacity-100 group-hover/seam:delay-120 group-focus-visible/seam:scale-x-100 group-focus-visible/seam:opacity-100`,
+} as const;
+const GRIP_HELD = { x: `h-18`, y: `w-18` } as const;
 </script>
 
 <template>
-    <!-- `between`: 6px to hit, 0px to lay out—the negative margin cancels the width so a seam never moves the panes. -->
+    <!-- `between`: 6px to hit, 0px to lay out—the negative margin cancels the width so a seam never moves the panes. Above the
+         shade a pane casts along this edge (z-21, `.ui-pane-edge`, `.side-over`), which would darken half the grip. -->
     <div
         role="separator"
         tabindex="0"
@@ -173,13 +217,21 @@ const shape = computed<string>(() => (place === `between` ? SHAPE[`between-${axi
         :aria-valuemin="min"
         :aria-valuemax="max"
         :aria-valuenow="Math.round(size)"
-        class="z-20 touch-none transition-colors hover:bg-primary-500/35 focus-visible:bg-primary-500/45 focus-visible:outline-none"
-        :class="[shape, resizing ? `bg-primary-500/35` : ``]"
+        class="group/seam z-22 touch-none focus-visible:outline-none"
+        :class="SHAPE[kind]"
+        @pointerenter="follow"
         @pointerdown="start"
-        @pointermove="move"
+        @pointermove="onPointermove"
         @pointerup="end"
         @pointercancel="end"
         @keydown="onKeydown"
         @dblclick="reset !== undefined && (size = reset)"
-    ></div>
+    >
+        <span
+            aria-hidden="true"
+            data-seam-grip
+            class="pointer-events-none absolute rounded-full transition-[opacity,scale,width,height,background-color] duration-(--motion-base) group-focus-visible/seam:bg-accent"
+            :class="[GRIP_ACROSS[kind], GRIP_ALONG[axis], resizing ? [GRIP_HELD[axis], `bg-content/70`] : [GRIP_REST[axis], `bg-content/50`]]"
+        ></span>
+    </div>
 </template>

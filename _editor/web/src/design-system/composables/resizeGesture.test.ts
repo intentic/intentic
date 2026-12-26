@@ -127,6 +127,26 @@ describe(`<ResizeSeam>`, () => {
         }
     });
 
+    it(`keeps its grip under the pointer, and still through a drag`, () => {
+        const seam = mountSeam({});
+        try {
+            const el = document.querySelector<HTMLElement>(`[role=separator]`)!;
+            el.getBoundingClientRect = () => new DOMRect(97, 50, 6, 400);
+            const at = (type: string, x: number, y: number): string => {
+                el.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 1, bubbles: true }));
+                return el.style.getPropertyValue(`--grip`);
+            };
+            expect(at(`pointermove`, 100, 150)).toBe(`25.00%`);
+            expect(at(`pointermove`, 100, 250)).toBe(`50.00%`);
+            at(`pointerdown`, 100, 250);
+            expect(at(`pointermove`, 140, 400)).toBe(`50.00%`);
+            at(`pointerup`, 140, 400);
+            expect(at(`pointermove`, 100, 350)).toBe(`75.00%`);
+        } finally {
+            seam.done();
+        }
+    });
+
     it(`with a preview, draws through it and writes the model once, where the pointer let go`, () => {
         const previews: (number | undefined)[] = [];
         const seam = mountSeam({ preview: (size) => previews.push(size) });
