@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef } from "vue";
-import type { GitChange } from "@intentic/sandbox-contract/schemas/git/git";
+import type { WorkingChange } from "@intentic/sandbox-contract/schemas/git/git";
 import { type Row, rowKey } from "./changeRows";
 
 // A PHONE READS THE CHANGES LIST ONE DIFF AFTER ANOTHER: a pressed row fills the screen, and the bar under it
@@ -8,7 +8,7 @@ import { type Row, rowKey } from "./changeRows";
 
 export interface ReadRow {
     readonly row: Row;
-    readonly change: GitChange;
+    readonly change: WorkingChange;
 }
 
 export const usePhoneReading = (options: {

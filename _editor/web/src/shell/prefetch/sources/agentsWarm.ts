@@ -1,6 +1,6 @@
 import type { AgentChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { navigation } from "../../../workbench/navigation/navigation";
-import { agentChangesKey, agentFileDiffQuery } from "../../../features/agents/review/useAgentChanges";
+import { agentChangesKey, agentDiffs } from "../../../features/agents/review/useAgentChanges";
 import { unregistered } from "../../../models/agent-status/agentStatus-standing";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { type FleetAgent, windowFinished } from "../../../models/fleet/useAgents-fleet";
@@ -8,8 +8,8 @@ import { useChat } from "../../../models/conversations/run/useChat";
 import { queryClient } from "../../../lib/queryPersistence";
 import { isPage } from "../../../lib/routes/links";
 import type { WarmTask } from "../warmPlan";
-import { warmQuery } from "../warmQuery";
 import { cardWishes } from "./cardWishes";
+import { diffWishes } from "./diffWishes";
 import { reviewsToRead, type ReviewToRead } from "./reviewsToRead";
 
 // Warms each board card's transcript and changes before the click, for the cards visible on /agents
@@ -26,10 +26,10 @@ const { active } = useChat();
 // changes contributes nothing. Which reviews to warm is reviewsToRead's job.
 const reviewRowWishes = ({ agentId, band, rows }: ReviewToRead): readonly WarmTask[] => {
     const held = queryClient.getQueryData<AgentChanges>(agentChangesKey(agentId));
-    return (held?.repos ?? [])
-        .flatMap((group) => group.changes.map((change) => ({ repo: group.repo, path: change.path })))
-        .slice(0, rows)
-        .map((row) => warmQuery(`agent:${agentId}:diff:${row.repo}:${row.path}`, band, agentFileDiffQuery(agentId, row.repo, row.path)));
+    const listed = (held?.repos ?? [])
+        .flatMap((group) => group.changes.map((change) => ({ repo: group.repo, path: change.path, revision: change.revision })))
+        .slice(0, rows);
+    return diffWishes(`agent:diff`, band, listed, agentDiffs(agentId));
 };
 
 // The open agent's id, if the current route is one.

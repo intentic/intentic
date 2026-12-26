@@ -18,6 +18,8 @@ const realUi = { ...actualUi };
 jest.doMock("@intentic/ui", () => ({ ...realUi, useDevice: () => ({ ...realUi.useDevice(), mobile: ref(true) }) }));
 jest.doMock("../../workspace/viewers/DiffView.vue", () => ({ default: { render: () => null } }));
 jest.doMock("../../workspace/viewers/BinaryDiffView.vue", () => ({ default: { render: () => null } }));
+// Loaded ahead of the viewer above, and as little wanted here.
+jest.doMock("../../workspace/files/useMonaco", () => ({ useMonaco: () => ({ warmEditor: () => undefined }) }));
 const { default: AgentReviewPanel } = await import("./AgentReviewPanel.vue");
 const { useAgentChanges } = await import("./useAgentChanges");
 const { router } = await import("../../../router");

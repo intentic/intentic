@@ -4,7 +4,7 @@ import "@intentic/testing/dom";
 import { createApp, h, nextTick } from "vue";
 
 import ReviewStat from "./ReviewStat.vue";
-import { useLayout } from "../../../workbench/window/useLayout";
+import { useLayout } from "../../workbench/window/useLayout";
 import type { LineStat } from "@intentic/code-read";
 import { IconStub } from "@intentic/ui/testing";
 import { type TooltipValue, tipText } from "@intentic/ui";

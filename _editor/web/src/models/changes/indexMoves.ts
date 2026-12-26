@@ -1,6 +1,6 @@
 import { sandboxShallowRef } from "@intentic/extension-api";
 import { changeIsFrom } from "@intentic/sandbox-contract/schemas/git/git-scope";
-import { type GitChange, isScratch, type RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
+import { type GitChange, isScratch, type RepoChanges, type WorkingChange } from "@intentic/sandbox-contract/schemas/git/git";
 import { scopeKey, type ViewScope } from "../../app/workspaceScope";
 
 // AN INDEX MOVE, SHOWN AS IT IS PRESSED. Staging a chip's or a row's files touches no file and is all but certain to
@@ -41,8 +41,11 @@ const joined = (held: readonly GitChange[], arriving: readonly GitChange[], untr
     return inOrder([...held, ...arriving.filter((change) => !there.has(change.path))], untrackedLast);
 };
 
+// On its new side a row's diff compares other things, so the version it named on the old one is not its own.
+const unversioned = ({ revision: _revision, ...change }: WorkingChange): GitChange => change;
+
 const movedIn = (repo: RepoChanges, { paths }: IndexMove): RepoChanges => {
-    const taken = repo.unstaged.filter((change) => paths.has(change.path));
+    const taken = repo.unstaged.filter((change) => paths.has(change.path)).map(unversioned);
     return taken.length === 0
         ? repo
         : { ...repo, staged: joined(repo.staged, taken, false), unstaged: repo.unstaged.filter((change) => !paths.has(change.path)) };
@@ -53,7 +56,7 @@ const movedOut = (repo: RepoChanges, { paths, before }: IndexMove): RepoChanges 
         return repo;
     }
     const names = new Set(taken.map((change) => change.path));
-    const sides = taken.map((change): RowSides => before?.get(change.path) ?? { unstaged: change });
+    const sides = taken.map((change): RowSides => before?.get(change.path) ?? { unstaged: unversioned(change) });
     const rest = (rows: readonly GitChange[]): GitChange[] => rows.filter((change) => !names.has(change.path));
     return {
         ...repo,

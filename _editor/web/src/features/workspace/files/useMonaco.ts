@@ -93,6 +93,9 @@ const init = async (): Promise<typeof Monaco> => {
     // Reruns the bridge (not setTheme) on a scheme change, so the background is re-resolved and rebaked.
     const { scheme } = useTheme();
     watch(scheme, () => applyBridge(monaco, core));
+    // Monaco stops its worker whenever no text is open, so every file opened after another closed started it anew, and a
+    // diff waited for that to be marked. This one stays open; idle, the worker still stops by itself after five minutes.
+    monaco.editor.createModel(``);
     standing = true;
     return monaco;
 };
@@ -163,6 +166,12 @@ export const editorType = (surface: EditorSurface = `file`): { fontSize: number;
     lineHeight: toScreenPx(TYPE_PX[surface].line),
 });
 
+/** The face and size a diff is drawn in. */
+export const diffType = (): { fontFamily: string; fontSize: number; lineHeight: number } => ({
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue(`--font-mono`).trim() || `monospace`,
+    ...editorType(`diff`),
+});
+
 /** Keep an editor's type current for as long as the component holding it lives. */
 export const watchEditorType = (apply: (type: { fontSize: number; lineHeight: number }) => void, surface: EditorSurface = `file`): void => {
     watch(useTextSize().scale, () => apply(editorType(surface)));
@@ -190,16 +199,40 @@ export const bindEditorKey = (
     };
 };
 
+// The comparison each diff editor shows, ours to end.
+const comparisons = new WeakMap<Monaco.editor.IStandaloneDiffEditor, Monaco.editor.IDiffEditorViewModel>();
+
+/**
+ * Puts two models in a diff editor. Handed the models themselves, Monaco (0.57) makes the comparison and never ends it:
+ * a diff closed before its worker answered went on waiting, and reported "no diff result available" for 8 in 117 closed
+ * within half a second of opening (2026-12-26).
+ */
+export const fillDiffEditor = (editor: Monaco.editor.IStandaloneDiffEditor, models: Monaco.editor.IDiffEditorModel): void => {
+    const comparison = editor.createViewModel(models);
+    comparisons.set(editor, comparison);
+    editor.setModel(comparison);
+};
+
+// Takes a diff editor's comparison and its two texts off it, and answers with what frees them.
+const takeOff = (editor: Monaco.editor.IStandaloneDiffEditor): (() => void) => {
+    const held = editor.getModel();
+    const comparison = comparisons.get(editor);
+    editor.setModel(null);
+    return () => {
+        comparison?.dispose();
+        held?.original.dispose();
+        held?.modified.dispose();
+    };
+};
+
 /**
  * Closes a diff editor and the two texts it compares. Its model goes first: a diff editor disposed while it still holds
  * one is never collected, and kept both sides' text and its whole DOM with it, for every diff ever looked at.
  */
 export const closeDiffEditor = (editor: Monaco.editor.IStandaloneDiffEditor): void => {
-    const held = editor.getModel();
-    editor.setModel(null);
+    const free = takeOff(editor);
     editor.dispose();
-    held?.original.dispose();
-    held?.modified.dispose();
+    free();
 };
 
 /** Readies the editor for a file in `lang`: the grammar is asked for beside the editor, so neither waits out the other's fetch. */
@@ -208,22 +241,84 @@ const warmEditor = (lang: string | undefined): void => {
         // allow(silent-catch): asked for again below, where a grammar that does not load is reported.
         void useHighlighter().ensureLang(lang).catch(() => undefined);
     }
-    void ensureMonaco().then((monaco) => ensureLanguage(monaco, lang));
+    // allow(silent-catch): an editor that does not load is asked for again by the file that opens, and says so there.
+    void ensureMonaco()
+        .then((monaco) => ensureLanguage(monaco, lang))
+        .catch(() => undefined);
+};
+
+// Languages a diff was rehearsed in, and how much of a file one takes: about a screenful.
+const rehearsed = new Set<string | undefined>();
+const REHEARSED_LINES = 60;
+const REHEARSAL_MS = 2_000;
+const opening = (text: string): string => text.split(`\n`, REHEARSED_LINES).join(`\n`);
+
+// The one hidden diff editor every rehearsal is held in, never closed: an editor open elsewhere makes its hover hints
+// through whichever editor was created last, and one closed since breaks it (Monaco 0.57).
+let stage: Monaco.editor.IStandaloneDiffEditor | undefined;
+const stageOf = (monaco: typeof Monaco): Monaco.editor.IStandaloneDiffEditor => {
+    if (stage === undefined) {
+        const host = document.createElement(`div`);
+        host.inert = true;
+        host.style.cssText = `position:fixed;top:0;left:-200vw;width:60vw;height:60vh;visibility:hidden;contain:strict`;
+        document.body.append(host);
+        stage = monaco.editor.createDiffEditor(host, { readOnly: true, ...diffType() });
+    }
+    return stage;
+};
+
+const rehearse = async (lang: string | undefined, before: string, after: string): Promise<void> => {
+    const monaco = await ensureMonaco();
+    const language = await ensureLanguage(monaco, lang);
+    const editor = stageOf(monaco);
+    const drawn = new Promise<void>((resolve) => {
+        const subscription = editor.onDidUpdateDiff(() => resolve());
+        setTimeout(() => {
+            subscription.dispose();
+            resolve();
+        }, REHEARSAL_MS);
+    });
+    fillDiffEditor(editor, {
+        original: monaco.editor.createModel(opening(before), language),
+        modified: monaco.editor.createModel(opening(after), language),
+    });
+    await drawn;
+    takeOff(editor)();
+};
+
+let lastRehearsal: Promise<void> = Promise.resolve();
+
+/**
+ * Opens a diff where nobody sees it, once per language and one at a time. A page's first diff editor builds Monaco's
+ * themes, measures the code face and starts its worker, and a language's first lines compile its grammar, all on the
+ * page's own thread: most of what a first diff took to open once its text no longer had to be waited for (2026-12-26).
+ * Paid while the reader is still looking at the list, it is not paid at the press.
+ */
+const rehearseDiff = (lang: string | undefined, before: string, after: string): Promise<void> => {
+    if (rehearsed.has(lang)) {
+        return lastRehearsal;
+    }
+    rehearsed.add(lang);
+    const rehearsal = lastRehearsal.then(() => rehearse(lang, before, after));
+    // allow(silent-catch): the caller hears of it; the next language is rehearsed all the same.
+    lastRehearsal = rehearsal.catch(() => undefined);
+    return rehearsal;
 };
 
 /** Whether an editor in this language would stand coloured without waiting for Monaco or a grammar. */
 const isWarm = (lang: string | undefined): boolean => standing && (lang === undefined || bridged.has(lang));
 
 export function useMonaco() {
-    return { ensureMonaco, ensureLanguage, warmEditor, isWarm };
+    return { ensureMonaco, ensureLanguage, warmEditor, rehearseDiff, isWarm };
 }
 
 /**
  * Starts loading Monaco once the reader reaches into a workspace page's files (a pointer over them, focus in them; on a
- * phone, the rest after a touch), so the first file opened isn't cold. A page never loads it on mount: the window often
- * opens on one and never opens a file, and Monaco loaded unused held its script twice, 7.5 MB as a V8 string and 10.5 MB
- * in the browser's script cache, before its compiled code and its own state (2026-11-21). A pointer that passes over the
- * page, or a file opened, loads it all the same.
+ * phone, the rest after a touch), so the first file opened isn't cold; a list of changed files loads it by itself, since
+ * it is there to be opened (viewers/useReviewAhead.ts). A page never loads it on mount: the window often opens on one and
+ * never opens a file, and Monaco loaded unused held its script twice, 7.5 MB as a V8 string and 10.5 MB in the browser's
+ * script cache, before its compiled code and its own state (2026-11-21). A pointer that passes over the page, or a file
+ * opened, loads it all the same.
  */
 export const warmMonaco = (): void => void ensureMonaco();
 

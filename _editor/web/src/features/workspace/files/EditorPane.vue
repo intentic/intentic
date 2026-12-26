@@ -3,7 +3,7 @@ import { STATE_DIR } from "@intentic/constants";
 import { useLoaded } from "@intentic/extension-api";
 import { Await, ui } from "@intentic/ui";
 import { computed, provide } from "vue";
-import { useDiffStat } from "../changes/useDiffStat";
+import { useDiffStat } from "../viewers/useDiffStat";
 import { useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTabs";
 import { useWorkspaceTree } from "../../../models/workspace/tree/useWorkspaceTree";
 import ExtensionDocument from "../../../core-views/ExtensionDocument.vue";
@@ -13,6 +13,7 @@ import HomeView from "../home/HomeView.vue";
 import FileBreadcrumb from "../explorer/FileBreadcrumb.vue";
 import FileTabs from "../tabs/FileTabs.vue";
 import DiffSkeleton from "../viewers/DiffSkeleton.vue";
+import { diffPaneKey } from "../viewers/diffPaneKey";
 import DiffToolbar from "../viewers/DiffToolbar.vue";
 import FileDiffPane from "../viewers/FileDiffPane.vue";
 import FileViewer from "../viewers/FileViewer.vue";
@@ -140,13 +141,13 @@ const diff = useLoaded(() => ({
             <div class="min-h-0 flex-1">
                 <!-- The wait draws this file's diff as it last looked, here or in an agent's review, and the shared diff
                      outline before it has been seen. -->
-                <Await :of="diff" :imprint="`diff:${activeTab.path}`" :label="t(`workspace.diffSkeleton.readingFile`)">
+                <Await :of="diff" swift :imprint="`diff:${activeTab.path}`" :label="t(`workspace.diffSkeleton.readingFile`)">
                     <template #default="{ data: shown }">
                         <!-- One box around whichever viewer FileDiffPane picks, so the diff's imprint has a root that stays put. -->
                         <div class="h-full">
                             <!-- Bytes, a patch, or two whole sides: FileDiffPane decides, shared with the two other surfaces rendering this diff. -->
                             <FileDiffPane
-                                :key="shown.id"
+                                :key="diffPaneKey(shown.id, shown.path, shown)"
                                 :path="shown.path"
                                 :before="shown.before"
                                 :after="shown.after"

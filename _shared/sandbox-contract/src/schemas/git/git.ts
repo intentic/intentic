@@ -278,6 +278,10 @@ export type IgnoredOutput = z.infer<typeof IgnoredOutputSchema>;
 // How many ignored outputs one repository lists by name; past it they are only counted, since a turn that ran a build
 // can leave tens of thousands.
 export const IGNORED_OUTPUTS_LISTED = 200;
+// A row of the working-tree review, with the version of its diff: what lets a diff read once stay good until that file moves,
+// whatever else in the tree does.
+export const WorkingChangeSchema = GitChangeSchema.extend({ revision: ChangeRevisionSchema.optional() });
+export type WorkingChange = z.infer<typeof WorkingChangeSchema>;
 export const RepoChangesSchema = z.object({
     // The {repo} param the per-repo git routes accept: "root" or a repo id (its root-relative dir).
     repo: z.string(),
@@ -285,7 +289,7 @@ export const RepoChangesSchema = z.object({
     mainBranch: MainBranchSchema,
     // Staging a conflicted path (`git add`) is how you tell git it is resolved.
     conflicted: z
-        .array(GitChangeSchema)
+        .array(WorkingChangeSchema)
         .describe(
             "Paths a merge or rebase could not finish. First, because nothing anywhere in this repository can be committed until they are resolved. Held apart from the two lists below, because staged or not is not a question one of these has an answer to.",
         ),
@@ -295,9 +299,9 @@ export const RepoChangesSchema = z.object({
     ),
     // Kept apart because a path can appear on both with different statuses (the classic `MM`); each side's counts
     // describe only its own diff.
-    staged: z.array(GitChangeSchema).describe("What a plain commit would record right now."),
+    staged: z.array(WorkingChangeSchema).describe("What a plain commit would record right now."),
     unstaged: z
-        .array(GitChangeSchema)
+        .array(WorkingChangeSchema)
         .describe(
             "Edits on disk that are not staged, plus untracked files. A path can be in both lists at once with different line counts, which is why they are separate.",
         ),

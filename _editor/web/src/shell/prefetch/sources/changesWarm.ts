@@ -3,9 +3,10 @@ import { navigation } from "../../../workbench/navigation/navigation";
 import { isPage } from "../../../lib/routes/links";
 import { useLayout } from "../../../workbench/window/useLayout";
 import { queryClient } from "../../../lib/queryPersistence";
-import { changesKey, fetchChanges, fileDiffQuery } from "../../../models/changes/useChanges";
+import { changesKey, fetchChanges, workingDiffs } from "../../../models/changes/useChanges";
 import type { WarmBand, WarmTask } from "../warmPlan";
 import { warmQuery } from "../warmQuery";
+import { diffWishes } from "./diffWishes";
 import { warmRows } from "./warmRows";
 
 // Warms the workspace review's change list and its rows' diffs, in the panel's own order: conflicts,
@@ -31,8 +32,5 @@ export const changesWarmSource = (): readonly WarmTask[] => {
         // Nothing to walk yet: the list is the only wish until it lands.
         return [list];
     }
-    const rows = warmRows(held.repos ?? []).map((row) =>
-        warmQuery(`diff:${row.repo}:${row.side}:${row.path}`, band(), fileDiffQuery(row.repo, row.path, row.side)),
-    );
-    return [list, ...rows];
+    return [list, ...diffWishes(`diff`, band(), warmRows(held.repos ?? []), workingDiffs())];
 };

@@ -53,6 +53,7 @@ const cleanRepo = {
     stagedFileDiff: async () => ({}),
     unstagedFileDiff: async () => ({}),
     fileDiff: async () => ({}),
+    fileDiffs: async (_dir, asks) => ({ diffs: asks.map(() => ({})) }),
 } satisfies Partial<GitSlice["git"]>;
 
 // No push runs unless a suite asks: the main router only listens for one settling. No backup engine either: a suite

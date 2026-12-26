@@ -1,4 +1,4 @@
-import { isScratch, type GitChange, type RepoChanges, type ScratchPath } from "@intentic/sandbox-contract/schemas/git/git";
+import { isScratch, type RepoChanges, type ScratchPath, type WorkingChange } from "@intentic/sandbox-contract/schemas/git/git";
 import { truncatedOn } from "./truncation";
 
 // Scratch the daemon names by directory (a trailing slash) stands for every row under it, which for a build folder
@@ -19,7 +19,7 @@ export const inScratchFolder = (repo: RepoChanges, path: string): boolean => {
 };
 
 /** The unstaged rows that get a line of their own: everything except what a scratch directory stands for. */
-export const listedUnstaged = (repo: RepoChanges): readonly GitChange[] =>
+export const listedUnstaged = (repo: RepoChanges): readonly WorkingChange[] =>
     repo.unstaged.filter((change) => !inScratchFolder(repo, change.path));
 
 // Rows the daemon cut from the unstaged list that belong to a scratch folder. They cannot be read off a list that is

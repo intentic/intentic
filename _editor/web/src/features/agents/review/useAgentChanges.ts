@@ -2,13 +2,14 @@ import { t } from "@intentic/ui/i18n";
 import { isTestPath } from "@intentic/sandbox-contract/text/path-refs";
 import type { AgentSpan, AgentSummary, LandConflictReason, LandMode, LandResult } from "@intentic/sandbox-contract/schemas/agents";
 import type { WorkspaceModule, AgentChange, AgentChanges, AgentRepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
-import type { FileDiff } from "@intentic/sandbox-contract/schemas/history";
 import { reviewFileVersion, reviewPassOf } from "../../../models/fleet/board/reviewMarks";
 import type { NoticeModel } from "@intentic/ui/async";
 import { computed, onScopeDispose, type Ref } from "vue";
 import { UNPERSISTED } from "../../../lib/queryPersistence";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { supportsRouteAt } from "../../../client/sandbox/useDaemonRoutes";
+import { diffQuery, type DiffSource } from "../../../models/changes/ahead/diffReads";
 import { rpcKey, rpcKeyAt } from "../../../lib/queryKeys";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { type Operation, type RunOptions, useOperations } from "../../../workbench/operations/operations";
@@ -72,29 +73,34 @@ export const agentChangesKey = (agentId: string, at?: string): unknown[] =>
 export const fetchAgentChanges = (agentId: string, at?: string): Promise<AgentChanges> =>
     sandboxRpc.agents.diff({ id: agentId }, { context: { at } });
 
-// Warmed and clicked reads share one entry; whatever makes the review stale drops these with it (agentReviewKeys).
-// UNPERSISTED: a diff is two full file texts.
-export const agentFileDiffKey = (agentId: string, repo: string, path: string, at?: string): unknown[] =>
-    at === undefined
-        ? rpcKey(`agents.fileDiff`, { id: agentId, repo, path }, UNPERSISTED)
-        : rpcKeyAt(at, `agents.fileDiff`, { id: agentId, repo, path }, UNPERSISTED);
+// One row's diff in an agent's review. UNPERSISTED: two full file texts. Filed under the row's revision where it says one
+// (models/changes/ahead/diffReads.ts).
+export interface AgentDiffRow {
+    readonly repo: string;
+    readonly path: string;
+    readonly revision?: string | undefined;
+}
 
-// staleTime Infinity: only a write invalidates a diff, and writes already do so; gcTime bounds memory.
-export const AGENT_FILE_DIFF_OPTIONS = {
-    staleTime: Infinity,
-    gcTime: 5 * 60 * 1000,
-    // No retry: a read-ahead must not multiply requests against a struggling daemon.
-    retry: false as const,
+export const agentFileDiffKey = (agentId: string, { repo, path, revision }: AgentDiffRow, at?: string): unknown[] => {
+    const input = { id: agentId, repo, path };
+    const marks = [UNPERSISTED, ...(revision === undefined ? [] : [revision])];
+    return at === undefined ? rpcKey(`agents.fileDiff`, input, ...marks) : rpcKeyAt(at, `agents.fileDiff`, input, ...marks);
 };
 
-export const readAgentFileDiff = (agentId: string, repo: string, path: string, at?: string): Promise<FileDiff> =>
-    sandboxRpc.agents.fileDiff({ id: agentId, repo, path }, { context: { at } });
-
-// Named apart from the fetch call so the background loader can be handed the query directly.
-export const agentFileDiffQuery = (agentId: string, repo: string, path: string, at?: string) => ({
-    queryKey: agentFileDiffKey(agentId, repo, path, at),
-    queryFn: () => readAgentFileDiff(agentId, repo, path, at),
-    ...AGENT_FILE_DIFF_OPTIONS,
+/** The diffs of one agent's review, for the panel and the background loader alike. */
+export const agentDiffs = (agentId: string, at?: string): DiffSource<AgentDiffRow> => ({
+    query: (row) =>
+        diffQuery(
+            agentFileDiffKey(agentId, row, at),
+            () => sandboxRpc.agents.fileDiff({ id: agentId, repo: row.repo, path: row.path }, { context: { at } }),
+            row.revision,
+        ),
+    lot: ({ repo }) => repo,
+    // compat(daemon<1.475.0): no route for several diffs in one request; each row is read alone.
+    lots: () =>
+        supportsRouteAt(at, `agents.fileDiffs`)
+            ? (rows) => sandboxRpc.agents.fileDiffs({ id: agentId, repo: rows[0]!.repo, paths: rows.map(({ path }) => path) }, { context: { at } })
+            : undefined,
 });
 
 // Empty agentId means no review yet (draft agent, or one the roster hasn't resolved); the query below stays

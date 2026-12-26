@@ -130,6 +130,7 @@ test("a fenced member works inside their fence, and cannot list, read, search in
     expect(await errorCode(client.agents.diff({ id: "owners" }))).toBe("FORBIDDEN");
     expect(await errorCode(client.agents.history({ id: "owners" }))).toBe("FORBIDDEN");
     expect(await errorCode(client.agents.fileDiff({ id: "owners", repo: "root", path: "a.txt" }))).toBe("FORBIDDEN");
+    expect(await errorCode(client.agents.fileDiffs({ id: "owners", repo: "root", paths: ["a.txt"] }))).toBe("FORBIDDEN");
     expect(await errorCode(client.agents.place({ id: "owners", text: "said for them" }))).toBe("FORBIDDEN");
     expect(await errorCode(client.agents.land({ id: "owners" }))).toBe("FORBIDDEN");
     expect(await errorCode(client.agents.discard({ id: "owners" }))).toBe("FORBIDDEN");

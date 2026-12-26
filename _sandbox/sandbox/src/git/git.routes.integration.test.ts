@@ -71,6 +71,18 @@ test("a path spelled or linked out of the repo or into the control plane is refu
     expect(await git.fileDiff({ repo: "app", path: "out", side: "unstaged" })).toEqual({});
     expect(touched).toEqual([join(root, "app", "inside", "notes.md"), "out"]);
 
+    // Read ahead with others, a refused path is an entry without a diff, and never reaches git.
+    const asked: (string | undefined)[] = [];
+    const ahead = served(["app"], () => ({
+        fileDiffs: async (_dir, asks) => {
+            asked.push(...asks.map((ask) => ask?.path));
+            return { diffs: asks.map((ask) => (ask === undefined ? {} : { diff: { after: ask.path } })) };
+        },
+    }));
+    const files = ["../../etc/passwd", "kept.md"].map((path) => ({ path, side: "unstaged" as const }));
+    expect(await ahead.git.fileDiffs({ repo: "app", files })).toEqual({ diffs: [{}, { diff: { after: "kept.md" } }] });
+    expect(asked).toEqual([undefined, "kept.md"]);
+
     // capabilities.json is control plane but git-tracked: its diff is review, reading or writing it is not.
     const tracked = { repo: "root", path: ".intentic/config/capabilities.json" };
     expect(await git.fileDiff({ ...tracked, side: "staged" })).toEqual({ after: `staged ${tracked.path}` });

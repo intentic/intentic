@@ -1,7 +1,6 @@
-import { codeLangForPath } from "@intentic/code-read";
-import { formatOf } from "@intentic/ui/file-format";
-import { onScopeDispose, type Ref, watch } from "vue";
+import { onScopeDispose, type Ref } from "vue";
 import { useMonaco } from "../../files/useMonaco";
+import { useEditorFor } from "../../viewers/diffReady";
 
 const REST_MS = 1_000;
 
@@ -32,17 +31,6 @@ export const useEditorWarmth = ({ open, diff, lang }: Reads) => {
     };
     onScopeDispose(() => clearTimeout(resting));
 
-    // Loaded while the file's two sides are read, as soon as the press that asked for them has been drawn. Left to the
-    // viewer, which is there only once they are, a diff tapped straight after Changes opened came 0.3 s later (2026-12-26).
-    watch(
-        diff,
-        (path) => {
-            const needed = path === undefined || formatOf(path).reads !== undefined ? undefined : codeLangForPath(path);
-            if (needed !== undefined) {
-                requestAnimationFrame(() => setTimeout(() => warmEditor(needed)));
-            }
-        },
-        { immediate: true },
-    );
+    useEditorFor(() => diff.value);
     return { warmAtRest };
 };

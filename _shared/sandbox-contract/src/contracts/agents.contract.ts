@@ -8,6 +8,7 @@ import { AgentSearchQuerySchema, AgentSearchResultSchema } from "../schemas/agen
 import { AgentsAttentionSchema, AgentsListSchema, HomeConversationSchema } from "../schemas/agents-list.js";
 import { AgentChangesSchema, AgentConflictsSchema, AgentIgnoredSchema, AgentScratchSchema, AgentHistorySchema } from "../schemas/git/git.js";
 import { AgentCloneSchema } from "../schemas/git/clone.js";
+import { AgentFileDiffsSchema, FileDiffsSchema } from "../schemas/git/file-diffs.js";
 import { FileDiffSchema } from "../schemas/history.js";
 import { OkSchema } from "../schemas/shared.js";
 import { AgentPlacedSchema, AgentPlaceSchema } from "../schemas/agent-place.js";
@@ -431,6 +432,18 @@ export const agentsContract = {
         })
         .input(AgentFileDiffQuerySchema)
         .output(FileDiffSchema),
+    // A read, asked by POST for the length of its list, so its floor is a read's.
+    fileDiffs: procedure
+        .route({
+            method: "POST",
+            path: "/agents/{id}/{repo}/file-diffs",
+            summary: "Several files' before and after in a conversation's work",
+            description:
+                "What the single-file call answers, for many files at once, so a review can have the diffs ready before somebody opens one. Bounded by size: a file too large to send among others comes back without its diff, and a full answer stops early.",
+        })
+        .meta({ floor: "viewer", control: "read" })
+        .input(AgentFileDiffsSchema)
+        .output(FileDiffsSchema),
     // Stages rather than commits: the next capture commits it like the rest of the work, with nothing to unwind if the
     // conversation's next turn moves it.
     includeScratch: procedure

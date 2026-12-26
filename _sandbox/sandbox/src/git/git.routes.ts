@@ -5,7 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { pathExists } from "@intentic/base/fs";
-import type { GitChange, GitChanges, OriginAgent, RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
+import type { GitChange, GitChanges, OriginAgent, RepoChanges, WorkingChange } from "@intentic/sandbox-contract/schemas/git/git";
 import { ORPCError } from "@orpc/server";
 import type { GitView } from "@intentic/sandbox-contract/schemas/git/git-view";
 import { gitViewKey, gitViewRepoDir, gitViewRepos, gitViewHistory } from "./review/git-view.js";
@@ -17,7 +17,9 @@ import type { ActionResult } from "./changes/changes-commits.js";
 import { MAX_REPO_CHANGES } from "./changes/changes.js";
 import { createChipMoves } from "./chip-moves.js";
 import { createCoalescedScan } from "./review/coalesced-scan.js";
-import { conflictedSides, stagedSides, unstagedSides, withCodeCounts } from "./changes/code-counts.js";
+import { conflictedSides, type Sides, stagedSides, unstagedSides, withCodeCounts } from "./changes/code-counts.js";
+import { askWorking, type DiffAsk } from "./changes/changes-diff.js";
+import { withRevisions } from "./changes/working-revisions.js";
 import { createIndexTargets, ownWork } from "./changes/index-targets.js";
 import { repoPathGuards } from "./repo-path-guards.js";
 import { createDiscardRuns } from "./ops/discard-runs.js";
@@ -58,6 +60,11 @@ export const capRepoChanges = (
         truncated: { staged: Math.max(0, staged.length - stagedBudget), unstaged: Math.max(0, unstaged.length - unstagedBudget) },
     };
 };
+
+// A side's rows as the review ships them: each with its code-only +/- and the version of its diff. The version is taken
+// first, so a file written while its lines are counted is a new one at the next scan rather than a missed one.
+const reviewRows = async (dir: string, changes: readonly GitChange[], sidesOf: (change: GitChange) => Sides): Promise<WorkingChange[]> =>
+    withCodeCounts(dir, await withRevisions(changes, sidesOf), sidesOf);
 
 // Fairness bound on concurrent repo scans, not a throughput cap; sized from the machine's own core count.
 const SCAN_CONCURRENCY = Math.max(2, Math.min(8, availableParallelism()));
@@ -190,9 +197,9 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
                     view === undefined ? offMainLine(dir, branch) : undefined,
                     // Code-only +/- per row (code-counts.ts), computed here so a badge never moves after it's drawn.
                     // Done after the cap (uncounted rows aren't shipped) and per side (a partial file has two diffs).
-                    withCodeCounts(dir, capped.conflicted, conflictedSides(dir, head)),
-                    withCodeCounts(dir, capped.staged, stagedSides(head, blobs)),
-                    withCodeCounts(dir, capped.unstaged, unstagedSides(dir, blobs)),
+                    reviewRows(dir, capped.conflicted, conflictedSides(dir, head)),
+                    reviewRows(dir, capped.staged, stagedSides(head, blobs)),
+                    reviewRows(dir, capped.unstaged, unstagedSides(dir, blobs)),
                     // `remote` feeds the sync bar; `landed` is which agent touched each path, independently of it.
                     services.git.remoteState(dir, { branch }),
                     // Attribution only decorates rows; a failure here degrades to none, not a whole-repo error.
@@ -330,6 +337,20 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
             }
             // An unmerged path diffs against HEAD, not the index: it has no stage 0.
             return input.side === "conflicted" ? services.git.conflictedFileDiff(dir, input.path) : services.git.unstagedFileDiff(dir, input.path);
+        }),
+        // The same comparisons for a review reading ahead. A path the guard refuses comes back without a diff rather than
+        // failing the rest; asked for alone, it is refused in words.
+        fileDiffs: i.fileDiffs.handler(async ({ input }) => {
+            const dir = await repoDir(input.repo);
+            return services.perf.track("git.fileDiffs", { files: input.files.length }, async () => {
+                const asks = await Promise.all(
+                    input.files.map(async ({ path, side }): Promise<DiffAsk | undefined> => {
+                        // a refused path is one entry without a diff (above).
+                        return (await guards.diff(dir, path).catch(() => undefined)) === undefined ? undefined : askWorking(path, side);
+                    }),
+                );
+                return services.git.fileDiffs(dir, asks);
+            });
         }),
         // Repo set for the tree affordance and the graph's switcher; `root` is implicit, so this holds only the nested
         // repos (same set as the Changes panel and history scopes).

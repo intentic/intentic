@@ -6,7 +6,7 @@ import type { GitChange } from "@intentic/sandbox-contract/schemas/git/git";
 import { commit, newRepo, sh, tempDir, write } from "../git.testing.js";
 import { changedFiles, changesAgainstBase, changesBetweenRefs, dirtyPathsAcross, MAX_REPO_CHANGES, statusPaths } from "./changes.js";
 import { cherryPick, commitChanges, commitLog, dropCommit, revertCommit } from "./changes-commits.js";
-import { commitFileDiff, conflictedFileDiff, refFileDiff, stagedFileDiff, unstagedFileDiff, workingFileDiff } from "./changes-diff.js";
+import { askAgainstRef, askBetweenRefs, askWorking, commitFileDiff, conflictedFileDiff, fileDiffs, refFileDiff, stagedFileDiff, unstagedFileDiff, workingFileDiff } from "./changes-diff.js";
 import { commitIndex, commitOnly, discardPaths, stageAll, stagePaths, unstagePaths } from "./changes-index.js";
 
 const author = { name: "intentic", email: "agent@intentic.dev" };
@@ -348,6 +348,40 @@ test("an oversized file is a patch of the two sides its row compares, at the fil
     const tip = await commit(dir);
     expect(await refFileDiff(dir, "big.txt", base, tip)).toEqual({ partial: { ...sizes, patch: changed("base", "worktree") } });
     expect(await commitFileDiff(dir, tip, "big.txt")).toEqual({ partial: { ...sizes, patch: changed("base", "worktree") } });
+});
+
+test("several files' diffs read at once are each file's own, a refused or oversized one left without, on every kind of comparison", async () => {
+    const dir = await repo({ "gone.txt": "gone\n", "zażółć 1.txt": "ą\n", "big.txt": big("base") });
+    const base = await sh(dir, "rev-parse", "HEAD");
+    await write(dir, { "a.txt": "two\n", "gone.txt": undefined, "zażółć 1.txt": "ć\n", "big.txt": big("staged") });
+    await sh(dir, "add", "-A");
+    await write(dir, { "a.txt": "three\n", "fresh.txt": "fresh\n" });
+    const asks = [askWorking("a.txt", "staged"), askWorking("a.txt", "unstaged"), undefined, askWorking("big.txt", "staged"), askWorking("gone.txt", "staged"), askWorking("fresh.txt", "unstaged"), askWorking("zażółć 1.txt", "staged")];
+    expect(await fileDiffs(dir, asks)).toEqual({
+        diffs: [
+            { diff: { before: "one\n", after: "two\n" } },
+            { diff: { before: "two\n", after: "three\n" } },
+            {},
+            {},
+            { diff: { before: "gone\n" } },
+            { diff: { after: "fresh\n" } },
+            { diff: { before: "ą\n", after: "ć\n" } },
+        ],
+    });
+    expect(await fileDiffs(dir, [askAgainstRef("a.txt", base)])).toEqual({ diffs: [{ diff: { before: "one\n", after: "three\n" } }] });
+    await sh(dir, "checkout", "-q", "-b", "agent/x");
+    await commit(dir, { "a.txt": "tip\n" });
+    expect(await fileDiffs(dir, [askBetweenRefs("a.txt", base, "agent/x")])).toEqual({ diffs: [{ diff: { before: "one\n", after: "tip\n" } }] });
+});
+
+test("an answer that is full stops early, in the order asked, and always holds the first files", async () => {
+    const dir = await repo();
+    const names = Array.from({ length: 24 }, (_, index) => `f${index}.txt`);
+    await write(dir, Object.fromEntries(names.map((name) => [name, `${name}\n${"x".repeat(400_000)}`])));
+    const { diffs } = await fileDiffs(dir, names.map((name) => askWorking(name, "unstaged")));
+    expect(diffs.length).toBeGreaterThan(0);
+    expect(diffs.length).toBeLessThan(names.length);
+    expect(diffs.map(({ diff }) => diff?.after?.split("\n")[0])).toEqual(names.slice(0, diffs.length));
 });
 
 // Git compares neither: an untracked file is in no tree, and a first commit has no parent to name.

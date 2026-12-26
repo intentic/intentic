@@ -10,14 +10,15 @@ import type {
     RepoChanges,
     RepoTarget,
 } from "@intentic/sandbox-contract/schemas/git/git";
-import type { FileDiff } from "@intentic/sandbox-contract/schemas/history";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { isShared, scopeKey, SHARED_SCOPE, type ViewScope } from "../../app/workspaceScope";
 import { withinScope } from "../../app/projectScope";
 import { queryClient, UNPERSISTED } from "../../lib/queryPersistence";
 import { floorUnlessPushed } from "../../client/sandbox/daemon/runtimePushes";
+import { diffQuery, type DiffSource } from "./ahead/diffReads";
 import { rereadCheckoutAsItsAgentWorks } from "./checkoutReread";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
+import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { PushRefused, refusalSummary } from "../workspace/push/refusalSummary";
 import { sendPush } from "../workspace/push/pushOperation";
@@ -78,25 +79,33 @@ const commitPress = (view: ViewScope): CommitPress | undefined => {
     return run?.state === `running` ? run.progress : undefined;
 };
 
-// One row's diff: `side` is required since a partially staged file has different staged/unstaged content.
-// Goes stale only with the change list (workingReviewKeys invalidates both together) — staleTime is Infinity because
-// only a write can make a diff wrong, not time. Unpersisted: two full file texts.
-const FILE_DIFF_GC_MS = 5 * 60 * 1000;
+// One row's diff: `side` is required since a partially staged file has different staged/unstaged content. Unpersisted:
+// two full file texts. Filed under the row's revision where it says one (ahead/diffReads.ts).
+export interface WorkingRow {
+    readonly repo: string;
+    readonly path: string;
+    readonly side: GitDiffSide;
+    readonly revision?: string | undefined;
+}
 
-export const fileDiffKey = (repo: string, path: string, side: GitDiffSide, view: ViewScope = SHARED_SCOPE): unknown[] => rpcKey(`git.fileDiff`, { repo, path, side, ...(!isShared(view) ? { view } : {}) }, UNPERSISTED);
+export const fileDiffKey = ({ repo, path, side, revision }: WorkingRow, view: ViewScope = SHARED_SCOPE): unknown[] =>
+    rpcKey(`git.fileDiff`, { repo, path, side, ...(!isShared(view) ? { view } : {}) }, UNPERSISTED, ...(revision === undefined ? [] : [revision]));
 
-// Named apart from the fetcher below so a background loader can be handed the query object directly.
-export const fileDiffQuery = (repo: string, path: string, side: GitDiffSide, view: ViewScope = SHARED_SCOPE) => ({
-    queryKey: fileDiffKey(repo, path, side, view),
-    queryFn: (): Promise<FileDiff> => sandboxRpc.git.fileDiff({ repo, path, side }, { context: { gitView: view } }),
-    staleTime: Infinity,
-    gcTime: FILE_DIFF_GC_MS,
-    // No retry: a daemon hiccup during read-ahead would otherwise multiply requests; a failed read simply isn't cached.
-    retry: false as const,
+/** The diffs of the working tree's review, for the panel and the background loader alike. */
+export const workingDiffs = (view: ViewScope = SHARED_SCOPE): DiffSource<WorkingRow> => ({
+    query: (row) =>
+        diffQuery(
+            fileDiffKey(row, view),
+            () => sandboxRpc.git.fileDiff({ repo: row.repo, path: row.path, side: row.side }, { context: { gitView: view } }),
+            row.revision,
+        ),
+    lot: ({ repo }) => repo,
+    // compat(daemon<1.475.0): no route for several diffs in one request; each row is read alone.
+    lots: () =>
+        supportsRoute(`git.fileDiffs`)
+            ? (rows) => sandboxRpc.git.fileDiffs({ repo: rows[0]!.repo, files: rows.map(({ path, side }) => ({ path, side })) }, { context: { gitView: view } })
+            : undefined,
 });
-
-// Wraps the query above in fetchQuery; the panel is the only caller, the loader uses the query object directly.
-const fileDiff = (repo: string, path: string, side: GitDiffSide, view: ViewScope = SHARED_SCOPE): Promise<FileDiff> => queryClient.fetchQuery(fileDiffQuery(repo, path, side, view));
 
 // Named apart from the composable that reads it, so the loader can warm the same cache entry.
 export const changesKey = (view: ViewScope = SHARED_SCOPE): unknown[] => rpcKey(`git.changes`, isShared(view) ? undefined : { view });
@@ -565,7 +574,6 @@ export function useChanges(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {
         arriving,
         error,
         refresh: query.refetch,
-        fileDiff: (repo: string, path: string, side: GitDiffSide) => fileDiff(repo, path, side, toValue(view)),
         commitRepos: (...pressed: CommitPressArgs) => commitRepos(toValue(view), ...pressed),
         discardGroups: (groups: readonly RepoTarget[]) => discardGroups(groups, toValue(view)),
         abortOperation: (repo: string) => abortOperation(repo, toValue(view)),

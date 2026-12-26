@@ -59,6 +59,15 @@ describe(`a warm wish`, () => {
         expect(wish.cached?.()).toBe(true);
     });
 
+    it(`stays warm through an invalidation when its query says its key names one version for good`, async () => {
+        const wish = warmQuery(`w`, `rail`, { queryKey: KEY, queryFn: () => Promise.resolve(`body`), staleTime: `static` });
+        await wish.read();
+
+        await queryClient.invalidateQueries({ queryKey: KEY });
+
+        expect(wish.have()).toBe(true);
+    });
+
     // So the loader can tell an entry let go of to save memory, which it leaves alone, from one gone stale.
     it(`says when the cache has collected its entry, as against holding it stale`, async () => {
         const wish = warmQuery(`w`, `rail`, { queryKey: KEY, queryFn: () => Promise.resolve(`body`) });

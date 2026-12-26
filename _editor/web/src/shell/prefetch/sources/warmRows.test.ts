@@ -1,9 +1,9 @@
-import type { GitChange, RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
+import type { RepoChanges, WorkingChange } from "@intentic/sandbox-contract/schemas/git/git";
 import { warmRows, WARM_LIMIT } from "./warmRows";
 
 /* Read-ahead follows the workspace review's stable source order. */
 
-const change = (path: string): GitChange => ({ path, status: `modified`, additions: 1, deletions: 0 });
+const change = (path: string): WorkingChange => ({ path, status: `modified`, additions: 1, deletions: 0, revision: `rev-${path}` });
 
 const repo = (name: string, sides: Partial<Pick<RepoChanges, "conflicted" | "staged" | "unstaged" | "error">> = {}): RepoChanges => ({
     repo: name,
@@ -20,10 +20,10 @@ describe(`warmRows`, () => {
             repo(`intentic`, { unstaged: [change(`d.ts`)] }),
         ]);
         expect(rows).toEqual([
-            { repo: `root`, path: `c.ts`, side: `conflicted` },
-            { repo: `root`, path: `a.ts`, side: `staged` },
-            { repo: `root`, path: `b.ts`, side: `unstaged` },
-            { repo: `intentic`, path: `d.ts`, side: `unstaged` },
+            { repo: `root`, path: `c.ts`, side: `conflicted`, revision: `rev-c.ts` },
+            { repo: `root`, path: `a.ts`, side: `staged`, revision: `rev-a.ts` },
+            { repo: `root`, path: `b.ts`, side: `unstaged`, revision: `rev-b.ts` },
+            { repo: `intentic`, path: `d.ts`, side: `unstaged`, revision: `rev-d.ts` },
         ]);
     });
 

@@ -14,11 +14,12 @@ export interface WarmRow {
     readonly repo: string;
     readonly path: string;
     readonly side: GitDiffSide;
+    readonly revision: string | undefined;
 }
 
 // Unscannable repos contribute no rows; the panel renders them as their error only.
 export const warmRows = (repos: readonly RepoChanges[], limit: number = WARM_LIMIT): readonly WarmRow[] =>
     repos
         .filter((repo) => repo.error === undefined)
-        .flatMap((repo) => SIDES.flatMap((side) => repo[side].map((change) => ({ repo: repo.repo, path: change.path, side }))))
+        .flatMap((repo) => SIDES.flatMap((side) => repo[side].map((change) => ({ repo: repo.repo, path: change.path, side, revision: change.revision }))))
         .slice(0, limit);

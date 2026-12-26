@@ -32,6 +32,8 @@ export const gitDoors = {
     changes: ({ view } = {}) => inTime(PACE.read, () => inGitView(view, gitChanges)),
     viewChanges: ({ view }) => inTime(PACE.read, () => inGitView(view, gitChanges)),
     fileDiff: ({ view, repo, path }) => inGitView(view, () => pendingDiff(repo, path) ?? fileDiff(repo, path)),
+    fileDiffs: ({ view, repo, files }) =>
+        inGitView(view, () => ({ diffs: files.map(({ path }) => ({ diff: pendingDiff(repo, path) ?? fileDiff(repo, path) })) })),
     branches: ({ view, repo }) => inGitView(view, () => branchList(repo)),
     stage: ({ view, repo, ...target }) => inTime(PACE.move, () => inGitView(view, () => stage(repo, target))),
     unstage: ({ view, repo, ...target }) => inTime(PACE.move, () => inGitView(view, () => unstage(repo, target))),

@@ -48,6 +48,7 @@ import {
     StashRefParamSchema,
 } from "../schemas/git/git-history.js";
 import { IndexRunSchema, IndexRunStartSchema } from "../schemas/git/index-run.js";
+import { FileDiffsSchema, GitFileDiffsSchema } from "../schemas/git/file-diffs.js";
 import { FileDiffSchema } from "../schemas/history.js";
 import { OkSchema } from "../schemas/shared.js";
 import { BranchLandingsQuerySchema, BranchLandingsSchema } from "../schemas/git/branch-landings.js";
@@ -378,6 +379,18 @@ export const gitContract = {
         })
         .input(GitFileDiffQuerySchema)
         .output(FileDiffSchema),
+    // A read, asked by POST for the length of its list, so its floor is a read's.
+    fileDiffs: procedure
+        .route({
+            method: "POST",
+            path: "/git/{repo}/file-diffs",
+            summary: "Several files' committed and working copies",
+            description:
+                "What the single-file call answers, for many files at once, so a review pane can have the diffs ready before somebody opens one. Bounded by size: a file too large to send among others comes back without its diff, and a full answer stops early.",
+        })
+        .meta({ floor: "viewer", control: "read" })
+        .input(GitFileDiffsSchema)
+        .output(FileDiffsSchema),
     status: procedure
         .route({
             method: "GET",

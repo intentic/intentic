@@ -1,4 +1,5 @@
-import { clearWarmSources, leanReadAhead, PLAN_LIMIT, registerWarmSource, warmPlan, type WarmBand, type WarmTask } from "./warmPlan";
+import { leanReadAhead } from "../../workbench/window/lean";
+import { clearWarmSources, PLAN_LIMIT, registerWarmSource, warmPlan, type WarmBand, type WarmTask } from "./warmPlan";
 
 const wish = (key: string, band: WarmBand): WarmTask => ({ key, band, have: () => false, read: () => Promise.resolve() });
 

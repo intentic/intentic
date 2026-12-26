@@ -57,6 +57,7 @@ export const agentsDoors = {
     subagentTranscript: ({ subagentId }) => subagentTranscriptFor(subagentId),
     systemPrompt: () => DEMO_SYSTEM_PROMPT,
     fileDiff: ({ repo, path }) => fileDiff(repo, path),
+    fileDiffs: ({ repo, paths }) => ({ diffs: paths.map((path) => ({ diff: fileDiff(repo, path) })) }),
     rename: ({ id, title }) => agentAnswer(patchAgent(id, { title })),
     seen: ({ id }) => agentAnswer(patchAgent(id, { seenAt: Date.now() })),
     ...draftDoors,

@@ -40,10 +40,10 @@ describe(`the workspace review's wish list`, () => {
         stand(`agents`);
         queryClient.setQueryData(changesKey(), { repos: [{ repo: `root`, conflicted: [], staged: [], unstaged: [{ path: `a.ts` }] }] });
 
-        const [list, row] = changesWarmSource();
+        const [list, rows] = changesWarmSource();
 
-        expect(row?.key).toBe(`diff:root:unstaged:a.ts`);
-        expect(list?.band).toBe(row?.band);
+        expect(rows?.key).toContain(`a.ts`);
+        expect(list?.band).toBe(rows?.band);
     });
 
     it(`skips a repo git could not scan, which has no rows to read`, () => {
@@ -54,6 +54,9 @@ describe(`the workspace review's wish list`, () => {
             ],
         });
 
-        expect(changesWarmSource().map((wish) => wish.key)).toEqual([`changes:list`, `diff:root:staged:b.ts`]);
+        const [list, rows, ...rest] = changesWarmSource();
+        expect(list?.key).toBe(`changes:list`);
+        expect(rows?.key).toContain(`b.ts`);
+        expect(rest).toHaveLength(0);
     });
 });

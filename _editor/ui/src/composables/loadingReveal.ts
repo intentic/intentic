@@ -10,7 +10,9 @@ export const REVEAL_DELAY_MS = 200;
 // Long enough that a revealed outline registers as a state, not a blink.
 export const MINIMUM_HOLD_MS = 400;
 
-export const useLoadingReveal = (loading: Ref<boolean>, subject: Ref<string>): Ref<boolean> => {
+// `hold` is how long a placeholder stays up once shown: 0 where it is the answer's own outline, which the answer can take
+// the place of at any moment without anything blinking.
+export const useLoadingReveal = (loading: Ref<boolean>, subject: Ref<string>, hold: () => number = () => MINIMUM_HOLD_MS): Ref<boolean> => {
     const revealed = ref(false);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let revealedAt = 0;
@@ -41,7 +43,7 @@ export const useLoadingReveal = (loading: Ref<boolean>, subject: Ref<string>): R
             if (!revealed.value) {
                 return;
             }
-            const remaining = MINIMUM_HOLD_MS - (Date.now() - revealedAt);
+            const remaining = hold() - (Date.now() - revealedAt);
             if (remaining <= 0) {
                 revealed.value = false;
                 return;

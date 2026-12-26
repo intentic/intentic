@@ -3,17 +3,18 @@ import { useDevice, useNarrow } from "@intentic/ui";
 import type * as Monaco from "monaco-editor-core";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { useLayout } from "../../../workbench/window/useLayout";
-import { highlightLangFor, lineStat, type CodeAnalysis, type LineStat } from "@intentic/code-read";
+import { lineStat, type CodeAnalysis, type LineStat } from "@intentic/code-read";
 import { requestCodeAnalysis } from "../health/codeAnalysisClient";
 import { landingChange, type ImportSide } from "../health/codeLanding";
 import { followHostSize } from "../files/editorLayout";
-import { bindEditorKey, closeDiffEditor, editorType, useMonaco, watchEditorType } from "../files/useMonaco";
+import { bindEditorKey, closeDiffEditor, diffType, fillDiffEditor, useMonaco, watchEditorType } from "../files/useMonaco";
 import { PATCH_GAP } from "./diffPatch";
+import { diffLang, readsCode } from "./diffReady";
 import { useT } from "@intentic/ui/i18n";
 
 // Diff of one file (before=parent, after=snapshot) via Monaco's diff editor, VSCode's engine: side-by-side with
-// a minimap per pane on desktop, inline on mobile. Read-only, uncontrolled, remounted per file via :key. Comments
-// strip from both sides unless the reader asks (useLayout.showComments via DiffToolbar).
+// a minimap per pane on desktop, inline on mobile. Read-only, remounted per file via :key; a newer version of the file
+// is drawn in place. Comments strip from both sides unless the reader asks (useLayout.showComments via DiffToolbar).
 
 const t = useT();
 
@@ -117,8 +118,8 @@ const markGaps = (pane: Monaco.editor.ICodeEditor, text: string): void => {
 };
 
 const side = async (text: string, source: readonly number[] | undefined): Promise<DisplaySide> => {
-    // Analysis needed to hide comments, or when landing also needs imports; usually served from cache.
-    const analysis = !showComments.value || diffOpen.value !== `top` ? await requestCodeAnalysis(text, stripLang) : undefined;
+    // Usually served from cache: a review readies the likeliest files before they are opened (diffReady.ts).
+    const analysis = readsCode() ? await requestCodeAnalysis(text, stripLang) : undefined;
     if (showComments.value || analysis === undefined) {
         return { text, lineNumbers: gutter(source, undefined), stripped: false, imports: new Set(analysis?.imports ?? []) };
     }
@@ -154,17 +155,19 @@ const render = async (editor: Monaco.editor.IStandaloneDiffEditor): Promise<void
     emit(`stat`, left.stripped && right.stripped && lines === undefined ? lineStat(left.text, right.text) : undefined);
 };
 
-// Lands the reader on a change instead of line 1, per useLayout.diffOpen (first change, first non-import change,
-// or heaviest block; via codeLanding). No-ops on a changeless diff. Call right after `render` fills the models.
-const reveal = async (editor: Monaco.editor.IStandaloneDiffEditor): Promise<void> => {
-    // Monaco diffs in a worker; subscribes before any await, so it can't miss the update render's fill scheduled.
-    const recomputed = new Promise<void>((resolve) => {
+// Monaco diffs in a worker. Asked for before anything is awaited, so it can't miss the update a fill just scheduled.
+const nextDiff = (editor: Monaco.editor.IStandaloneDiffEditor): Promise<void> =>
+    new Promise((resolve) => {
         const subscription = editor.onDidUpdateDiff(() => {
             subscription.dispose();
             resolve();
         });
     });
-    await recomputed;
+
+// Lands the reader on a change instead of line 1, per useLayout.diffOpen (first change, first non-import change,
+// or heaviest block; via codeLanding). No-ops on a changeless diff. Call right after `render` fills the models.
+const reveal = async (editor: Monaco.editor.IStandaloneDiffEditor): Promise<void> => {
+    await nextDiff(editor);
     if (disposed) {
         return; // unmounted (fast file-switch) while the sides were scanned
     }
@@ -183,13 +186,11 @@ const reveal = async (editor: Monaco.editor.IStandaloneDiffEditor): Promise<void
 
 onMounted(async () => {
     const m = await ensureMonaco();
-    // Same call the file viewer uses, so colors match; cap checks the larger side's char count as a byte-size proxy.
-    stripLang = highlightLangFor(path, Math.max(before?.length ?? 0, after?.length ?? 0), after ?? before ?? ``);
+    stripLang = diffLang(path, before, after);
     modelLang = await ensureLanguage(m, stripLang);
     if (disposed || host.value === undefined) {
         return; // unmounted (fast file-switch) while Monaco/grammar loaded
     }
-    const mono = getComputedStyle(document.documentElement).getPropertyValue(`--font-mono`).trim() || `monospace`;
     const editor = m.editor.createDiffEditor(host.value, {
         readOnly: true,
         originalEditable: false,
@@ -209,8 +210,7 @@ onMounted(async () => {
         hideUnchangedRegions: { enabled: lines === undefined, contextLineCount: CONTEXT_LINES, minimumLineCount: 3, revealLineCount: 20 },
         scrollBeyondLastLine: false,
         renderMarginRevertIcon: false,
-        fontFamily: mono,
-        ...editorType(`diff`),
+        ...diffType(),
     });
     diff.value = editor;
     // Laid out to its host as it resizes, held while a resize handle is dragged (editorLayout.ts).
@@ -218,7 +218,7 @@ onMounted(async () => {
     // Empty models first: `render` owns what goes in them, so the toggle and the first paint take one path.
     original = m.editor.createModel(``, modelLang);
     modified = m.editor.createModel(``, modelLang);
-    editor.setModel({ original, modified });
+    fillDiffEditor(editor, { original, modified });
     await render(editor);
     if (disposed) {
         return; // unmounted (fast file-switch) while the sides were stripped
@@ -248,6 +248,23 @@ watch(showComments, async () => {
     await render(diff.value);
     if (wasChangeless) {
         await reveal(diff.value);
+    }
+});
+
+// A newer version of the open file, drawn under the reader: the line at the top of the pane stays there once Monaco has
+// folded the unchanged runs of the new one.
+watch([() => before, () => after, () => lines?.before, () => lines?.after], async () => {
+    const editor = diff.value;
+    if (editor === undefined) {
+        return; // the mount under way draws whichever sides it finds
+    }
+    const pane = editor.getModifiedEditor();
+    const top = pane.getVisibleRanges()[0]?.startLineNumber ?? 1;
+    const past = pane.getScrollTop() - pane.getTopForLineNumber(top);
+    await render(editor);
+    await nextDiff(editor);
+    if (!disposed) {
+        pane.setScrollTop(pane.getTopForLineNumber(top) + past);
     }
 });
 

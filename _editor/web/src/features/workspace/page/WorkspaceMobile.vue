@@ -26,7 +26,7 @@ import { type SidebarPanel, useLayout } from "../../../workbench/window/useLayou
 import { reportOpenPath } from "../../../workbench/presence/usePresence";
 import { useChangesChip, useChangesTab } from "./sidebarParts";
 import { commonestLang } from "../changes/changeRows";
-import { useDiffStat } from "../changes/useDiffStat";
+import { useDiffStat } from "../viewers/useDiffStat";
 import { useChanges } from "../../../models/changes/useChanges";
 import { useUploadQueue } from "../files/upload/useUploadQueue";
 import { useExplorerSearch } from "../search/useExplorerSearch";

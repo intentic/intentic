@@ -3,7 +3,7 @@
 import { AWAIT_SCOPE, joinAwait, type Loaded } from "@intentic/extension-api";
 import { computed, onBeforeUnmount, onMounted, provide, ref, shallowReactive, type VNode, watch } from "vue";
 import { useNow } from "../../composables/useNow.js";
-import { useLoadingReveal } from "../../composables/loadingReveal.js";
+import { MINIMUM_HOLD_MS, useLoadingReveal } from "../../composables/loadingReveal.js";
 import { useT } from "../../i18n/index.js";
 import { formatElapsed } from "../../lib/format.js";
 import { vSkeletonSource } from "../../lib/skeleton/skeletonSource.js";
@@ -35,7 +35,7 @@ const HOLD_BUDGET_MS = 2_500;
 // A wait that ends in a moment says nothing about itself; past this, how long it has run is worth a look.
 const SAY_ELAPSED_AFTER_MS = 5_000;
 
-const { of, imprint, label, room } = defineProps<{
+const { of, imprint, label, room, swift } = defineProps<{
     of: Loaded<T>;
     /**
      * The name the region's look is remembered under, in the sandbox's store. Carry what the region is about when it
@@ -50,6 +50,11 @@ const { of, imprint, label, room } = defineProps<{
      * of the page under it, which otherwise stands in its place for that moment and is then pushed down.
      */
     room?: boolean;
+    /**
+     * Draws the answer the moment it is here, however briefly the placeholder was up. For a region somebody just pressed
+     * for, whose placeholder is its own outline: a held one is then only a wait added to theirs.
+     */
+    swift?: boolean;
 }>();
 
 defineSlots<{
@@ -122,7 +127,7 @@ const remembered = computed(() => imprint !== undefined && imprintOf(imprint) !=
 const covering = computed(() => holding.value && remembered.value && !drawnBare.value);
 const waiting = computed(() => of.state === `waiting` || covering.value);
 const subject = computed(() => imprint ?? ``);
-const revealed = useLoadingReveal(waiting, subject);
+const revealed = useLoadingReveal(waiting, subject, () => (swift ? 0 : MINIMUM_HOLD_MS));
 watch(
     () => holding.value && !covering.value && !revealed.value,
     (bare) => {

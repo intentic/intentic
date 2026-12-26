@@ -12,7 +12,16 @@ const IDLE_MS = 30_000;
 
 const IMMUTABLE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})(?::.+)?$/u;
 
-type Reply = { readonly missing: true } | { readonly missing: false; readonly oid: string; readonly size: number; readonly content?: Buffer };
+type Reply =
+    | { readonly missing: true }
+    | { readonly missing: false; readonly oid: string; readonly type: string; readonly size: number; readonly content?: Buffer };
+
+/** An object's size, and its bytes unless it is over the cap it was asked with. */
+export interface SizedObject {
+    readonly type: string;
+    readonly size: number;
+    readonly content?: Buffer;
+}
 
 // One repository's reader: commands go one at a time, each answered before the next is written.
 class BatchReader {
@@ -45,25 +54,34 @@ class BatchReader {
     }
 
     // Size first, so an object over `maxBytes` is refused before any of it is buffered.
-    read(spec: string, maxBytes: number): Promise<Buffer | undefined> {
+    read(spec: string, maxBytes: number): Promise<SizedObject | undefined> {
         return this.serially(async () => {
             clearTimeout(this.idle);
             try {
                 const info = await this.command(`info ${spec}`, false);
-                if (info.missing || info.size > maxBytes) {
+                if (info.missing) {
                     return undefined;
                 }
+                const { type, size } = info;
+                if (size > maxBytes) {
+                    return { type, size };
+                }
                 const contents = await this.command(`contents ${info.oid}`, true);
-                return contents.missing ? undefined : contents.content;
+                return contents.missing || contents.content === undefined ? undefined : { type, size, content: contents.content };
             } finally {
                 this.idle = setTimeout(() => {
-                    // Before the exit is seen, so a read in between starts a reader rather than writing to a closed one.
-                    this.ended = true;
-                    this.child.stdin.end();
+                    this.close();
                 }, IDLE_MS);
                 this.idle.unref();
             }
         });
+    }
+
+    close(): void {
+        clearTimeout(this.idle);
+        // Before the exit is seen, so a read in between starts a reader rather than writing to a closed one.
+        this.ended = true;
+        this.child.stdin.end();
     }
 
     private command(line: string, contents: boolean): Promise<Reply> {
@@ -91,10 +109,10 @@ class BatchReader {
             this.answer(newline + 1, { missing: true });
             return;
         }
-        const [oid = "", , size = "0"] = header.split(" ");
+        const [oid = "", type = "", size = "0"] = header.split(" ");
         const bytes = Number(size);
         if (!waiting.contents) {
-            this.answer(newline + 1, { missing: false, oid, size: bytes });
+            this.answer(newline + 1, { missing: false, oid, type, size: bytes });
             return;
         }
         if (this.buffered.length < newline + 1 + bytes + 1) {
@@ -102,7 +120,7 @@ class BatchReader {
         }
         // Copied out, since a view would pin every chunk it was cut from.
         const content = Buffer.from(this.buffered.subarray(newline + 1, newline + 1 + bytes));
-        this.answer(newline + 1 + bytes + 1, { missing: false, oid, size: bytes, content });
+        this.answer(newline + 1 + bytes + 1, { missing: false, oid, type, size: bytes, content });
     }
 
     // Hands the waiting command its reply, which took `used` bytes off the front.
@@ -116,21 +134,51 @@ class BatchReader {
 
 const readers = new Map<string, BatchReader>();
 
+// The repository's long-lived reader, started by the first read that needs it.
+const residentReader = (dir: string): BatchReader => {
+    const standing = readers.get(dir);
+    if (standing !== undefined && !standing.ended) {
+        return standing;
+    }
+    const reader = new BatchReader(dir, (ended) => {
+        if (readers.get(dir) === ended) {
+            readers.delete(dir);
+        }
+    });
+    readers.set(dir, reader);
+    return reader;
+};
+
 // The object at `spec` in the repository at `dir`, or undefined when it is missing or larger than `maxBytes`.
 export const readObject = async (dir: string, spec: string, maxBytes: number): Promise<Buffer | undefined> => {
     if (!IMMUTABLE.test(spec)) {
         // an object git cannot produce reads as missing, which is this reader's contract.
         return gitBytes(dir, ["cat-file", "-p", spec], maxBytes).catch(() => undefined);
     }
-    let reader = readers.get(dir);
-    if (reader === undefined || reader.ended) {
-        reader = new BatchReader(dir, (ended) => {
-            if (readers.get(dir) === ended) {
-                readers.delete(dir);
-            }
-        });
-        readers.set(dir, reader);
-    }
     // an object git cannot produce reads as missing, which is this reader's contract.
-    return reader.read(spec, maxBytes).catch(() => undefined);
+    return (await residentReader(dir).read(spec, maxBytes).catch(() => undefined))?.content;
+};
+
+/** Reads objects by any spec for as long as one request lasts, an index entry or a branch's file among them. */
+export type ObjectReads = (spec: string, maxBytes: number) => Promise<SizedObject | undefined>;
+
+// One request's reads. A name that never moves goes to the resident reader; any other to a reader started for this
+// request and ended with it, so it is answered from the index and refs as they stand now, at one process however many
+// files the request is about.
+export const withObjectReads = async <T>(dir: string, run: (read: ObjectReads) => Promise<T>): Promise<T> => {
+    let own: BatchReader | undefined;
+    try {
+        return await run(async (spec, maxBytes) => {
+            // The protocol is a line a command, so a path holding a newline has no spelling in it.
+            if (spec.includes("\n")) {
+                const content = await gitBytes(dir, ["cat-file", "blob", spec], maxBytes).catch(() => undefined);
+                return content === undefined ? undefined : { type: "blob", size: content.length, content };
+            }
+            // an object git cannot produce reads as missing, which is this reader's contract.
+            const reader = IMMUTABLE.test(spec) ? residentReader(dir) : (own ??= new BatchReader(dir, () => undefined));
+            return reader.read(spec, maxBytes).catch(() => undefined);
+        });
+    } finally {
+        own?.close();
+    }
 };

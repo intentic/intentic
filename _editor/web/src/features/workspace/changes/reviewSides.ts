@@ -1,4 +1,4 @@
-import type { GitChange, GitDiffSide, RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
+import type { GitChange, GitDiffSide, RepoChanges, WorkingChange } from "@intentic/sandbox-contract/schemas/git/git";
 import { listedUnstaged } from "../../../models/workspace/changes/scratchFolders";
 
 // Sides in git's order (conflicts block everything, then staged, then unstaged); an empty section renders
@@ -9,7 +9,7 @@ import { listedUnstaged } from "../../../models/workspace/changes/scratchFolders
 export interface SideView {
     readonly side: GitDiffSide;
     readonly label: string;
-    readonly changes: readonly GitChange[];
+    readonly changes: readonly WorkingChange[];
 }
 
 // `t` is the panel's own, so a language switch relabels the sides with the rest of it.

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { workspaceView, scopeKey, scopeFields } from "../../../app/workspaceScope";
 import { DISCARDABLE_SIDES, discardOutcome, scopedPaths } from "@intentic/sandbox-contract/schemas/git/git-scope";
-import type { GitChange, GitDiffSide, RepoChanges, RepoTarget, ScratchPath } from "@intentic/sandbox-contract/schemas/git/git";
+import type { GitChange, GitDiffSide, RepoChanges, RepoTarget, ScratchPath, WorkingChange } from "@intentic/sandbox-contract/schemas/git/git";
 import type { LandedMessage, LandedMessageDraft } from "@intentic/sandbox-contract/schemas/agents";
 import {
     type ActionItem,
@@ -30,7 +30,7 @@ import { useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTab
 import { computed, nextTick, ref, watch } from "vue";
 import ProviderLogo from "../../../parts/providers/ProviderLogo.vue";
 import HoverCard from "../../chat/tabs/HoverCard.vue";
-import ReviewStat from "./ReviewStat.vue";
+import ReviewStat from "../../../parts/workspace/ReviewStat.vue";
 import CommitField from "./commit/CommitField.vue";
 import IndexRunLine from "./commit/IndexRunLine.vue";
 import IndexRunPrompt from "./commit/IndexRunPrompt.vue";
@@ -69,7 +69,9 @@ import { vSelectionBlade } from "../../../models/fleet/board/selectionBlade";
 import { diffRawUrls } from "../../../models/workspace/changes/diffRaw";
 import { repoOfPath, turnWrites } from "../../../models/workspace/files/liveWrites";
 import { syncable, syncTarget } from "../../../models/workspace/push/outgoingWork";
-import { type ActionFailure, COMMIT_SCOPE, type PressFace, useChanges } from "../../../models/changes/useChanges";
+import { type ActionFailure, COMMIT_SCOPE, type PressFace, useChanges, workingDiffs } from "../../../models/changes/useChanges";
+import { diffInHand, lastDiff, readDiff } from "../../../models/changes/ahead/diffReads";
+import { useReviewAhead } from "../viewers/useReviewAhead";
 import { operationFix, unreadableFix } from "../../../models/changes/gitFixes";
 import { justCommittedIn } from "../../../models/changes/justCommitted";
 import FixWithAgent from "../../../parts/fleet/FixWithAgent.vue";
@@ -380,7 +382,7 @@ const { modulesOf } = useModules();
 
 // Built once per review, not per call — a per-row pass would be quadratic on up to 500 rows a repo. Shares
 // changeModules' `moduleView` with the agent review, so the two lists can't disagree about the same change set.
-type SectionView = ModuleView<ModuleGroup<GitChange>>;
+type SectionView = ModuleView<ModuleGroup<WorkingChange>>;
 const sectionViews = computed<ReadonlyMap<string, SectionView>>(() => {
     const views = new Map<string, SectionView>();
     for (const repo of scannable.value) {
@@ -425,10 +427,13 @@ const rowGlyph = (tone: `muted` | `subtle` = `muted`, ...classes: string[]): str
 const GLYPH_GAP = `w-5 shrink-0 max-md:w-10`;
 const GLYPH_ICON = `text-2xs max-md:text-sm`;
 
+// The diffs behind these rows, read while the list is on screen (useReviewAhead), so a press mostly finds its file here.
+const diffs = computed(() => workingDiffs(workspaceView.value));
+
 // Opens the row's own diff (side included in the key, so a partially staged file gets two tabs, not one
-// replacing the other). Opens on the click, not the fetched answer: the row already has everything the tab needs to
-// render.
-const openDiff = (repo: string, side: GitDiffSide, change: GitChange, mode: OpenMode): void => {
+// replacing the other). Opens on the click, not the fetched answer: with the diff as it stands when that is in hand, with
+// the last version read of it while the current one is on its way, and otherwise as the row alone.
+const openDiff = (repo: string, side: GitDiffSide, change: WorkingChange, mode: OpenMode): void => {
     const tab = {
         key: `working:${scopeKey(workspaceView.value)}:${repo}:${side}`,
         scope: repo,
@@ -439,13 +444,15 @@ const openDiff = (repo: string, side: GitDiffSide, change: GitChange, mode: Open
         deletions: change.deletions,
         ...diffRawUrls({ source: `working`, repo, side, view: scopeFields(workspaceView.value) }, change.path, change.status),
     };
-    emit(`open-diff`, { ...tab, pending: true }, mode);
-    void changes.fileDiff(repo, change.path, side).then((body) => fillDiff({ ...tab, ...body }));
+    const query = diffs.value.query(diffRow(repo, side, change));
+    const held = diffInHand(query);
+    emit(`open-diff`, { ...tab, ...(held ?? lastDiff(query) ?? { pending: true }) }, mode);
+    if (held === undefined) {
+        void readDiff(query).then((body) => fillDiff({ ...tab, ...body }));
+    }
 };
 
-// Prefetching is the app's own background loader now, not this panel's mount — it used to only start warming
-// rows once this view opened. Every ±count here is the code-only reading the daemon computes with the list, final the
-// moment it's drawn.
+// Every ±count here is the code-only reading the daemon computes with the list, final the moment it's drawn.
 
 // Scale for the size rail: the biggest addition among rows actually shown, narrowed by the origin filter.
 // A folded repo still counts — folding hides rows, it doesn't rescale everyone else's rail.
@@ -464,24 +471,48 @@ const heaviest = computed(() => {
 });
 
 
+// A row with what reading its diff ahead goes by: its version, and how much of it changed.
+interface DiffRow extends Row {
+    readonly revision: string | undefined;
+    readonly added: number;
+}
+const diffRow = (repo: string, side: GitDiffSide, change: WorkingChange): DiffRow => ({
+    repo,
+    side,
+    path: change.path,
+    revision: change.revision,
+    added: addedIn(readingOfRow(change)),
+});
+
 // Flattens the module buckets into a plain row list, since a range selection drags across headings as if they weren't
 // there.
-const rowsOn = (repo: string, side: GitDiffSide): readonly Row[] =>
-    viewOf(repo, side).buckets.flatMap((bucket) => bucket.rows.map((change) => ({ repo, side, path: change.path })));
+const rowsOn = (repo: string, side: GitDiffSide): readonly DiffRow[] =>
+    viewOf(repo, side).buckets.flatMap((bucket) => bucket.rows.map((change) => diffRow(repo, side, change)));
 
 // Every row in render order (a collapsed repo contributes none), so shift-click ranges like a flat list.
 // Read through `viewOf`, since module grouping reorders a side — ranging against git's own order would select the wrong
 // rows.
-const visibleRows = computed<readonly Row[]>(() =>
+const visibleRows = computed<readonly DiffRow[]>(() =>
     dirty.value.flatMap((repo) => (collapsed.value.has(repo.repo) ? [] : sidesOf(repo).flatMap((section) => rowsOn(repo.repo, section.side)))),
 );
 
 const selected = ref<ReadonlySet<string>>(new Set());
 // Where a shift-range measures from: the last row the user deliberately touched.
 const anchor = ref<string | undefined>(undefined);
+
+const { near, away } = useReviewAhead({
+    rows: () => visibleRows.value,
+    open: () => {
+        const at = visibleRows.value.findIndex((row) => rowKey(row) === anchor.value);
+        return at === -1 ? undefined : at;
+    },
+    weight: ({ added }) => added,
+    path: ({ path }) => path,
+    source: () => diffs.value,
+});
 const isSelected = (row: Row): boolean => selected.value.has(rowKey(row));
 
-const clickRow = (row: Row, change: GitChange, event: MouseEvent): void => {
+const clickRow = (row: Row, change: WorkingChange, event: MouseEvent): void => {
     const key = rowKey(row);
     const keys = visibleRows.value.map(rowKey);
     const intent = clickIntent(event, anchor.value !== undefined && keys.includes(anchor.value));
@@ -797,7 +828,7 @@ const stageSide = (repo: RepoChanges, side: GitDiffSide): Promise<void> => chang
 // to that row, inside a multi-selection keeps it, and the verbs then act on the whole selection.
 const panelEl = ref<HTMLElement>();
 const rowMenu = ref<{ show: (event: Event) => void }>();
-const menuRow = ref<{ row: Row; change: GitChange } | undefined>(undefined);
+const menuRow = ref<{ row: Row; change: WorkingChange } | undefined>(undefined);
 const home = useHome();
 const { say } = useNotifications();
 
@@ -844,7 +875,7 @@ const rowMenuItems = computed<MenuItem[]>(() => {
         },
     });
 });
-const openRowMenu = (event: MouseEvent, row: Row, change: GitChange): void => {
+const openRowMenu = (event: MouseEvent, row: Row, change: WorkingChange): void => {
     event.preventDefault();
     if (mobile.value) {
         return; // Android asks for a context menu during the hold that opens the row's sheet.
@@ -877,7 +908,7 @@ const raiseSheet = (event: Event, shown: PhoneSheet): void => {
         sheetOpen.value = true;
     }
 };
-const holdRow = (event: Event, repo: RepoChanges, row: Row, change: GitChange): void => {
+const holdRow = (event: Event, repo: RepoChanges, row: Row, change: WorkingChange): void => {
     const verb = rowVerb(row.repo, row.side, change);
     const origins = originsOf(repo, change);
     raiseSheet(event, {
@@ -1172,7 +1203,7 @@ const moduleIndent = (repo: RepoChanges): string => (sidesSplit(repo) ? `pl-9` :
 
 // The same fold as `soleSide`, one level down: a section whose rows are all in one module states it on the
 // section's own row instead of a heading over a single row. Only where there's a section row to fold into.
-const soleBucket = (repo: string, side: GitDiffSide): ModuleGroup<GitChange> | undefined => {
+const soleBucket = (repo: string, side: GitDiffSide): ModuleGroup<WorkingChange> | undefined => {
     const view = viewOf(repo, side);
     return view.named && view.buckets.length === 1 ? view.buckets[0] : undefined;
 };
@@ -1676,6 +1707,9 @@ defineExpose({
                                         <div
                                             class="ui-row-select group/file flex items-stretch gap-1 rounded pr-1"
                                             :data-row="rowKey({ repo: group.repo, side: section.side, path: change.path })"
+                                            @pointerenter="near(diffRow(group.repo, section.side, change))"
+                                            @pointerleave="away()"
+                                            @focusin="near(diffRow(group.repo, section.side, change))"
                                             @contextmenu="openRowMenu($event, { repo: group.repo, side: section.side, path: change.path }, change)"
                                             :class="{ 'ui-row-select-on': isSelected({ repo: group.repo, side: section.side, path: change.path }) }"
                                         >

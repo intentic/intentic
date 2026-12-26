@@ -2,7 +2,7 @@
 import { isGeneratedPath } from "@intentic/sandbox-contract/text/path-refs";
 import { computed } from "vue";
 import { sumCode, sumShown } from "../../../models/workspace/changes/changeWeight";
-import ReviewStat from "../../workspace/changes/ReviewStat.vue";
+import ReviewStat from "../../../parts/workspace/ReviewStat.vue";
 import type { AgentReviewFile } from "./useAgentChanges";
 
 // A whole review's totals: its size as git counts it (ReviewStat's `whole`), generated files left out, the number the

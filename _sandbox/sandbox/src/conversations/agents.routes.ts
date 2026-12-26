@@ -20,6 +20,7 @@ import { deliverToListenerChannel } from "../extensions/listener/listener-delive
 import { conversationLines, evidenceOf, matchLines } from "../sessions/search/transcript-search.js";
 import { resolveRealWithin, resolveWithin } from "../workspace/files/workspace-files-paths.js";
 import { copyIntoMain, ignoredSkipOf, namedIgnoredOutputs } from "../git/changes/ignored-outputs.js";
+import { askAgainstRef, askBetweenRefs } from "../git/changes/changes-diff.js";
 import { anchorOf } from "./land/agent-changes.js";
 import { historyOf, liveConflicts } from "./land/review/review.js";
 import { createReviewReader } from "./land/review/review-cache.js";
@@ -56,6 +57,31 @@ export const createAgentsRoutes = (services: Services) => {
     const i = implement(agentsContract).$context<OrpcContext>();
     // How each route reaches a conversation, its words or only its work (agent-lookups.ts).
     const { entryFor, workEntryFor, isolatedEntryOf, framed } = agentLookups(services, refuseUnlessHome);
+    // Where a conversation's file diffs in one repository are read from: its checkout against the anchor its list is
+    // counted from, or, once that checkout is retired, two refs of main's (`tip` set), the same seam as `diff`. `admits`
+    // is the floor a path stands on either way.
+    const diffReads = async (id: string, repo: string, context: OrpcContext) => {
+        const entry = isolatedEntryOf(id, context);
+        const composed = entry.placement.repos.find((held) => held.repo === repo);
+        if (composed === undefined) {
+            throw new ORPCError("NOT_FOUND", { message: "repo not in this agent's composition" });
+        }
+        const main = services.agentWorktrees.mainDir(repo);
+        const { branch } = entry.placement;
+        if (!(await services.agentWorktrees.attached(entry.id, repo))) {
+            const anchor = await anchorOf(entry.placement, main, main, branch, undefined, composed.base);
+            return { dir: main, anchor, tip: branch, admits: async (path: string) => resolveWithin(main, path) !== undefined };
+        }
+        const dir = services.agentWorktrees.worktreeDir(entry.id, repo);
+        return {
+            dir,
+            anchor: await anchorOf(entry.placement, dir, main, branch, undefined, composed.base),
+            tip: undefined,
+            // As it really lands, not only as spelled: the agent writes its checkout, and a folder link it left there
+            // would otherwise lead the read of the working side out of it. A link at the name is shown as its own text.
+            admits: async (path: string) => (await resolveRealWithin(dir, path, { entry: true })) !== undefined,
+        };
+    };
     // Every tab and panel showing a conversation asks for its review at once; one reading under way serves them all.
     const reviewsUnderway = new Map<string, Promise<AgentChanges>>();
     const readReview = createReviewReader(services);
@@ -365,27 +391,22 @@ export const createAgentsRoutes = (services: Services) => {
         // Diffs from the same cumulative anchor as the list above, so a file can't drop out of its own row when it
         // lands, and another agent's synced-in work can't appear as this one's.
         fileDiff: i.fileDiff.handler(async ({ input, context }) => {
-            const entry = isolatedEntryOf(input.id, context);
-            const composed = entry.placement.repos.find((repo) => repo.repo === input.repo);
-            if (composed === undefined) {
-                throw new ORPCError("NOT_FOUND", { message: "repo not in this agent's composition" });
-            }
-            const main = services.agentWorktrees.mainDir(input.repo);
-            // Retired checkout: both sides are blobs from main, same seam as `diff`; the guard still runs.
-            if (!(await services.agentWorktrees.attached(entry.id, input.repo))) {
-                if (resolveWithin(main, input.path) === undefined) {
-                    throw new ORPCError("BAD_REQUEST", { message: "invalid path" });
-                }
-                const anchor = await anchorOf(entry.placement, main, main, entry.placement.branch, undefined, composed.base);
-                return services.git.refFileDiff(main, input.path, anchor, entry.placement.branch);
-            }
-            const dir = services.agentWorktrees.worktreeDir(entry.id, input.repo);
-            // As it really lands, not only as spelled: the agent writes its checkout, and a folder link it left there
-            // would otherwise lead the read of the working side out of it. A link at the name is shown as its own text.
-            if ((await resolveRealWithin(dir, input.path, { entry: true })) === undefined) {
+            const reads = await diffReads(input.id, input.repo, context);
+            if (!(await reads.admits(input.path))) {
                 throw new ORPCError("BAD_REQUEST", { message: "invalid path" });
             }
-            return services.git.fileDiff(dir, input.path, await anchorOf(entry.placement, dir, main, entry.placement.branch, undefined, composed.base));
+            return reads.tip === undefined
+                ? services.git.fileDiff(reads.dir, input.path, reads.anchor)
+                : services.git.refFileDiff(reads.dir, input.path, reads.anchor, reads.tip);
+        }),
+        // The same comparisons for a review reading ahead: where they are read from is found once for the lot. A path that
+        // is refused comes back without a diff rather than failing the rest.
+        fileDiffs: i.fileDiffs.handler(async ({ input, context }) => {
+            const { dir, anchor, tip, admits } = await diffReads(input.id, input.repo, context);
+            const asks = await Promise.all(
+                input.paths.map(async (path) => ((await admits(path)) ? (tip === undefined ? askAgainstRef(path, anchor) : askBetweenRefs(path, anchor, tip)) : undefined)),
+            );
+            return services.git.fileDiffs(dir, asks);
         }),
         // Copied beside git, never staged: the main tree gets the file at the same path and the index never hears of it.
         // Each path is judged now, not as the review drew it: one that leaves the repository is a bad request, and one

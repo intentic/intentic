@@ -21,16 +21,15 @@ import {
 import type { Loaded } from "@intentic/extension-api";
 import { isTestPath } from "@intentic/sandbox-contract/text/path-refs";
 import type { WorkspaceModule } from "@intentic/sandbox-contract/schemas/git/git";
-import type { FileDiff } from "@intentic/sandbox-contract/schemas/history";
 import type { LineStat } from "@intentic/code-read";
 import { computed, nextTick, ref, type Ref, useTemplateRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useOwnBar } from "../../../app/environments/nativeBar";
 import { here, page } from "../../../lib/routes/links";
-import ReviewStat from "../../workspace/changes/ReviewStat.vue";
+import ReviewStat from "../../../parts/workspace/ReviewStat.vue";
 import { boxNameOf, openInSandbox } from "../../../models/fleet/fleetScope";
 import { CONFLICT_ICON, reasonCopy } from "../../../models/conversations/review/conflictResolution";
-import { AGENT_FILE_DIFF_OPTIONS, agentFileDiffKey, type AgentReviewFile, readAgentFileDiff, useAgentChanges } from "./useAgentChanges";
+import { type AgentDiffRow, agentDiffs, type AgentReviewFile, useAgentChanges } from "./useAgentChanges";
 import { useAgentHistory } from "../fleet/useAgentHistory";
 import { documentsAt } from "../../../workbench/views/documentRegistry";
 import { GIT_TAB } from "../../../models/workspace/tabs/directoryTabs";
@@ -40,6 +39,10 @@ import { defaultReviewListWidth, MAX_REVIEW_LIST_WIDTH, MIN_REVIEW_LIST_WIDTH, u
 import { toAppPx, toScreenPx, uiLength } from "../../../workbench/window/uiScale";
 import { diffRawUrls } from "../../../models/workspace/changes/diffRaw";
 import { useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTabs";
+import { lastDiff, waitForNoLot } from "../../../models/changes/ahead/diffReads";
+import { diffPaneKey } from "../../workspace/viewers/diffPaneKey";
+import { useEditorFor } from "../../workspace/viewers/diffReady";
+import { useReviewAhead } from "../../workspace/viewers/useReviewAhead";
 import DiffToolbar from "../../workspace/viewers/DiffToolbar.vue";
 import FileDiffPane from "../../workspace/viewers/FileDiffPane.vue";
 import { EMPTY_MODULE_VIEW, moduleView, type ModuleGroup, type ModuleView } from "../../../models/workspace/changes/changeModules";
@@ -552,38 +555,50 @@ const markLabel = (file: AgentReviewFile): string =>
 const tickIcon = (file: AgentReviewFile): `check-square` | `refresh` | `square` => (isViewed(file) ? `check-square` : isChanged(file) ? `refresh` : `square`);
 
 // The diff.
-// Shares its cache key with the background loader (AGENT_FILE_DIFF_OPTIONS), so a warmed row paints without a
-// re-read. Keyed by selection too, so a slow earlier fetch can't land on the file now chosen.
+const diffs = agentDiffs(agentId, at);
+const diffRow = (file: AgentReviewFile): AgentDiffRow & { readonly added: number } => ({
+    repo: file.repo,
+    path: file.change.path,
+    revision: file.change.revision,
+    added: addedIn(readingOfRow(file)),
+});
+// The read of the file picked; of nothing with none picked, which is never asked.
+const picked = computed(() => diffs.query(selected.value === undefined ? { repo: ``, path: `` } : diffRow(selected.value)));
 const { query: diffQuery, loaded: diffRead } = useSandboxQuery(
     {
-        queryKey: computed(() => agentFileDiffKey(agentId, selected.value?.repo ?? ``, selected.value?.change.path ?? ``, at)),
-        queryFn: () => readAgentFileDiff(agentId, selected.value!.repo, selected.value!.change.path, at),
+        queryKey: computed(() => picked.value.queryKey),
+        queryFn: () => picked.value.queryFn(),
+        staleTime: computed(() => picked.value.staleTime),
+        gcTime: computed(() => picked.value.gcTime),
+        retry: false,
         enabled: computed(() => selected.value !== undefined),
-        ...AGENT_FILE_DIFF_OPTIONS,
+        // This file as it last stood, while the version its row names is read. A new function with every key, since
+        // vue-query hands an answer already kept on to the next key while the function is the same one.
+        placeholderData: computed(() => {
+            const query = picked.value;
+            return () => lastDiff(query);
+        }),
     },
     () => at,
 );
+watch(picked, waitForNoLot, { immediate: true });
+useEditorFor(() => selected.value?.change.path);
 const diff = computed(() => diffQuery.data.value);
-// Monaco is uncontrolled, so a genuinely different file must remount, not re-render. vue-query keeps `diff` the
-// same object across a no-op refetch, so that identity (numbered only because :key needs a string) is what
-// distinguishes files.
-const diffIds = new WeakMap<FileDiff, number>();
-let diffSeq = 0;
-const diffKey = computed(() => {
-    const body = diff.value;
-    if (body === undefined) {
-        return ``;
-    }
-    let id = diffIds.get(body);
-    if (id === undefined) {
-        diffIds.set(body, (id = ++diffSeq));
-    }
-    return `${selectedKey.value ?? ``}:${id}`;
-});
+const diffKey = computed(() =>
+    diff.value === undefined || selected.value === undefined ? `` : diffPaneKey(selected.value.key, selected.value.change.path, diff.value),
+);
 
-// Reading ahead now happens in the app's background loader (composables/prefetch), not this panel, so a review
-// opens with rows already warm instead of paying a round trip on the first click. Per-file counts come from the
-// same read (useAgentChanges' readAgentFileDiff), so there's no separate walk or limit to be past.
+// Every other file's, read while the list is on screen, so the next one picked is mostly here already.
+const { near, away } = useReviewAhead({
+    rows: () => visibleRows.value.map(diffRow),
+    open: () => {
+        const index = visibleRows.value.findIndex((file) => file.key === selectedKey.value);
+        return index === -1 ? undefined : index;
+    },
+    weight: ({ added }) => added,
+    path: ({ path }) => path,
+    source: () => diffs,
+});
 
 // Binary sides' locations, from the row's status letter: a binary diff has no content to infer them from.
 const rawSides = computed(() =>
@@ -788,6 +803,9 @@ const seamWidth = computed<number>({
                                             :key="file.key"
                                             :ref="(el) => setRowEl(file.key, el)"
                                             class="ui-row-select group/file flex items-center max-md:pr-1"
+                                            @pointerenter="near(diffRow(file))"
+                                            @pointerleave="away()"
+                                            @focusin="near(diffRow(file))"
                                             :class="[
                                                 // The kit's pick, as the workspace's Changes list marks its row: glyph and name inked, no fill.
                                                 file.key === selectedKey ? 'ui-row-select-on' : '',
@@ -1018,6 +1036,7 @@ const seamWidth = computed<number>({
                         <div class="min-h-0 flex-1">
                             <Await
                                 :of="diffRead"
+                                swift
                                 :imprint="`agents.review.diff:${at ?? ``}:${agentId}:${selected.change.path}`"
                                 :label="t(`workspace.diffSkeleton.readingFile`)"
                             >

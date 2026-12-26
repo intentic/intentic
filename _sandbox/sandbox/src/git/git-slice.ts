@@ -1,3 +1,4 @@
+import type { FileDiffs } from "@intentic/sandbox-contract/schemas/git/file-diffs";
 import type { FileDiff } from "@intentic/sandbox-contract/schemas/history";
 import type { GitBranch, GitChange, GitRemoteBranch, GitRemoteState, ScratchPath } from "@intentic/sandbox-contract/schemas/git/git";
 import type { GitCommit, GitPublishFileResult, StashEntry } from "@intentic/sandbox-contract/schemas/git/git-history";
@@ -36,7 +37,7 @@ import {
     resetTo,
     revertCommit,
 } from "./changes/changes-commits.js";
-import { commitFileDiff, conflictedFileDiff, refFileDiff, stagedFileDiff, unstagedFileDiff, workingFileDiff } from "./changes/changes-diff.js";
+import { commitFileDiff, conflictedFileDiff, type DiffAsk, fileDiffs, refFileDiff, stagedFileDiff, unstagedFileDiff, workingFileDiff } from "./changes/changes-diff.js";
 import { commitIndex, commitOnly, discardPaths, stageAll, stagePaths, unstagePaths } from "./changes/changes-index.js";
 import { type IndexEntries, indexEntries, writeIndexEntries } from "./changes/chip-staging.js";
 import { type ScratchScope, scratchOf } from "./changes/scratch.js";
@@ -133,6 +134,8 @@ export interface GitSlice {
         readonly conflictedFileDiff: (dir: string, path: string) => Promise<FileDiff>;
         readonly fileDiff: (dir: string, path: string, ref: string) => Promise<FileDiff>;
         readonly refFileDiff: (dir: string, path: string, base: string, tip: string) => Promise<FileDiff>;
+        // Several files' diffs in one read, each ask naming its own comparison; undefined is a file its route refused.
+        readonly fileDiffs: (dir: string, asks: readonly (DiffAsk | undefined)[]) => Promise<FileDiffs>;
         // Git-history graph, read-only: one repo's commit log across all refs, lazy per-commit detail on request.
         readonly commitLog: (dir: string, limit: number, skip?: number) => Promise<{ branch?: string; commits: GitCommit[]; hasMore: boolean }>;
         // What one repo contributes to an AI commit message: recent subjects, file list, and the diff to be recorded.
@@ -263,6 +266,7 @@ const gitVerbs = (whole: CompositionCore["whole"]): GitSlice["git"] => ({
     conflictedFileDiff,
     fileDiff: workingFileDiff,
     refFileDiff,
+    fileDiffs,
     commitLog,
     operationInProgress,
     abortOperation,

@@ -9,7 +9,7 @@ import type { CommitResult, GitChanges } from "@intentic/sandbox-contract/schema
 import type { IndexRun, IndexRunHold, IndexRunStart } from "@intentic/sandbox-contract/schemas/git/index-run";
 import type { QueueCommit, QueuedCommit, QueueLandingCommit } from "@intentic/sandbox-contract/schemas/git/queued-commit";
 import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
-import { resetSandboxScope } from "@intentic/extension-api";
+import { type DiffPayload, resetSandboxScope } from "@intentic/extension-api";
 import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
@@ -17,6 +17,7 @@ import { type App, createApp, h, nextTick, ref } from "vue";
 import { workspaceView } from "../../../app/workspaceScope";
 import { queryClient } from "../../../lib/queryPersistence";
 import { rpcKey } from "../../../lib/queryKeys";
+import type { FileDiffs, GitFileDiffs } from "@intentic/sandbox-contract/schemas/git/file-diffs";
 import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
 import { router } from "../../../router";
 import { signalConnection } from "../../../client/sandbox/useSandbox";
@@ -35,6 +36,8 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 // other read decides anything here.
 const held: ((response: GitChanges) => void)[] = [];
 const changes = jest.fn(() => new Promise<GitChanges>((resolve) => held.push(resolve)));
+// The diffs the panel reads while its list is on screen: every file asked for, each with its own path as its text.
+const fileDiffs = jest.fn(async ({ files }: GitFileDiffs): Promise<FileDiffs> => ({ diffs: files.map(({ path }) => ({ diff: { after: path } })) }));
 // The index moves a FROM chip makes; answered at once, since what matters is which scope each one names.
 const stage = jest.fn(() => Promise.resolve({ ok: true as const }));
 const unstage = jest.fn(() => Promise.resolve({ ok: true as const }));
@@ -79,7 +82,7 @@ const backupNow = ({ repo }: { readonly repo?: string }): Promise<never> =>
 const realSandboxRpc = { ...actualSandboxRpc };
 jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     ...realSandboxRpc,
-    sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, stage, unstage, discard, indexRunStart, indexRunState, queueCommit, queueLandingCommit, queuedCommits, dropQueuedCommit, backup, backupNow } }),
+    sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, fileDiffs, stage, unstage, discard, indexRunStart, indexRunState, queueCommit, queueLandingCommit, queuedCommits, dropQueuedCommit, backup, backupNow } }),
 }));
 
 const { default: ReviewPanel } = await import("./ReviewPanel.vue");
@@ -87,6 +90,8 @@ const { default: ReviewPanel } = await import("./ReviewPanel.vue");
 let app: App | undefined;
 // The panel mounts behind a v-if in the workspace view; leaving the view takes it away while the app stays.
 const panelShown = ref(true);
+// What the panel asked the workspace to open, a press at a time.
+const opened: DiffPayload[] = [];
 
 const mount = async (): Promise<HTMLElement> => {
     // Reads are gated on a live daemon, and the read is the whole subject here, so the connection is stood up for
@@ -99,7 +104,7 @@ const mount = async (): Promise<HTMLElement> => {
     app = createApp({
         setup: () => {
             startQueuedCommits();
-            return () => (panelShown.value ? h(ReviewPanel) : null);
+            return () => (panelShown.value ? h(ReviewPanel, { onOpenDiff: (payload: DiffPayload) => opened.push(payload) }) : null);
         },
     });
     app.component(`Icon`, IconStub);
@@ -133,6 +138,8 @@ afterEach(() => {
     document.body.innerHTML = ``;
     queryClient.clear();
     held.length = 0;
+    opened.length = 0;
+    fileDiffs.mockClear();
     workspaceView.value = {};
     registry.value = [];
     stage.mockClear();
@@ -192,6 +199,26 @@ const drafting = { startedAt: 0, steps: [] };
 
 /** The press of its own that takes a queued commit back, beside the button that says Queued. */
 const cancelQueued = (el: HTMLElement): HTMLButtonElement | null => el.querySelector<HTMLButtonElement>(`button[aria-label="Cancel the queued commit"]`);
+
+it(`opens a pressed file with its diff already read, which a write elsewhere in the workspace does not take from it`, async () => {
+    const at = (...revisions: string[]): GitChanges => ({
+        repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [], unstaged: revisions.map((revision, index) => ({ ...modified(`f${index}.ts`), revision })) }],
+    });
+    const el = await mount();
+    await answer(at(`a1`, `b1`));
+    expect(fileDiffs.mock.calls.map(([asked]) => asked.files.map(({ path }) => path).toSorted())).toEqual([[`f0.ts`, `f1.ts`]]);
+
+    // One of the two was written: both are said to be stale, and the list comes back with the other as it was.
+    void queryClient.invalidateQueries({ queryKey: [`git.fileDiff`] });
+    void queryClient.invalidateQueries({ queryKey: changesKey() });
+    await settle();
+    await answer(at(`a1`, `b2`));
+    expect(fileDiffs.mock.calls.slice(1).map(([asked]) => asked.files.map(({ path }) => path))).toEqual([[`f1.ts`]]);
+
+    el.querySelector<HTMLButtonElement>(`[data-row*="f0.ts"] button`)?.click();
+    await settle();
+    expect(opened.map(({ path, after, pending }) => ({ path, after, pending }))).toEqual([{ path: `f0.ts`, after: `f0.ts`, pending: undefined }]);
+});
 
 it(`waits only for the first answer, then keeps it while the daemon is asked again`, async () => {
     const el = await mount();

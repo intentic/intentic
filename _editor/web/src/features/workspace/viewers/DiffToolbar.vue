@@ -5,7 +5,7 @@ import type { DiffLayout } from "../../../workbench/window/useLayout";
 import { useLayout } from "../../../workbench/window/useLayout";
 import type { ChangeStatus } from "@intentic/extension-api";
 import { basename, parentDir } from "@intentic/ui/path";
-import ReviewStat from "../changes/ReviewStat.vue";
+import ReviewStat from "../../../parts/workspace/ReviewStat.vue";
 import type { LineStat } from "@intentic/code-read";
 import { extensionOf, formatOf } from "@intentic/ui/file-format";
 import { rendersAsBytes } from "../../../models/workspace/tree/fileType";
