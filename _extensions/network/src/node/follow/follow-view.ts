@@ -1,4 +1,4 @@
-import { sandboxVouchOf, verifyAttestations } from "@intentic/sandbox-contract/s2s";
+import { vouchesOf } from "../../peers/peer-view.js";
 import type { PeerView } from "../../wire.js";
 import type { Followed } from "./follow-store.js";
 
@@ -9,18 +9,9 @@ import type { Followed } from "./follow-store.js";
    and how complete what this node holds is, per device key: the counts held of the highest count some holder showed it,
    and whether a key signed two envelopes at one count. Nothing here holds it: there is no single history to fork. */
 
-const lines = (text: string): string[] =>
-    text
-        .split(/[\s,]+/u)
-        .map((word) => word.trim())
-        .filter((word) => word !== ``);
-
 export const followViewOf = (followed: Followed, opts: { readonly now: number; readonly trustedIssuers: string; readonly protocol?: 3 | 4 | undefined }): PeerView => {
     const { document } = followed;
-    const vouches = (document === null ? [] : verifyAttestations(document, { now: opts.now, trustedIssuers: lines(opts.trustedIssuers) })).flatMap((checked) => {
-        const vouch = sandboxVouchOf(checked.attestation);
-        return checked.check.ok && vouch !== undefined ? [{ issuer: vouch.issuer.name ?? vouch.issuer.address, trusted: checked.check.trusted, claims: Object.fromEntries(Object.entries(vouch.claims).map(([key, value]) => [key, String(value)])) }] : [];
-    });
+    const vouches = document === null ? [] : vouchesOf(document, opts.now, opts.trustedIssuers);
     const domainVerified = document?.domains.includes(followed.address) ?? false;
     return {
         sourceId: followed.sourceId,

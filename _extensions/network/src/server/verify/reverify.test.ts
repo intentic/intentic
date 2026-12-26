@@ -1,18 +1,17 @@
-import { schnorr } from "@noble/curves/secp256k1.js";
 import { falcon1024 } from "@noble/post-quantum/falcon.js";
 import { z } from "zod";
 import { type Entry, ENTRY_PURPOSE, EXTENSION_ID } from "../../log/entry.js";
-import type { GuardedAnswer, GuardedGet } from "../../net/public.js";
+import type { GuardedAnswer } from "../../net/public.js";
 import { atlasHash } from "../bridges/atlas.js";
 import { parseBluesky } from "../bridges/bluesky.js";
-import { nostrEventId } from "../bridges/nostr.js";
 import { testIdentity } from "../identity.testing.js";
+import { signNostr } from "../nostr.testing.js";
+import { carAnswer, jsonAnswer, routesGet } from "../service.testing.js";
 import type { NetworkRecord, Proof } from "../records.js";
 import { verifyAtprotoPost } from "./atproto.js";
 import { cidString } from "./cid.js";
 import fiatjafProfile from "./fixtures/fiatjaf-kind0.json" with { type: "json" };
-import { memoryIdentityCache } from "./identity-cache.js";
-import { buildRepo, didDocument, layerOf, postRecord, repoCar, testKey } from "./repo.testing.js";
+import { buildRepo, didDocument, layerOf, memoryIdentityCache, postRecord, repoCar, testKey } from "./repo.testing.js";
 import { reverify, type ReverifyDeps } from "./reverify.js";
 
 const NOW = Date.parse(`2026-12-01T12:00:00Z`);
@@ -20,15 +19,6 @@ const asJson = <T>(value: T): z.core.util.JSONType => z.json().parse(JSON.parse(
 const proof = (fields: Partial<Proof> & Pick<Proof, `scheme`>): Proof => ({ status: `verified`, checks: [], ...fields });
 // The card an item shows; only an ATProto check compares it with what was signed.
 const RECORD: NetworkRecord = { "@context": `https://schema.org`, "@type": `SocialMediaPosting`, headline: `gm`, sdPublisher: { "@type": `SoftwareApplication`, name: `intentic.network/nostr` }, isBasedOn: [`x`], keywords: [], image: [] };
-
-const routesGet = (routes: Map<string, GuardedAnswer>): GuardedGet => async (url) => {
-    const { origin, pathname } = new URL(url);
-    const found = routes.get(`${origin}${pathname}`);
-    if (found === undefined) {
-        throw new Error(`no answer for ${url}`);
-    }
-    return found;
-};
 
 const depsWith = (routes = new Map<string, GuardedAnswer>(), pinned: ReverifyDeps[`pinnedIdentity`] = () => undefined): ReverifyDeps => ({
     atproto: { get: routesGet(routes), txt: async () => ({ kind: `missing` }), cache: memoryIdentityCache(), now: () => NOW },
@@ -38,12 +28,14 @@ const depsWith = (routes = new Map<string, GuardedAnswer>(), pinned: ReverifyDep
 
 describe(`checking an item again from its original`, () => {
     it(`re-checks a Nostr event's id and signature, the real one included`, async () => {
-        const secret = new Uint8Array(32).fill(3);
-        const pubkey = Buffer.from(schnorr.getPublicKey(secret)).toString(`hex`);
-        const unsigned = { pubkey, created_at: 1_795_800_000, kind: 1 as const, tags: [], content: `gm` };
-        const id = nostrEventId(unsigned);
-        const event = { ...unsigned, id, sig: Buffer.from(schnorr.sign(Buffer.from(id, `hex`), secret)).toString(`hex`) };
-        const before = proof({ scheme: `nostr-schnorr`, signer: pubkey, binding: { kind: `key`, value: pubkey, verified: true }, via: `relay.example` });
+        const event = signNostr(1, `gm`);
+        const { id, pubkey } = event;
+        const before = proof({
+            scheme: `nostr-schnorr`,
+            signer: pubkey,
+            binding: { kind: `key`, value: pubkey, verified: true },
+            via: `relay.example`,
+        });
         expect(await reverify({ sourceId: `s`, record: RECORD, proof: before, original: event }, depsWith())).toEqual({
             ...before,
             checks: [{ check: `content-hash`, ok: true, value: id }, { check: `signature`, ok: true, value: pubkey }],
@@ -89,8 +81,11 @@ describe(`checking an item again from its original`, () => {
         const rkey = rkeys.find((candidate) => layerOf(`app.bsky.feed.post/${candidate}`) === 0) ?? `3m0`;
         const repo = buildRepo({ did, key, records: new Map(rkeys.map((candidate) => [`app.bsky.feed.post/${candidate}`, postRecord(candidate)])) });
         const cid = cidString(repo.records.get(`app.bsky.feed.post/${rkey}`) ?? new Uint8Array());
-        const document = (signing = key): GuardedAnswer => ({ status: 200, contentType: `application/json`, bytes: new TextEncoder().encode(JSON.stringify(didDocument(did, signing, `alice.example.com`))) });
-        const routes = new Map([[`https://plc.directory/${did}`, document()], [`https://pds.example.com/xrpc/com.atproto.sync.getRecord`, { status: 200, contentType: `application/vnd.ipld.car`, bytes: repoCar(repo) }]]);
+        const document = (signing = key): GuardedAnswer => jsonAnswer(didDocument(did, signing, `alice.example.com`));
+        const routes = new Map([
+            [`https://plc.directory/${did}`, document()],
+            [`https://pds.example.com/xrpc/com.atproto.sync.getRecord`, carAnswer(repoCar(repo))],
+        ]);
         const uri = `at://${did}/app.bsky.feed.post/${rkey}`;
         const [card] = parseBluesky(JSON.stringify({ feed: [{ post: { uri, cid, author: { did, handle: `alice.example.com` }, record: { text: rkey, createdAt: `2026-11-30T12:00:00.000Z` } } }] }), `alice.example.com`);
         const record = card?.record ?? RECORD;

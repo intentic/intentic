@@ -1,4 +1,4 @@
-// Splits a drop into bounded upload chunks, pure and framework-free (see scripts/uploadChunking.check.mjs).
+// Splits a drop into bounded upload chunks, pure and framework-free.
 // Each chunk is its own request, so a stall costs one chunk, not the whole tree, and stays short enough to
 // avoid intermediary timeouts.
 
@@ -9,18 +9,8 @@ export const CHUNK_BYTES = 32 * 1024 * 1024;
 // When two entries target the same path (dragged from different folders), only the last occurrence survives;
 // survivor order is preserved.
 export const dedupeByPath = <T>(items: readonly T[], pathOf: (item: T) => string): T[] => {
-    const seen = new Set<string>();
-    const kept: T[] = [];
-    for (let i = items.length - 1; i >= 0; i--) {
-        const item = items[i] as T;
-        const path = pathOf(item);
-        if (seen.has(path)) {
-            continue;
-        }
-        seen.add(path);
-        kept.push(item);
-    }
-    return kept.toReversed();
+    const last = new Map(items.map((item, at) => [pathOf(item), at]));
+    return items.filter((item, at) => last.get(pathOf(item)) === at);
 };
 
 // Greedily fills chunks up to both the file-count and byte caps. An item larger than the byte cap gets its own

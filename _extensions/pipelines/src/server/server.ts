@@ -1,5 +1,6 @@
 import { keyedLock } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
+import { BoundedMap } from "@intentic/base/held";
 import type { Disposable, ExtensionServerApi, ServerActivation, ToolDefinition } from "@intentic/extension-api";
 import type { CiFeedEvent, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { z } from "zod";
@@ -103,16 +104,12 @@ const toolsOf = (repair: Repair): readonly ToolDefinition[] => [
 
 // Every run the feed told of, newest kept: what a job's own frame does not say of its run (what set it off).
 const runMemory = () => {
-    const runs = new Map<string, PipelineRun>();
+    const runs = new BoundedMap<string, PipelineRun>(RUNS_KEPT);
     return {
         known: (repo: string, runId: number): PipelineRun | undefined => runs.get(`${repo}\n${runId}`),
         remember: (event: CiFeedEvent): void => {
-            if (event.kind !== "run") {
-                return;
-            }
-            runs.set(`${event.run.repo}\n${event.run.runId}`, event.run);
-            for (const key of [...runs.keys()].slice(0, Math.max(0, runs.size - RUNS_KEPT))) {
-                runs.delete(key);
+            if (event.kind === "run") {
+                runs.set(`${event.run.repo}\n${event.run.runId}`, event.run);
             }
         },
     };

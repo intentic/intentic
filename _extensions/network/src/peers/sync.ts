@@ -3,7 +3,7 @@ import { classifyIdentityChange, verifyExtensionPayload } from "@intentic/sandbo
 import type { SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
 import { type Checkpoint, type CheckpointFacts, CheckpointSchema } from "../log/checkpoint.js";
-import { CATALOG_PURPOSE, EXTENSION_ID, type ServedEntry, ServedEntrySchema, type SignedEntry } from "../log/entry.js";
+import { CATALOG_PURPOSE, EXTENSION_ID, type ServedEntry, ServedEntrySchema, SignedCatalogSchema, type SignedEntry } from "../log/entry.js";
 import { type Hash, rootOf, toBase64 } from "@intentic/network-protocol";
 import { keysFor, type Verdict, verifyCheckpoint, verifyEntry } from "../log/verify.js";
 import type { BridgeItem, NetworkRecord } from "../server/records.js";
@@ -174,11 +174,9 @@ const askWitnesses = async (
     return kept;
 };
 
-const CatalogAnswerSchema = z.object({ catalog: z.record(z.string(), z.json()), sig: z.object({ ed25519: z.string(), mldsa65: z.string() }), fingerprint: z.string() });
-
 const refreshCatalog = async (deps: SyncDeps, peer: Peer, document: SandboxIdentity, signal: AbortSignal): Promise<void> => {
     const answer = await deps.net.get(peer.host, `${DOOR_PREFIX}/catalog`, signal);
-    const parsed = CatalogAnswerSchema.safeParse(answer.body);
+    const parsed = SignedCatalogSchema.safeParse(answer.body);
     const keys = parsed.success ? keysFor(document, parsed.data.fingerprint) : undefined;
     if (parsed.success && keys !== undefined && verifyExtensionPayload(EXTENSION_ID, CATALOG_PURPOSE, parsed.data.catalog, parsed.data.sig, keys)) {
         deps.peers.catalog(peer.sourceId, JSON.stringify(parsed.data));

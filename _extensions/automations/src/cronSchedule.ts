@@ -26,7 +26,7 @@ export const defaultSchedule = (): ScheduleState => ({
     cron: ``,
 });
 
-const isIntIn = (value: number, min: number, max: number): boolean => Number.isInteger(value) && value >= min && value <= max;
+export const isIntIn = (value: number, min: number, max: number): boolean => Number.isInteger(value) && value >= min && value <= max;
 
 // "HH:MM" → [minute, hour]; undefined for a cleared time input or out-of-range values.
 const timeParts = (time: string): [number, number] | undefined => {
@@ -66,7 +66,7 @@ export const cronOf = (schedule: ScheduleState): string | undefined => {
 };
 
 // Dow field as comma-separated numbers or A-B ranges, 0-7 with 7 ≡ Sunday. Names, steps, "?" → undefined.
-const parseDays = (field: string): number[] | undefined => {
+export const parseDays = (field: string): number[] | undefined => {
     const days = new Set<number>();
     for (const token of field.split(`,`)) {
         const range = /^(\d+)(?:-(\d+))?$/.exec(token);
@@ -85,7 +85,7 @@ const parseDays = (field: string): number[] | undefined => {
     return [...days].toSorted((a, b) => a - b);
 };
 
-const pad = (value: number): string => String(value).padStart(2, `0`);
+export const pad = (value: number): string => String(value).padStart(2, `0`);
 
 export const parseCron = (cron: string): ScheduleState => {
     const custom: ScheduleState = { ...defaultSchedule(), freq: `custom`, cron: cron.trim() };
@@ -210,7 +210,7 @@ export const scheduleTriggerLabel = (trigger: { readonly cron: string; readonly 
  * reader is on a different clock — telling somebody in Warsaw that their schedule runs on Warsaw time is noise.
  * Unrecognized cron shapes pass the raw string through, zone and all, since there is no wall clock to qualify.
  */
-export const scheduleLabel = (cron: string, reader: Zone, rule: Zone): string => {
+const scheduleLabel = (cron: string, reader: Zone, rule: Zone): string => {
     const schedule = parseCron(cron);
     const zone = zoneLabel(rule, reader);
     // Only the shapes that name an hour take a zone. "Every 5 min" and "Hourly" mean the same thing on every clock,

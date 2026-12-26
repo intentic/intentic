@@ -1,52 +1,19 @@
 import { freshImport, stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
-import { asksFirstIn, choiceWithNothingStored, refusesTracking } from "./analyticsConsent";
+import { choiceWithNothingStored } from "./analyticsConsent";
 
-// Who is asked before anything is recorded: the EEA, the UK and Switzerland by their browser's time zone, erring
-// towards asking.
-describe(`asksFirstIn`, () => {
-    it(`asks a browser in a European zone, including the EEA's zones outside Europe/`, () => {
-        for (const zone of [`Europe/Warsaw`, `Europe/London`, `Europe/Zurich`, `Asia/Nicosia`, `Atlantic/Canary`, `Indian/Reunion`]) {
-            expect(asksFirstIn(zone)).toBe(true);
-        }
-    });
-
-    it(`does not ask a browser elsewhere`, () => {
-        for (const zone of [`America/New_York`, `Asia/Tokyo`, `UTC`, `Australia/Sydney`]) {
-            expect(asksFirstIn(zone)).toBe(false);
-        }
-    });
-
-    it(`does not ask when there is no zone to read here (the caller treats that as asking)`, () => {
-        expect(asksFirstIn(undefined)).toBe(false);
-    });
-});
-
-// A browser that says no before it is asked (Global Privacy Control, Do Not Track) is a no wherever it is.
-describe(`refusesTracking`, () => {
-    it(`hears Global Privacy Control and Do Not Track, and nothing weaker`, () => {
-        expect(refusesTracking({ globalPrivacyControl: true })).toBe(true);
-        expect(refusesTracking({ doNotTrack: `1` })).toBe(true);
-        expect(refusesTracking({ globalPrivacyControl: false, doNotTrack: `0` })).toBe(false);
-        expect(refusesTracking({ doNotTrack: `unspecified` })).toBe(false);
-        expect(refusesTracking({ doNotTrack: null })).toBe(false);
-        expect(refusesTracking({})).toBe(false);
-        expect(refusesTracking(undefined)).toBe(false);
-    });
-});
-
-describe(`choiceWithNothingStored`, () => {
-    it(`reads a refusing browser as a no, in Europe and elsewhere alike`, () => {
-        expect(choiceWithNothingStored(`Europe/Berlin`, true)).toBe(`deny`);
-        expect(choiceWithNothingStored(`America/Los_Angeles`, true)).toBe(`deny`);
-        expect(choiceWithNothingStored(undefined, true)).toBe(`deny`);
-    });
-
-    it(`asks in the EEA, the UK, Switzerland and where no zone can be read, and allows elsewhere`, () => {
-        expect(choiceWithNothingStored(`Europe/Berlin`, false)).toBe(`unasked`);
-        expect(choiceWithNothingStored(`Atlantic/Madeira`, false)).toBe(`unasked`);
-        expect(choiceWithNothingStored(undefined, false)).toBe(`unasked`);
-        expect(choiceWithNothingStored(`America/Los_Angeles`, false)).toBe(`allow`);
-    });
+// Who is asked before anything is recorded: the EEA (its zones outside Europe/ too), the UK and Switzerland by their
+// browser's time zone, erring towards asking. A browser that refuses tracking is a no wherever it is.
+it.each([
+    [`Europe/London`, false, `unasked`],
+    [`Asia/Nicosia`, false, `unasked`],
+    [`Indian/Reunion`, false, `unasked`],
+    [undefined, false, `unasked`],
+    [`America/New_York`, false, `allow`],
+    [`UTC`, false, `allow`],
+    [`Europe/Berlin`, true, `deny`],
+    [`America/Los_Angeles`, true, `deny`],
+] as const)(`with nothing stored, a browser in %s refusing tracking: %s starts on %s`, (zone, refuses, choice) => {
+    expect(choiceWithNothingStored(zone, refuses)).toBe(choice);
 });
 
 // The same rule as the page reads it at load: the browser's own signal, and what this browser stored before.
@@ -70,13 +37,11 @@ describe(`analyticsChoice`, () => {
         unstubAllGlobals();
     });
 
-    it(`starts switched off, without asking, in a browser with Global Privacy Control or Do Not Track on`, async () => {
+    it(`hears Global Privacy Control and Do Not Track, and nothing weaker`, async () => {
         expect(await load({ globalPrivacyControl: true })).toBe(`deny`);
         expect(await load({ doNotTrack: `1` })).toBe(`deny`);
-    });
-
-    it(`starts on in a browser that sends neither, outside Europe`, async () => {
-        expect(await load({ globalPrivacyControl: false, doNotTrack: null })).toBe(`allow`);
+        expect(await load({ globalPrivacyControl: false, doNotTrack: `0` })).toBe(`allow`);
+        expect(await load({ doNotTrack: `unspecified` })).toBe(`allow`);
     });
 
     // Switching it on under Settings, Data is the person's own later answer for this site, and outranks the signal.

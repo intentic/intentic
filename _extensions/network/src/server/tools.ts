@@ -26,10 +26,10 @@ const SourcesArgsSchema = z.discriminatedUnion(`action`, [
     z.object({ action: z.literal(`list`) }),
     z.object({
         action: z.literal(`add`),
-        kind: SourceKindSchema.describe(`rss (RSS, Atom or JSON Feed URL), bluesky (handle or DID), nostr (npub or hex key), atlas (registry URL), intentic4 (an intentic-network/4 author, by its author id ia… or its host or domain), intentic (another sandbox's older intentic-network/1 log, by its host or domain).`),
+        kind: SourceKindSchema,
         address: z.string().min(1).max(4096),
         label: z.string().max(200).optional(),
-        schemaType: RecordTypeSchema.optional().describe(`For atlas: the schema.org type to read from the registry.`),
+        schemaType: RecordTypeSchema.optional(),
     }),
     z.object({ action: z.literal(`remove`), id: z.string().min(1).max(100) }),
     z.object({ action: z.literal(`enable`), id: z.string().min(1).max(100), enabled: z.boolean() }),

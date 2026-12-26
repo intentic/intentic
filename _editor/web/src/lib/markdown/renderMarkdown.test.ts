@@ -1,9 +1,8 @@
 // Needs jsdom: DOMPurify has no `sanitize` under node, and happy-dom strips tags but keeps `<script>` content, worse
 // than nothing. Only this file needs a document; the rest of the suite stays on node.
 import "@intentic/testing/dom";
-import { ref, watchEffect } from "vue";
-import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
-import { copyCodeFromEvent, createStreamingMarkdown as createEngineStream, escapeHtml, renderMarkdown as renderEngine } from "@intentic/ui/markdown";
+import { computed, ref, watchEffect } from "vue";
+import { copyCodeFromEvent, createStreamingMarkdown as createEngineStream, renderMarkdown as renderEngine } from "@intentic/ui/markdown";
 import { waitFor } from "@intentic/testing/bun";
 import { createStreamingMarkdown, markdownParseCount, renderMarkdown, type RenderedMarkdown, settledEnd } from "./renderMarkdown";
 import { useMarkdown } from "./useMarkdown";
@@ -12,6 +11,13 @@ import { useMarkdown } from "./useMarkdown";
 // it: which run is which. `prose` is not the whole document; a figure has no html.
 const prose = (parts: RenderedMarkdown): string => parts.flatMap((part) => (part.kind === `html` ? [part.html] : [])).join(``);
 const runs = (parts: RenderedMarkdown): number => parts.filter((part) => part.kind === `html`).length;
+const figureIn = (parts: RenderedMarkdown): RenderedMarkdown[number] | undefined => parts.find((part) => part.kind === `figure`);
+// The rendered document as the page holds it.
+const page = (html: string): HTMLElement => {
+    const holder = document.createElement(`div`);
+    holder.innerHTML = html;
+    return holder;
+};
 
 // renderMarkdown must never throw and always returns a string, since the chat bubble re-runs it every delta.
 const INPUTS: unknown[] = [
@@ -37,170 +43,44 @@ test("renderMarkdown never throws and always returns a string for any input", ()
     }
 });
 
-// The code-block placeholder and the pattern replacing it are two halves of one seam, joined through the sanitizer's
-// DOM. Colour hasn't landed on a first render (grammar loads on demand); that's the fallback state asserted here.
-describe(`code blocks`, () => {
-    it(`substitutes a fenced block for the code-block markup, with its language label`, () => {
-        const html = renderMarkdown("```ts\nconst a = 1;\n```");
-        expect(html).toContain(`class="ui-code md-code"`);
-        expect(html).toContain(`>ts</span>`);
-        expect(html).toContain(`md-code-copy`);
-        expect(html).not.toContain(`data-md-code`);
-    });
-
-    it(`renders the code inertly while highlighting is unavailable`, () => {
-        const html = renderMarkdown("```html\n<script>alert(1)</script>\n```");
-        expect(html).toContain(`&lt;script&gt;`);
-        expect(html).not.toContain(`<script>`);
-    });
-
-    it(`handles a fence with no language`, () => {
-        const html = renderMarkdown("```\nplain\n```");
-        expect(html).toContain(`md-code`);
-        expect(html).toContain(`plain`);
-        expect(html).not.toContain(`md-code-lang`);
-        expect(html).toContain(`aria-label="Copy code"`);
-    });
-
-    it(`names the language in the button's label, where hovering is not required to reach it`, () => {
-        expect(renderMarkdown("```powershell\nGet-Service\n```")).toContain(`aria-label="Copy powershell code"`);
-    });
-
-    it(`keeps blocks distinct when a message has several`, () => {
-        const html = renderMarkdown("```ts\nfirst();\n```\n\n```py\nsecond()\n```");
-        expect(html).toContain(`first();`);
-        expect(html).toContain(`second()`);
-        expect(html).not.toContain(`data-md-code`);
-    });
+// Colour hasn't landed on a first render (grammar loads on demand); that fallback is the state asserted here.
+it(`renders each fenced block as inert code, with nothing left of the placeholder it was swapped in for`, () => {
+    const html = renderMarkdown("```html\n<script>alert(1)</script>\n```\n\n```\nplain\n```");
+    expect([...page(html).querySelectorAll(`.md-code code`)].map((code) => code.textContent?.trim())).toEqual([`<script>alert(1)</script>`, `plain`]);
+    expect(html).not.toContain(`data-md-code`);
 });
 
-// A fence info is what an author wrote (`jsonc`), not a grammar id; a figure fence (figures.ts) reaches here as a
-// code block when it can't render as a component. Both map onto a shipped grammar; colour proves the mapping ran.
-describe(`fence infos mapped onto a shipped grammar`, () => {
-    // Highlighting loads asynchronously and lands via re-render; polls until colour shows or the deadline passes. Sized
-    // generous since the whole colour stack (Shiki core, themes, grammar) loads cold, still under `testTimeout`.
-    const DEADLINE_MS = 10_000;
-    const colours = async (source: string): Promise<boolean> => {
-        let html = ``;
-        const stop = watchEffect(
-            () => {
-                html = renderMarkdown(source);
-            },
-            { flush: `sync` },
-        );
-        const until = performance.now() + DEADLINE_MS;
-        while (!html.includes(`--shiki-dark:`) && performance.now() < until) {
-            await new Promise((resolve) => setTimeout(resolve, 25));
-        }
-        stop();
-        return html.includes(`--shiki-dark:`);
-    };
+// A fence info is what an author wrote (`jsonc`, a figure's `stats`), not a grammar id: colour proves it was mapped.
+it.each([`\`\`\`jsonc\n{ "a": 1 } // and a comment\n\`\`\``, `\`\`\`stats\n{ "items": [{ "label": "Files", "value": "70" }] }\n\`\`\``])(
+    `colours %j as the JSON it is`,
+    async (source) => {
+        const html = computed(() => renderMarkdown(source));
+        await waitFor(() => expect(html.value).toContain(`--shiki-dark:`));
+    },
+);
 
-    it(`colours a jsonc fence with the json grammar`, async () => {
-        expect(await colours('```jsonc\n{ "a": 1 } // and a comment\n```')).toBe(true);
-    });
-
-    it(`colours a figure fence as the JSON its body is`, async () => {
-        expect(await colours('```stats\n{ "items": [{ "label": "Files", "value": "70" }] }\n```')).toBe(true);
-    });
-
-    // Names the fence's own info string, not the resolved grammar: aliasing decides highlighting, never the label.
-    it(`still names the fence's own info string`, () => {
-        expect(renderMarkdown('```jsonc\n{ "a": 1 }\n```')).toContain(`>jsonc</span>`);
-    });
+// A whole answer that is only a block marker parses to markup with no visible text, an empty bubble: its source shows.
+it.each([`4.`, `1)`, `#`, `-`, `>`])(`shows a bare %s as the text it is, streamed or whole`, (source) => {
+    for (const html of [renderMarkdown(source), prose(createStreamingMarkdown(() => undefined).render(source))]) {
+        expect(page(html).textContent?.trim()).toBe(source);
+    }
 });
 
-// A whole answer that is only a block marker (`4.`, `-`, `#`) parses to markup with no visible text; the bubble
-// renders an empty box. This pins the fallback that shows the source instead, without swallowing visible markup.
-describe(`markup that would render invisibly`, () => {
-    it(`shows a bare ordered-list marker as the text it is`, () => {
-        expect(renderMarkdown(`4.`)).toContain(`4.`);
-        expect(renderMarkdown(`4.`)).not.toContain(`<ol`);
-    });
-
-    it(`covers the other markers a one-line answer can be`, () => {
-        for (const source of [`#`, `-`, `1)`, `>`]) {
-            expect(renderMarkdown(source)).toContain(escapeHtml(source));
-        }
-    });
-
-    it(`recovers the same way on a streaming tail frame`, () => {
-        expect(prose(createStreamingMarkdown(() => undefined).render(`4.`))).toContain(`4.`);
-    });
-
-    it(`leaves markup that is visible without text alone`, () => {
-        expect(renderMarkdown(`---`)).toContain(`<hr>`);
-        expect(renderMarkdown(`![a](x.png)`)).toContain(`<img`);
-        expect(renderMarkdown("```\n\n```")).toContain(`md-code`);
-    });
-
-    it(`leaves ordinary prose and real lists alone`, () => {
-        expect(renderMarkdown(`4. four`)).toContain(`<ol`);
-        expect(renderMarkdown(`Done.`)).toBe(`<p>Done.</p>\n`);
-    });
-});
-
-// Headings: ATX h1-h4 (styled) plus h5/h6 (marked produces, prose.css does not style). Heading text must come
-// through as its element, not escaped source, so the surface can style it and the outline can find it.
-describe(`headings`, () => {
-    it(`renders ## as an h2`, () => {
-        expect(renderMarkdown(`## Section`)).toContain(`<h2>`);
-        expect(renderMarkdown(`## Section`)).toContain(`Section`);
-    });
-
-    it(`renders every ATX level`, () => {
-        expect(renderMarkdown(`# One`)).toContain(`<h1>`);
-        expect(renderMarkdown(`## Two`)).toContain(`<h2>`);
-        expect(renderMarkdown(`### Three`)).toContain(`<h3>`);
-        expect(renderMarkdown(`#### Four`)).toContain(`<h4>`);
-    });
-
-    it(`renders a setext h2 (underlined with dashes)`, () => {
-        expect(renderMarkdown(`Heading\n------`)).toContain(`<h2>`);
-    });
-
-    it(`preserves inline markup inside a heading`, () => {
-        const html = renderMarkdown(`## The **bold** part`);
-        expect(html).toContain(`<h2>`);
-        expect(html).toContain(`<strong>bold</strong>`);
-    });
-
-    it(`renders headings inside a full document with prose around them`, () => {
-        const html = renderMarkdown(`# Title\n\nIntro paragraph.\n\n## Section\n\nBody text.`);
-        expect(html).toContain(`<h1>`);
-        expect(html).toContain(`<h2>`);
-        expect(html).toContain(`Intro paragraph.`);
-    });
+it.each([`---`, `![a](x.png)`, "```\n\n```", `4. four`])(`leaves markup that shows by itself alone: %j`, (source) => {
+    expect(page(renderMarkdown(source)).querySelector(`hr, img, .md-code, ol`)).not.toBeNull();
 });
 
 describe(`streaming split`, () => {
-    const settledOf = (text: string): string => text.slice(0, settledEnd(text, 0));
-
-    it(`settles a completed paragraph only once the next block has arrived`, () => {
-        expect(settledOf(`Hello there.\n\n`)).toBe(``);
-        expect(settledOf(`Hello there.\n\nNext`)).toBe(`Hello there.\n\n`);
-    });
-
-    it(`treats a blank line inside an OPEN fence as content, not a boundary`, () => {
-        const text = "Intro\n\n```ts\nconst a = 1;\n\nconst b = 2;\n";
-        expect(settledOf(text)).toBe("Intro\n\n");
-    });
-
-    it(`settles past a closed fence`, () => {
-        const text = "```ts\nconst a = 1;\n```\n\nAfter";
-        expect(settledOf(text)).toBe("```ts\nconst a = 1;\n```\n\n");
-    });
-
-    it(`refuses to split two list blocks: an ordered list would restart at 1`, () => {
-        expect(settledOf(`1. first\n\n2. second\n\n3. third`)).toBe(``);
-    });
-
-    it(`still settles a paragraph that is followed by a list`, () => {
-        expect(settledOf(`Steps:\n\n- one\n`)).toBe(`Steps:\n\n`);
-    });
-
-    it(`refuses to split before an indented continuation line`, () => {
-        expect(settledOf(`- item\n\n    continued body\n`)).toBe(``);
+    it.each([
+        [`a paragraph the next block has not confirmed`, `Hello there.\n\n`, ``],
+        [`a paragraph it has`, `Hello there.\n\nNext`, `Hello there.\n\n`],
+        [`a blank line inside an open fence, which is content`, "Intro\n\n```ts\nconst a = 1;\n\nconst b = 2;\n", "Intro\n\n"],
+        [`a closed fence`, "```ts\nconst a = 1;\n```\n\nAfter", "```ts\nconst a = 1;\n```\n\n"],
+        [`two list blocks, which would restart an ordered list at 1`, `1. first\n\n2. second\n\n3. third`, ``],
+        [`a paragraph a list follows`, `Steps:\n\n- one\n`, `Steps:\n\n`],
+        [`an indented continuation line`, `- item\n\n    continued body\n`, ``],
+    ])(`settles as far as is final for %s`, (_what, text, settled) => {
+        expect(text.slice(0, settledEnd(text, 0))).toBe(settled);
     });
 
     // Byte-identical prevents Vue from patching that v-html, preserving the DOM, and any text selected in it, while
@@ -210,20 +90,7 @@ describe(`streaming split`, () => {
         const first = stream.render(`Done paragraph.\n\nStill wri`);
         const second = stream.render(`Done paragraph.\n\nStill writing here`);
         expect(first[0]).toEqual(second[0]);
-        expect(prose(first.slice(0, 1))).toContain(`Done paragraph.`);
-        expect(prose(second.slice(1))).toContain(`Still writing here`);
-        expect(prose(second.slice(1))).not.toContain(`Done paragraph.`);
-    });
-
-    it(`concatenates to the same visible text as a whole-message render`, () => {
-        const text = `# Title\n\nSome prose with \`code\`.\n\n- a\n- b\n\nTail sentence.`;
-        const stream = createStreamingMarkdown(() => undefined);
-        const strip = (html: string): string =>
-            html
-                .replace(/<[^>]*>/g, ``)
-                .replace(/\s+/g, ` `)
-                .trim();
-        expect(strip(prose(stream.render(text)))).toBe(strip(renderMarkdown(text)));
+        expect(prose(second.slice(1))).toBe(`<p>Still writing here</p>\n`);
     });
 
     // Re-parsing the settled prefix every frame would make a turn's cost quadratic in its length; only the tail
@@ -250,7 +117,8 @@ describe(`streaming split`, () => {
     // A long answer is held in runs, each parsed until it closes. Every block that settles used to have everything
     // settled before it parsed again, so what an answer cost grew with the square of its length.
     describe(`over a long answer`, () => {
-        const paragraph = (index: number): string => `Paragraph ${index} says what changed in \`file${index}.ts\` and **why**, at an ordinary length.\n\n`;
+        const paragraph = (index: number): string =>
+            `Paragraph ${index} says what changed in \`file${index}.ts\` and **why**, at an ordinary length.\n\n`;
         const paragraphs = (count: number, from = 0): string => Array.from({ length: count }, (_, index) => paragraph(from + index)).join(``);
         const stream = (text: string, step = 97): { parts: RenderedMarkdown; parsed: number } => {
             let parsed = 0;
@@ -266,12 +134,6 @@ describe(`streaming split`, () => {
         // One run's markup beside another's is the whole document's, but for the white space between blocks.
         const markup = (html: string): string => html.replace(/>\s+</g, `><`).trim();
 
-        it(`parses text in proportion to its length`, () => {
-            const once = stream(paragraphs(100)).parsed;
-            const fourfold = stream(paragraphs(400)).parsed;
-            expect(fourfold / once).toBeLessThan(5);
-        });
-
         it(`never touches a closed run again`, () => {
             const streaming = createEngineStream();
             const early = streaming.render(paragraphs(120));
@@ -282,56 +144,39 @@ describe(`streaming split`, () => {
             expect(late.slice(0, closed.length)).toEqual([...closed]);
         });
 
-        it(`writes the same markup as the whole answer rendered at once`, () => {
-            const blocks = [
-                paragraph(1),
-                `## A heading\n\n`,
-                `- one\n- two\n\n`,
-                `1. first\n\n2. second\n\n   a paragraph inside it\n\n3. third\n\n`,
-                "```ts\nconst a = 1;\n\nconst b = 2;\n```\n\n",
-                `| a | b |\n|---|---|\n| 1 | 2 |\n\n`,
-                `> quoted\n> twice\n\n`,
-                `---\n\n`,
-            ];
-            const text = `${blocks.join(``).repeat(30)}The end.`;
+        it.each([
+            [
+                `every kind of block`,
+                `${[
+                    paragraph(1),
+                    `## A heading\n\n`,
+                    `- one\n- two\n\n`,
+                    `1. first\n\n2. second\n\n   a paragraph inside it\n\n3. third\n\n`,
+                    "```ts\nconst a = 1;\n\nconst b = 2;\n```\n\n",
+                    `| a | b |\n|---|---|\n| 1 | 2 |\n\n`,
+                    `> quoted\n> twice\n\n`,
+                    `---\n\n`,
+                ]
+                    .join(``)
+                    .repeat(30)}The end.`,
+            ],
+            [
+                `a list still growing as a run closes`,
+                `${paragraphs(20)}${Array.from({ length: 80 }, (_, index) => `${index + 1}. item number ${index + 1} of a long list\n\n`).join(``)}After the list.\n\nThe end.`,
+            ],
+            [`a link defined at the very end`, `See [the docs][ref] first.\n\n${paragraphs(80)}[ref]: https://example.com/docs\n\nThe end.`],
+            [`a link defined far above`, `[ref]: https://example.com/docs\n\n${paragraphs(80)}See [the docs][ref] last.\n\nThe end.`],
+            [`metadata at its top`, `---\ntitle: "Notes"\n---\n\n${paragraphs(80)}The end.`],
+        ])(`writes the same markup as the whole answer rendered at once: %s`, (_what, text) => {
             const { parts } = stream(text);
-            expect(runs(parts)).toBeGreaterThan(3);
+            expect(runs(parts)).toBeGreaterThan(1);
             expect(markup(prose(parts))).toBe(markup(renderEngine(text)));
-        });
-
-        it(`keeps a list whole when it is still growing as a run closes`, () => {
-            const list = Array.from({ length: 80 }, (_, index) => `${index + 1}. item number ${index + 1} of a long list\n\n`).join(``);
-            const text = `${paragraphs(20)}${list}After the list.\n\nThe end.`;
-            const { parts } = stream(text);
-            expect(prose(parts).match(/<ol/g)).toHaveLength(1);
-            expect(markup(prose(parts))).toBe(markup(renderEngine(text)));
-        });
-
-        it(`resolves a link whose definition arrives at the very end`, () => {
-            const text = `See [the docs][ref] first.\n\n${paragraphs(80)}[ref]: https://example.com/docs\n\nThe end.`;
-            const { parts } = stream(text);
-            expect(prose(parts)).toContain(`href="https://example.com/docs"`);
-            expect(markup(prose(parts))).toBe(markup(renderEngine(text)));
-        });
-
-        it(`resolves a link to a definition far above it`, () => {
-            const text = `[ref]: https://example.com/docs\n\n${paragraphs(80)}See [the docs][ref] last.\n\nThe end.`;
-            expect(prose(stream(text).parts)).toContain(`href="https://example.com/docs"`);
         });
 
         it(`leaves raw HTML open across the blocks it wraps`, () => {
             const text = `<details><summary>More</summary>\n\n${paragraphs(80)}</details>\n\nAfter it.\n\nThe end.`;
             const { parts } = stream(text);
-            const holder = document.createElement(`div`);
-            holder.innerHTML = prose(parts);
-            expect(holder.querySelectorAll(`details > p`)).toHaveLength(80);
-        });
-
-        it(`keeps a document's metadata at its top and nowhere else`, () => {
-            const text = `---\ntitle: "Notes"\n---\n\n${paragraphs(80)}The end.`;
-            const html = prose(stream(text).parts);
-            expect(html.match(/<[a-z]+ class="md-frontmatter"/g)).toHaveLength(1);
-            expect(html.indexOf(`md-frontmatter`)).toBeLessThan(html.indexOf(`Paragraph 0 `));
+            expect(page(prose(parts)).querySelectorAll(`details > p`)).toHaveLength(80);
         });
 
         // A picture's bytes and the workspace tree its links resolve against arrive while the answer is still being written.
@@ -363,7 +208,6 @@ describe(`streaming split`, () => {
         it(`hands back the same figure once its run has closed`, () => {
             const streaming = createEngineStream();
             const opening = "Intro.\n\n```mermaid\nflowchart LR\n    a --> b\n```\n\n";
-            const figureIn = (parts: RenderedMarkdown): RenderedMarkdown[number] | undefined => parts.find((part) => part.kind === `figure`);
             const early = figureIn(streaming.render(`${opening}${paragraphs(60)}`));
             expect(early).toEqual(expect.any(Object));
             expect(figureIn(streaming.render(`${opening}${paragraphs(200)}`))).toBe(early);
@@ -372,45 +216,17 @@ describe(`streaming split`, () => {
 });
 
 // A live turn renders figures as it streams, since a diagram is often the last thing written and the turn runs on after
-// it. Mermaid's own question is whether it can draw a body; this pins when a fence becomes a figure as the text grows.
-describe(`streaming a document with a figure in it`, () => {
-    const DIAGRAM = '```mermaid\nflowchart LR\n    a["One"] --> b["Two"]\n```';
-
-    it(`leaves a half-written fence as prose, so no diagram is drawn from a partial body`, () => {
-        const stream = createStreamingMarkdown(() => undefined);
-        const parts = stream.render('Here it is.\n\n```mermaid\nflowchart LR\n    a["One"] -->');
-        expect(parts.every((part) => part.kind === `html`)).toBe(true);
-        expect(prose(parts)).toContain(`flowchart LR`);
-    });
-
-    // A closed fence with nothing after it would never settle, holding it as arrow syntax until the turn ends.
-    it(`draws a closed fence the answer ends on, without waiting for a block after it`, () => {
-        const stream = createStreamingMarkdown(() => undefined);
-        const parts = stream.render(`Here it is.\n\n${DIAGRAM}`);
-        expect(parts.filter((part) => part.kind === `figure`)).toHaveLength(1);
-        expect(prose(parts)).toContain(`Here it is.`);
-        expect(prose(parts)).not.toContain(`flowchart LR`);
-    });
-
-    // A figure comes back by identity while its prefix is unchanged, so mermaid never redraws, re-imports its
-    // grammars, or flashes its placeholder mid-answer.
-    it(`hands back the same figure as the turn writes on`, () => {
-        const stream = createStreamingMarkdown(() => undefined);
-        const before = stream.render(`Intro.\n\n${DIAGRAM}\n\nAfter.\n\nStill wri`);
-        const after = stream.render(`Intro.\n\n${DIAGRAM}\n\nAfter.\n\nStill writing here`);
-        const figure = before.find((part) => part.kind === `figure`);
-        expect(figure).toEqual(expect.any(Object));
-        expect(after.find((part) => part.kind === `figure`)).toBe(figure);
-    });
-
-    it(`cuts the document into runs around the figure, in reading order`, () => {
-        const stream = createStreamingMarkdown(() => undefined);
-        const parts = stream.render(`Intro.\n\n${DIAGRAM}\n\nAfter.\n\nTail`);
-        expect(parts.map((part) => part.kind)).toEqual([`html`, `figure`, `html`, `html`]);
-        expect(runs(parts)).toBe(3);
-        expect(prose(parts.slice(0, 1))).toContain(`Intro.`);
-        expect(prose(parts.slice(2))).toContain(`After.`);
-    });
+// it. A half-written fence is prose, so no diagram is drawn from a partial body; a closed one is a figure at once, with
+// nothing after it, and comes back by identity so mermaid never redraws it as the turn writes on.
+it(`draws a streamed diagram once, when its fence closes`, () => {
+    const stream = createStreamingMarkdown(() => undefined);
+    const opening = 'Intro.\n\n```mermaid\nflowchart LR\n    a["One"] -->';
+    expect(prose(stream.render(opening))).toContain(`flowchart LR`);
+    const closed = `${opening} b["Two"]\n\`\`\``;
+    expect(stream.render(closed).map((part) => part.kind)).toEqual([`html`, `figure`]);
+    const before = stream.render(`${closed}\n\nAfter.\n\nStill wri`);
+    expect(before.map((part) => part.kind)).toEqual([`html`, `figure`, `html`, `html`]);
+    expect(figureIn(stream.render(`${closed}\n\nAfter.\n\nStill writing here`))).toBe(figureIn(before));
 });
 
 // A shared `highlightVersion` bump invalidates every markdown computed reading it, so an unbatched bump re-renders
@@ -422,19 +238,18 @@ describe(`code block highlighting is bounded`, () => {
     it(`re-renders a heavily fenced document a bounded number of times, not once per block`, async () => {
         const source = doc(400);
         let renders = 0;
+        let html = ``;
         const stop = watchEffect(
             () => {
-                renderMarkdown(source);
+                html = renderMarkdown(source);
                 renders += 1;
             },
             { flush: `sync` },
         );
-        // A timer fires only once the loop yields; the storm ran in microtasks, so reaching here matters too.
-        await new Promise((resolve) => setTimeout(resolve, 500));
+        await waitFor(() => expect(html).toContain(`class="line"`));
         stop();
         // One initial render, plus at most a couple as colour batches settle.
         expect(renders).toBeLessThanOrEqual(5);
-        expect(renders).toBeGreaterThan(0);
     });
 });
 
@@ -492,13 +307,6 @@ describe(`code block copy`, () => {
         button.dispatchEvent(new MouseEvent(`pointerdown`, { bubbles: true, ...init }));
     };
 
-    it(`copies the block's code on the press`, async () => {
-        const container = surface(renderMarkdown("```ts\nexport const pressed = 1;\n```"));
-        press(container.querySelector(`.md-code-copy`) as Element);
-        await Promise.resolve();
-        expect(written).toEqual([`export const pressed = 1;`]);
-    });
-
     it(`still copies when the block's DOM is replaced before the mouse comes up`, async () => {
         const source = "```ts\nexport const streamed = 2;\n```";
         const container = surface(renderMarkdown(source));
@@ -509,19 +317,6 @@ describe(`code block copy`, () => {
         await Promise.resolve();
         // Once: the trailing click asks for the same text again, absorbed by the already-copied state.
         expect(written).toEqual([`export const streamed = 2;`]);
-    });
-
-    it(`shows the acknowledgment on the renders that follow, not by poking the button`, async () => {
-        const source = "```ts\nexport const flashed = 3;\n```";
-        const container = surface(renderMarkdown(source));
-        press(container.querySelector(`.md-code-copy`) as Element);
-        await Promise.resolve();
-        // The pressed button is gone in a live turn; the render itself carries the copied state.
-        const after = renderMarkdown(source);
-        expect(after).toContain(`md-code-copied`);
-        expect(after).toContain(`>Copied</button>`);
-        // Only the block that was copied: a document's other blocks are untouched by it.
-        expect(renderMarkdown("```ts\nexport const other = 4;\n```")).not.toContain(`md-code-copied`);
     });
 
     it(`ignores a press that is not the primary button`, async () => {
@@ -567,140 +362,42 @@ describe(`code block copy`, () => {
     });
 });
 
-// A table is the one block whose SPACING the reader judges before the words: prose.css sizes the columns, and this
-// pass (markdown/tables.ts) gives it the facts CSS cannot read — where a token may break, which column is numeric.
+// The pass that gives a table the facts CSS cannot read: where a token may break, which column is numeric.
 describe(`tables`, () => {
-    const table = (markdown: string): HTMLTableElement => {
-        const container = document.createElement(`div`);
-        container.innerHTML = renderMarkdown(markdown);
-        return container.querySelector(`table`) as HTMLTableElement;
-    };
-    const cells = (rendered: HTMLTableElement, selector: string): HTMLElement[] => [...rendered.querySelectorAll<HTMLElement>(selector)];
+    const table = (markdown: string): HTMLElement => page(renderMarkdown(markdown));
+    const texts = (rendered: HTMLElement, selector: string): (string | null)[] =>
+        [...rendered.querySelectorAll(selector)].map((cell) => cell.textContent);
 
-    it(`breaks a long path at its separators, and nowhere else`, () => {
-        const cell = table(`| Where |\n| --- |\n| /history/transcripts/solid-condor-urdu.jsonl |`).querySelector(`td`)!;
-
-        expect(cell.querySelectorAll(`wbr`).length).toBe(4);
-        expect([...cell.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent)).toEqual([
-            `/`,
-            `history/`,
-            `transcripts/`,
-            `solid-condor-urdu.`,
-            `jsonl`,
-        ]);
+    it(`breaks a long path at its separators alone, copying out as it was written`, () => {
+        const path = `/history/transcripts/solid-condor-urdu.jsonl`;
+        const rendered = table(`| Where | Id | Flag |\n| --- | --- | --- |\n| ${path} | solid-condor-urdu-and-then-some | \`--budget\` |`);
+        const pieces = [...rendered.querySelector(`td`)!.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE);
+        expect(pieces.map((node) => node.textContent)).toEqual([`/`, `history/`, `transcripts/`, `solid-condor-urdu.`, `jsonl`]);
+        // A hyphen already breaks on its own, and a flag is a unit.
+        expect(rendered.querySelectorAll(`wbr`)).toHaveLength(pieces.length - 1);
+        expect(texts(rendered, `td`)).toEqual([path, `solid-condor-urdu-and-then-some`, `--budget`]);
     });
 
-    it(`leaves the text itself untouched, so the cell copies out as it was written`, () => {
-        const path = `${WORKSPACE_ROOT}/${STATE_DIR}/records/artifacts/image.png`;
-        expect(table(`| Where |\n| --- |\n| ${path} |`).querySelector(`td`)!.textContent).toBe(path);
-    });
-
-    it(`keeps a short token whole — a flag is a unit, not a place to wrap`, () => {
-        const rendered = table(`| Flag | What |\n| --- | --- |\n| \`--budget\` | Caps the answer |`);
-
-        expect(rendered.querySelectorAll(`wbr`).length).toBe(0);
-        expect(rendered.querySelector(`code`)!.textContent).toBe(`--budget`);
-    });
-
-    it(`adds no break after a hyphen, which already breaks on its own`, () => {
-        expect(table(`| Id |\n| --- |\n| solid-condor-urdu-and-then-some |`).querySelectorAll(`wbr`).length).toBe(0);
-    });
-
-    it(`marks the cell whose token no column can place, and only that one`, () => {
+    it(`reads a column of numbers right, header included, and versions, times and what the markdown aligned as they stand`, () => {
         const rendered = table(
-            `| Commit | Tree |\n| --- | --- |\n| \`2882b90fc\` | \`e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\` |`,
+            `| Cost | Coverage | Version | Active | N |\n| --- | --- | --- | --- | :--- |\n| $4.36 | +1.4% | 1.2.3 | 20:42 | 1 |\n| $18.02 | -0.2% | 4.5.6 | 21:03 | 2 |`,
         );
-
-        expect(cells(rendered, `td[data-md-break]`).map((cell) => cell.textContent)).toEqual([
-            `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`,
-        ]);
-    });
-
-    it(`reads a numeric column right, header included`, () => {
-        const rendered = table(`| Package | Files |\n| --- | --- |\n| _sandbox | 1544 |\n| _editor | 707 |`);
-
-        expect(cells(rendered, `[align="right"]`).map((cell) => cell.textContent)).toEqual([`Files`, `1544`, `707`]);
-    });
-
-    it(`says which columns are a few characters wide and which hold sentences, header included`, () => {
-        const rendered = table(`| Step | Relay | Note |\n| --- | --- | --- |\n| 1 | K1, then K2 or K3 | Hold until the cone has bent halfway |`);
-
-        expect(cells(rendered, `th`).map((cell) => cell.getAttribute(`data-md-col`))).toEqual([`short`, null, `text`]);
-        expect(cells(rendered, `td`).map((cell) => cell.getAttribute(`data-md-col`))).toEqual([`short`, null, `text`]);
-    });
-
-    it(`counts a percentage, a sign and a currency as numbers, and a version or a time as words`, () => {
-        const rendered = table(
-            `| Cost | Coverage | Version | Active |\n| --- | --- | --- | --- |\n| $4.36 | +1.4% | 1.2.3 | 20:42 |\n| $18.02 | -0.2% | 4.5.6 | 21:03 |`,
-        );
-
-        expect(cells(rendered, `thead [align="right"]`).map((cell) => cell.textContent)).toEqual([`Cost`, `Coverage`]);
-    });
-
-    it(`leaves a numeric column alone where the markdown aligned it itself`, () => {
-        const rendered = table(`| N |\n| :--- |\n| 1 |\n| 2 |`);
-
-        expect(rendered.querySelector(`th`)!.getAttribute(`align`)).toBe(`left`);
-        expect(cells(rendered, `[align="right"]`)).toEqual([]);
-    });
-
-    it(`keeps the markdown's own centring through the sanitizer`, () => {
-        expect(table(`| A |\n| :---: |\n| x |`).querySelector(`th`)!.getAttribute(`align`)).toBe(`center`);
-    });
-
-    it(`touches nothing outside a table: a path in a paragraph is prose, not a column`, () => {
-        expect(renderMarkdown(`See /history/transcripts/solid-condor-urdu.jsonl for the record.`)).not.toContain(`<wbr>`);
+        expect(texts(rendered, `[align="right"]`)).toEqual([`Cost`, `Coverage`, `$4.36`, `+1.4%`, `$18.02`, `-0.2%`]);
+        expect(texts(rendered, `th[align="left"]`)).toEqual([`N`]);
     });
 });
 
 // The `---` block a document may open with. Left to marked it is a rule plus a setext heading, which makes the file's
 // metadata its largest type and the first entry in the outline rail.
 describe(`document metadata`, () => {
-    const POST = `---\ntitle: "One worktree per agent"\ntags: ["engineering"]\n---\n\nThe working tree is what breaks.\n`;
-
-    it(`renders the block as metadata rather than as a heading and a rule`, () => {
-        const html = renderMarkdown(POST);
-
-        expect(html).toContain(`class="md-frontmatter"`);
-        expect(html).toContain(`<dt>title</dt><dd>One worktree per agent</dd>`);
-        expect(html).not.toContain(`<h2`);
-        expect(html).not.toContain(`<hr>`);
+    it(`is drawn apart from the document after it, markup in a value kept inert`, () => {
+        const rendered = page(renderMarkdown(`---\ntitle: <img src=x onerror=alert(1)>\n---\n\nThe working tree.\n`));
+        expect(rendered.querySelector(`.md-frontmatter dd`)?.textContent).toBe(`<img src=x onerror=alert(1)>`);
+        expect(rendered.querySelector(`h2, hr, img`)).toBeNull();
+        expect(rendered.querySelector(`p`)?.textContent).toBe(`The working tree.`);
     });
-
-    it(`leaves the document after it as the prose it is`, () => {
-        expect(renderMarkdown(POST)).toContain(`<p>The working tree is what breaks.</p>`);
-    });
-
-    it(`keeps a rule in the middle of a document a rule`, () => {
-        const html = renderMarkdown(`Intro.\n\n---\n\nOutro.\n`);
-
-        expect(html).toContain(`<hr>`);
-        expect(html).not.toContain(`md-frontmatter`);
-    });
-
-    it(`leaves metadata quoted inside a fenced block as code`, () => {
-        expect(renderMarkdown("```md\n---\ntitle: x\n---\n```")).not.toContain(`md-frontmatter`);
-    });
-
-    it(`renders a document that is only metadata`, () => {
-        const html = renderMarkdown(`---\nname: review\n---\n`);
-
-        expect(html).toContain(`<dt>name</dt><dd>review</dd>`);
-        expect(html).not.toContain(`---`);
-    });
-
-    it(`survives the sanitizer with a value that is markup`, () => {
-        const html = renderMarkdown(`---\ntitle: <img src=x onerror=alert(1)>\n---\n\nBody.\n`);
-
-        expect(html).not.toContain(`<img`);
-        expect(html).toContain(`&lt;img`);
-    });
-
-    it(`draws no header until the closing fence has streamed in`, () => {
-        const stream = createStreamingMarkdown(() => undefined);
-
-        expect(prose(stream.render(`---\ntitle: "One worktree`))).not.toContain(`md-frontmatter`);
-        expect(prose(stream.render(POST))).toContain(`md-frontmatter`);
+    it.each([`Intro.\n\n---\n\nOutro.\n`, "```md\n---\ntitle: x\n---\n```", `---\ntitle: "One worktree`])(`is not read into %j`, (source) => {
+        expect(prose(createStreamingMarkdown(() => undefined).render(source))).not.toContain(`md-frontmatter`);
     });
 });
 

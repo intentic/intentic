@@ -8,7 +8,7 @@ import { nextIn } from "../cronSchedule";
 import { scheduleBadge } from "../detail/scheduleWords";
 import { host } from "../host";
 import RunStrip from "../RunStrip.vue";
-import { useSandboxZone } from "../useAutomations";
+import { isSpent, useSandboxZone } from "../useAutomations";
 import { t } from "../i18n.js";
 
 // What one slot on the calendar is, and the three things worth doing about it from there: run it, switch it, or open it.
@@ -38,7 +38,7 @@ const rule = computed<string>(() => {
 });
 
 // Same reading as the row's: off, with its one moment behind it, is a reminder delivered, not one cancelled.
-const spent = computed(() => trigger.value.kind === `once` && !props.automation.enabled && trigger.value.at <= Date.now());
+const spent = computed(() => isSpent(props.automation));
 
 const STATE: Record<EntryState, { icon: IconName; tone: string }> = {
     upcoming: { icon: `clock`, tone: `text-link` },

@@ -7,9 +7,9 @@ import type { CoverageKey, HolderView, Source } from "../../wire.js";
 import { type Holder, type Located, PERSON_KEY, resolveLocator } from "../authors.js";
 import type { Finder } from "../client/holders.js";
 import { readAuthor } from "../client/read-author.js";
-import type { NodeNet } from "../node-net.js";
+import type { PeerNet } from "../../peers/net.js";
 import type { NodeStore } from "../node-store.js";
-import { RoleStore } from "../roles/role-store.js";
+import type { RoleStore } from "../roles/role-store.js";
 import { itemOf, type Signer } from "./follow-items.js";
 import type { Followed, FollowStore } from "./follow-store.js";
 import type { HoldersRead } from "./read.js";
@@ -39,13 +39,13 @@ export interface FollowDeps {
     readonly store: NetworkStore;
     readonly follows: FollowStore;
     readonly node: NodeStore;
-    readonly net: Pick<NodeNet, `get` | `resolve`>;
+    readonly net: Pick<PeerNet, `get` | `resolve`>;
     // Holders of an author tried after its own node and its shelters.
     readonly extraHolders?: ((author: string) => readonly Holder[]) | undefined;
-    // The registries the guides name for an author (client/holders.ts); left out, no guide is asked.
-    readonly finder?: Finder | undefined;
-    // Where spot checks are kept; left out, the tables on the feed's own database.
-    readonly roles?: RoleStore | undefined;
+    // The registries the guides name for an author (client/holders.ts).
+    readonly finder: Finder;
+    // Where spot checks are kept.
+    readonly roles: RoleStore;
     readonly now: () => number;
 }
 
@@ -168,8 +168,7 @@ export const followAuthor = async (deps: FollowDeps, source: Source, signal: Abo
     const pinned = deps.follows.followed(source.id);
     const who = await whoIs(deps, source, pinned, signal);
     deps.follows.pin(source.id, who.author, who.located === undefined ? undefined : { host: who.located.host, document: who.located.document });
-    const roles = deps.roles ?? new RoleStore(deps.store.db);
-    const found = await readAuthor({ node: deps.node, roles, net: deps.net, now: deps.now, finder: deps.finder }, who.author, deps.extraHolders?.(who.author) ?? [], signal);
+    const found = await readAuthor(deps, who.author, deps.extraHolders?.(who.author) ?? [], signal);
     const { read } = found;
     if (read.answered.length === 0) {
         deps.follows.setProblem(source.id, read.problems.slice(0, PROBLEMS_SHOWN).join(`; `).slice(0, 1000));

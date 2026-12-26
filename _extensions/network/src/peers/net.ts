@@ -1,22 +1,34 @@
 import { resolveAddress, type ResolvedAddress } from "@intentic/sandbox-contract/s2s";
 import type { z } from "zod";
-import { createPublicFetch, type Fetcher, hostProblem, txtOf } from "../net/public.js";
-import { readBounded, TIMEOUT_MS } from "../server/transport.js";
+import { createPublicFetch, type Fetcher, hostProblem, readBounded, TIMEOUT_MS, txtOf } from "../net/public.js";
 
 /* HOW THIS SANDBOX REACHES ANOTHER ONE: its address resolved the way the s2s layer does (the `_intentic.<domain>` TXT
    record, then GET https://<host>/s2s/identity, verified), and JSON read from or posted to that sandbox's Network doors.
    Only public hosts (net/public.ts), so a stranger naming an address (a witness request, a guide result) cannot point
-   this sandbox at its own network. One seam, so every caller is tested with a fake. */
+   this sandbox at its own network; a shelter a profile lists is such an address too. One seam, so every caller, the v1
+   peers and the intentic-network/4 node alike, is tested with a fake. */
 
 type Json = z.core.util.JSONType;
 
 export const DOOR_PREFIX = `/door/intentic.network`;
 const BODY_LIMIT = 4 * 1024 * 1024;
+const RETRY_AFTER_MAX_S = 7 * 24 * 60 * 60;
 
 export interface PeerAnswer {
     readonly status: number;
     readonly body: Json | undefined;
+    // How long the other end asked to be left alone (Retry-After, in ms), when it said.
+    readonly retryAfterMs?: number | undefined;
 }
+
+// Retry-After as seconds or an HTTP date, in ms from `now`; undefined when absent or unreadable.
+export const retryAfterOf = (value: string | null, now: number): number | undefined => {
+    if (value === null || value.trim() === ``) {
+        return undefined;
+    }
+    const seconds = /^\d{1,9}$/u.test(value.trim()) ? Number(value.trim()) : (Date.parse(value) - now) / 1000;
+    return Number.isFinite(seconds) ? Math.round(Math.min(Math.max(seconds, 0), RETRY_AFTER_MAX_S) * 1000) : undefined;
+};
 
 export interface PeerNet {
     readonly resolve: (address: string) => Promise<ResolvedAddress>;
@@ -42,7 +54,7 @@ export const createPeerNet = (fetcher: Fetcher = createPublicFetch()): PeerNet =
             // allow(silent-catch): an answer that is not JSON is no answer to read; the caller sees the status alone
             body = undefined;
         }
-        return { status: response.status, body };
+        return { status: response.status, body, retryAfterMs: retryAfterOf(response.headers.get(`retry-after`), Date.now()) };
     };
     return {
         resolve: (address) =>
@@ -59,6 +71,6 @@ export const createPeerNet = (fetcher: Fetcher = createPublicFetch()): PeerNet =
                 },
             }),
         get: (host, path, signal) => call(host, path, { method: `GET`, headers: { accept: `application/json` } }, signal),
-        post: (host, path, body, signal) => call(host, path, { method: `POST`, headers: { "content-type": `application/json` }, body: JSON.stringify(body) }, signal),
+        post: (host, path, body, signal) => call(host, path, { method: `POST`, headers: { "content-type": `application/json`, accept: `application/json` }, body: JSON.stringify(body) }, signal),
     };
 };

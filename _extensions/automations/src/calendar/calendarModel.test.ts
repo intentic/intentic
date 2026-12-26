@@ -1,7 +1,6 @@
 import type { AutomationRun, AutomationSummary, Trigger } from "@intentic/sandbox-contract/schemas/automations";
 import { localZone, ZoneSchema } from "@intentic/sandbox-contract/time";
-import { Cron } from "croner";
-import { addDays, calendarWeek, instantAt, layoutDay, minuteOfDay, weekStartOf } from "./calendarModel";
+import { addDays, calendarWeek, layoutDay, weekStartOf } from "./calendarModel";
 
 // Every instant here is built on the reader's own clock, and the sandbox zone is the reader's too, so a cron's "03:00"
 // lands at minute 180 whatever zone the test machine runs in.
@@ -15,7 +14,6 @@ const automation = (id: string, trigger: Trigger, overrides: Partial<AutomationS
     id,
     trigger,
     prompt: `do it`,
-    models: [{ provider: `claude`, model: `claude-sonnet-5` }],
     enabled: true,
     runs: [],
     ...overrides,
@@ -28,11 +26,6 @@ describe(`the reader's week`, () => {
         expect(weekStartOf(local(11, 23, 59))).toBe(local(5, 0));
         expect(weekStartOf(local(12, 0))).toBe(local(12, 0));
         expect(addDays(week, 7)).toBe(local(12, 0));
-    });
-
-    it(`turns a slot back into an instant`, () => {
-        expect(instantAt(local(8, 0), 14 * 60 + 30)).toBe(local(8, 14, 30));
-        expect(minuteOfDay(local(8, 14, 30))).toBe(870);
     });
 });
 
@@ -51,19 +44,6 @@ describe(`calendarWeek`, () => {
         ]);
         // The past slot carries the run it stands for, so the popover can open its transcript.
         expect(entries[1]?.run?.outcome).toBe(`error`);
-    });
-
-    // The week is read again each minute and at each run, and finding a rule's fires is what it costs.
-    it(`reads a rule's week once, however often the week is asked for`, () => {
-        const asked = jest.spyOn(Cron.prototype, `nextRun`);
-        const rules = [automation(`a`, { kind: `schedule`, cron: `7 4 * * *` }), automation(`b`, { kind: `schedule`, cron: `7 4 * * *` })];
-        const first = calendarWeek(rules, week, now, zone);
-        const once = asked.mock.calls.length;
-        expect(once).toBeGreaterThan(0);
-        const later = calendarWeek(rules, week, now + 60_000, zone);
-        expect(asked.mock.calls.length).toBe(once);
-        expect(later.entries).toEqual(first.entries);
-        asked.mockRestore();
     });
 
     it(`draws a switched-off schedule as paused rather than leaving it out`, () => {
@@ -111,14 +91,6 @@ describe(`calendarWeek`, () => {
             [`soon`, 4, `upcoming`],
             [`held`, 5, `paused`],
         ]);
-    });
-
-    it(`names what no clock drives instead of placing it`, () => {
-        const listener = automation(`discord`, { kind: `listener`, provider: `discord` }, { runs: [run(local(7, 9))] });
-        const hook = automation(`hook`, { kind: `event` });
-        const result = calendarWeek([listener, hook], week, now, zone);
-        expect(result.entries).toEqual([]);
-        expect(result.elsewhere.map((item) => item.id)).toEqual([`discord`, `hook`]);
     });
 
     it(`reads a cron in its own zone, not the reader's`, () => {

@@ -13,7 +13,7 @@ import { z } from "zod";
 import { resolveLocator } from "../authors.js";
 import type { DeliverBody, DeliverOutcome, VerifiedDelivery } from "../deliver.js";
 import { mergeKeySet } from "../key-sets.js";
-import type { NodeNet } from "../node-net.js";
+import type { PeerNet } from "../../peers/net.js";
 import type { NodeStore } from "../node-store.js";
 import type { SelfAuthor } from "../self.js";
 import { suiteVerify } from "../suite-verify.js";
@@ -21,6 +21,7 @@ import type { Labels } from "./labels.js";
 import { authorsNamed, type RoleSettings } from "./role-settings.js";
 import type { RoleStore } from "./role-store.js";
 import { checkSigned } from "./signed.js";
+import { asJson } from "../../values.js";
 
 /* THE SHELTER: the write target and inbox of the authors it admits, so they can sleep. With `roleShelter` on it admits
    the authors `shelterAuthors` names (an author id as it is; a host or domain resolved to the author whose node it is,
@@ -45,7 +46,7 @@ export interface ShelterDeps {
     readonly roles: RoleStore;
     readonly self: SelfAuthor;
     readonly settings: () => Promise<Pick<RoleSettings, `roleShelter` | `shelterAuthors`>>;
-    readonly net: Pick<NodeNet, `get` | `resolve`>;
+    readonly net: Pick<PeerNet, `get` | `resolve`>;
     readonly labels: Labels;
     readonly now: () => number;
     readonly log: (message: string) => void;
@@ -65,7 +66,6 @@ export interface Admitted {
 }
 
 const NONE: Admitted = { authors: new Map(), unresolved: [] };
-const asJson = <T>(value: T): Json => z.json().parse(JSON.parse(JSON.stringify(value)));
 const refusal = (status: number, error: string, label?: SignedLabel): DoorAnswer => ({ status, body: asJson(label === undefined ? { error } : { error, label }) });
 const RawBodySchema = z.record(z.string(), z.json());
 

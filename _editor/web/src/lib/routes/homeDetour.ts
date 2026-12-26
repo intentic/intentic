@@ -38,27 +38,24 @@ const showsView = (to: To, view: PageLink): boolean =>
     pageOf(to) === view.page && Object.entries(view.params).every(([key, value]) => value === undefined || [to.params[key]].flat()[0] === value);
 
 /**
- * Where a navigation goes once Home has had its say: from Home's chat to a view it can show, in Home's frame and of the
+ * The router's guard: where a navigation goes once Home has had its say: from Home's chat to a view it can show, in Home's frame and of the
  * sandbox it is showing, Home itself showing that view, with the target's own query (a provider to open, a sign-in to
  * retry) and hash carried along; anything else, untouched.
  */
-export const homeViewFor = (to: To, from: From): RouteLocationRaw | undefined => {
+export const homeViewGuard = (to: To, from: From): RouteLocationRaw | true => {
     if (from.name !== `home` || frameOf(to) !== `home`) {
-        return undefined;
+        return true;
     }
     const shown = routeSandbox(from);
     if (shown !== undefined && shown !== routeSandbox(to)) {
-        return undefined;
+        return true;
     }
     const view = HOME_VIEWS.find((candidate) => showsView(to, candidate.page));
     if (view === undefined) {
-        return undefined;
+        return true;
     }
     return { path: from.path, query: { ...to.query, [HOME_VIEW_QUERY]: view.key }, hash: to.hash };
 };
-
-/** The router's guard: the rule above. */
-export const homeViewGuard = (to: To, from: From): RouteLocationRaw | true => homeViewFor(to, from) ?? true;
 
 /** Home's own address again, the view put away: the same sandbox's chat (`/home/:sandbox`), no query. */
 export const homeChatOf = (route: Pick<RouteLocationNormalized, "path">): RouteLocationRaw => ({ path: route.path });

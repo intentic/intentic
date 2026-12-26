@@ -2,7 +2,7 @@
 import type { WorkspaceDepEdge, WorkspaceDepUsage, WorkspacePackage } from "@intentic/sandbox-contract/schemas/workspace/workspace-graph";
 import { Row, RowGroup, RowNote, StatStrip } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
-import { areaMatrix, heightsOf, impliedEdges, isRuntime, usageOf, type Area, type Finding } from "./depModel";
+import { areaMatrix, heightsOf, impliedEdges, isRuntime, shortName, usageOf, type Area, type Finding } from "./depModel";
 import { t } from "./i18n.js";
 
 // What the code says about the graph before anything is drawn: the counts, the findings, every area against every
@@ -35,7 +35,6 @@ const stats = computed(() => [
     { label: t(`dependenciesView.stats.longest`), value: String(longest.value), note: t(`dependenciesView.stats.longestNote`) },
 ]);
 
-const short = (name: string): string => name.split(`/`).at(-1) ?? name;
 const labelOf = computed(() => new Map(props.areas.map((area) => [area.id, area.label])));
 const findingTitle = (finding: Finding): string => {
     if (finding.kind === `mutual`) {
@@ -113,7 +112,7 @@ const usageTable = computed(() =>
                     :key="`${edge.from}>${edge.to}:${edge.type}`"
                     as="button"
                     interactive
-                    :title="`${short(edge.from)} → ${short(edge.to)}`"
+                    :title="`${shortName(edge.from)} → ${shortName(edge.to)}`"
                     @click="emit(`openPackage`, edge.from)"
                 >
                     <template #meta>
@@ -184,7 +183,7 @@ const usageTable = computed(() =>
                     :key="`${edge.from}>${edge.to}:${edge.type}`"
                     as="button"
                     interactive
-                    :title="`${short(edge.from)} → ${short(edge.to)}`"
+                    :title="`${shortName(edge.from)} → ${shortName(edge.to)}`"
                     @click="emit(`openPackage`, edge.from)"
                 >
                     <template #meta>

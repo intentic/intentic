@@ -1,38 +1,25 @@
 import { freshImport } from "@intentic/testing/bun";
+import { DESKTOP_APP, desktopPages } from "../../../testing/desktopPages";
 
-const APP = { version: `1.0.0`, installId: `id`, update: null };
-const load = async (app: object | undefined) => {
-    const sent: string[] = [];
-    const window = Object.assign(new EventTarget(), { __INTENTIC_DESKTOP__: app });
-    Object.assign(globalThis, {
-        window,
-        document: { readyState: `complete` },
-        location: {
-            set href(link: string) {
-                sent.push(link);
-            },
-        },
-    });
-    const module = await freshImport<typeof import("./intenticBrowser")>("./intenticBrowser", import.meta.url);
-    return { ...module, sent, window };
-};
+const page = desktopPages();
+const load = () => freshImport<typeof import("./intenticBrowser")>("./intenticBrowser", import.meta.url);
 const SEARCH = { id: `search`, icon: `search`, label: `Search`, on: false };
 
 test("the browser is told what this page has on its bar, and only one that has a bar", async () => {
-    const here = await load({ ...APP, inBrowser: true, pageBar: true });
-    here.announceBrowserBar([SEARCH]);
-    const link = new URL(here.sent[0] ?? ``);
-    expect([link.host, link.searchParams.get(`do`), JSON.parse(link.searchParams.get(`items`) ?? ``)]).toEqual([`window`, `bar`, [SEARCH]]);
-    for (const app of [undefined, APP, { ...APP, inBrowser: true }, { ...APP, pageBar: true }]) {
-        // oxlint-disable-next-line no-await-in-loop -- each has the window the module reads
-        const other = await load(app);
-        other.announceBrowserBar([SEARCH]);
-        expect(other.sent).toEqual([]);
-    }
+    const { announceBrowserBar } = await load();
+    const told = (app: object | undefined) => {
+        const links = page({ __INTENTIC_DESKTOP__: app });
+        announceBrowserBar([SEARCH]);
+        return links().map((link) => JSON.parse(new URL(link).searchParams.get(`items`) ?? ``));
+    };
+    expect(told({ ...DESKTOP_APP, inBrowser: true, pageBar: true })).toEqual([[SEARCH]]);
+    expect([undefined, DESKTOP_APP, { ...DESKTOP_APP, inBrowser: true }, { ...DESKTOP_APP, pageBar: true }].flatMap(told)).toEqual([]);
 });
 
 test("a press there is heard by its word until the page stops listening", async () => {
-    const { onBrowserBar, window } = await load({ ...APP, inBrowser: true, pageBar: true });
+    const { onBrowserBar } = await load();
+    const window = new EventTarget();
+    page(window);
     const heard: string[] = [];
     const stop = onBrowserBar((id) => heard.push(id));
     const press = (detail: unknown): void => void window.dispatchEvent(new CustomEvent(`intentic-bar-press`, { detail }));

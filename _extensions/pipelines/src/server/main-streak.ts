@@ -2,6 +2,7 @@ import { oneLine } from "@intentic/base/one-line";
 import { fnvDigest } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { type CiFailure, type CiFinding, type CiMainFailure, MAIN_FAILURE_STALE_MS, type MainFailureDecision } from "@intentic/sandbox-contract/schemas/ci";
+import { workflowOf } from "../ciStreaks.js";
 import { excerptOf, type JobExcerpt } from "./failure-digest.js";
 import { TIMEOUT_REASONS } from "./fleet-verdict.js";
 import { isReadLog } from "./job-logs.js";
@@ -12,9 +13,6 @@ import { opt } from "./opt.js";
 
 // Failed jobs one streak remembers having heard of.
 const HEARD_KEPT = 200;
-// The workflow of a run whose forge runs one pipeline per commit (GitLab), or that named none.
-const ONE_PIPELINE = "ci";
-
 // What sets off a GitHub run that is none of main's CI: `dynamic` is GitHub's own workflows run on the repository's
 // default branch (Dependabot's updates, CodeQL's default setup, Copilot's sessions). Each Dependabot update is a
 // workflow of its own name, so one that failed never ran again to pass, and held main's failure open for weeks.
@@ -55,7 +53,6 @@ export const runningOf = (agent: Pick<AgentSummary, "status">): boolean => IN_FL
 export const isMainsOwn = (trigger: string | undefined): boolean => trigger === undefined || !NOT_MAINS.has(trigger);
 
 export const heardOf = (job: Pick<FailedJob, "runId" | "jobId">): string => `${job.runId}/${job.jobId}`;
-export const workflowOf = (workflow: string | undefined): string => (workflow === undefined || workflow === "" ? ONE_PIPELINE : workflow);
 // The one conversation on a streak: the newest a fix-up decision named.
 export const fixerOf = (streak: CiFailure): string | undefined => streak.decisions.findLast((decision) => decision.kind === "fix-up")?.conversationId;
 

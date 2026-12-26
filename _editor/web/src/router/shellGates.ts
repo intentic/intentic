@@ -1,9 +1,10 @@
+import { TimeoutError, withDeadline } from "@intentic/base/async";
 import type { SandboxSummary } from "@intentic/api-contract";
 import { sandboxOfSegment } from "@intentic/sandbox-contract/app-routes";
 import type { RouteLocationNormalized, RouteLocationRaw, Router } from "vue-router";
 import { t } from "@intentic/ui/i18n";
 import { inIntenticBrowser } from "../app/environments/presence/intenticBrowser";
-import { nothingToOpen } from "../app/environments/nothingToOpen";
+import { settleNothingToOpen } from "../app/environments/nothingToOpen";
 import { openOnProject } from "../app/projectScope";
 import { useAuth } from "../client/auth/useAuth";
 import { ownsMissingSandboxes, rememberedAccount } from "../client/directory/deviceDirectory";
@@ -29,14 +30,14 @@ import { readSetupRedirect } from "./setupGate";
 export const requireSetup = async (to: RouteLocationNormalized): Promise<boolean | RouteLocationRaw> => {
     const asked = (to.redirectedFrom ?? to).path;
     const read = () =>
-        withinBudget(readSetupRedirect(useSandbox(), to.path, useAuth().user.value !== null, asked), LIST_BUDGET_MS).then(
+        withDeadline(() => readSetupRedirect(useSandbox(), to.path, useAuth().user.value !== null, asked), LIST_BUDGET_MS).then(
             (redirect) => ({ redirect }),
             // allow(silent-catch): any failure to list means the same thing here, the platform could not be asked.
             (error: Error) => {
                 // A list that hung past the budget is the one failure no platform call reported, and the session's answer
                 // just now read the platform as up: told here, so a window opened from memory on it still finds its way
                 // back when the platform answers again (directMode.ts `onRecovered`).
-                if (error instanceof ListTimeout) {
+                if (error instanceof TimeoutError) {
                     platformHealth.noteUnreachable();
                 }
                 return undefined;
@@ -63,11 +64,6 @@ export const requireSetup = async (to: RouteLocationNormalized): Promise<boolean
 // A list the platform does not give within this long is one it could not give: before, a platform that hung rather than
 // refused held the first paint on the splash with no end, the session check's own budget (sessionGuard.ts) long spent.
 const LIST_BUDGET_MS = 10_000;
-
-class ListTimeout extends Error {}
-
-const withinBudget = <T>(work: Promise<T>, budgetMs: number): Promise<T> =>
-    Promise.race([work, new Promise<T>((_resolve, reject) => setTimeout(() => reject(new ListTimeout(`the platform did not list in time`)), budgetMs))]);
 
 // Whether the window could open on what this device remembers of the signed-in account. Not for another account than
 // the one signed in, and not for a window already open that way, whose list is the remembered one already.
@@ -167,6 +163,6 @@ export const installRouteSandbox = (router: Router): void => {
 // The shell's gate as it stands here (nothingToOpen.ts): a landing that is where the navigation already goes is no
 // redirect, so the bare address with nothing to open arrives on Home once rather than twice.
 export const settleGate = async (to: RouteLocationNormalized): Promise<boolean | RouteLocationRaw> => {
-    const gate = nothingToOpen.settle(await requireSetup(to));
+    const gate = settleNothingToOpen(await requireSetup(to));
     return gate === to.path ? true : gate;
 };

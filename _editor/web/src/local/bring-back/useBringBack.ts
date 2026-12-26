@@ -7,7 +7,6 @@ import {
     type BringBackState,
     chosenPaths,
     IDLE,
-    type ProjectAnswer,
     projectAnswer,
     type SandboxChange,
     sectionShown,
@@ -29,52 +28,23 @@ const states = shallowReactive(new Map<string, BringBackState>());
 // that asked even when the window has moved to another one since. A queue, since a window that checks each folder it
 // arrives at can have two checks out at once.
 const askedBy = new Map<string, string[]>();
-const settleAsked = (verb: string, waiting: readonly string[]): void => {
-    if (waiting.length === 0) {
-        askedBy.delete(verb);
-    } else {
-        askedBy.set(verb, [...waiting]);
-    }
-};
-const noteAsked = (verb: string, folder: string): void => settleAsked(verb, [...(askedBy.get(verb) ?? []), folder]);
-const takeAsked = (verb: string): string | undefined => {
-    const [first, ...rest] = askedBy.get(verb) ?? [];
-    settleAsked(verb, rest);
-    return first;
-};
-// An ask given up on leaves the queue, so the answers after it are not read as its.
-const dropAsked = (verb: string, folder: string): void => {
-    const waiting = askedBy.get(verb) ?? [];
-    const at = waiting.indexOf(folder);
-    if (at !== -1) {
-        settleAsked(verb, waiting.toSpliced(at, 1));
-    }
+
+const asksOf = (verb: string): string[] => {
+    const asks = askedBy.get(verb) ?? [];
+    askedBy.set(verb, asks);
+    return asks;
 };
 
 const folderOn = (): string => activeSandboxId.value ?? ``;
 
-const verbOf = (answer: ProjectAnswer): string => {
-    switch (answer.kind) {
-        case `changes`:
-            return `changes`;
-        case `brought-back`:
-            return `bring-back`;
-        case `restored`:
-            return `restore`;
-        case `direction`:
-            return `direction`;
-        default:
-            return answer.verb;
-    }
-};
+const VERB_OF = { changes: `changes`, "brought-back": `bring-back`, restored: `restore`, direction: `direction` } as const;
 
 const onAnswer = (event: Event): void => {
     const answer = projectAnswer(event);
     if (answer === undefined) {
         return;
     }
-    const verb = verbOf(answer);
-    const folder = takeAsked(verb) ?? folderOn();
+    const folder = asksOf(answer.kind === `error` ? answer.verb : VERB_OF[answer.kind]).shift() ?? folderOn();
     states.set(folder, answered(states.get(folder) ?? IDLE, answer));
 };
 
@@ -98,15 +68,6 @@ const QUIET_GIVE_UP_MS = 120_000;
 // own listing, which the check would otherwise compete with for the disk.
 const ARRIVAL_SETTLE_MS = 2_000;
 
-/** Test seam: the exchange is module state, and one left in it would follow one test into the next. */
-export const forgetBringBack = (): void => {
-    states.clear();
-    askedBy.clear();
-    quietAt.clear();
-    window.removeEventListener(LOCAL_PROJECT_EVENT, onAnswer);
-    listening = false;
-};
-
 export const useBringBack = () => {
     listen();
     const state = computed<BringBackState>(() => states.get(folderOn()) ?? IDLE);
@@ -115,7 +76,7 @@ export const useBringBack = () => {
     const ask = (next: (now: BringBackState) => BringBackState, verb: LocalVerb, payload?: Parameters<typeof askLocalApp>[1]): void => {
         const folder = folderOn();
         states.set(folder, next(states.get(folder) ?? IDLE));
-        noteAsked(verb, folder);
+        asksOf(verb).push(folder);
         askLocalApp(verb, payload);
     };
 
@@ -157,13 +118,18 @@ const checkQuietly = (): void => {
     }
     quietAt.set(folder, Date.now());
     states.set(folder, { ...now, quiet: true });
-    noteAsked(`changes`, folder);
+    asksOf(`changes`).push(folder);
     askLocalApp(`changes`);
     setTimeout(() => {
         const later = states.get(folder);
         if (later?.quiet === true) {
             states.set(folder, { ...later, quiet: false });
-            dropAsked(`changes`, folder);
+            // Given up on, so the answers after it are not read as its.
+            const asks = asksOf(`changes`);
+            const at = asks.indexOf(folder);
+            if (at !== -1) {
+                asks.splice(at, 1);
+            }
         }
     }, QUIET_GIVE_UP_MS);
 };

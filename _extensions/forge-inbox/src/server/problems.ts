@@ -3,8 +3,8 @@ import type { Problem } from "@intentic/extension-api";
 import { distinctParameters, sameParameter } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import { agentAsked } from "../owed.js";
-import type { Item } from "../wire.js";
-import { type BriefContext, briefOf, hostName, nudgeOf, refOf, titleOf, wordsOf } from "./brief.js";
+import { type Item, refOf } from "../wire.js";
+import { type BriefContext, briefOf, hostName, nudgeOf, titleOf, wordsOf } from "./brief.js";
 import type { ForgeItem } from "./daemon.js";
 import { fixBase } from "./snapshot.js";
 

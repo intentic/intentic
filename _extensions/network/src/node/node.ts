@@ -6,7 +6,7 @@ import type { ApprovalItem } from "../server/publisher.js";
 import { createCatalog } from "./catalog.js";
 import { createDelivery } from "./deliver.js";
 import { nodeDoorOf } from "./doors.js";
-import type { NodeNet } from "./node-net.js";
+import type { PeerNet } from "../peers/net.js";
 import { NodeQueue } from "./node-queue.js";
 import { createNodeService } from "./node-service.js";
 import { NodeStore } from "./node-store.js";
@@ -32,7 +32,7 @@ export interface NodeDeps {
     readonly settings: () => Promise<NodeSettings>;
     // Files an item in the approvals queue as "proposed": only a person's yes there moves it on.
     readonly fileApproval: (item: ApprovalItem) => Promise<void>;
-    readonly net: NodeNet;
+    readonly net: PeerNet;
     readonly now: () => number;
     readonly log: (message: string) => void;
     // The proof of work `deliver` asks for, in zero bits; DELIVER_BITS when left out.

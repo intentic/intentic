@@ -2,7 +2,11 @@ import { placeOf, stampPlace } from "./clickPlace";
 
 // What eventPrivacy.ts hands on: a chain whose region and tile are already the product's words, a masked one stars.
 const chain = (...elements: string[]): string => elements.join(`;`);
-const autocapture = (elementsChain: string) => ({ uuid: `u`, event: `$autocapture`, properties: { $elements_chain: elementsChain, $pathname: `/s/:sandbox/agents` } });
+const autocapture = (elementsChain: string) => ({
+    uuid: `u`,
+    event: `$autocapture`,
+    properties: { $elements_chain: elementsChain, $pathname: `/s/:sandbox/agents` },
+});
 
 describe(`where a click was`, () => {
     it(`names the innermost region around the clicked element, and the rail tile it was`, () => {
@@ -12,7 +16,11 @@ describe(`where a click was`, () => {
             `nav.icon-rail:attr__data-area="rail"nth-child="1"nth-of-type="1"`,
         );
         expect(placeOf(clicked)).toEqual({ area: `rail`, tile: `approvals` });
-        expect(placeOf(chain(`button:nth-child="1"nth-of-type="1"`, `div.chat-panel:attr__data-area="chat"`, `div.side-panel:attr__data-area="side-panel"`))).toEqual({
+        expect(
+            placeOf(
+                chain(`button:nth-child="1"nth-of-type="1"`, `div.chat-panel:attr__data-area="chat"`, `div.side-panel:attr__data-area="side-panel"`),
+            ),
+        ).toEqual({
             area: `chat`,
         });
     });
@@ -25,19 +33,9 @@ describe(`where a click was`, () => {
         expect(placeOf(chain(`button:text="attr__data-area=\\"rail\\""`))).toEqual({});
     });
 
-    it(`stamps the place on the event beside what it already carried`, () => {
-        const sent = stampPlace(autocapture(chain(`a:attr__data-tile="extension"`, `nav:attr__data-area="rail"`)));
-        expect(sent?.properties).toEqual({
-            $elements_chain: chain(`a:attr__data-tile="extension"`, `nav:attr__data-area="rail"`),
-            $pathname: `/s/:sandbox/agents`,
-            area: `rail`,
-            tile: `extension`,
-        });
-    });
-
-    it(`leaves an event with no clicked element, or no place in it, as it came`, () => {
-        const pageview = { uuid: `p`, event: `$pageview`, properties: { $pathname: `/` } };
-        expect(stampPlace(pageview)).toBe(pageview);
+    it(`stamps the place on the event beside what it already carried, and leaves one with no place as it came`, () => {
+        const elements = chain(`a:attr__data-tile="extension"`, `nav:attr__data-area="rail"`);
+        expect(stampPlace(autocapture(elements))?.properties).toEqual({ ...autocapture(elements).properties, area: `rail`, tile: `extension` });
         const plain = autocapture(`button:nth-child="1"`);
         expect(stampPlace(plain)).toBe(plain);
         expect(stampPlace(null)).toBeNull();

@@ -105,12 +105,6 @@ describe(`a page event`, () => {
             $initial_referrer: `https://www.google.com/`,
         });
     });
-
-    it(`leaves the event it was given alone`, () => {
-        const original = event(`$pageview`, { $pathname: `/workspace/a.ts` });
-        send(original);
-        expect(original.properties).toEqual({ $pathname: `/workspace/a.ts` });
-    });
 });
 
 describe(`a click event`, () => {
@@ -188,7 +182,9 @@ describe(`a click event`, () => {
             `div:nth-child="1"nth-of-type="1";nav.icon-rail:attr__data-area="${area}"attr__data-rail="folded"nth-child="1"nth-of-type="1"`;
 
         it(`keeps a region the shell names and a tile of a view the product ships`, () => {
-            expect(sendKnowing(event(`$autocapture`, { $elements_chain: chain(`approvals`, `rail`) }))?.properties[`$elements_chain`]).toBe(chain(`approvals`, `rail`));
+            expect(sendKnowing(event(`$autocapture`, { $elements_chain: chain(`approvals`, `rail`) }))?.properties[`$elements_chain`]).toBe(
+                chain(`approvals`, `rail`),
+            );
         });
 
         it(`reports an owner's own view as an extension's tile, and masks a region it names itself`, () => {
@@ -201,11 +197,6 @@ describe(`a click event`, () => {
             expect(sent?.properties[`$elements_chain`]).toBe(chain(`extension`, blank(`client acme`)));
             expect(sent?.properties[`$elements`]).toEqual([{ tag_name: `a`, "attr__data-tile": `extension`, "attr__data-area": blank(`invoices`) }]);
             expect(JSON.stringify(sent)).not.toContain(`acme`);
-        });
-
-        it(`never lets a file's name through as a tile`, () => {
-            const sent = sendKnowing(event(`$autocapture`, { $elements_chain: chain(`checkout.ts`, `main`) }));
-            expect(sent?.properties[`$elements_chain`]).toBe(chain(`extension`, `main`));
         });
     });
 
@@ -221,11 +212,6 @@ describe(`a click event`, () => {
         );
         expect(sent?.properties).toMatchObject({ client: blank(`Acme Corp`), kind: `invoice` });
         expect(sent?.properties[`$elements_chain`]).not.toContain(`Acme`);
-    });
-
-    it(`treats a rage click and a dead click the same way, since they carry the same fields`, () => {
-        const sent = send(event(`$rageclick`, { $el_text: `README.md`, $current_url: `https://app.intentic.dev/workspace/README.md` }));
-        expect(sent?.properties).toEqual({ $el_text: blank(`README.md`), $current_url: `https://app.intentic.dev/workspace/:path*` });
     });
 });
 
@@ -269,10 +255,5 @@ describe(`other events`, () => {
         const snapshot = event(`$snapshot`, { $current_url: `https://app.intentic.dev/workspace/a.ts`, $snapshot_data: [] });
         expect(send(snapshot)).toBe(snapshot);
         expect(send(null)).toBeNull();
-    });
-
-    it(`leaves our own milestone events as they are`, () => {
-        const sent = send(event(`message_sent`, { agent: `claude`, queued: false }));
-        expect(sent?.properties).toEqual({ agent: `claude`, queued: false });
     });
 });

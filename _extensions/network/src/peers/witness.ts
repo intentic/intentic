@@ -86,6 +86,13 @@ export const cosignFor = async (deps: WitnessDeps, request: z.infer<typeof Witne
     }
     const cosignature = { origin, size, root: toBase64(root), cosignedAt: new Date(deps.now()).toISOString() };
     const signed = await deps.identity.sign(WITNESS_PURPOSE, cosignature);
+    // Another checkpoint may have been cosigned while this one was read and signed: two checked against the same last state
+    // could be two histories, so only the first counts and the other asks again.
+    const now = deps.peers.witnessState(origin);
+    const same = (state: { readonly size: number; readonly root: string } | undefined): boolean => now?.size === state?.size && now?.root === state?.root;
+    if (!same(last) && !same(cosignature)) {
+        return refuse(409, `this witness cosigned another checkpoint of this log meanwhile; ask again`);
+    }
     deps.peers.saveWitnessState(origin, size, cosignature.root, request.checkpoint, deps.now());
     return { ok: true, answer: { cosignature, sig: signed.sig, fingerprint: signed.fingerprint } };
 };

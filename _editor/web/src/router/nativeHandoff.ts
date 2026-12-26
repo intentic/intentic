@@ -136,10 +136,6 @@ export const withoutEmbedQuery = (to: Pick<RouteLocationNormalized, `path` | `qu
     return { path: to.path, query, hash: to.hash, replace: true };
 };
 
-/** Whether there is a step back in this page's own history: an entry above the one the app opened it on. */
-export const hasStepBack = (position: number | undefined, root: number | undefined): boolean =>
-    position !== undefined && root !== undefined && position > root;
-
 /** What the page answers the app with (`window.intenticEmbed`); every argument arrives unchecked from Kotlin. */
 export interface IntenticEmbed {
     /** One step back through this page's history, a sheet's own entry included; false when there is none. */
@@ -203,7 +199,10 @@ export const installNativeApp = (router: Router, host: NativeAppHost): void => {
     let root = position();
     // Between the app asking for a route and the page having shown it, every entry the page lands on is the app's.
     let opening = 0;
-    const canGoBack = (): boolean => hasStepBack(position(), root);
+    const canGoBack = (): boolean => {
+        const at = position();
+        return at !== undefined && root !== undefined && at > root;
+    };
     const bar = installNativeBar();
 
     // Every way back a page draws is `router.back()`, and history does not know which entries are the app's.

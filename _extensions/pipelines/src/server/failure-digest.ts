@@ -12,6 +12,7 @@
    or by what an earlier repair said it fixed: one cause fails several jobs, and several runs can still be testing a
    commit from before its repair (2026-11-02). */
 
+import { plural } from "@intentic/base/format";
 import { oneLine } from "@intentic/base/one-line";
 
 // One failed job as heard: its name, its page, the steps that failed it (GitHub names them; GitLab has none), and its
@@ -133,7 +134,7 @@ const RUNNER_ENDED = /^##\[error\](?:The job running on runner .+ has exceeded t
 const WORKSPACE_PATH = /(?:\/__w|\/home\/runner\/work)\/[^/\s]+\/[^/\s]+\//g;
 const DURATION = /\s*[[(]\d+(?:\.\d+)?m?s[\])]$/;
 
-export const normalizeErrorLine = (line: string): string => oneLine(line.replace(WORKSPACE_PATH, "").replace(DURATION, ""), ERROR_LINE_MAX);
+const normalizeErrorLine = (line: string): string => oneLine(line.replace(WORKSPACE_PATH, "").replace(DURATION, ""), ERROR_LINE_MAX);
 
 // The log's lines without the runner's timestamps.
 const linesOf = (log: string): string[] => log.split("\n").map((line) => line.replace(TIMESTAMP, "").replace(/\r$/, ""));
@@ -432,62 +433,28 @@ export const excerptOf = (job: FailedJobLog): JobExcerpt => {
 
 const stepList = (steps: readonly string[]): string => (steps.length === 0 ? "" : `: ${steps.map((step) => `"${oneLine(step, STEP_NAME_MAX)}"`).join(", ")}`);
 
-// Each error once, with every job that printed it, in the order they were first seen, within its share of the digest.
-const errorList = (excerpts: readonly JobExcerpt[], maxBytes: number): string => {
-    const jobsByError = new Map<string, string[]>();
+// Each thing said once, with every job that said it, in the order they were first seen, within its share of the digest.
+const listed = (excerpts: readonly JobExcerpt[], said: "ends" | "errors", heading: string, maxBytes: number): string => {
+    const jobsBySaid = new Map<string, string[]>();
     for (const job of excerpts) {
-        for (const error of job.errors) {
-            jobsByError.set(error, [...(jobsByError.get(error) ?? []), job.name]);
+        for (const each of job[said]) {
+            jobsBySaid.set(each, [...(jobsBySaid.get(each) ?? []), job.name]);
         }
     }
-    if (jobsByError.size === 0) {
-        return "No line in the failed steps read as an error; their last lines are below.";
-    }
-    const lines: string[] = [];
-    let bytes = 0;
-    let dropped = 0;
-    for (const [error, jobs] of jobsByError) {
-        const line = `- [${jobs.join(", ")}] ${error}`;
-        if (bytes + line.length + 1 > maxBytes) {
-            dropped += 1;
-            continue;
-        }
-        lines.push(line);
-        bytes += line.length + 1;
-    }
-    return ["Errors, each once, with every job that printed it:", ...lines, ...(dropped === 0 ? [] : [`… and ${dropped} more, in the jobs' logs`])].join(
-        "\n",
-    );
-};
-
-// What ended each failed task, once, with every job it ended in: said before the errors, since an exit code 134 or a
-// memory ceiling's kill explains a `turbo: failed` that no error line does.
-const endList = (excerpts: readonly JobExcerpt[], maxBytes: number): string => {
-    const jobsByEnd = new Map<string, string[]>();
-    for (const job of excerpts) {
-        for (const end of job.ends) {
-            jobsByEnd.set(end, [...(jobsByEnd.get(end) ?? []), job.name]);
-        }
-    }
-    if (jobsByEnd.size === 0) {
+    if (jobsBySaid.size === 0) {
         return "";
     }
     const lines: string[] = [];
     let bytes = 0;
-    for (const [end, jobs] of jobsByEnd) {
-        const line = `- [${jobs.join(", ")}] ${end}`;
-        if (bytes + line.length + 1 > maxBytes) {
-            break;
+    for (const [each, jobs] of jobsBySaid) {
+        const line = `- [${jobs.join(", ")}] ${each}`;
+        if (bytes + line.length + 1 <= maxBytes) {
+            lines.push(line);
+            bytes += line.length + 1;
         }
-        lines.push(line);
-        bytes += line.length + 1;
     }
-    const dropped = jobsByEnd.size - lines.length;
-    return [
-        "How failed tasks ended (an exit code that is a signal's, a heap or a memory ceiling, a timeout), with every job it happened in:",
-        ...lines,
-        ...(dropped === 0 ? [] : [`… and ${dropped} more, in the jobs' logs`]),
-    ].join("\n");
+    const dropped = jobsBySaid.size - lines.length;
+    return [heading, ...lines, ...(dropped === 0 ? [] : [`… and ${dropped} more, in the jobs' logs`])].join("\n");
 };
 
 const jobLine = (job: JobExcerpt): string =>
@@ -500,9 +467,17 @@ export const digestOf = (excerpts: readonly JobExcerpt[], maxBytes = DIGEST_BYTE
     if (excerpts.length === 0) {
         return "";
     }
-    const header = [`${excerpts.length} failed job${excerpts.length === 1 ? "" : "s"}:`, ...excerpts.map(jobLine)].join("\n");
-    const ends = endList(excerpts, Math.floor(maxBytes * ENDS_SHARE));
-    const errors = errorList(excerpts, Math.floor(maxBytes * ERRORS_SHARE));
+    const header = [`${plural(excerpts.length, "failed job")}:`, ...excerpts.map(jobLine)].join("\n");
+    // Said before the errors: an exit code 134 or a memory ceiling's kill explains a `turbo: failed` that no error line does.
+    const ends = listed(
+        excerpts,
+        "ends",
+        "How failed tasks ended (an exit code that is a signal's, a heap or a memory ceiling, a timeout), with every job it happened in:",
+        Math.floor(maxBytes * ENDS_SHARE),
+    );
+    const errors =
+        listed(excerpts, "errors", "Errors, each once, with every job that printed it:", Math.floor(maxBytes * ERRORS_SHARE)) ||
+        "No line in the failed steps read as an error; their last lines are below.";
     // What is left is split evenly, so the last job heard is not the one whose words are cut away. The hundred bytes
     // each are its heading.
     const share = Math.max(0, Math.floor((maxBytes - header.length - ends.length - errors.length) / excerpts.length) - 100);

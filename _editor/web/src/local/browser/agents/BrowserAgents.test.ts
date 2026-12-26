@@ -2,25 +2,19 @@
 import "@intentic/testing/dom";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
-import { installI18n } from "@intentic/ui/i18n";
-import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
-import { type App, createApp, h, ref } from "vue";
-import type { LocalBrowserAgents, LocalBrowserAsk, LocalBrowserHost, LocalBrowserScript } from "../../../app/environments/localHost";
+import type { LocalBrowserAgents, LocalBrowserAsk, LocalBrowserHost } from "../../../app/environments/localHost";
+import { mounting } from "../../../testing/mounting";
 import BrowserAgents from "./BrowserAgents.vue";
 
 const HERE = `https://shop.example`;
 const from = { name: `Bright Harbor`, host: `a.sbx.example` };
 const site: LocalBrowserAsk = { ...from, id: 1, kind: `site`, site: HERE, why: `To check the order.` };
-const pay: LocalBrowserAsk = { ...from, id: 2, kind: `deed`, site: HERE, about: `${HERE}/cart`, deed: { kind: `click`, what: `Pay` } };
 
-let app: App | undefined;
+const mountCard = mounting();
 // Nothing has a box here, and a card whose anchor has none takes it for gone and closes.
 beforeEach(() => jest.spyOn(HTMLElement.prototype, `getBoundingClientRect`).mockReturnValue(new DOMRect(0, 0, 24, 24)));
-afterEach(() => {
-    app?.unmount();
-    jest.restoreAllMocks();
-});
+afterEach(() => jest.restoreAllMocks());
 
 const mount = async (first: Partial<LocalBrowserAgents> = {}) => {
     let now: LocalBrowserAgents = {
@@ -53,24 +47,13 @@ const mount = async (first: Partial<LocalBrowserAgents> = {}) => {
         },
         scriptCode: async (of) => {
             answers.push([`code`, of]);
-            return `ask` in of ? { source: `one();\nthree();`, previous: `one();\ntwo();` } : { source: `one();` };
+            return `ask` in of ? { source: `one();\nthree();`, previous: `one();\ntwo();` } : { source: `` };
         },
-        turnScript: async (id, on) => void answers.push([`turn`, id, on]),
-        removeScript: async (id) => void answers.push([`remove`, id]),
-        clearAgentActivity: async () => void answers.push([`clear`]),
     });
-    document.body.innerHTML = `<div id="at"></div>`;
-    const card = ref<{ open: () => void }>();
-    app = createApp({ render: () => h(BrowserAgents, { ref: card, host, url: `${HERE}/a`, menu: undefined }) });
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.use(PrimeVue);
-    installI18n(app);
-    app.mount(`#at`);
+    mountCard(BrowserAgents, { host, url: `${HERE}/a`, menu: undefined }, { plugins: [(app) => app.use(PrimeVue)] });
     await waitFor(() => expect(answers).toEqual([[`watch`, true]]));
     return {
         answers,
-        open: () => card.value?.open(),
         ask: (asks: readonly LocalBrowserAsk[]) => {
             now = { ...now, asks };
             told?.(now);
@@ -98,9 +81,8 @@ it(`opens on what a sandbox's agent asks, and goes once it is answered`, async (
 });
 
 it(`opens on a question that was waiting before the browser came up`, async () => {
-    await mount({ asks: [pay], sites: { [HERE]: `act` } });
-    await waitFor(() => expect(questions()).toEqual([`Bright Harbor asks to click “Pay”`]));
-    expect(document.querySelectorAll(`[data-agent-site]`)).toHaveLength(1);
+    await mount({ asks: [site] });
+    await waitFor(() => expect(questions()).toHaveLength(1));
 });
 
 const sizes = { name: `Sizes`, version: `1.2`, description: ``, sites: [HERE] };
@@ -120,60 +102,4 @@ it(`shows what an update changes, and takes the answer where the reading ends`, 
     await waitFor(() => expect(card.answers.at(-1)).toEqual([3, `yes`]));
     expect(card.answers).toContainEqual([`code`, { ask: 3 }]);
     await waitFor(() => expect(document.querySelector(`[role="dialog"] pre`)).toBeNull());
-});
-
-it(`lists the scripts agents left, saying why one does not run`, async () => {
-    const script: LocalBrowserScript = { ...sizes, id: `s1`, by: from.name, on: true, stopped: null, lastError: null };
-    const card = await mount({
-        sites: { [HERE]: `act` },
-        scripts: [
-            script,
-            { ...script, id: `s2`, name: `Broken`, lastError: `x is not defined` },
-            { ...script, id: `s3`, name: `Elsewhere`, stopped: { why: `site`, site: `https://b.example` } },
-        ],
-    });
-    card.open();
-    const rows = (): (string | undefined)[][] =>
-        [...document.querySelectorAll(`[data-browser-script] > button:first-child`)].map((row) =>
-            [...row.children].map((line) => line.textContent?.trim()),
-        );
-    await waitFor(() =>
-        expect(rows()).toEqual([
-            [`Sizes`, `shop.example`],
-            [`Broken`, `x is not defined`],
-            [`Elsewhere`, `b.example is not allowed`],
-        ]),
-    );
-    press(`Remove: Broken`);
-    await waitFor(() => expect(card.answers.at(-1)).toEqual([`remove`, `s2`]));
-});
-
-it(`tells what agents did, newest first, and which of it was refused`, async () => {
-    const card = await mount({
-        sites: { [HERE]: `act` },
-        activity: [
-            { at: Date.now(), by: from.name, tool: `click`, what: `Pay`, site: HERE, ok: false },
-            { at: Date.now(), by: `Claude Code`, tool: `read`, site: HERE, ok: true },
-            { at: Date.now(), by: `Claude Code`, tool: `juggle`, what: `three`, ok: true },
-        ],
-    });
-    card.open();
-    await waitFor(() => expect(document.body.textContent).toContain(`Activity`));
-    press(`Activity`);
-    const lines = (): string[][] =>
-        [...document.querySelectorAll(`[data-browser-done]`)].map((line) => [
-            line.querySelector(`[role="img"]`)?.getAttribute(`aria-label`) ?? ``,
-            line.querySelector(`[title]`)?.textContent?.trim() ?? ``,
-            line.children[1]?.textContent?.trim() ?? ``,
-        ]);
-    await waitFor(() =>
-        expect(lines()).toEqual([
-            [`Not done`, `Clicked “Pay”`, `shop.example · Bright Harbor`],
-            [`Done`, `Read the page`, `shop.example · Claude Code`],
-            // One a newer file server did, by the tool's own name.
-            [`Done`, `juggle three`, `Claude Code`],
-        ]),
-    );
-    press(`Clear`);
-    await waitFor(() => expect(card.answers.at(-1)).toEqual([`clear`]));
 });

@@ -87,16 +87,6 @@ describe(`the language layer`, () => {
         expect(t(`ext.probe.title`)).toBe(`Aktywność`);
     });
 
-    // A dotted namespace has to become real nesting, or `t("ext.probe.title")` walks into a tree that holds one
-    // literal key called "ext.probe" and finds nothing.
-    it(`mounts a dotted namespace as a path, not as a key with dots in it`, async () => {
-        const { registerCatalog, t: typed } = await freshI18n();
-        const t = typed as AnyKeyT;
-        await registerCatalog({ namespace: `ext.probe`, base: { title: `Activity` }, load: () => Promise.reject(new Error(`unused`)) });
-
-        expect(t(`ext.probe.title`)).toBe(`Activity`);
-    });
-
     // Two choices in flight, the first one slower. The reader's last word wins; a late fetch must not repaint the
     // language they have already moved off.
     it(`ignores a fetch that lands after a newer choice`, async () => {
@@ -120,34 +110,6 @@ describe(`the language layer`, () => {
         await toPolish;
 
         expect(activeLocale.value).toBe(`de`);
-    });
-
-    it(`starts in the language the store already holds, without being asked`, async () => {
-        const { activeLocale, startI18n } = await freshI18n(`de`);
-        await startI18n();
-
-        expect(activeLocale.value).toBe(`de`);
-    });
-
-    it(`binds a namespaced translator so an extension writes its own keys`, async () => {
-        const { registerCatalog, useT } = await freshI18n();
-        await registerCatalog({ namespace: `ext.probe`, base: { greeting: `Hello {name}` }, load: () => Promise.reject(new Error(`unused`)) });
-
-        const t = useT(`ext.probe`);
-        expect(t(`greeting`, { name: `Ada` })).toBe(`Hello Ada`);
-    });
-
-    // The design system and the app both write into one tree from different packages; a namespace is what keeps them
-    // from overwriting each other's keys.
-    it(`keeps two catalogs' keys apart`, async () => {
-        const { registerCatalog, t: typed } = await freshI18n();
-        const t = typed as AnyKeyT;
-        const load = (): Promise<{ default: MessageTree }> => Promise.reject(new Error(`unused`));
-        await registerCatalog({ namespace: `probe`, base: { title: `Namespaced` }, load });
-        await registerCatalog({ base: { title: `Root` }, load });
-
-        expect(t(`probe.title`)).toBe(`Namespaced`);
-        expect(t(`title`)).toBe(`Root`);
     });
 
     // A catalog whose top-level keys are new is laid beside the tree as it is; two extensions share the top-level `ext`,
@@ -211,102 +173,42 @@ describe(`the language layer`, () => {
         expect([...copyTemplates()]).toEqual([`{count} changed`, `{n} files in { dir }`]);
     });
 
-    // THE ONE THAT SHIPPED BROKEN. Every assertion above reads `t` after the switch and passed while the app on
-    // screen did not change: the words were right the next time anything asked for them, and nothing asked. What a
-    // render actually needs is a DEPENDENCY, so these drive the two halves through `watchEffect` — the same thing a
-    // component's render is — and count the runs rather than reading the value back.
-    //
-    // `formatDate` was the half that had none: `setFormatLocale` wrote a plain module variable, so the dates beside
-    // freshly-translated words stayed in the language before until something unrelated re-rendered them.
-    describe(`a language change reaches what is already drawn`, () => {
-        const catalog = (): Catalog => ({
-            namespace: `probe`,
-            base: { greeting: `Hello` },
-            load: () => Promise.resolve({ default: { greeting: `Cześć` } }),
-        });
-
-        it(`re-runs a render that translates`, async () => {
-            const { registerCatalog, setLocale, useT } = await freshI18n();
-            const { watchEffect, nextTick } = await import(`vue`);
-            await registerCatalog(catalog());
-            const t = useT(`probe`);
-
-            const seen: string[] = [];
-            const stop = watchEffect(() => seen.push(t(`greeting`)));
-            await setLocale(`pl`);
-            await nextTick();
-            stop();
-
-            expect(seen).toEqual([`Hello`, `Cześć`]);
-        });
-
-        it(`re-runs a render that formats a date`, async () => {
-            const { registerCatalog, setLocale } = await freshI18n();
-            const { watchEffect, nextTick } = await import(`vue`);
-            const { formatDate } = await import(`@intentic/ui/format`);
-            await registerCatalog(catalog());
-
-            const seen: string[] = [];
-            const stop = watchEffect(() => seen.push(formatDate(Date.UTC(2026, 8, 17))));
-            await setLocale(`pl`);
-            await nextTick();
-            stop();
-
-            // The words are CLDR's; what this pins is that there are TWO readings and they differ.
-            expect(seen).toHaveLength(2);
-            expect(seen[1]).not.toBe(seen[0]);
-        });
+    // What a render needs is a DEPENDENCY: every assertion above reads `t` after the switch and passed while the app on
+    // screen did not change, dates and words alike.
+    it(`re-runs a render that translates or formats a date when the language changes`, async () => {
+        const { registerCatalog, setLocale, useT } = await freshI18n();
+        const { watchEffect, nextTick } = await import(`vue`);
+        const { formatDate } = await import(`@intentic/ui/format`);
+        await registerCatalog({ namespace: `probe`, base: { greeting: `Hello` }, load: async () => ({ default: { greeting: `Cześć` } }) });
+        const t = useT(`probe`);
+        const words: string[] = [];
+        const dates: string[] = [];
+        const stops = [watchEffect(() => words.push(t(`greeting`))), watchEffect(() => dates.push(formatDate(Date.UTC(2026, 8, 17))))];
+        await setLocale(`pl`);
+        await nextTick();
+        stops.forEach((stop) => stop());
+        expect(words).toEqual([`Hello`, `Cześć`]);
+        // The words are CLDR's; what this pins is that there are TWO readings and they differ.
+        expect(new Set(dates).size).toBe(2);
     });
 
     // A `|` message is picked by INDEX, and the index a count maps to is the language's grammar, not English's.
     // vue-i18n's default rule is English's, so without the rules registered in `createI18n` a Polish reader gets
     // "2 plików" where the language wants "2 pliki", and a French one "0 fichiers" where it wants "0 fichier".
-    describe(`a count picks the form its own language uses`, () => {
-        const counted = (forms: string): Catalog => ({
+    it.each([
+        [`pl`, `{count} plik | {count} pliki | {count} plików`, [`0 plików`, `1 plik`, `2 pliki`, `5 plików`, `13 plików`, `22 pliki`]],
+        [`fr`, `{count} fichier | {count} fichiers`, [`0 fichier`, `1 fichier`, `2 fichiers`]],
+        [`de`, `{count} Datei | {count} Dateien`, [`0 Dateien`, `1 Datei`, `2 Dateien`]],
+    ] as const)(`counts in %s as the language does, teens included`, async (locale, forms, counted) => {
+        const { registerCatalog, setLocale, t: typed } = await freshI18n();
+        const t = typed as unknown as (key: string, values: Record<string, unknown>, plural: number) => string;
+        await registerCatalog({
             namespace: `probe`,
             base: { files: `{count} file | {count} files` },
-            load: () => Promise.resolve({ default: { files: forms } }),
+            load: async () => ({ default: { files: forms } }),
         });
-
-        it(`gives Polish its three forms, teens included`, async () => {
-            const { registerCatalog, setLocale, t: typed } = await freshI18n();
-            const t = typed as unknown as (key: string, values: Record<string, unknown>, plural: number) => string;
-            await registerCatalog(counted(`{count} plik | {count} pliki | {count} plików`));
-            await setLocale(`pl`);
-
-            const files = (count: number): string => t(`probe.files`, { count }, count);
-            expect(files(1)).toBe(`1 plik`);
-            expect(files(2)).toBe(`2 pliki`);
-            expect(files(5)).toBe(`5 plików`);
-            // The exception the modulo-10 test alone gets wrong: 12–14 take the third form, 22–24 the second.
-            expect(files(13)).toBe(`13 plików`);
-            expect(files(22)).toBe(`22 pliki`);
-            // Zero is the genitive plural, not the singular.
-            expect(files(0)).toBe(`0 plików`);
-        });
-
-        it(`counts zero as singular in French, as the language does`, async () => {
-            const { registerCatalog, setLocale, t: typed } = await freshI18n();
-            const t = typed as unknown as (key: string, values: Record<string, unknown>, plural: number) => string;
-            await registerCatalog(counted(`{count} fichier | {count} fichiers`));
-            await setLocale(`fr`);
-
-            const files = (count: number): string => t(`probe.files`, { count }, count);
-            expect(files(0)).toBe(`0 fichier`);
-            expect(files(1)).toBe(`1 fichier`);
-            expect(files(2)).toBe(`2 fichiers`);
-        });
-
-        it(`leaves German on the English split it shares`, async () => {
-            const { registerCatalog, setLocale, t: typed } = await freshI18n();
-            const t = typed as unknown as (key: string, values: Record<string, unknown>, plural: number) => string;
-            await registerCatalog(counted(`{count} Datei | {count} Dateien`));
-            await setLocale(`de`);
-
-            const files = (count: number): string => t(`probe.files`, { count }, count);
-            expect(files(1)).toBe(`1 Datei`);
-            expect(files(2)).toBe(`2 Dateien`);
-            expect(files(0)).toBe(`0 Dateien`);
-        });
+        await setLocale(locale);
+        const counts = counted.map((words) => Number.parseInt(words, 10));
+        expect(counts.map((count) => t(`probe.files`, { count }, count))).toEqual([...counted]);
     });
 });

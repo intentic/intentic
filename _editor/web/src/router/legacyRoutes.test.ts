@@ -54,6 +54,24 @@ describe(`an old address arriving`, () => {
         [`/settings`, homePath(undefined, page.account())],
         [`/deleted-sandboxes`, homePath(undefined, page.deletedSandboxes())],
         [`/sandbox/deleted`, homePath(undefined, page.deletedSandboxes())],
+        // Settings ▸ Messages kept the inbox and the contacts until they became the Messages page (2026-11-30).
+        [
+            insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `contacts`, open: `c-ops` } })),
+            insidePath(BOX, page.messages(`c-ops`)),
+        ],
+        [insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `contacts` } })), insidePath(BOX, page.messages())],
+        [insidePath(BOX, page.sandboxSettings(`messages`, { query: { open: `t-1` } })), insidePath(BOX, page.messages())],
+        [insidePath(BOX, page.sandboxSettings(`messages`)), insidePath(BOX, page.sandboxSettings(`messages`))],
+        [
+            insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `identity` } })),
+            insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `identity` } })),
+        ],
+        // The Connections page was called Capabilities, at `capabilities/` (2026-12-19).
+        [`/s/${BOX}/capabilities`, insidePath(BOX, page.capabilities())],
+        [`/s/${BOX}/capabilities/github?edit=i1`, insidePath(BOX, page.capabilities(`github`, { query: { edit: `i1` } }))],
+        [`/home/other/capabilities/ssh#setting-x`, homePath(`other`, page.capabilities(`ssh`, { hash: `setting-x` }))],
+        [`/capabilities/github`, insidePath(BOX, page.capabilities(`github`))],
+        [`/connections/github?edit=i1`, insidePath(BOX, page.capabilities(`github`, { query: { edit: `i1` } }))],
     ])(`%s lands on %s`, async (old, landing) => {
         const router = await routerAt(old);
         expect(router.currentRoute.value.fullPath).toBe(landing);
@@ -145,50 +163,10 @@ describe(`an old address pressed in the app`, () => {
 });
 
 describe(`the table's own records`, () => {
-    it(`names each page in each frame, with the frame and page on the record`, async () => {
-        const router = await routerAt();
-        const agents = router.resolve(homePath(BOX, page.agents()));
-        expect(agents.name).toBe(routeName(`home`, `agents`));
-        expect(agents.meta).toMatchObject({ frame: `home`, page: `agents` });
-        const settings = router.resolve(insidePath(BOX, page.sandboxSettings(`models`)));
-        expect(settings.name).toBe(routeName(`inside`, `sandboxSettings`));
-        expect(settings.params).toMatchObject({ sandbox: BOX, tab: `models` });
-    });
-
     it(`ranks the account's own pages in Home's frame above a sandbox named there`, async () => {
         const router = await routerAt();
         expect(router.resolve(homePath(undefined, page.account(`appearance`))).name).toBe(routeName(`home`, `account`));
         expect(router.resolve(homePath(undefined, page.deletedSandboxes())).name).toBe(routeName(`home`, `deletedSandboxes`));
         expect(router.resolve(homePath(BOX)).name).toBe(`home`);
-    });
-});
-
-// 2026-11-30: Settings ▸ Messages kept the inbox and the contacts until they became the Messages page; their addresses (a
-// bookmark, a push saying a contact's task waits) open the page, and the bare address is still Settings ▸ Messages.
-describe(`Settings ▸ Messages' former parts`, () => {
-    it.each([
-        [insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `contacts`, open: `c-ops` } })), insidePath(BOX, page.messages(`c-ops`))],
-        [insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `contacts` } })), insidePath(BOX, page.messages())],
-        [insidePath(BOX, page.sandboxSettings(`messages`, { query: { open: `t-1` } })), insidePath(BOX, page.messages())],
-        [insidePath(BOX, page.sandboxSettings(`messages`)), insidePath(BOX, page.sandboxSettings(`messages`))],
-        [insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `identity` } })), insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `identity` } }))],
-    ])(`%s lands on %s`, async (old, landing) => {
-        const router = await routerAt(old);
-        expect(router.currentRoute.value.fullPath).toBe(landing);
-    });
-});
-
-// 2026-12-19: the Connections page was called Capabilities, at `capabilities/`. A bookmark, a push or an agent's link from
-// before opens it in the frame and sandbox it names, with the tile, the query and the anchor it carried.
-describe(`the Connections page's former address`, () => {
-    it.each([
-        [`/s/${BOX}/capabilities`, insidePath(BOX, page.capabilities())],
-        [`/s/${BOX}/capabilities/github?edit=i1`, insidePath(BOX, page.capabilities(`github`, { query: { edit: `i1` } }))],
-        [`/home/other/capabilities/ssh#setting-x`, homePath(`other`, page.capabilities(`ssh`, { hash: `setting-x` }))],
-        [`/capabilities/github`, insidePath(BOX, page.capabilities(`github`))],
-        [`/connections/github?edit=i1`, insidePath(BOX, page.capabilities(`github`, { query: { edit: `i1` } }))],
-    ])(`%s lands on %s`, async (old, landing) => {
-        const router = await routerAt(old);
-        expect(router.currentRoute.value.fullPath).toBe(landing);
     });
 });

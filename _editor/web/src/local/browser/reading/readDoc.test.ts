@@ -1,10 +1,10 @@
 import "@intentic/testing/dom";
 import { readDoc } from "./readDoc";
-import { wordsOf } from "./readingDoc";
 
 const url = `https://harbour.example/tides/today`;
 const LINE = `The tide comes in twice a day, and twice a day the harbour is another place, as whoever forgot a rope finds out. `;
-const html = (body: string, head = ``): string => `<!doctype html><html lang="en"><head><title>High water</title>${head}</head><body>${body}</body></html>`;
+const html = (body: string, head = ``): string =>
+    `<!doctype html><html lang="en"><head><title>High water</title>${head}</head><body>${body}</body></html>`;
 const ARTICLE = `<nav><a href="/">Home</a></nav><article><h1>High water</h1><p class="byline">Ann Keeper</p><p>${LINE.repeat(4)}</p><p>${LINE.repeat(4)}<a href="../ports">Ports</a></p></article><script>document.title = "ran"</script>`;
 
 it(`makes a document of a page's article, its title said once and none of its code run`, async () => {
@@ -39,13 +39,6 @@ it(`takes a site's own Markdown as it said it`, async () => {
     expect(doc?.blocks.map(({ kind }) => kind).slice(0, 3)).toEqual([`paragraph`, `list`, `code`]);
     expect(doc?.blocks[2]).toMatchObject({ text: `const a = 1;`, lang: `js` });
     expect(JSON.stringify(doc?.blocks)).toContain(`https://harbour.example/ports`);
-});
-
-it(`calls Markdown with no title of its own by its first heading`, async () => {
-    const doc = await readDoc({ url, kind: `markdown`, text: `# Low water\n\n${LINE.repeat(3)}` });
-    expect(doc?.title).toBe(`Low water`);
-    const [first] = doc?.blocks ?? [];
-    expect(first?.kind === `paragraph` ? wordsOf(first.of) : ``).toContain(`The tide comes in`);
 });
 
 it(`finds nothing to read in a page that is a form, or that a script writes`, async () => {

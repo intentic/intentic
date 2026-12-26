@@ -4,7 +4,7 @@ import { computed, ref, type WritableComputedRef } from "vue";
 // Which way every job graph on this browser runs: stages as columns, left to right (the forge's own drawing), or as rows,
 // top to bottom, each job one line, read down the page. One choice for the board, the full-screen graph and the side
 // panel, so switching one graph switches them all, and remembered, so the board opens the way it was left.
-export type GraphLayout = `columns` | `rows`;
+type GraphLayout = `columns` | `rows`;
 
 const LAYOUTS: readonly GraphLayout[] = [`columns`, `rows`];
 

@@ -1,4 +1,5 @@
 import type { PipelineJob, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import { branchKey } from "./ciStreaks";
 
 // Whether the same job keeps failing across runs, not just whether a run failed; counted per repo+branch since the same
 // job name on different branches is a different story.
@@ -11,7 +12,7 @@ export interface JobFailureRun {
     readonly failed: readonly string[] | undefined;
 }
 
-export interface RecurringFailure {
+interface RecurringFailure {
     readonly job: string;
     readonly repo: string;
     readonly branch: string;
@@ -32,63 +33,16 @@ export const failedOf = (run: PipelineRun, jobs: readonly PipelineJob[] | undefi
 // Walks each branch newest-first, counting each job's uninterrupted failure streak; a run with unloaded jobs stops the
 // walk instead of breaking the streak, since missing data is not evidence the job passed.
 export const recurringFailures = (history: readonly JobFailureRun[]): RecurringFailure[] => {
-    const byBranch = new Map<string, JobFailureRun[]>();
-    for (const entry of history) {
-        const key = `${entry.repo}\n${entry.branch}`;
-        const group = byBranch.get(key);
-        if (group === undefined) {
-            byBranch.set(key, [entry]);
-            continue;
-        }
-        group.push(entry);
-    }
-
-    const recurring: RecurringFailure[] = [];
-    for (const group of byBranch.values()) {
-        const newestFirst = group.toSorted((a, b) => b.createdAt - a.createdAt);
-        // Jobs still on their streak while walking back; a job absent from a run's failures has ended it.
-        const streaks = new Map<string, number>();
-        const live = new Set<string>();
-        let first = true;
-        for (const run of newestFirst) {
-            if (run.failed === undefined) {
-                break;
-            }
-            const failedNow = new Set(run.failed);
-            if (first) {
-                for (const job of failedNow) {
-                    streaks.set(job, 1);
-                    live.add(job);
-                }
-                first = false;
-                continue;
-            }
-            // Collected first since mutating `live` mid-iteration is unsafe.
-            const ended: string[] = [];
-            for (const job of live) {
-                if (failedNow.has(job)) {
-                    streaks.set(job, (streaks.get(job) ?? 0) + 1);
-                    continue;
-                }
-                ended.push(job);
-            }
-            for (const job of ended) {
-                live.delete(job);
-            }
-            if (live.size === 0) {
-                break;
-            }
-        }
-        const [newest] = newestFirst;
-        if (newest === undefined) {
-            continue;
-        }
-        for (const [job, runs] of streaks) {
-            if (runs >= RECURRING_MIN) {
-                recurring.push({ job, repo: newest.repo, branch: newest.branch, runs });
-            }
-        }
-    }
+    const recurring = [...Map.groupBy(history, branchKey).values()].flatMap((group): RecurringFailure[] => {
+        const runs = group.toSorted((a, b) => b.createdAt - a.createdAt).map((run) => run.failed);
+        const [newest] = group;
+        return newest === undefined
+            ? []
+            : [...new Set(runs[0])].map((job) => {
+                  const ended = runs.findIndex((failed) => failed?.includes(job) !== true);
+                  return { job, repo: newest.repo, branch: newest.branch, runs: ended === -1 ? runs.length : ended };
+              });
+    });
     // Worst offender first.
-    return recurring.toSorted((a, b) => b.runs - a.runs || a.job.localeCompare(b.job));
+    return recurring.filter((item) => item.runs >= RECURRING_MIN).toSorted((a, b) => b.runs - a.runs || a.job.localeCompare(b.job));
 };

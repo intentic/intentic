@@ -64,19 +64,16 @@ const commitUrlOf =
     (sha: string): string =>
         repo.host === `gitlab` ? `${repo.url}/-/commit/${sha}` : `${repo.url}/commit/${sha}`;
 
-const repoStateOf = (repo: ForgeRepo, polledAt: number | undefined, truncated: boolean, problem: string | undefined): RepoState => {
-    const state: RepoState = { repo: repo.repo, host: repo.host, project: repo.project, url: repo.url, truncated };
-    if (repo.login !== undefined) {
-        state.login = repo.login;
-    }
-    if (polledAt !== undefined) {
-        state.polledAt = polledAt;
-    }
-    if (problem !== undefined) {
-        state.problem = problem;
-    }
-    return state;
-};
+const repoStateOf = ({ repo, host, project, url, login }: ForgeRepo, polledAt: number | undefined, truncated: boolean, problem?: string): RepoState => ({
+    repo,
+    host,
+    project,
+    url,
+    login,
+    polledAt,
+    problem,
+    truncated,
+});
 
 // `alerts` is absent when they were not asked for this round, or could not be read (`alertsProblem`): the last read stands.
 type AlertsRead = { readonly alerts?: readonly Alert[]; readonly alertsProblem?: string };
@@ -100,7 +97,7 @@ const readRepo = async (deps: RoundDeps, repo: ForgeRepo, runs: readonly Pipelin
         const { issues, pulls, truncated } = await deps.daemon.items(repo.repo);
         const { pushed, local } = await readCommits(deps.git, deps.dirOf(repo.repo));
         const fixedBy = fixedByOf(new Set(issues.map((issue) => issue.number)), pushed, local, commitUrlOf(repo));
-        return { ok: true, items: itemsOf({ repo: repoStateOf(repo, undefined, truncated, undefined), issues, pulls, runs, fixedBy }), truncated, ...(await readAlerts(deps, repo)) };
+        return { ok: true, items: itemsOf({ repo: repoStateOf(repo, undefined, truncated), issues, pulls, runs, fixedBy }), truncated, ...(await readAlerts(deps, repo)) };
     } catch (error) {
         return { ok: false, problem: errorMessage(error) };
     }
@@ -122,7 +119,7 @@ const settled = (state: State, items: readonly Item[], now: number): Settled => 
 
 /** What appeared or turned since the last round. A repository's first round only learns what is there: an install must
  *  not wake an agent on every issue already open. */
-export const transitionsOf = (items: readonly Item[], seen: Readonly<Record<string, number>>, failing: Readonly<Record<string, string>>, firstRound: boolean): [Item, Transition][] =>
+const transitionsOf = (items: readonly Item[], seen: Readonly<Record<string, number>>, failing: Readonly<Record<string, string>>, firstRound: boolean): [Item, Transition][] =>
     firstRound
         ? []
         : items.flatMap((item): [Item, Transition][] => {
@@ -133,7 +130,7 @@ export const transitionsOf = (items: readonly Item[], seen: Readonly<Record<stri
               return pull !== undefined && pull.checks === `failure` && failing[item.id] !== pull.headSha ? [[item, `checks_failing`]] : [];
           });
 
-export interface Kept {
+interface Kept {
     readonly state: State;
     readonly transitions: [Item, Transition][];
 }
@@ -160,11 +157,10 @@ export const keptRead = (state: State, repo: ForgeRepo, read: Read, now: number)
     for (const id of reopened) {
         delete closed[id];
     }
-    const repoState = repoStateOf(repo, now, read.truncated, undefined);
-    const alertsProblem = read.alerts === undefined ? (read.alertsProblem ?? before?.alertsProblem) : undefined;
-    if (alertsProblem !== undefined) {
-        repoState.alertsProblem = alertsProblem;
-    }
+    const repoState: RepoState = {
+        ...repoStateOf(repo, now, read.truncated),
+        alertsProblem: read.alerts === undefined ? (read.alertsProblem ?? before?.alertsProblem) : undefined,
+    };
     const batches = read.alerts === undefined ? state.batches : batched(state.batches, repo.repo, read.alerts, now);
     const alertItems = read.alerts === undefined ? (state.items[repo.repo] ?? []).filter((item) => item.alerts !== undefined) : batchItems(batches, repoState, read.alerts);
     return {

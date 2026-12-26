@@ -98,44 +98,36 @@ export const startDesktopPreferences = (): (() => void) => {
         clearTimeout(saying);
         Reflect.deleteProperty(window, `__INTENTIC_PREFS_IN__`);
     };
-    if (localFace() === undefined) {
-        // THE WORKSPACE: the account's word. A choice made on This computer while this page was not up is taken as made
-        // here, then the whole set is said, and again whenever any of it changes, from wherever.
-        const given = handedOver();
-        if (given !== undefined) {
-            take(given, choosePreference);
-        }
-        window.__INTENTIC_PREFS_IN__ = (carried) => {
-            const chosen = read(carried);
-            if (chosen !== undefined) {
-                take(chosen, choosePreference);
-            }
-        };
-        const unsubscribe = onPreferenceChange((key) => {
-            if (CARRIED.has(key)) {
-                sayAll();
-            }
-        });
-        sayAll();
-        return stop(unsubscribe);
-    }
-    // THIS COMPUTER: the workspace's word, worn as it changes, and each choice made here said to the app for the workspace
-    // to keep. local.html took the handover before it painted; a page without that step (a dev server's) takes it here.
+    // THE WORKSPACE is the account's word: a choice made on This computer, while this page was up or not, is taken as made
+    // here, and the whole set is said at the start and whenever any of it changes, from wherever. THIS COMPUTER wears the
+    // workspace's word and says each choice made here for the workspace to keep. local.html took the handover before it
+    // painted; a page without that step (a dev server's) takes it here.
+    const workspace = localFace() === undefined;
+    const wear = workspace ? choosePreference : adoptPreference;
     const given = handedOver();
     if (given !== undefined) {
-        take(given, adoptPreference);
+        take(given, wear);
     }
     window.__INTENTIC_PREFS_IN__ = (carried) => {
-        const worn = read(carried);
-        if (worn !== undefined) {
-            take(worn, adoptPreference);
+        const changed = read(carried);
+        if (changed !== undefined) {
+            take(changed, wear);
         }
     };
-    return stop(
-        onPreferenceWrite((key, raw) => {
-            if (CARRIED.has(key)) {
-                tellApp({ [key]: raw });
-            }
-        }),
-    );
+    if (!workspace) {
+        return stop(
+            onPreferenceWrite((key, raw) => {
+                if (CARRIED.has(key)) {
+                    tellApp({ [key]: raw });
+                }
+            }),
+        );
+    }
+    const unsubscribe = onPreferenceChange((key) => {
+        if (CARRIED.has(key)) {
+            sayAll();
+        }
+    });
+    sayAll();
+    return stop(unsubscribe);
 };

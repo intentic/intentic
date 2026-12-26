@@ -167,8 +167,6 @@ const family = (...path: readonly string[]): QueryFamily => ({
 
 // ---- workspace ----
 
-// Every monorepo's apps, one read per repo.
-export const WORKSPACE_APPS = family(`workspace`, `apps`);
 // Search results by page, as an infinite query holds them.
 export const WORKSPACE_SEARCH = family(`workspace`, `search`);
 

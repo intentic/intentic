@@ -24,43 +24,14 @@ afterEach(() => {
 });
 
 describe(`reloadOnHotUpdate`, () => {
-    it(`does nothing at all without a hot context: a production build runs a module once`, () => {
-        reloadOnHotUpdate(`/src/composables/chat/useChat.ts`, undefined);
-
-        expect(reload).not.toHaveBeenCalled();
-        expect(globalThis.intenticSingletonModules).toBeUndefined();
-    });
-
-    // The case this file exists for: a re-executed module gets a `?t=` stamp and no callback. Without this, the
-    // window ends up with two store instances, one of them never rendered.
-    it(`reloads when the module is re-evaluated on the way to somebody else's boundary`, () => {
+    // The case this file exists for: a re-executed module gets a `?t=` stamp and no callback. The record lives on the
+    // window, since this module is itself re-evaluated by the very updates it catches.
+    it(`reloads when a singleton is re-evaluated, its own module re-evaluated or not, and for no other singleton`, async () => {
         reloadOnHotUpdate(`/src/composables/chat/useChat.ts`, hot);
-
-        reloadOnHotUpdate(`/src/composables/chat/useChat.ts?t=1788553354564`, hot);
-
-        expect(reload).toHaveBeenCalledTimes(1);
-    });
-
-    it(`tells the singletons apart: one being re-run is not a reason to reload for another`, () => {
-        reloadOnHotUpdate(`/src/composables/chat/useChat.ts`, hot);
-        reloadOnHotUpdate(`/src/composables/chat/chatChannel.ts`, hot);
-        reloadOnHotUpdate(`/src/composables/floating.ts`, hot);
-
-        expect(reload).not.toHaveBeenCalled();
-
-        reloadOnHotUpdate(`/src/composables/floating.ts?t=1788553354564`, hot);
-
-        expect(reload).toHaveBeenCalledTimes(1);
-    });
-
-    // The record lives on the window, not this module: this module is re-evaluated by the very updates it catches, so
-    // a module-level Set would be replaced and remember nothing.
-    it(`survives its own module being re-evaluated`, async () => {
-        reloadOnHotUpdate(`/src/composables/chat/useChat.ts`, hot);
-
         const { reloadOnHotUpdate: reborn } = await freshImport<typeof import("./hotReload")>("./hotReload", import.meta.url);
+        reborn(`/src/composables/floating.ts`, hot);
+        expect(reload).not.toHaveBeenCalled();
         reborn(`/src/composables/chat/useChat.ts?t=1788553354564`, hot);
-
         expect(reload).toHaveBeenCalledTimes(1);
     });
 });

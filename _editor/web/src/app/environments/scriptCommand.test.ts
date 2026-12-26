@@ -23,57 +23,38 @@ const load = (production: boolean): void => {
     scriptSource.value = `checkout`;
 };
 
-test("local dev renders the repo-path form: never a curl of the deployed site", () => {
-    load(false);
-    expect(bashCommand(`cleanup`, `sudo `, ``)).toBe(`sudo sh _site/site/public/scripts/cleanup.sh`);
-});
-
-test("production renders the vanity-url curl one-liner", () => {
-    load(true);
-    expect(bashCommand(`cleanup`, `sudo `, ``)).toBe(`curl -fsSL https://intentic.dev/cleanup | sudo sh`);
-});
-
-test("a PowerShell script with no arguments is piped straight into iex", () => {
-    load(true);
-    expect(psCommand(`ps1`, `$env:SETUP_CODE='abc'; `)).toBe(`$env:SETUP_CODE='abc'; irm https://intentic.dev/connect.ps1 | iex`);
-});
-
-// `irm | iex` cannot forward parameters, so an argument-taking script has to be invoked as a scriptblock.
-test("a PowerShell script with arguments is fetched into a scriptblock", () => {
-    load(true);
-    expect(psCommand(`cleanupPs1`, ``, `-Slug sandbox-abc123 -Yes`)).toBe(
-        `& ([scriptblock]::Create((irm https://intentic.dev/cleanup.ps1))) -Slug sandbox-abc123 -Yes`,
+// Commands a reader pastes into a shell. A dev build runs the checkout's script by path, unless its developer asks for the
+// published form, to paste on a machine without the checkout; a deployed build only ever has the published one.
+test.each([
+    [`a dev build`, false, `checkout`, false],
+    [`a dev build asked for the published form`, false, `published`, true],
+    [`a deployed build`, true, `checkout`, true],
+] as const)("%s", (_build, production, source, published) => {
+    load(production);
+    scriptSource.value = source;
+    // `irm | iex` cannot forward parameters, so a script with arguments is invoked as a scriptblock.
+    expect([
+        bashCommand(`cleanup`, `sudo `, ``),
+        psCommand(`devicePs1`, `$env:PAIR_TOKEN='t'; `),
+        psCommand(`cleanupPs1`, ``, `-Slug sandbox-abc123 -Yes`),
+    ]).toEqual(
+        published
+            ? [
+                  `curl -fsSL https://intentic.dev/cleanup | sudo sh`,
+                  `$env:PAIR_TOKEN='t'; irm https://intentic.dev/device.ps1 | iex`,
+                  `& ([scriptblock]::Create((irm https://intentic.dev/cleanup.ps1))) -Slug sandbox-abc123 -Yes`,
+              ]
+            : [
+                  `sudo sh _site/site/public/scripts/cleanup.sh`,
+                  `$env:PAIR_TOKEN='t'; & ./_site/site/public/scripts/device.ps1`,
+                  `& ./_site/site/public/scripts/cleanup.ps1 -Slug sandbox-abc123 -Yes`,
+              ],
     );
 });
 
-test("local dev runs the PowerShell script by path, arguments appended", () => {
-    load(false);
-    expect(psCommand(`cleanupPs1`, ``, `-Slug sandbox-abc123 -Yes`)).toBe(`& ./_site/site/public/scripts/cleanup.ps1 -Slug sandbox-abc123 -Yes`);
-});
-
-// The dialog that hands out a connect command is read on the dev machine and PASTED on another one, where the
-// checkout does not exist, so a dev build has to be able to ask for the released form.
-test("a dev build renders the published form when the developer asks for it", () => {
-    load(false);
-    scriptSource.value = `published`;
-    expect(bashCommand(`deviceSh`, `env PAIR_TOKEN='t' `, ``)).toBe(`curl -fsSL https://intentic.dev/device | env PAIR_TOKEN='t' sh`);
-    expect(psCommand(`devicePs1`, `$env:PAIR_TOKEN='t'; `)).toBe(`$env:PAIR_TOKEN='t'; irm https://intentic.dev/device.ps1 | iex`);
-});
-
-// The switch is a dev affordance, not a second production mode: production has only the fetched delivery, so
-// leaving the preference on "checkout" there must not produce a path a deployed browser could never run.
-test("a deployed build ignores the preference entirely", () => {
-    load(true);
-    scriptSource.value = `checkout`;
-    expect(bashCommand(`deviceSh`, ``, ``)).toBe(`curl -fsSL https://intentic.dev/device | sh`);
-});
-
 test("every script key points at a file that exists in the repo", () => {
-    load(false);
     const repoRoot = findRepoRoot(import.meta.url);
-    for (const path of Object.values(SCRIPT_PATHS)) {
-        expect(existsSync(join(repoRoot, path)), `${path} is missing`).toBe(true);
-    }
+    expect(Object.values(SCRIPT_PATHS).filter((path) => !existsSync(join(repoRoot, path)))).toEqual([]);
 });
 
 describe(`the one-liner`, () => {
@@ -81,12 +62,10 @@ describe(`the one-liner`, () => {
         load(true);
         expect(oneLiner(`remove`, [`sandbox-abc123`], `unix`)).toBe(`curl -fsSL https://intentic.dev/remove/sandbox-abc123 | sh`);
         expect(oneLiner(`rollback`, [`sandbox-abc123`], `windows`)).toBe(`irm https://intentic.dev/rollback/sandbox-abc123 | iex`);
-        expect(oneLiner(`rebuild`, [`sandbox-abc123`, `0123abcd`], `unix`)).toBe(`curl -fsSL https://intentic.dev/rebuild/sandbox-abc123/0123abcd | sh`);
+        expect(oneLiner(`rebuild`, [`sandbox-abc123`, `0123abcd`], `unix`)).toBe(
+            `curl -fsSL https://intentic.dev/rebuild/sandbox-abc123/0123abcd | sh`,
+        );
         expect(oneLiner(`remove`, [], `windows`)).toBe(`irm https://intentic.dev/remove | iex`);
-    });
-
-    test(`a deployed build ignores a source passed in`, () => {
-        load(true);
         expect(oneLiner(`update`, [`sandbox-abc123`], `unix`, `checkout`)).toBe(`curl -fsSL https://intentic.dev/update/sandbox-abc123 | sh`);
     });
 

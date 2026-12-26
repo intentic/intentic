@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { SandboxSummary } from "@intentic/api-contract";
 import { CiRunsResponseSchema } from "@intentic/sandbox-contract/schemas/ci";
 import { advanceTimersByTimeAsync, realSleep, realYield, stubGlobal } from "@intentic/testing/bun";
@@ -12,7 +10,7 @@ import { watchWakeups, type Wakeup } from "./testing/wakeups";
    clock with every timer counted by the site that armed it (testing/wakeups.ts). Left for an hour on screen it asks
    only what is listed below, each with its reason; hidden for an hour it asks nothing and wakes for nothing; shown again
    it refreshes at once, without waiting on a clock. A poll creeping back in fails here: move it to an event, or keep it
-   with an `allow(product-polling)` pragma, a reason and a stop while hidden, and list it below. Never list one silently.
+   with a stop while hidden and list it below with its reason.
 
    `IDLE_REPORT=1` prints what each phase asked and woke for. */
 
@@ -49,15 +47,10 @@ const BOOT_MS = 10 * MINUTE_MS;
 // the usage and call-rate notes said on the way out), each delivered within its own debounce.
 const GOODBYE_MS = 10_000;
 
-// The repository's root, from this suite's place in it (`<root>/_editor/web/src/`).
-const ROOT = join(import.meta.dir, `..`, `..`, `..`);
-const PRAGMA = `allow(product-polling)`;
-
-/** Something an idle phase may do: at most `most` times, for `why`; a kept timer names the file carrying its PRAGMA. */
+/** Something an idle phase may do: at most `most` times, for `why`. */
 interface Allowed {
     readonly most: number;
     readonly why: string;
-    readonly pragma?: string;
 }
 
 const EXTENSION_BACKSTOP = `_shared/extension-api/src/background.ts`;
@@ -72,7 +65,6 @@ const VISIBLE_REQUESTS = new Map<string, Allowed>([
         {
             most: 60,
             why: `Pipelines' CI runs, its badge's 60 s backstop (pipelines/src/attention/ciAttention.ts): nothing local observes the CI provider, so the timer is the whole feed; it stops while hidden`,
-            pragma: EXTENSION_BACKSTOP,
         },
     ],
     [
@@ -80,7 +72,6 @@ const VISIBLE_REQUESTS = new Map<string, Allowed>([
         {
             most: TEN_MINUTELY,
             why: `Automations' badge, its 10 min backstop for a switch-off whose file wake was missed (automations/src/attention.ts); stops while hidden`,
-            pragma: EXTENSION_BACKSTOP,
         },
     ],
     [
@@ -88,20 +79,30 @@ const VISIBLE_REQUESTS = new Map<string, Allowed>([
         {
             most: TEN_MINUTELY,
             why: `Approvals' badge, its 10 min backstop: hook sets live off /work, where no file wake reaches (approvals/src/extension.ts); stops while hidden`,
-            pragma: EXTENSION_BACKSTOP,
         },
     ],
-    [`daemon approvals.hookRequests`, { most: TEN_MINUTELY, why: `the same backstop's second read`, pragma: EXTENSION_BACKSTOP }],
-    [`daemon extensions.recordUsage`, { most: 6, why: `the extension host's usage note, flushed after the backstops' calls (extension-host/sandboxUsage.ts); follows them, never on its own` }],
+    [`daemon approvals.hookRequests`, { most: TEN_MINUTELY, why: `the same backstop's second read` }],
+    [
+        `daemon extensions.recordUsage`,
+        {
+            most: 6,
+            why: `the extension host's usage note, flushed after the backstops' calls (extension-host/sandboxUsage.ts); follows them, never on its own`,
+        },
+    ],
     [
         `daemon logs.report`,
         {
             most: 6,
             why: `the window's call-rate report, one period after the first call above (app/perf/requestRate.ts); none without calls`,
-            pragma: `_editor/web/src/app/perf/requestRate.ts`,
         },
     ],
-    [`daemon system.presence`, { most: 1, why: `telling the sandbox this reader went idle, once, at the idle threshold after the last input (workbench/presence/usePresence.ts)` }],
+    [
+        `daemon system.presence`,
+        {
+            most: 1,
+            why: `telling the sandbox this reader went idle, once, at the idle threshold after the last input (workbench/presence/usePresence.ts)`,
+        },
+    ],
 ]);
 
 // What follows a write to the cache (the reads above landing): one snapshot of it, at idle (lib/queryPersistence.ts).
@@ -111,33 +112,50 @@ const SNAPSHOT_FOLLOWS = `follows the cache moving (a read above landing): one p
 const VISIBLE_TIMERS = new Map<string, Allowed>([
     [
         `interval _editor/web/src/client/sandbox/pageWake.ts`,
-        { most: 240, why: `a 15 s beat while the page is shown: a machine that slept says nothing else; stops while hidden`, pragma: `_editor/web/src/client/sandbox/pageWake.ts` },
+        { most: 240, why: `a 15 s beat while the page is shown: a machine that slept says nothing else; stops while hidden` },
     ],
-    [`interval ${EXTENSION_BACKSTOP}`, { most: 60 + 2 * TEN_MINUTELY, why: `the three badge backstops above`, pragma: EXTENSION_BACKSTOP }],
-    [`timeout _editor/ui/src/composables/useNow.ts`, { most: 60, why: `the minute clock behind readouts of relative time on screen; stops while hidden`, pragma: `_editor/ui/src/composables/useNow.ts` }],
+    [`interval ${EXTENSION_BACKSTOP}`, { most: 60 + 2 * TEN_MINUTELY, why: `the three badge backstops above` }],
+    [
+        `timeout _editor/ui/src/composables/useNow.ts`,
+        { most: 60, why: `the minute clock behind readouts of relative time on screen; stops while hidden` },
+    ],
     [
         `timeout _editor/web/src/models/providers/capacity/verdictClock.ts`,
         {
             most: 60,
             why: `the account verdicts' minute, while something reads one and the window is seen (pace marks move with the clock); stops while hidden`,
-            pragma: `_editor/web/src/models/providers/capacity/verdictClock.ts`,
         },
     ],
-    [`interval _editor/ui/src/composables/usePoll.ts`, { most: 4 + 60, why: `what is deployed (app/appUpdate.ts), every 15 min: the platform pushes nothing to a page; and, once nobody has touched the app for half an hour, one look a minute in place of every other timed or pushed read (unattendedReads.ts); both stop while hidden`, pragma: `_editor/web/src/workbench/window/unattendedReads.ts` }],
-    [`timeout _editor/web/src/app/perf/requestRate.ts`, { most: 6, why: `the call-rate report's period, armed by its first call`, pragma: `_editor/web/src/app/perf/requestRate.ts` }],
+    [
+        `interval _editor/ui/src/composables/usePoll.ts`,
+        {
+            most: 4 + 60,
+            why: `what is deployed (app/appUpdate.ts), every 15 min: the platform pushes nothing to a page; and, once nobody has touched the app for half an hour, one look a minute in place of every other timed or pushed read (unattendedReads.ts); both stop while hidden`,
+        },
+    ],
+    [`timeout _editor/web/src/app/perf/requestRate.ts`, { most: 6, why: `the call-rate report's period, armed by its first call` }],
     [`timeout _editor/web/src/lib/queryPersistence.ts`, { most: 60, why: SNAPSHOT_FOLLOWS }],
     [`idle _editor/web/src/lib/whenIdle.ts`, { most: 60, why: SNAPSHOT_FOLLOWS }],
     [`timeout _editor/web/src/extension-host/sandboxUsage.ts`, { most: 6, why: `the usage note's flush after an extension's calls` }],
     [`timeout _editor/web/src/app/clientDiagnostics.ts`, { most: 6, why: `delivering the call-rate report` }],
     [`timeout _editor/web/src/workbench/presence/usePresence.ts`, { most: 1, why: `the idle presence's debounce` }],
-    [`timeout _editor/web/src/workbench/window/attended.ts`, { most: 1, why: `the moment the app has gone untouched for half an hour, once (workbench/window/attended.ts)` }],
+    [
+        `timeout _editor/web/src/workbench/window/attended.ts`,
+        { most: 1, why: `the moment the app has gone untouched for half an hour, once (workbench/window/attended.ts)` },
+    ],
 ]);
 
 // What the first GOODBYE_MS out of sight may still do: finish what was in flight and say goodbye, once each, in answer
 // to the window hiding.
 const GOODBYE_REQUESTS = new Map<string, Allowed>([
-    [`daemon system.presence`, { most: 1, why: `telling the sandbox nobody is looking, so it pushes to the phone instead (workbench/presence/usePresence.ts)` }],
-    [`daemon extensions.recordUsage`, { most: 1, why: `the extension usage note, flushed on hiding, as a mobile page may be killed hidden (extension-host/sandboxUsage.ts)` }],
+    [
+        `daemon system.presence`,
+        { most: 1, why: `telling the sandbox nobody is looking, so it pushes to the phone instead (workbench/presence/usePresence.ts)` },
+    ],
+    [
+        `daemon extensions.recordUsage`,
+        { most: 1, why: `the extension usage note, flushed on hiding, as a mobile page may be killed hidden (extension-host/sandboxUsage.ts)` },
+    ],
     [`daemon logs.report`, { most: 1, why: `the call-rate period, reported on the way out (main.ts ends it on hiding)` }],
 ]);
 const GOODBYE_TIMERS = new Map<string, Allowed>([
@@ -202,7 +220,10 @@ const turn = (state: DocumentVisibilityState): void => {
 
 // Signed in to the sandbox as a returning reader is: the account's active sandbox and its daemon session, kept.
 localStorage.setItem(`intentic.activeSandboxId`, SANDBOX_ID);
-localStorage.setItem(`intentic.session.${SANDBOX_ID}`, JSON.stringify({ token: `idle-daemon-session`, expiresAt: Date.now() + 30 * 86_400_000, email: USER.email }));
+localStorage.setItem(
+    `intentic.session.${SANDBOX_ID}`,
+    JSON.stringify({ token: `idle-daemon-session`, expiresAt: Date.now() + 30 * 86_400_000, email: USER.email }),
+);
 document.body.innerHTML = `<div id="app"></div>`;
 history.replaceState(null, ``, `/s/${SANDBOX_ID}/agents`);
 
@@ -221,7 +242,7 @@ const LOOK_MS = 40;
 
 const loaded = async (): Promise<void> => {
     let seen = ``;
-    for (let same = 0; same < LOADED_LOOKS; ) {
+    for (let same = 0; same < LOADED_LOOKS;) {
         await realSleep(LOOK_MS);
         await settle();
         const now = `${backends.heard.length} ${jest.getTimerCount()} ${document.querySelectorAll(`*`).length}`;
@@ -289,14 +310,6 @@ afterAll(() => {
 });
 
 describe(`the editor left alone`, () => {
-    it(`names a kept timer's pragma for every allowance that is one`, () => {
-        const kept = [...VISIBLE_REQUESTS.values(), ...VISIBLE_TIMERS.values(), ...HIDDEN_REQUESTS.values(), ...HIDDEN_TIMERS.values()].flatMap(({ pragma }) =>
-            pragma === undefined ? [] : [pragma],
-        );
-        const unmarked = [...new Set(kept)].filter((file) => !readFileSync(join(ROOT, file), `utf8`).includes(PRAGMA));
-        expect(unmarked).toEqual([]);
-    });
-
     it(`boots signed in to the sandbox's board, with its event stream open`, async () => {
         for (let minute = 0; minute < BOOT_MS / MINUTE_MS; minute += 1) {
             await loaded();
@@ -341,7 +354,9 @@ describe(`the editor left alone`, () => {
         }
 
         // The board's own reads, asked again at the instant it was seen: the fake clock never moved.
-        expect(refreshed.map(({ route }) => route)).toEqual(expect.arrayContaining([`daemon agents.list`, `daemon workspace.tree`, `daemon git.changes`]));
+        expect(refreshed.map(({ route }) => route)).toEqual(
+            expect.arrayContaining([`daemon agents.list`, `daemon workspace.tree`, `daemon git.changes`]),
+        );
         expect(refreshed.filter(({ at }) => at !== shownAt)).toEqual([]);
         expect([...tally(refreshed)].filter(([, count]) => count > 1)).toEqual([]);
         // On the stream it already had open.

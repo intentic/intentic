@@ -9,6 +9,9 @@ import { effectScope, nextTick } from "vue";
 // worse, since the button it draws reloads the page. Every "no banner" case below is one a naive implementation
 // gets wrong (a dev id, a missing build.json, an unexpected body, an offline origin).
 
+const OLDER = `1720000000000`;
+const NEWER = `1730000000000`;
+
 /** A fresh module graph per test: the offer is module state (there is one app, so there is one offer). */
 const load = async (options: {
     readonly running: string;
@@ -43,241 +46,122 @@ const settled = async (): Promise<void> => {
 };
 
 beforeEach(() => {
+    window.__INTENTIC_LOCAL__ = undefined;
     unstubAllGlobals();
     jest.restoreAllMocks();
 });
 
-describe(`isStaleBuild`, () => {
-    it(`says nothing at all when the two ids match`, async () => {
-        // The common case; must stay cheap.
-        const { isStaleBuild } = await import(`./appUpdate`);
-        expect(isStaleBuild(`1730000000000`, `1730000000000`)).toBe(false);
-    });
-
-    it(`treats a rollback as staleness, not just a newer build`, async () => {
-        const { isStaleBuild } = await import(`./appUpdate`);
-        // Ids are build stamps; "different" is the correct comparison; a rollback is exactly as stale as a newer build,
-        // and `>` would miss it.
-        expect(isStaleBuild(`1730000000000`, `1720000000000`)).toBe(true);
-        expect(isStaleBuild(`1720000000000`, `1730000000000`)).toBe(true);
-    });
-
-    it(`never fires against a dev build on either side`, async () => {
-        const { isStaleBuild } = await import(`./appUpdate`);
-        // A dev server reports `dev` for every session; plain inequality would show a permanent reload banner to every
-        // developer.
-        expect(isStaleBuild(`dev`, `1730000000000`)).toBe(false);
-        expect(isStaleBuild(`1730000000000`, `dev`)).toBe(false);
-        expect(isStaleBuild(`dev`, `dev`)).toBe(false);
-    });
-
-    it(`says nothing when the origin could not answer`, async () => {
-        const { isStaleBuild } = await import(`./appUpdate`);
-        // Offline, mid-deploy, or a build that predates the stamp: absence of an answer is not evidence.
-        expect(isStaleBuild(`1730000000000`, undefined)).toBe(false);
-    });
+// Ids are build stamps: "different" is the comparison, since a rollback is exactly as stale as a newer build. A dev server
+// reports `dev` for every session, and no answer (offline, mid-deploy, a build from before the stamp) is not evidence.
+it.each([
+    [NEWER, NEWER, false],
+    [OLDER, NEWER, true],
+    [NEWER, OLDER, true],
+    [`dev`, NEWER, false],
+    [NEWER, `dev`, false],
+    [NEWER, undefined, false],
+])(`a page running %s with %s deployed is stale: %s`, async (running, deployed, stale) => {
+    expect((await import(`./appUpdate`)).isStaleBuild(running, deployed)).toBe(stale);
 });
 
-describe(`the offer`, () => {
-    it(`offers a reload when the deploy has moved under this tab`, async () => {
-        const { useAppUpdate } = await load({ running: `1720000000000`, deployed: { buildId: `1730000000000` } });
-        const { offer } = useAppUpdate();
-        await settled();
-        expect(offer.value).toEqual({ kind: `web` });
-    });
-
-    it(`leaves a note that the reload it takes was an update's`, async () => {
-        const reload = jest.fn();
-        stubGlobal(`location`, { reload });
-        const { useAppUpdate } = await load({ running: `1720000000000`, deployed: { buildId: `1730000000000` } });
-        const update = useAppUpdate();
-        await settled();
-        update.take();
-
-        expect(reload).toHaveBeenCalledTimes(1);
-        expect(takeReloadReason()).toBe(`update`);
-    });
-
-    it(`stays silent on a build.json that is missing or malformed`, async () => {
-        const missing = await load({ running: `1720000000000`, deployed: undefined, ok: false });
-        missing.useAppUpdate();
-        await settled();
-        expect(missing.useAppUpdate().offer.value).toBeUndefined();
-
-        // A body that parsed but is not what this asked for — an index.html served by the SPA fallback, say.
-        const wrong = await load({ running: `1720000000000`, deployed: { nothing: true } });
-        wrong.useAppUpdate();
-        await settled();
-        expect(wrong.useAppUpdate().offer.value).toBeUndefined();
-    });
-
-    // The app finished downloading before this page loaded, so there's no event, only the marker it injects at load.
-    // Without reading it, the banner would appear on a reload, the one screen that's never reloaded.
-    it(`reads an update the app had already downloaded before this page loaded`, async () => {
-        const { useAppUpdate } = await load({ running: `1730000000000`, deployed: { buildId: `1730000000000` }, desktopUpdate: `1.214.0` });
-        const { offer } = useAppUpdate();
-        await settled();
-        expect(offer.value).toEqual({ kind: `app`, version: `1.214.0` });
-    });
-
-    it(`hears an update that finished while this page was open`, async () => {
-        const { useAppUpdate } = await load({ running: `1730000000000`, deployed: { buildId: `1730000000000` }, desktopUpdate: null });
-        const { offer } = useAppUpdate();
-        await settled();
-        expect(offer.value).toBeUndefined();
-
-        window.dispatchEvent(new CustomEvent(`intentic-desktop-update`, { detail: { version: `1.214.0` } }));
+/** The window with its offer read, what `then` does to it, and what the page offers after. */
+const offered = async (options: Parameters<typeof load>[0], ...then: (`app` | `newer app` | `incomplete` | `dismiss`)[]) => {
+    const { useAppUpdate, reportIncompleteBundle } = await load(options);
+    const { offer, dismiss } = useAppUpdate();
+    await settled();
+    const downloaded = (version: string) => window.dispatchEvent(new CustomEvent(`intentic-desktop-update`, { detail: { version } }));
+    const steps = { app: () => downloaded(APP.version), "newer app": () => downloaded(`1.215.0`), incomplete: reportIncompleteBundle, dismiss };
+    for (const step of then) {
+        steps[step]();
         await nextTick();
-        expect(offer.value).toEqual({ kind: `app`, version: `1.214.0` });
-    });
+    }
+    return offer.value;
+};
+const APP = { kind: `app`, version: `1.214.0` } as const;
+const CURRENT = { running: NEWER, deployed: { buildId: NEWER } };
+const STALE = { running: OLDER, deployed: { buildId: NEWER } };
 
-    // One offer per restart: restarting the app also reloads this page onto whatever's deployed, so a stale page and a
-    // stale app are one problem, not two banners.
-    it(`lets an app restart stand in for a page reload rather than offering both`, async () => {
-        const { useAppUpdate } = await load({ running: `1720000000000`, deployed: { buildId: `1730000000000` }, desktopUpdate: `1.214.0` });
-        const { offer } = useAppUpdate();
-        await settled();
-        expect(offer.value).toEqual({ kind: `app`, version: `1.214.0` });
-    });
-
-    // A dismissal covers only the offer on screen; the next build is a different thing to decide about, so it must not
-    // silently disable the banner for the rest of the session.
-    it(`forgets a dismissal as soon as a newer build is on the table`, async () => {
-        const { useAppUpdate } = await load({ running: `1730000000000`, deployed: { buildId: `1730000000000` }, desktopUpdate: null });
-        const { offer, dismiss } = useAppUpdate();
-        window.dispatchEvent(new CustomEvent(`intentic-desktop-update`, { detail: { version: `1.214.0` } }));
-        await nextTick();
-        dismiss();
-        await nextTick();
-        expect(offer.value).toBeUndefined();
-
-        window.dispatchEvent(new CustomEvent(`intentic-desktop-update`, { detail: { version: `1.215.0` } }));
-        await nextTick();
-        expect(offer.value).toEqual({ kind: `app`, version: `1.215.0` });
-    });
+it(`offers a reload when the deploy has moved, and nothing on an answer that is missing or not a build's`, async () => {
+    expect(await offered(STALE)).toEqual({ kind: `web` });
+    expect(await offered(CURRENT)).toBeUndefined();
+    expect(await offered({ running: OLDER, ok: false })).toBeUndefined();
+    // An index.html served by the SPA fallback, say.
+    expect(await offered({ running: OLDER, deployed: { nothing: true } })).toBeUndefined();
 });
 
-// A grammar, a viewer or a diagram that failed to fetch: the module is remembered as failed for the life of the
-// document, so the file the reader has open stays plain however often they reopen it. Only a reload repairs it, and
-// this is the one place that offers one.
-describe(`an incomplete bundle`, () => {
-    it(`offers the repair even though this page is running what is deployed`, async () => {
-        const { useAppUpdate, reportIncompleteBundle } = await load({ running: `1730000000000`, deployed: { buildId: `1730000000000` } });
-        const { offer } = useAppUpdate();
-        await settled();
-        expect(offer.value).toBeUndefined();
-
-        reportIncompleteBundle();
-        await nextTick();
-        expect(offer.value).toEqual({ kind: `incomplete` });
-    });
-
-    it(`does not talk over an update, which asks for the same click with a reason behind it`, async () => {
-        const { useAppUpdate, reportIncompleteBundle } = await load({ running: `1720000000000`, deployed: { buildId: `1730000000000` } });
-        const { offer } = useAppUpdate();
-        await settled();
-
-        reportIncompleteBundle();
-        await nextTick();
-        expect(offer.value).toEqual({ kind: `web` });
-    });
-
-    // Dismissing one cause must not silence the other: they are different things to decide about.
-    it(`keeps its dismissal apart from a deployed build's`, async () => {
-        const { useAppUpdate, reportIncompleteBundle } = await load({ running: `1730000000000`, deployed: { buildId: `1730000000000` } });
-        const { offer, dismiss } = useAppUpdate();
-        await settled();
-        reportIncompleteBundle();
-        await nextTick();
-        dismiss();
-        await nextTick();
-        expect(offer.value).toBeUndefined();
-
-        window.dispatchEvent(new CustomEvent(`intentic-desktop-update`, { detail: { version: `1.214.0` } }));
-        await nextTick();
-        expect(offer.value).toEqual({ kind: `app`, version: `1.214.0` });
-    });
+// Restarting the app also reloads this page, so a stale page and a stale app are one offer. The app injects a download
+// finished before the page loaded as a marker, and says a later one by event.
+it(`offers the desktop app's downloaded update, before a page's own`, async () => {
+    expect(await offered({ ...STALE, desktopUpdate: APP.version })).toEqual(APP);
+    expect(await offered({ ...CURRENT, desktopUpdate: null }, `app`)).toEqual(APP);
 });
 
-// The desktop app's window on a folder runs the bundle the app ships with, and the app refuses a restart asked from
-// it: an offer there would be a button that does nothing. The tray and the app's Home say when there is an update.
-describe(`a local window`, () => {
-    afterEach(() => {
-        window.__INTENTIC_LOCAL__ = undefined;
-    });
+// A grammar or a viewer that failed to fetch stays failed for the life of the document: only a reload repairs it.
+it(`offers the repair of an incomplete bundle, unless an update asks for the same click`, async () => {
+    expect(await offered(CURRENT, `incomplete`)).toEqual({ kind: `incomplete` });
+    expect(await offered(STALE, `incomplete`)).toEqual({ kind: `web` });
+});
 
-    it(`offers neither a newer deploy nor a downloaded app`, async () => {
-        const { useAppUpdate } = await load({ running: `1720000000000`, deployed: { buildId: `1730000000000` }, desktopUpdate: `1.214.0`, local: true });
-        const { offer } = useAppUpdate();
-        await settled();
-        expect(offer.value).toBeUndefined();
+it(`forgets a dismissal as soon as something else is on the table`, async () => {
+    expect(await offered({ ...CURRENT, desktopUpdate: null }, `app`, `dismiss`)).toBeUndefined();
+    expect(await offered({ ...CURRENT, desktopUpdate: null }, `app`, `dismiss`, `newer app`)).toEqual({ kind: `app`, version: `1.215.0` });
+    expect(await offered(CURRENT, `incomplete`, `dismiss`, `app`)).toEqual(APP);
+});
 
-        window.dispatchEvent(new CustomEvent(`intentic-desktop-update`, { detail: { version: `1.215.0` } }));
-        await nextTick();
-        expect(offer.value).toBeUndefined();
-    });
+// A local window runs the bundle the app ships with, and the app refuses a restart asked from it.
+it(`offers a local window neither a newer deploy nor a downloaded app, but still the repair of its own bundle`, async () => {
+    expect(await offered({ ...STALE, desktopUpdate: APP.version, local: true }, `newer app`)).toBeUndefined();
+    expect(await offered({ ...STALE, local: true }, `incomplete`)).toEqual({ kind: `incomplete` });
+});
 
-    it(`still offers the reload that repairs a missing piece of its own bundle`, async () => {
-        const { useAppUpdate, reportIncompleteBundle } = await load({ running: `1720000000000`, deployed: { buildId: `1730000000000` }, local: true });
-        const { offer } = useAppUpdate();
-        await settled();
-        reportIncompleteBundle();
-        await nextTick();
-        expect(offer.value).toEqual({ kind: `incomplete` });
-    });
+it(`leaves a note that the reload it takes was an update's`, async () => {
+    const reload = jest.fn();
+    stubGlobal(`location`, { reload });
+    const update = (await load(STALE)).useAppUpdate();
+    await settled();
+    update.take();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(takeReloadReason()).toBe(`update`);
 });
 
 // Asking every fifteen minutes is the page's business only while something reads the offer, and only until there is one.
 describe(`the clock`, () => {
     const QUARTER_HOUR = 15 * 60 * 1000;
-    const counting = (deployed: string): { readonly asked: () => number } => {
+    const reading = async (options: Parameters<typeof load>[0]) => {
+        const { useAppUpdate } = await load(options);
         let asked = 0;
-        stubGlobal(`fetch`, () => {
+        stubGlobal(`fetch`, async () => {
             asked += 1;
-            return Promise.resolve({ ok: true, json: () => Promise.resolve({ buildId: deployed }) });
+            return { ok: true, json: async () => options.deployed };
         });
-        return { asked: () => asked };
+        jest.useFakeTimers();
+        const scopes = [effectScope(), effectScope()];
+        for (const scope of scopes) {
+            scope.run(() => useAppUpdate());
+        }
+        await settled();
+        const askedAfter = async (ms: number): Promise<number> => {
+            await advanceTimersByTimeAsync(ms);
+            return asked;
+        };
+        return { scopes, askedAfter };
     };
-
     afterEach(() => {
         jest.useRealTimers();
     });
 
     it(`stops asking once the last scope reading the offer is gone`, async () => {
-        const { useAppUpdate } = await load({ running: `1730000000000`, deployed: { buildId: `1730000000000` } });
-        const fetches = counting(`1730000000000`);
-        jest.useFakeTimers();
-        const first = effectScope();
-        const second = effectScope();
-        first.run(() => useAppUpdate());
-        second.run(() => useAppUpdate());
-        await settled();
-        expect(fetches.asked()).toBe(1);
-
-        await advanceTimersByTimeAsync(QUARTER_HOUR);
-        expect(fetches.asked()).toBe(2);
-
-        // One reader leaving keeps the clock for the other.
-        first.stop();
-        await advanceTimersByTimeAsync(QUARTER_HOUR);
-        expect(fetches.asked()).toBe(3);
-
-        second.stop();
-        await advanceTimersByTimeAsync(2 * QUARTER_HOUR);
-        expect(fetches.asked()).toBe(3);
+        const { scopes, askedAfter } = await reading(CURRENT);
+        expect(await askedAfter(QUARTER_HOUR)).toBe(2);
+        scopes[0]?.stop();
+        expect(await askedAfter(QUARTER_HOUR)).toBe(3);
+        scopes[1]?.stop();
+        expect(await askedAfter(2 * QUARTER_HOUR)).toBe(3);
     });
 
     it(`stops asking once a deploy has moved, since a later one is the same reload`, async () => {
-        const { useAppUpdate } = await load({ running: `1720000000000`, deployed: { buildId: `1730000000000` } });
-        const fetches = counting(`1730000000000`);
-        jest.useFakeTimers();
-        const scope = effectScope();
-        const offer = scope.run(() => useAppUpdate().offer);
-        await settled();
-        expect(offer?.value).toEqual({ kind: `web` });
-
-        await advanceTimersByTimeAsync(2 * QUARTER_HOUR);
-        expect(fetches.asked()).toBe(1);
-        scope.stop();
+        const { scopes, askedAfter } = await reading(STALE);
+        expect(await askedAfter(2 * QUARTER_HOUR)).toBe(1);
+        scopes.forEach((scope) => scope.stop());
     });
 });

@@ -18,10 +18,6 @@ import {
     routeShows,
     samePage,
     sameScreen,
-    toFloating,
-    toHome,
-    toInside,
-    toTop,
 } from "./links";
 
 /* The editor's links: made in the frame and sandbox of the route on screen, and the route read back the same way. A real
@@ -79,16 +75,6 @@ describe(`the route's readers`, () => {
         expect(routeSandbox(route)).toBe(BOX);
     });
 
-    it(`read Home's own page as Home's frame with no page, and a page outside the shell as no frame at all`, async () => {
-        await router.push(homePath());
-        expect(frameOf(router.currentRoute.value)).toBe(`home`);
-        expect(pageOf(router.currentRoute.value)).toBeUndefined();
-        expect(routeSandbox(router.currentRoute.value)).toBeUndefined();
-
-        await router.push(`/login`);
-        expect(frameOf(router.currentRoute.value)).toBeUndefined();
-    });
-
     it(`make a link where the reader is: inside the sandbox on screen`, async () => {
         await router.push(insidePath(BOX, page.workspace(`src/a.ts`)));
 
@@ -117,15 +103,6 @@ describe(`the route's readers`, () => {
 
         expect(here(page.agents())).toBe(insidePath(`opened-last`, page.agents()));
         expect(here(page.account())).toBe(homePath(undefined, page.account()));
-    });
-
-    it(`follow the route inside a computed, as a template reads them`, async () => {
-        await router.push(insidePath(BOX, page.agents()));
-        const link = computed(() => here(page.workspace()));
-        expect(link.value).toBe(insidePath(BOX, page.workspace()));
-
-        await router.push(homePath(BOX, page.agents()));
-        expect(link.value).toBe(homePath(BOX, page.workspace()));
     });
 
     it(`make a computed's links once for a sandbox and a frame, not on every page the reader opens`, async () => {
@@ -181,20 +158,11 @@ describe(`in a desktop window on a folder`, () => {
     // has one list of conversations and one chat, and a link to an agent made anywhere in the chat lands there.
     it(`writes every page of the agents at its own Agents page`, () => {
         wearFace({ daemonUrl: `http://127.0.0.1:47201`, token: `t`.repeat(64), id: `f1`, name: `shop`, path: `/home/ada/shop` });
-        expect([here(page.agents()), here(page.chat()), here(page.agent(`brave-otter`))]).toEqual([localPath(`agents`), localPath(`agents`), localPath(`agents`)]);
-    });
-});
-
-describe(`the frames named outright`, () => {
-    it(`are the shared table's addresses`, () => {
-        expect(toInside(BOX)).toBe(`/s/${BOX}`);
-        expect(toInside(BOX, page.agents())).toBe(`/s/${BOX}/agents`);
-        expect(toHome()).toBe(`/home`);
-        expect(toHome(BOX)).toBe(`/home/${BOX}`);
-        expect(toHome(BOX, page.sandboxSettings())).toBe(`/home/${BOX}/settings`);
-        expect(toFloating(BOX, `chat`)).toBe(`/s/${BOX}/floating/chat`);
-        expect(toTop(`invite`, { token: `t1` })).toBe(`/invite/t1`);
-        expect(toTop(`login`, {}, { returnTo: `/home` })).toBe(`/login?returnTo=%2Fhome`);
+        expect([here(page.agents()), here(page.chat()), here(page.agent(`brave-otter`))]).toEqual([
+            localPath(`agents`),
+            localPath(`agents`),
+            localPath(`agents`),
+        ]);
     });
 });
 

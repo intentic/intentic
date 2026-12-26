@@ -4,11 +4,11 @@
 // typing `src` does not hop off `src` at the `r`. Pure, no DOM: the caller hands in what was pressed and when.
 
 // How long a pause ends the word being typed; Files and Windows Explorer wait about this long.
-export const TYPE_AHEAD_PAUSE_MS = 800;
+const TYPE_AHEAD_PAUSE_MS = 800;
 
-export type TypedPress = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">;
+type TypedPress = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">;
 
-export interface TypeAhead {
+interface TypeAhead {
     // The character this press adds to the word, or undefined when it is not typing. A space only continues a word
     // already begun, since on its own Space is the list's own key.
     readonly typed: (press: TypedPress, now: number) => string | undefined;
@@ -16,10 +16,10 @@ export interface TypeAhead {
     readonly add: (character: string, now: number) => string;
 }
 
-export const createTypeAhead = (pauseMs = TYPE_AHEAD_PAUSE_MS): TypeAhead => {
+export const createTypeAhead = (): TypeAhead => {
     let word = ``;
     let lastAt = Number.NEGATIVE_INFINITY;
-    const active = (now: number): boolean => word !== `` && now - lastAt <= pauseMs;
+    const active = (now: number): boolean => word !== `` && now - lastAt <= TYPE_AHEAD_PAUSE_MS;
     return {
         typed: (press, now) => {
             if (press.ctrlKey || press.metaKey || press.altKey || [...press.key].length !== 1) {

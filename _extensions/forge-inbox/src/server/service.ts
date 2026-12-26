@@ -44,10 +44,8 @@ export class ActionRefused extends Error {}
 export interface Service {
     readonly snapshot: () => Promise<Snapshot>;
     readonly item: (id: string) => Promise<Item | undefined>;
-    // The item whole: its description, comments and, for a pull request, what it changes; as the forge says it, and as
-    // the view shows it.
-    readonly whole: (item: Item) => Promise<ForgeItem>;
-    // The same as an agent is given it: the words of whoever is blocked left out.
+    // The item whole (its description, comments and, for a pull request, what it changes) as an agent is given it: the
+    // words of whoever is blocked left out; and as the view shows it.
     readonly given: (item: Item) => Promise<ForgeItem>;
     readonly detail: (item: Item) => Promise<Detail>;
     // The connected account's login on a repository's forge.
@@ -95,32 +93,18 @@ const givenReader =
 const NOTHING_MORE: ForgeItem = { state: `open`, body: ``, comments: [] };
 
 /** The item whole as the view shows it, each comment marked by whether the connected account wrote it. */
-const detailOf = (read: ForgeItem, login: string | undefined): Detail => {
-    const detail: Detail = {
-        body: read.body,
-        comments: read.comments.map((comment) => {
-            const out: Detail[`comments`][number] = {
-                body: comment.body,
-                createdAt: comment.createdAt,
-                own: login !== undefined && comment.author === login,
-            };
-            if (comment.author !== undefined) {
-                out.author = comment.author;
-            }
-            if (comment.association !== undefined) {
-                out.association = comment.association;
-            }
-            if (comment.url !== undefined) {
-                out.url = comment.url;
-            }
-            return out;
-        }),
-    };
-    if (read.diff !== undefined) {
-        detail.diff = read.diff;
-    }
-    return detail;
-};
+const detailOf = (read: ForgeItem, login: string | undefined): Detail => ({
+    body: read.body,
+    comments: read.comments.map(({ body, createdAt, author, association, url }) => ({
+        body,
+        createdAt,
+        author,
+        association,
+        url,
+        own: login !== undefined && author === login,
+    })),
+    diff: read.diff,
+});
 
 // Whether a CI frame says something on the board may have moved: an item's own hook, or a run on a pull request's head.
 const movesBoard = (event: CiFeedEvent, heads: ReadonlySet<string>): boolean =>
@@ -306,7 +290,6 @@ export const createService = (deps: ServiceDeps): Service => {
     return {
         snapshot,
         item: async (id) => itemIn(await deps.state.read(), await deps.daemon.roster(), id),
-        whole: readWhole,
         given,
         detail: async (item) => detailOf(await readWhole(item), await login(item.repo)),
         login,

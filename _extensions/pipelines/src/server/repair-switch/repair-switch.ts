@@ -32,7 +32,6 @@ const AUTO_REPAIR = "autoRepair";
 
 // How long an answer is kept.
 const MEMO_MS = 5_000;
-let memoMs = MEMO_MS;
 
 // What became of the carry: made (now or at an earlier activation), not made with the stored setting off or unread,
 // which holds the switch off, or not made in a sandbox that had repairs on, which the ladder answers for.
@@ -101,7 +100,7 @@ export const repairSwitch = ({ daemon, logger, carried }: RepairSwitchDeps): (()
     };
     return () => {
         const now = Date.now();
-        if (memo === undefined || now - memo.at >= memoMs) {
+        if (memo === undefined || now - memo.at >= MEMO_MS) {
             memo = { at: now, answer: read() };
         }
         return memo.answer;
@@ -134,9 +133,4 @@ export const mainLinesClaim = ({ daemon, logger, repairOnLadder }: ClaimDeps): (
             claimed = on;
             logger.info({ claimed: on }, "ci repair: main lines' failures claimed as the Main CI repair job is placed");
         });
-};
-
-/** Test seam: how long an answer is kept. */
-export const resetRepairSwitch = (options: { readonly memoMs?: number } = {}): void => {
-    memoMs = options.memoMs ?? MEMO_MS;
 };

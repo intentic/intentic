@@ -1,15 +1,13 @@
 import type { TxtAnswer } from "@intentic/sandbox-contract/s2s";
-import type { GuardedAnswer, GuardedGet } from "../../net/public.js";
 import { parseBluesky } from "../bridges/bluesky.js";
 import type { NetworkRecord } from "../records.js";
+import { carAnswer, jsonAnswer, routesGet } from "../service.testing.js";
 import { type AtprotoDeps, verifyAtprotoPost } from "./atproto.js";
 import { CborLink, type CborValue } from "./cbor.js";
 import { cidOf, cidString, parseCidString, RAW } from "./cid.js";
-import { cidInUrl } from "./bluesky-copy.js";
 import media from "./fixtures/bsky-app-media.json" with { type: "json" };
 import bsky from "./fixtures/bsky-app-post.json" with { type: "json" };
-import { memoryIdentityCache } from "./identity-cache.js";
-import { buildRepo, didDocument, repoCar, testKey } from "./repo.testing.js";
+import { buildRepo, didDocument, memoryIdentityCache, repoCar, testKey } from "./repo.testing.js";
 
 /* AN APPVIEW'S COPY AGAINST THE SIGNED RECORD: a post whose uri and CID are real in its author's repository still fails
    when the card the AppView served says other words, names another author, or shows another picture, link card or
@@ -89,20 +87,17 @@ const card = (kind: Kind, served: Served = {}): NetworkRecord => {
     return item.record;
 };
 
-const answer = (status: number, contentType: string, bytes: Uint8Array): GuardedAnswer => ({ status, contentType, bytes });
-const depsFor = (did: string, document: object, car: Uint8Array, txt: TxtAnswer): AtprotoDeps => {
-    const get: GuardedGet = async (url) => {
-        const { origin, pathname } = new URL(url);
-        if (`${origin}${pathname}` === `https://plc.directory/${did}`) {
-            return answer(200, `application/json`, new TextEncoder().encode(JSON.stringify(document)));
-        }
-        if (pathname === `/xrpc/com.atproto.sync.getRecord`) {
-            return answer(200, `application/vnd.ipld.car`, car);
-        }
-        throw new Error(`${origin} did not answer`);
-    };
-    return { get, txt: async () => txt, cache: memoryIdentityCache(), now: () => NOW };
-};
+const depsFor = (did: string, document: object, car: Uint8Array, txt: TxtAnswer, pds = PDS): AtprotoDeps => ({
+    get: routesGet(
+        new Map([
+            [`https://plc.directory/${did}`, jsonAnswer(document)],
+            [`${pds}/xrpc/com.atproto.sync.getRecord`, carAnswer(car)],
+        ]),
+    ),
+    txt: async () => txt,
+    cache: memoryIdentityCache(),
+    now: () => NOW,
+});
 const DEPS = depsFor(DID, didDocument(DID, KEY, HANDLE, PDS), repoCar(REPO), { kind: `records`, records: [[`did=${DID}`]] });
 
 const check = (kind: Kind, record: NetworkRecord) =>
@@ -143,17 +138,11 @@ describe(`the AppView's copy against the signed record`, () => {
         const other = await check(`quote`, card(`quote`, { embed: { $type: `app.bsky.embed.record#view`, record: quoteView(`at://did:plc:qqqqqqqqqqqqqqqqqqqqqqqq/app.bsky.feed.post/3kother`) } }));
         expect(other.proof.detail).toContain(`quoted post`);
     });
-
-    it(`reads the blob CID out of the AppView's picture and video addresses`, () => {
-        expect(cidInUrl(picture(`fullsize`, IMAGE_A))).toBe(IMAGE_A);
-        expect(cidInUrl(`https://cdn.bsky.app/img/feed_fullsize/plain/${DID}/${IMAGE_A}`)).toBe(IMAGE_A);
-        expect(cidInUrl(`https://video.bsky.app/watch/${encodeURIComponent(DID)}/${VIDEO}/thumbnail.jpg`)).toBe(VIDEO);
-        expect(cidInUrl(`https://example.com/cat.jpg`)).toBeUndefined();
-    });
 });
 
 describe(`real Bluesky posts, recorded with their AppView copies`, () => {
-    const realDeps = (car: string): AtprotoDeps => depsFor(bsky.did, bsky.didDocument, new Uint8Array(Buffer.from(car, `base64`)), { kind: `records`, records: [[bsky.handleTxt]] });
+    const realDeps = (car: string): AtprotoDeps =>
+        depsFor(bsky.did, bsky.didDocument, new Uint8Array(Buffer.from(car, `base64`)), { kind: `records`, records: [[bsky.handleTxt]] }, bsky.pds);
     const realCard = (post: object): NetworkRecord => {
         const [item] = parseBluesky(JSON.stringify({ feed: [{ post }] }), `bsky.app`);
         if (item === undefined) {

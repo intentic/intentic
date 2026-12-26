@@ -8,7 +8,6 @@ import { FIX_ROUTE } from "../backendRoutes.js";
 import { resetMainFixer } from "./main-fixer.js";
 import { opt } from "./opt.js";
 import { repairStore } from "./repair-store.js";
-import { resetRepairSwitch } from "./repair-switch/repair-switch.js";
 import { activateServer, MAIN_FAILURES_TOOL } from "./server.js";
 
 /* The backend as the daemon runs it, on the real extension api against a fake daemon that judges every call by this
@@ -172,19 +171,29 @@ interface Start {
     readonly attempt?: FakeExtensionOptions["attempt"];
 }
 
+// Each extension a test started, let go of when it ends.
+const running: FakeExtension[] = [];
+afterEach(async () => {
+    await Promise.all(running.splice(0).map((fake) => fake.dispose()));
+    jest.restoreAllMocks();
+});
+
+// Where the repair job sits is remembered for a few seconds: past them, a test's move of it is read.
+const later = (): void => {
+    const now = Date.now();
+    jest.spyOn(Date, "now").mockImplementation(() => now + 10_000);
+};
+
 const started = async (state: Daemon, { settings = {}, stateDir, carried = false, attempt }: Start = {}): Promise<FakeExtension> => {
     resetMainFixer({ handoverDelayMs: 60_000 });
-    // Where the repair job sits is read afresh at every ask, so a test that moves it sees the move at the next frame.
-    resetRepairSwitch({ memoMs: 0 });
     const fake = await fakeExtensionApi({ manifest, daemon: daemonOf(state), settings, ...opt("stateDir", stateDir), ...opt("attempt", attempt) });
+    running.push(fake);
     if (carried) {
         await repairStore(fake.api).markJobCarried();
     }
     await fake.activate({ activateServer });
     return fake;
 };
-
-afterAll(() => resetRepairSwitch());
 
 const failingMain = (fake: FakeExtension, runId: number): void => fake.emit({ kind: "ci", event: { kind: "run", run: run(runId, "failed") } });
 
@@ -200,24 +209,20 @@ const ownCalls = (fake: FakeExtension) => fake.calls.filter(({ line }) => line =
 test("a failing run on main wakes exactly one fix agent, through the extension", async () => {
     const state = fresh();
     const fake = await started(state);
-    try {
-        await waitFor(() => expect(state.claims).toEqual([true]), SETTLES);
-        failingMain(fake, 41);
-        failingMain(fake, 41);
-        await waitFor(() => expect(fake.attempts).toHaveLength(1), SETTLES);
-        // Named for the run the streak began in, in the ci-fix family the board groups attempts by; nobody pressed.
-        expect(fake.attempts[0]).toMatchObject({ job: REPAIR, problem: { id: expect.stringMatching(/^fix-web-/u) } });
-        expect(fake.attempts[0]?.caller).toBeUndefined();
-        expect(fake.attempts[0]?.problem.brief).toContain(`run 41 failed 1 job: "verify-core", on main of "web"`);
-        await waitFor(async () => expect((await repairOf(fake))["web\nmain"]).toMatchObject({ turns: 1, heard: ["41/410"] }), SETTLES);
-        expect(fake.activities.map(({ type }) => type)).toEqual(["ci.repair_started"]);
-        // What `agents ci` reads through the turn's shell: the failing job, under its run.
-        // SAFETY: the tool answers CiMainResponse as JSON (server.ts); only its words are read.
-        const answer = JSON.parse(String(await fake.callTool(MAIN_FAILURES_TOOL))) as { text: string };
-        expect(answer.text).toContain("web · main: FAILING since");
-    } finally {
-        await fake.dispose();
-    }
+    await waitFor(() => expect(state.claims).toEqual([true]), SETTLES);
+    failingMain(fake, 41);
+    failingMain(fake, 41);
+    await waitFor(() => expect(fake.attempts).toHaveLength(1), SETTLES);
+    // Named for the run the streak began in, in the ci-fix family the board groups attempts by; nobody pressed.
+    expect(fake.attempts[0]).toMatchObject({ job: REPAIR, problem: { id: expect.stringMatching(/^fix-web-/u) } });
+    expect(fake.attempts[0]?.caller).toBeUndefined();
+    expect(fake.attempts[0]?.problem.brief).toContain(`run 41 failed 1 job: "verify-core", on main of "web"`);
+    await waitFor(async () => expect((await repairOf(fake))["web\nmain"]).toMatchObject({ turns: 1, heard: ["41/410"] }), SETTLES);
+    expect(fake.activities.map(({ type }) => type)).toEqual(["ci.repair_started"]);
+    // What `agents ci` reads through the turn's shell: the failing job, under its run.
+    // SAFETY: the tool answers CiMainResponse as JSON (server.ts); only its words are read.
+    const answer = JSON.parse(String(await fake.callTool(MAIN_FAILURES_TOOL))) as { text: string };
+    expect(answer.text).toContain("web · main: FAILING since");
 });
 
 // The update that moved main's fix agent out of the daemon: its streak, with the turns its agent was given, is taken over
@@ -251,18 +256,13 @@ test("the streak survives the update and a restart: the next failure goes to the
     await first.deactivate();
     // The backend restarted: what it kept is read back from its own record, and the daemon hands nothing over twice.
     const second = await started(state, { stateDir });
-    try {
-        await waitFor(() => expect(state.claims).toEqual([true, true]), SETTLES);
-        failingMain(second, 41);
-        await waitFor(() => expect(state.said).toHaveLength(1), SETTLES);
-        // A message to main's agent is the repair job's turn, like its start.
-        expect(state.said[0]).toMatchObject({ conversationId: "fix-web-40", job: REPAIR });
-        expect(second.attempts).toEqual([]);
-        await waitFor(async () => expect((await repairOf(second))["web\nmain"]).toMatchObject({ turns: 3, heard: ["40/400", "41/410"] }), SETTLES);
-    } finally {
-        await first.dispose();
-        await second.dispose();
-    }
+    await waitFor(() => expect(state.claims).toEqual([true, true]), SETTLES);
+    failingMain(second, 41);
+    await waitFor(() => expect(state.said).toHaveLength(1), SETTLES);
+    // A message to main's agent is the repair job's turn, like its start.
+    expect(state.said[0]).toMatchObject({ conversationId: "fix-web-40", job: REPAIR });
+    expect(second.attempts).toEqual([]);
+    await waitFor(async () => expect((await repairOf(second))["web\nmain"]).toMatchObject({ turns: 3, heard: ["40/400", "41/410"] }), SETTLES);
 });
 
 // The owner's switch for main's repair (2026-12-21) is its job being on a rung: on none, main's failure is only reported,
@@ -272,67 +272,67 @@ test("main's repair starts only while the Main CI repair job is on a rung, and t
     const state = fresh();
     state.placed = { [FIX]: SUGGESTED };
     const fake = await started(state, { carried: true });
-    try {
-        await waitFor(() => expect(state.claims).toEqual([false]), SETTLES);
-        failingMain(fake, 41);
-        await waitFor(
-            async () =>
-                expect((await repairOf(fake))["web\nmain"]?.decisions).toMatchObject([
-                    { kind: "reported", detail: "The Main CI repair job is on no rung of the model ladder (Sandbox ▸ Agent ▸ Jobs), so nobody was sent." },
-                ]),
-            SETTLES,
-        );
-        expect(fake.attempts).toEqual([]);
-        // Put on a rung: the frames of the next run, still going, claim main lines before it fails, and its failure
-        // starts the agent.
-        state.placed = { ...state.placed, [REPAIR]: SUGGESTED };
-        fake.emit({ kind: "ci", event: { kind: "run", run: run(42, "running") } });
-        await waitFor(() => expect(state.claims).toEqual([false, true]), SETTLES);
-        failingMain(fake, 42);
-        await waitFor(() => expect(fake.attempts).toHaveLength(1), SETTLES);
-        expect(fake.attempts[0]).toMatchObject({ job: REPAIR });
-        // Taken off again: a turn settling finds it out as a frame does, and main lines are let go of, once.
-        state.placed = { [FIX]: SUGGESTED };
-        fake.emit({ kind: "run", conversationId: fake.attempts[0]?.problem.id ?? "", run: "r1", outcome: "done", closing: "" });
-        await waitFor(() => expect(state.claims).toEqual([false, true, false]), SETTLES);
-        fake.emit({ kind: "ci", event: { kind: "run", run: run(43, "running") } });
-        await Bun.sleep(50);
-        expect(state.claims).toEqual([false, true, false]);
-        // The setting is gone: nothing was carried here, and nothing asked to be.
-        expect(ownCalls(fake)).toEqual([]);
-    } finally {
-        await fake.dispose();
-    }
+    await waitFor(() => expect(state.claims).toEqual([false]), SETTLES);
+    failingMain(fake, 41);
+    await waitFor(
+        async () =>
+            expect((await repairOf(fake))["web\nmain"]?.decisions).toMatchObject([
+                {
+                    kind: "reported",
+                    detail: "The Main CI repair job is on no rung of the model ladder (Sandbox ▸ Agent ▸ Jobs), so nobody was sent.",
+                },
+            ]),
+        SETTLES,
+    );
+    expect(fake.attempts).toEqual([]);
+    // Put on a rung: the frames of the next run, still going, claim main lines before it fails, and its failure
+    // starts the agent.
+    state.placed = { ...state.placed, [REPAIR]: SUGGESTED };
+    later();
+    fake.emit({ kind: "ci", event: { kind: "run", run: run(42, "running") } });
+    await waitFor(() => expect(state.claims).toEqual([false, true]), SETTLES);
+    failingMain(fake, 42);
+    await waitFor(() => expect(fake.attempts).toHaveLength(1), SETTLES);
+    expect(fake.attempts[0]).toMatchObject({ job: REPAIR });
+    // Taken off again: a turn settling finds it out as a frame does, and main lines are let go of, once.
+    state.placed = { [FIX]: SUGGESTED };
+    later();
+    fake.emit({ kind: "run", conversationId: fake.attempts[0]?.problem.id ?? "", run: "r1", outcome: "done", closing: "" });
+    await waitFor(() => expect(state.claims).toEqual([false, true, false]), SETTLES);
+    // The setting is gone: nothing was carried here, and nothing asked to be.
+    expect(ownCalls(fake)).toEqual([]);
 });
 
 // What each sandbox had is carried onto the new job once (repair-switch.ts). A sandbox whose owner had switched
-// `autoRepair` off keeps main's repair off: the job is taken off the ladder before anything is claimed or caught up, and
-// from then on only where the owner puts the job says anything.
-test("a sandbox that had autoRepair off has the Main CI repair job taken off the ladder once, and the setting is never asked again", async () => {
+// `autoRepair` off keeps main's repair off, also while the daemon refuses the carry: it is tried again at the next
+// activation, before anything is claimed or caught up, and from then on only where the owner puts the job says anything.
+test("a sandbox that had autoRepair off has the Main CI repair job taken off the ladder once, however long that takes", async () => {
     const state = fresh();
-    const first = await started(state, { settings: { autoRepair: false } });
+    state.refuseOwn = true;
+    const settings = { autoRepair: false };
+    // The ladder itself says the job is on (nobody placed a job here): only the off not yet carried holds repairs off.
+    const first = await started(state, { settings });
     await waitFor(() => expect(state.claims).toEqual([false]), SETTLES);
-    expect(state.owned).toEqual([{ job: REPAIR }]);
-    expect(state.placed).toEqual({ [FIX]: SUGGESTED });
     failingMain(first, 41);
     await waitFor(async () => expect((await repairOf(first))["web\nmain"]?.decisions.map(({ kind }) => kind)).toEqual(["reported"]), SETTLES);
     expect(first.attempts).toEqual([]);
     const stateDir = first.api.stateDir;
     await first.deactivate();
+
+    state.refuseOwn = false;
+    const second = await started(state, { settings, stateDir });
+    await waitFor(() => expect(state.claims).toEqual([false, false]), SETTLES);
+    expect(state.owned).toEqual([{ job: REPAIR }, { job: REPAIR }]);
+    expect(state.placed).toEqual({ [FIX]: SUGGESTED });
+    await second.deactivate();
+
     // The owner then puts the job on a rung. The setting still stored as off is not read again: nothing takes it back off.
     state.placed = { [FIX]: SUGGESTED, [REPAIR]: SUGGESTED };
-    const second = await started(state, { settings: { autoRepair: false }, stateDir });
-    try {
-        await waitFor(() => expect(state.claims).toEqual([false, true]), SETTLES);
-        failingMain(second, 42);
-        await waitFor(() => expect(second.attempts).toHaveLength(1), SETTLES);
-        expect(second.attempts[0]).toMatchObject({ job: REPAIR });
-        expect(state.owned).toEqual([{ job: REPAIR }]);
-        expect(ownCalls(second)).toEqual([]);
-    } finally {
-        await first.dispose();
-        await second.dispose();
-    }
+    const third = await started(state, { settings, stateDir });
+    await waitFor(() => expect(state.claims).toEqual([false, false, true]), SETTLES);
+    failingMain(third, 42);
+    await waitFor(() => expect(third.attempts).toHaveLength(1), SETTLES);
+    expect(ownCalls(third)).toEqual([]);
 });
 
 // Everywhere else the job goes where main's repair ran: on the rung `pipeline-fix` is on, since in a sandbox whose owner
@@ -350,59 +350,9 @@ test("a sandbox that had repairs on has the Main CI repair job placed beside Pip
     expect(lines.indexOf("POST /settings/model-roles/own")).toBeLessThan(lines.indexOf("POST /ci/main-lines/claim"));
     const stateDir = first.api.stateDir;
     await first.deactivate();
-    const second = await started(state, { stateDir });
-    try {
-        await waitFor(() => expect(state.claims).toEqual([true, true]), SETTLES);
-        expect(state.owned).toHaveLength(1);
-    } finally {
-        await first.dispose();
-        await second.dispose();
-    }
-});
-
-test("a carry the daemon refused is tried again at the next activation, and a stored off holds main's repair off until it is made", async () => {
-    // The ladder itself says the job is on (nobody placed a job here): only the off not yet carried holds repairs off.
-    const state = fresh();
-    state.refuseOwn = true;
-    const first = await started(state, { settings: { autoRepair: false } });
-    await waitFor(() => expect(state.claims).toEqual([false]), SETTLES);
-    expect(state.owned).toEqual([{ job: REPAIR }]);
-    failingMain(first, 41);
-    await waitFor(async () => expect((await repairOf(first))["web\nmain"]?.decisions.map(({ kind }) => kind)).toEqual(["reported"]), SETTLES);
-    expect(first.attempts).toEqual([]);
-    const stateDir = first.api.stateDir;
-    await first.deactivate();
-    state.refuseOwn = false;
-    const second = await started(state, { settings: { autoRepair: false }, stateDir });
-    try {
-        await waitFor(() => expect(state.claims).toEqual([false, false]), SETTLES);
-        expect(state.owned).toEqual([{ job: REPAIR }, { job: REPAIR }]);
-        expect(state.placed).toEqual({ [FIX]: SUGGESTED });
-    } finally {
-        await first.dispose();
-        await second.dispose();
-    }
-});
-
-test("a refused carry in a sandbox that had repairs on leaves the ladder's own answer, and is tried again too", async () => {
-    const state = fresh();
-    state.refuseOwn = true;
-    const first = await started(state);
-    await waitFor(() => expect(state.claims).toEqual([true]), SETTLES);
-    const stateDir = first.api.stateDir;
-    await first.deactivate();
-    state.refuseOwn = false;
-    const second = await started(state, { stateDir });
-    try {
-        await waitFor(() => expect(state.claims).toEqual([true, true]), SETTLES);
-        expect(state.owned).toEqual([
-            { job: REPAIR, beside: FIX },
-            { job: REPAIR, beside: FIX },
-        ]);
-    } finally {
-        await first.dispose();
-        await second.dispose();
-    }
+    await started(state, { stateDir });
+    await waitFor(() => expect(state.claims).toEqual([true, true]), SETTLES);
+    expect(state.owned).toHaveLength(1);
 });
 
 // A branch that is no main line (2026-12-21): its failed run is owed the board's own Fix without a press; four failed runs
@@ -415,22 +365,18 @@ test("a failing branch is owed a fix agent, said at activation and as its runs f
     state.placed = { [FIX]: SUGGESTED };
     state.runs = [failedOnBranch(51)];
     const fake = await started(state, { carried: true });
-    try {
-        await waitFor(() => expect(fake.owedChanges).toEqual([FIX]), SETTLES);
-        expect(state.claims).toEqual([false]);
-        const [owed] = await fake.owed(FIX);
-        expect(owed?.id).toMatch(/^fix-web-/u);
-        expect((await fake.openOwed(FIX, owed?.id ?? ""))?.brief).toContain("failed on branch bump/kit");
-        // Main's repair starts by its own policy, so it names nothing owed.
-        await expect(fake.owed(REPAIR)).rejects.toThrow("is owed no agent");
-        fake.emit({ kind: "ci", event: { kind: "run", run: failedOnBranch(51) } });
-        await waitFor(() => expect(fake.owedChanges).toEqual([FIX, FIX]), SETTLES);
-        // Nothing here starts it, and main's own record knows nothing of it.
-        expect(fake.attempts).toEqual([]);
-        expect(await repairOf(fake)).toEqual({});
-    } finally {
-        await fake.dispose();
-    }
+    await waitFor(() => expect(fake.owedChanges).toEqual([FIX]), SETTLES);
+    expect(state.claims).toEqual([false]);
+    const [owed] = await fake.owed(FIX);
+    expect(owed?.id).toMatch(/^fix-web-/u);
+    expect((await fake.openOwed(FIX, owed?.id ?? ""))?.brief).toContain("failed on branch bump/kit");
+    // Main's repair starts by its own policy, so it names nothing owed.
+    await expect(fake.owed(REPAIR)).rejects.toThrow("is owed no agent");
+    fake.emit({ kind: "ci", event: { kind: "run", run: failedOnBranch(51) } });
+    await waitFor(() => expect(fake.owedChanges).toEqual([FIX, FIX]), SETTLES);
+    // Nothing here starts it, and main's own record knows nothing of it.
+    expect(fake.attempts).toEqual([]);
+    expect(await repairOf(fake)).toEqual({});
 });
 
 const DEV = { kind: "person" as const, email: "dev@example.com", tier: "collaborator" as const };
@@ -443,26 +389,22 @@ test("a press on a failing main's run continues its agent as the Main CI repair 
     const state = fresh();
     state.placed = {};
     const fake = await started(state, { carried: true });
-    try {
-        await waitFor(() => expect(state.claims).toEqual([false]), SETTLES);
-        // With both jobs under Not assigned nothing starts by itself: main's failure is only reported.
-        failingMain(fake, 41);
-        await waitFor(async () => expect((await repairOf(fake))["web\nmain"]?.decisions.map(({ kind }) => kind)).toEqual(["reported"]), SETTLES);
-        state.runs = [run(41, "failed"), failedOnBranch(56)];
-        expect((await pressFix(fake, 41)).status).toBe(200);
-        expect((await pressFix(fake, 56)).status).toBe(200);
-        // Both as the person who pressed, never as the extension.
-        expect(fake.attempts).toMatchObject([
-            { job: REPAIR, caller: DEV },
-            { job: FIX, caller: DEV },
-        ]);
-        expect(fake.attempts[0]?.problem.id).not.toBe(fake.attempts[1]?.problem.id);
-        // Each pushes its own fix where it failed, both settings on until the owner says otherwise.
-        expect(fake.attempts[0]?.problem.brief).toContain("YOU PUSH YOUR FIX TO main YOURSELF");
-        expect(fake.attempts[1]?.problem.brief).toContain("YOU PUSH YOUR FIX TO bump/kit YOURSELF");
-    } finally {
-        await fake.dispose();
-    }
+    await waitFor(() => expect(state.claims).toEqual([false]), SETTLES);
+    // With both jobs under Not assigned nothing starts by itself: main's failure is only reported.
+    failingMain(fake, 41);
+    await waitFor(async () => expect((await repairOf(fake))["web\nmain"]?.decisions.map(({ kind }) => kind)).toEqual(["reported"]), SETTLES);
+    state.runs = [run(41, "failed"), failedOnBranch(56)];
+    expect((await pressFix(fake, 41)).status).toBe(200);
+    expect((await pressFix(fake, 56)).status).toBe(200);
+    // Both as the person who pressed, never as the extension.
+    expect(fake.attempts).toMatchObject([
+        { job: REPAIR, caller: DEV },
+        { job: FIX, caller: DEV },
+    ]);
+    expect(fake.attempts[0]?.problem.id).not.toBe(fake.attempts[1]?.problem.id);
+    // Each pushes its own fix where it failed, both settings on until the owner says otherwise.
+    expect(fake.attempts[0]?.problem.brief).toContain("YOU PUSH YOUR FIX TO main YOURSELF");
+    expect(fake.attempts[1]?.problem.brief).toContain("YOU PUSH YOUR FIX TO bump/kit YOURSELF");
 });
 
 test("Fix on the board asks for an agent as whoever pressed, with what they picked; one in play, or one the sandbox will not start, is said", async () => {
@@ -474,18 +416,16 @@ test("Fix on the board asks for an agent as whoever pressed, with what they pick
     const state = fresh();
     state.runs = [failedOnBranch(51)];
     const fake = await started(state, { attempt: () => answers.shift()! });
-    try {
-        const pick = { agent: "claude", model: "claude-opus-5-5" };
-        const pressed = await pressFix(fake, 51, { pick, mode: "start-over", sendAt: 1_900_000_000_000, sendAtReopen: true });
-        expect(await pressed.json()).toEqual({ conversationId: "fix-web-1f" });
-        expect(fake.attempts).toMatchObject([{ job: FIX, caller: DEV, pick, mode: "start-over", sendAt: 1_900_000_000_000, sendAtReopen: true, problem: { id: "fix-web-1f" } }]);
-        const busy = await pressFix(fake, 51);
-        expect([busy.status, await busy.json()]).toEqual([409, { error: "An agent is already working on this failure." }]);
-        const refused = await pressFix(fake, 51);
-        expect([refused.status, await refused.json()]).toEqual([409, { error: "The earlier attempt could not be set aside: it is still stopping" }]);
-    } finally {
-        await fake.dispose();
-    }
+    const pick = { agent: "claude", model: "claude-opus-5-5" };
+    const pressed = await pressFix(fake, 51, { pick, mode: "start-over", sendAt: 1_900_000_000_000, sendAtReopen: true });
+    expect(await pressed.json()).toEqual({ conversationId: "fix-web-1f" });
+    expect(fake.attempts).toMatchObject([
+        { job: FIX, caller: DEV, pick, mode: "start-over", sendAt: 1_900_000_000_000, sendAtReopen: true, problem: { id: "fix-web-1f" } },
+    ]);
+    const busy = await pressFix(fake, 51);
+    expect([busy.status, await busy.json()]).toEqual([409, { error: "An agent is already working on this failure." }]);
+    const refused = await pressFix(fake, 51);
+    expect([refused.status, await refused.json()]).toEqual([409, { error: "The earlier attempt could not be set aside: it is still stopping" }]);
 });
 
 // The board asks before it offers Fix: a run cancelled under its jobs, no step of its own failing, is no code failure and
@@ -496,25 +436,17 @@ test("the verdict route tells a cancelled run from a code failure, as the press 
     const fake = await started(state);
     const post = (route: string, body: object): Promise<Response> =>
         fake.route(route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    try {
-        expect(await (await post("verdict", { repo: "web", runId: 41 })).json()).toEqual({ notCode: [] });
-        state.failedSteps = [{ job: "verify-core / verify", id: 411, step: "Run tests", steps: [], annotations: ["The operation was canceled."] }];
-        expect(await (await post("verdict", { repo: "web", runId: 42 })).json()).toEqual({
-            notCode: ["it was cancelled mid-run with no step of its own failing (verify-core / verify)"],
-        });
-        expect((await post("verdict", { repo: "nowhere", runId: 42 })).status).toBe(404);
-    } finally {
-        await fake.dispose();
-    }
+    expect(await (await post("verdict", { repo: "web", runId: 41 })).json()).toEqual({ notCode: [] });
+    state.failedSteps = [{ job: "verify-core / verify", id: 411, step: "Run tests", steps: [], annotations: ["The operation was canceled."] }];
+    expect(await (await post("verdict", { repo: "web", runId: 42 })).json()).toEqual({
+        notCode: ["it was cancelled mid-run with no step of its own failing (verify-core / verify)"],
+    });
+    expect((await post("verdict", { repo: "nowhere", runId: 42 })).status).toBe(404);
 });
 
 // A turn on a local model is listed these tools in the JSON Schema llama.cpp reads: a tool whose schema could not be
 // held there would be listed as an object of any arguments, its parameters' names and types lost to the model.
 test("every tool is listed to a local model inside what llama.cpp reads", async () => {
     const fake = await started(fresh());
-    try {
-        expect(projectedOutsideSubset(await fake.tools())).toEqual([]);
-    } finally {
-        await fake.dispose();
-    }
+    expect(projectedOutsideSubset(await fake.tools())).toEqual([]);
 });

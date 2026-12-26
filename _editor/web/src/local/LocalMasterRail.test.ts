@@ -68,7 +68,7 @@ afterEach(async () => {
     told.value = [];
 });
 
-it(`draws each sandbox as the workspace last read it, from the app's record and then from the list`, async () => {
+it(`draws each sandbox as the workspace last read it, from the app's record and then from the list, and follows it`, async () => {
     told.value = [
         { id: `shop`, presence: `working`, needsYou: 0, working: 2 },
         { id: `research`, presence: `awake`, needsYou: 3, working: 0 },
@@ -83,22 +83,14 @@ it(`draws each sandbox as the workspace last read it, from the app's record and 
         { dot: undefined, count: undefined, says: `kasia · asleep · Your own machine` },
     ];
     expect(rail.tiles()).toEqual(drawn);
-
     expect(recordedUntilListed()).toHaveLength(NAMES.length);
+
     answer.resolve(NAMES.map((id) => sandboxSummary({ id, lastSeenAt: `2026-12-21T08:00:00Z` })));
     await waitFor(() => expect(recordedUntilListed()).toBe(undefined));
     await nextTick();
     expect(rail.tiles()).toEqual(drawn);
-});
 
-it(`follows a sandbox falling asleep while the rail is up`, async () => {
-    told.value = [{ id: `shop`, presence: `awake`, needsYou: 0, working: 0 }];
-    await readLocalRoster();
-    const rail = mount();
-    stop = rail.stop;
-    expect(rail.tiles().map((tile) => tile.dot)).toEqual([`awake`, undefined, undefined]);
-
-    told.value = [{ id: `shop`, presence: `asleep` }, { id: `research`, presence: `awake` }];
+    told.value = [{ id: `shop`, presence: `asleep` }];
     await nextTick();
-    expect(rail.tiles().map((tile) => tile.dot)).toEqual([undefined, `awake`, undefined]);
+    expect(rail.tiles().map((tile) => tile.dot)).toEqual([undefined, undefined, undefined]);
 });

@@ -44,7 +44,7 @@ const SAMPLED_SLOW = 50;
 
 export type PerfFields = Readonly<Record<string, string | number | boolean | undefined>>;
 
-export interface PerfSpan {
+interface PerfSpan {
     readonly op: string;
     readonly ms: number;
     readonly at: number;
@@ -82,7 +82,7 @@ const round = (ms: number): number => (ms < 10 ? Math.round(ms * 100) / 100 : Ma
  * the client log splits the two on this field rather than by parsing the page's free-text `served`. Read at the call:
  * Vite replaces it at build time, the test runner reads it from the environment.
  */
-export const buildMode = (): "dev" | "production" => (import.meta.env.DEV ? `dev` : `production`);
+const buildMode = (): "dev" | "production" => (import.meta.env.DEV ? `dev` : `production`);
 
 // Drops `undefined` fields (PerfFields allows them, the report schema doesn't) rather than stringifying them,
 // which would read as an intended value.
@@ -112,7 +112,7 @@ const ID_SEGMENT = /\d/u;
 const LONGEST_ROUTE_WORD = 24;
 
 /** `GET /agents/:id/diff` for `GET /agents/coral-moth-xd28/diff`: one tally row per route, whatever it was asked of. */
-export const requestRoute = (method: string, path: string): string =>
+const requestRoute = (method: string, path: string): string =>
     `${method} ${path
         .split(`/`)
         .map((segment) => (ID_SEGMENT.test(segment) || segment.length > LONGEST_ROUTE_WORD ? `:id` : segment))
@@ -199,7 +199,7 @@ export const stalledPaths = (atLeastMs: number, withinMs: number, now = Date.now
 };
 
 /** The newest daemon call that failed, by the id it carried to the daemon. */
-export interface FailedRequest {
+interface FailedRequest {
     readonly requestId: string;
     readonly path: string | undefined;
     readonly outcome: string;
@@ -319,7 +319,7 @@ interface LongFrame {
 }
 
 // A long frame as reported: its length and phases in ms, and up to three of its scripts, heaviest first, one per line.
-export interface LongFrameFields {
+interface LongFrameFields {
     readonly ms: number;
     readonly blockingMs: number;
     readonly styleLayoutMs: number;
@@ -328,8 +328,6 @@ export interface LongFrameFields {
     readonly mode: "dev" | "production";
 }
 
-export type LongFrameReporter = (fields: LongFrameFields) => void;
-
 // One line per script: `file:function (invoker) 812ms, 97ms forced`, the file's own name only, never a path.
 const scriptLine = (script: ScriptTiming): string => {
     const file = script.sourceURL.split(`/`).pop()?.split(`?`)[0] ?? ``;
@@ -337,7 +335,7 @@ const scriptLine = (script: ScriptTiming): string => {
     return `${where} (${script.invoker.slice(0, 60)}) ${Math.round(script.duration)}ms, ${Math.round(script.forcedStyleAndLayoutDuration)}ms forced`;
 };
 
-export const longFrameFields = (frame: LongFrame): LongFrameFields => {
+const longFrameFields = (frame: LongFrame): LongFrameFields => {
     const end = frame.startTime + frame.duration;
     return {
         ms: Math.round(frame.duration),
@@ -357,7 +355,7 @@ export const longFrameFields = (frame: LongFrame): LongFrameFields => {
 const isLongFrame = (entry: PerformanceEntry): entry is PerformanceEntry & LongFrame => entry.entryType === `long-animation-frame` && `scripts` in entry;
 
 // Where the browser has the API (Chromium); elsewhere this observes nothing.
-export const observeLongFrames = (report: LongFrameReporter): void => {
+export const observeLongFrames = (report: (fields: LongFrameFields) => void): void => {
     if (!(`PerformanceObserver` in globalThis) || !PerformanceObserver.supportedEntryTypes.includes(`long-animation-frame`)) {
         return;
     }

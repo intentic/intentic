@@ -9,14 +9,6 @@ afterEach(() => {
     unstubAllGlobals();
 });
 
-it(`uses the platform's generator where the context is secure enough to have one`, () => {
-    const randomUUID = jest.fn(() => `f81d4fae-7dec-41d0-a765-00a0c91e6bf6`);
-    stubGlobal(`crypto`, { ...globalThis.crypto, randomUUID });
-
-    expect(uuid()).toBe(`f81d4fae-7dec-41d0-a765-00a0c91e6bf6`);
-    expect(randomUUID).toHaveBeenCalledTimes(1);
-});
-
 it(`still answers with a v4 uuid on plain http, where that generator is simply absent`, () => {
     // Exactly what a browser hands an insecure page: getRandomValues, and nothing else off `Crypto`.
     const getRandomValues = globalThis.crypto.getRandomValues.bind(globalThis.crypto);

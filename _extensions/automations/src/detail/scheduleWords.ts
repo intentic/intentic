@@ -1,5 +1,5 @@
 import { asZone, type Zone, zoneLabel } from "@intentic/sandbox-contract/time";
-import { dayNames, ordinal, scheduleTriggerLabel } from "../cronSchedule";
+import { dayNames, isIntIn, ordinal, pad, parseDays, scheduleTriggerLabel } from "../cronSchedule";
 import { t } from "../i18n";
 
 // A schedule as a sentence somebody reads once and knows: "Every 2 hours at :17", "Every hour from 09:07 to 22:07",
@@ -14,9 +14,7 @@ type Hours =
     | { readonly kind: `at`; readonly hours: readonly number[] };
 
 const NUMBER = /^\d{1,2}$/;
-const pad = (value: number): string => String(value).padStart(2, `0`);
 const clock = (hour: number, minute: number): string => `${pad(hour)}:${pad(minute)}`;
-const inRange = (value: number, min: number, max: number): boolean => Number.isInteger(value) && value >= min && value <= max;
 
 const hoursOf = (field: string): Hours | undefined => {
     if (field === `*`) {
@@ -25,40 +23,20 @@ const hoursOf = (field: string): Hours | undefined => {
     const every = /^\*\/(\d{1,2})$/.exec(field);
     if (every !== null) {
         const step = Number(every[1]);
-        return inRange(step, 1, 23) ? { kind: `every`, step } : undefined;
+        return isIntIn(step, 1, 23) ? { kind: `every`, step } : undefined;
     }
     const window = /^(\d{1,2})-(\d{1,2})(?:\/(\d{1,2}))?$/.exec(field);
     if (window !== null) {
         const [from, to, step] = [Number(window[1]), Number(window[2]), Number(window[3] ?? 1)];
-        return inRange(from, 0, 23) && inRange(to, from, 23) && inRange(step, 1, 23) ? { kind: `window`, from, to, step } : undefined;
+        return isIntIn(from, 0, 23) && isIntIn(to, from, 23) && isIntIn(step, 1, 23) ? { kind: `window`, from, to, step } : undefined;
     }
     const hours = field.split(`,`);
-    return hours.every((hour) => NUMBER.test(hour) && inRange(Number(hour), 0, 23))
+    return hours.every((hour) => NUMBER.test(hour) && isIntIn(Number(hour), 0, 23))
         ? { kind: `at`, hours: hours.map(Number).toSorted((a, b) => a - b) }
         : undefined;
 };
 
-// Cron weekdays as a sorted set, Sunday as 0 (7 is Sunday too); undefined for anything but numbers, ranges and lists.
-const daysOf = (field: string): readonly number[] | undefined => {
-    if (field === `*`) {
-        return [0, 1, 2, 3, 4, 5, 6];
-    }
-    const days = new Set<number>();
-    for (const part of field.split(`,`)) {
-        const range = /^(\d)(?:-(\d))?$/.exec(part);
-        if (range === null) {
-            return undefined;
-        }
-        const [from, to] = [Number(range[1]), Number(range[2] ?? range[1])];
-        if (!inRange(from, 0, 7) || !inRange(to, from, 7)) {
-            return undefined;
-        }
-        for (let day = from; day <= to; day++) {
-            days.add(day % 7);
-        }
-    }
-    return [...days].toSorted((a, b) => a - b);
-};
+const EVERY_DAY: readonly number[] = [0, 1, 2, 3, 4, 5, 6];
 
 // "a", "a and b", "a, b and c", in the reader's words for "and".
 const listOf = (items: readonly string[]): string =>
@@ -117,14 +95,14 @@ interface Said {
 // "*/10 * * * *": every few minutes, all day, every day; any narrowing beside it is a shape this has no words for.
 const everyMinutesRule = (minuteField: string, rest: string): Said | undefined => {
     const count = Number(/^\*\/(\d{1,2})$/.exec(minuteField)?.[1]);
-    return rest === `* * *` && inRange(count, 1, 59) ? { sentence: t(`scheduleWords.everyMinutes`, { count }, count), clockTime: false } : undefined;
+    return rest === `* * *` && isIntIn(count, 1, 59) ? { sentence: t(`scheduleWords.everyMinutes`, { count }, count), clockTime: false } : undefined;
 };
 
 // One day of the month at one time; a day of the month beside weekdays, or beside several hours, is left unsaid.
 const monthlyRule = (dayOfMonth: string, hours: Hours, minute: number, weekday: string): Said | undefined => {
     const day = NUMBER.test(dayOfMonth) ? Number(dayOfMonth) : Number.NaN;
     const single = hours.kind === `at` && hours.hours.length === 1 ? hours.hours[0] : undefined;
-    return inRange(day, 1, 31) && single !== undefined && weekday === `*`
+    return isIntIn(day, 1, 31) && single !== undefined && weekday === `*`
         ? { sentence: t(`scheduleWords.monthlyAt`, { day: ordinal(day), time: clock(single, minute) }), clockTime: true }
         : undefined;
 };
@@ -140,8 +118,8 @@ const sentenceOf = (cron: string): Said | undefined => {
     }
     const minute = NUMBER.test(minuteField) ? Number(minuteField) : Number.NaN;
     const hours = hoursOf(hourField);
-    const days = daysOf(weekday);
-    if (!inRange(minute, 0, 59) || hours === undefined || days === undefined) {
+    const days = weekday === `*` ? EVERY_DAY : parseDays(weekday);
+    if (!isIntIn(minute, 0, 59) || hours === undefined || days === undefined) {
         return undefined;
     }
     if (dayOfMonth !== `*`) {

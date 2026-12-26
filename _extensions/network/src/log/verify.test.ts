@@ -15,7 +15,7 @@ import {
 import { checkpointBody, originOf } from "./checkpoint.js";
 import { CHECKPOINT_PURPOSE, type Entry, ENTRY_PURPOSE, entryLeaf, EntrySchema, EXTENSION_ID, type SignedEntry } from "./entry.js";
 import { rootOf } from "@intentic/network-protocol";
-import { verifyEntry, verifyLog } from "./verify.js";
+import { verifyCheckpoint, verifyEntry } from "./verify.js";
 
 /* A LOG THAT OUTLIVED THE MOVE ONTO S2S/2 (2026-12-01): entries signed before it carry an s2s/1 signature under the
    sandbox's old key, which its s2s/2 document's `prev` still names, so a reader verifies the whole log, old entries and
@@ -63,13 +63,16 @@ const checkpointOver = (entries: readonly SignedEntry[]) => {
 };
 
 describe(`a log signed across the move onto s2s/2`, () => {
-    it(`verifies whole: the s2s/1 entry under the key the document's prev names, the s2s/2 one and the checkpoint under its own`, async () => {
-        const verified = await verifyLog(identity, checkpointOver([before, after]), [
-            { seq: 0, signed: before },
-            { seq: 1, signed: after },
-        ]);
-        expect(verified.ok).toBe(true);
-        expect(verified.ok && verified.value.entries.map((entry) => entry.seq)).toEqual([0, 1]);
+    it(`verifies the s2s/1 entry under the key the document's prev names, the s2s/2 one and the checkpoint under its own`, async () => {
+        for (const [seq, signed] of [before, after].entries()) {
+            expect(await verifyEntry(identity, { seq, signed })).toEqual({ ok: true, value: { leaf: entryLeaf(signed), cosigned: false } });
+        }
+        const checkpoint = checkpointOver([before, after]);
+        expect(verifyCheckpoint(identity, checkpoint)).toMatchObject({ ok: true, value: { size: 2 } });
+        expect(verifyCheckpoint(identity, { ...checkpoint, body: checkpoint.body.replace(`\n2\n`, `\n3\n`) })).toEqual({
+            ok: false,
+            reason: `the checkpoint's signature does not verify`,
+        });
     });
 
     it(`refuses an s2s/1 entry changed after signing, or claiming a key the document does not vouch for`, async () => {

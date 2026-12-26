@@ -1,9 +1,9 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import type { CiFixPush, CiMainFailure, CiOwnerStep, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import type { CiFixPush, CiOwnerStep, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
-import { branchGoneQuiet, type FailureStreak, failureStreaks, openFailures, releaseFailures, supersededBy } from "../ciStreaks";
-import { branchFixes, branchKey, fixesByRun, ownerStepOf, pushOf } from "../fixes/ciFixes";
-import type { RunnerFailure } from "../backendRoutes";
+import { branchGoneQuiet, branchKey, type FailureStreak, failureStreaks, openFailures, releaseFailures, supersededBy } from "../ciStreaks";
+import { branchFixes, fixesByRun, ownerStepOf, pushOf } from "../fixes/ciFixes";
+import type { BoardRuns, RunnerFailure } from "../backendRoutes";
 import { coveredRuns, failingSince, type MainFailureStory, mainFailuresOf, storyOf } from "../fixes/mainFailures";
 
 /* WHAT CI OWES THE READER, as the rail tile counts it. A failure is not by itself a reason to call somebody: one an agent
@@ -12,7 +12,7 @@ import { coveredRuns, failingSince, type MainFailureStory, mainFailuresOf, story
    hours, with nothing to do on the board but press Fix a third time). So each breakage is read for its next move, and
    only one that is the reader's counts. The rest ride the tile's running mark. */
 
-export type OwedKind =
+type OwedKind =
     // Failed, and nobody is on it: no fix agent, or main's repair job is on no rung of the model ladder.
     | `unowned`
     // A fix agent was on it and stopped without a fix, or handed it back.
@@ -32,25 +32,19 @@ export type OwedKind =
     // (2026-12-22) Runs nothing has picked up for hours: no runner of theirs is up.
     | `no-runner`;
 
-export interface Owed {
-    readonly repo: string;
-    readonly branch: string;
-    readonly kind: OwedKind;
-    // A release's failure (a tag), whose landed fix is measured by the next release rather than by a push.
-    readonly release: boolean;
-    // The step outside the repository, in the agent's words, for `outside`.
-    readonly step?: string | undefined;
-}
-
-// One breakage whole, as the Inbox lists it: its next move (or `handled`), the fix agent speaking for it, and the
-// failed run a Fix acts on and a row opens the graph of.
+// One breakage whole, as the tile counts it and the Inbox lists it: its next move, or `handled` where it needs nobody
+// right now (a fix agent working or waiting, main's fix agent between its turns, auto-fix about to start, a run measuring,
+// a run the CI runners failed that goes again by itself), the fix agent speaking for it, and the failed run a Fix acts on
+// and a row opens the graph of.
 export interface Breakage {
     readonly repo: string;
     readonly branch: string;
     readonly kind: OwedKind | `handled`;
+    // A release's failure (a tag), whose landed fix is measured by the next release rather than by a push.
     readonly release: boolean;
     // A failing main line the backend tracks: a Fix on it continues main's one fix agent, whose turns are the repair job's.
     readonly main: boolean;
+    // The step outside the repository, in the agent's words, for `outside`.
     readonly step?: string | undefined;
     readonly agent?: AgentSummary | undefined;
     // That agent pushed its fix itself, which its card alone reads as a turn that changed nothing.
@@ -63,15 +57,6 @@ export interface Breakage {
     readonly rerunAt?: number | undefined;
     // How many runs wait, for `no-runner`.
     readonly queued?: number | undefined;
-}
-
-export interface CiAttention {
-    readonly owed: readonly Owed[];
-    // Breakages that need nobody right now: a fix agent working or waiting, main's fix agent between its turns, auto-fix
-    // about to start, a run measuring, a run the CI runners failed that goes again by itself.
-    readonly handled: number;
-    // Every breakage, owed or handled, in the order read: failing main lines, other branches, releases, stuck queues.
-    readonly breakages: readonly Breakage[];
 }
 
 // How long a fix its agent pushed itself may go without a run answering for it. The push's own run starts within minutes,
@@ -209,86 +194,79 @@ const branchBreakage = (
     };
 };
 
+/** Every breakage, owed or handled, in the order read: failing main lines, other branches, releases, stuck queues. `now` is
+ *  the clock, for a branch gone quiet (ciStreaks.ts), a push nothing measured and a queue nothing takes; absent, none ages. */
 export const ciAttention = (
-    runs: readonly PipelineRun[],
-    failures: readonly CiMainFailure[] | undefined,
+    { runs, failures, ownerSteps: steps, pushes, runnerFailures = [] }: Omit<BoardRuns, "repos">,
     agents: readonly AgentSummary[],
-    steps: readonly CiOwnerStep[] | undefined,
-    // The clock, for a branch gone quiet (ciStreaks.ts) and a push nothing measured; absent, neither ages.
     now?: number,
-    pushes?: readonly CiFixPush[],
-    runnerFailures: readonly RunnerFailure[] = [],
-): CiAttention => {
+): Breakage[] => {
     const closings: Closings = { steps, pushes, now };
-    const owed: Owed[] = [];
-    const breakages: Breakage[] = [];
-    let handled = 0;
-    const tally = (breakage: Breakage): void => {
-        breakages.push(breakage);
-        const { repo, branch, kind, release, step } = breakage;
-        if (kind === `handled`) {
-            handled += 1;
-        } else {
-            owed.push({ repo, branch, kind, release, step });
-        }
-    };
 
     // A failing main line is the daemon's (main-fixer.ts): it tracks each workflow and keeps the one fix agent, so its
     // story is the word, and the branch's per-commit reading below stands aside for it.
     const superseded = supersededBy(runs);
-    const mains = new Set<string>();
-    for (const view of mainFailuresOf(failures, agents, runs, steps)) {
-        mains.add(`${view.failure.repo}\n${view.failure.branch}`);
-        const story = storyOf(view, coveredRuns(view.failure, runs, superseded), runs);
-        tally({
+    const mains = mainFailuresOf(failures, agents, runs, steps).map(
+        (view): Breakage => ({
             repo: view.failure.repo,
             branch: view.failure.branch,
-            kind: STORY_OWES[story],
+            kind: STORY_OWES[storyOf(view, coveredRuns(view.failure, runs, superseded), runs)],
             release: false,
             main: true,
             step: view.ownerStep,
             agent: view.fixer,
             run: view.run,
             since: failingSince(view.failure),
-        });
-    }
+        }),
+    );
 
     const fixes = fixesByRun(runs, agents);
     const byBranch = branchFixes(fixes);
-    const open = [...openFailures(runs)];
+    const mainKeys = new Set(mains.map(branchKey));
+    const open = Map.groupBy(openFailures(runs), branchKey);
     const quiet = now === undefined ? () => false : branchGoneQuiet(runs, now);
-    for (const streak of failureStreaks(runs)) {
-        const key = `${streak.repo}\n${streak.branch}`;
-        if (mains.has(key)) {
-            continue;
+    const branches = failureStreaks(runs).flatMap((streak): Breakage[] => {
+        const key = branchKey(streak);
+        if (mainKeys.has(key)) {
+            return [];
         }
-        const failed = open.filter((run) => branchKey(run) === key);
+        const failed = open.get(key) ?? [];
         const agent = agentFor(failed, fixes, byBranch.get(key)?.agent);
         // A branch a week quiet with nobody on it is left behind (a merged or closed pull request), not the reader's
         // move. One a fix agent was put on still speaks through its agent: a review or a push waits however long it waits.
-        if (agent === undefined && quiet(streak.repo, streak.branch)) {
-            continue;
-        }
-        tally(branchBreakage(streak, failed, agent, closings, runnerFailures));
-    }
+        return agent === undefined && quiet(streak.repo, streak.branch) ? [] : [branchBreakage(streak, failed, agent, closings, runnerFailures)];
+    });
 
-    for (const run of releaseFailures(runs)) {
+    const releases = [...releaseFailures(runs)].map((run): Breakage => {
         const agent = fixes.get(run);
-        tally({ repo: run.repo, branch: run.branch, kind: agentOwes(agent, closings), release: true, main: false, step: ownerStepOf(agent, steps), agent, pushed: pushOf(agent, pushes) !== undefined, run, since: run.createdAt });
-    }
-    for (const queue of now === undefined ? [] : stuckQueues(runs, now)) {
-        tally(queue);
-    }
-    return { owed, handled, breakages };
+        return {
+            repo: run.repo,
+            branch: run.branch,
+            kind: agentOwes(agent, closings),
+            release: true,
+            main: false,
+            step: ownerStepOf(agent, steps),
+            agent,
+            pushed: pushOf(agent, pushes) !== undefined,
+            run,
+            since: run.createdAt,
+        };
+    });
+    return [...mains, ...branches, ...releases, ...(now === undefined ? [] : stuckQueues(runs, now))];
 };
 
-const WARNS: ReadonlySet<OwedKind> = new Set([`outside`, `stalled`, `runners`, `no-runner`]);
-
-// The tile's tone: danger only for what is broken with nobody on it; a step, a stall or a runner to look at is a warning;
-// a review, an answer or a push is ordinary actionable work.
-export const owedTone = (owed: readonly Owed[]): `danger` | `warning` | `info` => {
-    if (owed.some((item) => item.kind === `unowned` || item.kind === `handed-back`)) {
-        return `danger`;
+/** One breakage's tone, on the tile and in the Inbox: danger only for what is broken with nobody on it; a step, a stall or a
+ *  runner to look at, and what an agent is still fixing, is a warning; a review, an answer or a push is ordinary work. */
+export const toneOf = ({ kind }: Pick<Breakage, "kind">): `danger` | `warning` | `info` => {
+    switch (kind) {
+        case `unowned`:
+        case `handed-back`:
+            return `danger`;
+        case `answer`:
+        case `review`:
+        case `push`:
+            return `info`;
+        default:
+            return `warning`;
     }
-    return owed.some((item) => WARNS.has(item.kind)) ? `warning` : `info`;
 };

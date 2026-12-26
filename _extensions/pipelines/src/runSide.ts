@@ -77,12 +77,12 @@ export const runHome = (input: SideViewInput): string | undefined => {
 
 // Where the run lives on its forge: its own page while it is on the list, else built from the repository's page the
 // way each forge lays one out.
-export const forgeRunUrl = (ref: RunRef, run: PipelineRun | undefined, repo: CiRepo | undefined): string | undefined => {
+export const forgeRunUrl = (runId: number, run: PipelineRun | undefined, repo: Pick<CiRepo, "host" | "url"> | undefined): string | undefined => {
     if (run !== undefined) {
         return run.url;
     }
     if (repo === undefined) {
         return undefined;
     }
-    return repo.host === `gitlab` ? `${repo.url}/-/pipelines/${ref.runId}` : `${repo.url}/actions/runs/${ref.runId}`;
+    return repo.host === `gitlab` ? `${repo.url}/-/pipelines/${runId}` : `${repo.url}/actions/runs/${runId}`;
 };

@@ -1,14 +1,13 @@
 import { verifyExtensionPayload, verifyIdentity, verifyPasskeyCosign } from "@intentic/sandbox-contract/s2s";
 import type { S2sAnySigningKeys, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { type Checkpoint, type CheckpointFacts, originOf, parseCheckpointBody } from "./checkpoint.js";
-import { CHECKPOINT_PURPOSE, digestOf, ENTRY_PURPOSE, entryLeaf, EXTENSION_ID, type ServedEntry, type SignedEntry } from "./entry.js";
-import { type Hash, rootOf } from "@intentic/network-protocol";
+import { CHECKPOINT_PURPOSE, digestOf, ENTRY_PURPOSE, entryLeaf, EXTENSION_ID, type ServedEntry } from "./entry.js";
+import type { Hash } from "@intentic/network-protocol";
 
 /* WHAT A READER CAN CHECK WITHOUT TRUSTING WHOEVER SERVED IT: given a sandbox's identity document (fetched and pinned
-   by the reader), a checkpoint and the entries, that the sandbox signed the checkpoint, that every entry is signed by it
-   and sits where it says, that a passkey co-signature on an entry is a real assertion over that entry's own digest, that
-   an erased position was withdrawn by a later tombstone, and that the entries hash to the checkpoint's root. Pure: the
-   caller fetched everything. It does not say the content is true, nor that the sandbox published nothing else to
+   by the reader), that the sandbox signed a checkpoint, that an entry is signed by it and sits where it says, and that a
+   passkey co-signature on an entry is a real assertion over that entry's own digest. Whether the entries hash to the
+   checkpoint's root is the reader's to rebuild (peers/sync.ts). Pure: the caller fetched everything. It does not say the content is true, nor that the sandbox published nothing else to
    someone else; witnesses (a later stage) answer the second. */
 
 export type Verdict<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string };
@@ -45,17 +44,15 @@ export const verifyCheckpoint = (identity: SandboxIdentity, checkpoint: Checkpoi
     return originsOf(identity).includes(facts.origin) ? { ok: true, value: facts } : fail(`the checkpoint names another log (${facts.origin})`);
 };
 
-export interface EntryCheck {
-    readonly seq: number;
+interface EntryCheck {
     readonly leaf: Hash;
-    readonly signed?: SignedEntry | undefined;
     // Whether a passkey co-signature rides on it and verifies over its digest for this sandbox.
     readonly cosigned: boolean;
 }
 
 export const verifyEntry = async (identity: SandboxIdentity, served: ServedEntry): Promise<Verdict<EntryCheck>> => {
     if (!(`signed` in served)) {
-        return { ok: true, value: { seq: served.seq, leaf: new Uint8Array(Buffer.from(served.leaf, `hex`)), cosigned: false } };
+        return { ok: true, value: { leaf: new Uint8Array(Buffer.from(served.leaf, `hex`)), cosigned: false } };
     }
     const { entry, sig, fingerprint } = served.signed;
     const keys = keysFor(identity, fingerprint);
@@ -75,41 +72,5 @@ export const verifyEntry = async (identity: SandboxIdentity, served: ServedEntry
             return fail(`entry ${served.seq}'s passkey co-signature does not verify: ${cosign.reason}`);
         }
     }
-    return { ok: true, value: { seq: served.seq, leaf: entryLeaf(served.signed), signed: served.signed, cosigned: entry.cosign !== undefined } };
-};
-
-// An erased position counts only where a later entry withdrew it.
-const unwithdrawnErasure = (checks: readonly EntryCheck[]): number | undefined => {
-    const withdrawn = new Set(checks.flatMap((check) => (check.signed?.entry.tombstoneOf === undefined ? [] : [check.signed.entry.tombstoneOf])));
-    return checks.find((check) => check.signed === undefined && !withdrawn.has(check.seq))?.seq;
-};
-
-export interface LogCheck {
-    readonly facts: CheckpointFacts;
-    readonly entries: readonly EntryCheck[];
-}
-
-// The whole log at a checkpoint: every entry from 0 to its size, in order.
-export const verifyLog = async (identity: SandboxIdentity, checkpoint: Checkpoint, served: readonly ServedEntry[]): Promise<Verdict<LogCheck>> => {
-    const head = verifyCheckpoint(identity, checkpoint);
-    if (!head.ok) {
-        return head;
-    }
-    if (served.length !== head.value.size || served.some((entry, at) => entry.seq !== at)) {
-        return fail(`the log served ${served.length} entries in order for a checkpoint of ${head.value.size}`);
-    }
-    const checks: EntryCheck[] = [];
-    for (const entry of served) {
-        const check = await verifyEntry(identity, entry);
-        if (!check.ok) {
-            return check;
-        }
-        checks.push(check.value);
-    }
-    const erased = unwithdrawnErasure(checks);
-    if (erased !== undefined) {
-        return fail(`entry ${erased} is served erased, but no later entry withdrew it`);
-    }
-    const root = rootOf(checks.map((check) => check.leaf));
-    return Buffer.from(root).equals(Buffer.from(head.value.root)) ? { ok: true, value: { facts: head.value, entries: checks } } : fail(`the entries do not hash to the checkpoint's root`);
+    return { ok: true, value: { leaf: entryLeaf(served.signed), cosigned: entry.cosign !== undefined } };
 };

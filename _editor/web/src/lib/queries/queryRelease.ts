@@ -25,7 +25,8 @@ const onCacheEvent = (event: QueryCacheNotifyEvent): void => {
         }
     }
     // A fetch still under way reads its function again if it was waiting for the network, so it is let go once it lands.
-    const settled = event.type === `observerRemoved` || (event.type === `updated` && (event.action.type === `success` || event.action.type === `error`));
+    const settled =
+        event.type === `observerRemoved` || (event.type === `updated` && (event.action.type === `success` || event.action.type === `error`));
     if (settled && query.observers.length === 0 && query.state.fetchStatus === `idle`) {
         release(query);
     }

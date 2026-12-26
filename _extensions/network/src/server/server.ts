@@ -7,9 +7,9 @@ import { carryAutoCurate, curatesUnasked } from "./curator-switch.js";
 import { doorOf } from "./door.js";
 import { LogStore } from "./log-store.js";
 import { createPoller, settingsOf } from "./poller.js";
-import { createPublisher } from "./publisher.js";
+import { type ApprovalItem, createPublisher } from "./publisher.js";
 import { createNode } from "../node/node.js";
-import { createNodeNet } from "../node/node-net.js";
+import { createPeerNet } from "../peers/net.js";
 import { earlierV2 } from "../node/earlier/earlier-v2.js";
 import { earlierV3 } from "../node/earlier/earlier-v3.js";
 import { heldKeySet } from "../node/key-sets.js";
@@ -23,6 +23,7 @@ import { NetworkStore } from "./store.js";
 import { toolsOf } from "./tools.js";
 import { createTransport, relayUrls } from "./transport.js";
 import { verifyStored } from "./verify/reverify.js";
+import { wordsOf } from "../values.js";
 
 /* THE BACKEND'S ACTIVATION (dist/server.js, run by the daemon's extension host): opens the store in the extension's own
    state directory, serves the view under /x/<id>, the agent's tools, and the `poll` handler the "Read Network sources"
@@ -53,8 +54,10 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     // At once, so the Jobs page shows what a sandbox had before a scheduled read asks; that read tries again.
     void carryAutoCurate(api, store).catch((error: Error) => api.log(`the autoCurate setting was not carried onto the curator's job yet: ${error.message}`));
     const settings = async () => settingsOf(await api.settings.get());
-    const list = (text: string): readonly string[] => text.split(/[\s,]+/u).map((word) => word.trim()).filter((word) => word !== ``);
-    const nodeNet = createNodeNet();
+    const fileApproval = async (item: ApprovalItem): Promise<void> => {
+        await api.daemon.rpc.approvals.upsert(item);
+    };
+    const net = createPeerNet();
     // The intentic-network/4 node (src/node/), beside v1 and apart from it: its own tables, its doors under v4/, its tools
     // and its drafts, which the shared tool list, approvals hand-over and public doors below reach first.
     const node = createNode({
@@ -62,14 +65,12 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         fullText: store.fullText,
         identity: api.identity,
         settings: async () => nodeSettingsOf(await api.settings.get()),
-        fileApproval: async (item) => {
-            await api.daemon.rpc.approvals.upsert(item);
-        },
-        net: nodeNet,
+        fileApproval,
+        net,
         now: Date.now,
         log: api.log,
     });
-    const following = createFollowing(store, settings, { node: node.store, net: nodeNet, finder: node.roles.finder, roles: node.roles.roles });
+    const following = createFollowing(store, settings, { node: node.store, net, finder: node.roles.finder, roles: node.roles.roles });
     // The verifiers' network (server/verify/): one guarded reader and DNS TXT, the store as their identity cache.
     const checkNet = { get: createGuardedGet(), txt: txtOf };
     const poller = createPoller(store, createTransport(), settings, Date.now, following.read, checkNet);
@@ -87,9 +88,7 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     const publisher = createPublisher({
         logs,
         identity: api.identity,
-        fileApproval: async (item) => {
-            await api.daemon.rpc.approvals.upsert(item);
-        },
+        fileApproval,
         cosignMode: async () => ((await settings()).requirePasskey ? `required` : `offered`),
         authorName: async () => (await settings()).authorName || (await api.identity.document()).name,
         now: Date.now,
@@ -110,8 +109,8 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     api.routes.mount(routesOf(service, (request) => api.caller(request)));
     api.tools.serve(() => [...toolsOf(service), ...node.tools]);
     api.approvals.perform(async (action) => (await node.perform(action)) ?? publisher.perform(action));
-    const logDoor = doorOf({ logs, identity: api.identity, keywords: async () => list((await settings()).catalogKeywords), languages: async () => list((await settings()).catalogLanguages) });
-    const { peers, net } = following;
+    const logDoor = doorOf({ logs, identity: api.identity, keywords: async () => wordsOf((await settings()).catalogKeywords), languages: async () => wordsOf((await settings()).catalogLanguages) });
+    const { peers } = following;
     const peerDoor = peerDoorOf({
         peers,
         witness: { net, peers, identity: api.identity, enabled: async () => (await settings()).witnessMode, now: Date.now },

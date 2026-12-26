@@ -3,11 +3,12 @@ import { holderOfUrl, readDoor, resolveLocator } from "../authors.js";
 import { checkPageAt, type Finder } from "../client/holders.js";
 import { readAuthor } from "../client/read-author.js";
 import type { FollowStore } from "../follow/follow-store.js";
-import type { NodeNet } from "../node-net.js";
+import type { PeerNet } from "../../peers/net.js";
 import type { NodeStore } from "../node-store.js";
 import type { Labels } from "./labels.js";
-import { authorsNamed, doorUrlsOf, type RoleSettings, wordsOf } from "./role-settings.js";
+import { authorsNamed, doorUrlsOf, type RoleSettings } from "./role-settings.js";
 import type { RoleStore, ScopeWhy } from "./role-store.js";
+import { wordsOf } from "../../values.js";
 
 /* THE REGISTRY: it keeps the authors in its scope, read from wherever they are held, verified, and serves and indexes
    them like everything else it holds. With `roleRegistry` on, the scope is:
@@ -35,7 +36,7 @@ export interface RegistryDeps {
     readonly roles: RoleStore;
     readonly follows: FollowStore;
     readonly settings: () => Promise<RoleSettings>;
-    readonly net: Pick<NodeNet, `get` | `resolve`>;
+    readonly net: Pick<PeerNet, `get` | `resolve`>;
     readonly finder: Finder;
     readonly labels: Labels;
     // The authors the shelter admits now.

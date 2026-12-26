@@ -1,5 +1,5 @@
-import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { execBounded } from "@intentic/base/process";
 import type { ExtensionServerApi, ServerActivation } from "@intentic/extension-api";
 import { daemonOf } from "./daemon.js";
 import { routesOf } from "./routes.js";
@@ -15,16 +15,8 @@ import { toolsOf } from "./tools.js";
 const QUIET_ENV = { ...process.env, GIT_TERMINAL_PROMPT: `0`, GIT_PAGER: `cat`, LC_ALL: `C` };
 const GIT_TIMEOUT_MS = 20_000;
 
-const git = (dir: string, args: readonly string[]): Promise<string> =>
-    new Promise((resolve, reject) => {
-        execFile(`git`, [...args], { cwd: dir, env: QUIET_ENV, maxBuffer: 32 * 1024 * 1024, timeout: GIT_TIMEOUT_MS }, (error, stdout) => {
-            if (error !== null) {
-                reject(error);
-                return;
-            }
-            resolve(stdout);
-        });
-    });
+const git = async (dir: string, args: readonly string[]): Promise<string> =>
+    (await execBounded(`git`, args, { cwd: dir, env: QUIET_ENV, maxOutput: 32 * 1024 * 1024, timeoutMs: GIT_TIMEOUT_MS })).stdout;
 
 export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     const service = createService({

@@ -1,10 +1,10 @@
-import { ancestryOf, CatalogAnswerSchema, DeliverAnswerSchema, deliverySubject, type Json, RefusalSchema, solvePow } from "@intentic/network-protocol";
-import { z } from "zod";
+import { ancestryOf, CatalogAnswerSchema, DeliverAnswerSchema, deliverySubject, RefusalSchema, solvePow } from "@intentic/network-protocol";
 import { doorAt, type Holder, inboxesOf, readDoor } from "./authors.js";
-import type { NodeNet, PostAnswer } from "./node-net.js";
+import type { PeerAnswer, PeerNet } from "../peers/net.js";
 import type { NodeQueue, OutboxRow } from "./node-queue.js";
 import type { NodeStore } from "./node-store.js";
 import type { SelfAuthor } from "./self.js";
+import { asJson } from "../values.js";
 
 /* DELIVERIES OF THIS AUTHOR'S ENVELOPES TO THE AUTHORS THEY CONCERN (publishing.ts says whom), as notifies were in
    intentic-network/2 but kept until they land: each is a row of the outbox, tried at its time. A try goes to the
@@ -33,7 +33,7 @@ export interface OutboxDeps {
     readonly store: NodeStore;
     readonly queue: NodeQueue;
     readonly self: SelfAuthor;
-    readonly net: NodeNet;
+    readonly net: PeerNet;
     readonly now: () => number;
     readonly log: (message: string) => void;
 }
@@ -41,10 +41,9 @@ export interface OutboxDeps {
 type Tried = { readonly done: true; readonly outcome: string; readonly error?: string | undefined } | { readonly done: false; readonly error: string; readonly retryAfterMs?: number | undefined };
 
 const backoffMs = (attempts: number): number => Math.min(BACKOFF_MAX_MS, BACKOFF_FIRST_MS * 2 ** Math.min(attempts, 20));
-const asJson = <T>(value: T): Json => z.json().parse(JSON.parse(JSON.stringify(value)));
 
 // What a holder's answer to a delivery came to.
-const triedBy = (row: OutboxRow, holder: Holder, answer: PostAnswer): Tried => {
+const triedBy = (row: OutboxRow, holder: Holder, answer: PeerAnswer): Tried => {
     const words = `${holder.url}: ${RefusalSchema.safeParse(answer.body).data?.error ?? `HTTP ${answer.status}`}`;
     if (answer.status === 200 && DeliverAnswerSchema.safeParse(answer.body).success) {
         return { done: true, outcome: `delivered to ${holder.url}` };

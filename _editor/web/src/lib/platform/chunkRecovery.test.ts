@@ -1,60 +1,45 @@
-import { decideChunkReload, type ChunkReloadDeps } from "./chunkRecovery";
+import "@intentic/testing/dom";
+import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
+import { decideChunkReload } from "./chunkRecovery";
+import { platformHealth } from "./platformHealth";
 
 // Origin-aware chunk recovery: a dead app.intentic.dev (Cloudflare 530, 502–599, network error) must never reload the
 // page into the same cached shell, while a genuine redeploy (404 or a different buildId) still reloads once.
 
-const deps = (over: Partial<ChunkReloadDeps> = {}): ChunkReloadDeps => ({
-    online: () => true,
-    runningBuild: () => `1700000000000`,
-    probeBuild: jest.fn(async () => ({ status: 200, buildId: `1700000000000` })),
-    noteOutageStatus: jest.fn(),
-    noteUnreachable: jest.fn(),
-    ...over,
+const RUNNING = `1700000000000`;
+const probe = jest.fn<() => Promise<Response>>();
+const build = (buildId: string) => async (): Promise<Response> => Response.json({ buildId });
+const nothingSeen = { hasMissingAsset: false, hasOutageAsset: false };
+
+beforeEach(() => {
+    Object.assign(import.meta.env, { BUILD_ID: RUNNING });
+    platformHealth.noteStatus(200);
+    probe.mockReset();
+    stubGlobal(`fetch`, probe);
+});
+afterEach(() => {
+    Reflect.deleteProperty(import.meta.env, `BUILD_ID`);
+    platformHealth.noteStatus(200);
+    unstubAllGlobals();
 });
 
-describe(`decideChunkReload`, () => {
-    it(`skips reloading immediately when the browser reports offline`, async () => {
-        const d = deps({ online: () => false });
-        expect(await decideChunkReload({ hasMissingAsset: false, hasOutageAsset: false }, d)).toBe(`skip`);
-        expect(d.noteUnreachable).toHaveBeenCalledTimes(1);
-        expect(d.probeBuild).not.toHaveBeenCalled();
-    });
+it.each<[string, () => Promise<Response>, Awaited<ReturnType<typeof decideChunkReload>>, boolean]>([
+    [`an outage status`, async () => new Response(null, { status: 530 }), `skip`, true],
+    [`nothing at all`, () => Promise.reject(new TypeError(`Failed to fetch`)), `skip`, true],
+    [`another build, a redeploy`, build(`1700000009999`), `reload`, false],
+    [`the same build, a blip`, build(RUNNING), `retry`, false],
+    [`404, from a host that serves no build.json`, async () => new Response(null, { status: 404 }), `reload`, false],
+    [`no readable build`, async () => new Response(`<html>`), `retry`, false],
+])(`when build.json answers %s, the chunk's failure means %s`, async (_what, answers, decision, down) => {
+    probe.mockImplementation(answers);
+    expect(await decideChunkReload(nothingSeen)).toBe(decision);
+    expect(platformHealth.down.value).toBe(down);
+});
 
-    it(`reloads immediately without probing when Resource Timing saw a 404/410`, async () => {
-        const d = deps();
-        expect(await decideChunkReload({ hasMissingAsset: true, hasOutageAsset: false }, d)).toBe(`reload`);
-        expect(d.probeBuild).not.toHaveBeenCalled();
-    });
-
-    it.each([500, 502, 503, 504, 522, 530])(`skips reloading and reports the outage when build.json answers %i`, async (status) => {
-        const d = deps({ probeBuild: jest.fn(async () => ({ status })) });
-        expect(await decideChunkReload({ hasMissingAsset: false, hasOutageAsset: true }, d)).toBe(`skip`);
-        expect(d.noteOutageStatus).toHaveBeenCalledWith(status);
-    });
-
-    it(`skips reloading and marks unreachable when probing build.json throws`, async () => {
-        const d = deps({
-            probeBuild: jest.fn(async () => {
-                throw new TypeError(`Failed to fetch`);
-            }),
-        });
-        expect(await decideChunkReload({ hasMissingAsset: false, hasOutageAsset: false }, d)).toBe(`skip`);
-        expect(d.noteUnreachable).toHaveBeenCalledTimes(1);
-    });
-
-    it(`reloads when build.json answers with a different build (redeploy or newer edge copy)`, async () => {
-        const d = deps({ probeBuild: jest.fn(async () => ({ status: 200, buildId: `1700000009999` })) });
-        expect(await decideChunkReload({ hasMissingAsset: false, hasOutageAsset: true }, d)).toBe(`reload`);
-        expect(d.noteOutageStatus).not.toHaveBeenCalled();
-    });
-
-    it(`retries the dynamic import once without reloading when build.json answers with the same build`, async () => {
-        const d = deps({ probeBuild: jest.fn(async () => ({ status: 200, buildId: `1700000000000` })) });
-        expect(await decideChunkReload({ hasMissingAsset: false, hasOutageAsset: false }, d)).toBe(`retry`);
-    });
-
-    it(`falls back to reloading when build.json is absent on a host that does not serve it`, async () => {
-        const d = deps({ probeBuild: jest.fn(async () => ({ status: 404 })) });
-        expect(await decideChunkReload({ hasMissingAsset: false, hasOutageAsset: false }, d)).toBe(`reload`);
-    });
+it(`needs no probe for a file the origin said is gone, nor in a browser that says it is offline`, async () => {
+    expect(await decideChunkReload({ ...nothingSeen, hasMissingAsset: true })).toBe(`reload`);
+    stubGlobal(`navigator`, { onLine: false });
+    expect(await decideChunkReload({ ...nothingSeen, hasMissingAsset: true })).toBe(`skip`);
+    expect(platformHealth.down.value).toBe(true);
+    expect(probe).not.toHaveBeenCalled();
 });

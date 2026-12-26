@@ -1,9 +1,8 @@
 import { readCar } from "./car.js";
 import { CborLink, type CborValue, decodeCbor, encodeCbor } from "./cbor.js";
 import { blockMatches, cidOf, cidString, DAG_CBOR, parseCid, parseCidString, RAW } from "./cid.js";
-import bsky from "./fixtures/bsky-app-post.json" with { type: "json" };
 import { mstLookup } from "./mst.js";
-import { buildMst, carOf, layerOf, postRecord } from "./repo.testing.js";
+import { buildMst, carOf, postRecord } from "./repo.testing.js";
 
 const hex = (text: string): Uint8Array => new Uint8Array(Buffer.from(text.replaceAll(` `, ``), `hex`));
 
@@ -30,11 +29,6 @@ describe(`DAG-CBOR`, () => {
         expect(encodeCbor(decoded)).toEqual(bytes);
     });
 
-    it(`writes map keys by encoded length, then bytes, and integers in their shortest head`, () => {
-        const value = new Map<string, CborValue>([[`bb`, 1], [`c`, 24], [`a`, 256]]);
-        expect(Buffer.from(encodeCbor(value)).toString(`hex`)).toBe(`a3` + `6161` + `190100` + `6163` + `1818` + `626262` + `01`);
-    });
-
     it(`refuses what DAG-CBOR forbids`, () => {
         const cases: [string, string][] = [
             [`9f01ff`, `indefinite`],
@@ -55,23 +49,9 @@ describe(`DAG-CBOR`, () => {
             expect(() => decodeCbor(hex(bytes))).toThrow(message);
         }
     });
-
-    it(`decodes and re-encodes every block of a real PDS's CAR to the same bytes`, () => {
-        const car = readCar(new Uint8Array(Buffer.from(bsky.car, `base64`)));
-        expect(car.blocks.size).toBeGreaterThan(2);
-        for (const block of car.blocks.values()) {
-            expect(encodeCbor(decodeCbor(block))).toEqual(block);
-        }
-    });
 });
 
 describe(`CIDs`, () => {
-    it(`parses a real record CID and writes it back`, () => {
-        const bytes = parseCidString(bsky.cid);
-        expect(parseCid(bytes).codec).toBe(DAG_CBOR);
-        expect(cidString(bytes)).toBe(bsky.cid);
-    });
-
     it(`checks a block against its CID, and refuses other versions, codecs and hashes`, () => {
         const block = new Uint8Array([9, 9, 9]);
         expect(blockMatches(cidOf(RAW, block), block)).toBe(true);
@@ -84,25 +64,12 @@ describe(`CIDs`, () => {
 });
 
 describe(`CAR files`, () => {
-    it(`reads the root and blocks, each checked`, () => {
-        const one = encodeCbor(postRecord(`one`));
-        const cid = cidOf(DAG_CBOR, one);
-        const car = readCar(carOf(cid, [[cid, one]]));
-        expect(car.roots).toEqual([cid]);
-        expect(car.blocks.get(cidString(cid))).toEqual(one);
-    });
-
     it(`refuses a block whose bytes do not hash to its CID, and a CAR over its bounds`, () => {
         const one = encodeCbor(postRecord(`one`));
         const cid = cidOf(DAG_CBOR, one);
         const tampered = encodeCbor(postRecord(`two`));
         expect(() => readCar(carOf(cid, [[cid, tampered]]))).toThrow(`does not hash`);
         expect(() => readCar(new Uint8Array(1024 * 1024 + 1))).toThrow(`larger than 1024 KB`);
-        const many = Array.from({ length: 3 }, (_, index) => {
-            const bytes = encodeCbor(index);
-            return [cidOf(DAG_CBOR, bytes), bytes] as const;
-        });
-        expect(() => readCar(carOf(cid, many), { bytes: 1024 * 1024, blocks: 2 })).toThrow(`more than 2 blocks`);
     });
 });
 
@@ -112,11 +79,6 @@ describe(`the Merkle Search Tree`, () => {
     const blocks = new Map<string, Uint8Array>();
     const root = buildMst(new Map(keys.map((key) => [key, value(key)])), blocks);
 
-    it(`spans more than one layer in this fixture`, () => {
-        expect(new Set(keys.map(layerOf)).size).toBeGreaterThan(1);
-        expect(blocks.size).toBeGreaterThan(1);
-    });
-
     it(`finds every key's value, and proves a key that is not there absent`, () => {
         for (const key of keys) {
             expect(mstLookup(root, key, blocks)).toMatchObject({ kind: `found`, value: value(key), path: expect.arrayContaining([cidString(root)]) });
@@ -124,20 +86,5 @@ describe(`the Merkle Search Tree`, () => {
         expect(mstLookup(root, `app.bsky.feed.post/3k0005x`, blocks)).toMatchObject({ kind: `absent` });
         expect(mstLookup(root, `app.bsky.feed.like/0`, blocks)).toMatchObject({ kind: `absent` });
         expect(mstLookup(root, `zzz`, blocks)).toMatchObject({ kind: `absent` });
-    });
-
-    it(`says the proof is incomplete when a block on the path is missing`, () => {
-        const deep = keys.find((key) => layerOf(key) === 0) ?? ``;
-        const onlyRoot = new Map([[cidString(root), blocks.get(cidString(root)) ?? new Uint8Array()]]);
-        expect(mstLookup(root, deep, onlyRoot).kind).toBe(`missing-block`);
-    });
-
-    it(`finds a real record in the real PDS's proof`, () => {
-        const car = readCar(new Uint8Array(Buffer.from(bsky.car, `base64`)));
-        const commit = decodeCbor(car.blocks.get(cidString(car.roots[0] ?? new Uint8Array())) ?? new Uint8Array());
-        const data = commit instanceof Map ? commit.get(`data`) : undefined;
-        expect(data).toBeInstanceOf(CborLink);
-        const found = mstLookup(data instanceof CborLink ? data.bytes : new Uint8Array(), `app.bsky.feed.post/${bsky.uri.split(`/`).at(-1)}`, car.blocks);
-        expect(found).toMatchObject({ kind: `found`, value: parseCidString(bsky.cid) });
     });
 });

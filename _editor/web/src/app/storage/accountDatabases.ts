@@ -8,7 +8,8 @@ import { accountPartition } from "@intentic/ui/storage";
 export const accountDatabase = (base: string, account: string | undefined = accountPartition()): string =>
     account === undefined ? base : `${base}.${account}`;
 
-const deleteDatabase = (name: string): Promise<void> =>
+/** Deletes one database, settling whether it could or not. */
+export const deleteDatabase = (name: string): Promise<void> =>
     new Promise((resolve) => {
         try {
             const request = globalThis.indexedDB.deleteDatabase(name);

@@ -14,10 +14,6 @@ export interface Car {
     readonly roots: readonly Uint8Array[];
     readonly blocks: BlockMap;
 }
-export interface CarLimits {
-    readonly bytes: number;
-    readonly blocks: number;
-}
 
 const rootsOf = (header: Uint8Array): Uint8Array[] => {
     const value = decodeCbor(header);
@@ -32,9 +28,9 @@ const rootsOf = (header: Uint8Array): Uint8Array[] => {
     return links.map((root) => root.bytes);
 };
 
-export const readCar = (bytes: Uint8Array, limits: CarLimits = { bytes: CAR_MAX_BYTES, blocks: CAR_MAX_BLOCKS }): Car => {
-    if (bytes.length > limits.bytes) {
-        throw new Error(`the CAR is larger than ${Math.round(limits.bytes / 1024)} KB`);
+export const readCar = (bytes: Uint8Array): Car => {
+    if (bytes.length > CAR_MAX_BYTES) {
+        throw new Error(`the CAR is larger than ${Math.round(CAR_MAX_BYTES / 1024)} KB`);
     }
     const header = readVarint(bytes, 0);
     if (header.next + header.value > bytes.length) {
@@ -50,8 +46,8 @@ export const readCar = (bytes: Uint8Array, limits: CarLimits = { bytes: CAR_MAX_
         if (section.value === 0 || end > bytes.length) {
             throw new Error(`a CAR section runs past the end`);
         }
-        if (++count > limits.blocks) {
-            throw new Error(`the CAR holds more than ${limits.blocks} blocks`);
+        if (++count > CAR_MAX_BLOCKS) {
+            throw new Error(`the CAR holds more than ${CAR_MAX_BLOCKS} blocks`);
         }
         const length = cidLength(bytes.subarray(section.next, end));
         const cid = bytes.slice(section.next, section.next + length);

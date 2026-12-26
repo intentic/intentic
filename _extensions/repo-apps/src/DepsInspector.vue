@@ -2,7 +2,7 @@
 import type { WorkspaceDepEdge, WorkspacePackage } from "@intentic/sandbox-contract/schemas/workspace/workspace-graph";
 import { Button, Icon, Section, ui } from "@intentic/extension-ui";
 import { computed } from "vue";
-import { usageOf, type Area, type Closure } from "./depModel";
+import { isFinding, shortName, usageOf, type Area, type Closure } from "./depModel";
 import { t } from "./i18n.js";
 
 // One package, selected on the graph: where it sits, every sibling it declares and what its files do with each, what
@@ -16,12 +16,9 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ pick: [name: string]; close: []; lookInside: [name: string] }>();
 
-const short = (name: string): string => name.split(`/`).at(-1) ?? name;
 const uses = computed(() => props.edges.filter((edge) => edge.from === props.pkg.name).toSorted((a, b) => a.to.localeCompare(b.to)));
 const usedBy = computed(() => props.edges.filter((edge) => edge.to === props.pkg.name).toSorted((a, b) => a.from.localeCompare(b.from)));
-// A runtime dependency nothing uses, or only tests and tooling do, reads as the finding it is.
-const tone = (edge: WorkspaceDepEdge): string =>
-    edge.type !== `dev` && (usageOf(edge) === `none` || usageOf(edge) === `tooling`) ? `text-danger` : `text-subtle`;
+const tone = (edge: WorkspaceDepEdge): string => (isFinding(edge) ? `text-danger` : `text-subtle`);
 </script>
 
 <template>
@@ -64,7 +61,7 @@ const tone = (edge: WorkspaceDepEdge): string =>
                     class="flex items-baseline justify-between gap-2 rounded px-1 py-0.5 text-left text-xs hover:bg-overlay"
                     @click="emit(`pick`, edge.to)"
                 >
-                    <span class="truncate text-content">{{ short(edge.to) }}</span>
+                    <span class="truncate text-content">{{ shortName(edge.to) }}</span>
                     <span class="shrink-0 font-mono text-2xs" :class="tone(edge)"
                         >{{ t(`dependenciesView.usage.${usageOf(edge)}`) }} · {{ edge.type }}</span
                     >
@@ -80,7 +77,7 @@ const tone = (edge: WorkspaceDepEdge): string =>
                     class="flex items-baseline justify-between gap-2 rounded px-1 py-0.5 text-left text-xs hover:bg-overlay"
                     @click="emit(`pick`, edge.from)"
                 >
-                    <span class="truncate text-content">{{ short(edge.from) }}</span>
+                    <span class="truncate text-content">{{ shortName(edge.from) }}</span>
                     <span class="shrink-0 font-mono text-2xs" :class="tone(edge)"
                         >{{ t(`dependenciesView.usage.${usageOf(edge)}`) }} · {{ edge.type }}</span
                     >

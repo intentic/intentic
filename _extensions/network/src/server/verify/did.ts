@@ -80,7 +80,7 @@ const pdsOf = (endpoint: Json | undefined): string | undefined => {
 };
 
 // What a DID document says about the account, checked to be this DID's own.
-export const readDidDocument = (document: Json, did: string): DidIdentity => {
+const readDidDocument = (document: Json, did: string): DidIdentity => {
     const parsed = DocumentSchema.safeParse(document);
     if (!parsed.success) {
         throw new IdentityError(`invalid`, `the DID document is not a DID document`);
@@ -117,22 +117,16 @@ const fetchDocument = async (did: string, deps: DidDeps): Promise<Json> => {
     }
 };
 
-export interface ResolvedDid {
-    readonly identity: DidIdentity;
-    // The document as served, for a later re-check.
-    readonly document: Json;
-}
-
-// A DID's document, from the cache while it is younger than an hour (or always fetched, with `refresh`).
-export const resolveDid = async (did: string, deps: DidDeps, refresh = false): Promise<ResolvedDid> => {
+// A DID's document, from the cache while it is younger than an hour.
+export const resolveDid = async (did: string, deps: DidDeps): Promise<DidIdentity> => {
     const now = deps.now?.() ?? Date.now();
-    const cached = refresh ? undefined : freshIdentity(deps.cache, did, `did`, DID_TTL_MS, now);
+    const cached = freshIdentity(deps.cache, did, `did`, DID_TTL_MS, now);
     const document = cached ?? (await fetchDocument(did, deps));
     const identity = readDidDocument(document, did);
     if (cached === undefined) {
         deps.cache.setIdentity(did, `did`, document, now);
     }
-    return { identity, document };
+    return identity;
 };
 
 // The DID a TXT answer names (`did=<did>`), when exactly one is named.

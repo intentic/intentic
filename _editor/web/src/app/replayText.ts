@@ -36,7 +36,7 @@ const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, Str
 const hasLetter = (text: string): boolean => /\p{L}/u.test(text);
 
 /** Whether this text is the interface's own wording (or nothing at all), as opposed to anything anyone wrote. */
-export const isAppCopy = (text: string): boolean => {
+const isAppCopy = (text: string): boolean => {
     const words = collapse(text);
     return words === `` || staticCopy().has(words);
 };

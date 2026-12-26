@@ -1,8 +1,10 @@
 import { errorMessage } from "@intentic/base/errors";
+import { BoundedMap } from "@intentic/base/held";
+import { workflowOf } from "../ciStreaks.js";
 import type { PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { FIX_LOG_BYTES } from "./ci-fix.js";
 import { jobVerdict, machineOf } from "./fleet-verdict.js";
-import { type FailedJob, heardOf, workflowOf } from "./main-streak.js";
+import { type FailedJob, heardOf } from "./main-streak.js";
 import { opt } from "./opt.js";
 import { type CiProject, orElse, type Repair, tell } from "./repair.js";
 import { leaveToOwner, resetRunnerWaits, runnersFailedAgain } from "./runner-waits.js";
@@ -27,8 +29,9 @@ interface FleetJob {
 
 // What only this process holds, as main-fixer.ts's own: the fleet jobs already judged, so a job's log is not read twice
 // for them, and the repositories whose token was refused a re-run, said to the log once each. A restart replays the runs
-// since main's failure began (resumeMainFixer), which judges them again.
-const fleetJobs = new Map<string, FleetJob>();
+// since main's failure began (resumeMainFixer), which judges them again, as hearing of a job past the newest kept does.
+const FLEET_JOBS_KEPT = 500;
+const fleetJobs = new BoundedMap<string, FleetJob>(FLEET_JOBS_KEPT);
 const rerunRefused = new Set<string>();
 
 const keyOf = (repo: string, job: Pick<FailedJob, "runId" | "jobId">): string => `${repo}/${heardOf(job)}`;

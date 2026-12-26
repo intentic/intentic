@@ -1,6 +1,7 @@
 import { unstubbed } from "@intentic/testing";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { CiFleet, CiRunner, Device, PipelinesDaemon } from "./daemon.js";
-import { resetRunnerWhereabouts, runnerWhereabouts, whereaboutsWords } from "./runner-whereabouts.js";
+import { resetRunnerWhereabouts, runnerWhereabouts } from "./runner-whereabouts.js";
 
 // Which connected computer has a runner, for the notice a fleet failure sends: who is asked, what is remembered, and
 // that a computer that cannot answer is one that does not have it, never a failure. Asked through the daemon's device
@@ -47,7 +48,7 @@ const hub = (doors: Readonly<Record<string, Door>>) => {
                 }),
             ),
         ciFleet: async (id) => {
-            asked.push(`${id} ci_runners`);
+            asked.push(id);
             // SAFETY: what the machine answered, as the daemon's relay parses it; a test hands only fleets or nonsense.
             return JSON.parse(await (doors[id]?.answer ?? (async () => ""))()) as CiFleet;
         },
@@ -60,43 +61,41 @@ const OTHER: CiFleet = { ...FLEET, runners: [{ ...RUNNER, name: "z440-worker-1",
 
 beforeEach(() => resetRunnerWhereabouts());
 
-test("the computer that has the runner is named with its distro, and one that does not read its runners is never asked", async () => {
+afterEach(() => {
+    jest.useRealTimers();
+});
+
+it("names the computer that has the runner, and never asks one that does not read its runners", async () => {
     const { daemon, asked } = hub({
         z440: { answer: holding(OTHER) },
         rog: { features: ["stacks"], answer: holding(FLEET) },
         omen: { distro: "archlinux", answer: holding(FLEET) },
     });
-    const found = await runnerWhereabouts(daemon, RUNNER.name);
-    expect(found).toEqual({ device: "omen (archlinux)", runner: RUNNER });
-    expect(asked.toSorted()).toEqual(["omen ci_runners", "z440 ci_runners"]);
-    expect(found === undefined ? undefined : whereaboutsWords(found)).toBe("radarsu-worker-3 on omen (archlinux), actions.runner.acme-web.radarsu-worker-3.service, active");
+    expect(await runnerWhereabouts(daemon, RUNNER.name)).toEqual({ device: "omen (archlinux)", runner: RUNNER });
+    expect(asked.toSorted()).toEqual(["omen", "z440"]);
 });
 
-test("a runner held down says why", () => {
-    expect(whereaboutsWords({ device: "z440", runner: { ...RUNNER, state: "inactive", held: "drain" } })).toBe(
-        "radarsu-worker-3 on z440, actions.runner.acme-web.radarsu-worker-3.service, inactive (held down: drain)",
-    );
-});
-
-test("a computer that fails, answers something else or has no such runner is one that does not have it", async () => {
+// A fleet notice waits on this, so a computer that fails, answers nonsense or hangs is one that does not have the runner.
+it("gives up on computers that fail, answer something else or never answer", async () => {
+    jest.useFakeTimers();
     const { daemon } = hub({
-        omen: {
-            answer: async () => {
-                throw new Error("WebSocket is not open");
-            },
-        },
+        omen: { answer: () => Promise.reject(new Error("WebSocket is not open")) },
         z440: { answer: async () => "systemctl: command not found" },
-        inwin: { answer: holding(OTHER) },
+        inwin: { answer: () => new Promise(() => undefined) },
     });
-    expect(await runnerWhereabouts(daemon, RUNNER.name)).toBeUndefined();
+    const found = runnerWhereabouts(daemon, RUNNER.name);
+    await advanceTimersByTimeAsync(10_000);
+    expect(await found).toBeUndefined();
 });
 
-test("a computer's answer serves every job judged in the next few minutes, and is asked again after", async () => {
+it("asks a computer once for every job judged in the next few minutes", async () => {
+    jest.useFakeTimers();
     const { daemon, asked } = hub({ omen: { answer: holding(FLEET) } });
-    const now = Date.parse("2026-11-24T10:00:00Z");
-    await Promise.all([runnerWhereabouts(daemon, RUNNER.name, now), runnerWhereabouts(daemon, "z440-worker-1", now)]);
-    await runnerWhereabouts(daemon, RUNNER.name, now + 60_000);
-    expect(asked).toEqual(["omen ci_runners"]);
-    await runnerWhereabouts(daemon, RUNNER.name, now + 4 * 60_000);
-    expect(asked).toEqual(["omen ci_runners", "omen ci_runners"]);
+    await Promise.all([runnerWhereabouts(daemon, RUNNER.name), runnerWhereabouts(daemon, "z440-worker-1")]);
+    jest.setSystemTime(Date.now() + 60_000);
+    await runnerWhereabouts(daemon, RUNNER.name);
+    expect(asked).toEqual(["omen"]);
+    jest.setSystemTime(Date.now() + 3 * 60_000);
+    await runnerWhereabouts(daemon, RUNNER.name);
+    expect(asked).toEqual(["omen", "omen"]);
 });

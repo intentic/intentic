@@ -10,16 +10,9 @@ beforeEach(() => {
 });
 
 describe(`conversationRedirect`, () => {
-    it(`opens the agent's page on a phone, where a conversation is its own screen, inside the sandbox open`, () => {
-        expect(conversationRedirect({ conversation: `cnv_1` }, `phone`)).toBe(insidePath(`box-1`, page.agent(`cnv_1`)));
-    });
-
-    it(`hands the desktop board the focus it already knows how to open in the dock`, () => {
-        expect(conversationRedirect({ conversation: `cnv_1` }, `board`)).toBe(insidePath(`box-1`, page.agents({ query: { focus: `cnv_1` } })));
-    });
-
-    it(`escapes an id in the phone's path segment`, () => {
+    it(`opens the agent's page on a phone, and the board on it on a desktop, inside the sandbox open`, () => {
         expect(conversationRedirect({ conversation: `a/b` }, `phone`)).toBe(`/s/box-1/agents/a%2Fb`);
+        expect(conversationRedirect({ conversation: `cnv_1` }, `board`)).toBe(insidePath(`box-1`, page.agents({ query: { focus: `cnv_1` } })));
     });
 
     it(`opens it in the frame and sandbox of a page that names them, and inside the sandbox from Home's own page`, () => {

@@ -4,10 +4,31 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { CborLink, type CborValue, encodeCbor } from "./cbor.js";
 import { writeCar } from "./car.js";
 import { cidOf, cidString, DAG_CBOR } from "./cid.js";
-import { type AtprotoCurve, encodeMultikey } from "./multikey.js";
+import type { CachedIdentity, IdentityCache } from "./identity-cache.js";
+import type { AtprotoCurve } from "./multikey.js";
 
 /* GENERATED ATPROTO REPOSITORIES for the verifier's suites: a key on either curve, an MST built by the protocol's own
    layering (SHA-256 leading zero bits, two per layer), a signed commit, and the CAR a PDS would serve for one record. */
+
+const BASE58 = `123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz`;
+// A key as a DID document publishes it: `z`, then base58btc of its curve's multicodec prefix and compressed point.
+const multikeyOf = (curve: AtprotoCurve, publicKey: Uint8Array): string => {
+    let value = BigInt(`0x${curve === `secp256k1` ? `e701` : `8024`}${Buffer.from(publicKey).toString(`hex`)}`);
+    let text = ``;
+    for (; value > 0n; value /= 58n) {
+        text = BASE58[Number(value % 58n)] + text;
+    }
+    return `z${text}`;
+};
+
+// An identity cache in memory, for a suite with no store.
+export const memoryIdentityCache = (): IdentityCache => {
+    const entries = new Map<string, CachedIdentity>();
+    return {
+        identity: (key) => entries.get(key),
+        setIdentity: (key, kind, document, fetchedAt) => void entries.set(key, { kind, document, fetchedAt }),
+    };
+};
 
 export interface TestKey {
     readonly curve: AtprotoCurve;
@@ -20,7 +41,7 @@ export const testKey = (curve: AtprotoCurve, seed: number): TestKey => {
     const lib = curve === `secp256k1` ? secp256k1 : p256;
     const secretKey = sha256(new Uint8Array([seed, curve.length]));
     const publicKey = lib.getPublicKey(secretKey, true);
-    return { curve, secretKey, publicKey, multibase: encodeMultikey({ curve, publicKey }) };
+    return { curve, secretKey, publicKey, multibase: multikeyOf(curve, publicKey) };
 };
 
 export const signBytes = (key: TestKey, message: Uint8Array): Uint8Array => (key.curve === `secp256k1` ? secp256k1 : p256).sign(message, key.secretKey, { prehash: true, lowS: true, format: `compact` });

@@ -381,6 +381,18 @@ export interface DesktopWindowEvent {
 /// Whether this window is one the page has to draw a title bar for.
 export const desktopFrameless = (): boolean => desktopApp()?.frameless === true;
 
+// A link to the app with the values there are: a blank name or folder on it is one the app would act on, so absent, blank and
+// false are all left out.
+const appLink = (verb: string, values: Readonly<Record<string, string | boolean | undefined>>): string => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(values)) {
+        if (value !== undefined && value !== false && value !== ``) {
+            params.set(key, value === true ? `1` : value);
+        }
+    }
+    return params.size === 0 ? `intentic://${verb}` : `intentic://${verb}?${params.toString()}`;
+};
+
 export interface DesktopSetupArgs {
     code: string;
     /** The row this install is for, so the app can hand the SAME sandbox back to this page rather than a new one. */
@@ -403,31 +415,24 @@ export interface DesktopSetupArgs {
 
 // No `mode` on this link: the script learns its reachability target by redeeming the code, so naming the mode here
 // would be a second, driftable copy of that decision.
-export const desktopSetupLink = (args: DesktopSetupArgs): string => {
-    const params = new URLSearchParams({ code: args.code });
-    // Empty is absent: a blank name or folder on the link is a value the app would otherwise act on.
-    const carry = (key: string, value: string | undefined): void => {
-        if (value !== undefined && value !== ``) {
-            params.set(key, value);
-        }
-    };
-    carry(`sandbox`, args.sandboxId);
-    carry(`name`, args.name);
-    // Never both: the app would sync the folder it picked into the project AND a made-up one into /work.
-    carry(`syncDir`, args.project === undefined || args.project === `` ? args.syncDir : undefined);
-    carry(`project`, args.project);
-    carry(`profile`, args.profile);
-    carry(`stay`, args.stay === true ? `1` : undefined);
-    // An empty one is no platform either: the app reads a blank value as absent (setup_link.rs).
-    carry(`platform`, args.platformUrl);
-    return `intentic://setup?${params.toString()}`;
-};
+export const desktopSetupLink = (args: DesktopSetupArgs): string =>
+    appLink(`setup`, {
+        code: args.code,
+        sandbox: args.sandboxId,
+        name: args.name,
+        // Never both: the app would sync the folder it picked into the project AND a made-up one into /work.
+        syncDir: args.project === undefined || args.project === `` ? args.syncDir : undefined,
+        project: args.project,
+        profile: args.profile,
+        stay: args.stay,
+        platform: args.platformUrl,
+    });
 
 // Stops the app's install on this computer for a sandbox the page is taking to a machine of ours: that machine adopts
 // the sandbox's address, and a download left going would end in an announce the platform refuses. The app hears it only
 // from its own window, and stops only an install it runs for this very sandbox (the app's setup_link.rs); an app from
 // before it hears nothing.
-export const desktopSetupStopLink = (sandboxId: string): string => `intentic://setup-stop?${new URLSearchParams({ sandbox: sandboxId }).toString()}`;
+export const desktopSetupStopLink = (sandboxId: string): string => appLink(`setup-stop`, { sandbox: sandboxId });
 
 // Signs in via the user's default browser, since Google refuses OAuth from an embedded webview (FedCM isn't
 // implemented by WebKitGTK). Credentials return over `intentic://auth`, and the app reopens this SPA at
@@ -442,15 +447,9 @@ export const DESKTOP_SANDBOX_WAKES_LINK = `intentic://sandbox-wakes`;
 // The credential going back to the app: only the parked row's id and the app's own nonce, never a token. `profile`
 // is the look this browser reads the app in (useProfile.ts), so the workspace the app opens wears it too; the
 // app's webview is a separate storage and would otherwise open on the default look whatever the reader chose.
-export const desktopAuthLink = (handoff: string, state: string, profile?: string): string => {
-    const params = new URLSearchParams({ handoff, state });
-    if (profile !== undefined) {
-        params.set(`profile`, profile);
-    }
-    return `intentic://auth?${params.toString()}`;
-};
+export const desktopAuthLink = (handoff: string, state: string, profile?: string): string => appLink(`auth`, { handoff, state, profile });
 
-export interface DesktopSyncArgs {
+interface DesktopSyncArgs {
     // The sandbox's URL and single-use pairing token, the same two values the card's one-liner carries as
     // SANDBOX_URL/PAIR_TOKEN.
     url: string;
@@ -471,71 +470,26 @@ export interface DesktopSyncArgs {
 // folder on the link (the app collects that via a system dialog, or for a project uses the folder it parked); the Rust
 // side honors this only from the app's own window, since honoring it from any page would let one folder-pick
 // two-way-sync into a sandbox the sender is signed into.
-export const desktopSyncLink = (args: DesktopSyncArgs): string => {
-    const params = new URLSearchParams({ url: args.url, pair: args.pair });
-    if (args.name !== undefined && args.name !== ``) {
-        params.set(`name`, args.name);
-    }
-    if (args.project !== undefined && args.project !== ``) {
-        params.set(`project`, args.project);
-    }
-    if (args.sandbox !== undefined && args.sandbox !== ``) {
-        params.set(`sandbox`, args.sandbox);
-    }
-    if (args.takeover === true) {
-        params.set(`takeover`, `1`);
-    }
-    if (args.mirror === true) {
-        params.set(`mirror`, `1`);
-    }
-    return `intentic://sync?${params.toString()}`;
-};
+export const desktopSyncLink = (args: DesktopSyncArgs): string => appLink(`sync`, { ...args });
 
 // Swaps a sandbox onto a different image: no hash means the fresh `:stable` base, a hash means the owner-approved
 // overlay pinned to it, `rollback` means the image before the last update. A rollback sends no digest even if one
 // is at hand, since it names a different destination image entirely.
-export const desktopRecreateLink = (slug: string, hash?: string, rollback = false): string => {
-    const params = new URLSearchParams({ slug });
-    if (rollback) {
-        params.set(`rollback`, `1`);
-    } else if (hash !== undefined && hash !== ``) {
-        params.set(`hash`, hash);
-    }
-    return `intentic://recreate?${params.toString()}`;
-};
+export const desktopRecreateLink = (slug: string, hash?: string, rollback = false): string =>
+    appLink(`recreate`, { slug, rollback, hash: rollback ? undefined : hash });
 
 // Runs `ic sandbox fix` for a sandbox on the machine this app runs on, in the app's own window, with nothing to paste:
 // the recovery panel's button for a reader already in the app. `code` is the fix code that lets the run report back to
 // the page (FixCodeSchema), absent where the platform minted none.
-export const desktopFixLink = (slug: string, code?: string): string => {
-    const params = new URLSearchParams({ slug });
-    if (code !== undefined && code !== ``) {
-        params.set(`code`, code);
-    }
-    return `intentic://fix?${params.toString()}`;
-};
+export const desktopFixLink = (slug: string, code?: string): string => appLink(`fix`, { slug, code });
 
 // Opens a chat with an agent on this computer itself, outside every sandbox, for a reader whose sandbox cannot be
 // reached: the app opens a window on its own folder with the first message written and unsent (`intentic://agent-here`,
 // taken from the app's own windows only). `slug` names the sandbox the reader was looking at, absent where there is none.
-export const desktopAgentHereLink = (slug?: string): string =>
-    slug === undefined || slug === `` ? `intentic://agent-here` : `intentic://agent-here?${new URLSearchParams({ slug }).toString()}`;
+export const desktopAgentHereLink = (slug?: string): string => appLink(`agent-here`, { slug });
 
 /** Opens Repair in the desktop app's main window (`intentic://repair`, repair/mod.rs). */
-export const desktopRepairLink = (options?: { slug?: string; from?: string; reason?: string }): string => {
-    const params = new URLSearchParams();
-    if (options?.slug !== undefined && options.slug !== ``) {
-        params.set(`slug`, options.slug);
-    }
-    if (options?.from !== undefined && options.from !== ``) {
-        params.set(`from`, options.from);
-    }
-    if (options?.reason !== undefined && options.reason !== ``) {
-        params.set(`reason`, options.reason);
-    }
-    const query = params.toString();
-    return query === `` ? `intentic://repair` : `intentic://repair?${query}`;
-};
+export const desktopRepairLink = (options: { slug?: string; from?: string; reason?: string } = {}): string => appLink(`repair`, options);
 
 /* Page load is complete only when the document reports `readyState === "complete"`. */
 const pageLoaded = (): boolean => document.readyState === `complete`;

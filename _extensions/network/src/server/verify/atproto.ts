@@ -54,8 +54,6 @@ export interface AtprotoVerdict {
     readonly proof: Proof;
     // The proof as read, when the PDS served one that held a commit: what a re-check runs on.
     readonly original?: AtprotoOriginal | undefined;
-    // The record from the repository, in ATProto's JSON form (`$link`, `$bytes`), when its block was in the proof.
-    readonly record?: Json | undefined;
 }
 
 export interface AtUri {
@@ -64,7 +62,7 @@ export interface AtUri {
     readonly rkey: string;
 }
 
-export const parseAtUri = (uri: string): AtUri | undefined => {
+const parseAtUri = (uri: string): AtUri | undefined => {
     const match = /^at:\/\/([^/]+)\/([^/]+)\/([^/]+)$/u.exec(uri);
     const [, did = ``, collection = ``, rkey = ``] = match ?? [];
     return isAtprotoDid(did) && NSID.test(collection) && collection.length <= 317 && RKEY.test(rkey) && rkey !== `.` && rkey !== `..` ? { did, collection, rkey } : undefined;
@@ -124,7 +122,6 @@ interface RepoCheck {
     // In plain words, when a check did not pass.
     readonly failure?: string | undefined;
     readonly rev?: string | undefined;
-    readonly record?: Json | undefined;
     // Whether the signature step was reached and did not hold.
     readonly signatureFailed: boolean;
     // The proof as kept: a CAR of the commit, the tree nodes on the record's path and the record, whichever were read.
@@ -185,11 +182,10 @@ const checkRepo = ({ at, cid, car, key, shown }: RepoInput): RepoCheck => {
         return { checks: [], failure: proof.failure, signatureFailed: false };
     }
     const { blocks, commit, root } = proof;
-    const done = (failure?: string, record?: Json, read: readonly string[] = []): RepoCheck => ({
+    const done = (failure?: string, read: readonly string[] = []): RepoCheck => ({
         checks: ordered(checks),
         failure,
         rev: commit.rev,
-        record,
         signatureFailed: checks.get(`signature`)?.ok === false,
         kept: keptCar(root, blocks, read),
     });
@@ -212,7 +208,7 @@ interface RecordStep {
     readonly blocks: BlockMap;
     readonly commit: Commit;
     readonly checks: Map<ProofCheck[`check`], ProofCheck>;
-    readonly done: (failure?: string, record?: Json, read?: readonly string[]) => RepoCheck;
+    readonly done: (failure?: string, read?: readonly string[]) => RepoCheck;
 }
 
 const checkRecord = ({ at, cid, shown, blocks, commit, checks, done }: RecordStep): RepoCheck => {
@@ -225,7 +221,7 @@ const checkRecord = ({ at, cid, shown, blocks, commit, checks, done }: RecordSte
     }
     checks.set(`repo-inclusion`, { check: `repo-inclusion`, ok: found.kind === `found`, value: commit.rev });
     if (found.kind !== `found`) {
-        return done(found.kind === `absent` ? CHANGED : `the PDS's proof is incomplete: a tree block is missing`, undefined, found.path);
+        return done(found.kind === `absent` ? CHANGED : `the PDS's proof is incomplete: a tree block is missing`, found.path);
     }
     const value = cidString(found.value);
     const read = [...found.path, value];
@@ -234,25 +230,25 @@ const checkRecord = ({ at, cid, shown, blocks, commit, checks, done }: RecordSte
     const block = blocks.get(value);
     checks.set(`content-hash`, { check: `content-hash`, ok: same && block !== undefined, value });
     if (!same) {
-        return done(CHANGED, undefined, read);
+        return done(CHANGED, read);
     }
     if (block === undefined) {
-        return done(`the PDS's proof leaves out the record itself`, undefined, read);
+        return done(`the PDS's proof leaves out the record itself`, read);
     }
     let record: Json;
     try {
         record = atprotoJson(decodeCbor(block));
     } catch (error) {
         checks.set(`content-hash`, { check: `content-hash`, ok: false, value });
-        return done(`the record's block is not valid DAG-CBOR: ${error instanceof Error ? error.message : `unreadable`}`, undefined, read);
+        return done(`the record's block is not valid DAG-CBOR: ${error instanceof Error ? error.message : `unreadable`}`, read);
     }
     // The card is drawn from the AppView's copy: it must say what the author signed.
     const differs = copyDiffers(shown, record, at.did);
     if (differs.length > 0) {
         checks.set(`content-hash`, { check: `content-hash`, ok: false, value });
-        return done(`the AppView's copy differs from the author's signed record: ${differs.join(`, `)}`, record, read);
+        return done(`the AppView's copy differs from the author's signed record: ${differs.join(`, `)}`, read);
     }
-    return done(undefined, record, read);
+    return done(undefined, read);
 };
 
 const safeCid = (text: string): Uint8Array | undefined => {
@@ -369,7 +365,7 @@ export const verifyAtprotoPost = async (post: AtprotoPost, deps: AtprotoDeps): P
     }
     let identity: DidIdentity;
     try {
-        identity = (await resolveDid(at.did, deps)).identity;
+        identity = await resolveDid(at.did, deps);
     } catch (error) {
         return { proof: unchecked(at.did, undefined, identityProblem(error instanceof Error ? error : undefined), now) };
     }
@@ -380,7 +376,7 @@ export const verifyAtprotoPost = async (post: AtprotoPost, deps: AtprotoDeps): P
     const repo = checkRepo({ at, cid: post.cid, car, key: identity.signingKey, shown: post.record });
     const proof = assemble({ repo, identity, binding: await bindingOf(post.handle, identity, deps), now });
     const original = repo.rev === undefined || repo.kept === undefined ? undefined : { uri: post.uri, cid: post.cid, did: at.did, rev: repo.rev, car: Buffer.from(repo.kept).toString(`base64`) };
-    return { proof, original, record: repo.record };
+    return { proof, original };
 };
 
 const PendingPostSchema = z.object({ uri: z.string().max(8192), cid: z.string().max(128) });
@@ -409,8 +405,6 @@ export interface ReverifyAtprotoOptions {
     readonly handle?: string | undefined;
     // The key the item was verified with before (its proof's signature check), to tell a rotation from a forgery.
     readonly previousKey?: string | undefined;
-    // Fetch the DID document even when the cached one is younger than an hour.
-    readonly refresh?: boolean | undefined;
 }
 
 const rotationDetail = (repo: RepoCheck, input: RepoInput, options: ReverifyAtprotoOptions): string | undefined => {
@@ -434,7 +428,7 @@ export const reverifyAtproto = async (original: Json, deps: AtprotoDeps, options
     }
     let identity: DidIdentity;
     try {
-        identity = (await resolveDid(at.did, deps, options.refresh === true)).identity;
+        identity = await resolveDid(at.did, deps);
     } catch (error) {
         return unchecked(at.did, undefined, identityProblem(error instanceof Error ? error : undefined), now);
     }

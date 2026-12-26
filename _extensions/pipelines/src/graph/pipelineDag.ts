@@ -110,7 +110,7 @@ export const stageLabel = (stage: PipelineStage, index: number): string => {
 // A job of a called workflow (`release / linux-build`) is drawn as two lines, not one: the job's own name, and above it,
 // smaller, the calls it was reached through (`release`, or `release / device-android` two calls deep). The prefix is
 // what makes a long run's names long, and a graph that is short of width has height to spare.
-export interface JobName {
+interface JobName {
     readonly caller: string | undefined;
     readonly title: string;
 }
@@ -133,7 +133,7 @@ export interface PipelineJobCluster {
     readonly jobs: readonly { readonly id: string; readonly job: PipelineJob }[];
 }
 
-export interface PipelineDag {
+interface PipelineDag {
     readonly nodes: DagNode<PipelineJobCluster>[];
     readonly edges: DagEdge[];
     // Focused job's line, handed back so the caption matches the dimming; undefined when nothing is focused.
@@ -180,7 +180,7 @@ const stageJoinLinks = (stages: readonly PipelineStage[]): JobLink[] =>
 
 // A job's line through the run: everything reachable backward finished first; everything forward waited on it. Walks
 // edges directly, so a bypass edge related to the focus but not on a path through it never lights by mistake.
-export interface JobLineage {
+interface JobLineage {
     // Focus plus everything on its line, by node id.
     readonly nodes: ReadonlySet<string>;
     // Focus excluded: what finished first, what waited; sets, not counts, since one node can stand for several jobs.
@@ -190,7 +190,7 @@ export interface JobLineage {
     readonly links: ReadonlySet<string>;
 }
 
-export const jobLineage = (links: readonly JobLink[], focus: string): JobLineage => {
+const jobLineage = (links: readonly JobLink[], focus: string): JobLineage => {
     const walk = (step: (link: JobLink, at: string) => string | undefined): { reached: Set<string>; taken: Set<string> } => {
         const reached = new Set<string>();
         const taken = new Set<string>();
@@ -404,7 +404,7 @@ const githubOrder = (cards: JobCards[`cards`], links: readonly JobLink[]): Map<s
 
 // Focused card's line reshaped for the view: lit cards, edge keys, and before/after as job counts, not card counts,
 // since a card can hold several jobs.
-export interface PipelineTrace {
+interface PipelineTrace {
     // Card ids that stay lit; everything else fades.
     readonly cards: ReadonlySet<string>;
     // Edge keys on the line.

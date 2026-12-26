@@ -1,12 +1,11 @@
 import { fenceEvidence } from "@intentic/base/evidence-fence";
+import { plural } from "@intentic/base/format";
 import type { Alert, Item } from "../wire.js";
 
 /* WHAT AN AGENT IS HANDED ABOUT A BATCH OF GITHUB'S SECURITY ALERTS (alerts.ts): the whole list in the opening, a line an
    alert, so no call is spent fetching what the round already read, and how each may end. A fixed alert closes by itself
    when GitHub scans the pushed fix. One that is not real has to be dismissed, which is a write on the forge and so the
    owner's: the agent puts the whole batch's dismissals into one approval, one yes for all of them. */
-
-const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? `` : `s`}`;
 
 /** "3 code scanning alerts", for the agent's list and its title. */
 export const alertsWords = (item: Item, alerts: readonly Alert[]): string => plural(alerts.length, item.kind === `malware` ? `malware alert` : `code scanning alert`);

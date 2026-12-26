@@ -39,19 +39,20 @@ export const NostrEventSchema = z.object({
     content: z.string().max(100000), sig: z.string().regex(/^[0-9a-f]{128}$/u),
 });
 export type NostrEvent = z.infer<typeof NostrEventSchema>;
-export const nostrEventId = (event: Omit<NostrEvent, "id" | "sig">): string => createHash("sha256").update(JSON.stringify([0, event.pubkey, event.created_at, event.kind, event.tags, event.content])).digest("hex");
+// An event of any kind: NIP-01 serializes and signs them all the same way, whichever the feed shows.
+export type SignedNostr = Omit<NostrEvent, "kind"> & { readonly kind: number };
+const nostrEventId = (event: Omit<SignedNostr, "id" | "sig">): string => createHash("sha256").update(JSON.stringify([0, event.pubkey, event.created_at, event.kind, event.tags, event.content])).digest("hex");
 // The two checks NIP-01 makes, apart: the id is the SHA-256 of the serialized event, and the signature is the key's over that id.
-export interface NostrChecks { readonly hash: boolean; readonly signature: boolean }
-export const checkNostr = (event: NostrEvent): NostrChecks => {
+interface NostrChecks { readonly hash: boolean; readonly signature: boolean }
+export const checkNostr = (event: SignedNostr): NostrChecks => {
     const hash = nostrEventId(event) === event.id;
     try { return { hash, signature: schnorr.verify(Buffer.from(event.sig, "hex"), Buffer.from(event.id, "hex"), Buffer.from(event.pubkey, "hex")) }; }
     // allow(silent-catch): a malformed key or signature throws in the library; it verifies nothing
     catch { return { hash, signature: false }; }
 };
-export const verifyNostr = (event: NostrEvent): boolean => {
-    const checks = checkNostr(event);
-    return checks.hash && checks.signature;
-};
+// Why an event does not verify, or undefined when it does.
+export const nostrProblem = ({ hash, signature }: NostrChecks): string | undefined =>
+    hash ? (signature ? undefined : "the signature does not verify against the event's key") : "the event's id is not the hash of its content: it was altered";
 
 const IMAGE_URL = /^https?:\/\/\S+\.(?:jpe?g|png|gif|webp)(?:\?\S*)?$/iu;
 // A note's picture addresses become its media, out of its text, as clients show them.
@@ -70,7 +71,7 @@ const imagesIn = (content: string): NoteBody => {
 
 const proofOf = (event: NostrEvent, relay: string): Proof => {
     const checks = checkNostr(event);
-    const detail = checks.hash ? (checks.signature ? undefined : "the signature does not verify against the event's key") : "the event's id is not the hash of its content: it was altered";
+    const detail = nostrProblem(checks);
     return {
         status: detail === undefined ? "verified" : "failed", scheme: "nostr-schnorr", signer: event.pubkey,
         // The key is the identity this source follows: the relay was asked for this key's events only.

@@ -3,10 +3,10 @@
 // is left at that zoom widens the gutters, so a short run spreads out and a long one stays as large as it can.
 
 // Rendered width a gutter keeps at any zoom: room for an elbow's two turns and the lanes that run along it.
-export const GUTTER_PX = 48;
+const GUTTER_PX = 48;
 // Bounds on the gutter in graph px: never tighter than at full size, and never so wide a short run reads as scattered.
-export const RANK_SEP_MIN = 48;
-export const RANK_SEP_MAX = 112;
+const RANK_SEP_MIN = 48;
+const RANK_SEP_MAX = 112;
 // Below LEGIBLE_FIT the whole run is not worth showing at once: it is shown at READABLE_ZOOM from its start instead,
 // cropped, to be panned or opened full screen.
 const LEGIBLE_FIT = 0.45;
@@ -14,7 +14,7 @@ export const READABLE_ZOOM = 0.8;
 // Gutters move in steps, so a window resized a pixel at a time does not lay the graph out again at every pixel.
 const STEP = 4;
 
-export interface SpreadInput {
+interface SpreadInput {
     // The columns' widths added up, and how many columns there are.
     readonly cardsWidth: number;
     readonly columns: number;
@@ -58,7 +58,7 @@ export const spreadColumns = ({ cardsWidth, columns, contentHeight, frameWidth, 
 // run's length is height.
 export const ROW_GAP = 48;
 
-export interface RowSpreadInput {
+interface RowSpreadInput {
     // The widest row's cards and the gaps between them.
     readonly contentWidth: number;
     readonly frameWidth: number;

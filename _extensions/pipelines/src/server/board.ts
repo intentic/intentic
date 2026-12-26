@@ -11,10 +11,10 @@ import {
 } from "@intentic/sandbox-contract/schemas/ci";
 import { z } from "zod";
 import { type BoardRuns, type CiVerdictResponse, FIX_ROUTE, FORGET_ROUTE, JOBS_ROUTE, RUNS_ROUTE, VERDICT_ROUTE } from "../backendRoutes.js";
+import { workflowOf } from "../ciStreaks.js";
 import { branchPushOf } from "./branch-fixer/branch-push.js";
 import { ciFailureEvidence, type FixJob, jointEvidence, PIPELINE_REPAIR, runOf, startCiFix, type WorkflowEvidence } from "./ci-fix.js";
 import { fixPressed, forgetFailure, mainFailures, streakFixerFor, streakRunsBeside } from "./main-fixer.js";
-import { workflowOf } from "./main-streak.js";
 import { opt } from "./opt.js";
 import { fixPushes, ownerSteps } from "./owner-steps/owner-steps.js";
 import { projectOf, type Repair } from "./repair.js";

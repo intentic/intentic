@@ -74,7 +74,7 @@ const signedEmbedOf = (embed: Json | undefined): SignedEmbed => {
 };
 
 // The blob CID an AppView picture address carries (`…/plain/<did>/<cid>@jpeg`, `…/watch/<did>/<cid>/thumbnail.jpg`).
-export const cidInUrl = (url: string): string | undefined => {
+const cidInUrl = (url: string): string | undefined => {
     let segments: string[];
     try {
         segments = new URL(url).pathname.split(`/`).map((segment) => decodeURIComponent(segment));

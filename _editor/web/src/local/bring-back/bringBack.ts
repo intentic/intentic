@@ -19,13 +19,8 @@ export type SkippedEntry = ProjectSkipped;
 export type { ProjectAnswer };
 
 /** The answer an `intentic:project` event carries, or nothing for a detail of any other shape. */
-export const projectAnswer = (event: Event): ProjectAnswer | undefined => {
-    if (!(event instanceof CustomEvent)) {
-        return undefined;
-    }
-    const answer = ProjectAnswerSchema.safeParse(event.detail);
-    return answer.success ? answer.data : undefined;
-};
+export const projectAnswer = (event: Event): ProjectAnswer | undefined =>
+    event instanceof CustomEvent ? ProjectAnswerSchema.safeParse(event.detail).data : undefined;
 
 /** Where the section stands: each asking step waits for the one answer that ends it. */
 export type BringBackStep =

@@ -1,6 +1,7 @@
 import { AUTHOR_ID, DOOR_MOUNT } from "@intentic/network-protocol";
 import { normalizeAddress } from "@intentic/sandbox-contract/s2s";
 import { z } from "zod";
+import { wordsOf } from "../../values.js";
 
 /* WHAT THIS SANDBOX DOES FOR OTHERS ON intentic-network/4, as the owner set it (`contributes.settings`), every role off
    until the owner turns it on:
@@ -30,16 +31,6 @@ export const ROLE_SETTING_FIELDS = {
 };
 export const RoleSettingsSchema = z.object(ROLE_SETTING_FIELDS);
 export type RoleSettings = z.infer<typeof RoleSettingsSchema>;
-
-// Words of a list setting, one a line or comma-separated, each once, in order.
-export const wordsOf = (text: string): string[] => [
-    ...new Set(
-        text
-            .split(/[\s,]+/u)
-            .map((word) => word.trim())
-            .filter((word) => word !== ``),
-    ),
-];
 
 // An author id written as itself or as `inp://<author id>`, or undefined for anything else.
 const authorIdOf = (word: string): string | undefined => {

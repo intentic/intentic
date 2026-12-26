@@ -1,25 +1,27 @@
 import type { Item } from "../wire.js";
 import { fencedItems, proofWords } from "./fence.js";
+import type { Proof } from "./records.js";
 
 // Kept out of a bracketed literal: the editor's class scanner reads a bracketed word with a colon, in any extension file, as a CSS class.
 const DID = `did:plc:abc`;
 
-// How an agent reads who said something: the proof in words, inside the same fence as the words themselves.
-
-test(`words each kind of proof for an agent`, () => {
-    expect(proofWords({ status: `unsigned`, scheme: `https`, via: `lobste.rs`, checks: [] })).toBe(`unsigned (https from lobste.rs)`);
-    expect(proofWords({ status: `pending`, scheme: `atproto-repo`, signer: `did:plc:abc`, checks: [] })).toBe(`signed, not checked yet (atproto-repo by did:plc:abc)`);
-    expect(proofWords({ status: `verified`, scheme: `atproto-repo`, signer: `did:plc:abc`, binding: { kind: `handle`, value: `ada.example`, verified: true }, checks: [] }))
-        .toBe(`verified (atproto-repo) by did:plc:abc, handle @ada.example verified`);
-    expect(proofWords({ status: `verified`, scheme: `atproto-repo`, signer: `did:plc:abc`, binding: { kind: `handle`, value: `ada.example`, verified: false }, checks: [] }))
-        .toBe(`verified (atproto-repo) by did:plc:abc, handle @ada.example claimed, not verified`);
-    expect(proofWords({ status: `verified`, scheme: `intentic-log`, signer: `isk2:abc`, binding: { kind: `sandbox`, value: `a.example`, verified: true, level: 1 }, checks: [] }))
-        .toBe(`verified (intentic-log) by isk2:abc, sandbox a.example (its own domain, verified), trust L1`);
-    // A key binding that is the signer says nothing more; a long key is shown by its start.
-    const key = `K`.repeat(2400);
-    expect(proofWords({ status: `verified`, scheme: `atlas-falcon1024`, signer: key, binding: { kind: `key`, value: key, verified: true }, checks: [] })).toBe(`verified (atlas-falcon1024) by ${`K`.repeat(24)}…`);
-    expect(proofWords({ status: `failed`, scheme: `nostr-schnorr`, detail: `the signature does not verify against the event's key`, checks: [] })).toBe(`SIGNATURE FAILED (nostr-schnorr): the signature does not verify against the event's key`);
-    expect(proofWords({ status: `failed`, scheme: `atlas-falcon1024`, checks: [{ check: `content-hash`, ok: false }, { check: `signature`, ok: true }] })).toBe(`SIGNATURE FAILED (atlas-falcon1024): content-hash failed`);
+test(`words an unverified or failed proof as one, naming who signed and what is only claimed`, () => {
+    const signed: Omit<Proof, `status`> = { scheme: `atproto-repo`, signer: DID, checks: [] };
+    const handle = { kind: `handle`, value: `ada.example` } as const;
+    expect(proofWords({ ...signed, status: `pending` })).toBe(`signed, not checked yet (atproto-repo by did:plc:abc)`);
+    expect(proofWords({ ...signed, status: `verified`, binding: { ...handle, verified: false } })).toBe(
+        `verified (atproto-repo) by did:plc:abc, handle @ada.example claimed, not verified`,
+    );
+    expect(
+        proofWords({
+            ...signed,
+            status: `failed`,
+            checks: [
+                { check: `content-hash`, ok: false },
+                { check: `signature`, ok: true },
+            ],
+        }),
+    ).toBe(`SIGNATURE FAILED (atproto-repo): content-hash failed`);
 });
 
 test(`keeps a hostile proof detail and shared post inside the fence, on one line`, () => {

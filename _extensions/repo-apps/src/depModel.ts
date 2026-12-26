@@ -22,6 +22,8 @@ export interface Area {
 
 export const edgeKey = (edge: Pick<WorkspaceDepEdge, `from` | `to` | `type`>): string => `${edge.from}>${edge.to}:${edge.type}`;
 export const isRuntime = (edge: WorkspaceDepEdge): boolean => edge.type !== `dev`;
+/** A package's name without its scope. */
+export const shortName = (name: string): string => name.split(`/`).at(-1) ?? name;
 
 // Packages without a component when the map exists sit in one area of their own.
 export const UNMAPPED = `(unmapped)`;
@@ -98,8 +100,8 @@ export const monogramsOf = (hubs: readonly string[]): Map<string, string> => {
     const taken = new Set<string>();
     const marks = new Map<string, string>();
     for (const hub of hubs) {
-        const words = (hub.split(`/`).at(-1) ?? hub).split(/[-_.]/).filter((word) => word !== ``);
-        const candidates = [words.map((word) => word[0]).join(``), (words[0] ?? hub).slice(0, 2), hub.split(`/`).at(-1) ?? hub];
+        const words = shortName(hub).split(/[-_.]/).filter((word) => word !== ``);
+        const candidates = [words.map((word) => word[0]).join(``), (words[0] ?? hub).slice(0, 2), shortName(hub)];
         const mark = candidates.find((candidate) => !taken.has(candidate)) ?? hub;
         taken.add(mark);
         marks.set(hub, mark);
@@ -320,3 +322,6 @@ export const closureOf = (start: string, edges: readonly WorkspaceDepEdge[]): Cl
 
 /** The usage an edge without one (an older daemon) is read as: the declaration, taken at its word. */
 export const usageOf = (edge: WorkspaceDepEdge): WorkspaceDepUsage => edge.usage ?? `code`;
+
+/** A runtime dependency nothing uses, or only tests and tooling do. */
+export const isFinding = (edge: WorkspaceDepEdge): boolean => isRuntime(edge) && [`none`, `tooling`].includes(usageOf(edge));

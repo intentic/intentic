@@ -5,10 +5,11 @@ import { z } from "zod";
 import { type ServedEntry, ServedEntrySchema, SignedEntrySchema } from "../../log/entry.js";
 import { keysFor, verifyEntry } from "../../log/verify.js";
 import { suiteVerify } from "../../node/suite-verify.js";
-import { atlasHash, AtlasEnvelopeSchema, contentCid, verifyAtlas } from "../bridges/atlas.js";
+import { atlasHash, AtlasEnvelopeSchema, atlasProblem, checkAtlas } from "../bridges/atlas.js";
+import { checkNostr, nostrProblem } from "../bridges/nostr.js";
 import type { Proof, ProofCheck } from "../records.js";
 import { type AtprotoDeps, pendingPost, reverifyAtproto, type StoredItem, verifyAtprotoPost } from "./atproto.js";
-import { AnyNostrEventSchema, checkAnyNostr } from "./nostr-event.js";
+import { AnyNostrEventSchema } from "./nostr-event.js";
 import { fetchNostrProfile, type NostrProfile, profileBinding, type RelayQuery } from "./nostr-profile.js";
 
 /* CHECK AN ITEM AGAIN FROM WHAT IT KEPT: the source's own signed payload (`original`), by the scheme its proof names.
@@ -69,10 +70,9 @@ const nostrProof = async (item: ReverifyItem, deps: ReverifyDeps, now: number): 
         return settled(item.proof, [], UNREADABLE, now);
     }
     const { id, pubkey } = event.data;
-    const { hash, signature } = checkAnyNostr(event.data);
-    const detail = hash ? (signature ? undefined : `the signature does not verify against the event's key`) : `the event's id is not the hash of its content: it was altered`;
+    const checks = checkNostr(event.data);
     const binding = item.proof.binding?.kind === `key` ? { ...item.proof.binding, verified: item.proof.binding.verified && item.proof.binding.value === pubkey } : item.proof.binding;
-    const proof = settled({ ...item.proof, signer: pubkey, binding }, [{ check: `content-hash`, ok: hash, value: id }, { check: `signature`, ok: signature, value: pubkey }], detail, now);
+    const proof = settled({ ...item.proof, signer: pubkey, binding }, [{ check: `content-hash`, ok: checks.hash, value: id }, { check: `signature`, ok: checks.signature, value: pubkey }], nostrProblem(checks), now);
     return proof.status === `verified` ? profileBinding(proof, await profileFor(pubkey, deps)) : proof;
 };
 
@@ -84,14 +84,12 @@ const atlasProof = (item: ReverifyItem, now: number): Proof => {
         return settled(item.proof, [], UNREADABLE, now);
     }
     const publicKey = envelope.data.author?.PublicKey ?? AtlasAuthorSchema.safeParse(envelope.data.data).data?.author.PublicKey ?? ``;
-    const hash = envelope.data.contentHash === undefined || envelope.data.contentHash === contentCid(envelope.data.data);
-    const signature = publicKey !== `` && verifyAtlas(envelope.data, publicKey);
-    const detail = publicKey === `` ? `the envelope names no key` : !hash ? `the envelope's content hash is not its data's: it was altered` : signature ? undefined : `the signature does not verify against the envelope's key`;
+    const { hash, signature } = checkAtlas(envelope.data, publicKey);
     const checks: ProofCheck[] = [
         { check: `content-hash`, ok: hash, value: Buffer.from(atlasHash(envelope.data.data, publicKey)).toString(`hex`) },
         { check: `signature`, ok: signature, value: publicKey === `` ? undefined : publicKey },
     ];
-    return settled({ ...item.proof, signer: publicKey === `` ? undefined : publicKey }, checks, detail, now);
+    return settled({ ...item.proof, signer: publicKey === `` ? undefined : publicKey }, checks, atlasProblem(publicKey, { hash, signature }), now);
 };
 
 // The entry a followed sandbox's door served (position and signed entry), or a signed entry kept on its own.

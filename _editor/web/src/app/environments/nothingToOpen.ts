@@ -1,6 +1,5 @@
 import { homePath, topPath } from "@intentic/sandbox-contract/app-routes";
 import type { RouteLocationRaw } from "vue-router";
-import { z } from "zod";
 
 /* WHERE A READER WITH NOTHING TO OPEN LANDS: HOME, IN A BROWSER AND IN THE DESKTOP APP ALIKE (2026-10-26). The shell's
 gate answers `/setup` for an account with no sandbox, and `/setup?sandbox=<id>` for one with a setup of its own left
@@ -25,16 +24,9 @@ export const NOTHING_TO_OPEN_PATH = homePath();
 // The setup page's address, which the gate still names (setupGate.ts) and which lands on Home now (setupRoutes.ts).
 const SETUP_PATH = topPath(`setup`);
 
-export interface NothingToOpen {
-    /** The shell gate's answer as it stands here: any setup it names is Home's first run. */
-    readonly settle: <Gate extends boolean | RouteLocationRaw>(gate: Gate) => Gate | typeof NOTHING_TO_OPEN_PATH;
-}
-
-/** The gate's answer that names a setup of the reader's own (setupGate.ts `setupRedirect`): `/setup` with the row named. */
-const ResumedSetup = z.object({ path: z.literal(SETUP_PATH) });
-
-export const createNothingToOpen = (): NothingToOpen => ({
-    settle: (gate) => (gate === SETUP_PATH || ResumedSetup.safeParse(gate).success ? NOTHING_TO_OPEN_PATH : gate),
-});
-
-export const nothingToOpen: NothingToOpen = createNothingToOpen();
+/** The shell gate's answer as it stands here: a setup it names, a new one or the reader's own unfinished one, is Home's
+ *  first run, and every other answer (the shell, recovery, an outage) stands. */
+export const settleNothingToOpen = <Gate extends boolean | RouteLocationRaw>(gate: Gate): Gate | typeof NOTHING_TO_OPEN_PATH => {
+    const path = typeof gate === `object` && `path` in gate ? gate.path : gate;
+    return path === SETUP_PATH ? NOTHING_TO_OPEN_PATH : gate;
+};

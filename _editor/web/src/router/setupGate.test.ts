@@ -1,136 +1,50 @@
-import type { SandboxSummary } from "@intentic/api-contract";
-import { readSetupRedirect, setupRedirect } from "./setupGate";
-
-const sandbox = (overrides: Partial<SandboxSummary> & Pick<SandboxSummary, "id">): SandboxSummary => ({
-    name: overrides.id,
-    image: null,
-    daemonUrl: null,
-    lastSeenAt: null,
-    setupCodeClaimedAt: null,
-    setupReport: null,
-    bootReport: null,
-    announceRefusal: null,
-    removedAt: null,
-    removedBy: null,
-    hosted: null,
-    token: `token-${overrides.id}`,
-    tier: `owner`,
-    providedAddress: false,
-    localHostname: null,
-    ...overrides,
-});
-
-describe(`checking setup before opening the workspace`, () => {
-    it.each([`/home`, `/home/missing`, `/settings`, `/settings/appearance`, `/settings/billing`, `/deleted-sandboxes`])(`opens %s without a sandbox and leaves creation to a press`, async (path) => {
-        expect(await readSetupRedirect({ list: async () => [], refresh: async () => [] }, path)).toBeUndefined();
-        expect(await readSetupRedirect({ list: async () => [], refresh: async () => [sandbox({ id: `pending` })] }, path)).toBeUndefined();
-    });
-
-    it(`opens anonymous home without reading the account's sandbox registry`, async () => {
-        const list = jest.fn(async () => []);
-        const refresh = jest.fn(async () => []);
-
-        expect(await readSetupRedirect({ list, refresh }, `/home`, false)).toBeUndefined();
-        expect(list).not.toHaveBeenCalled();
-        expect(refresh).not.toHaveBeenCalled();
-    });
-
-    // The bare address lands on Home, and is still the arrival the gate answers: in the desktop app it is put on This
-    // computer, and an unfinished setup of the reader's own is resumed (index.ts asks with the address that asked).
-    it(`answers the bare address that landed on Home as the arrival it is`, async () => {
-        const empty = { list: async () => [], refresh: async () => [] };
-        expect(await readSetupRedirect(empty, `/home`, true, `/`)).toBe(`/setup`);
-        expect(await readSetupRedirect({ list: async () => [], refresh: async () => [sandbox({ id: `pending` })] }, `/home`, true, `/`)).toEqual({
-            path: `/setup`,
-            query: { sandbox: `pending` },
-        });
-        expect(await readSetupRedirect({ list: async () => [sandbox({ id: `local`, ...CONNECTED })], refresh: async () => [] }, `/home`, true, `/`)).toBeUndefined();
-    });
-
-    it(`opens Home asked for by its own address without a sandbox, whatever the list says`, async () => {
-        expect(await readSetupRedirect({ list: async () => [], refresh: async () => [sandbox({ id: `pending` })] }, `/home`, true, `/home`)).toBeUndefined();
-    });
-
-    it.each([`/settingsx`, `/agents`, `/sandbox/agent`])(`still requires setup for %s`, async (path) => {
-        expect(await readSetupRedirect({ list: async () => [], refresh: async () => [] }, path)).toBe(`/setup`);
-    });
-
-    it.each([
-        { name: `an empty cached list`, cached: [] },
-        { name: `a cached row that had not checked in yet`, cached: [sandbox({ id: `local` })] },
-    ])(`opens a sandbox connected since $name was read`, async ({ cached }) => {
-        const refresh = jest.fn(async () => [sandbox({ id: `local`, ...CONNECTED })]);
-
-        expect(await readSetupRedirect({ list: async () => cached, refresh })).toBeUndefined();
-        expect(refresh).toHaveBeenCalledTimes(1);
-    });
-
-    it(`keeps a sleeping sandbox in the workspace without another platform request`, async () => {
-        const refresh = jest.fn(async () => []);
-        const asleep = sandbox({ id: `local`, lastSeenAt: CONNECTED.lastSeenAt, daemonUrl: null });
-
-        expect(await readSetupRedirect({ list: async () => [asleep], refresh })).toBeUndefined();
-        expect(refresh).not.toHaveBeenCalled();
-    });
-
-    it(`resumes the unfinished sandbox in the fresh list`, async () => {
-        expect(
-            await readSetupRedirect({ list: async () => [], refresh: async () => [sandbox({ id: `pending` })] }),
-        ).toEqual({ path: `/setup`, query: { sandbox: `pending` } });
-    });
-
-    it(`opens setup once a fresh list confirms there are no sandboxes`, async () => {
-        expect(await readSetupRedirect({ list: async () => [sandbox({ id: `removed` })], refresh: async () => [] })).toBe(`/setup`);
-    });
-
-    it(`propagates a failed refresh so the router can show the platform outage`, async () => {
-        await expect(
-            readSetupRedirect({
-                list: async () => [],
-                refresh: async () => {
-                    throw new Error(`platform unavailable`);
-                },
-            }),
-        ).rejects.toThrow(`platform unavailable`);
-    });
-});
+import { sandboxSummary } from "../testing/sandboxSummary";
+import { readSetupRedirect } from "./setupGate";
 
 const CONNECTED = { daemonUrl: `https://box.intentic.dev`, lastSeenAt: `2026-08-02T10:00:00.000Z` } as const;
+const live = sandboxSummary({ id: `live`, ...CONNECTED });
+const asleep = sandboxSummary({ id: `asleep`, lastSeenAt: CONNECTED.lastSeenAt });
+const pending = sandboxSummary({ id: `pending` });
+// A member cannot mint a setup code for someone else's sandbox, so it is never resumed.
+const theirs = sandboxSummary({ id: `theirs`, tier: `collaborator` });
+const RESUME = { path: `/setup`, query: { sandbox: `pending` } };
 
-describe(`setupRedirect`, () => {
-    it(`opens the shell for a sandbox that has reported in`, () => {
-        expect(setupRedirect([sandbox({ id: `a`, ...CONNECTED })])).toBeUndefined();
-    });
+it.each([
+    [`an account with no sandboxes`, [], [], `/setup`],
+    [`a row removed since the cached list`, [pending], [], `/setup`],
+    [`a named-but-never-started sandbox`, [], [pending], RESUME],
+    [`someone else's unfinished sandbox`, [theirs], [theirs], `/setup`],
+    [`the reader's own unfinished one listed after a shared one`, [], [theirs, pending], RESUME],
+    [`a sandbox connected since an empty list was read`, [], [live], undefined],
+    [`a sandbox that checked in since the cached list`, [pending], [pending, live], undefined],
+])(`%s, in the shell`, async (_case, cached, fresh, redirect) => {
+    expect(await readSetupRedirect({ list: async () => cached, refresh: async () => fresh }, `/agents`)).toEqual(redirect);
+});
 
-    /* The regression this file exists for. */
-    it(`sends a named-but-never-started sandbox back to its own unfinished setup`, () => {
-        expect(setupRedirect([sandbox({ id: `pending` })])).toEqual({ path: `/setup`, query: { sandbox: `pending` } });
-    });
+// One merely down keeps its stamp: bouncing the shell would strand someone whose container is stopped.
+it(`keeps a sleeping sandbox in the workspace without another platform request`, async () => {
+    const refresh = jest.fn(async () => []);
+    expect(await readSetupRedirect({ list: async () => [asleep], refresh })).toBeUndefined();
+    expect(refresh).not.toHaveBeenCalled();
+});
 
-    it(`sends an account with no sandboxes at all to a blank setup`, () => {
-        expect(setupRedirect([])).toBe(`/setup`);
-    });
+it.each([`/home`, `/settings/billing`, `/deleted-sandboxes`])(`opens %s without a sandbox`, async (path) => {
+    expect(await readSetupRedirect({ list: async () => [], refresh: async () => [pending] }, path)).toBeUndefined();
+});
 
-    // A sandbox that is merely DOWN keeps its stamp: the switcher handles an unreachable daemon, and bouncing
-    // the whole shell would strand someone whose container is simply stopped away from their own workspace.
-    it(`keeps the shell open for a sandbox that has been up before and is offline now`, () => {
-        expect(setupRedirect([sandbox({ id: `a`, daemonUrl: null, lastSeenAt: `2026-07-01T10:00:00.000Z` })])).toBeUndefined();
-    });
+// The bare address lands on Home, and is still the arrival the gate answers (index.ts asks with the address that asked).
+it(`answers the bare address that landed on Home as the arrival it is`, async () => {
+    expect(await readSetupRedirect({ list: async () => [], refresh: async () => [pending] }, `/home`, true, `/`)).toEqual(RESUME);
+    expect(await readSetupRedirect({ list: async () => [live], refresh: async () => [] }, `/home`, true, `/`)).toBeUndefined();
+});
 
-    it(`accepts one connected sandbox alongside an unfinished one`, () => {
-        expect(setupRedirect([sandbox({ id: `pending` }), sandbox({ id: `live`, ...CONNECTED })])).toBeUndefined();
-    });
+it(`opens anonymous home without reading the account's sandbox registry`, async () => {
+    const read = jest.fn(async () => []);
+    expect(await readSetupRedirect({ list: read, refresh: read }, `/home`, false)).toBeUndefined();
+    expect(read).not.toHaveBeenCalled();
+});
 
-    // A member cannot mint a setup code for someone else's sandbox, so resuming theirs would land them on a
-    // step they are not allowed to finish. The blank form still offers the attach lane.
-    it(`does not resume a shared sandbox the caller only has access to`, () => {
-        expect(setupRedirect([sandbox({ id: `theirs`, tier: `collaborator` })])).toBe(`/setup`);
-    });
-
-    it(`resumes the caller's own sandbox rather than a shared one listed before it`, () => {
-        expect(setupRedirect([sandbox({ id: `theirs`, tier: `collaborator` }), sandbox({ id: `mine` })])).toEqual({
-            path: `/setup`,
-            query: { sandbox: `mine` },
-        });
-    });
+it(`propagates a failed refresh so the router can show the platform outage`, async () => {
+    const refresh = () => Promise.reject(new Error(`platform unavailable`));
+    await expect(readSetupRedirect({ list: async () => [], refresh })).rejects.toThrow(`platform unavailable`);
 });

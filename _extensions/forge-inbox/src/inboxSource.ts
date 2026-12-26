@@ -1,7 +1,7 @@
 import type { InboxFinding, InboxFixPress, InboxMove, InboxSource } from "@intentic/extension-api";
 import { host } from "./host";
 import { t } from "./i18n.js";
-import { agentAsked, owedOf, troubling } from "./owed";
+import { agentAsked, atWork, breakage, loudPress, owedOf, troubling } from "./owed";
 import { post } from "./presses";
 import { factOf, handleOf } from "./sections";
 import { fixCardOf, fixRequestOf, polled, refreshPoll, snapshotQuery } from "./useInbox";
@@ -16,7 +16,7 @@ const moveOf = (item: Item): InboxMove => {
     if (owedOf(item) !== undefined) {
         return `you`;
     }
-    return item.agent?.stance === `working` || item.agent?.stance === `waiting` ? `agent` : `others`;
+    return atWork(item) ? `agent` : `others`;
 };
 
 // The reader's move or what it waits on, in the board's own words; the agent's chip says the rest.
@@ -31,8 +31,6 @@ const owesOf = (item: Item): string | undefined => {
 
 export const findingOf = (item: Item): InboxFinding => {
     const owes = owedOf(item);
-    // Malware nobody is on is a breakage: the one forge finding louder than a warning.
-    const breakage = item.kind === `malware` && (owes === `unowned` || owes === `handed-back`);
     return {
         id: item.id,
         facet: `forge`,
@@ -41,7 +39,7 @@ export const findingOf = (item: Item): InboxFinding => {
         ref: handleOf(item),
         move: moveOf(item),
         owes: owesOf(item),
-        severity: breakage ? `danger` : owes !== undefined && troubling(owes) ? `warning` : `info`,
+        severity: breakage(item) ? `danger` : owes !== undefined && troubling(owes) ? `warning` : `info`,
         since: item.updatedAt,
         agent: item.agent === undefined ? undefined : { conversationId: item.agent.conversationId, stance: item.agent.stance, label: item.agent.label, hint: item.agent.hint },
         fix: agentAsked(item)
@@ -49,7 +47,7 @@ export const findingOf = (item: Item): InboxFinding => {
                   label: item.kind === `pull` ? t(`row.review`) : t(`row.fix`),
                   role: `forge-fix`,
                   attempt: item.agent === undefined ? undefined : { summary: item.agent.label, continuable: item.agent.stance === `ended` },
-                  loud: breakage || owes === `checks` || owes === `handed-back`,
+                  loud: loudPress(item),
               }
             : undefined,
     };

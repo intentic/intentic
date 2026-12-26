@@ -14,13 +14,12 @@ import {
     type SignedCatalogPage,
     sizeOf,
     spotCheck,
-    sheltersOf,
     type Verdict,
 } from "@intentic/network-protocol";
 import type { HolderView } from "../../wire.js";
-import { type Holder, holderAt, holderOfUrl, keysAt, PERSON_KEY, readDoor } from "../authors.js";
+import { type Holder, holderAt, holderOfUrl, keysAt, readDoor, shelterHolders } from "../authors.js";
 import { heldKeySet } from "../key-sets.js";
-import type { NodeNet } from "../node-net.js";
+import type { PeerNet } from "../../peers/net.js";
 import type { NodeStore } from "../node-store.js";
 import type { GuidePage, RoleStore } from "../roles/role-store.js";
 import { suiteVerify } from "../suite-verify.js";
@@ -61,7 +60,7 @@ export interface Found {
 export interface FinderDeps {
     readonly node: NodeStore;
     readonly roles: RoleStore;
-    readonly net: Pick<NodeNet, `get`>;
+    readonly net: Pick<PeerNet, `get`>;
     // The guides this reader asks, as door addresses.
     readonly guides: () => Promise<readonly string[]>;
     // This sandbox's own guide index, when it is a guide: pages it verified when it read them.
@@ -141,7 +140,12 @@ export const createFinder = (deps: FinderDeps) => {
     const ask = async (author: string, signal: AbortSignal): Promise<Found> => {
         const { named, problems } = await askGuides(deps, author, signal);
         const candidates = new Map<string, Candidate>();
-        for (const { page, via, checked } of named.filter((each, at) => named.findIndex((other) => other.page.catalog.url === each.page.catalog.url) === at)) {
+        const seen = new Set<string>();
+        for (const { page, via, checked } of named) {
+            if (seen.has(page.catalog.url)) {
+                continue;
+            }
+            seen.add(page.catalog.url);
             const verdict = checked ? { ok: true as const, value: page.catalog } : await checkPageAt(deps, page, signal);
             if (!verdict.ok) {
                 problems.push(`${via} named ${page.catalog.url}, whose catalog does not check out against its own key set: ${verdict.reason}`);
@@ -161,7 +165,13 @@ export const createFinder = (deps: FinderDeps) => {
             return before.found;
         }
         const found = await ask(author, signal);
-        kept.set(author, { at: deps.now(), found });
+        const now = deps.now();
+        for (const [other, { at }] of kept) {
+            if (now - at >= FOUND_KEPT_MS) {
+                kept.delete(other);
+            }
+        }
+        kept.set(author, { at: now, found });
         return found;
     };
 };
@@ -170,11 +180,9 @@ export type Finder = ReturnType<typeof createFinder>;
 
 // The candidates a reader knows of without asking a guide: the author's own nodes, its shelters, and any extra given.
 export const knownCandidates = (node: NodeStore, author: string, extra: readonly Holder[] = []): Candidate[] => {
-    const person = node.currentRecord(author, PERSON_KEY);
-    const shelters = person === undefined ? [] : sheltersOf(person.record).flatMap((url) => holderOfUrl(url) ?? []);
     return [
         ...node.locators(author).map((host): Candidate => ({ holder: holderAt(host), role: `own` })),
-        ...shelters.map((holder): Candidate => ({ holder, role: `shelter` })),
+        ...shelterHolders(node, author).map((holder): Candidate => ({ holder, role: `shelter` })),
         ...extra.map((holder): Candidate => ({ holder, role: `other` })),
     ];
 };
@@ -192,7 +200,7 @@ export const mergeCandidates = (...lists: readonly (readonly Candidate[])[]): Ca
 export interface RankDeps {
     readonly node: Pick<NodeStore, `heads` | `accept` | `acceptHusk`>;
     readonly roles: Pick<RoleStore, `failed` | `recordCheck`>;
-    readonly net: Pick<NodeNet, `get`>;
+    readonly net: Pick<PeerNet, `get`>;
     readonly now: () => number;
 }
 

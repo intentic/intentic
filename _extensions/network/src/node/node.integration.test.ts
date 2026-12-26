@@ -1,6 +1,6 @@
 import { checkEnvelope, checkKeySet, CountsSchema, IndexPageSchema, KeysAnswerSchema } from "@intentic/network-protocol";
-import { DOOR, fakeInternet, type Host } from "./fake-door.testing.js";
-import { approve, cleanUp, clock, followIn, itemsOf, readSource, sandboxAt } from "./sandbox.testing.js";
+import { DOOR } from "./fake-door.testing.js";
+import { approve, clock, followIn, internetOf, itemsOf, readSource } from "./sandbox.testing.js";
 import { suiteVerify } from "./suite-verify.js";
 
 /* TWO intentic-network/4 NODES ON ONE FAKE INTERNET (fake-door.testing.ts: only the routes the manifest declares get
@@ -14,14 +14,11 @@ import { suiteVerify } from "./suite-verify.js";
    of its feed and keeps the husks too, still counted as held. And a delivery A's door refuses for a while is tried again
    when its Retry-After says, until it lands. */
 
-afterAll(cleanUp);
-
 const setup = () => {
-    const hosts = new Map<string, Host>();
-    const internet = fakeInternet(hosts);
-    const a = sandboxAt(`a.test`, hosts, internet.net);
-    const b = sandboxAt(`b.test`, hosts, internet.net, { interactions: `auto` });
-    return { internet, net: internet.net, a, b };
+    const { internet, net, at } = internetOf();
+    const a = at(`a.test`);
+    const b = at(`b.test`, { interactions: `auto` });
+    return { internet, net, a, b };
 };
 
 describe(`two intentic-network/4 nodes`, () => {

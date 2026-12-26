@@ -16,16 +16,16 @@ import {
     sizeOf,
     type Verdict,
 } from "@intentic/network-protocol";
-import { z } from "zod";
 import { type Holder, holderOfUrl, keysAt, readDoor } from "../authors.js";
 import { heldKeySet } from "../key-sets.js";
-import type { NodeNet } from "../node-net.js";
+import type { PeerNet } from "../../peers/net.js";
 import type { NodeStore } from "../node-store.js";
 import type { SelfAuthor } from "../self.js";
 import { suiteVerify } from "../suite-verify.js";
 import { doorUrlsOf, type RoleSettings } from "./role-settings.js";
 import type { GuidePage, HeardVia, RoleStore } from "./role-store.js";
 import type { DoorAnswer } from "./shelter.js";
+import { asJson } from "../../values.js";
 
 /* THE GUIDE: it reads holders' signed catalogs and answers "who holds this?" with those signed pages. With `roleGuide` on:
    - it hears of holders three ways, so no single list is where discovery starts: its own seed list (`guideSeeds`), an
@@ -54,14 +54,13 @@ export interface GuideDeps {
     readonly roles: RoleStore;
     readonly self: SelfAuthor;
     readonly settings: () => Promise<Pick<RoleSettings, `roleGuide` | `guideSeeds`>>;
-    readonly net: Pick<NodeNet, `get`>;
+    readonly net: Pick<PeerNet, `get`>;
     readonly now: () => number;
     readonly log: (message: string) => void;
     // The proof of work `guide/announce` asks, in zero bits; ANNOUNCE_BITS when left out.
     readonly announceBits?: number | undefined;
 }
 
-const asJson = <T>(value: T): Json => z.json().parse(JSON.parse(JSON.stringify(value)));
 const refusal = (status: number, error: string, pow?: number): DoorAnswer => ({ status, body: asJson(pow === undefined ? { error } : { error, pow }) });
 
 type Read = { readonly holder: string; readonly roles: SignedCatalogPage[`catalog`][`roles`]; readonly pages: { readonly offset: number; readonly page: SignedCatalogPage }[] } | { readonly problem: string };

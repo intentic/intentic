@@ -4,7 +4,7 @@ import { type BridgeItem, type Proof, WebUrlSchema } from "../records.js";
 import { queryRelay, type RelayFilter } from "../transport.js";
 import { isHandle } from "./did.js";
 import { DAY_MS, freshIdentity, type IdentityCache } from "./identity-cache.js";
-import { type AnyNostrEvent, AnyNostrEventSchema, checkAnyNostr } from "./nostr-event.js";
+import { type AnyNostrEvent, AnyNostrEventSchema, verifyNostr } from "./nostr-event.js";
 
 /* WHO A NOSTR KEY SAYS IT IS: its newest kind-0 event from the relays, signed by the key (checked, so a relay cannot
    speak for it), read as `{ name, display_name, picture, nip05, about }`, and its NIP-05 name checked at the domain it
@@ -111,7 +111,7 @@ export const newestProfile = (events: readonly Json[], pubkey: string): AnyNostr
         }
         const event = parsed.data;
         const later = newest === undefined || event.created_at > newest.created_at || (event.created_at === newest.created_at && event.id < newest.id);
-        if (later && checkAnyNostr(event).signature) {
+        if (later && verifyNostr(event)) {
             newest = event;
         }
     }
@@ -135,7 +135,7 @@ const cachedProfile = (pubkey: string, deps: NostrProfileDeps, now: number, maxA
     if (event === null) {
         return null;
     }
-    return event.pubkey === pubkey && checkAnyNostr(event).signature ? profileOf(event, verified) : undefined;
+    return event.pubkey === pubkey && verifyNostr(event) ? profileOf(event, verified) : undefined;
 };
 
 // A key's profile, from the cache while it is younger than a day; undefined when no relay holds one. When no relay

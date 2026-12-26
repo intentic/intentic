@@ -46,7 +46,7 @@ const climbsOut = (dir: string, path: string): boolean => {
  * The workspace path a picture's `src` names from a document in `dir` (`docs/`, or `` at the root): undefined for a
  * `src` with an address of its own, and for one that climbs out of the workspace.
  */
-export const picturePathIn = (dir: string, src: string): string | undefined => {
+const picturePathIn = (dir: string, src: string): string | undefined => {
     if (src === `` || ADDRESSED.test(src)) {
         return undefined;
     }
@@ -162,7 +162,7 @@ const PROSE_ADDRESSED = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i;
  * form a tool hands back) or its path from the workspace's root (`shots/a.png`), as `scope`'s copy has it. Undefined
  * for an addressed `src` and for a file outside the workspace.
  */
-export const prosePicturePath = (src: string, scope: ViewScope): string | undefined => {
+const prosePicturePath = (src: string, scope: ViewScope): string | undefined => {
     if (src === `` || PROSE_ADDRESSED.test(src)) {
         return undefined;
     }

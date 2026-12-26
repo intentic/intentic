@@ -1,11 +1,13 @@
 import { sandboxVouchOf, verifyAttestations, verifyExtensionPayload } from "@intentic/sandbox-contract/s2s";
+import type { SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
 import { parseCheckpointBody } from "../log/checkpoint.js";
-import { CATALOG_PURPOSE, EXTENSION_ID } from "../log/entry.js";
+import { CATALOG_PURPOSE, EXTENSION_ID, SignedCatalogSchema } from "../log/entry.js";
 import { keysFor } from "../log/verify.js";
 import type { DiscoverHitView, PeerView } from "../wire.js";
 import { DOOR_PREFIX, type PeerNet } from "./net.js";
 import type { Peer } from "./peer-store.js";
+import { wordsOf } from "../values.js";
 
 /* WHAT A READER SEES OF A FOLLOWED SANDBOX: how far its identity is backed (L0 a key; L1 an own domain its TXT record
    confirmed; L2 the share of its entries a person approved with a passkey; L3 a vouch from an issuer this reader trusts,
@@ -13,7 +15,12 @@ import type { Peer } from "./peer-store.js";
    entries verified here, and how many of the reader's witnesses cosigned that checkpoint), and why it is held when it is.
    It says who stands behind the words, never whether the words are true. */
 
-const lines = (text: string): string[] => text.split(/[\s,]+/u).map((word) => word.trim()).filter((word) => word !== ``);
+// Who vouches for a sandbox, of the attestations its document carries that verify, and whether this reader trusts them.
+export const vouchesOf = (document: SandboxIdentity, now: number, trustedIssuers: string): PeerView[`vouches`] =>
+    verifyAttestations(document, { now, trustedIssuers: wordsOf(trustedIssuers) }).flatMap((checked) => {
+        const vouch = sandboxVouchOf(checked.attestation);
+        return checked.check.ok && vouch !== undefined ? [{ issuer: vouch.issuer.name ?? vouch.issuer.address, trusted: checked.check.trusted, claims: Object.fromEntries(Object.entries(vouch.claims).map(([key, value]) => [key, String(value)])) }] : [];
+    });
 
 // What the view reads of a followed log, v1 (peers/peer-store.ts) or v2 (node/follow/follow-store.ts).
 export type FollowedLog = Pick<Peer, `sourceId` | `address` | `document` | `state` | `problem` | `size` | `cosigned` | `witnessed` | `syncedAt`> & {
@@ -22,11 +29,7 @@ export type FollowedLog = Pick<Peer, `sourceId` | `address` | `document` | `stat
 };
 
 export const peerViewOf = (peer: FollowedLog, opts: { readonly now: number; readonly trustedIssuers: string; readonly witnesses: string; readonly verified: number; readonly protocol?: 1 | 2 }): PeerView => {
-    const attestations = verifyAttestations(peer.document, { now: opts.now, trustedIssuers: lines(opts.trustedIssuers) });
-    const vouches = attestations.flatMap((checked) => {
-        const vouch = sandboxVouchOf(checked.attestation);
-        return checked.check.ok && vouch !== undefined ? [{ issuer: vouch.issuer.name ?? vouch.issuer.address, trusted: checked.check.trusted, claims: Object.fromEntries(Object.entries(vouch.claims).map(([key, value]) => [key, String(value)])) }] : [];
-    });
+    const vouches = vouchesOf(peer.document, opts.now, opts.trustedIssuers);
     const declared = peer.checkpoint === null ? 0 : (parseCheckpointBody(peer.checkpoint.body)?.size ?? 0);
     return {
         sourceId: peer.sourceId,
@@ -43,23 +46,20 @@ export const peerViewOf = (peer: FollowedLog, opts: { readonly now: number; read
         declared,
         verified: opts.verified,
         witnessed: peer.witnessed.filter((witness) => witness.size === declared).length,
-        witnesses: lines(opts.witnesses).length,
+        witnesses: wordsOf(opts.witnesses).length,
         hasEvidence: peer.evidence !== null,
         syncedAt: peer.syncedAt,
     };
 };
 
 const GuideAnswerSchema = z.object({ results: z.array(z.object({ address: z.string(), signed: z.json() })) });
-// The catalog as signed (verified over exactly these bytes), and the fields a hit shows, read from it after.
-const SignedCatalogSchema = z.object({ catalog: z.record(z.string(), z.json()), sig: z.object({ ed25519: z.string(), mldsa65: z.string() }), fingerprint: z.string() });
+// The fields a hit shows, read from a catalog once its signature verified.
 const CatalogFieldsSchema = z.object({ name: z.string(), dataset: z.array(z.object({ about: z.string(), size: z.number() })).default([]), keywords: z.array(z.string()).default([]), inLanguage: z.array(z.string()).default([]) });
-
-export type DiscoverHit = DiscoverHitView;
 
 type GuideResult = z.infer<typeof GuideAnswerSchema>[`results`][number];
 
 // One result, kept only when its catalog verifies against the identity found at the catalog's own address.
-const verifiedHit = async (net: PeerNet, result: GuideResult, via: string): Promise<DiscoverHit | undefined> => {
+const verifiedHit = async (net: PeerNet, result: GuideResult, via: string): Promise<DiscoverHitView | undefined> => {
     const catalog = SignedCatalogSchema.safeParse(result.signed);
     if (!catalog.success) {
         return undefined;
@@ -87,7 +87,7 @@ const guideResults = async (net: PeerNet, guide: string, params: URLSearchParams
 
 // Each configured guide asked; every catalog it answers is checked against the identity found at the catalog's own
 // address, so a guide can leave a source out but cannot put words in its mouth.
-export const discover = async (net: PeerNet, guides: string, query: { readonly type?: string | undefined; readonly keyword?: string | undefined }, signal: AbortSignal): Promise<DiscoverHit[]> => {
+export const discover = async (net: PeerNet, guides: string, query: { readonly type?: string | undefined; readonly keyword?: string | undefined }, signal: AbortSignal): Promise<DiscoverHitView[]> => {
     const params = new URLSearchParams();
     if (query.type !== undefined) {
         params.set(`type`, query.type);
@@ -95,8 +95,8 @@ export const discover = async (net: PeerNet, guides: string, query: { readonly t
     if (query.keyword !== undefined) {
         params.set(`keyword`, query.keyword);
     }
-    const hits = new Map<string, DiscoverHit>();
-    for (const guide of lines(guides).slice(0, 8)) {
+    const hits = new Map<string, DiscoverHitView>();
+    for (const guide of wordsOf(guides).slice(0, 8)) {
         for (const result of await guideResults(net, guide, params, signal)) {
             const hit = hits.has(result.address) ? undefined : await verifiedHit(net, result, guide);
             if (hit !== undefined) {

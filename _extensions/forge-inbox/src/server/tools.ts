@@ -2,9 +2,9 @@ import { errorMessage } from "@intentic/base/errors";
 import type { ToolDefinition } from "@intentic/extension-api";
 import { z } from "zod";
 import { owedOf } from "../owed.js";
-import { type Item, ItemKindSchema } from "../wire.js";
+import { type Item, ItemKindSchema, refOf } from "../wire.js";
 import { alertsWords } from "./alert-brief.js";
-import { briefOf, refOf } from "./brief.js";
+import { briefOf, utcDay } from "./brief.js";
 import type { Service } from "./service.js";
 
 /* THE AGENT'S TWO TOOLS, reached through the turn's one `inbox` server (`contributes.tools.inbox`, 2026-12-19: `findings`
@@ -21,8 +21,6 @@ const ItemsArgsSchema = z.object({
     where: z.string().optional().describe(`Only this repository; the same as \`repo\`.`),
 });
 const BriefArgsSchema = z.object({ id: z.string().describe(`An item's id, as \`items\` lists it (\`<repo>:<kind>:<number>\`).`) });
-
-const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
 // One line an item, what an agent needs to choose one: whose move it is, what, by whom, and the agent already on it.
 const itemLine = (item: Item): string => {

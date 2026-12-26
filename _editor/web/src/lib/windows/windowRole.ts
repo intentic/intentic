@@ -19,7 +19,8 @@ const address = `/${pathname.slice(import.meta.env.BASE_URL.length)}`;
 
 // The panel the address names: the floating window's own, or the old form's first segment after `floating/`.
 const floatingPanel = (): string | undefined =>
-    parseFloatingPath(address)?.panel ?? (pathname.startsWith(FLOATING_PREFIX) ? (pathname.slice(FLOATING_PREFIX.length).split(`/`)[0] ?? ``) : undefined);
+    parseFloatingPath(address)?.panel ??
+    (pathname.startsWith(FLOATING_PREFIX) ? (pathname.slice(FLOATING_PREFIX.length).split(`/`)[0] ?? ``) : undefined);
 
 // Under its sandbox's segment, or (as a computer's is opened) under none.
 const SCREEN_WINDOW_PATH = new RegExp(`^/(?:${SANDBOX_SEGMENT}/[^/]+/)?floating/(screen|app)/?$`, `u`);

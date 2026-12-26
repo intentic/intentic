@@ -30,7 +30,7 @@ export interface ProductWords {
 export const NO_PRODUCT_WORDS: ProductWords = { place: () => false, section: () => false, command: () => false };
 
 /** The shell's regions and the kit's overlays, the whole set `data-area` may name. */
-export const AREAS: ReadonlySet<string> = new Set([
+const AREAS: ReadonlySet<string> = new Set([
     // The rail, folded or unrolled, a phone's and a local window's.
     `rail`,
     // A bar across the screen: Intentic OS's, a phone's sandbox bar.

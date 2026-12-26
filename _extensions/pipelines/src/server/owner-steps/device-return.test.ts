@@ -2,7 +2,7 @@ import type { ServerDocument } from "@intentic/extension-api";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { CiFailureSchema, type CiMainLine } from "@intentic/sandbox-contract/schemas/ci";
 import { unstubbed } from "@intentic/testing";
-import { waitFor } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { AgentRun, Device, PipelinesDaemon, TranscriptRow } from "../daemon.js";
 import { deviceReturned, presenceWatch } from "./device-return.js";
 import { resetMainFixer } from "../main-fixer.js";
@@ -15,7 +15,6 @@ import { repairStore } from "../repair-store.js";
    a computer the step does not wait on. The jurek outage of 2026-12-08..09, as the backend heard it. */
 
 const FIXER = "fix-web-41";
-const SETTLE_MS = 30;
 const NO_ATTENTION = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
 const STEP = "Owner step: on jurek, Intentic's engine was uninstalled: get Intentic's Docker engine running again, then re-run the Windows release smoke.";
 const OFFLINE = `"jurek" is not connected right now: the device is asleep, offline, or its agent isn't running.`;
@@ -72,81 +71,89 @@ const harness = async (computers: Readonly<Record<string, boolean>> = { jurek: f
     };
     // The backend's presence watch, each computer back handed on as the server hands it.
     const handed: Promise<void>[] = [];
-    const presence = presenceWatch((device) => void handed.push(deviceReturned(repair, device)), SETTLE_MS);
+    const presence = presenceWatch((device) => void handed.push(deviceReturned(repair, device)));
+    // The settle window passes with nothing more heard.
     const settled = async (): Promise<void> => {
-        await Bun.sleep(SETTLE_MS * 4);
+        await advanceTimersByTimeAsync(5 * 60_000);
         await Promise.all(handed);
     };
     return { repair, said, agent, endTurn, presence, settled };
 };
 
-beforeEach(() => resetMainFixer());
+beforeEach(() => {
+    resetMainFixer();
+    jest.useFakeTimers();
+});
+afterEach(() => {
+    jest.useRealTimers();
+});
 
 test("the computer the owner step names comes back: one turn tells the agent the step may now be its own", async () => {
     const { repair, said, endTurn, presence, settled } = await harness();
     presence.heard(["rog"]);
     await endTurn();
-    expect((await repair.store.ownerSteps())[FIXER]?.away).toEqual(["jurek"]);
-    // The board reads the step as it always did, and nothing of what only the backend keeps.
+    // The board reads the step, and nothing of what only the backend keeps.
     expect(await ownerSteps(repair)).toEqual([{ conversationId: FIXER, step: STEP.slice("Owner step: ".length), at: expect.any(Number) }]);
 
     presence.heard(["rog", "jurek"]);
-    await waitFor(() => expect(said).toHaveLength(1));
     await settled();
-
-    expect(said).toHaveLength(1);
-    expect(said[0]).toMatchObject({ conversationId: FIXER, errand: "ci-fix-nudge", job: "pipeline-repair" });
-    expect(said[0]?.prompt).toStartWith(`"jurek" is connected to this sandbox again: it was away when your last turn ended on the owner step below`);
-    expect(said[0]?.prompt).toContain(`Failing on main now: Windows release smoke ("smoke (windows)").`);
-    expect(said[0]?.prompt).toEndWith(`--- the owner step your last turn ended on ---\n${STEP.slice("Owner step: ".length)}`);
-    expect((await repair.store.ownerSteps())[FIXER]?.woke).toEqual({ device: "jurek", at: expect.any(Number) });
-});
-
-test("a computer the step does not wait on wakes nobody, nor one it names that was connected when it was said", async () => {
-    const { said, endTurn, presence, settled } = await harness({ jurek: false, rog: true, omen: false });
-    presence.heard(["rog"]);
-    await endTurn("Owner step: on jurek, start Docker Desktop; rog is fine.");
-    presence.heard(["rog", "omen"]);
-    await settled();
-    // rog drops and comes back (a restart of this sandbox redials every computer): the step named it, but it was there.
-    presence.heard(["omen"]);
-    presence.heard(["omen", "rog"]);
-    await settled();
-    expect(said).toEqual([]);
-});
-
-test("a computer the turn found not connected is waited on though the step does not name it", async () => {
-    const turn: TranscriptRow[] = [
-        { role: "assistant", text: "Trying the runner host.", run: "run-0", tools: [{ id: "t1", name: "mcp__devices__run_command", category: "execute", status: "failed", content: [{ type: "text", text: OFFLINE }] }] },
-    ];
-    const { said, endTurn, presence } = await harness({ jurek: false, rog: true }, turn);
-    presence.heard(["rog"]);
-    await endTurn("Owner step: get Intentic's Docker engine running again on the Windows runner host.");
-    presence.heard(["rog", "jurek"]);
-    await waitFor(() => expect(said).toHaveLength(1));
+    expect(said).toMatchObject([{ conversationId: FIXER, errand: "ci-fix-nudge", job: "pipeline-repair" }]);
     expect(said[0]?.prompt).toStartWith(`"jurek" is connected to this sandbox again`);
+    expect(said[0]?.prompt).toContain(`Failing on main now: Windows release smoke ("smoke (windows)").`);
+    expect(said[0]?.prompt).toEndWith(STEP.slice("Owner step: ".length));
+});
+
+// The computers a step waits on: the ones it names as a word of their own, and the ones its turn found away, less those
+// connected as it ended (a restart of this sandbox redials every computer).
+const FOUND_AWAY: TranscriptRow[] = [
+    {
+        role: "assistant",
+        text: "Trying the host.",
+        run: "run-0",
+        tools: [{ id: "t1", name: "mcp__devices__run_command", category: "execute", status: "failed", content: [{ type: "text", text: OFFLINE }] }],
+    },
+];
+test.each<[string, string, Readonly<Record<string, boolean>>, TranscriptRow[], string[]]>([
+    ["one it names, in any case", "Start Docker Desktop on `Jurek`.", { jurek: false, omen: false }, [], ["jurek"]],
+    ["none it names that is there", "on jurek, start Docker Desktop; rog is fine.", { jurek: false, rog: true }, [], ["jurek"]],
+    [
+        "the distro it names, not its computer",
+        "on jurek::wsl:Ubuntu, restart the runner",
+        { jurek: false, "jurek::wsl:Ubuntu": false },
+        [],
+        ["jurek::wsl:Ubuntu"],
+    ],
+    ["none whose name is part of a longer word", "report the progress on radarsu-server-2", { rog: false, "radarsu-server": false }, [], []],
+    [
+        "one the turn found away though the step does not name it",
+        "get the Docker engine running on the runner host.",
+        { jurek: false },
+        FOUND_AWAY,
+        ["jurek"],
+    ],
+])("a step waits on %s", async (_, step, computers, turn, away) => {
+    const { repair, endTurn } = await harness(computers, turn);
+    await endTurn(`Owner step: ${step}`);
+    expect((await repair.store.ownerSteps())[FIXER]?.away).toEqual(away);
 });
 
 test("a flapping computer gives one turn: it must stay connected to count, and the step wakes the agent once", async () => {
-    const { said, agent, endTurn, presence, settled } = await harness();
+    const { said, agent, endTurn, presence, settled } = await harness({ jurek: false, rog: true, omen: false });
     presence.heard(["rog"]);
     await endTurn();
-    // jurek redials and drops inside the settle window, again and again: not back yet. (Frames back to back, so a loaded
-    // machine's slow timers cannot let one connection outlast the window.)
+    // jurek redials and drops inside the settle window, again and again: not back yet.
     for (let flap = 0; flap < 5; flap += 1) {
-        presence.heard(["rog", "jurek"]);
-        presence.heard(["rog"]);
+        presence.heard(["rog", "jurek", "omen"]);
+        await advanceTimersByTimeAsync(60_000);
+        presence.heard(["rog", "omen"]);
     }
     await settled();
     expect(said).toEqual([]);
 
-    // It holds: one turn.
-    presence.heard(["rog", "jurek"]);
-    await waitFor(() => expect(said).toHaveLength(1));
-    // It flaps on while the agent works, and after its turn ends idle with the step still on file: no second turn.
-    presence.heard(["rog"]);
     presence.heard(["rog", "jurek"]);
     await settled();
+    expect(said).toHaveLength(1);
+    // It flaps on after the agent's turn ends idle with the step still on file: no second turn.
     agent.now = { ...agent.now, status: "idle" };
     presence.heard(["rog"]);
     presence.heard(["rog", "jurek"]);
@@ -157,7 +164,8 @@ test("a flapping computer gives one turn: it must stay connected to count, and t
     presence.heard(["rog"]);
     await endTurn();
     presence.heard(["rog", "jurek"]);
-    await waitFor(() => expect(said).toHaveLength(2));
+    await settled();
+    expect(said).toHaveLength(2);
 });
 
 // (2026-12-22) Kept beside the steps, for every fix agent: its branch is empty once it pushed.

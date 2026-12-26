@@ -25,6 +25,7 @@ import type { DeliverBody, DeliverOutcome } from "./deliver.js";
 import type { After, IndexRow, NodeStore } from "./node-store.js";
 import type { RoleDoors } from "./roles/roles.js";
 import type { DoorAnswer } from "./roles/shelter.js";
+import { asJson } from "../values.js";
 
 /* THE NODE'S PUBLIC DOORS, every read door of the protocol's `DOORS` and `deliver`, under `v4/`
    (`contributes.publicRoutes`, served at /door/intentic.network/v4/<door> to anyone, behind the sandbox's own window):
@@ -49,7 +50,6 @@ export interface DoorDeps {
 }
 
 type Json = z.core.util.JSONType;
-const asJson = <T>(value: T): Json => z.json().parse(JSON.parse(JSON.stringify(value)));
 const json = (body: Json, status = 200, maxAge = 0, headers: Readonly<Record<string, string>> = {}): Response =>
     Response.json(body, { status, headers: { ...CORS, ...headers, "cache-control": status === 200 && maxAge > 0 ? `public, max-age=${maxAge}` : `no-store` } });
 const problem = (status: number, error: string, extra: Readonly<Record<string, string>> = {}): Response => json({ error }, status, 0, extra);

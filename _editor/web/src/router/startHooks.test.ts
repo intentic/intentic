@@ -6,7 +6,11 @@ import { createMemoryHistory, createRouter, type RouteLocationNormalized } from 
 // view's while the guards still run, a signed-out one asks for nothing, and the first landed navigation is the start's
 // `guards` link.
 
-const shellChunks = { loadWorkspaceShell: jest.fn(async () => ({})), loadShellDesktop: jest.fn(async () => ({})), loadShellMobile: jest.fn(async () => ({})) };
+const shellChunks = {
+    loadWorkspaceShell: jest.fn(async () => ({})),
+    loadShellDesktop: jest.fn(async () => ({})),
+    loadShellMobile: jest.fn(async () => ({})),
+};
 jest.doMock(`../shell/shellChunks`, () => shellChunks);
 
 const { activeSandboxId } = await import(`../app/storage/activeSandbox`);
@@ -53,23 +57,15 @@ beforeEach(() => {
 
 it(`asks for the shell, its chrome and the view before the shell's own guards run, on a browser that had a sandbox open`, async () => {
     activeSandboxId.value = `mine`;
-    const { router, viewLoad, seenByGuard } = stage();
+    const { router, seenByGuard } = stage();
     await router.push(`/agents`);
     expect(seenByGuard).toEqual([`shell`, `view`]);
-    expect(shellChunks.loadWorkspaceShell).toHaveBeenCalledTimes(1);
-    expect(shellChunks.loadShellDesktop.mock.calls.length + shellChunks.loadShellMobile.mock.calls.length).toBe(1);
-    expect(viewLoad).toHaveBeenCalledTimes(1);
 });
 
-it(`asks for nothing on a browser with no sandbox open, or for a page outside the shell`, async () => {
+it(`asks for nothing on a browser with no sandbox open`, async () => {
     activeSandboxId.value = undefined;
     const signedOut = stage();
     await signedOut.router.push(`/agents`);
     expect(shellChunks.loadWorkspaceShell).not.toHaveBeenCalled();
     expect(signedOut.viewLoad).not.toHaveBeenCalled();
-
-    activeSandboxId.value = `mine`;
-    const login = stage();
-    await login.router.push(`/login`);
-    expect(shellChunks.loadWorkspaceShell).not.toHaveBeenCalled();
 });

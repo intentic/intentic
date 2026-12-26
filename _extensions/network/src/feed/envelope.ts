@@ -62,44 +62,17 @@ const HEX_KEY = /^[0-9a-f]{64}$/u;
 // A picture is drawn only from an https address (http would be mixed content) or an inline image, which fetches nothing;
 // a record from the backend never carries the latter (records.ts takes only http(s)), the demo's fixtures do.
 const INLINE_PICTURE = /^data:image\/(?:png|jpeg|gif|webp|svg\+xml)[;,]/u;
+const urlOf = (value: string | undefined): URL | undefined => (value !== undefined && URL.canParse(value) ? new URL(value) : undefined);
 export const pictureOf = (value: string | undefined): string | undefined => {
     if (value === undefined) {
         return undefined;
     }
-    if (INLINE_PICTURE.test(value)) {
-        return value;
-    }
-    try {
-        return new URL(value).protocol === `https:` ? value : undefined;
-    } catch {
-        // allow(silent-catch): a value that is not an address draws nothing
-        return undefined;
-    }
+    return INLINE_PICTURE.test(value) || urlOf(value)?.protocol === `https:` ? value : undefined;
 };
 
-const webOnly = (value: string | undefined): string | undefined => {
-    if (value === undefined) {
-        return undefined;
-    }
-    try {
-        return [`https:`, `http:`].includes(new URL(value).protocol) ? value : undefined;
-    } catch {
-        // allow(silent-catch): a value that is not an address is no link
-        return undefined;
-    }
-};
+const webOnly = (value: string | undefined): string | undefined => ([`https:`, `http:`].includes(urlOf(value)?.protocol ?? ``) ? value : undefined);
 
-export const domainOf = (value: string | undefined): string | undefined => {
-    if (value === undefined) {
-        return undefined;
-    }
-    try {
-        return new URL(value).hostname.replace(/^www\./u, ``);
-    } catch {
-        // allow(silent-catch): no address, no domain
-        return undefined;
-    }
-};
+export const domainOf = (value: string | undefined): string | undefined => urlOf(value)?.hostname.replace(/^www\./u, ``);
 
 // NIP-19's npub: bech32 of the 32-byte key, the form people recognise a Nostr key by.
 const BECH32 = `qpzry9x8gf2tvdw0s3jn54khce6mua7l`;

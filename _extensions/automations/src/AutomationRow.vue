@@ -4,7 +4,6 @@ import {
     DisclosureRow,
     formatDateTime,
     Icon,
-    type IconName,
     ToggleSwitch,
     toneWash,
     ui,
@@ -12,12 +11,13 @@ import {
 } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import { nextIn, since } from "./cronSchedule";
-import { type AvailableSource, listenerSourceOf, useWatchKinds } from "./catalog";
+import { type AvailableSource, listenerSourceOf, TRIGGER_ICON, useWatchKinds } from "./catalog";
 import AutomationDetail from "./detail/AutomationDetail.vue";
+import { outcomeVerb } from "./detail/runHistory";
 import { scheduleBadge } from "./detail/scheduleWords";
 import AutomationEditor from "./AutomationEditor.vue";
 import RunStrip from "./RunStrip.vue";
-import { useReaderZone, useSandboxZone, useTargetNames } from "./useAutomations";
+import { isSpent, useReaderZone, useSandboxZone, useTargetNames } from "./useAutomations";
 import { isWatch, sourceLabel, watchLine } from "./watch";
 import { useServices } from "./service/useServices";
 import { useRoleReach } from "./role/useRoleReach";
@@ -49,7 +49,6 @@ const trigger = computed<Trigger>(() => props.automation.trigger);
 const lastRun = computed<AutomationRun | undefined>(() => props.automation.runs[0]);
 
 // What fires this row, one glyph plus one phrase; a workspace trigger names the moment itself, not a sender.
-const TRIGGER_ICON: Record<Trigger[`kind`], IconName> = { schedule: `clock`, once: `pin`, event: `bolt`, listener: `wifi`, workspace: `eye` };
 // The source and every filter narrowing it, as one phrase; its own function so the row's label stays a short list of
 // kinds rather than one kind's detail plus four others.
 const listenerLabel = (fires: Extract<Trigger, { kind: `listener` }>): string => {
@@ -96,9 +95,7 @@ const triggerLabel = computed<string>(() => {
     return listenerLabel(fires);
 });
 
-// A one-time wake that has already fired. The daemon switches it off AS it fires, so off-plus-a-moment-in-the-past is
-// the spent state; without this, a reminder delivered and a reminder cancelled are the same grey row.
-const spent = computed<boolean>(() => trigger.value.kind === `once` && !props.automation.enabled && trigger.value.at <= Date.now());
+const spent = computed<boolean>(() => isSpent(props.automation));
 
 // Only a few tones: `failed` is the one that carries hue, since a page normally all-fine would go green everywhere
 // otherwise. A skipped guard or an interrupted run is not a failure.
@@ -122,16 +119,6 @@ const health = computed<Health>(() => {
     return lastRun.value?.outcome === `error` ? `failed` : `on`;
 });
 
-const outcomeVerb = (outcome: AutomationRun[`outcome`]): string =>
-    ({
-        completed: t(`automationRow.outcome.ran`),
-        error: t(`automationRow.outcome.failed`),
-        skipped: t(`automationRow.outcome.skipped`),
-        // Not "failed": the sandbox restarted under it before the run reached its own outcome.
-        interrupted: t(`automationRow.outcome.cutOff`),
-        // Not "failed" either: refused for a spent allowance, and moved on or booked again by the sandbox itself.
-        carried: t(`automationRow.outcome.carriedOn`),
-    })[outcome];
 const OUTCOME_CLASS: Record<AutomationRun[`outcome`], string> = {
     completed: `text-muted`,
     error: `text-danger`,

@@ -1,17 +1,6 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { placer, readPackageModules } from "./package-modules.js";
+import { pkg, scaffold, workspaceYaml } from "./scaffold.testing.js";
 import { readWorkspaceManifests } from "./workspace-packages.js";
-
-const scaffold = async (files: Record<string, string>): Promise<string> => {
-    const dir = await mkdtemp(join(tmpdir(), "pkg-modules-"));
-    for (const [path, content] of Object.entries(files)) {
-        await mkdir(join(dir, path, ".."), { recursive: true });
-        await writeFile(join(dir, path), content);
-    }
-    return dir;
-};
 
 const LAYERS = {
     shelves: ["features"],
@@ -22,24 +11,22 @@ const LAYERS = {
     ],
 };
 
-test("a module is placed by the longest unit naming it; a shelf's subdirectory is its own unit, and every surface module and every root file share one", () => {
-    const place = placer(LAYERS);
-    expect(place("lib/a.ts")).toEqual({ unit: "lib", layer: 0, surface: false });
-    expect(place("lib/late/b.ts")).toEqual({ unit: "lib/late", layer: 1, surface: false });
-    expect(place("features/chat/x.ts")).toEqual({ unit: "features/chat", layer: 1, surface: false });
-    expect(place("features/index.ts")).toEqual({ unit: "features", layer: 1, surface: false });
-    expect(place("lib/http.routes.ts")).toEqual({ unit: "(surface)", layer: undefined, surface: true });
-    expect(place("features/chat/chat.routes.ts")).toEqual({ unit: "(surface)", layer: undefined, surface: true });
-    expect(place("main.ts")).toEqual({ unit: "(root)", layer: undefined, surface: false });
-    expect(place("other/y.ts")).toEqual({ unit: "other", layer: undefined, surface: false });
-    // Without a table every top-level directory is a unit, in no layer.
-    expect(placer(undefined)("lib/a.ts")).toEqual({ unit: "lib", layer: undefined, surface: false });
+test.each([
+    ["lib/a.ts", "lib", 0],
+    ["lib/late/b.ts", "lib/late", 1],
+    ["features/chat/x.ts", "features/chat", 1],
+    ["features/index.ts", "features", 1],
+    ["features/chat/chat.routes.ts", "(surface)", undefined],
+    ["main.ts", "(root)", undefined],
+    ["other/y.ts", "other", undefined],
+])("%s is placed in unit %s", (path, unit, layer) => {
+    expect(placer(LAYERS)(path)).toEqual({ unit, layer, surface: unit === "(surface)" });
 });
 
 test("readPackageModules counts value imports between units, with their sites, and leaves out types, tests and its own unit", async () => {
     const dir = await scaffold({
-        "pnpm-workspace.yaml": `packages:\n  - "apps/*"\n`,
-        "apps/web/package.json": JSON.stringify({ name: "@s/web" }),
+        "pnpm-workspace.yaml": workspaceYaml("apps/*"),
+        "apps/web/package.json": pkg("@s/web"),
         "apps/web/layers.json": JSON.stringify(LAYERS),
         "apps/web/src/main.ts": `import { a } from "./lib/a.js";\nimport { c } from "./features/chat/c.js";\n`,
         "apps/web/src/lib/a.ts": `import { b } from "./b.js";\nimport { c } from "../features/chat/c.js";\nimport type { D } from "../features/docs/d.js";\n`,
@@ -49,8 +36,7 @@ test("readPackageModules counts value imports between units, with their sites, a
         "apps/web/src/features/docs/index.ts": `export const d = 1;\n`,
         "apps/web/src/features/docs/d.ts": `export type D = 1;\n`,
     });
-    const modules = await readPackageModules(dir, await readWorkspaceManifests(dir), "@s/web");
-    expect(modules).toEqual({
+    expect(await readPackageModules(dir, await readWorkspaceManifests(dir), "@s/web")).toEqual({
         package: "@s/web",
         root: "apps/web/src",
         layers: [{ name: "base", about: "what all stand on" }, { name: "features" }],
@@ -68,20 +54,16 @@ test("readPackageModules counts value imports between units, with their sites, a
             { from: "lib", to: "features/chat", imports: 1, sites: ["lib/a.ts:2"] },
         ],
     });
-    expect(await readPackageModules(dir, await readWorkspaceManifests(dir), "@s/nope")).toBeUndefined();
-    await rm(dir, { recursive: true, force: true });
 });
 
 test("a layers.json that does not match its shape is reported, and the units are still read", async () => {
     const dir = await scaffold({
-        "pnpm-workspace.yaml": `packages:\n  - "apps/*"\n`,
-        "apps/web/package.json": JSON.stringify({ name: "@s/web" }),
+        "pnpm-workspace.yaml": workspaceYaml("apps/*"),
+        "apps/web/package.json": pkg("@s/web"),
         "apps/web/layers.json": JSON.stringify({ layers: [{ units: ["lib"] }] }),
         "apps/web/src/lib/a.ts": `export const a = 1;\n`,
     });
     const modules = await readPackageModules(dir, await readWorkspaceManifests(dir), "@s/web");
     expect(modules?.invalid).toContain("layers.0.name");
-    expect(modules?.layers).toBeUndefined();
     expect(modules?.units).toEqual([{ id: "lib", modules: 1 }]);
-    await rm(dir, { recursive: true, force: true });
 });

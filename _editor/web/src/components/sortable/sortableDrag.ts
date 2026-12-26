@@ -46,7 +46,7 @@ export const slotAt = (y: number, middles: readonly number[]): number => {
 };
 
 /** How far to scroll this frame for a pointer at `y` in a frame from `top` to `bottom`: negative up, 0 away from the edges. */
-export const edgeScroll = (y: number, top: number, bottom: number): number => {
+const edgeScroll = (y: number, top: number, bottom: number): number => {
     const depth = (into: number): number => Math.min(1, Math.max(0, (EDGE_PX - into) / EDGE_PX));
     return Math.round((depth(bottom - y) - depth(y - top)) * MAX_SCROLL_PX);
 };

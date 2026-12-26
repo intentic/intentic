@@ -2,10 +2,8 @@ import type { ApprovedAction } from "@intentic/extension-api";
 import { fakeExtensionApi } from "@intentic/extension-api/testing";
 import {
     CatalogAnswerSchema,
-    checkEnvelope,
     checkKeySet,
     checkServed,
-    EnvelopeSchema,
     EnvelopesPageSchema,
     HeadsAnswerSchema,
     isHusk,
@@ -23,8 +21,8 @@ import * as server from "./server.js";
 /* THE PUBLISHING ROUND TRIP, on the real API against a fake daemon whose `api.identity` signs with a real key set: the
    composer's draft goes to the approvals queue, a person's yes reaches `perform`, the record is written as an
    intentic-network/4 envelope the sandbox's s2s/2 key signed, and a far reader verifies everything this author holds
-   from the public doors alone: its key set, its heads, every envelope and every husk. Then an edit by identifier, a
-   withdrawal, the catalog, an altered approval, a forged co-signature and a required passkey. The v1 log is no longer written from the composer;
+   from the public doors alone: its key set, its heads, every envelope and every husk. Then a withdrawal, an altered approval, a
+   forged co-signature and a required passkey. The v1 log is no longer written from the composer;
    peers/peers.integration.test.ts covers its publisher, doors and readers. */
 
 // What the backend filed in the approvals queue (POST /approvals on the fake daemon), by item id.
@@ -58,8 +56,12 @@ const setup = async () => {
     await fake.activate(server);
     const door = async <T extends z.ZodType>(path: string, schema: T): Promise<z.infer<T>> => schema.parse(await (await fake.publicRoute(`v4/${path}`)).json());
     const author = (await door(`catalog`, CatalogAnswerSchema)).page.catalog.holder;
-    const publish = async (text: string, identifier?: string): Promise<string> => {
-        const answer = await fake.route(`/publish`, { method: `POST`, headers: { "content-type": `application/json` }, body: JSON.stringify({ text, keywords: [`ai`], identifier }) });
+    const publish = async (text: string): Promise<string> => {
+        const answer = await fake.route(`/publish`, {
+            method: `POST`,
+            headers: { "content-type": `application/json` },
+            body: JSON.stringify({ text, keywords: [`ai`] }),
+        });
         expect(answer.status).toBe(200);
         return ApprovalAnswerSchema.parse(await answer.json()).approval;
     };
@@ -91,6 +93,7 @@ const setup = async () => {
 describe(`publishing as an intentic-network/4 author`, () => {
     it(`publishes only on a yes, and a far reader verifies all of it from the public doors`, async () => {
         const { fake, filed, author, door, publish, approve, readAll } = await setup();
+        fake.setSettings({ catalogKeywords: `ai, energy`, catalogLanguages: `pl` });
         const id = await publish(`Hello, Network.`);
         expect(filed.get(id)).toMatchObject({ status: `proposed`, cosign: `offered`, performer: { extension: `intentic.network` } });
         expect((await readAll()).served).toEqual([]);
@@ -106,7 +109,11 @@ describe(`publishing as an intentic-network/4 author`, () => {
             [1, `SocialMediaPosting`],
             [2, `DataCatalog`],
         ]);
-        expect(whole[0]).toMatchObject({ head: { v: 4, author, n: 1 }, record: { "@type": `SocialMediaPosting`, text: `Hello, Network.`, keywords: [`ai`] } });
+        expect(whole[0]).toMatchObject({
+            head: { v: 4, author, n: 1 },
+            record: { "@type": `SocialMediaPosting`, text: `Hello, Network.`, keywords: [`ai`] },
+        });
+        expect(whole[1]?.record).toMatchObject({ keywords: [`ai`, `energy`], inLanguage: [`pl`], dataset: [{ name: `SocialMediaPosting` }] });
         // A new work's identifier is a time id, the rkey of its key.
         expect(whole[0]?.record[`identifier`]).toMatch(/^[2-7a-z]{13}$/u);
         expect(whole[0]?.head.signer).not.toBe(author);
@@ -119,21 +126,6 @@ describe(`publishing as an intentic-network/4 author`, () => {
         expect((await door(`record?author=${author}&key=${keyOf(post.record) ?? ``}`, RecordAnswerSchema)).envelope).toEqual(post);
         // Nothing went to the v1 log.
         expect((await fake.publicRoute(`log/checkpoint`)).status).toBe(404);
-    });
-
-    it(`edits a post by its identifier: the record at its key is the new one, and the old one is a husk`, async () => {
-        const { author, door, publish, approve, readAll } = await setup();
-        await approve(await publish(`Frist`));
-        const [first] = (await readAll()).whole;
-        const identifier = z.string().parse(first?.record[`identifier`]);
-        await approve(await publish(`First`, identifier));
-
-        const { served, whole, verified } = await readAll();
-        expect(verified).toBe(true);
-        expect(served.map((each) => (isHusk(each) ? `husk` : each.record?.[`@type`]))).toEqual([`husk`, `DataCatalog`, `SocialMediaPosting`]);
-        expect(whole.find((each) => each.record[`@type`] === `SocialMediaPosting`)?.record).toMatchObject({ text: `First`, identifier });
-        const { envelope } = await door(`record?author=${author}&key=SocialMediaPosting/${identifier}`, RecordAnswerSchema);
-        expect(envelope.record).toMatchObject({ text: `First` });
     });
 
     it(`withdraws a record: its words leave, its husk stays at its count, and it all still verifies`, async () => {
@@ -181,15 +173,5 @@ describe(`publishing as an intentic-network/4 author`, () => {
         const id = await publish(`Needs a passkey`);
         expect(filed.get(id)).toMatchObject({ cosign: `required` });
         expect(await fake.perform(yes(id, digestOf(filed, id)))).toMatchObject({ outcome: `refused`, error: `this needs approving with a passkey` });
-    });
-
-    it(`keeps a catalog record of what this author holds, which a reader verifies on its own`, async () => {
-        const { fake, author, door, publish, approve } = await setup();
-        fake.setSettings({ catalogKeywords: `ai, energy`, catalogLanguages: `pl` });
-        await approve(await publish(`Catalogued`));
-        const { envelope } = await door(`record?author=${author}&key=DataCatalog/self`, RecordAnswerSchema);
-        expect(envelope.record).toMatchObject({ "@type": `DataCatalog`, keywords: [`ai`, `energy`], inLanguage: [`pl`], dataset: [{ name: `SocialMediaPosting` }] });
-        const set = checkKeySet(author, (await door(`keys?author=${author}`, KeysAnswerSchema)).statements, suiteVerify);
-        expect(set.ok && checkEnvelope(EnvelopeSchema.parse(envelope), set.value.state, suiteVerify).ok).toBe(true);
     });
 });

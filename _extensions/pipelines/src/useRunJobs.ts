@@ -17,7 +17,7 @@ const POLL_MS = 45_000;
 const SETTLED_STALE_MS = 60_000;
 
 /** How often this run's jobs are worth re-reading; `false` is a run that has ended, whose graph is final. */
-export const jobsPollMs = (run: PipelineRun | undefined): number | false => (run !== undefined && isPipelineInFlight(run.status) ? POLL_MS : false);
+const jobsPollMs = (run: PipelineRun | undefined): number | false => (run !== undefined && isPipelineInFlight(run.status) ? POLL_MS : false);
 
 // What boardLanded reads of a query cache event, which carries far more.
 interface CacheEvent {
@@ -27,7 +27,7 @@ interface CacheEvent {
 }
 
 /** Whether a query cache event is the board's runs landing fresh: the moment an open in-flight row re-reads its jobs. */
-export const boardLanded = (event: CacheEvent, runsHash: string): boolean =>
+const boardLanded = (event: CacheEvent, runsHash: string): boolean =>
     event.type === `updated` && event.action?.type === `success` && event.query.queryHash === runsHash;
 
 /** A key's cache hash as vue-query files it: a contract key ends in the live active-sandbox ref (sandboxKey), which vue-query

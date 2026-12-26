@@ -44,6 +44,10 @@ const VISITOR_CHAT_INSTALL = `visitor-chat.install`;
 
 export const isVisitorChat = (automation: AutomationSummary): boolean => automation.trigger.kind === `listener` && automation.trigger.provider === `webchat`;
 
+// A one-time wake that has already fired. The daemon switches it off AS it fires, so off-plus-a-moment-in-the-past is
+// the spent state; without this, a reminder delivered and a reminder cancelled are the same grey row.
+export const isSpent = ({ trigger, enabled }: AutomationSummary): boolean => trigger.kind === `once` && !enabled && trigger.at <= Date.now();
+
 export const openVisitorChatInstall = async (automationId: string): Promise<void> => {
     await host().commands.execute(VISITOR_CHAT_INSTALL, automationId);
 };

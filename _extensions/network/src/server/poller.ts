@@ -188,9 +188,13 @@ export const createPoller = (store: NetworkStore, transport: Transport, getSetti
     };
     return {
         refresh(force = false, only?: string, signal?: AbortSignal): Promise<void> {
-            if (running) {return running;}
-            running = once(force, only, signal).finally(() => { running = undefined; });
-            return running;
+            // One read at a time: a press during a read joins it, but a source named on its own (one just added) may not be
+            // among those the running read lists, so it is read right after.
+            if (running && only === undefined) {return running;}
+            const read = (): Promise<void> => once(force, only, signal);
+            const turn = (running === undefined ? read() : running.then(read, read)).finally(() => { if (running === turn) {running = undefined;} });
+            running = turn;
+            return turn;
         },
         // Whether a read is in flight now, as the feed says while its first items arrive.
         reading(): boolean { return running !== undefined; },

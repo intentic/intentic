@@ -48,7 +48,7 @@ import { t } from "./i18n.js";
 // night, what ran and failed. The List shows every trigger kind with its state and controls. Only clock-driven
 // automations have a place on the calendar.
 
-const { automations, loaded, save, setEnabled, remove, run } = useAutomations();
+const { automations, loaded, setEnabled, remove, run } = useAutomations();
 const { standing, stop: stopStanding, ending, open: openStanding } = useStanding();
 const { blocks, mayChange: mayChangeBlocks, keep: keepBlock, lift: liftBlock } = useBlocks();
 // A list that never answered says so in its own place; up here, only one whose last answer still stands.
@@ -91,8 +91,6 @@ const openInstall = (id: string): void => {
         actionError.value = t(`automationsView.visitorChatOff`);
     });
 };
-// The chore pill mid-create, so its pill alone shows the wait.
-const enabling = ref<string | undefined>(undefined);
 // Awaiting a confirmed delete: its whole run history goes too, and nothing restores it.
 const confirmRemoveId = ref<string | undefined>(undefined);
 const search = useRemembered(`automations.query`, ``, `filter`);
@@ -294,27 +292,28 @@ const toggleById = (id: string, enabled: boolean): void => {
     }
 };
 
-// Enablement is its own mutation: a switch changes one fact and never serializes the automation around it.
-const toggle = async (automation: AutomationSummary, enabled: boolean): Promise<void> => {
+// A press on a row: a refusal is said over the page, in the daemon's words where it has any. Answers whether it went through.
+const attempt = async (press: () => Promise<unknown>, refusal: string): Promise<boolean> => {
     actionError.value = undefined;
     try {
-        await setEnabled.mutateAsync({ id: automation.id, enabled });
+        await press();
+        return true;
     } catch (err) {
-        actionError.value = err instanceof Error ? err.message : t(`automationsView.couldntUpdate`);
+        actionError.value = err instanceof Error ? err.message : refusal;
+        return false;
     }
 };
 
+// Enablement is its own mutation: a switch changes one fact and never serializes the automation around it.
+const toggle = (automation: AutomationSummary, enabled: boolean): Promise<boolean> =>
+    attempt(() => setEnabled.mutateAsync({ id: automation.id, enabled }), t(`automationsView.couldntUpdate`));
+
 // Only confirms the fire started; the daemon runs it detached, same as its own cron would, so the outcome shows up
 // later in the run history.
-const runNow = async (automation: AutomationSummary): Promise<void> => {
-    actionError.value = undefined;
+const runNow = (automation: AutomationSummary): Promise<boolean> => {
     // Open the row, so the run appears where the user is already looking instead of behind a disclosure.
     expand(automation.id);
-    try {
-        await run.mutateAsync(automation.id);
-    } catch (err) {
-        actionError.value = err instanceof Error ? err.message : t(`automationsView.couldntRun`);
-    }
+    return attempt(() => run.mutateAsync(automation.id), t(`automationsView.couldntRun`));
 };
 
 // A chore opens as a draft, never creates directly: a recipe can't know which providers are connected, so the
@@ -322,37 +321,16 @@ const runNow = async (automation: AutomationSummary): Promise<void> => {
 
 const removeAutomation = async (): Promise<void> => {
     const id = confirmRemoveId.value;
-    if (id === undefined) {
-        return;
-    }
-    actionError.value = undefined;
-    try {
-        await remove.mutateAsync(id);
+    if (id !== undefined && (await attempt(() => remove.mutateAsync(id), t(`automationsView.couldntRemove`)))) {
         confirmRemoveId.value = undefined;
-    } catch (err) {
-        actionError.value = err instanceof Error ? err.message : t(`automationsView.couldntRemove`);
     }
 };
 
 // A watch stopped or a loop's last round set, from its row: the board's own presses.
-const stopArmed = async (armed: Standing): Promise<void> => {
-    actionError.value = undefined;
-    try {
-        await stopStanding.mutateAsync(armed);
-    } catch (err) {
-        actionError.value = err instanceof Error ? err.message : t(`standing.couldntStop`);
-    }
-};
+const stopArmed = (armed: Standing): Promise<boolean> => attempt(() => stopStanding.mutateAsync(armed), t(`standing.couldntStop`));
 
 // A block ended or kept, from its row.
-const changeBlock = async (change: () => Promise<unknown>): Promise<void> => {
-    actionError.value = undefined;
-    try {
-        await change();
-    } catch (err) {
-        actionError.value = err instanceof Error ? err.message : t(`blocked.couldntChange`);
-    }
-};
+const changeBlock = (change: () => Promise<unknown>): Promise<boolean> => attempt(change, t(`blocked.couldntChange`));
 
 const toggleDetail = (id: string): void => {
     if (expanded.value.has(id)) {
@@ -412,7 +390,7 @@ const toggleDetail = (id: string): void => {
                             :listener-sources="listenerSources"
                             :templates="offered"
                             expanded
-                            :busy="save.isPending.value || setEnabled.isPending.value || run.isPending.value"
+                            :busy="setEnabled.isPending.value || run.isPending.value"
                             @toggle="toggle(openedAutomation, $event)"
                             @expand="openedId = undefined"
                             @remove="confirmRemoveId = openedAutomation.id"
@@ -486,7 +464,7 @@ const toggleDetail = (id: string): void => {
                     <AutomationCalendar
                         v-if="lens === `calendar`"
                         :automations="inShelf"
-                        :busy="save.isPending.value || setEnabled.isPending.value || run.isPending.value"
+                        :busy="setEnabled.isPending.value || run.isPending.value"
                         :draft="createOpen ? createAt : undefined"
                         @create="createAtSlot"
                         @open="openFromCalendar"
@@ -546,7 +524,7 @@ const toggleDetail = (id: string): void => {
                                 :listener-sources="listenerSources"
                                 :templates="offered"
                                 :expanded="expanded.has(automation.id)"
-                                :busy="save.isPending.value || setEnabled.isPending.value || run.isPending.value"
+                                :busy="setEnabled.isPending.value || run.isPending.value"
                                 @toggle="toggle(automation, $event)"
                                 @expand="toggleDetail(automation.id)"
                                 @remove="confirmRemoveId = automation.id"

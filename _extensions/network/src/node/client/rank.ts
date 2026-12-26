@@ -1,4 +1,4 @@
-import { type AuthorHeads, clipHeads, coverageOf, HeadsAnswerSchema, type KeyHead, type KeySetState, rankHolders, type Weight } from "@intentic/network-protocol";
+import { type AuthorHeads, clipHeads, coverageOf, HeadsAnswerSchema, type KeyHead, type KeySetState, rankHolders } from "@intentic/network-protocol";
 import type { HolderView } from "../../wire.js";
 import { type Holder, readDoor } from "../authors.js";
 import { type Candidate, type RankDeps, spotCheckClaim } from "./holders.js";
@@ -9,9 +9,7 @@ import { type Candidate, type RankDeps, spotCheckClaim } from "./holders.js";
    this node holds the envelope (or husk) at it, verified, the counts a spot check fetched included (the protocol SPEC.md,
    "Trust a max only once shown"). A claimed max is a number anyone can write, so no holder's claim raises it, and a
    holder is measured against the shown max or the counts it says it holds, never a higher max it merely names.
-   Coverage counts every envelope as one unless a `weight` is given (heads.ts Weight: what a range of counts is worth,
-   the same for every holder); nothing passes one yet. What the heads doors answered is handed on, so the read does not
-   ask them again. */
+   What the heads doors answered is handed on, so the read does not ask them again. */
 
 const SPOT_CHECKED_HOLDERS = 3;
 
@@ -28,7 +26,7 @@ const EMPTY = (author: string): AuthorHeads => ({ author, keys: [] });
 
 // A claim with each key's max cut to what was shown of that key, or to the last count the claim says it holds when that
 // is higher: the counts it holds stay, a max it only names goes.
-export const shownOnly = (claim: AuthorHeads, shown: AuthorHeads): AuthorHeads => {
+const shownOnly = (claim: AuthorHeads, shown: AuthorHeads): AuthorHeads => {
     const maxima = new Map(shown.keys.map((head) => [head.key, head.max]));
     return {
         author: claim.author,
@@ -55,7 +53,7 @@ const claimsOf = async (deps: RankDeps, author: string, state: KeySetState, cand
     return { claims, heads };
 };
 
-export const rankForRead = async (deps: RankDeps, author: string, state: KeySetState, candidates: readonly Candidate[], signal: AbortSignal, weight?: Weight): Promise<Ranked> => {
+export const rankForRead = async (deps: RankDeps, author: string, state: KeySetState, candidates: readonly Candidate[], signal: AbortSignal): Promise<Ranked> => {
     const { claims, heads } = await claimsOf(deps, author, state, candidates, signal);
     const checked = new Map<string, readonly number[]>();
     for (const candidate of candidates.filter((each) => each.claimed !== undefined).slice(0, SPOT_CHECKED_HOLDERS)) {
@@ -73,13 +71,12 @@ export const rankForRead = async (deps: RankDeps, author: string, state: KeySetS
         candidates.map((candidate) => ({ holder: candidate.holder.url, heads: [claimOf(candidate.holder.url)], candidate })),
         known,
         [author],
-        weight,
     );
     // Failed holders last, then those that did not answer; the rest by coverage as ranked.
     const tier = (url: string): number => (failed.has(url) ? 2 : claims.has(url) ? 0 : 1);
     const order = ranked.toSorted((a, b) => tier(a.holder) - tier(b.holder));
     const views = order.map(({ candidate, holder }): HolderView => {
-        const coverage = coverageOf([claimOf(holder)], known, [author], weight);
+        const coverage = coverageOf([claimOf(holder)], known, [author]);
         const missed = checked.get(holder);
         const view: HolderView = { url: holder, role: candidate.role, held: coverage.held, known: coverage.known, answered: claims.has(holder), used: false };
         const withVia = candidate.via === undefined ? view : { ...view, via: candidate.via };

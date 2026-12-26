@@ -27,8 +27,8 @@ import {
 } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import { z } from "zod";
-import { branchFixes, branchKey, fixesByRun, ownerStepOf, pushOf } from "./fixes/ciFixes";
-import { arrivesOpen, openFailures, releaseFailures, supersededBy } from "./ciStreaks";
+import { branchFixes, fixesByRun, ownerStepOf, pushOf } from "./fixes/ciFixes";
+import { arrivesOpen, branchKey, openFailures, releaseFailures, supersededBy } from "./ciStreaks";
 import { useCiFixes } from "./fixes/useCiFixes";
 import { useVerdictRefresh } from "./fixes/useRunVerdict";
 import { useFailureHistory } from "./useFailureHistory";
@@ -106,14 +106,14 @@ const { recurring } = useFailureHistory(scopedRuns);
 const recurringByBranch = computed(() => {
     const map = new Map<string, Map<string, number>>();
     for (const item of recurring.value) {
-        const key = `${item.repo}\n${item.branch}`;
+        const key = branchKey(item);
         const jobs = map.get(key) ?? new Map<string, number>();
         jobs.set(item.job, item.runs);
         map.set(key, jobs);
     }
     return map;
 });
-const recurringFor = (run: PipelineRun): ReadonlyMap<string, number> => recurringByBranch.value.get(`${run.repo}\n${run.branch}`) ?? new Map();
+const recurringFor = (run: PipelineRun): ReadonlyMap<string, number> => recurringByBranch.value.get(branchKey(run)) ?? new Map();
 
 // Which failed rows still carry an open problem, so only one gets a primary 'Fix with agent' per breakage: a branch's head
 // commit's failures, and each release workflow's newest failure (ciStreaks.ts, releaseFailures). Read off every run, not
@@ -135,7 +135,7 @@ const mainFailures = computed(() => mainFailuresOf(failures.value, agents.value,
 const mainFailuresOfRepo = (repo: string) => mainFailures.value.filter((view) => view.failure.repo === repo);
 // Branches whose banner holds the fix (leadsRows): its press or its working agent is the breakage's one fix control, so
 // the rows under it offer none of their own.
-const bannerBranches = computed(() => new Set(mainFailures.value.filter(leadsRows).map((view) => `${view.failure.repo}\n${view.failure.branch}`)));
+const bannerBranches = computed(() => new Set(mainFailures.value.filter(leadsRows).map((view) => branchKey(view.failure))));
 // Branch's fix, for rows with none of their own; stops the newest failed row offering a second agent.
 const fixByBranch = computed(() => branchFixes(fixByRun.value));
 // A row with its own agent never also carries the branch pointer to itself, and only a failed row carries it at all: it
@@ -183,7 +183,7 @@ const rowProps = (run: PipelineRun, covered = false) => ({
     ownerStep: ownerStepOf(fixByRun.value.get(run), ownerSteps.value),
     pushed: pushOf(fixByRun.value.get(run), pushes.value) !== undefined,
     branchFix: branchFixFor(run),
-    ledByBanner: bannerBranches.value.has(`${run.repo}\n${run.branch}`),
+    ledByBanner: bannerBranches.value.has(branchKey(run)),
 });
 
 // One link per repo, pointed at its pipeline list, not the vendor's front door or the project page. Completes a ladder:
@@ -192,27 +192,14 @@ const ciUrl = (repo: CiRepo): string => (repo.host === `github` ? `${repo.url}/a
 
 // Summary counts, worst first; `passed` renders even at zero, or a fully quiet board reads as broken rather than quiet.
 const counts = computed<TallyItem[]>(() => {
-    const c = { queued: 0, running: 0, success: 0, failed: 0, other: 0 };
-    for (const run of scopedRuns.value) {
-        if (run.status === `queued`) {
-            c.queued++;
-        } else if (run.status === `running`) {
-            c.running++;
-        } else if (run.status === `success`) {
-            c.success++;
-        } else if (run.status === `failed`) {
-            c.failed++;
-        } else {
-            c.other++;
-        }
-    }
+    const count = (...statuses: PipelineRun["status"][]): number => scopedRuns.value.filter((run) => statuses.includes(run.status)).length;
     return [
-        { label: `failed`, value: c.failed, variant: `danger` },
-        { label: `running`, value: c.running, variant: `info` },
+        { label: `failed`, value: count(`failed`), variant: `danger` },
+        { label: `running`, value: count(`running`), variant: `info` },
         // Kept separate from `running`: '4 running' must never silently include queued work. Zero shows no chip.
-        { label: `queued`, value: c.queued, variant: `neutral` },
-        { label: `passed`, value: c.success, variant: `success`, always: true },
-        { label: `other`, value: c.other, variant: `neutral` },
+        { label: `queued`, value: count(`queued`), variant: `neutral` },
+        { label: `passed`, value: count(`success`), variant: `success`, always: true },
+        { label: `other`, value: count(`canceled`, `skipped`), variant: `neutral` },
     ];
 });
 

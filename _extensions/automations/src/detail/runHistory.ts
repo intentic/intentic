@@ -1,8 +1,21 @@
 import type { AutomationRun } from "@intentic/sandbox-contract/schemas/automations";
+import { t } from "../i18n.js";
 
 // The run ledger as somebody reads it: a run that ended the same way for the same reason as the one before it is the
 // same news, so consecutive repeats are one entry with a count. Twelve nights of "guard found nothing", or one error
 // five times over, would otherwise push everything else out of view.
+
+/** How a run ended, in a word, on the row and in its history. */
+export const outcomeVerb = (outcome: AutomationRun[`outcome`]): string =>
+    ({
+        completed: t(`automationRow.outcome.ran`),
+        error: t(`automationRow.outcome.failed`),
+        skipped: t(`automationRow.outcome.skipped`),
+        // Not "failed": the sandbox restarted under it before the run reached its own outcome.
+        interrupted: t(`automationRow.outcome.cutOff`),
+        // Not "failed" either: refused for a spent allowance, and moved on or booked again by the sandbox itself.
+        carried: t(`automationRow.outcome.carriedOn`),
+    })[outcome];
 
 export interface RunEntry {
     readonly outcome: AutomationRun[`outcome`];

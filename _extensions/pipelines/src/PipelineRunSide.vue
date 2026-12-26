@@ -21,7 +21,7 @@ const { runs, repos } = usePipelines();
 const runRef = computed(() => runRefOf(input));
 const run = computed(() => (runRef.value === undefined ? undefined : runOf({ runs: runs.value, repos: repos.value }, runRef.value)));
 const repo = computed(() => repos.value.find((entry) => entry.repo === runRef.value?.repo));
-const page = computed(() => (runRef.value === undefined ? undefined : forgeRunUrl(runRef.value, run.value, repo.value)));
+const page = computed(() => (runRef.value === undefined ? undefined : forgeRunUrl(runRef.value.runId, run.value, repo.value)));
 
 // The same job list and read the board's row makes, so the two never disagree and share one cache entry.
 const { jobs, isLoading: jobsLoading } = useRunJobs(run);

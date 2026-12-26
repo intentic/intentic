@@ -38,15 +38,18 @@ const LANES: readonly FleetLane[] = [`attention`, `active`, `finished`];
 export const switchableCopies = (fleet: readonly FleetAgent[]): FleetAgent[] =>
     fleet.filter((agent) => agent.branch !== undefined && agent.sandboxId === undefined);
 
-/** Whether a copy answers a typed query: every word of it somewhere in the title or branch, case aside. */
-export const copyMatches = (agent: Pick<FleetAgent, "title" | "branch">, query: string): boolean => {
-    const words = query
+/** Whether `text` holds every word of a typed query, case aside. */
+const holdsWords = (text: string, query: string): boolean => {
+    const held = text.toLowerCase();
+    return query
         .toLowerCase()
         .split(/\s+/u)
-        .filter((word) => word !== ``);
-    const haystack = `${agent.title ?? ``} ${agent.branch ?? ``}`.toLowerCase();
-    return words.every((word) => haystack.includes(word));
+        .every((word) => held.includes(word));
 };
+
+/** Whether a copy answers a typed query: every word of it somewhere in the title or branch. */
+export const copyMatches = (agent: Pick<FleetAgent, "title" | "branch">, query: string): boolean =>
+    holdsWords(`${agent.title ?? ``} ${agent.branch ?? ``}`, query);
 
 const byLatest =
     (at: (agent: FleetAgent) => number) =>
@@ -147,26 +150,15 @@ export const branchChoices = (repo: string, listing: Listing, mainBranch?: strin
     const current = listing.branches.find((branch) => branch.current)?.name;
     const offered = (name: string): boolean => !name.startsWith(AGENT_BRANCH_PREFIX) && name !== current && name !== mainBranch && name !== `HEAD`;
     const locals = new Set(listing.branches.map((branch) => branch.name));
-    const choices: BranchChoice[] = listing.branches.filter((branch) => offered(branch.name)).map((branch) => ({ repo, branch: branch.name, at: branch.at }));
+    const here = listing.branches
+        .filter((branch) => offered(branch.name))
+        .map((branch): BranchChoice => ({ repo, branch: branch.name, at: branch.at }));
     // A remote-only branch is offered from `origin` alone: the daemon makes the local branch from origin's tip when it is
     // first viewed or started from (its branch-checkouts.ts), and a branch only another remote holds has none to make.
-    const remoteOnly = new Map<string, BranchChoice>();
-    for (const seen of listing.remotes) {
-        if (seen.remote === STARTABLE_REMOTE && offered(seen.branch) && !locals.has(seen.branch) && !remoteOnly.has(seen.branch)) {
-            remoteOnly.set(seen.branch, { repo, branch: seen.branch, at: seen.at, remote: seen.remote });
-        }
-    }
-    return [...choices, ...remoteOnly.values()].toSorted((a, b) => b.at - a.at || (a.branch < b.branch ? -1 : a.branch > b.branch ? 1 : 0));
-};
-
-/** Whether a branch answers a typed query: every word of it somewhere in its name or its repository's. */
-const branchMatches = (choice: Pick<BranchChoice, "repo" | "branch">, query: string): boolean => {
-    const words = query
-        .toLowerCase()
-        .split(/\s+/u)
-        .filter((word) => word !== ``);
-    const haystack = `${choice.repo} ${choice.branch}`.toLowerCase();
-    return words.every((word) => haystack.includes(word));
+    const remoteOnly = listing.remotes
+        .filter((seen) => seen.remote === STARTABLE_REMOTE && offered(seen.branch) && !locals.has(seen.branch))
+        .map((seen): BranchChoice => ({ repo, branch: seen.branch, at: seen.at, remote: seen.remote }));
+    return [...here, ...remoteOnly].toSorted((a, b) => b.at - a.at || (a.branch < b.branch ? -1 : a.branch > b.branch ? 1 : 0));
 };
 
 /** The branches grouped by repository in the order given, each folded to its newest few unless searched or unfolded. */
@@ -176,13 +168,17 @@ export const branchGroups = (
         current,
         query = ``,
         unfolded = new Set(),
-    }: { readonly current: { readonly repo: string; readonly branch: string } | undefined; readonly query?: string; readonly unfolded?: ReadonlySet<string> },
+    }: {
+        readonly current: { readonly repo: string; readonly branch: string } | undefined;
+        readonly query?: string;
+        readonly unfolded?: ReadonlySet<string>;
+    },
 ): BranchGroup[] => {
     const searching = query.trim() !== ``;
     const repos = [...new Set(choices.map((choice) => choice.repo))];
     return repos
         .map((repo): BranchGroup => {
-            const branches = choices.filter((choice) => choice.repo === repo && (!searching || branchMatches(choice, query)));
+            const branches = choices.filter((choice) => choice.repo === repo && (!searching || holdsWords(`${repo} ${choice.branch}`, query)));
             if (searching || unfolded.has(repo)) {
                 return { repo, branches, hidden: 0 };
             }

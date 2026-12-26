@@ -5,7 +5,6 @@ import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { TXT_MISSING_CODES, type TxtAnswer } from "@intentic/sandbox-contract/s2s";
-import { TIMEOUT_MS } from "../server/transport.js";
 
 /* ONLY PUBLIC HOSTS. Every address this extension reads that came out of network data (another sandbox's address, a
    witness or guide answer, a PDS endpoint in a DID document, a `did:web` host, a handle's or a NIP-05 domain's
@@ -16,8 +15,11 @@ import { TIMEOUT_MS } from "../server/transport.js";
    rebinding) is refused at the connect. So a stranger's document cannot point this sandbox at its own network. The dev
    switch the s2s suites run with (`S2S_PRIVATE_HOSTS=1`) lifts it, and lets plain http through, for local tests. */
 
+// The longest one read of another host may take.
+export const TIMEOUT_MS = 15_000;
+
 const LOCAL_SUFFIXES = [`.local`, `.internal`, `.lan`, `.home.arpa`, `.localhost`];
-// The gap between two reads of one host, as the poller keeps (transport.ts).
+// The gap between two reads of one host.
 const POLITE_GAP_MS = 1000;
 // The longest a name lookup (an address, a TXT record) is waited for.
 const DNS_TIMEOUT_MS = 5000;
@@ -90,9 +92,6 @@ const isPublicAddress = (address: string): boolean => {
     return !NOT_PUBLIC.check(bare, `ipv6`);
 };
 
-// Whether an IPv4 or IPv6 address is one this sandbox must not be pointed at.
-export const privateAddress = (address: string): boolean => !isPublicAddress(address);
-
 // `work`, or a rejection once `signal` ends: a lookup the resolver cannot cancel is no longer waited for.
 const within = <T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> => {
     signal.throwIfAborted();
@@ -114,13 +113,13 @@ export const hostProblem = async (host: string, signal?: AbortSignal): Promise<s
     }
     const name = host.replace(/:\d+$/u, ``).toLowerCase();
     if (isIP(name) !== 0) {
-        return privateAddress(name) ? `${host} is a private address` : undefined;
+        return isPublicAddress(name) ? undefined : `${host} is a private address`;
     }
     if (!name.includes(`.`) || name === `localhost` || LOCAL_SUFFIXES.some((suffix) => name.endsWith(suffix))) {
         return `${host} is not a public host`;
     }
     const addresses = await within(() => lookup(name, { all: true, verbatim: true }), boundedBy(signal));
-    return addresses.some((entry) => privateAddress(entry.address)) ? `${host} resolves to a private address` : undefined;
+    return addresses.every((entry) => isPublicAddress(entry.address)) ? undefined : `${host} resolves to a private address`;
 };
 
 // A name's TXT records, told apart from a name that has none and a lookup that failed (or ran past its time).
@@ -273,6 +272,30 @@ const readBoundedBytes = async (response: Response, limit: number): Promise<Uint
     return new Uint8Array(Buffer.concat(chunks));
 };
 
+// The same as text.
+export const readBounded = async (response: Response, limit: number): Promise<string> => Buffer.from(await readBoundedBytes(response, limit)).toString(`utf8`);
+
+// Holds each read of a host until the gap since the last one has passed, or the read is stopped.
+export const politeGap = (gapMs = POLITE_GAP_MS) => {
+    const nextHost = new Map<string, number>();
+    return async (host: string, signal: AbortSignal): Promise<void> => {
+        const now = Date.now();
+        const next = Math.max(now, nextHost.get(host) ?? 0);
+        nextHost.set(host, next + gapMs);
+        if (nextHost.size > 1024) {
+            for (const [key, time] of nextHost) {
+                if (time < now) {
+                    nextHost.delete(key);
+                }
+            }
+        }
+        if (next > now) {
+            await delay(next - now, undefined, { signal });
+        }
+        signal.throwIfAborted();
+    };
+};
+
 export interface GuardedRequest {
     // The media types asked for (`application/json`, `application/vnd.ipld.car`).
     readonly accept: string;
@@ -296,24 +319,8 @@ export interface GuardOptions {
     readonly gapMs?: number;
 }
 
-export const createGuardedGet = ({ fetcher = createPublicFetch(), hostCheck = hostProblem, gapMs = POLITE_GAP_MS }: GuardOptions = {}): GuardedGet => {
-    const nextHost = new Map<string, number>();
-    const polite = async (host: string, signal: AbortSignal): Promise<void> => {
-        const now = Date.now();
-        const next = Math.max(now, nextHost.get(host) ?? 0);
-        nextHost.set(host, next + gapMs);
-        if (nextHost.size > 1024) {
-            for (const [key, time] of nextHost) {
-                if (time < now) {
-                    nextHost.delete(key);
-                }
-            }
-        }
-        if (next > now) {
-            await delay(next - now, undefined, { signal });
-        }
-        signal.throwIfAborted();
-    };
+export const createGuardedGet = ({ fetcher = createPublicFetch(), hostCheck = hostProblem, gapMs }: GuardOptions = {}): GuardedGet => {
+    const polite = politeGap(gapMs);
     return async (address, { accept, limit, signal }) => {
         const url = new URL(address);
         if (url.protocol !== `https:` && !(privateHostsAllowed() && url.protocol === `http:`)) {

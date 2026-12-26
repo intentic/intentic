@@ -1,3 +1,4 @@
+import { escapeRegExp } from "@intentic/base/escape";
 import type { RunSettled } from "@intentic/extension-api";
 import { isCiFixConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { CI_OWNER_STEP_MARK, CI_PUSHED_MARK, type CiFixPush, type CiOwnerStep } from "@intentic/sandbox-contract/schemas/ci";
@@ -50,14 +51,12 @@ export const ownerStepOf = (closing: string): string | undefined => {
 const UNREACHABLE = /"([^"\s]{1,128})" is not connected right now/gu;
 
 /** Every computer `text` says is not connected, by the key the door named it by. */
-export const unreachableIn = (text: string): string[] => [...text.matchAll(UNREACHABLE)].flatMap(([, key]) => (key === undefined ? [] : [key]));
-
-const REGEX_SPECIAL = /[.*+?^${}()|[\]\\]/gu;
+const unreachableIn = (text: string): string[] => [...text.matchAll(UNREACHABLE)].flatMap(([, key]) => (key === undefined ? [] : [key]));
 
 /** Whether `text` names the computer `key` as a word of its own, in any case: "on jurek," names jurek, and neither
  *  "jurek::wsl:Ubuntu" (a distro on it, another connection) nor "progress" (rog) does. */
-export const namesComputer = (text: string, key: string): boolean =>
-    new RegExp(`(?<![\\w.-])${key.replace(REGEX_SPECIAL, "\\$&")}(?![\\w-]|::)`, "iu").test(text);
+const namesComputer = (text: string, key: string): boolean =>
+    new RegExp(`(?<![\\w.-])${escapeRegExp(key)}(?![\\w-]|::)`, "iu").test(text);
 
 // Every word a turn's rows hold: what was said, and what each call answered, a delegation's own calls included.
 type Call = NonNullable<TranscriptRow["tools"]>[number];

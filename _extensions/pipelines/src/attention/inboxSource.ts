@@ -1,7 +1,7 @@
-import type { InboxFinding, InboxFixPress, InboxMove, InboxSeverity, InboxSource } from "@intentic/extension-api";
+import type { InboxFinding, InboxFixPress, InboxMove, InboxSource } from "@intentic/extension-api";
 import { ciFixTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
-import type { Breakage } from "./attention";
-import { ciBreakages, refreshCiAttention } from "./ciAttention";
+import { type Breakage, toneOf } from "./attention";
+import { ciBreakages, moveWords, refreshCiAttention } from "./ciAttention";
 import { ciRunsQuery } from "../ciRunsQuery";
 import { stanceSaid } from "../fixes/fixChip";
 import { when } from "../fixes/when";
@@ -16,28 +16,10 @@ import { startCiFix } from "../usePipelines";
    window, the board on its repository. Its press is the board's Fix, on that run. */
 
 // A repository's stuck queue stands beside whatever fails on the branch its newest run is of.
-export const breakageId = ({ repo, branch, kind }: Pick<Breakage, `repo` | `branch`> & { readonly kind?: Breakage[`kind`] }): string =>
+const breakageId = ({ repo, branch, kind }: Breakage): string =>
     kind === `no-runner` ? `${repo}\n${kind}` : `${repo}\n${branch}`;
 
 const moveOf = (breakage: Breakage): InboxMove => (breakage.kind !== `handled` ? `you` : breakage.agent === undefined ? `others` : `agent`);
-
-// The tile's tone per row: danger for what is broken with nobody on it, a warning for a step or a stall the reader carries
-// and for a breakage an agent is still fixing, the resting tone for a review, an answer or a push.
-const severityOf = (breakage: Breakage): InboxSeverity => {
-    switch (breakage.kind) {
-        case `unowned`:
-        case `handed-back`:
-            return `danger`;
-        case `outside`:
-        case `stalled`:
-        case `runners`:
-        case `no-runner`:
-        case `handled`:
-            return `warning`;
-        default:
-            return `info`;
-    }
-};
 
 const titleOf = (breakage: Breakage): string => {
     if (breakage.kind === `no-runner`) {
@@ -57,10 +39,7 @@ const owesOf = (breakage: Breakage): string | undefined => {
     if (breakage.kind === `handled`) {
         return breakage.rerunAt === undefined ? undefined : t(`attention.runnersRerun`, { when: when(breakage.rerunAt) });
     }
-    if (breakage.kind === `outside` && breakage.step !== undefined) {
-        return breakage.step;
-    }
-    return breakage.kind === `push` && breakage.release ? t(`attention.releaseAgain`) : t(`attention.${breakage.kind}`);
+    return breakage.kind === `outside` && breakage.step !== undefined ? breakage.step : moveWords(breakage);
 };
 
 export const findingOf = (breakage: Breakage): InboxFinding => {
@@ -74,7 +53,7 @@ export const findingOf = (breakage: Breakage): InboxFinding => {
         ref: breakage.run?.title,
         move: moveOf(breakage),
         owes: owesOf(breakage),
-        severity: severityOf(breakage),
+        severity: toneOf(breakage),
         since: breakage.since,
         agent: breakage.agent === undefined || stance === undefined ? undefined : { conversationId: breakage.agent.id, stance: stance.kind, label: stance.label, hint: stance.hint },
         fix: offered

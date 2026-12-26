@@ -7,13 +7,8 @@ import { isPipelineInFlight, type PipelineRun } from "@intentic/sandbox-contract
 export interface FailureStreak {
     readonly repo: string;
     readonly branch: string;
-    // The commit at the head of the branch: the one that is broken now.
-    readonly sha: string;
     // When the branch STARTED failing: the oldest failure in the unbroken run of failed commits at the head.
     readonly since: number;
-    // For the tooltip: commits in a row that failed, and how many runs failed across them.
-    readonly commits: number;
-    readonly runs: number;
 }
 
 // Only failed/success count as verdicts; canceled, skipped and running can't start or break a streak. A commit with no
@@ -22,7 +17,7 @@ export interface FailureStreak {
 // recovered (and the failures behind it superseded) while the push's real CI is still deciding. A failure on it stands.
 const isTerminal = (run: PipelineRun): boolean => run.status === `failed` || run.status === `success`;
 
-const branchKey = (run: PipelineRun): string => `${run.repo}\n${run.branch}`;
+export const branchKey = (run: Pick<PipelineRun, "repo" | "branch">): string => `${run.repo}\n${run.branch}`;
 
 // A semver-looking tag (v1.2.3, ...): workflow_dispatch runs from a release tag carry the tag as head_branch, not the
 // real branch. Excluded from auto-open, or stale release runs bury the board, and from the failing branches: a tag never
@@ -30,37 +25,32 @@ const branchKey = (run: PipelineRun): string => `${run.repo}\n${run.branch}`;
 // 2026-11-12). A release's failures are their own reading (releaseFailures).
 export const isTagRef = (branch: string): boolean => /^v\d+\.\d+\.\d+/.test(branch);
 
+// The workflow a run belongs to: GitHub's workflow name, or `ci` where a commit runs one pipeline (GitLab) and the run
+// names none.
+export const workflowOf = (workflow: string | undefined): string => workflow || `ci`;
+
 // One commit's verdict on one branch: what every derivation below walks.
 interface BranchCommit {
-    readonly sha: string;
-    // Its terminal runs, newest first. Never empty.
-    readonly runs: readonly PipelineRun[];
+    // Its newest terminal run.
     readonly newest: PipelineRun;
     // The failed ones. Empty ⇒ the commit passed.
     readonly failed: readonly PipelineRun[];
 }
 
-const commitOf = (sha: string, group: readonly PipelineRun[]): BranchCommit | undefined => {
+const commitOf = (group: readonly PipelineRun[]): BranchCommit | undefined => {
     const runs = group.toSorted((a, b) => b.createdAt - a.createdAt);
     const [newest] = runs;
-    return newest === undefined ? undefined : { sha, runs, newest, failed: runs.filter((run) => run.status === `failed`) };
+    return newest === undefined ? undefined : { newest, failed: runs.filter((run) => run.status === `failed`) };
 };
 
 // Each branch's commits, newest first, ordered by their newest run: the closest proxy to push order this data has
 // (commit parentage isn't known).
 const commitsByBranch = (runs: readonly PipelineRun[]): BranchCommit[][] => {
     const undecided = new Set(runs.filter((run) => isPipelineInFlight(run.status)).map((run) => `${branchKey(run)}\n${run.sha}`));
-    const byBranch = new Map<string, Map<string, PipelineRun[]>>();
-    for (const run of runs.filter(isTerminal)) {
-        const key = branchKey(run);
-        const commits = byBranch.get(key) ?? new Map<string, PipelineRun[]>();
-        byBranch.set(key, commits);
-        commits.set(run.sha, [...(commits.get(run.sha) ?? []), run]);
-    }
-    return [...byBranch.values()].map((commits) =>
-        [...commits.entries()]
+    return [...Map.groupBy(runs.filter(isTerminal), branchKey).values()].map((branch) =>
+        [...Map.groupBy(branch, (run) => run.sha).entries()]
             .flatMap(([sha, group]) => {
-                const commit = commitOf(sha, group);
+                const commit = commitOf(group);
                 if (commit === undefined || (commit.failed.length === 0 && undecided.has(`${branchKey(commit.newest)}\n${sha}`))) {
                     return [];
                 }
@@ -89,16 +79,8 @@ export const failureStreaks = (runs: readonly PipelineRun[]): FailureStreak[] =>
             continue;
         }
         // Runs back to the last passing commit, or the window's oldest run; never looks newer than it is.
-        const broken = brokenOf(commits);
-        const failed = broken.flatMap((commit) => [...commit.failed]);
-        streaks.push({
-            repo: head.newest.repo,
-            branch: head.newest.branch,
-            sha: head.sha,
-            since: Math.min(...failed.map((run) => run.createdAt)),
-            commits: broken.length,
-            runs: failed.length,
-        });
+        const since = Math.min(...brokenOf(commits).flatMap((commit) => commit.failed.map((run) => run.createdAt)));
+        streaks.push({ repo: head.newest.repo, branch: head.newest.branch, since });
     }
     // Newest breakage first: if the rail ever names one branch, it should name the one that just broke.
     return streaks.toSorted((a, b) => b.since - a.since);

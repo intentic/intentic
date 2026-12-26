@@ -16,7 +16,7 @@ import {
 import type { SandboxIdentityV2 } from "@intentic/sandbox-contract/schemas/s2s";
 import type { z } from "zod";
 import { mergeKeySet } from "./key-sets.js";
-import type { NodeNet } from "./node-net.js";
+import type { PeerNet } from "../peers/net.js";
 import type { NodeStore } from "./node-store.js";
 import { v2Of } from "./self.js";
 import { suiteVerify } from "./suite-verify.js";
@@ -30,7 +30,7 @@ import { suiteVerify } from "./suite-verify.js";
    - the author's own node (every locator proven here);
    - the shelters its `Person/self` lists, as this node holds that record;
    - any further holders the caller knows of.
-   Every read goes through NodeNet, behind the public-host guard. */
+   Every read goes through PeerNet, behind the public-host guard. */
 
 export const PERSON_KEY = recordKey(`Person`, SELF);
 const KEY_SET_HOLDERS_MAX = 4;
@@ -72,7 +72,7 @@ export const doorAt = (holder: Holder, door: string, query: Readonly<Record<stri
 };
 
 // One door read at a holder: its body parsed, or why not in words.
-export const readDoor = async <T extends z.ZodType>(net: Pick<NodeNet, `get`>, holder: Holder, door: string, query: Readonly<Record<string, string | number | undefined>>, schema: T, signal: AbortSignal): Promise<Verdict<z.infer<T>>> => {
+export const readDoor = async <T extends z.ZodType>(net: Pick<PeerNet, `get`>, holder: Holder, door: string, query: Readonly<Record<string, string | number | undefined>>, schema: T, signal: AbortSignal): Promise<Verdict<z.infer<T>>> => {
     const answer = await net.get(holder.host, doorAt(holder, door, query), signal).catch((error: Error) => error);
     if (answer instanceof Error) {
         return fail(`${holder.url} did not answer: ${answer.message}`);
@@ -86,12 +86,12 @@ export const readDoor = async <T extends z.ZodType>(net: Pick<NodeNet, `get`>, h
 
 export interface AuthorsDeps {
     readonly store: NodeStore;
-    readonly net: Pick<NodeNet, `get` | `resolve`>;
+    readonly net: Pick<PeerNet, `get` | `resolve`>;
     readonly now: () => number;
 }
 
 // Every statement of an author's set one holder serves, page after page, or why not.
-export const keysAt = async (deps: { readonly net: Pick<NodeNet, `get`> }, holder: Holder, author: string, signal: AbortSignal): Promise<Verdict<KeyStatement[]>> => {
+export const keysAt = async (deps: { readonly net: Pick<PeerNet, `get`> }, holder: Holder, author: string, signal: AbortSignal): Promise<Verdict<KeyStatement[]>> => {
     const statements: KeyStatement[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < KEY_PAGES_MAX; page++) {
@@ -176,21 +176,19 @@ export const resolveLocator = async (deps: AuthorsDeps, address: string, signal:
     return pass({ author, address: resolved.address, host: resolved.host, document, set: set.value });
 };
 
-// Where to read an author: its own node, its shelters, then the extra holders given; each once.
-export const holdersOf = (store: NodeStore, author: string, extra: readonly Holder[] = []): Holder[] => {
+// The shelters an author's `Person/self` lists, as this node holds it, first preferred.
+export const shelterHolders = (store: Pick<NodeStore, `currentRecord`>, author: string): Holder[] => {
     const person = store.currentRecord(author, PERSON_KEY);
-    const shelters = person === undefined ? [] : sheltersOf(person.record).flatMap((url) => holderOfUrl(url) ?? []);
-    const seen = new Set<string>();
-    return [...store.locators(author).map(holderAt), ...shelters, ...extra].filter((holder) => {
-        const fresh = !seen.has(holder.url);
-        seen.add(holder.url);
-        return fresh;
-    });
+    return person === undefined ? [] : sheltersOf(person.record).flatMap((url) => holderOfUrl(url) ?? []);
 };
+
+// Where to read an author: its own node, then its shelters; each once.
+export const holdersOf = (store: NodeStore, author: string): Holder[] => [
+    ...new Map([...store.locators(author).map(holderAt), ...shelterHolders(store, author)].map((holder) => [holder.url, holder])).values(),
+];
 
 // Where a delivery to an author goes: the shelters its profile lists, else its own node.
 export const inboxesOf = (store: NodeStore, author: string): Holder[] => {
-    const person = store.currentRecord(author, PERSON_KEY);
-    const shelters = person === undefined ? [] : sheltersOf(person.record).flatMap((url) => holderOfUrl(url) ?? []);
+    const shelters = shelterHolders(store, author);
     return shelters.length > 0 ? shelters : store.locators(author).map(holderAt);
 };

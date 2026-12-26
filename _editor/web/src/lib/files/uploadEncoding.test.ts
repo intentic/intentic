@@ -8,12 +8,9 @@ const remote = { decodes: true, local: false };
 const mib = 1024 * 1024;
 
 describe(`uploadEncoding`, () => {
-    it(`gzips a chunk of source to a remote daemon that decodes it`, () => {
-        expect(uploadEncoding([{ path: `src/index.ts`, size: mib }], remote)).toBe(`gzip`);
-    });
-
     it(`sends plain to a daemon that does not decode, over loopback, or a chunk too small to matter`, () => {
         const files = [{ path: `src/index.ts`, size: mib }];
+        expect(uploadEncoding(files, remote)).toBe(`gzip`);
         expect(uploadEncoding(files, { decodes: false, local: false })).toBeUndefined();
         expect(uploadEncoding(files, { decodes: true, local: true })).toBeUndefined();
         expect(uploadEncoding([{ path: `a.ts`, size: 1024 }], remote)).toBeUndefined();

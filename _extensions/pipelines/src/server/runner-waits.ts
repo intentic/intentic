@@ -1,7 +1,7 @@
 import type { PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import type { RunnerFailure } from "../backendRoutes.js";
 import { bookings } from "./later.js";
-import { workflowOf } from "./main-streak.js";
+import { workflowOf } from "../ciStreaks.js";
 import type { RunnerWait } from "./repair-store.js";
 import { type Repair, tell } from "./repair.js";
 

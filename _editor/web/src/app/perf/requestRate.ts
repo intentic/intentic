@@ -14,7 +14,7 @@ const NAMED_ROUTES = 8;
 export type ReportFields = Record<string, string | number | boolean>;
 
 /** One period's report from a tally: none for a period without a single call. */
-export const requestRateFields = (tally: ReadonlyMap<string, number>, periodMs: number, window: string): ReportFields | undefined => {
+const requestRateFields = (tally: ReadonlyMap<string, number>, periodMs: number, window: string): ReportFields | undefined => {
     const requests = [...tally.values()].reduce((sum, count) => sum + count, 0);
     if (requests === 0) {
         return undefined;
@@ -33,7 +33,7 @@ export const requestRateFields = (tally: ReadonlyMap<string, number>, periodMs: 
     };
 };
 
-export interface RequestRateReports {
+interface RequestRateReports {
     // The window went out of sight: the period ends now, reported, and a call made out of sight starts none.
     readonly hidden: () => void;
     // Seen again: calls made out of sight start the next period, which reports them with what follows.

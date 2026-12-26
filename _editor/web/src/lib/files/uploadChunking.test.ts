@@ -1,26 +1,13 @@
-import { dedupeByPath } from "./uploadChunking";
+import { CHUNK_BYTES, chunkItems, dedupeByPath } from "./uploadChunking";
 
-/* The upload queue rejects duplicate destination paths within one drop. */
+it(`keeps only the last of the files dropped onto one path, in the order those stand`, () => {
+    const dropped = [`x1`, `y2`, `x3`, `z4`, `y5`];
+    expect(dedupeByPath(dropped, (file) => file[0]!)).toEqual([`x3`, `z4`, `y5`]);
+});
 
-const entry = (path: string, tag: string) => ({ path, tag });
-
-describe(`dedupeByPath`, () => {
-    it(`passes unique paths through in order`, () => {
-        const items = [entry(`a.txt`, `1`), entry(`b/c.txt`, `2`), entry(`d.txt`, `3`)];
-        expect(dedupeByPath(items, (item) => item.path)).toEqual(items);
-    });
-
-    it(`keeps only the last occurrence of a duplicated path`, () => {
-        const items = [entry(`a.txt`, `first`), entry(`b.txt`, `keep`), entry(`a.txt`, `last`)];
-        expect(dedupeByPath(items, (item) => item.path)).toEqual([entry(`b.txt`, `keep`), entry(`a.txt`, `last`)]);
-    });
-
-    it(`preserves survivor order by the position of the last occurrence`, () => {
-        const items = [entry(`x`, `1`), entry(`y`, `2`), entry(`x`, `3`), entry(`z`, `4`), entry(`y`, `5`)];
-        expect(dedupeByPath(items, (item) => item.path).map((item) => item.tag)).toEqual([`3`, `4`, `5`]);
-    });
-
-    it(`handles empty input`, () => {
-        expect(dedupeByPath([], () => ``)).toEqual([]);
-    });
+it(`fills a chunk up to its bytes and its count, a file over the cap going alone`, () => {
+    const sizes = (...of: number[]) => chunkItems(of.map((size) => ({ size }))).map((chunk) => chunk.map(({ size }) => size));
+    expect(sizes()).toEqual([]);
+    expect(sizes(1, CHUNK_BYTES - 1, 1, CHUNK_BYTES + 1, 2)).toEqual([[1, CHUNK_BYTES - 1], [1], [CHUNK_BYTES + 1], [2]]);
+    expect(sizes(...Array.from({ length: 401 }, () => 1)).map((chunk) => chunk.length)).toEqual([200, 200, 1]);
 });

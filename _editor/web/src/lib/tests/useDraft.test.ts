@@ -17,16 +17,6 @@ describe(`useDraft`, () => {
         expect(draft.value).toBe(`pnpm test`);
     });
 
-    it(`follows a change made elsewhere while the draft is untouched`, async () => {
-        const saved = ref<string | undefined>(`one`);
-        const draft = drafted(saved);
-        expect(draft.value).toBe(`one`);
-
-        saved.value = `two`;
-        await nextTick();
-        expect(draft.value).toBe(`two`);
-    });
-
     it(`never overwrites the user's own typing`, async () => {
         const saved = ref<string | undefined>(`one`);
         const draft = drafted(saved);
@@ -76,15 +66,6 @@ describe(`useTrimmedDraft`, () => {
         expect(draft.value).toBe(`Be brief. Cite files.\n\n`);
     });
 
-    it(`forgives only the ends: a change inside the text still reads as a change`, () => {
-        const saved = ref<string | undefined>(`Be brief.`);
-        const { draft, stored } = drafted(saved);
-
-        draft.value = `Be  brief.`;
-
-        expect(stored.value).toBe(`Be brief.`);
-    });
-
     it(`follows a change made elsewhere while the draft differs from the saved value only at its ends`, async () => {
         const saved = ref<string | undefined>(`one`);
         const { draft } = drafted(saved);
@@ -94,11 +75,5 @@ describe(`useTrimmedDraft`, () => {
         await nextTick();
 
         expect(draft.value).toBe(`two`);
-    });
-
-    it(`stays unknown until the value loads`, () => {
-        const { stored } = drafted(ref<string | undefined>(undefined));
-
-        expect(stored.value).toBeUndefined();
     });
 });

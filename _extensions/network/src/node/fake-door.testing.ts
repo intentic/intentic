@@ -4,15 +4,14 @@ import { resolveAddress } from "@intentic/sandbox-contract/s2s";
 import { z } from "zod";
 import { manifest } from "../manifest.js";
 import type { testIdentity } from "../server/identity.testing.js";
-import { type NodeNet, type PostAnswer, retryAfterOf } from "./node-net.js";
+import { type PeerAnswer, type PeerNet, retryAfterOf } from "../peers/net.js";
+import { asJson } from "../values.js";
 
 /* A FAKE INTERNET FOR NODES IN ONE PROCESS: each host answers through its real public doors, behind a door that lets
    through only the routes the manifest declares, as the sandbox's door does, and serves its identity at /s2s/identity.
    A host can be taken down (`down`) or have a door answer for it (`override`), so a suite can make a holder withhold or
    refuse. The multi-node suites (node.integration.test.ts, follow/follow.integration.test.ts) stand on it. */
 
-export type Json = z.core.util.JSONType;
-const asJson = <T>(value: T): Json => z.json().parse(JSON.parse(JSON.stringify(value)));
 export const DOOR = `/door/intentic.network`;
 
 export interface Host {
@@ -24,13 +23,13 @@ export interface Host {
 export type Override = (request: Request) => Promise<Response | undefined> | Response | undefined;
 
 export interface FakeInternet {
-    readonly net: NodeNet;
+    readonly net: PeerNet;
     readonly down: Set<string>;
     readonly overrides: Map<string, Override>;
 }
 
 // One declared route handed to the host's handler, with what the door verified.
-const through = async (target: Host, host: string, url: URL, init: RequestInit, override: Override | undefined): Promise<PostAnswer> => {
+const through = async (target: Host, host: string, url: URL, init: RequestInit, override: Override | undefined): Promise<PeerAnswer> => {
     const segments = url.pathname.slice(DOOR.length + 1).split(`/`);
     const route = url.pathname.startsWith(`${DOOR}/`) ? publicRouteFor(manifest.contributes?.publicRoutes ?? [], init.method ?? `GET`, segments) : undefined;
     if (route === undefined) {
@@ -49,7 +48,7 @@ const through = async (target: Host, host: string, url: URL, init: RequestInit, 
 export const fakeInternet = (hosts: ReadonlyMap<string, Host>): FakeInternet => {
     const down = new Set<string>();
     const overrides = new Map<string, Override>();
-    const door = async (host: string, path: string, init: RequestInit): Promise<PostAnswer> => {
+    const door = async (host: string, path: string, init: RequestInit): Promise<PeerAnswer> => {
         const target = hosts.get(host);
         if (target === undefined || down.has(host)) {
             throw new Error(`${host} did not answer`);
@@ -61,7 +60,7 @@ export const fakeInternet = (hosts: ReadonlyMap<string, Host>): FakeInternet => 
         }
         return through(target, host, url, init, overrides.get(host));
     };
-    const net: NodeNet = {
+    const net: PeerNet = {
         resolve: (address) =>
             resolveAddress(address, {
                 resolveTxt: async () => ({ kind: `missing` }),

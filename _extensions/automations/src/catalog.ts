@@ -1,4 +1,4 @@
-import { type AutomationTemplate, type TriggerSource, type WatchKind, watchKindsOf } from "@intentic/sandbox-contract/schemas/automations";
+import { type AutomationTemplate, type Trigger, type TriggerSource, type WatchKind, watchKindsOf } from "@intentic/sandbox-contract/schemas/automations";
 import type { CapabilityFacts } from "@intentic/extension-api";
 import type { IconName } from "@intentic/extension-ui";
 import { computed } from "vue";
@@ -62,6 +62,9 @@ export const listenerSourceOf = (sources: readonly AvailableSource[], provider: 
 // `icon` is an open string in the contract, since neither it nor a pack's manifest may depend on the UI kit's names;
 // cast here, at the one boundary, where an unknown name falls back rather than renders nothing.
 export const glyph = (name: string | undefined): IconName | undefined => name as IconName | undefined;
+
+/** What wakes it, as the glyph its row carries. */
+export const TRIGGER_ICON = { schedule: `clock`, once: `pin`, event: `bolt`, listener: `wifi`, workspace: `eye` } as const satisfies Record<Trigger[`kind`], IconName>;
 
 // A first-party pack's listener words that this editor's catalogs carry (`catalog.microsoft365`), each looked up only
 // while the pack still says what en.json holds for it, so a pack edited since shows its own words rather than a stale

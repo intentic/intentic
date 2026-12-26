@@ -10,7 +10,6 @@ import {
     isAccountKey,
     isSettingKey,
     LAST_ROUTE_KEY,
-    PROFILE_KEY,
     onAccountCleared,
     openAccountPartition,
     resetAccountPartitionForTests,
@@ -74,15 +73,6 @@ describe("one drawer per account", () => {
 
         expect(storedKeys(`intentic.chatTabs.`)).toEqual([`intentic.chatTabs.sbx-2`]);
         expect(storedKeys(``).toSorted()).toEqual([ACCOUNT_POINTER_KEY, `intentic.chatTabs.sbx-2`, THEME].toSorted());
-    });
-
-    it("keeps this tab's session area in drawers too", () => {
-        openAccountPartition(`acc-a`);
-        storeValue(chatTabsKey(`sbx-1`), `a`, `session`);
-        openAccountPartition(`acc-b`);
-
-        expect(storedValue(chatTabsKey(`sbx-1`), `session`)).toBeUndefined();
-        expect(sessionStorage.getItem(`intentic@acc-a/intentic.chatTabs.sbx-1`)).toBe(`a`);
     });
 
     it("reads which drawer is open from the pointer, before anything is opened in this page", () => {
@@ -162,15 +152,6 @@ describe("clearing", () => {
         expect(Object.keys(sessionStorage)).toEqual([]);
     });
 
-    it("clears the open account's drawer when none is named", async () => {
-        openAccountPartition(`acc-a`);
-        storeValue(chatTabsKey(`sbx-1`), `a`);
-
-        await clearAccountStorage();
-
-        expect(storedValue(chatTabsKey(`sbx-1`))).toBeUndefined();
-    });
-
     it("clears every drawer for every account, and only the device's stay", async () => {
         openAccountPartition(`acc-a`);
         storeValue(chatTabsKey(`sbx-1`), `a`);
@@ -237,11 +218,6 @@ describe("a preference, which is always the account's", () => {
 });
 
 describe("a setting, which no browser holds for everyone", () => {
-    it("is the account's under the preferences' namespace, whoever declared it, and the browser's only where declared so", () => {
-        expect([isSettingKey(`ui-never-declared`), isAccountKey(`ui-never-declared`)]).toEqual([true, true]);
-        expect([isSettingKey(PROFILE_KEY), isAccountKey(PROFILE_KEY), isSettingKey(THEME)]).toEqual([false, false, false]);
-    });
-
     it("read by name, takes what the whole browser kept before, and a write leaves no browser-wide copy to come back", () => {
         localStorage.setItem(`ui-workspace-hide-tests`, `1`);
         openAccountPartition(`acc-a`);

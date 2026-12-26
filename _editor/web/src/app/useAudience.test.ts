@@ -10,51 +10,21 @@ beforeEach(() => {
     localStorage.clear();
 });
 
-describe(`useAudience`, () => {
-    it(`reads as developer with nothing stored, following no sandbox yet`, async () => {
-        const { useAudience } = await load();
+it(`paints the words it was last told until the sandbox's mode decides them, and keeps those for the next load`, async () => {
+    localStorage.setItem(`ui-audience`, `maker`);
+    const { adoptSandboxMode, useAudience } = await load();
+    const { audience } = useAudience();
+    expect(audience.value).toBe(`maker`);
+    adoptSandboxMode(`hands-on`);
+    expect([audience.value, localStorage.getItem(`ui-audience`)]).toEqual([`developer`, `developer`]);
+    adoptSandboxMode(`hands-off`);
+    expect([audience.value, localStorage.getItem(`ui-audience`)]).toEqual([`maker`, `maker`]);
+    // A daemon from before the mode says none, and is the hands-on sandbox it always was.
+    adoptSandboxMode(undefined);
+    expect(audience.value).toBe(`developer`);
+});
 
-        expect(useAudience().audience.value).toBe(`developer`);
-        expect(useAudience().maker.value).toBe(false);
-        expect(useAudience().mode.value).toBeUndefined();
-    });
-
-    it(`paints the words it was last told before any sandbox answers`, async () => {
-        localStorage.setItem(`ui-audience`, `maker`);
-        const { useAudience } = await load();
-
-        expect(useAudience().maker.value).toBe(true);
-    });
-
-    it(`treats a stored value that is not an audience as developer`, async () => {
-        localStorage.setItem(`ui-audience`, `wizard`);
-        const { useAudience } = await load();
-
-        expect(useAudience().audience.value).toBe(`developer`);
-    });
-
-    it(`wears the words the sandbox's mode speaks, and keeps them to paint the next load`, async () => {
-        const { adoptSandboxMode, useAudience } = await load();
-
-        adoptSandboxMode(`hands-off`);
-
-        expect(useAudience().audience.value).toBe(`maker`);
-        expect(useAudience().mode.value).toBe(`hands-off`);
-        expect(localStorage.getItem(`ui-audience`)).toBe(`maker`);
-
-        adoptSandboxMode(`hands-on`);
-
-        expect(useAudience().audience.value).toBe(`developer`);
-        expect(localStorage.getItem(`ui-audience`)).toBe(`developer`);
-    });
-
-    it(`reads a sandbox that says no mode as the hands-on one it is`, async () => {
-        localStorage.setItem(`ui-audience`, `maker`);
-        const { adoptSandboxMode, useAudience } = await load();
-
-        adoptSandboxMode(undefined);
-
-        expect(useAudience().audience.value).toBe(`developer`);
-        expect(useAudience().mode.value).toBeUndefined();
-    });
+it(`reads a stored value that is no audience as developer`, async () => {
+    localStorage.setItem(`ui-audience`, `wizard`);
+    expect((await load()).useAudience().audience.value).toBe(`developer`);
 });

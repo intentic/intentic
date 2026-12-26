@@ -6,12 +6,9 @@ import type { ForgeIssue, ForgePull } from "./daemon.js";
    is before any agent is joined in (snapshot.ts does that). Pure, so the rule that decides what a reader is asked to do
    is tested without a forge. */
 
-// An item's id: GitLab numbers issues and merge requests apart, so the kind is part of it.
-const itemIdOf = (repo: string, kind: Item[`kind`], number: number): string => `${repo}:${kind}:${number}`;
-
 // An issue is anybody's to start on unless it is assigned to somebody who is not the connected account.
 const issueLane = (issue: ForgeIssue, login: string | undefined): ItemLane =>
-    issue.assignees.length > 0 && !issue.assignees.some((assignee) => assignee === login) ? `others` : `fix`;
+    issue.assignees.length > 0 && (login === undefined || !issue.assignees.includes(login)) ? `others` : `fix`;
 
 /** A pull request's lane, by what stands between it and a merge, the loudest first. A failing check the Pipelines board
  *  shows with its own Fix is that board's (`pipelines`); a draft or a request for changes waits on its author; a review
@@ -42,29 +39,24 @@ const actionsOf = (kind: Item[`kind`], lane: ItemLane): ItemAction[] => {
     return lane === `merge` ? [`fix`, `merge`, `comment`] : [`fix`, `comment`];
 };
 
-const pullFactsOf = (pull: ForgePull, login: string | undefined): PullFacts => {
-    const facts: PullFacts = {
-        draft: pull.draft,
-        head: pull.head,
-        base: pull.base,
-        headSha: pull.headSha,
-        mergeable: pull.mergeable,
-        review: pull.review,
-        reviewers: pull.reviewers,
-        checks: pull.checks,
-        reviewRequested: login !== undefined && pull.reviewers.includes(login),
-    };
-    if (pull.mergeState !== undefined) {
-        facts.mergeState = pull.mergeState;
-    }
-    return facts;
-};
+const pullFactsOf = (pull: ForgePull, login: string | undefined): PullFacts => ({
+    draft: pull.draft,
+    head: pull.head,
+    base: pull.base,
+    headSha: pull.headSha,
+    mergeable: pull.mergeable,
+    mergeState: pull.mergeState,
+    review: pull.review,
+    reviewers: pull.reviewers,
+    checks: pull.checks,
+    reviewRequested: login !== undefined && pull.reviewers.includes(login),
+});
 
 /** The failing run the Pipelines board shows for a pull request's head: the same branch, the same commit, failed. */
-export const failingRunOf = (runs: readonly PipelineRun[], repo: string, pull: Pick<PullFacts, `head` | `headSha`>): PipelineRun | undefined =>
+const failingRunOf = (runs: readonly PipelineRun[], repo: string, pull: Pick<PullFacts, `head` | `headSha`>): PipelineRun | undefined =>
     runs.find((run) => run.repo === repo && run.branch === pull.head && run.sha === pull.headSha && run.status === `failed`);
 
-export interface RoundRead {
+interface RoundRead {
     readonly repo: RepoState;
     readonly issues: readonly ForgeIssue[];
     readonly pulls: readonly ForgePull[];
@@ -76,53 +68,38 @@ export interface RoundRead {
 
 /** Every open issue and pull request of one repository, as items. */
 export const itemsOf = ({ repo, issues, pulls, runs, fixedBy }: RoundRead): Item[] => {
-    const itemOf = (kind: Item[`kind`], from: ForgeIssue, lane: ItemLane): Item => {
-        const item: Item = {
-            id: itemIdOf(repo.repo, kind, from.number),
-            repo: repo.repo,
-            host: repo.host,
-            project: repo.project,
-            kind,
-            number: from.number,
-            title: from.title,
-            url: from.url,
-            own: from.author !== undefined && from.author === repo.login,
-            labels: from.labels,
-            assignees: from.assignees,
-            createdAt: from.createdAt,
-            updatedAt: from.updatedAt,
-            comments: from.comments,
-            lane,
-            actions: actionsOf(kind, lane),
-        };
-        if (from.author !== undefined) {
-            item.author = from.author;
-        }
-        if (from.association !== undefined) {
-            item.association = from.association;
-        }
-        if (from.parameters !== undefined) {
-            item.parameters = from.parameters;
-        }
-        return item;
-    };
-    const issueItems = issues.map((issue): Item => {
-        const item = itemOf(`issue`, issue, issueLane(issue, repo.login));
-        const fixed = fixedBy.get(issue.number);
-        if (fixed !== undefined) {
-            item.fixedBy = fixed;
-        }
-        return item;
+    const itemOf = (kind: Item[`kind`], from: ForgeIssue, lane: ItemLane): Item => ({
+        // GitLab numbers issues and merge requests apart, so the kind is part of the id.
+        id: `${repo.repo}:${kind}:${from.number}`,
+        repo: repo.repo,
+        host: repo.host,
+        project: repo.project,
+        kind,
+        number: from.number,
+        title: from.title,
+        url: from.url,
+        author: from.author,
+        association: from.association,
+        parameters: from.parameters,
+        own: from.author !== undefined && from.author === repo.login,
+        labels: from.labels,
+        assignees: from.assignees,
+        createdAt: from.createdAt,
+        updatedAt: from.updatedAt,
+        comments: from.comments,
+        lane,
+        actions: actionsOf(kind, lane),
     });
+    const issueItems = issues.map((issue): Item => ({ ...itemOf(`issue`, issue, issueLane(issue, repo.login)), fixedBy: fixedBy.get(issue.number) }));
     const pullItems = pulls.map((pull): Item => {
         const facts = pullFactsOf(pull, repo.login);
         const run = facts.checks === `failure` ? failingRunOf(runs, repo.repo, facts) : undefined;
-        const item = itemOf(`pull`, pull, pullLane(facts, run !== undefined));
-        item.pull = facts;
-        if (run !== undefined && item.lane === `pipelines`) {
-            item.pipelines = { runId: run.runId, url: run.url };
-        }
-        return item;
+        const lane = pullLane(facts, run !== undefined);
+        return {
+            ...itemOf(`pull`, pull, lane),
+            pull: facts,
+            pipelines: run !== undefined && lane === `pipelines` ? { runId: run.runId, url: run.url } : undefined,
+        };
     });
     return [...issueItems, ...pullItems];
 };

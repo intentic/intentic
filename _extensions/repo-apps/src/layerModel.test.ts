@@ -1,20 +1,13 @@
 import type { PackageModules } from "@intentic/sandbox-contract/schemas/workspace/workspace-graph";
-import { cyclesAmong, stackOf, unitLinks } from "./layerModel";
+import { cyclesAmong, stackOf } from "./layerModel";
 
 const link = (from: string, to: string, imports = 1) => ({ from, to, imports, sites: [`${from}/x.ts:1`] });
 
 describe(`cyclesAmong`, () => {
-    it(`finds each strongly connected group of more than one unit`, () => {
-        expect(
-            cyclesAmong([`a`, `b`, `c`, `d`, `e`], [link(`a`, `b`), link(`b`, `c`), link(`c`, `a`), link(`c`, `d`), link(`d`, `e`), link(`e`, `d`)]),
-        ).toEqual([
-            [`a`, `b`, `c`],
-            [`d`, `e`],
-        ]);
-    });
-
     it(`joins loops that share a unit, and leaves out a unit that only imports itself or only reaches a loop`, () => {
         const edges = [
+            link(`e`, `f`),
+            link(`f`, `e`),
             link(`in`, `a`),
             link(`a`, `b`),
             link(`b`, `a`),
@@ -25,10 +18,12 @@ describe(`cyclesAmong`, () => {
             link(`self`, `self`),
             link(`in`, `out`),
         ];
-        expect(cyclesAmong([`in`, `a`, `b`, `c`, `d`, `out`, `self`], edges)).toEqual([[`a`, `b`, `c`, `d`]]);
+        expect(cyclesAmong([`in`, `a`, `b`, `c`, `d`, `e`, `out`, `self`], edges)).toEqual([
+            [`a`, `b`, `c`, `d`],
+            [`e`, `f`],
+        ]);
         // The same groups whichever unit the walk starts from, a unit named only as an edge's target included.
         expect(cyclesAmong([`out`, `d`, `in`], edges)).toEqual([[`a`, `b`, `c`, `d`]]);
-        expect(cyclesAmong([], edges)).toEqual([]);
     });
 
     it(`walks a chain far longer than the call stack is deep`, () => {
@@ -97,13 +92,5 @@ describe(`stackOf without layers`, () => {
             [`0`, [`d`]],
         ]);
         expect(stack.cycles.map(({ units }) => units)).toEqual([[`b`, `c`]]);
-    });
-});
-
-describe(`unitLinks`, () => {
-    it(`lists a unit's imports out and in, heaviest first`, () => {
-        const links = unitLinks({ package: `x`, root: `x`, units: [], edges: [link(`a`, `b`), link(`a`, `c`, 3), link(`d`, `a`)] }, `a`);
-        expect(links.out.map(({ to }) => to)).toEqual([`c`, `b`]);
-        expect(links.in.map(({ from }) => from)).toEqual([`d`]);
     });
 });

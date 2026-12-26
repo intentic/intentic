@@ -2,7 +2,7 @@ import type { S2sContact, SandboxIdentity } from "@intentic/sandbox-contract/sch
 import { S2sGrantsSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { unstubbed } from "@intentic/testing";
 import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
-import { ASKER_GRANTS, pairContact, PERSON_ROUTE_GRANTS } from "../contactPairing";
+import { pairContact } from "../contactPairing";
 import type { MessagesApi, S2sPairedInput, S2sPairingRequestInput } from "../../models/messages/messagesApi";
 
 // Pairing two of the reader's sandboxes as contacts: this sandbox's document read here, posted there under the reader's
@@ -93,7 +93,12 @@ it(`posts this sandbox's document there and hands the far answer back here`, asy
     expect(calls).toEqual([`me`, `pairAt`, `paired`]);
     expect(posted.at).toBe(`sbx-there`);
     // There, `grants` is what THAT sandbox lets this one do; what this one lets it do rides along as `theirGrants`.
-    expect(posted.request).toEqual({ document: HERE, scope: `sandbox`, grants: { message: true, wake: true }, theirGrants: { message: true, report: true } });
+    expect(posted.request).toEqual({
+        document: HERE,
+        scope: `sandbox`,
+        grants: { message: true, wake: true },
+        theirGrants: { message: true, report: true },
+    });
     expect(posted.paired?.answer.document.fingerprint).toBe(FP_THERE);
     expect(posted.paired?.grants).toEqual({ message: true, report: true });
     expect([contact.fingerprint, contact.state, contact.holdsWake]).toEqual([FP_THERE, `accepted`, true]);
@@ -106,27 +111,12 @@ it(`reads the public document for a reader below maintainer, whom /s2s/me refuse
     expect(posted.request?.scope).toBe(`person`);
 });
 
-it(`says a far daemon from before contacts is too old, and files nothing here`, async () => {
-    const { api, calls } = fakeApi(async () => {
-        throw new SandboxHttpError(404, `not found`);
-    });
+it.each([
+    [404, `not found`, WORDS.tooOld],
+    [403, `Only a maintainer pairs this sandbox as itself.`, `Only a maintainer pairs this sandbox as itself.`],
+])(`says why the far daemon refused with %i, and files nothing here`, async (status, refusal, said) => {
+    const { api, calls } = fakeApi(() => Promise.reject(new SandboxHttpError(status, refusal)));
     const pairing = pairContact(api, { far: { id: `sbx-there`, name: `there` }, scope: `sandbox`, here: {}, there: {} }, true, WORDS);
-    await expect(pairing).rejects.toThrow(WORDS.tooOld);
+    await expect(pairing).rejects.toThrow(said);
     expect(calls).toEqual([`me`, `pairAt`]);
-});
-
-it(`passes any other refusal there on in its own words`, async () => {
-    const { api } = fakeApi(async () => {
-        throw new SandboxHttpError(403, `Only a maintainer pairs this sandbox as itself.`);
-    });
-    await expect(pairContact(api, { far: { id: `sbx-there`, name: `there` }, scope: `sandbox`, here: {}, there: {} }, true, WORDS)).rejects.toThrow(
-        `Only a maintainer pairs this sandbox as itself.`,
-    );
-});
-
-it(`gives a person's contact their drops, reads and tasks over there, and nothing but messages and wakes back`, () => {
-    expect([PERSON_ROUTE_GRANTS, ASKER_GRANTS]).toEqual([
-        { message: true, task: { approve: false, turnsPerHour: 20 }, records: true, wake: true },
-        { message: true, wake: true },
-    ]);
 });

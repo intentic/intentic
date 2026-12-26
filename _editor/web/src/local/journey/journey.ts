@@ -7,7 +7,7 @@ import { copyMeasureOf } from "../setup/copyMeasure";
 // said for what it is and only while it is the one under way. They used to run together: the ask drew the folder being
 // carried into the house over a button that only signed the reader in, and the progress went from "finish signing in"
 // to a copy to "stopped" with nothing saying which step was which (2026-10-18). Pure, so every state's steps are tested
-// by value (journey.test.ts).
+// by value (setup/setupView.test.ts).
 
 /** How a step stands: done, the reader's next press, under way by itself, waiting on the reader, failed, or not yet. */
 export type JourneyStepState = `done` | `current` | `running` | `attention` | `failed` | `todo`;

@@ -27,7 +27,7 @@ const JOIN_PATIENCE_MS = 45_000;
 // push from the daemon start the same read in the same moment, before either has heard the other, and stay in step
 // from then on (each one's interval restarts as its own read lands): the one whose id sorts first fetches, the other
 // waits for its answer. A beat against reads that take from a third of a second to tens of them.
-export const CLAIM_BEAT_MS = 20;
+const CLAIM_BEAT_MS = 20;
 
 export type SiblingNote =
     // A window announcing itself, answered by every other with `here`.
@@ -49,7 +49,7 @@ export type SiblingNote =
     | { readonly kind: `failed`; readonly from: string; readonly hash: string };
 
 /** How notes leave and arrive: a BroadcastChannel in the app, a shared bus in tests. */
-export interface SiblingChannel {
+interface SiblingChannel {
     readonly post: (note: SiblingNote) => void;
     readonly listen: (heard: (note: SiblingNote) => void) => void;
 }
@@ -63,8 +63,6 @@ export interface SiblingQueries {
     readonly leave: () => void;
     /** Says this window is here again (back from the back-forward cache, which the others heard as leaving). */
     readonly rejoin: () => void;
-    /** Handles one incoming note; exported so tests can drive a window directly. */
-    readonly receive: (note: SiblingNote) => void;
 }
 
 interface SiblingFetch {
@@ -87,7 +85,6 @@ interface Window {
     readonly channel: SiblingChannel;
     readonly sandbox: () => string | undefined;
     readonly visible: () => boolean;
-    readonly now: () => number;
     readonly id: string;
     readonly others: Set<string>;
     // Fetches other windows said they started and have not answered yet, by query hash.
@@ -168,7 +165,7 @@ const heardWant = (here: Window, hash: string): void => {
         return;
     }
     const completed = here.completed.get(hash);
-    if (completed !== undefined && completed.updatedAt >= here.now() - JOIN_WITHIN_MS) {
+    if (completed !== undefined && completed.updatedAt >= Date.now() - JOIN_WITHIN_MS) {
         answer(here, completed);
     } else {
         // The fetch failed or its answer expired before this request arrived: let the other window fetch now.
@@ -215,7 +212,9 @@ const join = (here: Window, hash: string, from: string): Promise<Answer> =>
 // The fetch another window started a moment ago for the same read on the same sandbox, after any change made here.
 const joinable = (here: Window, hash: string, on: string | undefined): SiblingFetch | undefined => {
     const theirs = here.theirs.get(hash);
-    return theirs !== undefined && theirs.sandbox === on && theirs.at >= Math.max(here.lastMutationAt, here.now() - JOIN_WITHIN_MS) ? theirs : undefined;
+    return theirs !== undefined && theirs.sandbox === on && theirs.at >= Math.max(here.lastMutationAt, Date.now() - JOIN_WITHIN_MS)
+        ? theirs
+        : undefined;
 };
 
 // Hands this window's answer to the windows that asked for it; one no structured clone carries is a failure there.
@@ -231,7 +230,7 @@ const answer = (here: Window, note: CompletedAnswer): void => {
 // Asks the daemon itself, and hands the answer (or the failure) to the windows that asked for it.
 const fetchOwn = async <T>(here: Window, key: QueryKey, hash: string, on: string | undefined, fetch: () => Promise<T>): Promise<T> => {
     for (const [heldHash, completed] of here.completed) {
-        if (completed.updatedAt < here.now() - JOIN_WITHIN_MS) {
+        if (completed.updatedAt < Date.now() - JOIN_WITHIN_MS) {
             here.completed.delete(heldHash);
         }
     }
@@ -239,7 +238,7 @@ const fetchOwn = async <T>(here: Window, key: QueryKey, hash: string, on: string
     here.ours.add(hash);
     try {
         const data = await fetch();
-        const completed: CompletedAnswer = { kind: `answer`, from: here.id, hash, sandbox: on, key, data, updatedAt: here.now() };
+        const completed: CompletedAnswer = { kind: `answer`, from: here.id, hash, sandbox: on, key, data, updatedAt: Date.now() };
         here.completed.set(hash, completed);
         if (here.wanted.has(hash)) {
             answer(here, completed);
@@ -263,7 +262,7 @@ const fetchThrough = async <T>(here: Window, key: QueryKey, fetch: () => Promise
     // elsewhere in the same moment is fetched by the window whose id sorts first.
     let theirs = joinable(here, hash, on);
     if (theirs === undefined && here.others.size > 0) {
-        here.channel.post({ kind: `fetching`, from: here.id, hash, sandbox: on, at: here.now() });
+        here.channel.post({ kind: `fetching`, from: here.id, hash, sandbox: on, at: Date.now() });
         here.ours.add(hash);
         await sleep(CLAIM_BEAT_MS);
         const rival = joinable(here, hash, on);
@@ -294,14 +293,12 @@ export const createSiblingQueries = (options: {
     // Whether this window draws anything now.
     readonly visible: () => boolean;
     readonly id?: string;
-    readonly now?: () => number;
 }): SiblingQueries => {
     const here: Window = {
         client: options.client,
         channel: options.channel,
         sandbox: options.sandbox,
         visible: options.visible,
-        now: options.now ?? Date.now,
         id: options.id ?? uuid(),
         others: new Set(),
         theirs: new Map(),
@@ -312,7 +309,7 @@ export const createSiblingQueries = (options: {
         lastMutationAt: Number.NEGATIVE_INFINITY,
     };
     here.client.getMutationCache().subscribe(() => {
-        here.lastMutationAt = here.now();
+        here.lastMutationAt = Date.now();
     });
     here.channel.listen((note) => receive(here, note));
     const hello = (): void => here.channel.post({ kind: `hello`, from: here.id });
@@ -322,7 +319,6 @@ export const createSiblingQueries = (options: {
         siblings: () => here.others.size,
         leave: () => here.channel.post({ kind: `bye`, from: here.id }),
         rejoin: hello,
-        receive: (note) => receive(here, note),
     };
 };
 

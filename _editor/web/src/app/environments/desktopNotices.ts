@@ -123,10 +123,6 @@ export const desktopNoticeLink = (notice: DesktopNotice): string => {
     return `intentic://notice?${params.toString()}`;
 };
 
-export const desktopWithdrawLink = (key: string): string => `intentic://notice?${new URLSearchParams({ do: `withdraw`, key: oneLine(key, KEY_MAX) }).toString()}`;
-
-export const DESKTOP_CLEAR_NOTICES_LINK = `intentic://notice?do=clear`;
-
 /** Puts up one of the system's notifications; nothing outside an app that takes them. */
 export const postDesktopNotice = (notice: DesktopNotice): void => {
     if (desktopNotices()) {
@@ -137,14 +133,14 @@ export const postDesktopNotice = (notice: DesktopNotice): void => {
 /** Takes down the notification under `key`, which is no longer true. */
 export const withdrawDesktopNotice = (key: string): void => {
     if (desktopNotices()) {
-        openDesktopLink(desktopWithdrawLink(key));
+        openDesktopLink(`intentic://notice?${new URLSearchParams({ do: `withdraw`, key: oneLine(key, KEY_MAX) }).toString()}`);
     }
 };
 
 /** Takes down every notification the app put up for this page: the reader is back. */
 export const clearDesktopNotices = (): void => {
     if (desktopNotices()) {
-        openDesktopLink(DESKTOP_CLEAR_NOTICES_LINK);
+        openDesktopLink(`intentic://notice?do=clear`);
     }
 };
 
@@ -157,15 +153,10 @@ export type DesktopNoticeSetting = `on` | `off-user` | `off-app` | `off-policy` 
 
 const SETTINGS: readonly DesktopNoticeSetting[] = [`on`, `off-user`, `off-app`, `off-policy`, `none`, `unknown`];
 
-export const DESKTOP_NOTICES_EVENT = `intentic-desktop-notices`;
+const DESKTOP_NOTICES_EVENT = `intentic-desktop-notices`;
 
 // allow(module-state): what the app last said of this computer's notifications, one answer for the whole page
 export const desktopNoticeSetting: Ref<DesktopNoticeSetting> = ref(`unknown`);
-
-/** The app's answer as the page keeps it; anything it does not know is `unknown`. Exported for tests. */
-export const receiveDesktopNoticeSetting = (said: string | undefined): void => {
-    desktopNoticeSetting.value = SETTINGS.find((setting) => setting === said) ?? `unknown`;
-};
 
 let listening = false;
 
@@ -177,9 +168,10 @@ export const askDesktopNoticeSetting = (): void => {
     if (!listening) {
         listening = true;
         window.addEventListener(DESKTOP_NOTICES_EVENT, (event) => {
-            // SAFETY: only the app dispatches this event, with `{ setting }` (notice.rs `standing_script`); anything
-            // else reads as `unknown` below.
-            receiveDesktopNoticeSetting((event as CustomEvent<{ setting?: string } | null>).detail?.setting);
+            // SAFETY: only the app dispatches this event, with `{ setting }` (notice.rs `standing_script`); a word this
+            // page does not know is `unknown`.
+            const said = (event as CustomEvent<{ setting?: string } | null>).detail?.setting;
+            desktopNoticeSetting.value = SETTINGS.find((setting) => setting === said) ?? `unknown`;
         });
     }
     openDesktopLink(`intentic://notice?do=status`);

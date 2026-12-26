@@ -1,12 +1,24 @@
-import { checkEnvelope, checkKeySet, envelopeHead, EnvelopeSchema, EnvelopesPageSchema, type NetworkRecord, SCHEMA_ORG, SIGN_PURPOSES } from "@intentic/network-protocol";
+import { checkEnvelope, checkKeySet, envelopeHead, EnvelopeSchema, type NetworkRecord, SCHEMA_ORG, SIGN_PURPOSES } from "@intentic/network-protocol";
 import { createFollowing } from "../../server/following.js";
-import { memoryIdentityCache } from "../../server/verify/identity-cache.js";
+import { memoryIdentityCache } from "../../server/verify/repo.testing.js";
 import { reverify } from "../../server/verify/reverify.js";
 import { SettingsSchema } from "../../wire.js";
 import { holderAt } from "../authors.js";
 import { heldKeySet } from "../key-sets.js";
-import { DOOR, fakeInternet, type Host } from "../fake-door.testing.js";
-import { approve, cleanUp, clock, followIn, itemsOf, readSource, type Sandbox, sandboxAt } from "../sandbox.testing.js";
+import { DOOR } from "../fake-door.testing.js";
+import {
+    approve,
+    authorOf,
+    clock,
+    followIn,
+    internetOf,
+    itemsOf,
+    readSource,
+    type Sandbox,
+    sandboxAt,
+    signerOf,
+    withholding,
+} from "../sandbox.testing.js";
 import { deviceSigner } from "../self.js";
 import { suiteVerify } from "../suite-verify.js";
 
@@ -21,19 +33,7 @@ import { suiteVerify } from "../suite-verify.js";
    kind `intentic2` or `intentic3` moves to `intentic4` under its id when its locator proves an author, or stays, saying
    why, when it does not. */
 
-afterAll(cleanUp);
-
 const ROOT = `${DOOR}/v4/`;
-const internetOf = () => {
-    const hosts = new Map<string, Host>();
-    const internet = fakeInternet(hosts);
-    return { hosts, internet, net: internet.net, at: (host: string) => sandboxAt(host, hosts, internet.net) };
-};
-
-const authorOf = (sandbox: Sandbox): string => sandbox.node.self.author() ?? ``;
-// The device key a sandbox signs with now, as it last checked.
-const signerOf = (sandbox: Sandbox): string => sandbox.node.self.known()?.signer ?? ``;
-
 // The envelope a sandbox holds at a count of one of its author's keys.
 const atCount = (sandbox: Sandbox, author: string, signer: string, n: number) => {
     const [served] = sandbox.node.store.served(author, signer, `public`, n, n);
@@ -54,14 +54,7 @@ describe(`following an intentic-network/4 author across holders`, () => {
         expect(c.node.store.heldCounts(author, signer)).toEqual([1, 2, 3]);
 
         // A's node says it holds 1..3 but leaves count 3 out of every page it serves.
-        internet.overrides.set(`a.test`, async (request) => {
-            if (new URL(request.url).pathname !== `/v4/envelopes`) {
-                return undefined;
-            }
-            const answer = await a.node.door(request, { route: `v4/envelopes`, at: Date.now(), proofOfWork: undefined });
-            const page = EnvelopesPageSchema.parse(await answer?.json());
-            return Response.json({ envelopes: page.envelopes.filter((each) => each.head.n !== 3) });
-        });
+        internet.overrides.set(`a.test`, withholding(a, 3));
         const source = followIn(b, `a.test`);
         const read = await readSource(b, net, source, [holderAt(`c.test`)]);
         expect(read.items).toHaveLength(2);
@@ -222,7 +215,12 @@ describe(`following an intentic-network/4 author across holders`, () => {
         const { net, at } = internetOf();
         const [a, b, c] = [at(`a.test`), at(`b.test`), at(`c.test`)];
         await approve(a, await a.node.service.post(`Still here after the move`));
-        const following = createFollowing(b.store, async () => SettingsSchema.parse({}), { node: b.node.store, net });
+        const following = createFollowing(b.store, async () => SettingsSchema.parse({}), {
+            node: b.node.store,
+            net,
+            finder: b.node.roles.finder,
+            roles: b.node.roles.roles,
+        });
 
         // A source added when A served intentic-network/2: same id, now of kind intentic4, its feed read the v4 way.
         const old = b.store.add({ kind: `intentic2`, address: `a.test`, label: `A` }, clock.at);
@@ -243,7 +241,12 @@ describe(`following an intentic-network/4 author across holders`, () => {
         expect(b.store.source(twice.id)?.kind).toBe(`intentic2`);
 
         // An intentic-network/3 source followed by its v3 author id moves by the host its row says it was found at.
-        const atC = createFollowing(c.store, async () => SettingsSchema.parse({}), { node: c.node.store, net });
+        const atC = createFollowing(c.store, async () => SettingsSchema.parse({}), {
+            node: c.node.store,
+            net,
+            finder: c.node.roles.finder,
+            roles: c.node.roles.roles,
+        });
         const v3Id = `ik${`q`.repeat(52)}`;
         const byId = c.store.add({ kind: `intentic3`, address: v3Id, label: `A as v3` }, clock.at);
         c.store.db.prepare(`INSERT INTO follow3_authors(sourceId, author, host) VALUES (?, ?, ?)`).run(byId.id, v3Id, `a.test`);

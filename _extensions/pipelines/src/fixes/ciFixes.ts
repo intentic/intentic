@@ -2,6 +2,7 @@ import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { ciFixBase, latestFixAttempt } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
 import type { CiFixPush, CiOwnerStep, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import { branchKey } from "../ciStreaks";
 
 // Joins a fix agent to its run by re-deriving the conversation id (conversation-ids.ts); nothing else records the
 // pairing. Keyed by the run object, like other cross-run readings (ciStreaks). Also derives a branch's ongoing fix, so
@@ -11,8 +12,6 @@ export interface CiFix {
     readonly run: PipelineRun;
     readonly agent: AgentSummary;
 }
-
-export const branchKey = (run: PipelineRun): string => `${run.repo}\n${run.branch}`;
 
 // Fix agents filed under the runs they started from; an agent whose run has scrolled out of the board's window simply
 // has no row here. A failure may have had several ATTEMPTS (conversation-ids.ts, fixAttemptId): the latest speaks for

@@ -37,48 +37,22 @@ const rejection = async <E extends Error>(reading: Promise<unknown>, kind: new (
 };
 
 describe(`untilResult`, () => {
-    it(`returns the result line once the stream ends`, async () => {
-        const { frames } = stream([
-            { kind: `log`, message: `working` },
-            { kind: `result`, pushed: [`A`] },
-        ]);
-        await expect(untilResult(frames, { failed })).resolves.toEqual({ kind: `result`, pushed: [`A`] });
-    });
-
-    it(`returns the last result line when the stream sent several`, async () => {
-        const { frames } = stream([
-            { kind: `result`, n: 1 },
-            { kind: `result`, n: 2 },
-        ]);
-        await expect(untilResult(frames, { failed })).resolves.toEqual({ kind: `result`, n: 2 });
-    });
-
-    it(`hands every line to onLine, the error line included`, async () => {
+    it(`answers the last result line once the stream ends, every line handed on`, async () => {
         const seen: IntenticLine[] = [];
-        const lines: IntenticLine[] = [{ kind: `log`, message: `one` }, { kind: `heartbeat` }, { kind: `result`, ok: true }];
-        await untilResult(stream(lines).frames, { failed, onLine: (line) => seen.push(line) });
+        const lines: IntenticLine[] = [{ kind: `log`, message: `one` }, { kind: `heartbeat` }, { kind: `result`, n: 1 }, { kind: `result`, n: 2 }];
+        await expect(untilResult(stream(lines).frames, { failed, onLine: (line) => seen.push(line) })).resolves.toEqual({ kind: `result`, n: 2 });
         expect(seen).toEqual(lines);
-        seen.length = 0;
-        await untilResult(stream([{ kind: `log`, message: `one` }, { kind: `error` }]).frames, { failed, onLine: (line) => seen.push(line) }).catch(
-            () => undefined,
-        );
-        expect(seen).toEqual([{ kind: `log`, message: `one` }, { kind: `error` }]);
     });
 
-    it(`throws the error line's own message`, async () => {
-        const { frames } = stream([{ kind: `error`, message: `CLOUDFLARE_API_TOKEN is not set` }]);
-        const error = await rejection(untilResult(frames, { failed }), StreamFailedError);
-        expect(error.message).toBe(`CLOUDFLARE_API_TOKEN is not set`);
-        expect(error.line).toEqual({ kind: `error`, message: `CLOUDFLARE_API_TOKEN is not set` });
-    });
-
-    // The drift this replaced: one site ignored such a line and reported success.
-    it(`throws the caller's words on an error line without a message`, async () => {
-        const silent: IntenticLine[] = [{ kind: `error` }, { kind: `error`, message: `` }, { kind: `error`, message: 42 }];
-        for (const line of silent) {
-            const error = await rejection(untilResult(stream([line]).frames, { failed }), StreamFailedError);
-            expect(error.message).toBe(`It failed.`);
-        }
+    // A line with nothing to say still fails, in the caller's words: one site ignored such a line and reported success.
+    it.each<[unknown, string]>([
+        [`CLOUDFLARE_API_TOKEN is not set`, `CLOUDFLARE_API_TOKEN is not set`],
+        [undefined, `It failed.`],
+        [``, `It failed.`],
+        [42, `It failed.`],
+    ])(`throws an error line saying %j as "%s"`, async (message, said) => {
+        const error = await rejection(untilResult(stream([{ kind: `error`, message }]).frames, { failed }), StreamFailedError);
+        expect(error.message).toBe(said);
     });
 
     it(`stops at the first error line, even after a result, and closes the stream`, async () => {
@@ -107,7 +81,10 @@ describe(`untilResult`, () => {
     });
 
     it(`throws StreamEndedError with the ended words when no result line came`, async () => {
-        const ended = await rejection(untilResult(stream([{ kind: `log`, message: `working` }]).frames, { failed, ended: () => `No answer.` }), StreamEndedError);
+        const ended = await rejection(
+            untilResult(stream([{ kind: `log`, message: `working` }]).frames, { failed, ended: () => `No answer.` }),
+            StreamEndedError,
+        );
         expect(ended.message).toBe(`No answer.`);
         const fallback = await rejection(untilResult(stream([]).frames, { failed }), StreamEndedError);
         expect(fallback.message).toBe(`It failed.`);

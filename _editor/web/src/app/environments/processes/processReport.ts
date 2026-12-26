@@ -20,7 +20,7 @@ export const DESKTOP_PROCESSES_EVENT = `intentic-processes`;
  * (`origin: "workspace"`), detail `{ id, act, need? }`: the page that runs it acts on it as on its own press. */
 export const DESKTOP_PROCESS_ACT_EVENT = `intentic-process-act`;
 
-export const PROCESS_KINDS = [
+const PROCESS_KINDS = [
     `sandbox-setup`,
     `pc-setup`,
     `docker`,
@@ -39,12 +39,12 @@ export type ProcessKind = (typeof PROCESS_KINDS)[number];
 
 /** `done` stays on the rail a moment and then goes by itself (the app's processes.rs `DONE_LINGER`); `stopped` is the
  * reader's own Stop, `failed` anything else that ended it. */
-export const PROCESS_STATES = [`running`, `waiting`, `failed`, `stopped`, `done`] as const;
+const PROCESS_STATES = [`running`, `waiting`, `failed`, `stopped`, `done`] as const;
 export type ProcessState = (typeof PROCESS_STATES)[number];
 
 /** What a `waiting` run waits for: the reader's go-ahead, Windows ending the session, this PC's own setup (which needs
  * nothing of the reader), the browser a sign-in went to, or an answer to one of its `needs`. */
-export const PROCESS_WAITS = [`consent`, `restart`, `signOut`, `pcSetup`, `browser`, `answer`] as const;
+const PROCESS_WAITS = [`consent`, `restart`, `signOut`, `pcSetup`, `browser`, `answer`] as const;
 export type ProcessWait = (typeof PROCESS_WAITS)[number];
 
 /**
@@ -54,7 +54,7 @@ export type ProcessWait = (typeof PROCESS_WAITS)[number];
  * answer one need. `copy` is a need's own press that never reaches the run: the page puts the need's detail (a note to
  * hand someone, such as whoever manages the antivirus) on the clipboard.
  */
-export const PROCESS_ACTIONS = [
+const PROCESS_ACTIONS = [
     `consent`,
     `stop`,
     `retry`,
@@ -188,7 +188,7 @@ const ProcessReportSchema = z.object({
 
 /** A list as it crosses the boundary: the reports it can read, one per id (the last wins), in the order they came. Bare,
  * or as `{ processes }`, the event's own shape. */
-export const ProcessListSchema = z
+const ProcessListSchema = z
     .union([z.object({ processes: z.array(z.unknown()) }).transform((wrapped) => wrapped.processes), z.array(z.unknown())])
     .catch([])
     .pipe(kept(ProcessReportSchema))

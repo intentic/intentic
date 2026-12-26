@@ -97,9 +97,6 @@ const maskOther = (key: string, value: string, element?: Element): string => {
     return key === `style` ? value.replace(/url\([^)]*\)/gi, `url()`) : value;
 };
 
-/** `attributeMask` with no product names: every tile is `extension`. */
-export const maskAttribute = attributeMask();
-
 /**
  * What `posthog.init` gets so that a replay never holds the workspace, see the head of this file. `redactAddress` is
  * `addressRedactor` from eventPrivacy.ts, which the recorder runs the address of the page it records through; `words`
@@ -114,7 +111,7 @@ export const replayPrivacy = (
             maskAllInputs: true,
             maskTextSelector: `*`,
             maskTextFn: (text: string, element?: HTMLElement | null) => maskText(text, element),
-            maskAttributeFn: screen.words === undefined ? maskAttribute : attributeMask(screen.words),
+            maskAttributeFn: attributeMask(screen.words),
             blockSelector: [...BLOCKED, ...(screen.touch === true ? TOUCH_BLOCKED : [])].join(`,`),
             captureCanvas: { recordCanvas: false },
             recordBody: false,

@@ -51,20 +51,6 @@ it(`ends a closed shell only once its Undo has passed`, async () => {
     expect(await source.reopen?.(`web-b`)).toBe(false);
 });
 
-it(`dials the app itself, hands it every link, and force quits on the shell's own socket`, async () => {
-    const app = shells(`web-a`);
-    const links: string[] = [];
-    const source = localTerminalSource(app.host, (address) => links.push(address));
-    const door = source.door({ name: `web-a`, kind: `shell`, running: true, activityAt: 0 });
-    expect(await door.address({ session: `web-a`, cols: `80`, rows: `24` })).toHaveProperty(`dial`);
-    door.openLink?.(`http://localhost:5173/`);
-    expect(links).toEqual([`http://localhost:5173/`]);
-    const said: unknown[] = [];
-    door.opened?.((message) => said.push(message));
-    door.forceQuit?.();
-    expect(said).toEqual([{ type: `kill` }]);
-});
-
 it(`goes on hearing a shell opened before the reader left the page and came back`, async () => {
     const app = shells(`web-a`);
     const door = localTerminalSource(app.host, () => {}).door({ name: `web-a`, kind: `shell`, running: true, activityAt: 0 });

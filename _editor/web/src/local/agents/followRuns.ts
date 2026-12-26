@@ -15,7 +15,7 @@ import { useAgents } from "../../models/fleet/useAgents";
 //   and paints one that already ended (a short turn is over before any roster frame names it).
 
 /** The run each conversation's card names, as one string to watch: changes exactly when one starts or ends. */
-export const runsOf = (cards: readonly { readonly id: string; readonly run?: string | undefined }[]): string =>
+const runsOf = (cards: readonly { readonly id: string; readonly run?: string | undefined }[]): string =>
     cards.map((card) => `${card.id}=${card.run ?? ``}`).join(`\n`);
 
 /** Follows, in every open chat of this window, a turn the sidecar started without this window asking for it. */

@@ -7,7 +7,7 @@ import { host } from "./host";
 // (one key, one parser), so any fills the entry the others consume. (2026-11-26) Answered by this extension's backend, with
 // main's failures and the fix agents' owner steps, else by an older daemon's own GET /ci/runs (backendCall.ts). `CI_RUNS_STALE_MS` matches the daemon's sweep freshness: within
 // it a mount reuses the cache; after it, vue-query refreshes in the background instead of a skeleton.
-export const CI_RUNS_STALE_MS = 20_000;
+const CI_RUNS_STALE_MS = 20_000;
 
 export const ciRunsQuery = (): HostQuery<BoardRuns> => {
     const api = host();

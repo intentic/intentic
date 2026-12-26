@@ -3,7 +3,7 @@ import type { WorkspaceDepEdge, WorkspacePackage } from "@intentic/sandbox-contr
 import { DagGraph, Icon, ToggleSwitch, ui, useNarrow, type DagEdge, type DagNode } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import DepsInspector from "./DepsInspector.vue";
-import { closureOf, dependentCounts, edgeKey, impliedEdges, isRuntime, monogramsOf, usageOf, type Area } from "./depModel";
+import { closureOf, dependentCounts, edgeKey, impliedEdges, isFinding, isRuntime, monogramsOf, shortName, usageOf, type Area } from "./depModel";
 import { t } from "./i18n.js";
 
 // The packages as a graph that can be read: an edge a longer path already implies is left out, the packages nearly
@@ -35,7 +35,6 @@ const colorOf = (name: string): string => areaById.value.get(props.areaOfPackage
 const hubSet = computed(() => new Set(showHubs.value ? [] : props.hubs));
 const marks = computed(() => monogramsOf(props.hubs));
 const counts = computed(() => dependentCounts(props.edges));
-const short = (name: string): string => name.split(`/`).at(-1) ?? name;
 
 // What the toggles admit, before any simplification: the walk a selection lights up runs over all of it.
 const base = computed(() => props.edges.filter((edge) => showDev.value || isRuntime(edge)));
@@ -98,8 +97,6 @@ const dagNodes = computed<DagNode<Card>[]>(() =>
         })),
 );
 
-// A finding drawn on its edge: a runtime dependency nothing uses, or only tests and tooling do.
-const isFinding = (edge: WorkspaceDepEdge): boolean => isRuntime(edge) && (usageOf(edge) === `none` || usageOf(edge) === `tooling`);
 // Edge direction is flipped from the API's `from depends on to`, so dependencies sit left and what's built on them right.
 const dagEdges = computed<DagEdge[]>(() =>
     drawn.value.map((edge) => {
@@ -194,7 +191,7 @@ const selectedPackage = computed(() => (selected.value === undefined ? undefined
                 @click="pick(hub)"
             >
                 <span class="rounded bg-overlay px-1 font-mono text-muted">{{ marks.get(hub) }}</span>
-                {{ short(hub) }}
+                {{ shortName(hub) }}
                 <span class="text-subtle">{{ counts.get(hub) }}</span>
             </button>
         </div>
@@ -217,7 +214,7 @@ const selectedPackage = computed(() => (selected.value === undefined ? undefined
                     <template #node="{ node }">
                         <!-- The area's colour as the card's left edge. -->
                         <span class="flex h-full min-w-0 flex-col justify-center gap-0.5 border-l-4 pl-2 pr-2" :style="{ borderColor: node.data.color }">
-                            <span class="truncate text-sm font-medium leading-tight text-content">{{ short(node.data.pkg.name) }}</span>
+                            <span class="truncate text-sm font-medium leading-tight text-content">{{ shortName(node.data.pkg.name) }}</span>
                             <span class="flex min-w-0 items-center gap-1">
                                 <span class="min-w-0 flex-1 truncate font-mono text-2xs leading-tight text-subtle">{{ node.data.pkg.dir }}</span>
                                 <span
@@ -257,7 +254,7 @@ const selectedPackage = computed(() => (selected.value === undefined ? undefined
                     :title="pkg.dir"
                     @click="pick(pkg.name)"
                 >
-                    <span class="h-1.5 w-1.5 rounded-full" :style="{ background: colorOf(pkg.name) }"></span>{{ short(pkg.name) }}
+                    <span class="h-1.5 w-1.5 rounded-full" :style="{ background: colorOf(pkg.name) }"></span>{{ shortName(pkg.name) }}
                 </button>
             </div>
             <div v-if="standalone.length > 0" class="flex flex-wrap items-center gap-1.5">
@@ -274,7 +271,7 @@ const selectedPackage = computed(() => (selected.value === undefined ? undefined
                     :title="pkg.dir"
                     @click="pick(pkg.name)"
                 >
-                    <span class="h-1.5 w-1.5 rounded-full" :style="{ background: colorOf(pkg.name) }"></span>{{ short(pkg.name) }}
+                    <span class="h-1.5 w-1.5 rounded-full" :style="{ background: colorOf(pkg.name) }"></span>{{ shortName(pkg.name) }}
                 </button>
             </div>
         </div>

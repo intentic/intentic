@@ -40,7 +40,7 @@ const EUROPEAN_OUTLIERS = new Set([
 ]);
 
 /** Whether a browser in this IANA time zone is asked before anything is recorded. */
-export const asksFirstIn = (timeZone: string | undefined): boolean =>
+const asksFirstIn = (timeZone: string | undefined): boolean =>
     timeZone !== undefined && (timeZone.startsWith(`Europe/`) || EUROPEAN_OUTLIERS.has(timeZone));
 
 const browserTimeZone = (): string | undefined => {
@@ -59,7 +59,7 @@ interface TrackingSignals {
 }
 
 /** Whether a browser sending these signals has asked not to be tracked: Global Privacy Control on, or Do Not Track `1`. */
-export const refusesTracking = (signals: TrackingSignals | undefined): boolean =>
+const refusesTracking = (signals: TrackingSignals | undefined): boolean =>
     signals?.globalPrivacyControl === true || signals?.doNotTrack === `1`;
 
 /** What a browser with no stored choice reads as: `deny` when it refuses tracking, else asked first in the EEA, the UK,

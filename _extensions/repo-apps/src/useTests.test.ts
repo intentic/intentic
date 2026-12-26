@@ -28,20 +28,11 @@ const tree: TreeEntry[] = [
     dir(`clients`, [dir(`clients/foo`, [file(`clients/foo/package.json`), file(`clients/foo/vitest.config.ts`)])]),
 ];
 
-describe(`testProjects`, () => {
-    it(`attributes evidence to the nearest package.json dir: configs, nested test files; packages without evidence excluded`, () => {
-        expect(testProjects(tree, `mono`)).toEqual([`mono/_libs/engine`, `mono/_libs/runner`, `mono/_libs/sandbox`]);
-    });
-
-    it(`detects the repo root itself when evidence sits at the top level`, () => {
-        expect(testProjects(tree, `plain`)).toEqual([`plain`]);
-    });
-
-    it(`resolves a nested repo id by walking the tree segment by segment`, () => {
-        expect(testProjects(tree, `clients/foo`)).toEqual([`clients/foo`]);
-    });
-
-    it(`returns [] for an unknown repo`, () => {
-        expect(testProjects(tree, `missing`)).toEqual([]);
-    });
+it.each([
+    [`the nearest package.json dir of each test file or config`, `mono`, [`mono/_libs/engine`, `mono/_libs/runner`, `mono/_libs/sandbox`]],
+    [`the root when its evidence is there`, `plain`, [`plain`]],
+    [`a nested repository's own root`, `clients/foo`, [`clients/foo`]],
+    [`nothing for a repository the tree does not hold`, `missing`, []],
+])(`testProjects lists %s`, (_, repo, projects) => {
+    expect(testProjects(tree, repo)).toEqual(projects);
 });

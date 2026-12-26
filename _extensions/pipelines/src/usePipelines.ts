@@ -28,7 +28,7 @@ const POLL_MS = 60_000;
 const POLL_IN_FLIGHT_MS = 45_000;
 
 /** The board's beat: what is on it decides it, since a board with nothing moving has nothing to be late about. */
-export const runsPollMs = (runs: readonly PipelineRun[] | undefined): number =>
+const runsPollMs = (runs: readonly PipelineRun[] | undefined): number =>
     runs?.some((run) => isPipelineInFlight(run.status)) === true ? POLL_IN_FLIGHT_MS : POLL_MS;
 
 // What a press asks of the daemon. The caret's `pick` is a choice and outranks everything; a plain press sends what the
@@ -74,7 +74,7 @@ export const fixParams = ({
 };
 
 /** One press of a Fix button: the run, the caret's pick, the verb its panel ended with, and the booking it showed. */
-export interface FixPress {
+interface FixPress {
     readonly run: PipelineRun;
     readonly pick?: AgentRunChoice | undefined;
     readonly mode?: FixResume | undefined;

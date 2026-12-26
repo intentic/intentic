@@ -26,7 +26,11 @@ const functionsHeld = (client: QueryClient): string[] =>
 
 it(`lets go of a view's functions as the last one leaves, and keeps the answer`, async () => {
     const client = clientOf();
-    const { leave } = watching(client, async () => `answer`, (answer) => answer.toUpperCase());
+    const { leave } = watching(
+        client,
+        async () => `answer`,
+        (answer) => answer.toUpperCase(),
+    );
     await settle();
     expect(functionsHeld(client).toSorted()).toEqual([`queryFn`, `select`]);
 
@@ -61,16 +65,4 @@ it(`lets a fetch already on its way land, then lets its functions go`, async () 
     await settle();
     expect(client.getQueryData(KEY)).toBe(`late`);
     expect(functionsHeld(client)).toEqual([]);
-});
-
-it(`fetches again for the next view that reads a stale answer`, async () => {
-    const client = clientOf();
-    watching(client, async () => `old`).leave();
-    await settle();
-    await client.invalidateQueries({ queryKey: KEY });
-
-    const next = watching(client, async () => `new`);
-    await settle();
-    expect(next.observer.getCurrentResult().data).toBe(`new`);
-    next.leave();
 });

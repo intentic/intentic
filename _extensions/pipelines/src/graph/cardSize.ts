@@ -17,12 +17,12 @@ export type MeasureText = (text: string, size: `label` | `caller` | `meta` | `ba
 
 // Narrowest card: a short job still reads as a card, not a chip. Widest: past it a name wraps, and past two lines it
 // ends in an ellipsis with the whole name on its tooltip.
-export const CARD_MIN_WIDTH = 96;
+const CARD_MIN_WIDTH = 96;
 export const CARD_MAX_WIDTH = 152;
 
 // The row's fixed width, mirroring PipelineDagGraph's row: pl-2.5, pr-2 and the card's two 1px borders. What is left
 // is the text column every line shares.
-export const ROW_CHROME = 10 + 8 + 2;
+const ROW_CHROME = 10 + 8 + 2;
 // The status line: its icon at text-xs, then gap-1 between its parts; the streak badge's px-1 on both sides.
 const STATUS_ICON = 12;
 const GAP = 4;
@@ -38,7 +38,7 @@ export const STATUS_LINE = 14;
 const ROW_PAD_Y = 8;
 
 // What a row's status line says beside its icon.
-export interface JobStatusLine {
+interface JobStatusLine {
     readonly streak: number | undefined;
     // The duration, or for a job with no clock (skipped, queued) its status in a word.
     readonly text: string;
@@ -112,10 +112,10 @@ export const textsAsked = <T>(pass: (measure: MeasureText) => T): (readonly [str
 // its tooltip; cards in a row need not match, since no gutter runs between them. A row has the width a column lacks,
 // and a stage too wide for the frame wraps rather than narrowing its cards, so the bound is generous: thirty-odd
 // characters of name and the duration beside them.
-export const ROW_CARD_MIN_WIDTH = 112;
+const ROW_CARD_MIN_WIDTH = 112;
 export const ROW_CARD_MAX_WIDTH = 280;
 // One job's line, and the card's call above its jobs.
-export const JOB_LINE = 26;
+const JOB_LINE = 26;
 export const HEADER_LINE = 18;
 // Between the name and the duration pushed to the right edge, at the least.
 const DURATION_GAP = 12;

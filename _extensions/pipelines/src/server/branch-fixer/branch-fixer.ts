@@ -2,8 +2,8 @@ import type { OwedProblem, Problem } from "@intentic/extension-api";
 import { ciFixBase, fixAttemptOf, isCiFixConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { type CiFeedEvent, isPipelineInFlight, type PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
-import { failedSincePass, inFlightOnHead, isTagRef, openFailures } from "../../ciStreaks.js";
-import { branchFixes, branchKey, fixesByRun } from "../../fixes/ciFixes.js";
+import { branchKey, failedSincePass, inFlightOnHead, isTagRef, openFailures } from "../../ciStreaks.js";
+import { branchFixes, fixesByRun } from "../../fixes/ciFixes.js";
 import { ciFailureEvidence, ciProblem, PIPELINE_FIX } from "../ci-fix.js";
 import { opt } from "../opt.js";
 import { type CiProject, isMainLine, projectOf, type Repair } from "../repair.js";
@@ -32,11 +32,11 @@ import { branchPushOf } from "./branch-push.js";
    until then. */
 
 // How many commits in a row a branch may fail on with a fix agent put on each before it is left to the reader.
-export const TRIES_IN_A_ROW = 3;
+const TRIES_IN_A_ROW = 3;
 
 // One failing branch an agent may start on: the conversation its attempts derive from, when it failed, its repository as
 // the core maps it, and the failed run its agent is handed.
-export interface BranchFailure {
+interface BranchFailure {
     readonly id: string;
     readonly since: number;
     readonly project: CiProject;

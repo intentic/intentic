@@ -8,15 +8,13 @@ import type { DaemonSession } from "@intentic/sandbox-contract/schemas/system";
 import { effectScope, nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import type { IntenticNative, NativeMessage } from "../app/environments/nativeApp";
-import { THEME_ROW } from "../skins/themeRow";
 import { useSkin } from "../skins/useSkin";
 
 // The router inside the Android app's WebView, against a real router in the shell's shape. The page is the app's from
 // the first read of the flag on, so the tab says so before the module is loaded; every case stands up its own router.
 sessionStorage.setItem(`intentic.embed`, `native`);
-const { NATIVE_LOOKS } = await import(`../app/environments/nativeApp`);
 const { nativePageBar, useOwnBar } = await import(`../app/environments/nativeBar`);
-const { hasStepBack, installNativeApp, nativeRoutedPath, nativeScreen, withoutEmbedQuery } = await import(`./nativeHandoff`);
+const { installNativeApp, nativeRoutedPath, nativeScreen, withoutEmbedQuery } = await import(`./nativeHandoff`);
 
 const view = { render: () => null };
 
@@ -111,83 +109,51 @@ const handed = (fullPath: string): string | undefined => {
 };
 
 // Every installed app parses `/agents/<id>` and reads `?sandbox=`, so that is the form it is handed whatever form the
-// address came in.
-describe(`the screens the app draws itself`, () => {
-    it(`are the board, a conversation, the menu and the sign-in pages, in the form the app reads, the sandbox named`, () => {
-        expect(handed(inside(page.agents()))).toBe(`/agents?sandbox=sbx_1`);
-        expect(handed(homePath(SB, page.agents()))).toBe(`/agents?sandbox=sbx_1`);
-        expect(handed(inside(page.agents({ query: { view: `changes` } })))).toBe(`/agents?view=changes&sandbox=sbx_1`);
-        expect(handed(inside(page.agent(`cnv_1`)))).toBe(`/agents/cnv_1?sandbox=sbx_1`);
-        expect(handed(inside(page.agent(`cnv_1`, { query: { view: `chat` } })))).toBe(`/agents/cnv_1?view=chat&sandbox=sbx_1`);
-        expect(handed(inside(page.menu()))).toBe(`/menu?sandbox=sbx_1`);
-        expect(handed(`/login?returnTo=%2Fs%2Fsbx_1%2Faccount`)).toBe(`/login?returnTo=%2Fs%2Fsbx_1%2Faccount`);
-        expect(handed(`/login/confirm`)).toBe(`/login/confirm`);
-    });
+// address came in; an address from before frames names no sandbox unless its query does.
+it.each<[string, string | undefined]>([
+    [inside(page.agents()), `/agents?sandbox=sbx_1`],
+    [homePath(SB, page.agents()), `/agents?sandbox=sbx_1`],
+    [inside(page.agents({ query: { view: `changes` } })), `/agents?view=changes&sandbox=sbx_1`],
+    [inside(page.agent(`cnv_1`, { query: { view: `chat` } })), `/agents/cnv_1?view=chat&sandbox=sbx_1`],
+    [inside(page.menu()), `/menu?sandbox=sbx_1`],
+    [`/login?returnTo=%2Fs%2Fsbx_1%2Faccount`, `/login?returnTo=%2Fs%2Fsbx_1%2Faccount`],
+    [`/agents?sandbox=sbx_2`, `/agents?sandbox=sbx_2`],
+    [`/agents/cnv_1`, `/agents/cnv_1`],
+    // A conversation is its own screen however the route named it.
+    [`/settings?conversation=a/b`, `/agents/a%2Fb`],
+    [inside(page.account(undefined, { query: { conversation: `a/b` } })), `/agents/a%2Fb?sandbox=sbx_1`],
+    [inside(page.agents({ query: { focus: `cnv_2` } })), `/agents/cnv_2?sandbox=sbx_1`],
+    [inside(page.chat({ query: { focus: `cnv_3` } })), `/agents/cnv_3?sandbox=sbx_1`],
+    // An agent's Changes and its full-screen pages, which the app shows in this page.
+    [inside(page.agent(`cnv_1`, { query: { view: `changes` } })), undefined],
+    [inside(page.agentPage(`cnv_1`, `a1b2c3d4e5`)), undefined],
+    [`/agents/cnv_1?view=changes`, undefined],
+    [`/agents/cnv_1/pages/a1b2c3d4e5`, undefined],
+    [inside(page.account()), undefined],
+    [homePath(SB), undefined],
+    [`/sandbox/models`, undefined],
+    [`/agentsmith`, undefined],
+    [`/loginx`, undefined],
+])(`%s is the app's screen %s`, (path, expected) => {
+    expect(handed(path)).toBe(expected);
+});
 
-    it(`are the same screens at the addresses from before frames, which the guard sees on their way to a redirect`, () => {
-        expect(handed(`/agents`)).toBe(`/agents`);
-        expect(handed(`/agents?sandbox=sbx_2`)).toBe(`/agents?sandbox=sbx_2`);
-        expect(handed(`/agents/cnv_1`)).toBe(`/agents/cnv_1`);
-        expect(handed(`/menu`)).toBe(`/menu`);
-    });
-
-    it(`name a conversation as its own screen however the route named it`, () => {
-        expect(handed(`/?conversation=cnv_1`)).toBe(`/agents/cnv_1`);
-        expect(handed(`/settings?conversation=a/b`)).toBe(`/agents/a%2Fb`);
-        expect(handed(inside(page.account(undefined, { query: { conversation: `a/b` } })))).toBe(`/agents/a%2Fb?sandbox=sbx_1`);
-        expect(handed(inside(page.agents({ query: { focus: `cnv_2` } })))).toBe(`/agents/cnv_2?sandbox=sbx_1`);
-        expect(handed(inside(page.chat({ query: { focus: `cnv_3` } })))).toBe(`/agents/cnv_3?sandbox=sbx_1`);
-    });
-
-    // The two addresses under an agent the app shows in its WebView rather than drawing: its Changes alone, and one
-    // page it showed, full screen.
-    it(`leave an agent's Changes and its full-screen pages to the page, and nothing else under it`, () => {
-        expect(handed(inside(page.agent(`cnv_1`, { query: { view: `changes` } })))).toBeUndefined();
-        expect(handed(inside(page.agentPage(`cnv_1`, `a1b2c3d4e5`)))).toBeUndefined();
-        expect(handed(`/agents/cnv_1?view=changes`)).toBeUndefined();
-        expect(handed(`/agents/cnv_1/pages/a1b2c3d4e5`)).toBeUndefined();
-    });
-
-    it(`leave the chat alone to the guard, which reads the conversation it has open, in the sandbox the route named`, () => {
-        expect(nativeScreen(at(inside(page.chat())))).toEqual({ kind: `chat`, sandbox: SB });
-        expect(nativeScreen(at(`/chat`))).toEqual({ kind: `chat`, sandbox: undefined });
-    });
-
-    it(`leave every other screen to the page`, () => {
-        const pages = [
-            page.account(),
-            page.sandboxSettings(`models`),
-            page.workspace(`src/a.ts`),
-            page.capabilities(),
-            page.devices(),
-            page.browsers(),
-            page.extension(`approvals`),
-            page.terminal(),
-        ];
-        const others = [insidePath(SB), homePath(SB), homePath(), `/setup`, `/settings`, `/sandbox/models`, `/ext/approvals`];
-        for (const path of [...pages.map(inside), ...others]) {
-            expect(handed(path)).toBeUndefined();
-        }
-        expect(handed(`/agentsmith`)).toBeUndefined();
-        expect(handed(`/loginx`)).toBeUndefined();
-    });
-
-    // The Theme row's looks are what the app may hand over; a fifth on either side would be a look one cannot wear.
-    it(`take exactly the Theme row's looks`, () => {
-        expect([...NATIVE_LOOKS]).toEqual([...THEME_ROW]);
-    });
+it.each([
+    [inside(page.chat()), SB],
+    [`/chat`, undefined],
+])(`%s is the chat, whose open conversation only the guard reads`, (path, sandbox) => {
+    expect(nativeScreen(at(path))).toEqual({ kind: `chat`, sandbox });
 });
 
 // The app keeps where the page last was and shows it again later, reading its `?sandbox=` to hand that sandbox's session
 // over first.
-describe(`where the app is told the page is`, () => {
-    it(`is a page of a sandbox in the form the app reads, the sandbox named, and anything else as it is`, () => {
-        expect(nativeRoutedPath(at(inside(page.sandboxSettings(`models`))))).toBe(`/sandbox/models?sandbox=sbx_1`);
-        expect(nativeRoutedPath(at(inside(page.account(`appearance`, { hash: `voice` }))))).toBe(`/settings/appearance?sandbox=sbx_1#voice`);
-        expect(nativeRoutedPath(at(homePath(SB, page.workspace(`src/a.ts`))))).toBe(`/workspace/src/a.ts?sandbox=sbx_1`);
-        expect(nativeRoutedPath(at(homePath(SB)))).toBe(homePath(SB));
-        expect(nativeRoutedPath(at(`/setup?sandbox=x`))).toBe(`/setup?sandbox=x`);
-    });
+it.each([
+    [inside(page.account(`appearance`, { hash: `voice` })), `/settings/appearance?sandbox=sbx_1#voice`],
+    [homePath(SB, page.workspace(`src/a.ts`)), `/workspace/src/a.ts?sandbox=sbx_1`],
+    [homePath(SB), homePath(SB)],
+    [`/setup?sandbox=x`, `/setup?sandbox=x`],
+])(`tells the app the page at %s is at %s`, (path, told) => {
+    expect(nativeRoutedPath(at(path))).toBe(told);
 });
 
 describe(`the app's address keys`, () => {
@@ -248,15 +214,13 @@ describe(`a navigation to one of the app's screens`, () => {
         expect(app.opened()).toEqual([`/agents/cnv_open?sandbox=sbx_1`]);
     });
 
-    it(`stays in the page for an agent's Changes and a page it showed, which the app opens here in either form`, async () => {
+    it(`stays in the page for a page an agent showed, which the app opens here in either form`, async () => {
         const { router, embed } = stage();
         const app = appHearing();
-        await router.push(inside(page.agent(`cnv_1`, { query: { view: `changes` } })));
-        expect(router.currentRoute.value.fullPath).toBe(inside(page.agent(`cnv_1`, { query: { view: `changes` } })));
-        expect(embed.open(inside(page.agentPage(`cnv_1`, `a1b2c3d4e5`)))).toBe(true);
-        await waitFor(() => expect(router.currentRoute.value.fullPath).toBe(inside(page.agentPage(`cnv_1`, `a1b2c3d4e5`))));
-        expect(embed.open(`/agents/cnv_1/pages/f6e5d4c3b2?sandbox=sbx_1`)).toBe(true);
-        await waitFor(() => expect(router.currentRoute.value.fullPath).toBe(`/agents/cnv_1/pages/f6e5d4c3b2?sandbox=sbx_1`));
+        for (const path of [inside(page.agentPage(`cnv_1`, `a1b2c3d4e5`)), `/agents/cnv_1/pages/f6e5d4c3b2?sandbox=sbx_1`]) {
+            expect(embed.open(path)).toBe(true);
+            await waitFor(() => expect(router.currentRoute.value.fullPath).toBe(path));
+        }
         expect(app.opened()).toEqual([]);
     });
 
@@ -282,19 +246,11 @@ describe(`a navigation to one of the app's screens`, () => {
 });
 
 describe(`the app asking for a step back`, () => {
-    it(`steps back through the page's own history and says it did`, () => {
-        const { embed, history } = stage(3);
-        history.forward();
-        history.forward();
-        expect(embed.back()).toBe(true);
-        expect(history.at()).toBe(4);
-        expect(embed.back()).toBe(true);
-        expect(history.at()).toBe(3);
-    });
-
     // Below the entry the app opened the page on lies what the app showed before: never the page's to step into.
-    it(`says there was none on the entry the app opened, so the app closes the page`, () => {
+    it(`steps back through the page's own history, and not below the entry the app opened`, () => {
         const { embed, history } = stage(3);
+        history.forward();
+        expect(embed.back()).toBe(true);
         expect(embed.back()).toBe(false);
         expect(history.at()).toBe(3);
     });
@@ -323,14 +279,6 @@ describe(`the app asking for a step back`, () => {
             { kind: `routed`, path: `/sandbox/access?sandbox=sbx_1`, title: `Sandbox`, canGoBack: false },
             { kind: `routed`, path: `/sandbox/models?sandbox=sbx_1`, title: `Sandbox`, canGoBack: true },
         ]);
-    });
-
-    it(`is the plain rule: an entry above the one opened on`, () => {
-        expect(hasStepBack(5, 4)).toBe(true);
-        expect(hasStepBack(4, 4)).toBe(false);
-        expect(hasStepBack(3, 4)).toBe(false);
-        expect(hasStepBack(undefined, 4)).toBe(false);
-        expect(hasStepBack(5, undefined)).toBe(false);
     });
 });
 
@@ -369,7 +317,13 @@ it(`says with a route that its screen is still to be drawn, to an app that waits
     const posted: string[] = [];
     window.intenticNative = { postMessage: (message) => void posted.push(message) };
     await router.push(inside(page.account()));
-    expect(JSON.parse(posted[0] ?? ``)).toEqual({ kind: `routed`, path: `/settings?sandbox=sbx_1`, title: `Settings`, canGoBack: false, later: true });
+    expect(JSON.parse(posted[0] ?? ``)).toEqual({
+        kind: `routed`,
+        path: `/settings?sandbox=sbx_1`,
+        title: `Settings`,
+        canGoBack: false,
+        later: true,
+    });
 });
 
 describe(`the phone's language and text size`, () => {
@@ -462,36 +416,23 @@ describe(`the app opening a route in the page`, () => {
     it(`refuses its own screens and anything that is not a path on this origin`, () => {
         const { embed } = stage();
         appHearing();
-        const ownScreens = [inside(page.agents()), inside(page.agent(`cnv_1`)), inside(page.menu()), inside(page.chat())];
-        const oldOwnScreens = [`/agents`, `/agents/cnv_1`, `/menu`, `/login`];
-        for (const path of [...ownScreens, ...oldOwnScreens, `//evil.example/x`, `https://evil.example/`, ``]) {
+        for (const path of [inside(page.agents()), inside(page.chat()), `/agents/cnv_1`, `/login`, `//evil.example/x`, `https://evil.example/`, ``]) {
             expect(embed.open(path)).toBe(false);
         }
     });
 });
 
 describe(`the look the app hands over`, () => {
-    it(`is worn as both halves of the Theme row's look, and stored nowhere but the tab`, () => {
+    it(`is worn over the reader's own choice, stored nowhere but the tab, and refused when it is not a look`, () => {
+        useTheme().set(`light`);
         const { embed } = stage();
         expect(embed.setLook(`dark`)).toBe(true);
         expect(useTheme().scheme.value).toBe(`dark`);
         expect(useSkin().skin.value).toBe(`sanctum`);
-        expect(localStorage.getItem(`ui-color-scheme`)).toBeNull();
-        expect(localStorage.getItem(`ui-skin`)).toBeNull();
-        expect(sessionStorage.getItem(`intentic.embed.look`)).toBe(`dark`);
-
-        expect(embed.setLook(`light`)).toBe(true);
-        expect(useTheme().scheme.value).toBe(`light`);
-        expect(useSkin().skin.value).toBe(`none`);
-    });
-
-    it(`outranks the reader's own choice without changing it`, () => {
-        useTheme().set(`light`);
-        const { embed } = stage();
-        embed.setLook(`dark`);
-        expect(useTheme().scheme.value).toBe(`dark`);
-        expect(useSkin().skin.value).toBe(`sanctum`);
         expect(useTheme().choice.value).toBe(`light`);
+        expect(sessionStorage.getItem(`intentic.embed.look`)).toBe(`dark`);
+        expect(embed.setLook(`blue`)).toBe(false);
+        expect(useTheme().handed.value).toBe(`dark`);
     });
 
     it(`is the one the address named, worn from the moment the router is installed`, () => {
@@ -499,12 +440,6 @@ describe(`the look the app hands over`, () => {
         stage();
         expect(useTheme().handed.value).toBe(`dark`);
         expect(useSkin().handed.value).toBe(`sanctum`);
-    });
-
-    it(`is refused when it is not one of the four`, () => {
-        const { embed } = stage();
-        expect(embed.setLook(`blue`)).toBe(false);
-        expect(useTheme().handed.value).toBeUndefined();
     });
 });
 

@@ -62,14 +62,14 @@ const asStringArray = (value: unknown): string[] => {
 };
 
 // Where a called file lives: another repository's, at the ref the call pins.
-export interface RemoteWorkflow {
+interface RemoteWorkflow {
     readonly repo: string;
     readonly path: string;
     readonly ref: string;
 }
 
 // `owner/repo/.github/workflows/file.yml@ref`, the form a call into another repository takes.
-export const remoteWorkflow = (key: string): RemoteWorkflow | undefined => {
+const remoteWorkflow = (key: string): RemoteWorkflow | undefined => {
     const match = /^([^/@\s]+\/[^/@\s]+)\/([^@\s]+\.ya?ml)@([^@\s]+)$/.exec(key);
     const [, repo, path, ref] = match ?? [];
     return repo === undefined || path === undefined || ref === undefined ? undefined : { repo, path, ref };
@@ -95,10 +95,20 @@ const templatePattern = (name: string): { readonly source: string; readonly lite
     return { source: literal.map(escapeRegExp).join(".*?"), literal: literal.join("").trim() !== "" };
 };
 
+// A workflow file being edited is not always YAML; one that does not parse reads as no jobs, which leaves its run drawn
+// from what the forge reports rather than not at all.
+const parsedYaml = (text: string): unknown => {
+    try {
+        return parse(text);
+    } catch {
+        return undefined;
+    }
+};
+
 // The workflow's `jobs:` map, flattened; anything not a mapping of mappings is unreadable and returns empty. `from` is
 // the key the file itself was fetched by, undefined for the run's own workflow.
 const declaredJobs = (workflowYaml: string, from: string | undefined): DeclaredJob[] => {
-    const parsed: unknown = parse(workflowYaml);
+    const parsed = parsedYaml(workflowYaml);
     if (!isRecord(parsed)) {
         return [];
     }
@@ -136,13 +146,6 @@ const declaredJobs = (workflowYaml: string, from: string | undefined): DeclaredJ
 // Every string a reported name could match a declared job by. The `name:` is what Actions shows when it is
 // set, but the ID keeps matching whenever it is not, or cannot be, because it was written as an expression.
 const labelsOf = (job: DeclaredJob): string[] => (job.name === undefined ? [job.id] : [job.name, job.id]);
-
-// The workflow files a workflow calls, one level deep, by the key each is fetched by: a path in the run's repository,
-// or another repository's call as written (remoteWorkflow reads it). The caller fetches them and hands them back, and
-// asks again of each, passing the key it fetched it by, until a round finds nothing new.
-export const workflowCalls = (workflowYaml: string, from?: string): string[] => [
-    ...new Set(declaredJobs(workflowYaml, from).flatMap((job) => (job.calls === undefined ? [] : [job.calls]))),
-];
 
 // A call being followed: the calling job's key, labels and patterns (what the called file's jobs hang under), what it
 // waited on (what the called file's roots inherit), and whether its name is pinned.

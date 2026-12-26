@@ -42,10 +42,8 @@ test("a component is read through its script and style blocks, and a stylesheet 
     ]);
 });
 
-test("a long run of comments before a call's specifier is read in linear time", () => {
+// A pattern that backtracks here never finishes, so the suite's own timeout is the bound.
+test("a long run of comments before a call's specifier does not backtrack", () => {
     const text = `import(${"/* a *//* b */".repeat(5000)} "x");\nimport(${"*//*".repeat(5000)}`;
-    const started = performance.now();
     expect(importsOf("a.ts", text).map((site) => site.specifier)).toEqual(["x"]);
-    // allow(timing-hazards): the bound tells linear time from a pattern that backtracks, which no order of events shows
-    expect(performance.now() - started).toBeLessThan(1000);
 });

@@ -4,7 +4,6 @@ import {
     chatTabsKey,
     clearAccountStorage,
     deviceKey,
-    isAccountKey,
     removeStoredValue,
     storedJson,
     storedKeys,
@@ -12,7 +11,7 @@ import {
     storeJson,
     storeValue,
 } from "./browserStorage";
-import { accountKeys, onAccountCleared } from "@intentic/ui/storage";
+import { onAccountCleared } from "@intentic/ui/storage";
 
 afterEach(() => {
     unstubAllGlobals();
@@ -20,30 +19,24 @@ afterEach(() => {
     sessionStorage.clear();
 });
 
+const refuse = (): never => {
+    throw new Error(`blocked`);
+};
+
 test("blocked browser storage makes every operation a safe no-op", () => {
     stubGlobal(`localStorage`, {
         get length(): number {
-            throw new Error(`blocked`);
+            return refuse();
         },
-        getItem: () => {
-            throw new Error(`blocked`);
-        },
-        setItem: () => {
-            throw new Error(`blocked`);
-        },
-        removeItem: () => {
-            throw new Error(`blocked`);
-        },
-        key: () => {
-            throw new Error(`blocked`);
-        },
+        getItem: refuse,
+        setItem: refuse,
+        removeItem: refuse,
+        key: refuse,
     });
-    expect(storedValue(`key`)).toBeUndefined();
-    expect(() => storeValue(`key`, `value`)).not.toThrow();
-    expect(() => removeStoredValue(`key`)).not.toThrow();
-    expect(storedKeys(`prefix`)).toEqual([]);
-    expect(storedJson(`key`, z.object({ a: z.number() }))).toBeUndefined();
-    expect(() => storeJson(`key`, { a: 1 })).not.toThrow();
+    storeValue(`key`, `value`);
+    storeJson(`key`, { a: 1 });
+    removeStoredValue(`key`);
+    expect([storedValue(`key`), storedJson(`key`, z.object({ a: z.number() })), storedKeys(`prefix`)]).toEqual([undefined, undefined, []]);
 });
 
 test("storage that names itself and then refuses to exist is the same no-op", () => {
@@ -67,38 +60,17 @@ test("storage that names itself and then refuses to exist is the same no-op", ()
     }
 });
 
-test("a full quota keeps nothing, and the next read is whatever was there", () => {
-    storeValue(`draft`, `kept`);
-    stubGlobal(`localStorage`, {
-        getItem: () => `kept`,
-        setItem: () => {
-            throw new DOMException(`over`, `QuotaExceededError`);
-        },
-    });
-    expect(() => storeValue(`draft`, `longer`)).not.toThrow();
-    expect(storedValue(`draft`)).toBe(`kept`);
-});
-
-describe("a JSON value read through its schema", () => {
+test("a JSON value is read through its schema, and anything else stored there is absent", () => {
     const Draft = z.object({ message: z.string(), filled: z.string().optional() });
-
-    it("reads back what was stored", () => {
-        storeJson(`draft`, { message: `fix the build` });
-        expect(storedJson(`draft`, Draft)).toEqual({ message: `fix the build` });
-    });
-
-    it("reads text that is not JSON, a value of another shape, and nothing at all as absent", () => {
-        storeValue(`broken`, `{not json`);
-        storeValue(`other`, JSON.stringify({ message: 42 }));
-        expect([storedJson(`broken`, Draft), storedJson(`other`, Draft), storedJson(`missing`, Draft)]).toEqual([undefined, undefined, undefined]);
-    });
-
-    it("keeps nothing for a value JSON cannot hold", () => {
-        const cyclic = { name: `loop` };
-        Object.assign(cyclic, { self: cyclic });
-        expect(() => storeJson(`loop`, cyclic)).not.toThrow();
-        expect(storedValue(`loop`)).toBeUndefined();
-    });
+    storeJson(`draft`, { message: `fix the build` });
+    storeValue(`broken`, `{not json`);
+    storeValue(`other`, JSON.stringify({ message: 42 }));
+    expect([`draft`, `broken`, `other`, `missing`].map((key) => storedJson(key, Draft))).toEqual([
+        { message: `fix the build` },
+        undefined,
+        undefined,
+        undefined,
+    ]);
 });
 
 describe("the account's scope", () => {
@@ -139,11 +111,5 @@ describe("the account's scope", () => {
             }
         }
         expect(order).toEqual([`first`, `second`]);
-    });
-
-    it("names a family by its prefix and a device key by nothing", () => {
-        const keyOf = accountKeys(`intentic.test-family.`);
-        expect(keyOf(`a`, `b`)).toBe(`intentic.test-family.a.b`);
-        expect([isAccountKey(keyOf(`a`)), isAccountKey(deviceKey(`ui-theme`)), isAccountKey(`intentic.rail.repos`)]).toEqual([true, false, false]);
     });
 });

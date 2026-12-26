@@ -43,7 +43,7 @@ const worthAGroup = (read: FleetRead): boolean =>
 
 export const shownReads = (reads: readonly FleetRead[]): FleetRead[] => reads.filter(worthAGroup);
 
-export interface ServiceLine {
+interface ServiceLine {
     readonly tone: `success` | `warning` | `neutral`;
     readonly text: string;
     readonly problem?: string | undefined;
@@ -129,7 +129,7 @@ export interface RunnerPress {
     readonly reason?: string | undefined;
 }
 
-export interface RunnerPresses {
+interface RunnerPresses {
     readonly start?: RunnerPress;
     readonly drain?: RunnerPress;
     readonly restart?: RunnerPress;
@@ -199,7 +199,7 @@ export const suggestRunnerName = (device: FleetDevice, runners: readonly CiRunne
     return `${host}-worker-${next}`;
 };
 
-export type PassKind = `janitor` | `keeper` | `prune`;
+type PassKind = `janitor` | `keeper` | `prune`;
 
 export interface PassView {
     readonly kind: PassKind;

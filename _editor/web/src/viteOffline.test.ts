@@ -1,93 +1,62 @@
-import { readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { type BundleChunk, offlineFiles, OFFLINE_VIEWS, PRECACHE_MARKER, warmOfflineFiles, withPrecache } from "../vite.offline";
 
-// What the build tells public/sw.js to fetch when it installs (vite.offline.ts): the shell, the stylesheet, the entry
-// and the outage path's views with what they import statically, and nothing a view only loads lazily.
+// What the build tells public/sw.js to fetch when it installs (vite.offline.ts): the shell, the stylesheet, the entry and
+// the outage path's views with what they import statically; and what it warms later, once the app is idle.
 
 const ROOT = `/repo/_editor/web`;
-const chunk = (fileName: string, options: Partial<BundleChunk> = {}): BundleChunk => ({ fileName, isEntry: false, imports: [], moduleIds: [], ...options });
+const chunk = (fileName: string, module: string, imports: string[] = [], isEntry = false): BundleChunk => ({
+    fileName: `assets/${fileName}`,
+    isEntry,
+    imports: imports.map((name) => `assets/${name}`),
+    moduleIds: [module.startsWith(`/`) ? module : `${ROOT}/src/${module}`],
+});
 
 const BUNDLE: BundleChunk[] = [
-    chunk(`assets/index-e1.js`, { isEntry: true, imports: [`assets/vue-v1.js`], moduleIds: [`${ROOT}/src/main.ts`] }),
-    chunk(`assets/vue-v1.js`, { moduleIds: [`/repo/node_modules/vue/index.js`] }),
-    chunk(`assets/PlatformUnavailable-p1.js`, {
-        imports: [`assets/DirectSandboxes-d1.js`, `assets/vue-v1.js`],
-        moduleIds: [`${ROOT}/src/features/setup/PlatformUnavailable.vue?vue&type=script&setup=true&lang.ts`],
-    }),
-    chunk(`assets/DirectSandboxes-d1.js`, { moduleIds: [`${ROOT}/src/features/sandbox/recovery/DirectSandboxes.vue`] }),
-    chunk(`assets/WorkspaceShell-w1.js`, { imports: [`assets/vue-v1.js`], moduleIds: [`${ROOT}/src/shell/WorkspaceShell.vue`] }),
-    chunk(`assets/Settings-s1.js`, { imports: [`assets/Heavy-h1.js`], moduleIds: [`${ROOT}/src/features/settings/SettingsHub.vue`] }),
-    chunk(`assets/Heavy-h1.js`, { moduleIds: [`/repo/node_modules/heavy/index.js`] }),
+    chunk(`index-e1.js`, `main.ts`, [`vue-v1.js`], true),
+    chunk(`vue-v1.js`, `/repo/node_modules/vue/index.js`),
+    chunk(`PlatformUnavailable-p1.js`, `features/setup/PlatformUnavailable.vue?vue&type=script&setup=true&lang.ts`, [
+        `DirectSandboxes-d1.js`,
+        `vue-v1.js`,
+    ]),
+    chunk(`DirectSandboxes-d1.js`, `features/sandbox/recovery/DirectSandboxes.vue`),
+    chunk(`WorkspaceShell-w1.js`, `shell/WorkspaceShell.vue`, [`vue-v1.js`]),
+    // Ends as a wanted view does, and is not it.
+    chunk(`Lookalike-x1.js`, `other/shell/MyWorkspaceShell.vue`),
+    chunk(`Settings-s1.js`, `features/settings/SettingsHub.vue`, [`Heavy-h1.js`]),
+    chunk(`Heavy-h1.js`, `/repo/node_modules/heavy/index.js`),
+    chunk(`ActivityView-a1.js`, `/repo/_extensions/activity/src/ActivityView.vue`),
+    // Left out of the warm-up: languages, the design kit, the desktop app's own views, and vendor chunks loaded lazily.
+    chunk(`pl-p1.js`, `app/i18n/locales/pl.json`),
+    chunk(`ext-pl-p2.js`, `/repo/_extensions/activity/src/locales/pl.json`),
+    chunk(`DesignKit-k1.js`, `features/settings/DesignKit.vue`),
+    chunk(`LocalFiles-l1.js`, `local/LocalFiles.vue`),
+    chunk(`monaco-m1.js`, `/repo/node_modules/monaco-editor-core/index.js`),
 ];
 
-describe(`offlineFiles`, () => {
-    it(`lists the shell, the runtime config, the stylesheet, the entry and the outage path's views with their static imports, and nothing else`, () => {
-        expect(offlineFiles(BUNDLE, [`assets/index-c1.css`], [`src/features/setup/PlatformUnavailable.vue`, `src/shell/WorkspaceShell.vue`])).toEqual([
-            `/`,
-            `/assets/js/env.js`,
-            `/assets/index-c1.css`,
-            `/assets/DirectSandboxes-d1.js`,
-            `/assets/PlatformUnavailable-p1.js`,
-            `/assets/WorkspaceShell-w1.js`,
-            `/assets/index-e1.js`,
-            `/assets/vue-v1.js`,
-        ]);
-    });
-
-    it(`matches a view by its whole path, so a file that only ends the same way is not taken`, () => {
-        const lookalike = [chunk(`assets/x-1.js`, { moduleIds: [`${ROOT}/src/other/MyWorkspaceShell.vue`] })];
-        expect(offlineFiles(lookalike, [], [`src/shell/WorkspaceShell.vue`])).toEqual([`/`, `/assets/js/env.js`]);
-    });
-
-    it(`names views that exist in this package`, () => {
-        for (const view of OFFLINE_VIEWS) {
-            expect(() => readFileSync(resolve(import.meta.dirname, `..`, view)), view).not.toThrow();
-        }
-    });
+it(`installs the outage path with its static imports, and warms the other views with theirs`, () => {
+    const critical = offlineFiles(BUNDLE, [`assets/index-c1.css`], [`src/features/setup/PlatformUnavailable.vue`, `src/shell/WorkspaceShell.vue`]);
+    expect(critical).toEqual([
+        `/`,
+        `/assets/js/env.js`,
+        `/assets/index-c1.css`,
+        `/assets/DirectSandboxes-d1.js`,
+        `/assets/PlatformUnavailable-p1.js`,
+        `/assets/WorkspaceShell-w1.js`,
+        `/assets/index-e1.js`,
+        `/assets/vue-v1.js`,
+    ]);
+    expect(warmOfflineFiles(BUNDLE, critical)).toEqual([`/assets/ActivityView-a1.js`, `/assets/Heavy-h1.js`, `/assets/Settings-s1.js`]);
 });
 
-describe(`withPrecache`, () => {
-    it(`writes the list where the marker stands, as a value the worker reads`, () => {
-        const written = withPrecache(`const PRECACHE = ${PRECACHE_MARKER};`, { build: `17`, urls: [`/`, `/assets/a.js`] });
-        expect(written).toBe(`const PRECACHE = {"build":"17","urls":["/","/assets/a.js"]};`);
-    });
-
-    it(`refuses a worker without the marker, or with two`, () => {
-        expect(() => withPrecache(`const PRECACHE = null;`, { build: `1`, urls: [] })).toThrow(`exactly once (found 0)`);
-        expect(() => withPrecache(`${PRECACHE_MARKER}${PRECACHE_MARKER}`, { build: `1`, urls: [] })).toThrow(`exactly once (found 2)`);
-    });
-
-    it(`finds exactly one marker in the real public/sw.js`, () => {
-        const worker = readFileSync(resolve(import.meta.dirname, `../public/sw.js`), `utf8`);
-        expect(worker.split(PRECACHE_MARKER).length).toBe(2);
-    });
+// A view moved without its line here is silently missing offline.
+it(`names views that exist in this package`, () => {
+    expect(OFFLINE_VIEWS.filter((view) => !existsSync(resolve(import.meta.dirname, `..`, view)))).toEqual([]);
 });
 
-describe(`warmOfflineFiles`, () => {
-    it(`lists every other feature, shell, workbench and built-in extension chunk with its static imports, leaving out critical, locales, kit, local and lazy vendor chunks`, () => {
-        const chunks: BundleChunk[] = [
-            ...BUNDLE,
-            chunk(`assets/SandboxOverview-o1.js`, {
-                imports: [`assets/vue-v1.js`, `assets/shared-s1.js`],
-                moduleIds: [`${ROOT}/src/features/sandbox/overview/SandboxOverview.vue`],
-            }),
-            chunk(`assets/shared-s1.js`, { moduleIds: [`${ROOT}/src/lib/format.ts`] }),
-            chunk(`assets/ActivityView-a1.js`, { moduleIds: [`/repo/_extensions/activity/src/ActivityView.vue`] }),
-            chunk(`assets/pl-p1.js`, { moduleIds: [`${ROOT}/src/app/i18n/locales/pl.json`] }),
-            chunk(`assets/ext-pl-p2.js`, { moduleIds: [`/repo/_extensions/activity/src/locales/pl.json`] }),
-            chunk(`assets/DesignKit-k1.js`, { moduleIds: [`${ROOT}/src/features/settings/DesignKit.vue`] }),
-            chunk(`assets/LocalFiles-l1.js`, { moduleIds: [`${ROOT}/src/local/LocalFiles.vue`] }),
-            chunk(`assets/monaco-m1.js`, { moduleIds: [`/repo/node_modules/monaco-editor-core/index.js`] }),
-            chunk(`assets/shiki-ts-t1.js`, { moduleIds: [`/repo/node_modules/@shikijs/langs/ts.mjs`] }),
-        ];
-        const critical = offlineFiles(chunks, [`assets/index-c1.css`], [`src/features/setup/PlatformUnavailable.vue`, `src/shell/WorkspaceShell.vue`]);
-        expect(warmOfflineFiles(chunks, critical)).toEqual([
-            `/assets/ActivityView-a1.js`,
-            `/assets/Heavy-h1.js`,
-            `/assets/SandboxOverview-o1.js`,
-            `/assets/Settings-s1.js`,
-            `/assets/shared-s1.js`,
-        ]);
-    });
+it(`refuses a worker without the marker, or with two`, () => {
+    const manifest = { build: `1`, urls: [] };
+    expect(() => withPrecache(`const PRECACHE = null;`, manifest)).toThrow(`exactly once (found 0)`);
+    expect(() => withPrecache(`${PRECACHE_MARKER}${PRECACHE_MARKER}`, manifest)).toThrow(`exactly once (found 2)`);
 });

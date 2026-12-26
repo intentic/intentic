@@ -34,12 +34,6 @@ const INFRA_LOG: readonly { readonly sign: RegExp; readonly says: string }[] = [
     { sign: /lost communication with the server/i, says: "the runner lost its connection to the forge" },
 ];
 
-// What a failed-job log says the fleet did, once per sign it carries; none for a log that reads as the code's.
-const infraSigns = (logs: string): readonly string[] => INFRA_LOG.flatMap(({ sign, says }) => (sign.test(logs) ? [says] : []));
-
-// Whether a failed-job log reads as the fleet's failure; any one sign is enough, since a code failure prints none of them.
-export const infraLog = (logs: string): boolean => infraSigns(logs).length > 0;
-
 // allow(dependency-text): GitHub Actions' annotation sentences are its only word on a runner that died under a job.
 // Checked in order: a timeout says "The operation was canceled." too, and is the ambiguous one.
 const ANNOTATION_SIGNS: readonly { readonly sign: RegExp; readonly says: string; readonly kind: "fleet" | "ambiguous" | "cancel" }[] = [
@@ -90,9 +84,10 @@ export const jobVerdict = (job: JobEvidence, log: string): JobVerdict => {
     if (reason !== undefined) {
         return { kind: "fleet", says: reason };
     }
-    const [sign] = infraSigns(log);
-    if (sign !== undefined) {
-        return { kind: "fleet", says: sign };
+    // Any one sign is enough, since a code failure prints none of them.
+    const infra = INFRA_LOG.find(({ sign }) => sign.test(log));
+    if (infra !== undefined) {
+        return { kind: "fleet", says: infra.says };
     }
     if (job.reason !== undefined && TIMEOUT_REASONS.has(job.reason) && !own) {
         return { kind: "ambiguous", says: "it ran past its time limit with no step of its own failing" };

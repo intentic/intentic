@@ -41,19 +41,6 @@ const base58btcDecode = (text: string): Uint8Array => {
     return out;
 };
 
-const base58btcEncode = (bytes: Uint8Array): string => {
-    let value = 0n;
-    for (const byte of bytes) {
-        value = (value << 8n) | BigInt(byte);
-    }
-    let text = ``;
-    for (; value > 0n; value /= 58n) {
-        text = BASE58[Number(value % 58n)] + text;
-    }
-    const zeros = bytes.findIndex((byte) => byte !== 0);
-    return `1`.repeat(zeros < 0 ? bytes.length : zeros) + text;
-};
-
 const curveOf = (prefix: Uint8Array): AtprotoCurve | undefined => {
     for (const curve of [`secp256k1`, `p256`] as const) {
         if (PREFIXES[curve].every((byte, index) => prefix[index] === byte)) {
@@ -75,8 +62,6 @@ export const decodeMultikey = (multibase: string): AtprotoKey => {
     }
     return { curve, publicKey: bytes.slice(2) };
 };
-
-export const encodeMultikey = (key: AtprotoKey): string => `z${base58btcEncode(new Uint8Array([...PREFIXES[key.curve], ...key.publicKey]))}`;
 
 // Whether `signature` (64 bytes, compact r‖s, low-S) is the key's ECDSA signature over SHA-256 of `message`.
 export const verifyAtprotoSignature = (key: AtprotoKey, message: Uint8Array, signature: Uint8Array): boolean => {

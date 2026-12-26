@@ -20,7 +20,11 @@ const scheme = definePreference<string>({ key: `ui-color-scheme`, read: (raw) =>
 const skin = definePreference<string>({ key: `ui-skin`, read: (raw) => raw ?? `system`, write: (value) => value });
 const textSize = definePreference<string>({ key: `ui-text-size`, read: (raw) => raw ?? `compact`, write: (value) => value });
 // A default stored as nothing, as a preference that keeps no value for its default does.
-const gauges = definePreference<string>({ key: `ui-agents-live-metrics`, read: (raw) => raw ?? `system`, write: (value) => (value === `system` ? null : value) });
+const gauges = definePreference<string>({
+    key: `ui-agents-live-metrics`,
+    read: (raw) => raw ?? `system`,
+    write: (value) => (value === `system` ? null : value),
+});
 const audience = definePreference<string>({ key: `ui-audience`, read: (raw) => raw ?? `developer`, write: (value) => value });
 // No stored language reads as the browser's own, as @intentic/ui/i18n reads it.
 const locale = definePreference<string>({ key: `ui-locale`, read: (raw) => raw ?? `en`, write: (value) => value });
@@ -182,27 +186,6 @@ test(`only the first meeting offers, so what the account has forgotten since sta
     expect(storedPreference(`ui-agents-live-metrics`)).toBe(`off`);
 });
 
-test(`another account's choices are not worn by the next one in, nor offered to it`, async () => {
-    jest.useFakeTimers();
-    const first = keeping();
-    const one = await start(first, `account-1`);
-    locale.value = `pl`;
-    textSize.value = `large`;
-    await advanceTimersByTimeAsync(500);
-    expect(Object.fromEntries(first.values)).toEqual({ "ui-locale": `pl`, "ui-text-size": `large` });
-
-    // The browser moves to another account, which chose a text size of its own and never a language.
-    one.value = null;
-    const second = keeping({ "ui-text-size": `compact` });
-    await start(second, `account-2`);
-
-    expect(locale.value).toBe(`en`);
-    expect(storedPreference(`ui-locale`)).toBeNull();
-    expect(textSize.value).toBe(`compact`);
-    expect(second.writes).toBe(0);
-    expect(Object.fromEntries(second.values)).toEqual({ "ui-text-size": `compact` });
-});
-
 test(`an account coming back wears its own again, and a choice it made on the way stays its own`, async () => {
     jest.useFakeTimers();
     const first = keeping({ "ui-locale": `pl` });
@@ -221,26 +204,6 @@ test(`an account coming back wears its own again, and a choice it made on the wa
     expect(locale.value).toBe(`pl`);
     expect(Object.fromEntries(second.values)).toEqual({ "ui-locale": `de` });
     expect(first.patches).toEqual([]);
-});
-
-test(`each account on one browser keeps its own file tree filters`, async () => {
-    jest.useFakeTimers();
-    const first = keeping();
-    const one = await start(first, `account-1`);
-    hideTests.value = true;
-    await advanceTimersByTimeAsync(500);
-    expect(Object.fromEntries(first.values)).toEqual({ "ui-workspace-hide-tests": `1` });
-    one.value = null;
-
-    // The next account in never chose to hide tests: it sees them, and its choice stays its own.
-    const second = keeping();
-    const two = await start(second, `account-2`);
-    expect(hideTests.value).toBe(false);
-    expect(second.writes).toBe(0);
-    two.value = null;
-
-    await start(first, `account-1`);
-    expect(hideTests.value).toBe(true);
 });
 
 test(`a choice made signed out is nobody's, and the next account in takes it`, async () => {

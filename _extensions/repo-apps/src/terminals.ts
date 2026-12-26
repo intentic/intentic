@@ -6,8 +6,8 @@ import { host } from "./host";
 // is the entry core's own terminal panel and rail badge read, refreshed by the daemon's push when a pane's state changes.
 export type TerminalSession = TerminalsList["sessions"][number];
 
-// The one-shot list, for mount recovery below; the query stores the procedure's whole answer, which core's panel shares.
-const fetchTerminals = async (): Promise<TerminalSession[]> => (await host().sandbox.rpc.system.terminals()).sessions;
+// One-shot read for mount recovery: an unanswered query must not read as no job running; failures bubble up.
+export const listTerminals = async (): Promise<TerminalSession[]> => (await host().sandbox.rpc.system.terminals()).sessions;
 
 export function useTerminals(): { sessions: ComputedRef<TerminalSession[]> } {
     const api = host();
@@ -18,6 +18,3 @@ export function useTerminals(): { sessions: ComputedRef<TerminalSession[]> } {
     });
     return { sessions: computed(() => query.data.value ?? []) };
 }
-
-// One-shot read for mount recovery: an unanswered query must not read as no job running; failures bubble up.
-export const listTerminals = fetchTerminals;

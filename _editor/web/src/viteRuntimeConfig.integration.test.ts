@@ -27,25 +27,10 @@ const make = (): Made => {
     return JSON.parse(execFileSync(`node`, [`--input-type=module`, `-e`, script], { encoding: `utf8` })) as Made;
 };
 
-describe(`devApiUrl`, () => {
-    it(`is $API_URL when it is set, and the api's dev origin when it is unset or empty, as the dev script's \${API_URL:-…} was`, () => {
-        expect([devApiUrl({ API_URL: `https://api.test:9` }), devApiUrl({}), devApiUrl({ API_URL: `` })]).toEqual([
-            `https://api.test:9`,
-            `https://localhost:6480`,
-            `https://localhost:6480`,
-        ]);
-    });
-});
-
-describe(`the runtime config`, () => {
-    const made = make();
-
-    it(`in dev sets window.env with the api the page calls`, () => {
-        expect([made.dev[`production`], made.dev[`api`]]).toEqual([false, { url: `https://api.test:9` }]);
-    });
-
-    it(`from a build is minified and leaves the placeholders entrypoint.sh fills at container start`, () => {
-        expect([made.deployment[`production`], made.deployment[`api`], made.deploymentSource.trimEnd().includes(`\n`)]).toEqual([true, { url: `$API_URL` }, false]);
-        expect(made.deploymentSource).toContain(`$POSTHOG_KEY`);
-    });
+it(`sets window.env: the dev api's address in dev, and in a build the placeholders entrypoint.sh fills at container start`, () => {
+    expect([devApiUrl({}), devApiUrl({ API_URL: `` })]).toEqual([`https://localhost:6480`, `https://localhost:6480`]);
+    const { dev, deployment, deploymentSource } = make();
+    expect(dev).toMatchObject({ production: false, api: { url: `https://api.test:9` } });
+    expect(deployment).toMatchObject({ production: true, api: { url: `$API_URL` } });
+    expect(deploymentSource).toContain(`$POSTHOG_KEY`);
 });

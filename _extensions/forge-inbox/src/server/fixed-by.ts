@@ -10,7 +10,7 @@ const CLOSING = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|implement(?:s|ed)?)\
 
 /** The issue numbers a commit message says it closes. */
 // allow(dependency-text): GitHub's and GitLab's documented closing keywords in a commit this workspace wrote; a wording they do not match reads as no fix found, and the issue stays a plain open one.
-export const closedBy = (message: string): number[] => [...message.matchAll(CLOSING)].map((match) => Number(match[1]));
+const closedBy = (message: string): number[] => [...message.matchAll(CLOSING)].map((match) => Number(match[1]));
 
 export interface Commit {
     readonly sha: string;
@@ -19,8 +19,8 @@ export interface Commit {
 }
 
 // `git log --format=%H%x1f%s%x1f%B%x1e`: one record a commit, its fields apart.
-export const LOG_FORMAT = `--format=%H%x1f%s%x1f%B%x1e`;
-export const commitsOf = (log: string): Commit[] =>
+const LOG_FORMAT = `--format=%H%x1f%s%x1f%B%x1e`;
+const commitsOf = (log: string): Commit[] =>
     log
         .split(`\x1e`)
         .map((record) => record.replace(/^\n+/u, ``))

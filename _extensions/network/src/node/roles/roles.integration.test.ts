@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { announceSubject, buildCatalogPage, buildRequest, CatalogAnswerSchema, catalogHeads, gapsOf, GuideSearchAnswerSchema, type Json, sizeOf, solvePow } from "@intentic/network-protocol";
 import { z } from "zod";
-import { DOOR, fakeInternet, type Host } from "../fake-door.testing.js";
-import { approve, cleanUp, clock, followIn, itemsOf, readSource, type Sandbox, sandboxAt } from "../sandbox.testing.js";
+import { DOOR } from "../fake-door.testing.js";
+import { approve, authorOf, clock, followIn, internetOf, itemsOf, readSource, type Sandbox, signerOf, withholding } from "../sandbox.testing.js";
 import { checkPageAt } from "../client/holders.js";
 import { mergeKeySet } from "../key-sets.js";
 import { deviceSigner } from "../self.js";
@@ -15,21 +15,9 @@ import { deviceSigner } from "../self.js";
    spot-checking it; and a shelter refuses a push from an author it does not admit, and a request unsigned, altered,
    stale or replayed. */
 
-afterAll(cleanUp);
-
 const ROOT = `${DOOR}/v4/`;
 const urlOf = (host: string): string => `https://${host}${ROOT}`;
 const signal = (): AbortSignal => AbortSignal.timeout(30_000);
-const authorOf = (sandbox: Sandbox): string => sandbox.node.self.author() ?? ``;
-// The device key a sandbox signs with now, as it last checked.
-const signerOf = (sandbox: Sandbox): string => sandbox.node.self.known()?.signer ?? ``;
-
-const internetOf = () => {
-    const hosts = new Map<string, Host>();
-    const internet = fakeInternet(hosts);
-    return { internet, net: internet.net, at: (host: string, settings: Record<string, string | boolean> = {}) => sandboxAt(host, hosts, internet.net, settings) };
-};
-
 // The author names its shelters, a person says yes, and what the shelters lack is pushed.
 const shelterAt = async (author: Sandbox, ...shelters: string[]): Promise<void> => {
     await author.node.self.ensure();
@@ -41,16 +29,6 @@ const post = async (author: Sandbox, text: string): Promise<string> => {
     const id = await approve(author, await author.node.service.post(text));
     await author.node.idle();
     return id;
-};
-
-// A node's own doors, but with one count of its author left out of every page of envelopes it serves.
-const withholding = (sandbox: Sandbox, n: number) => async (request: Request) => {
-    if (new URL(request.url).pathname !== `/v4/envelopes`) {
-        return undefined;
-    }
-    const answer = await sandbox.node.door(request, { route: `v4/envelopes`, at: Date.now(), proofOfWork: undefined });
-    const page = z.object({ envelopes: z.array(z.looseObject({ head: z.looseObject({ n: z.number() }).optional() })) }).parse(await answer?.json());
-    return Response.json({ envelopes: page.envelopes.filter((each) => each.head?.n !== n) });
 };
 
 const catalogOf = async (net: ReturnType<typeof internetOf>[`net`], host: string) => {

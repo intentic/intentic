@@ -18,7 +18,7 @@ import AlertList from "./AlertList.vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import ItemEvidence from "./ItemEvidence.vue";
-import { agentAsked, agentFree as agentFreeOf, owedOf } from "./owed";
+import { agentAsked, agentFree, loudPress, owedOf } from "./owed";
 import { descriptionOf, handleOf, type SectionId } from "./sections";
 import type { Item, ItemAction } from "./wire";
 
@@ -96,7 +96,6 @@ const checks = computed(() => {
     }[state];
 });
 
-const agentFree = computed(() => agentFreeOf(item));
 const agentLabel = computed(() => (item.kind === `pull` ? t(`row.review`) : t(`row.fix`)));
 
 // The one press the row's state asks for: an agent on an issue to fix or a pull request to read, a merge, closing an
@@ -116,13 +115,6 @@ const press = computed<Press>(() => {
     return agentAsked(item) ? `agent` : undefined;
 });
 
-// The accent goes to trouble only (checks failing with nobody on them, an agent that gave an issue back): the press
-// repeats down the list, so it is quiet otherwise.
-const loud = computed(() => {
-    const owes = owedOf(item);
-    return owes === `checks` || owes === `handed-back` || (item.kind === `malware` && owes === `unowned`);
-});
-
 const icon = computed(() => (item.kind === `issue` ? `issue` : item.kind === `pull` ? `pull-request` : `shield`));
 const tone = computed(() => (item.lane === `checks` || item.lane === `pipelines` || item.kind === `malware` ? `danger` : item.lane === `closed` ? `default` : undefined));
 
@@ -133,7 +125,7 @@ const startAgent = (): void => {
 
 const presses = computed<ActionItem[]>(() => {
     const items: ActionItem[] = [];
-    if (press.value !== `agent` && item.actions.includes(`fix`) && agentFree.value && item.lane !== `closed`) {
+    if (press.value !== `agent` && item.actions.includes(`fix`) && agentFree(item) && item.lane !== `closed`) {
         items.push({ id: `agent`, label: agentLabel.value, icon: `robot`, disabled: busy !== undefined, run: () => emit(`fix`, item, undefined, undefined, undefined) });
     }
     if (canWrite && press.value !== `merge` && item.actions.includes(`merge`)) {
@@ -178,7 +170,7 @@ const { mobile } = useDevice();
                 v-if="press === `agent`"
                 :label="agentLabel"
                 :picker="picker"
-                :tier="loud ? `accent` : `quiet`"
+                :tier="loudPress(item) ? `accent` : `quiet`"
                 :loading="busy === item.id"
                 :disabled="busy !== undefined"
                 @run="startAgent"

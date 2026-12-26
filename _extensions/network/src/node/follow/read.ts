@@ -16,7 +16,7 @@ import {
     spotCheck,
 } from "@intentic/network-protocol";
 import { type Holder, readDoor } from "../authors.js";
-import type { NodeNet } from "../node-net.js";
+import type { PeerNet } from "../../peers/net.js";
 import type { NodeStore } from "../node-store.js";
 import { suiteVerify } from "../suite-verify.js";
 
@@ -35,7 +35,7 @@ const SPOT_CHECKS_PER_KEY = 4;
 
 export interface ReadDeps {
     readonly node: NodeStore;
-    readonly net: Pick<NodeNet, `get`>;
+    readonly net: Pick<PeerNet, `get`>;
     readonly now: () => number;
 }
 

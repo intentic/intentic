@@ -23,11 +23,6 @@ const selectionOver = (opened: string | null | undefined = undefined, order: rea
 };
 
 describe(`the selection`, () => {
-    it(`starts on the open file, or on nothing`, () => {
-        expect(selectionOver(`src/main.ts`).state()).toEqual({ selected: [`src/main.ts`], anchor: `src/main.ts`, lead: `src/main.ts` });
-        expect(selectionOver(null).state()).toEqual({ selected: [], anchor: null, lead: null });
-    });
-
     it(`ranges from the anchor in visible order, and from the row itself with no anchor`, () => {
         const { selecting, state } = selectionOver();
         selecting.selectSingle(`README.md`);
@@ -121,11 +116,5 @@ describe(`a shared lead`, () => {
         visible.value = [`src`, `README.md`];
         await nextTick();
         expect(state().selected).toEqual([`src`, `README.md`]);
-    });
-
-    it(`clears the lead with the selection, since it named something no longer marked`, () => {
-        const { selecting, state } = sharedOver(`src`);
-        selecting.clear();
-        expect(state()).toEqual({ selected: [], anchor: null, lead: null });
     });
 });

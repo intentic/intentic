@@ -93,7 +93,7 @@ export const restoreFields =
     };
 
 /** The fields `next` gives a different value from `previous`: what a whole-object write actually changes. */
-export const changedFields = <T extends object>(previous: T, next: T): (keyof T)[] =>
+const changedFields = <T extends object>(previous: T, next: T): (keyof T)[] =>
     // SAFETY: the keys are read off the two objects themselves, so each is a key of T.
     (Object.keys({ ...previous, ...next }) as (keyof T)[]).filter((field) => JSON.stringify(previous[field]) !== JSON.stringify(next[field]));
 

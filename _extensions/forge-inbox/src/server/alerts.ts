@@ -18,7 +18,7 @@ import type { State } from "./state.js";
 type AlertKind = Alert[`kind`];
 type Batches = State[`batches`];
 
-export const ALERT_POLICY: Readonly<Record<AlertKind, { readonly everyMs: number; readonly atMost: number }>> = {
+const ALERT_POLICY: Readonly<Record<AlertKind, { readonly everyMs: number; readonly atMost: number }>> = {
     malware: { everyMs: 0, atMost: Number.POSITIVE_INFINITY },
     "code-scanning": { everyMs: 24 * 60 * 60_000, atMost: 20 },
 };

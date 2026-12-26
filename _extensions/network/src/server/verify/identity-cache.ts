@@ -31,17 +31,6 @@ export const freshIdentity = (cache: IdentityCache, key: string, kind: string, m
     return cached !== undefined && cached.kind === kind && now - cached.fetchedAt < maxAge && cached.fetchedAt <= now ? cached.document : undefined;
 };
 
-// An in-memory cache, for a caller with no store (a suite, a one-off check).
-export const memoryIdentityCache = (): IdentityCache => {
-    const entries = new Map<string, CachedIdentity>();
-    return {
-        identity: (key) => entries.get(key),
-        setIdentity: (key, kind, document, fetchedAt) => {
-            entries.set(key, { kind, document, fetchedAt });
-        },
-    };
-};
-
 // Why an identity could not be read: `unreachable` (the network failed; ask again later) or `invalid` (it answered,
 // and the answer is no usable identity).
 export class IdentityError extends Error {

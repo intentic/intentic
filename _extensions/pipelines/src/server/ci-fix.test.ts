@@ -1,24 +1,35 @@
 import type { Problem, ProblemPress } from "@intentic/extension-api";
-import type { PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import type { CiFailedStep, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { unstubbed } from "@intentic/testing";
 import { type FixJob, fleetReasons, startCiFix } from "./ci-fix.js";
 import type { PipelinesDaemon } from "./daemon.js";
 import type { Repair } from "./repair.js";
 
 // The refusal names what the fleet did and in which jobs, not the repository steps the jobs happened to be in when it did.
-test("a fleet failure is told by the sign its logs carry, with the jobs that carry it", () => {
-    const docker = "##[error]Process completed with exit code 255.\nCannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?";
-    const failed = [
-        { job: "verify-providers", id: 1, step: "Run bash _tools/scripts/ci/install-provider-clis.sh" },
-        { job: "e2e-signin", id: 2, step: "Run pnpm --filter @intentic/e2e exec playwright install --with-deps chromium" },
-        { job: "desktop-check", id: 3, step: "Run cargo test --manifest-path _editor/desktop-app/src-tauri/Cargo.toml" },
-    ];
-    expect(fleetReasons(failed, ["npm error network read ETIMEDOUT", docker, docker])).toEqual(["the runner's Docker daemon stopped answering (e2e-signin, desktop-check)"]);
-    expect(fleetReasons([{ job: "test", id: 4, step: "Set up job" }], [""])).toEqual(["every failed job died in the runner's own steps (Set up job)"]);
-    expect(fleetReasons([{ job: "test", id: 5, step: "Run pnpm test" }], ["FAIL src/api.test.ts"])).toEqual([]);
-    // A runner that lost its connection says so only in the job's annotations, under a log that reads like any other.
-    const lost = "The self-hosted runner: radarsu-worker-3 lost communication with the server.";
-    expect(fleetReasons([{ job: "e2e", id: 6, annotations: [lost] }], ["FAIL src/api.test.ts"])).toEqual(["its runner lost its connection to the forge (e2e)"]);
+const step = (job: string, over: Partial<CiFailedStep> = {}): CiFailedStep => ({ job, id: 1, step: "Run pnpm test", ...over });
+const DOCKER = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?";
+it.each<[string, CiFailedStep[], string[], string[]]>([
+    [
+        "the jobs whose log carries its sign",
+        [step("lint"), step("e2e"), step("desktop")],
+        ["npm error network read ETIMEDOUT", DOCKER, DOCKER],
+        ["the runner's Docker daemon stopped answering (e2e, desktop)"],
+    ],
+    [
+        "the runner's own step every job died in",
+        [step("test", { step: "Set up job" })],
+        [""],
+        ["every failed job died in the runner's own steps (Set up job)"],
+    ],
+    [
+        "a lost runner, said only in the job's annotations",
+        [step("e2e", { annotations: ["The self-hosted runner: w3 lost communication with the server."] })],
+        ["FAIL src/a.test.ts"],
+        ["its runner lost its connection to the forge (e2e)"],
+    ],
+    ["nothing for the code's own failure", [step("test")], ["FAIL src/a.test.ts"], []],
+])("a refusal names %s", (_, failed, logs, reasons) => {
+    expect(fleetReasons(failed, logs)).toEqual(reasons);
 });
 
 // What a press hands the sandbox (`api.problems`): the failure as it stands now, in both the opening and the nudge, so an

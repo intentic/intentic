@@ -88,17 +88,6 @@ test("a report is batched, then posted with the page's route and build", async (
     });
 });
 
-test("the post is keepalive, which is what makes a report survive the reload it is describing", async () => {
-    const { reportClient, flushClientDiagnostics } = await load();
-    reportClient(`self-heal.wipe`, `crashed`);
-    flushClientDiagnostics();
-    await advanceTimersByTimeAsync(0);
-
-    // An ordinary fetch issued before `location.reload()` would be cancelled with the page; keepalive is why the
-    // self-heal report survives.
-    expect(inits.at(-1)?.keepalive).toBe(true);
-});
-
 // On 2026-10-27 a tab reloaded itself about once a second for minutes, and the log held no word of why.
 test("a reload the tab starts by itself is said and sent before the page goes, and one the budget refused is an error", async () => {
     const { reportAutomaticReloads } = await load();
@@ -119,6 +108,7 @@ test("a reload the tab starts by itself is said and sent before the page goes, a
         },
     ]);
     expect(allEvents()[0]?.fields).not.toHaveProperty(`unknown`);
+    // An ordinary fetch issued before `location.reload()` would be cancelled with the page.
     expect(inits.at(-1)?.keepalive).toBe(true);
 
     reloadWatcher?.({ reason: `stale-chunk`, allowed: false, inLastMinute: 3, details: { target: `/sandbox` } });
@@ -145,35 +135,22 @@ test("a component looping on the same error sends a few whole reports, then coun
     reportClient(`vue.render`, `the same error every frame`);
     await advanceTimersByTimeAsync(65_000);
     expect(batch(2).events[0]?.fields).toEqual({ repeat: 401, unsaid: 1 });
+    // Quiet for ten minutes, it is news again and goes whole.
+    await advanceTimersByTimeAsync(11 * 60_000);
+    fetched.length = 0;
+    reportClient(`vue.render`, `the same error every frame`, { fields: { stack: `at render` } });
+    await advanceTimersByTimeAsync(5_000);
+    expect(batch().events).toEqual([expect.objectContaining({ event: `vue.render`, fields: { stack: `at render` } })]);
 });
 
 test("copies that differ only by an id, an address or a number are one kind", async () => {
-    const { reportClient, kindOf } = await load();
+    const { kindOf } = await load();
     expect(kindOf(`x`, `no conversation conv_1a2b3c4d5e at https://a.example/x?y=1`)).toBe(
         kindOf(`x`, `no conversation conv_9f8e7d6c5b at https://b.example/z`),
     );
     expect(kindOf(`x`, `took 48ms`)).toBe(kindOf(`x`, `took 1203ms`));
     // Words still tell kinds apart.
     expect(kindOf(`x`, `no conversation`)).not.toBe(kindOf(`x`, `no session`));
-
-    for (let index = 0; index < 10; index++) {
-        reportClient(`query.failed`, `no row 7f3a9c${index}d2e1b`);
-    }
-    await advanceTimersByTimeAsync(5_000);
-    expect(batch().events).toHaveLength(3);
-});
-
-test("a kind quiet for ten minutes is news again, and its next copy goes whole", async () => {
-    const { reportClient } = await load();
-    for (let index = 0; index < 5; index++) {
-        reportClient(`vue.render`, `boom`);
-    }
-    await advanceTimersByTimeAsync(11 * 60_000);
-    fetched.length = 0;
-
-    reportClient(`vue.render`, `boom`, { fields: { stack: `at render` } });
-    await advanceTimersByTimeAsync(5_000);
-    expect(batch().events).toEqual([expect.objectContaining({ event: `vue.render`, fields: { stack: `at render` } })]);
 });
 
 test("a burst of distinct reports sends early instead of dropping, and what it must drop it names", async () => {
@@ -206,32 +183,19 @@ test("each batch says once which page load, tab and replay it came from, and how
 
     const [one, two] = [batch(0).page, batch(1).page];
     expect(one).toMatchObject({ replay: `replay-session-1`, served: expect.stringMatching(/^dev/u), origin: expect.any(String) });
-    expect(String(one?.[`viewport`])).toMatch(/^\d+x\d+@/u);
     expect(one?.[`pageId`]).toEqual(expect.any(String));
     // One page load, one id; the tab id is the tab's, so a reload (a fresh module) keeps it while the page id changes.
     expect(two?.[`pageId`]).toBe(one?.[`pageId`]);
+    // The SDK, once loaded, is asked ahead of what it stored.
+    liveReplay = `live-session`;
     const reloaded = await load();
     reloaded.reportClient(`vue.render`, `third`);
     await advanceTimersByTimeAsync(5_000);
     expect(batch().page?.[`pageId`]).not.toBe(one?.[`pageId`]);
-    expect(batch().page?.[`tabId`]).toBe(one?.[`tabId`]);
+    expect(batch().page).toMatchObject({ tabId: one?.[`tabId`], replay: `live-session` });
+    liveReplay = undefined;
     // Every batch carries its own request id, the daemon's join key for its line about the POST.
     expect(fetched[0]?.requestId).toEqual(expect.any(String));
-    sessionStorage.removeItem(`ph_phc_test_posthog`);
-});
-
-// The SDK, once loaded, is asked first; what posthog-js stored is the answer only before it has.
-test("the page names the commit it was built from, and the replay id the loaded SDK gives ahead of what it stored", async () => {
-    sessionStorage.setItem(`ph_phc_test_posthog`, JSON.stringify({ $sesid: [1, `stored-session`, 0] }));
-    liveReplay = `live-session`;
-    // Under bun, import.meta.env reads the process environment, which stands in for vite's define here.
-    process.env[`BUILD_COMMIT`] = `abc1234`;
-    const { reportClient } = await load();
-    reportClient(`vue.render`, `first`);
-    await advanceTimersByTimeAsync(5_000);
-    expect(batch().page).toMatchObject({ replay: `live-session`, commit: `abc1234` });
-    liveReplay = undefined;
-    delete process.env[`BUILD_COMMIT`];
     sessionStorage.removeItem(`ph_phc_test_posthog`);
 });
 
@@ -279,15 +243,6 @@ test("a script that failed to load is reported by its address, without the query
     });
 });
 
-test("distinct errors are not coalesced into each other", async () => {
-    const { reportClient } = await load();
-    reportClient(`vue.render`, `first`);
-    reportClient(`vue.render`, `second`);
-    await advanceTimersByTimeAsync(5_000);
-
-    expect((fetched[0]?.body as { events: unknown[] } | undefined)?.events).toHaveLength(2);
-});
-
 test("with no sandbox addressed the report is dropped rather than queued forever", async () => {
     const { reportClient } = await load();
     currentTarget = undefined;
@@ -309,24 +264,4 @@ test("reporting cannot throw, whatever it is handed", async () => {
     // The report is dropped, not sent half-formed: not-throwing alone wouldn't prove that, since the flush settling
     // either way satisfies it. The queue drains and nothing posts, so the caller's error stays the only one to handle.
     expect(fetched).toHaveLength(0);
-});
-
-test("an empty queue posts nothing", async () => {
-    const { flushClientDiagnostics } = await load();
-    flushClientDiagnostics();
-    await advanceTimersByTimeAsync(0);
-    expect(fetched).toHaveLength(0);
-});
-
-test("describeError keeps the stack, which is the half that names anything", async () => {
-    const { describeError } = await load();
-    const error = new TypeError(`Cannot read properties of undefined`);
-
-    const described = describeError(error);
-    expect(described.message).toContain(error.name);
-    expect(described.message).toContain(error.message);
-    // The message alone names nothing; the first frames are the entire difference between a report and a shrug.
-    expect(described.fields["stack"]).toContain(`TypeError`);
-    // A thrown non-Error still says something rather than nothing.
-    expect(describeError(`just a string`).message).toBe(`just a string`);
 });

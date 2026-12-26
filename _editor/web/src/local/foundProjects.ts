@@ -1,4 +1,5 @@
 import type { LocalFoundProject, LocalFoundProvider, LocalPlace, LocalSandboxHolder } from "../app/environments/localHost";
+import { nameOf, openedAtMs } from "./places";
 
 // WHAT AN EMPTY MAIN WINDOW OFFERS IN PLACE OF ITS EMPTINESS (LocalEmptyFolder.vue): the folders this app opened before,
 // then the ones this computer's AI tools and editors worked in (the app's found.rs), one row per folder. Pure, so the
@@ -35,7 +36,7 @@ const heldOf = (listed: {
     listed.sandbox ? { holder: listed.holder ?? `mine`, owner: listed.owner } : { holder: undefined, owner: undefined };
 
 /** How many folders the page offers: enough to find last week's, few enough to read at a glance. */
-export const OFFERED = 8;
+const OFFERED = 8;
 
 // Product names, which no language translates.
 const TOOL_NAMES = new Map([
@@ -53,7 +54,7 @@ const TOOL_NAMES = new Map([
     [`jetbrains`, `JetBrains`],
 ]);
 
-export const toolName = (id: string): string => TOOL_NAMES.get(id) ?? id;
+const toolName = (id: string): string => TOOL_NAMES.get(id) ?? id;
 
 /** The tools a list of ids names, in order, each once: "Claude Code, Codex". */
 export const toolNames = (ids: readonly string[]): string => [...new Set(ids.map(toolName))].join(`, `);
@@ -63,8 +64,6 @@ const keyOf = (path: string): string => {
     const trimmed = path.replace(/[\\/]+$/u, ``);
     return /^(?:[a-z]:[\\/]|\\\\)/iu.test(trimmed) ? trimmed.replaceAll(`/`, `\\`).toLowerCase() : trimmed;
 };
-
-const nameOf = (path: string): string => path.split(/[\\/]/u).findLast((segment) => segment !== ``) ?? path;
 
 // `\\wsl.localhost\<distro>\…` and the older `\\wsl$\<distro>\…`: a folder of a distro, reached from Windows.
 const WSL_PATH = /^\\\\wsl(?:\.localhost|\$)\\([^\\]+)(.*)$/iu;
@@ -81,16 +80,6 @@ const shownOf = (path: string, shown: string): string => {
     return /^[a-z]:[\\/]/iu.test(shown) ? shown.replaceAll(`/`, `\\`) : shown || path;
 };
 
-// The app keeps `openedAt` as Unix seconds, epoch milliseconds or an ISO instant (localHost.ts `LocalPlace`).
-const epochMs = (openedAt: number | string): number | undefined => {
-    const count = Number(openedAt);
-    if (Number.isFinite(count)) {
-        return count < 1e12 ? count * 1000 : count;
-    }
-    const parsed = Date.parse(String(openedAt));
-    return Number.isNaN(parsed) ? undefined : parsed;
-};
-
 const newest = (left: number | undefined, right: number | undefined): number | undefined =>
     left === undefined ? right : right === undefined ? left : Math.max(left, right);
 
@@ -100,12 +89,7 @@ const newest = (left: number | undefined, right: number | undefined): number | u
  * joined. Never a folder the window shows now or the app's own starting folder (`skip`), a document, or a recent that
  * is gone.
  */
-export const offeredProjects = (
-    places: readonly LocalPlace[],
-    found: readonly LocalFoundProject[],
-    skip: readonly string[],
-    limit = OFFERED,
-): OfferedProject[] => {
+export const offeredProjects = (places: readonly LocalPlace[], found: readonly LocalFoundProject[], skip: readonly string[]): OfferedProject[] => {
     const skipped = new Set(skip.filter((path) => path !== ``).map(keyOf));
     const offered = new Map<string, OfferedProject>();
     for (const place of places) {
@@ -119,7 +103,7 @@ export const offeredProjects = (
             name: nameOf(place.path),
             openedHere: true,
             sources: [],
-            at: epochMs(place.openedAt),
+            at: openedAtMs(place.openedAt),
             wsl: wslOf(place.path),
             git: false,
             sandbox: place.sandbox,
@@ -160,7 +144,7 @@ export const offeredProjects = (
                   },
         );
     }
-    return [...offered.values()].slice(0, limit);
+    return [...offered.values()].slice(0, OFFERED);
 };
 
 /** The folders of one place: this computer's own (`wsl` undefined), or one WSL distro's. */

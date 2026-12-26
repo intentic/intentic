@@ -33,11 +33,9 @@ export const sandboxLanding = (sandbox: string, tier: LandingTier): string => {
  * the app's sidecar runs none), as a sandbox's is its board: where a new reader lands from the first launch, connects a
  * subscription or not, and talks to an agent with no account and no sandbox. A folder or a document opened in a window of
  * its own lands on that folder, since the window was opened for it. Until 2026-12-08 every window landed on its folder.
+ * Read at each arrival, since a spare window wears its face late.
  */
-export const localLanding = (mainWindow: boolean): string => localPath(mainWindow ? `agents` : `files`);
-
-/** This window's own first screen, the bare address's redirect: read at each arrival, since a spare window wears its face late. */
-export const localFirstScreen = (): string => localLanding(localFace()?.home === true);
+export const localFirstScreen = (): string => localPath(localFace()?.home === true ? `agents` : `files`);
 
 /**
  * The bare address. On a desktop, Home for everyone who has one to stand on: the person's own master view, before and

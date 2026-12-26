@@ -18,12 +18,6 @@ export const automationsQuery = () => ({
     queryFn: () => host().sandbox.rpc.automations.list(),
 });
 
-// Pure, so the rule is tested without a host.
-export const switchedOffBadge = (automations: readonly AutomationSummary[]): ViewBadge | undefined => {
-    const count = automations.filter(switchedOffForFailing).length;
-    return count === 0 ? undefined : { count, tone: `danger`, tooltip: t(`extension.switchedOff`, { count }, count) };
-};
-
 // Module state owned by activate(), so the tile says so with the page closed. Woken by writes to the manifest and the run
 // ledger (the files the manifest declares), which is where a switch-off lands; the timer covers a wake that was missed.
 // Exported whole, so a press on the page refreshes it after its write.
@@ -38,5 +32,9 @@ export const automationsAttention = sandboxPoll<readonly AutomationSummary[]>({
 });
 
 // Below maintainer nothing here is that reader's to switch back on: the daemon floors the switch.
-export const attentionBadge = (): ViewBadge | undefined =>
-    tierAtLeast(host().sandbox.role(), `maintainer`) ? switchedOffBadge(automationsAttention.state.value) : undefined;
+export const attentionBadge = (): ViewBadge | undefined => {
+    const count = automationsAttention.state.value.filter(switchedOffForFailing).length;
+    return count === 0 || !tierAtLeast(host().sandbox.role(), `maintainer`)
+        ? undefined
+        : { count, tone: `danger`, tooltip: t(`extension.switchedOff`, { count }, count) };
+};

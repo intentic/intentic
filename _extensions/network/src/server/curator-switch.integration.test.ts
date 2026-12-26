@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { fakeExtensionApi } from "@intentic/extension-api/testing";
 import { manifest } from "../manifest.js";
 import { curatesUnasked } from "./curator-switch.js";
@@ -11,22 +8,9 @@ import { NetworkStore } from "./store.js";
 
 const CURATOR = `network-curator`;
 
-interface Sandbox {
-    readonly settings?: Readonly<Record<string, boolean>>;
-    readonly on?: string | undefined;
-}
-
-const cleanups: (() => unknown)[] = [];
-afterEach(async () => {
-    for (const cleanup of cleanups.splice(0)) {
-        await cleanup();
-    }
-});
-
-const sandboxOf = async ({ settings = {}, on = `low` }: Sandbox) => {
-    const state = { on: on as string | undefined, placed: [] as unknown[], down: false };
-    const dir = mkdtempSync(join(tmpdir(), `network-switch-`));
-    const store = new NetworkStore(join(dir, `network.sqlite`));
+const sandboxOf = async (settings: Readonly<Record<string, boolean>>) => {
+    const state = { on: `low` as string | undefined, placed: [] as unknown[], down: false };
+    const store = new NetworkStore(`:memory:`);
     const fake = await fakeExtensionApi({
         manifest,
         settings,
@@ -46,23 +30,22 @@ const sandboxOf = async ({ settings = {}, on = `low` }: Sandbox) => {
             return undefined;
         },
     });
-    cleanups.push(() => fake.dispose(), () => {
-        store.close();
-        rmSync(dir, { recursive: true, force: true });
-    });
     return { state, store, api: fake.api };
 };
 
 it(`starts the curator while its job is on a rung, and not once it is taken off`, async () => {
-    const { state, store, api } = await sandboxOf({ settings: { autoCurate: true } });
+    const { state, store, api } = await sandboxOf({ autoCurate: true });
     expect(await curatesUnasked(api, store)).toBe(true);
     state.on = undefined;
     expect(await curatesUnasked(api, store)).toBe(false);
     expect(state.placed).toEqual([]);
 });
 
-it(`takes the job off the ladder, once, where the setting was stored off`, async () => {
-    const { state, store, api } = await sandboxOf({ settings: { autoCurate: false } });
+it.each<{ stored: string; settings: Readonly<Record<string, boolean>> }>([
+    { stored: `off`, settings: { autoCurate: false } },
+    { stored: `nowhere, which was off`, settings: {} },
+])(`takes the job off the ladder, once, where the setting was stored $stored`, async ({ settings }) => {
+    const { state, store, api } = await sandboxOf(settings);
     expect(await curatesUnasked(api, store)).toBe(false);
     expect(state.placed).toEqual([{ job: CURATOR }]);
     // Put back on a rung by the owner, it stays there: the setting is never read again.
@@ -71,14 +54,8 @@ it(`takes the job off the ladder, once, where the setting was stored off`, async
     expect(state.placed).toHaveLength(1);
 });
 
-it(`takes the job off the ladder where the setting was never touched, which was off`, async () => {
-    const { state, store, api } = await sandboxOf({});
-    expect(await curatesUnasked(api, store)).toBe(false);
-    expect(state.placed).toEqual([{ job: CURATOR }]);
-});
-
 it(`starts nothing while the setting could not be carried, and carries it at the next ask`, async () => {
-    const { state, store, api } = await sandboxOf({ settings: { autoCurate: false } });
+    const { state, store, api } = await sandboxOf({ autoCurate: false });
     state.down = true;
     await expect(curatesUnasked(api, store)).rejects.toThrow();
     expect(state.placed).toEqual([]);

@@ -35,6 +35,9 @@ export const SignedEntrySchema = z.object({
 });
 export type SignedEntry = z.infer<typeof SignedEntrySchema>;
 
+// A sandbox's catalog as its door serves it: signed over exactly these bytes, so the fields are read from it only after.
+export const SignedCatalogSchema = z.object({ catalog: z.record(z.string(), z.json()), sig: S2sSignatureSchema, fingerprint: z.string() });
+
 // What a reader is served for one position: the signed entry, or, for one a later tombstone withdrew, its leaf hash only.
 export const ServedEntrySchema = z.union([
     z.object({ seq: z.number().int().min(0), signed: SignedEntrySchema }),

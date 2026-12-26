@@ -10,7 +10,7 @@ import { AlertKindSchema, ItemSchema, RepoStateSchema } from "../wire.js";
 // How long an item closed from here stays on the board, so Reopen is one press away.
 const CLOSED_KEPT_MS = 24 * 60 * 60_000;
 
-export const StateSchema = z.object({
+const StateSchema = z.object({
     repos: z.record(z.string(), RepoStateSchema).default({}),
     items: z.record(z.string(), z.array(ItemSchema)).default({}),
     // When each item was first seen, so a wake fires once, when it appears; a repository's first round only learns.

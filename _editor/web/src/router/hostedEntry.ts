@@ -1,9 +1,8 @@
 import type { SandboxSummary } from "@intentic/api-contract";
 import { isHostedTierId } from "@intentic/constants";
 import { topPath } from "@intentic/sandbox-contract/app-routes";
-import type { LocationQuery, RouteLocationNormalized, RouteLocationRaw, RouteRecordRaw } from "vue-router";
+import type { RouteLocationNormalized, RouteLocationRaw, RouteRecordRaw } from "vue-router";
 import { useSandbox } from "../client/sandbox/useSandbox";
-import { sandboxLanding } from "../lib/routes/firstScreens";
 import { finishOnHome } from "../models/sandbox/finishOnHome";
 import { sandboxEntryPath } from "../models/sandbox/sandboxScreen";
 import { ownCloudSandboxes } from "../models/sandbox/live/cloudSandboxes";
@@ -29,45 +28,20 @@ import { homeForSetup } from "./setupRoutes";
 // A tier named by the address (pricing, or checkout coming back from a sale) always means a NEW machine of that tier: a
 // purchase must never fall back to opening the free one.
 
-/** Where the cloud entry sends a signed-in reader, from the account's sandbox list and the entry's own address. */
-export type HostedArrival =
-    | { readonly kind: `open`; readonly sandboxId: string }
-    | { readonly kind: `finish`; readonly sandboxId: string }
-    | { readonly kind: `create` };
-
-/** The decision itself, pure: the cloud sandbox to open or finish, or a new one. */
-export const hostedArrival = (rows: readonly SandboxSummary[], query: LocationQuery): HostedArrival => {
-    if (isHostedTierId(query[`tier`])) {
-        return { kind: `create` };
-    }
-    const own = ownCloudSandboxes(rows);
+// The cloud sandbox to open or finish, or a new one. One opened lands on the screen this window last left it on (its
+// agent's chat, say), else its board, where the first agent's card is.
+const hostedLanding = (rows: readonly SandboxSummary[], to: RouteLocationNormalized): RouteLocationRaw => {
+    const own = isHostedTierId(to.query[`tier`]) ? [] : ownCloudSandboxes(rows);
     const working = own.find((row) => row.lastSeenAt !== null);
     if (working !== undefined) {
-        return { kind: `open`, sandboxId: working.id };
+        return sandboxEntryPath(working.id);
     }
-    const unfinished = own.find((row) => row.lastSeenAt === null);
-    return unfinished === undefined ? { kind: `create` } : { kind: `finish`, sandboxId: unfinished.id };
-};
-
-/**
- * The address a decision lands on. A sandbox opened lands where `entry` says: the guard's is the screen this window last
- * left it on (its agent's chat, say), else its board, where the first agent's card is.
- */
-export const hostedArrivalPath = (
-    arrival: HostedArrival,
-    to: Pick<RouteLocationNormalized, `path` | `query`>,
-    entry: (sandboxId: string) => string = (sandboxId) => sandboxLanding(sandboxId, { isGuest: false, homeOnly: false }),
-): RouteLocationRaw => {
-    switch (arrival.kind) {
-        case `open`:
-            return entry(arrival.sandboxId);
-        case `finish`: {
-            const finish = finishOnHome(arrival.sandboxId);
-            return { path: finish.path, query: { ...finish.query, machine: `hosted` } };
-        }
-        default:
-            return homeForSetup(to.path, to.query);
+    const unfinished = own[0];
+    if (unfinished === undefined) {
+        return homeForSetup(to.path, to.query);
     }
+    const finish = finishOnHome(unfinished.id);
+    return { path: finish.path, query: { ...finish.query, machine: `hosted` } };
 };
 
 /** The route's guard: sign-in first, then the account's list, then the decision. Never answers `true`: it is only a way in. */
@@ -80,7 +54,7 @@ export const hostedEntry = async (to: RouteLocationNormalized): Promise<RouteLoc
         .list()
         // allow(silent-catch): a list the platform could not give is the shell gate's to say; Home's ask is a safe landing.
         .catch(() => undefined);
-    return hostedArrivalPath(rows === undefined ? { kind: `create` } : hostedArrival(rows, to.query), to, sandboxEntryPath);
+    return hostedLanding(rows ?? [], to);
 };
 
 // Named still (`{ name: "hosted-start" }`), as it was while it only redirected. Its guard always answers with somewhere

@@ -38,18 +38,11 @@ const pipelinesOf = (item: Item, roster: readonly AgentSummary[], known: readonl
     return latest === undefined ? item.pipelines : { ...item.pipelines, agent: agentFrom(latest.agent, latest.attempt) };
 };
 
-const joined = (item: Item, roster: readonly AgentSummary[], known: readonly string[], state: State): Item => {
-    const agent = agentOf(item, roster, state);
-    const pipelines = pipelinesOf(item, roster, known);
-    const out: Item = { ...item };
-    if (agent !== undefined) {
-        out.agent = agent;
-    }
-    if (pipelines !== undefined) {
-        out.pipelines = pipelines;
-    }
-    return out;
-};
+const joined = (item: Item, roster: readonly AgentSummary[], known: readonly string[], state: State): Item => ({
+    ...item,
+    agent: agentOf(item, roster, state),
+    pipelines: pipelinesOf(item, roster, known),
+});
 
 /** The snapshot for the repositories mapped now; a repository no longer mapped is not shown. */
 export const snapshotOf = (state: State, roster: readonly AgentSummary[], repos: readonly string[]): Snapshot => {

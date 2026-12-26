@@ -1,10 +1,13 @@
 // An optimistic edit is on the cached entry before the call returns, stays when the write lands, and is taken back to
 // exactly what was there when the write fails.
 import { QueryClient } from "@tanstack/vue-query";
-import { changedFields, optimisticUpdate, restoreFields, restoreRows } from "./optimistic";
+import { optimisticUpdate, restoreChanged, restoreRows } from "./optimistic";
 
 const KEY = [`rows`];
-const without = (row: string) => (rows: string[]): string[] => rows.filter((each) => each !== row);
+const without =
+    (row: string) =>
+    (rows: string[]): string[] =>
+        rows.filter((each) => each !== row);
 
 const clientWith = (rows: string[] | undefined): QueryClient => {
     const client = new QueryClient();
@@ -14,15 +17,13 @@ const clientWith = (rows: string[] | undefined): QueryClient => {
     return client;
 };
 
-test("the edit is on the entry inside the call, before anything is awaited", () => {
+test("the edit is on the entry before anything is awaited, and stays when the write lands with its answer", async () => {
     const client = clientWith([`a`, `b`]);
-    void optimisticUpdate(KEY, without(`a`), () => new Promise(() => undefined), { client });
+    const answer = Promise.withResolvers<string>();
+    const writing = optimisticUpdate(KEY, without(`a`), () => answer.promise, { client });
     expect(client.getQueryData<string[]>(KEY)).toEqual([`b`]);
-});
-
-test("a write that lands keeps the edit and hands back its answer", async () => {
-    const client = clientWith([`a`, `b`]);
-    await expect(optimisticUpdate(KEY, without(`a`), async () => `gone`, { client })).resolves.toBe(`gone`);
+    answer.resolve(`gone`);
+    await expect(writing).resolves.toBe(`gone`);
     expect(client.getQueryData<string[]>(KEY)).toEqual([`b`]);
 });
 
@@ -93,7 +94,10 @@ test("a per-row undo takes back only its own row and keeps what a push changed m
         { client, undo: restoreRows(runId, [`a`]) },
     );
     // The push: `b` finished and a new run `c` started while the archive of `a` was out.
-    client.setQueryData<Run[]>(KEY, (runs = []) => [...runs.map((run) => (run.id === `b` ? { ...run, state: `ended` } : run)), { id: `c`, state: `running` }]);
+    client.setQueryData<Run[]>(KEY, (runs = []) => [
+        ...runs.map((run) => (run.id === `b` ? { ...run, state: `ended` } : run)),
+        { id: `c`, state: `running` },
+    ]);
     answer.reject(new Error(`refused`));
 
     await expect(failing).rejects.toThrow(`refused`);
@@ -118,7 +122,6 @@ test("a removed row comes back where it stood, and an added one goes away again"
 test("a per-field undo puts back the fields a write changed and keeps the rest as they now are", () => {
     const before = { tone: `quiet`, depth: 1, theme: `dark` };
     const sent = { ...before, tone: `loud` };
-    expect(changedFields(before, sent)).toEqual([`tone`]);
     // `depth` moved under the write (another write, a push); only `tone` is this write's to take back.
-    expect(restoreFields<typeof before>(changedFields(before, sent))({ ...sent, depth: 2 }, before)).toEqual({ tone: `quiet`, depth: 2, theme: `dark` });
+    expect(restoreChanged(sent)({ ...sent, depth: 2 }, before)).toEqual({ tone: `quiet`, depth: 2, theme: `dark` });
 });

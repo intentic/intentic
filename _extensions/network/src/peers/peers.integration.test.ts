@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { ApprovedAction, IdentityReach, PublicRouteHandler } from "@intentic/extension-api";
 import { resolveAddress } from "@intentic/sandbox-contract/s2s";
 import { z } from "zod";
@@ -15,6 +12,7 @@ import { DOOR_PREFIX, type PeerAnswer, type PeerNet } from "./net.js";
 import { peerDoorOf } from "./peer-doors.js";
 import { PeerStore } from "./peer-store.js";
 import { syncPeer } from "./sync.js";
+import { cosignFor, WitnessRequestSchema } from "./witness.js";
 
 /* THREE SANDBOXES ON A FAKE NETWORK: A publishes, W witnesses, B follows A. B verifies A's log from A's doors alone, W
    cosigns each checkpoint only when it extends the last, a withdrawal reaches B's store, and when A serves a rewritten
@@ -64,18 +62,6 @@ const fakeNet = (nodes: ReadonlyMap<string, Node>): PeerNet => {
     };
 };
 
-const dirs: string[] = [];
-const freshDb = (): NetworkStore => {
-    const dir = mkdtempSync(join(tmpdir(), `network-peer-`));
-    dirs.push(dir);
-    return new NetworkStore(join(dir, `network.sqlite`));
-};
-afterAll(() => {
-    for (const dir of dirs) {
-        rmSync(dir, { recursive: true, force: true });
-    }
-});
-
 // A sandbox's log, published to through its own publisher, as the approvals queue would carry it out.
 interface TestLog {
     readonly publisher: Publisher;
@@ -83,7 +69,7 @@ interface TestLog {
     readonly door: PublicRouteHandler;
 }
 const logOf = (identity: IdentityReach): TestLog => {
-    const store = freshDb();
+    const store = new NetworkStore(`:memory:`);
     const logs = new LogStore(store.db);
     const publisher = createPublisher({ logs, identity, fileApproval: async () => undefined, cosignMode: async () => `offered`, authorName: async () => `A`, now: () => NOW });
     return { publisher, logs, door: doorOf({ logs, identity, keywords: async () => [], languages: async () => [] }) };
@@ -105,7 +91,7 @@ describe(`following another sandbox's log`, () => {
         const aIdentity = testIdentity(`a.test`, `a`);
         const wIdentity = testIdentity(`w.test`, `w`);
         const a = logOf(aIdentity);
-        const wStore = new PeerStore(freshDb().db);
+        const wStore = new PeerStore(new NetworkStore(`:memory:`).db);
         const nodes = new Map<string, Node>();
         const net = fakeNet(nodes);
         nodes.set(`a.test`, { identity: aIdentity, handler: a.door });
@@ -114,7 +100,7 @@ describe(`following another sandbox's log`, () => {
             handler: peerDoorOf({ peers: wStore, witness: { net, peers: wStore, identity: wIdentity, enabled: async () => true, now: () => NOW }, mirror: async () => false, guide: async () => false }),
         });
 
-        const bStore = freshDb();
+        const bStore = new NetworkStore(`:memory:`);
         const bPeers = new PeerStore(bStore.db);
         const source = bStore.add({ kind: `intentic`, address: `a.test` }, NOW);
         const deps = { net, store: bStore, peers: bPeers, witnesses: async () => [`w.test`], now: () => NOW };
@@ -140,6 +126,8 @@ describe(`following another sandbox's log`, () => {
         const stored = bStore.search({ source: source.id }).find((item) => item.nativeId === `a.test#0`);
         expect((await verifyEntry(aIdentity.current(), ServedEntrySchema.parse(bStore.item(stored?.id ?? ``)?.original))).ok).toBe(true);
         expect(bPeers.peer(source.id)).toMatchObject({ state: `ok`, size: 2, witnessed: [{ witness: `w.test`, size: 2 }] });
+        // The peer's signed catalog is kept with it, for the guide's search.
+        expect(bPeers.peer(source.id)?.catalog).toContain(aIdentity.current().fingerprint);
 
         const aCheckpoint = bPeers.peer(source.id)?.checkpoint;
         await publishAll(a.publisher, [`three`]);
@@ -172,6 +160,14 @@ describe(`following another sandbox's log`, () => {
         expect(held?.evidence?.earlier.body).toContain(`\n4\n`);
         expect(held?.evidence?.later.body).toContain(`\n5\n`);
 
+        // Asked at once for two histories of a log it never cosigned, a witness signs only one of them.
+        const fresh = new PeerStore(new NetworkStore(`:memory:`).db);
+        const witness = { net, peers: fresh, identity: wIdentity, enabled: async () => true, now: () => NOW };
+        const both = await Promise.all(
+            [a, forked].map(async (log) => cosignFor(witness, WitnessRequestSchema.parse({ address: `a.test`, checkpoint: log.logs.checkpoint() }))),
+        );
+        expect(both.map((outcome) => outcome.ok).toSorted()).toEqual([false, true]);
+
         // The witness refuses the forked checkpoint on its own: it does not extend what it cosigned.
         const asked = await net.post(`w.test`, `${DOOR_PREFIX}/witness/cosign`, { address: `a.test`, checkpoint: asJson(forked.logs.checkpoint()) }, signal);
         expect(asked).toMatchObject({ status: 409, body: { error: `this log does not extend the history this witness cosigned` } });
@@ -187,7 +183,7 @@ describe(`following another sandbox's log`, () => {
         await publishAll(log.publisher, [`hello`]);
         const nodes = new Map<string, Node>([[`c.test`, { identity: before, handler: log.door }]]);
         const net = fakeNet(nodes);
-        const store = freshDb();
+        const store = new NetworkStore(`:memory:`);
         const peers = new PeerStore(store.db);
         const source = store.add({ kind: `intentic`, address: `c.test` }, NOW);
         const deps = { net, store, peers, witnesses: async () => [], now: () => NOW };

@@ -16,7 +16,7 @@ import { setPageTitle } from "../shell/browser-tab/tabTitle";
 // How long the folder being left stays on screen while the one arriving draws its files, so the crossfade runs between
 // two finished pages. A folder the sidecar is slow to walk shows its page still loading after this, rather than holding
 // a frozen frame any longer.
-export const ARRIVAL_WAIT_MS = 600;
+const ARRIVAL_WAIT_MS = 600;
 
 // The one switch this window has under way, and the folder whose files it waits to see drawn.
 let waiting: { readonly sandboxId: string; readonly done: () => void } | undefined;

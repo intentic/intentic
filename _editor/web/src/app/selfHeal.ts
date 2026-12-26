@@ -19,7 +19,8 @@ import { sleep } from "@intentic/base/async";
 import { describeError, flushClientDiagnostics, reportClient } from "./clientDiagnostics";
 import { isStaleChunkError } from "@intentic/ui/chunk";
 import { noteReload, RELOAD_TAB_KEYS } from "@intentic/ui/reload-reason";
-import { ACCOUNT_POINTER_KEY, accountPartition, storedValue, storeValue } from "@intentic/ui/storage";
+import { ACCOUNT_POINTER_KEY, type StorageArea, storedValue, storeValue } from "@intentic/ui/storage";
+import { accountDatabase, deleteDatabase } from "./storage/accountDatabases";
 import { TURN_DEFAULT_KEYS } from "./turnDefaultKeys";
 import { EMBED_TAB_KEYS } from "./environments/nativeApp";
 
@@ -37,8 +38,7 @@ const WIPE_KEY = `intentic.wipeOnBoot`;
 // mirror, and the loading placeholders' imprints (lib/skeletonPersistence.ts), which a render reads at boot too, each
 // also as the open account's own (app/storage/accountDatabases.ts).
 const MIRRORS = [`intentic.chat`, `intentic.skeletons`];
-const account = accountPartition();
-const KNOWN_DATABASES = [`keyval-store`, ...MIRRORS, ...(account === undefined ? [] : MIRRORS.map((base) => `${base}.${account}`))];
+const KNOWN_DATABASES = [`keyval-store`, ...MIRRORS, ...MIRRORS.map((base) => accountDatabase(base))];
 
 // What a new chat runs on outlives the wipe (turnDefaultKeys.ts says why): one heal on 2026-10-13 reset the model
 // map, and the next four new chats all opened on an older Claude model without anyone choosing it.
@@ -55,15 +55,9 @@ const startedAt = performance.now();
 let healing = false;
 
 // The kept keys' values as they stand, to be written back once the storage is clear.
-const keptValues = (): readonly (readonly [string, string])[] =>
-    KEPT_KEYS.flatMap((key) => {
-        const value = storedValue(key);
-        return value === undefined ? [] : [[key, value] as const];
-    });
-
-const keptTabValues = (): readonly (readonly [string, string])[] =>
-    KEPT_TAB_KEYS.flatMap((key) => {
-        const value = storedValue(key, `session`);
+const standing = (keys: readonly string[], area?: StorageArea): readonly (readonly [string, string])[] =>
+    keys.flatMap((key) => {
+        const value = storedValue(key, area);
         return value === undefined ? [] : [[key, value] as const];
     });
 
@@ -91,8 +85,8 @@ const heal = (error: unknown): void => {
     reportClient(`self-heal.wipe`, message, { fields });
     flushClientDiagnostics();
     try {
-        const kept = keptValues();
-        const keptTab = keptTabValues();
+        const kept = standing(KEPT_KEYS);
+        const keptTab = standing(KEPT_TAB_KEYS, `session`);
         localStorage.clear();
         sessionStorage.clear();
         for (const [key, value] of kept) {
@@ -140,21 +134,6 @@ export const installSelfHeal = (): void => {
         }
     }, STARTUP_WINDOW_MS);
 };
-
-const deleteDatabase = (name: string): Promise<void> =>
-    new Promise((resolve) => {
-        try {
-            const request = indexedDB.deleteDatabase(name);
-            // `blocked` shouldn't happen on a boot that's opened nothing, but resolving on it anyway avoids stalling
-            // forever;
-            // purgeIfMarked's race is the second safety net.
-            request.onsuccess = () => resolve();
-            request.addEventListener(`error`, () => resolve());
-            request.onblocked = () => resolve();
-        } catch {
-            resolve();
-        }
-    });
 
 const deleteAllDatabases = async (): Promise<void> => {
     const names = await indexedDB

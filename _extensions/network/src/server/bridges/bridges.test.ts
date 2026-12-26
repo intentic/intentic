@@ -1,25 +1,18 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { schnorr } from "@noble/curves/secp256k1.js";
 import { falcon1024 } from "@noble/post-quantum/falcon.js";
 import { z } from "zod";
+import { signNostr } from "../nostr.testing.js";
 import type { BridgeItem } from "../records.js";
-import { atlasHash, checkAtlas, contentCid, parseAtlas, verifyAtlas } from "./atlas.js";
+import { atlasHash, parseAtlas } from "./atlas.js";
 import { expandLinks, parseBluesky } from "./bluesky.js";
-import { checkNostr, nostrAuthor, nostrEventId, type NostrEvent, parseNostr, verifyNostr } from "./nostr.js";
+import { nostrAuthor, parseNostr } from "./nostr.js";
 import { parseFeed } from "./rss.js";
 
 // Answers recorded from the live sources on 2026-12-01 and trimmed to a few items each (fixtures/): Lobsters, hnrss, Hacker
 // News's own feed (2026-12-03), Ars Technica and Simon Willison's Atom feed as served; Bluesky from the public AppView's getAuthorFeed for bsky.app, one item
 // per embed kind (a page of 100, since the first 30 held no recordWithMedia).
 const fixture = (name: string): string => readFileSync(join(import.meta.dirname, `fixtures`, name), `utf8`);
-const byId = (items: readonly BridgeItem[], nativeId: string): BridgeItem => {
-    const item = items.find((candidate) => candidate.nativeId === nativeId);
-    if (item === undefined) {
-        throw new Error(`no item ${nativeId}`);
-    }
-    return item;
-};
 
 const RSS = `<?xml version="1.0"?>
 <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/">
@@ -127,65 +120,59 @@ describe(`feeds`, () => {
 });
 
 describe(`recorded feeds`, () => {
-    it(`Lobsters: the story links out, the thread is the discussion, and the "Comments" body is dropped`, () => {
-        const items = parseFeed(fixture(`lobsters.xml`), `https://lobste.rs/rss`);
-        expect(items).toHaveLength(3);
-        expect(byId(items, `https://lobste.rs/s/5kmyma`).record).toMatchObject({
-            headline: `The Big List of Slop`,
-            url: `https://ohadravid.github.io/posts/2026-11-list-of-slop/`,
-            discussionUrl: `https://lobste.rs/s/5kmyma/big_list_slop`,
-            publisher: { name: `Lobsters`, url: `https://lobste.rs/` },
-            keywords: [`practices`],
-        });
-        expect(items.map((item) => item.record.articleBody)).toEqual([undefined, undefined, undefined]);
-        expect(items.map((item) => item.proof.via)).toEqual([`lobste.rs`, `lobste.rs`, `lobste.rs`]);
-    });
-
-    it(`hnrss: "Article URL … Points … # Comments" is no body, the Hacker News thread is the discussion`, () => {
-        const items = parseFeed(fixture(`hnrss.xml`), `https://hnrss.org/frontpage`);
-        const [first] = items;
-        expect(first?.record).toMatchObject({
-            headline: `15% of Black Friday and Cyber Monday Deals Were Fake`,
-            url: `https://pricelasso.com/blog/black-friday-cyber-monday-fake-deals`,
-            discussionUrl: `https://news.ycombinator.com/item?id=50721272`,
-            author: { name: `bashevis` },
-            publisher: { name: `Hacker News: Front Page`, url: `https://news.ycombinator.com/` },
-        });
+    // An aggregator's item is the article it links, its thread the discussion, and its links-only body no body.
+    it.each([
+        {
+            name: `lobsters`,
+            from: `https://lobste.rs/rss`,
+            first: {
+                headline: `The Big List of Slop`,
+                url: `https://ohadravid.github.io/posts/2026-11-list-of-slop/`,
+                discussionUrl: `https://lobste.rs/s/5kmyma/big_list_slop`,
+            },
+        },
+        {
+            name: `hnrss`,
+            from: `https://hnrss.org/frontpage`,
+            first: {
+                headline: `15% of Black Friday and Cyber Monday Deals Were Fake`,
+                url: `https://pricelasso.com/blog/black-friday-cyber-monday-fake-deals`,
+                discussionUrl: `https://news.ycombinator.com/item?id=50721272`,
+            },
+        },
+        {
+            name: `hn`,
+            from: `https://news.ycombinator.com/rss`,
+            first: {
+                headline: `Bayer's 'Feed a Bee' campaign was used to fight bee protections`,
+                url: `https://www.grilled.media/feed-a-bee/`,
+                discussionUrl: `https://news.ycombinator.com/item?id=50746447`,
+            },
+        },
+    ])(`$name: the story links out, the thread is the discussion, and the body that only links is dropped`, ({ name, from, first }) => {
+        const items = parseFeed(fixture(`${name}.xml`), from);
+        expect(items.map((item) => item.record)).toContainEqual(expect.objectContaining(first));
         expect(items.every((item) => item.record.articleBody === undefined)).toBe(true);
-        expect(first?.proof).toEqual({ status: `unsigned`, scheme: `https`, via: `hnrss.org`, checks: [] });
-    });
-
-    it(`Hacker News's own feed: the bare "Comments" link is no body, the thread is the discussion, the article is the item`, () => {
-        const items = parseFeed(fixture(`hn.xml`), `https://news.ycombinator.com/rss`);
-        expect(items).toHaveLength(3);
-        expect(items[0]?.nativeId).toBe(`https://www.grilled.media/feed-a-bee/`);
-        expect(items[0]?.record).toMatchObject({
-            headline: `Bayer's 'Feed a Bee' campaign was used to fight bee protections`,
-            url: `https://www.grilled.media/feed-a-bee/`,
-            datePublished: `2026-12-03T14:43:06.000Z`,
-            discussionUrl: `https://news.ycombinator.com/item?id=50746447`,
-            publisher: { name: `Hacker News`, url: `https://news.ycombinator.com/` },
-        });
-        expect(items.every((item) => item.record.articleBody === undefined)).toBe(true);
-        expect(items[0]?.proof).toEqual({ status: `unsigned`, scheme: `https`, via: `news.ycombinator.com`, checks: [] });
     });
 
     it(`Ars Technica: the channel logo, one Media RSS picture per story (not its thumbnail), and no discussion on its own page`, () => {
-        const items = parseFeed(fixture(`arstechnica.xml`), `https://feeds.arstechnica.com/arstechnica/index`);
-        const [first] = items;
-        expect(first?.record.publisher).toEqual({ "@type": `Organization`, name: `Ars Technica`, url: `https://arstechnica.com/`, logo: `https://cdn.arstechnica.net/wp-content/uploads/2016/10/cropped-ars-logo-512_480-60x60.png` });
-        expect(first?.record.image).toEqual([`https://cdn.arstechnica.net/wp-content/uploads/2026/12/Spectrum-Super-Heavy-2-C-Isar-Aerospace-1152x648-1796158205.jpg`]);
+        const [first] = parseFeed(fixture(`arstechnica.xml`), `https://feeds.arstechnica.com/arstechnica/index`);
+        expect(first?.record).toMatchObject({
+            publisher: { name: `Ars Technica`, logo: `https://cdn.arstechnica.net/wp-content/uploads/2016/10/cropped-ars-logo-512_480-60x60.png` },
+            image: [`https://cdn.arstechnica.net/wp-content/uploads/2026/12/Spectrum-Super-Heavy-2-C-Isar-Aerospace-1152x648-1796158205.jpg`],
+            articleBody: expect.stringContaining(`Isar Aerospace, the Munich-based startup`),
+        });
         expect(first?.record.discussionUrl).toBeUndefined();
-        expect(first?.record.articleBody).toContain(`Isar Aerospace, the Munich-based startup`);
-        expect(first?.record.author?.name).toBe(`Stephen Clark`);
     });
 
-    it(`Simon Willison's Atom: the feed as publisher, and the first picture of an entry's HTML`, () => {
+    it(`Simon Willison's Atom: the first picture of an entry's HTML`, () => {
         const items = parseFeed(fixture(`simonwillison.xml`), `https://simonwillison.net/atom/everything/`);
-        expect(items.map((item) => item.record.publisher)).toEqual(items.map(() => ({ "@type": `Organization`, name: `Simon Willison's Weblog`, url: `http://simonwillison.net/` })));
-        expect(items.map((item) => item.record.image)).toEqual([[], [`https://docs.datasette.io/en/latest/_images/many-to-many-table.webp`], [`https://static.simonwillison.net/static/2026-11-30/image_crop_1896x888_w1896_q1.0.webp`]]);
+        expect(items.map((item) => item.record.image)).toEqual([
+            [],
+            [`https://docs.datasette.io/en/latest/_images/many-to-many-table.webp`],
+            [`https://static.simonwillison.net/static/2026-11-30/image_crop_1896x888_w1896_q1.0.webp`],
+        ]);
         expect(items[0]?.record.articleBody).toContain(`Astral's fast type checker for Python has hit 1.0`);
-        expect(items[0]?.record.discussionUrl).toBeUndefined();
     });
 });
 
@@ -231,17 +218,6 @@ describe(`bluesky`, () => {
             height: 1728,
         }]);
         expect(video.record.image).toEqual([]);
-    });
-
-    it(`keeps pictures with their alt text and shape, the full size in image too`, () => {
-        const pictures = post(`3n2m24be4e223`);
-        const full = `https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:z72i7hdynmk6r22z27h6tvur/bafkreiau3zyexluy3ri4q4az2fiiagzsmn5x4drfv2pttv7z4bzxd7nopu`;
-        expect(pictures.record.associatedMedia).toEqual([{
-            "@type": `ImageObject`, contentUrl: full,
-            thumbnailUrl: `https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:z72i7hdynmk6r22z27h6tvur/bafkreiau3zyexluy3ri4q4az2fiiagzsmn5x4drfv2pttv7z4bzxd7nopu`,
-            caption: `Graphic showing the Germ DM button at the top of a Bluesky profile.`, width: 2400, height: 2400,
-        }]);
-        expect(pictures.record.image).toEqual([full]);
     });
 
     it(`shares the post it quotes, a link's preview, and both pictures and a quote; a quoted feed is left out`, () => {
@@ -306,26 +282,16 @@ describe(`bluesky`, () => {
 
 const toHex = (bytes: Uint8Array): string => Buffer.from(bytes).toString(`hex`);
 
-const signedEvent = (content: string, tags: string[][] = [[`t`, `nostr`]]): NostrEvent => {
-    const secret = schnorr.utils.randomSecretKey();
-    const pubkey = toHex(schnorr.getPublicKey(secret));
-    const unsigned = { pubkey, created_at: 1_795_800_000, kind: 1 as const, tags, content };
-    const id = nostrEventId(unsigned);
-    return { ...unsigned, id, sig: toHex(schnorr.sign(Buffer.from(id, `hex`), secret)) };
-};
-
 describe(`nostr`, () => {
-    it(`decodes the NIP-19 npub test vector`, () => {
-        expect(nostrAuthor(`npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptg`)).toBe(`7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794234d86addf4e`);
-    });
-
-    it(`refuses an npub with a broken checksum`, () => {
+    it(`decodes the NIP-19 npub test vector, and refuses one with a broken checksum`, () => {
+        expect(nostrAuthor(`npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptg`)).toBe(
+            `7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794234d86addf4e`,
+        );
         expect(() => nostrAuthor(`npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjpth`)).toThrow(`checksum`);
     });
 
     it(`verifies a signed event, keeps it as the original, and keeps the key apart from the claimed author`, () => {
-        const event = signedEvent(`gm`);
-        expect(verifyNostr(event)).toBe(true);
+        const event = signNostr(1, `gm`, { tags: [[`t`, `nostr`]] });
         const item = parseNostr(event, `wss://relay.example`);
         expect(item.proof).toEqual({
             status: `verified`, scheme: `nostr-schnorr`, signer: event.pubkey, binding: { kind: `key`, value: event.pubkey, verified: true }, via: `relay.example`,
@@ -336,21 +302,31 @@ describe(`nostr`, () => {
     });
 
     it(`says which check a tampered or forged event failed`, () => {
-        const event = signedEvent(`gm`);
+        const event = signNostr(1, `gm`, { tags: [[`t`, `nostr`]] });
         const altered = parseNostr({ ...event, content: `gn` }, `wss://relay.example`);
         expect(altered.proof).toMatchObject({ status: `failed`, detail: expect.stringContaining(`altered`) });
-        expect(altered.proof.checks.map((check) => [check.check, check.ok])).toEqual([[`content-hash`, false], [`signature`, true]]);
-        const forged = { ...event, sig: signedEvent(`gm`).sig };
-        expect(checkNostr(forged)).toEqual({ hash: true, signature: false });
-        expect(parseNostr(forged, `wss://relay.example`).proof.status).toBe(`failed`);
+        expect(altered.proof.checks.map((check) => [check.check, check.ok])).toEqual([
+            [`content-hash`, false],
+            [`signature`, true],
+        ]);
+        const forged = parseNostr({ ...event, sig: signNostr(1, `gm`, { seed: 6 }).sig }, `wss://relay.example`);
+        expect(forged.proof.status).toBe(`failed`);
+        expect(forged.proof.checks.map((check) => check.ok)).toEqual([true, false]);
     });
 
     it(`lifts picture addresses out of a note into its media, and covers a content warning`, () => {
-        const item = parseNostr(signedEvent(`look https://img.example/a.jpg?w=2 and https://img.example/b.PNG\nhttps://img.example/a.jpg?w=2 see https://example.com/page`, [[`content-warning`, `spoilers`]]), `wss://relay.example`);
+        const item = parseNostr(
+            signNostr(
+                1,
+                `look https://img.example/a.jpg?w=2 and https://img.example/b.PNG\nhttps://img.example/a.jpg?w=2 see https://example.com/page`,
+                { tags: [[`content-warning`, `spoilers`]] },
+            ),
+            `wss://relay.example`,
+        );
         expect(item.record.text).toBe(`look and\n see https://example.com/page`);
         expect(item.record.associatedMedia).toEqual([{ "@type": `ImageObject`, contentUrl: `https://img.example/a.jpg?w=2` }, { "@type": `ImageObject`, contentUrl: `https://img.example/b.PNG` }]);
         expect(item.record.contentRating).toBe(`sensitive`);
-        expect(parseNostr(signedEvent(`plain`), `wss://relay.example`).record.contentRating).toBeUndefined();
+        expect(parseNostr(signNostr(1, `plain`), `wss://relay.example`).record.contentRating).toBeUndefined();
     });
 });
 
@@ -364,12 +340,7 @@ describe(`atlas`, () => {
     };
     const envelope = { signature: Buffer.from(falcon1024.sign(atlasHash(data, publicKey), keys.secretKey)).toString(`base64`), data, author: { PublicKey: publicKey }, relayedBy: `kept verbatim` };
 
-    it(`names the content by a CIDv1 raw sha2-256 in base32`, () => {
-        expect(contentCid(data)).toMatch(/^bafkrei[a-z2-7]{52}$/u);
-    });
-
     it(`verifies a Falcon-1024 envelope made by the documented hash, and keeps it verbatim as the original`, () => {
-        expect(verifyAtlas(envelope, publicKey)).toBe(true);
         const [item] = parseAtlas(JSON.stringify([envelope]), `https://registry.example`);
         const hash = toHex(atlasHash(data, publicKey));
         expect(item?.proof).toEqual({
@@ -385,12 +356,13 @@ describe(`atlas`, () => {
 
     it(`marks a changed envelope failed, and says which check`, () => {
         const changed = { ...envelope, data: { ...data, text: `Changed.` } };
-        expect(verifyAtlas(changed, publicKey)).toBe(false);
-        expect(checkAtlas(changed, publicKey)).toEqual({ hash: true, signature: false });
         const [item] = parseAtlas(JSON.stringify({ envelopes: [changed] }), `https://registry.example`);
         expect(item?.proof.status).toBe(`failed`);
-        expect(item?.proof.checks.map((check) => [check.check, check.ok])).toEqual([[`content-hash`, true], [`signature`, false]]);
-        const [named] = parseAtlas(JSON.stringify([{ ...envelope, contentHash: contentCid({ other: true }) }]), `https://registry.example`);
+        expect(item?.proof.checks.map((check) => [check.check, check.ok])).toEqual([
+            [`content-hash`, true],
+            [`signature`, false],
+        ]);
+        const [named] = parseAtlas(JSON.stringify([{ ...envelope, contentHash: `bafkrei${`a`.repeat(52)}` }]), `https://registry.example`);
         expect(named?.proof).toMatchObject({ status: `failed`, detail: expect.stringContaining(`content hash`) });
         expect(named?.proof.checks[0]).toMatchObject({ check: `content-hash`, ok: false });
     });

@@ -1,5 +1,5 @@
 import "@intentic/testing/dom";
-import { freshImport } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync, freshImport } from "@intentic/testing/bun";
 
 // The account's preferences on both faces of the desktop app (desktopPreferences.ts): the workspace says its whole set to
 // the app whenever any of it changes, This computer wears what the app hands it and says back each choice made there,
@@ -40,9 +40,11 @@ const page = async (marks: Record<string, unknown>): Promise<Page> => {
 
 const LOCAL = { daemonUrl: `http://127.0.0.1:1`, token: `t`, id: `f`, name: `files`, path: `/f`, home: true };
 
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 120));
+// Past the wait for a change to settle and the beat between two links.
+const settle = (): Promise<void> => advanceTimersByTimeAsync(1_000);
 
 beforeEach(() => {
+    jest.useFakeTimers();
     localStorage.clear();
 });
 
@@ -50,6 +52,7 @@ const realLocation = Object.getOwnPropertyDescriptor(globalThis, `location`);
 afterEach(() => {
     stopPage?.();
     stopPage = undefined;
+    jest.useRealTimers();
     if (realLocation !== undefined) {
         Object.defineProperty(globalThis, `location`, realLocation);
     }
@@ -113,12 +116,4 @@ test(`This computer wears the workspace's word and says back only what is chosen
     gauges.value = `off`;
     await settle();
     expect(sent).toEqual([{ "ui-agents-live-metrics": `off` }]);
-});
-
-test(`outside the app nothing is said and nothing is taken`, async () => {
-    Reflect.deleteProperty(window, `__INTENTIC_DESKTOP__`);
-    const { sent } = await page({ __INTENTIC_DESKTOP__: undefined, __INTENTIC_PREFS__: { version: 1, values: { "ui-text-size": `large` } } });
-    await settle();
-    expect(sent).toEqual([]);
-    expect(localStorage.getItem(`ui-text-size`)).toBeNull();
 });

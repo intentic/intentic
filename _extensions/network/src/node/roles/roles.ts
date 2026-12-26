@@ -9,15 +9,16 @@ import { createFinder } from "../client/holders.js";
 import { createShelterClient } from "../client/shelter-client.js";
 import type { ShelterIntake } from "../deliver.js";
 import { FollowStore } from "../follow/follow-store.js";
-import type { NodeNet } from "../node-net.js";
+import type { PeerNet } from "../../peers/net.js";
 import type { NodeStore } from "../node-store.js";
 import type { SelfAuthor } from "../self.js";
 import { createGuide } from "./guide.js";
 import { createLabels, type Labels } from "./labels.js";
 import { createRegistry } from "./registry.js";
-import { doorUrlsOf, type RoleSettings, wordsOf } from "./role-settings.js";
+import { doorUrlsOf, type RoleSettings } from "./role-settings.js";
 import { RoleStore, type Scoped } from "./role-store.js";
 import { type Admitted, createShelter, type DoorAnswer, SHELTER_LIMITS } from "./shelter.js";
+import { wordsOf } from "../../values.js";
 
 /* THE THREE HOLDER ROLES AND THE CLIENT SIDE, built once beside the node (node.ts): the shelter, the registry and the
    guide, each a setting, off by default, any of them on at once; the labels for what the owner refused; this author's
@@ -38,7 +39,7 @@ export interface RolesDeps {
     readonly self: SelfAuthor;
     readonly identity: IdentityReach;
     readonly settings: () => Promise<RoleSettings>;
-    readonly net: NodeNet;
+    readonly net: PeerNet;
     readonly now: () => number;
     readonly log: (message: string) => void;
     // The work `guide/announce` asks, in zero bits; the guide's own default when left out.

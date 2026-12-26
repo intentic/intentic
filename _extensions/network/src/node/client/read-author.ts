@@ -2,7 +2,7 @@ import type { KeySet } from "@intentic/network-protocol";
 import type { HolderView } from "../../wire.js";
 import { type Holder, keySetFrom } from "../authors.js";
 import { type HoldersRead, readHolders } from "../follow/read.js";
-import type { NodeNet } from "../node-net.js";
+import type { PeerNet } from "../../peers/net.js";
 import type { NodeStore } from "../node-store.js";
 import type { RoleStore } from "../roles/role-store.js";
 import { type Finder, knownCandidates, mergeCandidates } from "./holders.js";
@@ -17,10 +17,10 @@ import { rankForRead } from "./rank.js";
 export interface ReadAuthorDeps {
     readonly node: NodeStore;
     readonly roles: RoleStore;
-    readonly net: Pick<NodeNet, `get` | `resolve`>;
+    readonly net: Pick<PeerNet, `get` | `resolve`>;
     readonly now: () => number;
-    // The registries the guides name for an author; left out, none are asked.
-    readonly finder?: Finder | undefined;
+    // The registries the guides name for an author.
+    readonly finder: Finder;
 }
 
 export interface AuthorRead {
@@ -32,7 +32,7 @@ export interface AuthorRead {
 }
 
 export const readAuthor = async (deps: ReadAuthorDeps, author: string, extra: readonly Holder[], signal: AbortSignal): Promise<AuthorRead> => {
-    const found = deps.finder === undefined ? { candidates: [], problems: [] } : await deps.finder(author, signal);
+    const found = await deps.finder(author, signal);
     const candidates = mergeCandidates(knownCandidates(deps.node, author, extra), found.candidates);
     if (candidates.length === 0) {
         throw new Error(`no holder of ${author} is known here: follow it by its host or domain, so its own node can be found, or name a guide that knows it`);

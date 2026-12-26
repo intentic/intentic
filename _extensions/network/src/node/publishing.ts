@@ -1,8 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { ApprovedAction, ApprovedActionOutcome } from "@intentic/extension-api";
-import { approvalDigest, bodyDigest, canonicalJson, deletionOf, type Edge, edgesOf, type Json, keyOf, parseReference } from "@intentic/network-protocol";
+import { approvalDigest, bodyDigest, canonicalJson, deletionOf, type Edge, edgesOf, keyOf, parseReference } from "@intentic/network-protocol";
 import { verifyPasskeyCosign } from "@intentic/sandbox-contract/s2s";
-import { z } from "zod";
 import { EXTENSION_ID } from "../log/entry.js";
 import type { ApprovalItem } from "../server/publisher.js";
 import { CATALOG_KEY, catalogRecord, catalogTypes, recordUri } from "./build.js";
@@ -12,6 +11,7 @@ import type { NodeStore } from "./node-store.js";
 import { kindOf, type NodeSettings, routeOf } from "./policy.js";
 import type { SelfAuthor } from "./self.js";
 import type { EnvelopeChoice, Writer } from "./writer.js";
+import { asJson } from "../values.js";
 
 /* HOW A CHOICE BECOMES AN ENVELOPE (policy.ts says which way): written now, or filed in the approvals queue as a draft
    whose digest is the protocol's `approvalDigest` of exactly what will be signed (the author and the record's digest;
@@ -39,7 +39,6 @@ type Unchanged = { readonly kind: `unchanged`; readonly reason: string; readonly
 // What filing a choice came to: written now, filed for a yes, or nothing to do.
 export type Filed = { readonly kind: `written`; readonly id: string; readonly uri: string } | { readonly kind: `filed`; readonly id: string; readonly digest: string } | Unchanged;
 
-const asJson = <T>(value: T): Json => z.json().parse(JSON.parse(JSON.stringify(value)));
 const refused = (error: string): ApprovedActionOutcome => ({ outcome: `refused`, error });
 
 // What a person approves: the protocol's digest of what the device will sign for this author.

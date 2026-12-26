@@ -18,7 +18,7 @@ const stableJson = (data: AtlasJson): string => {
     return encoded;
 };
 // 2026-11-28: the docs name a SHA-256 CID but do not pin the codec or JSON encoding. Keep this assumption isolated.
-export const contentCid = (data: AtlasJson): string => {
+const contentCid = (data: AtlasJson): string => {
     const bytes = Buffer.concat([Buffer.from([1, 0x55, 0x12, 0x20]), createHash("sha256").update(stableJson(data)).digest()]);
     let accumulator = 0;
     let bits = 0;
@@ -59,21 +59,23 @@ const base64 = (value: string): Uint8Array => {
 };
 // The two checks apart: the content CID the envelope names (when it names one) is its data's, and the Falcon-1024
 // signature is the key's over the envelope's BLAKE3 hash.
-export interface AtlasChecks { readonly hash: boolean; readonly signature: boolean }
+interface AtlasChecks { readonly hash: boolean; readonly signature: boolean }
 export const checkAtlas = (envelope: AtlasEnvelope, publicKey: string): AtlasChecks => {
     const hash = !envelope.contentHash || envelope.contentHash === contentCid(envelope.data);
     try { return { hash, signature: falcon1024.verify(base64(envelope.signature), atlasHash(envelope.data, publicKey), base64(publicKey)) }; }
     // allow(silent-catch): a key or signature of the wrong length throws in the library; it verifies nothing
     catch { return { hash, signature: false }; }
 };
-export const verifyAtlas = (envelope: AtlasEnvelope, publicKey: string): boolean => {
-    const checks = checkAtlas(envelope, publicKey);
-    return checks.hash && checks.signature;
+// Why an envelope does not verify, or undefined when it does.
+export const atlasProblem = (publicKey: string, { hash, signature }: AtlasChecks): string | undefined => {
+    if (!publicKey) {return "the envelope names no key";}
+    if (!hash) {return "the envelope's content hash is not its data's: it was altered";}
+    return signature ? undefined : "the signature does not verify against the envelope's key";
 };
 
 const proofOf = (envelope: AtlasEnvelope, publicKey: string, hash: string, registry: string): Proof => {
     const checks = checkAtlas(envelope, publicKey);
-    const detail = !publicKey ? "the envelope names no key" : !checks.hash ? "the envelope's content hash is not its data's: it was altered" : checks.signature ? undefined : "the signature does not verify against the envelope's key";
+    const detail = atlasProblem(publicKey, checks);
     return {
         status: detail === undefined ? "verified" : "failed", scheme: "atlas-falcon1024", signer: publicKey || undefined,
         binding: publicKey ? { kind: "key", value: publicKey, verified: true } : undefined, via: hostOf(registry),

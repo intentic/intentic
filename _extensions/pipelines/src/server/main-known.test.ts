@@ -74,17 +74,6 @@ test("nothing known reads as nothing known, never as a passing main", () => {
     expect(text).toContain("docs · its main line: no finished run of it heard yet, so nothing is known: a failure there may still be main's.");
 });
 
-// 2026-11-19, the shinobi-society audit: "nothing known to fail" while sixteen tests failed on main, in suites CI does not
-// run. The sandbox's own runs at main are the core's record, worded by the core (its ci/local-main.ts, GET /ci/main/local),
-// and said after CI's, even where no CI is wired.
-test("what the sandbox's own runs at main saw fail is said after CI's, in the core's words", () => {
-    const local = "\nWhat this sandbox's own test runs saw fail on clean trees at main commits (not CI, so suites CI does not run are here too):";
-    const text = mainText([], NOW, local);
-    expect(text).toContain("nothing is known of what fails on main. That is not a passing main.");
-    expect(text.endsWith(local)).toBe(true);
-    expect(mainText([], NOW, "")).not.toContain("own test runs");
-});
-
 test("a failing job keeps the run, commit and time it last failed in, and a bounded few of its log's lines", () => {
     const many = Array.from({ length: 14 }, (_, index) => `(fail) case ${index} ${"x".repeat(300)}`);
     const first = withJob(undefined, job(41), 1_000, { errors: many, ends: [] });

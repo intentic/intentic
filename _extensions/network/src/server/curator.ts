@@ -32,7 +32,7 @@ type AgentRun = Parameters<ExtensionServerApi[`daemon`][`rpc`][`agent`][`run`]>[
 export const startCurator = async (doors: ExtensionServerApi[`daemon`], settings: Settings, caller?: ExtensionCaller): Promise<string> => {
     const on: DaemonDoors = caller === undefined ? doors : doors.asCaller(caller);
     // A conversation of its own per run, named so the board groups them: the receipt names no conversation.
-    const conversationId = curatorConversationId(now());
+    const conversationId = `network-curate-${Date.now().toString(36)}`;
     const turn: AgentRun = {
         prompt: curatorPrompt(settings),
         title: CURATOR_TITLE,
@@ -44,7 +44,3 @@ export const startCurator = async (doors: ExtensionServerApi[`daemon`], settings
     await on.rpc.agent.run(turn);
     return conversationId;
 };
-
-const now = (): number => Date.now();
-
-const curatorConversationId = (at: number): string => `network-curate-${at.toString(36)}`;

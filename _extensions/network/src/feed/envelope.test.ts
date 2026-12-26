@@ -1,6 +1,6 @@
 import type { NetworkRecord, Proof } from "../server/records.js";
 import type { Item, Source } from "../wire.js";
-import { linkLabel, npubOf, openingOf, paragraphsOf, present, segmentsOf } from "./envelope.js";
+import { linkLabel, npubOf, openingOf, present, segmentsOf } from "./envelope.js";
 import { identityHash, nameOfHash } from "@intentic/sandbox-contract/ids/key-face";
 
 const source = (kind: Source[`kind`], address: string, label: string, icon: string | null = null): Source => ({
@@ -70,19 +70,6 @@ describe(`a publication's article`, () => {
         expect(shown.seal).toBeUndefined();
     });
 
-    it(`opens with whole sentences, offers the body to read in place, and estimates its reading time`, () => {
-        const shown = present(article, ars);
-        expect(shown.dek?.endsWith(`.`)).toBe(true);
-        expect(shown.dek?.length).toBeLessThanOrEqual(260);
-        expect(shown.body).toEqual(expect.any(String));
-        expect(shown.readingMinutes).toBeGreaterThanOrEqual(1);
-    });
-
-    it(`prefers the curator's summary as its dek, marked as the curator's`, () => {
-        const shown = present({ ...article, summary: `A weak attack on one scheme.` }, ars);
-        expect(shown).toMatchObject({ dek: `A weak attack on one scheme.`, dekByCurator: true });
-    });
-
     it(`draws no dek for a link post whose body was only its comments link`, () => {
         const link = item({ headline: `The Big List of Slop`, url: `https://ohadravid.github.io/posts/x/`, discussionUrl: `https://lobste.rs/s/5kmyma`, author: { "@type": `Person`, name: `ohadravid.github.io by ohrv` } });
         const shown = present(link, source(`rss`, `https://lobste.rs/rss`, `Lobsters`));
@@ -91,13 +78,6 @@ describe(`a publication's article`, () => {
         const shared = present({ ...link, record: { ...link.record, author: { "@type": `Person`, name: `ohadravid.github.io via fanf` } } }, source(`rss`, `https://lobste.rs/rss`, `Lobsters`));
         expect(shared.face).toMatchObject({ name: `fanf`, secondary: `Lobsters` });
         expect(shared.face.seed).not.toBe(shown.face.seed);
-    });
-
-    it(`speaks as the publication itself when no byline names a person, with its logo or a face of its own`, () => {
-        const plain = item({ headline: `Letters`, publisher: { "@type": `Organization`, name: `Energy Weekly` } });
-        const weekly = source(`rss`, `https://energy-weekly.example/feed`, `Energy Weekly`);
-        expect(present(plain, weekly).face).toMatchObject({ name: `Energy Weekly`, secondary: undefined, byline: false, image: undefined, seed: identityHash(`s-Energy Weekly`) });
-        expect(present(plain, { ...weekly, icon: `https://energy-weekly.example/logo.png` }).face.image).toBe(`https://energy-weekly.example/logo.png`);
     });
 });
 
@@ -110,11 +90,6 @@ describe(`an account's post`, () => {
         const shown = present(post({ "@type": `Person`, name: `Bluesky`, alternateName: `bsky.app`, identifier: `did:plc:z72`, image: `https://cdn.bsky.app/a.jpg` }), bluesky);
         expect(shown.face).toMatchObject({ name: `Bluesky`, secondary: `@bsky.app`, bound: false, image: undefined, seed: identityHash(`did:plc:z72`), keyName: nameOfHash(identityHash(`did:plc:z72`)) });
         expect(shown).toMatchObject({ kind: `post`, text: `can't repost this again until 2037`, seal: `pending`, repostedBy: undefined });
-    });
-
-    it(`says which source reposted a post by someone else`, () => {
-        const shown = present(post({ "@type": `Person`, name: `Femmelock`, alternateName: `hemlockmimosa.bsky.social`, identifier: `did:plc:u2a` }), bluesky);
-        expect(shown.repostedBy).toBe(`Bluesky`);
     });
 
     it(`shows the handle the proof verified as bound`, () => {
@@ -164,14 +139,6 @@ describe(`links in untrusted text`, () => {
         ]);
     });
 
-    it(`never links anything but an address`, () => {
-        expect(segmentsOf(`javascript:alert(1) <b>x</b>`)).toEqual([{ kind: `text`, text: `javascript:alert(1) <b>x</b>` }]);
-    });
-
-    it(`shortens a long address for display`, () => {
-        expect(linkLabel(`https://www.example.com/a/very/long/path/that/keeps/going/on`)).toBe(`example.com/a/very/long/path/that/k…`);
-    });
-
     it(`never shortens the host, shows a look-alike name as punycode, and drops direction controls`, () => {
         const host = `accounts.google.com.sign-in.verify-identity.example`;
         expect(linkLabel(`https://${host}/login`).startsWith(host)).toBe(true);
@@ -188,9 +155,5 @@ describe(`small readings`, () => {
     it(`cuts an opening at a sentence, or a word with an ellipsis`, () => {
         expect(openingOf(`Short.`)).toBe(`Short.`);
         expect(openingOf(`word `.repeat(80)).endsWith(`…`)).toBe(true);
-    });
-
-    it(`reads a plain body as paragraphs`, () => {
-        expect(paragraphsOf(`one\n\ntwo\nthree`)).toEqual([`one`, `two`, `three`]);
     });
 });

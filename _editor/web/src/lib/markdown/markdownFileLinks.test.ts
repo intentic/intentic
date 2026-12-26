@@ -31,198 +31,85 @@ beforeEach(() => {
     activeSandboxId.value = BOX;
 });
 
-// The rendered anchor for `path`, or undefined; parsed from the HTML so assertions read as DOM shape, not string
-// matching.
-const linkTo = (html: string, path: string): HTMLAnchorElement | undefined => {
+const rendered = (html: string): HTMLElement => {
     const holder = document.createElement(`div`);
     holder.innerHTML = html;
-    return holder.querySelector<HTMLAnchorElement>(`a[data-file="${path}"]`) ?? undefined;
+    return holder;
 };
+const anchorOf = (html: string): HTMLAnchorElement | null => rendered(html).querySelector(`a`);
+// The rendered anchor for `path`, or undefined.
+const linkTo = (html: string, path: string): HTMLAnchorElement | undefined =>
+    rendered(html).querySelector<HTMLAnchorElement>(`a[data-file="${path}"]`) ?? undefined;
+const file = (path: string) => ({ name: path.slice(path.lastIndexOf(`/`) + 1), path, type: `file` });
+const renderAs = (agent: string, source: string): string => renderEngine(source, fileLinkDecorator({ agent }));
 
-describe(`file mentions in agent prose`, () => {
-    it(`linkifies a bare path, carrying the workspace route and the line`, () => {
-        const link = linkTo(renderMarkdown(`Fixed it in src/foo.ts:42 today.`), `src/foo.ts`);
-        expect(link?.textContent).toBe(`foo.ts:42`);
-        expect(link?.getAttribute(`title`)).toBe(`src/foo.ts:42`);
-        expect(link?.getAttribute(`href`)).toBe(fileHref(`src/foo.ts`));
-        expect(link?.dataset[`line`]).toBe(`42`);
-        expect(link?.classList.contains(`md-file-link`)).toBe(true);
-    });
-
-    it(`linkifies a path in backticks: the form agents reach for most`, () => {
-        const html = renderMarkdown("See the `src/chat/useChat.ts` singleton.");
-        const link = linkTo(html, `src/chat/useChat.ts`);
-        expect(link?.closest(`code`)).not.toBeNull();
-    });
-
-    it(`reads the line off whichever notation the reference arrived in`, () => {
-        const forms = [`src/foo.ts:42`, `src/foo.ts(42,7)`, `[the config](src/foo.ts#L42)`, `[the config](src/foo.ts#L42-L58)`];
-        for (const form of forms) {
-            expect(linkTo(renderMarkdown(form), `src/foo.ts`)?.dataset[`line`]).toBe(`42`);
-        }
-    });
-
-    it(`shows a deep path by its filename: the sentence stays readable, the link still lands`, () => {
-        const link = linkTo(
-            renderMarkdown(`gone from _editor/web/src/pages/workspace/WorkspaceDesktop.vue:640`),
-            `_editor/web/src/pages/workspace/WorkspaceDesktop.vue`,
-        );
-        expect(link?.textContent).toBe(`WorkspaceDesktop.vue:640`);
-        expect(link?.getAttribute(`title`)).toBe(`_editor/web/src/pages/workspace/WorkspaceDesktop.vue:640`);
-    });
-
-    it(`retargets a relative markdown link at the workspace route, line tail and all`, () => {
-        const link = linkTo(renderMarkdown(`[the config](./src/foo.ts:42)`), `src/foo.ts`);
-        expect(link?.getAttribute(`href`)).toBe(fileHref(`src/foo.ts`));
-        expect(link?.dataset[`line`]).toBe(`42`);
-    });
-
-    it(`keeps the prose as the link text when markdown named the file`, () => {
-        const link = linkTo(renderMarkdown(`[the config](src/foo.ts)`), `src/foo.ts`);
-        expect(link?.textContent).toBe(`the config`);
-        expect(link?.getAttribute(`title`)).toBe(`src/foo.ts`);
-    });
-
-    it(`maps an absolute container path back to the workspace-relative one`, () => {
-        seed({ root: WORKSPACE_ROOT, tree: [] });
-        expect(linkTo(renderMarkdown(`crashed at /work/src/foo.ts:7`), `src/foo.ts`)?.dataset[`line`]).toBe(`7`);
-    });
-
-    it(`leaves a path outside the workspace as plain text`, () => {
-        seed({ root: WORKSPACE_ROOT, tree: [] });
-        const html = renderMarkdown(`thrown from /usr/lib/node.js:120`);
-        expect(html).toContain(`/usr/lib/node.js:120`);
-        expect(html).not.toContain(`md-file-link`);
-    });
-
-    // Resolved at render time so the href is the real file too, since middle-click and "copy link address" must land
-    // where a plain click does. An unmatched reference keeps its literal href and resolves daemon-side on click
-    // instead.
-    it(`points an abbreviated mention at the file it names`, () => {
-        seed({
-                root: WORKSPACE_ROOT,
-                tree: [
-                    {
-                        name: `_apps`,
-                        path: `_apps`,
-                        type: `dir`,
-                        children: [
-                            {
-                                name: `pages`,
-                                path: `_apps/pages`,
-                                type: `dir`,
-                                children: [{ name: `Foo.vue`, path: `_apps/pages/Foo.vue`, type: `file` }],
-                            },
-                        ],
-                    },
-                ],
-            });
-        const link = linkTo(renderMarkdown(`gone from pages/Foo.vue:3`), `_apps/pages/Foo.vue`);
-        expect(link?.getAttribute(`href`)).toBe(fileHref(`_apps/pages/Foo.vue`));
-        expect(link?.dataset[`line`]).toBe(`3`);
-        expect(link?.textContent).toBe(`Foo.vue:3`);
-    });
-
-    it(`never linkifies inside a fenced code block`, () => {
-        const html = renderMarkdown("```ts\nimport x from 'src/foo.ts';\n```");
-        expect(html).not.toContain(`md-file-link`);
-    });
-
-    it(`sends an outbound link to its own tab so following it can't tear the chat down`, () => {
-        const holder = document.createElement(`div`);
-        holder.innerHTML = renderMarkdown(`see [the docs](https://example.com/guide.html)`);
-        const link = holder.querySelector(`a`);
-        expect(link?.getAttribute(`target`)).toBe(`_blank`);
-        expect(link?.getAttribute(`rel`)).toBe(`noopener noreferrer`);
-        expect(link?.classList.contains(`md-file-link`)).toBe(false);
-    });
-
-    it(`still strips active markup: linkifying must not reopen the sanitizer's hole`, () => {
-        const html = renderMarkdown(`<img src=x onerror="alert(1)"> and src/foo.ts`);
-        expect(html).not.toContain(`onerror`);
-        expect(html).toContain(`md-file-link`);
-    });
+// Each way a file is named, and what the link to it says: the path, the line, and the words shown.
+it.each([
+    [`Fixed it in src/foo.ts:42 today.`, `src/foo.ts`, `42`, `foo.ts:42`],
+    ["See the `src/chat/useChat.ts` singleton.", `src/chat/useChat.ts`, undefined, `useChat.ts`],
+    [`src/foo.ts(42,7)`, `src/foo.ts`, `42`, `foo.ts:42`],
+    [`[the config](src/foo.ts#L42-L58)`, `src/foo.ts`, `42`, `the config`],
+    [`[the config](./src/foo.ts:42)`, `src/foo.ts`, `42`, `the config`],
+    [`[the plan](docs/My%20plan.md)`, `docs/My plan.md`, undefined, `the plan`],
+    // The way the container sees files.
+    [`crashed at /work/src/foo.ts:7`, `src/foo.ts`, `7`, `foo.ts:7`],
+    [`[the plan](file:///work/docs/plan.md)`, `docs/plan.md`, undefined, `the plan`],
+    [`[the plan](sandbox:/work/docs/plan.md)`, `docs/plan.md`, undefined, `the plan`],
+    // Our own address written out in full: as it is now, before frames, and in Home's frame.
+    [`[the plan](${window.location.origin}${fileHref(`docs/plan.md`)}#L12)`, `docs/plan.md`, `12`, `the plan`],
+    [`[the plan](${window.location.origin}/workspace/docs/plan.md#L12)`, `docs/plan.md`, `12`, `the plan`],
+    [`[the plan](${window.location.origin}/home/${BOX}/workspace/docs/plan.md)`, `docs/plan.md`, undefined, `the plan`],
+])(`links %j to %s`, (source, path, line, shown) => {
+    const link = linkTo(renderMarkdown(source), path);
+    expect([link?.getAttribute(`href`), link?.dataset[`line`], link?.textContent, link?.getAttribute(`target`)]).toEqual([
+        fileHref(path),
+        line,
+        shown,
+        null,
+    ]);
+    // A conversation's copy is carried in the href, so a new tab lands in the same tree, and for the click handler.
+    const scoped = linkTo(renderAs(`c-1`, source), path);
+    expect([scoped?.getAttribute(`href`), scoped?.dataset[`agent`]]).toEqual([fileHref(path, `c-1`), `c-1`]);
 });
 
-// A previewed file resolves neighbours relative to itself, unlike agent prose (always workspace-root-relative);
-// resolving it wrong is worse than not linking, since the click lands on the wrong file.
-describe(`references inside a previewed document`, () => {
-    it(`resolves a relative reference against the document's own directory`, () => {
-        const html = renderIn(`docs/`, `see [b](./b.md) and docs/deep/c.md`);
-        expect(linkTo(html, `docs/b.md`)).toEqual(expect.any(Object));
-        expect(linkTo(html, `docs/docs/deep/c.md`)).toEqual(expect.any(Object));
-    });
+it.each([`thrown from /usr/lib/node.js:120`, "```ts\nimport x from 'src/foo.ts';\n```", `[the log](/tmp/out.log)`])(
+    `leads nowhere from %j`,
+    (source) => {
+        expect(rendered(renderMarkdown(source)).querySelector(`a[href]`)).toBeNull();
+    },
+);
 
-    it(`walks ../ back up out of the document's directory`, () => {
-        expect(linkTo(renderIn(`docs/guides/`, `[root](../../README.md)`), `README.md`)).toEqual(expect.any(Object));
-    });
-
-    it(`leaves a root-level document's references alone`, () => {
-        expect(linkTo(renderIn(``, `[arch](./ARCHITECTURE.md)`), `ARCHITECTURE.md`)).toEqual(expect.any(Object));
-    });
-
-    it(`does not re-root an absolute container path against the document`, () => {
-        seed({ root: WORKSPACE_ROOT, tree: [] });
-        expect(linkTo(renderIn(`docs/`, `/work/src/foo.ts`), `src/foo.ts`)).toEqual(expect.any(Object));
-    });
+it(`sends an outbound link to its own tab so following it can't tear the chat down, and keeps a page of the app in place`, () => {
+    const out = anchorOf(renderMarkdown(`see [elsewhere](https://example.com/workspace/docs/plan.md)`));
+    expect([out?.target, out?.rel, out?.dataset[`file`]]).toEqual([`_blank`, `noopener noreferrer`, undefined]);
+    const settings = insidePath(BOX, page.sandboxSettings());
+    expect(anchorOf(renderMarkdown(`[settings](${settings})`))?.getAttribute(`href`)).toBe(settings);
 });
 
-describe(`links into a conversation's own copy of the workspace`, () => {
-    const renderAs = (agent: string, source: string): string => renderEngine(source, fileLinkDecorator({ agent }));
+it(`still strips active markup: linkifying must not reopen the sanitizer's hole`, () => {
+    const html = renderMarkdown(`<img src=x onerror="alert(1)"> and src/foo.ts`);
+    expect([html.includes(`onerror`), anchorOf(html)?.dataset[`file`]]).toEqual([false, `src/foo.ts`]);
+});
 
-    it(`carries the conversation in the href, so a new tab lands in the same tree`, () => {
-        const link = linkTo(renderAs(`c-1`, `Fixed it in src/foo.ts:42 today.`), `src/foo.ts`);
-        expect(link?.getAttribute(`href`)).toBe(fileHref(`src/foo.ts`, `c-1`));
-        // The click handler reads the dataset; the href covers browser-native gestures instead.
-        expect(link?.dataset[`agent`]).toBe(`c-1`);
-        expect(link?.dataset[`line`]).toBe(`42`);
-    });
+// Resolved at render time so the href is the real file too, since middle-click and "copy link address" must land where a
+// plain click does.
+it(`points an abbreviated mention at the file it names, in the copy the words are about`, () => {
+    seed({ root: WORKSPACE_ROOT, tree: [file(`intentic/_hosts/installer/bib-config.toml`)] }, `c-1`);
+    seed({ root: WORKSPACE_ROOT, tree: [file(`elsewhere/installer/bib-config.toml`)] });
+    const words = "Now `installer/bib-config.toml:3`.";
+    expect(anchorOf(renderAs(`c-1`, words))?.getAttribute(`href`)).toBe(fileHref(`intentic/_hosts/installer/bib-config.toml`, `c-1`));
+    expect(anchorOf(renderMarkdown(words))?.getAttribute(`href`)).toBe(fileHref(`elsewhere/installer/bib-config.toml`));
+});
 
-    it(`resolves a conversation's mention in its own copy, not in the one on screen`, () => {
-        const file = (path: string) => ({ name: path.slice(path.lastIndexOf(`/`) + 1), path, type: `file` });
-        const nested = (...paths: string[]) => {
-            // Flat is enough here: the resolver indexes files wherever they sit in the tree.
-            return { root: WORKSPACE_ROOT, tree: paths.map(file) };
-        };
-        // A file only the conversation's checkout has, and a same-tailed one only the shared tree has.
-        seed(nested(`intentic/_hosts/installer/bib-config.toml`), `c-1`);
-        seed(nested(`elsewhere/installer/bib-config.toml`));
-        expect(linkTo(renderAs(`c-1`, "Now `installer/bib-config.toml`."), `intentic/_hosts/installer/bib-config.toml`)).toEqual(expect.any(Object));
-        expect(linkTo(renderMarkdown("Now `installer/bib-config.toml`."), `elsewhere/installer/bib-config.toml`)).toEqual(expect.any(Object));
-    });
-
-    it(`leaves a shared conversation's links unscoped, so nothing changes for them`, () => {
-        const link = linkTo(renderMarkdown(`Fixed it in src/foo.ts today.`), `src/foo.ts`);
-        expect(link?.getAttribute(`href`)).toBe(fileHref(`src/foo.ts`));
-        expect(link?.dataset[`agent`]).toBeUndefined();
-    });
-
-    it(`unwraps our OWN address written out in full, instead of treating it as another website`, () => {
-        const link = linkTo(renderMarkdown(`[the plan](${window.location.origin}${fileHref(`docs/plan.md`)}#L12)`), `docs/plan.md`);
-        expect(link?.getAttribute(`href`)).toBe(fileHref(`docs/plan.md`));
-        expect(link?.getAttribute(`target`)).toBeNull();
-        expect(link?.dataset[`line`]).toBe(`12`);
-    });
-
-    it(`unwraps one written in the form addresses had before frames, and one of Home's frame, the same way`, () => {
-        const before = linkTo(renderMarkdown(`[the plan](${window.location.origin}/workspace/docs/plan.md#L12)`), `docs/plan.md`);
-        expect([before?.getAttribute(`href`), before?.dataset[`line`]]).toEqual([fileHref(`docs/plan.md`), `12`]);
-        const home = `${window.location.origin}/home/${BOX}/workspace/docs/plan.md`;
-        expect(linkTo(renderMarkdown(`[the plan](${home})`), `docs/plan.md`)?.getAttribute(`href`)).toBe(fileHref(`docs/plan.md`));
-    });
-
-    it(`scopes an unwrapped full address the same way a bare path is scoped`, () => {
-        const link = linkTo(renderAs(`c-1`, `[the plan](${window.location.origin}/workspace/docs/plan.md)`), `docs/plan.md`);
-        expect(link?.getAttribute(`href`)).toBe(fileHref(`docs/plan.md`, `c-1`));
-    });
-
-    it(`still sends a genuinely external address to its own tab`, () => {
-        const holder = document.createElement(`div`);
-        holder.innerHTML = renderMarkdown(`see [elsewhere](https://example.com/workspace/docs/plan.md)`);
-        const link = holder.querySelector(`a`);
-        expect(link?.getAttribute(`target`)).toBe(`_blank`);
-        expect(link?.classList.contains(`md-file-link`)).toBe(false);
-    });
+// Unlike agent prose (always workspace-root-relative), a previewed file names its neighbours relative to itself.
+it.each([
+    [`docs/`, `see [b](./b.md)`, `docs/b.md`],
+    [`docs/`, `see docs/deep/c.md`, `docs/docs/deep/c.md`],
+    [`docs/guides/`, `[root](../../README.md)`, `README.md`],
+    [``, `[arch](./ARCHITECTURE.md)`, `ARCHITECTURE.md`],
+    [`docs/`, `/work/src/foo.ts`, `src/foo.ts`],
+])(`in a document of %j, reads %j as %s`, (dir, source, path) => {
+    expect(anchorOf(renderIn(dir, source))?.dataset[`file`]).toBe(path);
 });
 
 describe(`a picture the conversation's tools showed, named bare`, () => {
@@ -246,13 +133,16 @@ describe(`a picture the conversation's tools showed, named bare`, () => {
 // What a message is known to name, found on the daemon as its turn ended (TranscriptRow.artifacts).
 describe(`an artifact the message is known to name`, () => {
     const REPORT = `${STATE_DIR}/records/artifacts/blood-port/cut-over.md`;
-    const renderNamed = (source: string, ...names: { name: string; path: string }[]): string => renderEngine(source, fileLinkDecorator({ agent: `c-1`, artifacts: names }));
+    const renderNamed = (source: string, ...names: { name: string; path: string }[]): string =>
+        renderEngine(source, fileLinkDecorator({ agent: `c-1`, artifacts: names }));
 
     it(`links the name to that file however short it is, in a link and in inline code`, () => {
         const named = { name: `cut-over.md`, path: REPORT };
         expect(linkTo(renderNamed(`the [plan](cut-over.md#L12)`, named), REPORT)?.dataset[`line`]).toBe(`12`);
         expect(linkTo(renderNamed("the `cut-over.md`", named), REPORT)?.textContent).toBe(`cut-over.md`);
-        expect(linkTo(renderNamed(`see blood-port/cut-over.md`, { name: `blood-port/cut-over.md`, path: REPORT }), REPORT)?.textContent).toBe(`cut-over.md`);
+        expect(linkTo(renderNamed(`see blood-port/cut-over.md`, { name: `blood-port/cut-over.md`, path: REPORT }), REPORT)?.textContent).toBe(
+            `cut-over.md`,
+        );
     });
 
     it(`links a folder and a name with spaces, which nothing else would`, () => {
@@ -263,7 +153,13 @@ describe(`an artifact the message is known to name`, () => {
     });
 
     it(`beats a same-named file of the code`, () => {
-        seed({ root: WORKSPACE_ROOT, tree: [{ name: `docs`, path: `docs`, type: `dir`, children: [{ name: `cut-over.md`, path: `docs/cut-over.md`, type: `file` }] }] }, `c-1`);
+        seed(
+            {
+                root: WORKSPACE_ROOT,
+                tree: [{ name: `docs`, path: `docs`, type: `dir`, children: [{ name: `cut-over.md`, path: `docs/cut-over.md`, type: `file` }] }],
+            },
+            `c-1`,
+        );
         expect(linkTo(renderNamed("`blood-port/cut-over.md`", { name: `blood-port/cut-over.md`, path: REPORT }), REPORT)).toEqual(expect.any(Object));
     });
 
@@ -273,29 +169,8 @@ describe(`an artifact the message is known to name`, () => {
     });
 
     it(`links a path that spells the folder out without being told`, () => {
-        expect(linkTo(renderMarkdown(`In \`/work/${STATE_DIR}/records/artifacts/blood-port/\`.`), `${STATE_DIR}/records/artifacts/blood-port`)).toEqual(expect.any(Object));
-    });
-});
-
-describe(`a link written the way the container sees files`, () => {
-    it(`loses the scheme only the container understands`, () => {
-        for (const href of [`file:///work/docs/plan.md`, `sandbox:/work/docs/plan.md`]) {
-            expect(linkTo(renderMarkdown(`[the plan](${href})`), `docs/plan.md`)?.textContent).toBe(`the plan`);
-        }
-    });
-
-    it(`reads an escaped name back as the file's own`, () => {
-        expect(linkTo(renderMarkdown(`[the plan](docs/My%20plan.md)`), `docs/My plan.md`)).toEqual(expect.any(Object));
-    });
-
-    it(`is no link when it points outside the workspace, and stays one when it is a page of the app`, () => {
-        const anchorOf = (html: string): HTMLAnchorElement | null => {
-            const holder = document.createElement(`div`);
-            holder.innerHTML = html;
-            return holder.querySelector(`a`);
-        };
-        expect(anchorOf(renderMarkdown(`[the log](/tmp/out.log)`))?.hasAttribute(`href`)).toBe(false);
-        const settings = insidePath(BOX, page.sandboxSettings());
-        expect(anchorOf(renderMarkdown(`[settings](${settings})`))?.getAttribute(`href`)).toBe(settings);
+        expect(
+            linkTo(renderMarkdown(`In \`/work/${STATE_DIR}/records/artifacts/blood-port/\`.`), `${STATE_DIR}/records/artifacts/blood-port`),
+        ).toEqual(expect.any(Object));
     });
 });

@@ -90,12 +90,10 @@ test(`an inbox opened while a write runs holds the row's press, and a second pre
     expect(backend.session.receipts).toEqual([]);
     expect(pressNotices()).toEqual([{ tone: `success`, title: `Closed #72.`, key: `forge/${encodeURIComponent(issue.id)}/close` }]);
     inbox.close();
-});
 
-test(`a write that goes with no inbox open says so in a receipt`, async () => {
-    const backend = fakeBackend();
-    const commenting = pressWrite(pull, `comment`, `Looks good.`, settle);
-    backend.posts[0]?.go();
+    // With no inbox open, a write that went says so in a receipt.
+    const commenting = pressWrite(issue, `comment`, `Looks good.`, settle);
+    backend.posts[1]?.go();
     await commenting;
-    expect(backend.session.receipts).toEqual([{ tone: `done`, title: `Commented on #12.` }]);
+    expect(backend.session.receipts).toEqual([{ tone: `done`, title: `Commented on #72.` }]);
 });

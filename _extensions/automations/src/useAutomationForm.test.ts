@@ -1,37 +1,42 @@
-import { AUTOMATION_JOB_SETUP, type Automation, type AutomationSummary, type AutomationTemplate } from "@intentic/sandbox-contract/schemas/automations";
+import { AUTOMATION_JOB_SETUP, type Automation, type AutomationTemplate, BUILT_IN_WATCH_KINDS } from "@intentic/sandbox-contract/schemas/automations";
 import { ZoneSchema } from "@intentic/sandbox-contract/time";
+import { extensionIdOf } from "@intentic/extension-manifest";
+import { localInputOf } from "@intentic/extension-ui/format";
+import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { computed, nextTick } from "vue";
 import type { AvailableSource } from "./catalog";
-import { extensionIdOf } from "@intentic/extension-manifest";
-import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { messages } from "./i18n";
 import { manifest } from "./manifest";
 import { useAutomationForm } from "./useAutomationForm";
 
 await registerExtensionMessages(extensionIdOf(manifest), messages);
 
-// The form's prompt must always match its trigger: a starter or template's text may be rewritten when the trigger
-// changes, but the owner's own text never is.
+const NOW = new Date(2026, 9, 7, 12).getTime();
+const HOUR = 3_600_000;
+beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+});
+afterEach(() => {
+    jest.useRealTimers();
+});
 
+// Vouches for who is writing, so sender rules are drawn on it, and there is somebody to answer.
 const DISCORD: AvailableSource = {
     provider: `discord`,
     label: `Discord`,
-    logo: `discord`,
     enabled: true,
     available: true,
     requires: [],
     events: [{ value: `message`, label: `Messages` }],
-    mentionLabel: `Only mentions`,
     channel: { label: `Channel`, placeholder: `all channels` },
-    // Discord vouches for a user id and reports role ids, so it is the source sender rules are drawn on.
     sender: { label: `User ID`, placeholder: `an id` },
-    senderGroup: { label: `Role ID`, placeholder: `a role` },
     starterPrompt: `Handle Discord messages.`,
 };
+// Nobody is behind it.
 const CI: AvailableSource = {
     provider: `ci`,
     label: `CI/CD`,
-    icon: `bolt`,
     enabled: true,
     available: true,
     requires: [],
@@ -39,15 +44,6 @@ const CI: AvailableSource = {
     channel: { label: `Repository`, placeholder: `all repos` },
     starterPrompt: `Handle CI results.`,
     unanswered: true,
-};
-
-// Stand-ins for the daemon's template catalogue: one listener trigger, one workspace trigger with a guard.
-const FIX_CI: AutomationTemplate = {
-    id: `fix-failing-ci`,
-    title: `Fix failing CI`,
-    requires: [`github`],
-    trigger: { kind: `listener`, provider: `ci`, eventType: `pipeline_broken` },
-    prompt: `A pipeline that was passing just failed — fix it.`,
 };
 const REVIEW: AutomationTemplate = {
     id: `review-agent-work`,
@@ -58,14 +54,13 @@ const REVIEW: AutomationTemplate = {
     prompt: `An agent just finished a turn. Review its diff.`,
     chore: true,
 };
-
-// A list of models of its own, as an automation held before it ran on a rung, kept where the ladder had no room for it.
-const LADDER = [
-    { provider: `claude`, model: `claude-sonnet-4-6` },
-    { provider: `codex`, model: `gpt-5.3-codex` },
-] satisfies Automation["models"];
-
-// A watch template: a ready-made source, change-only firing, retiring at its first fire, and only a notification.
+const ASSISTANT: AutomationTemplate = {
+    id: `team-assistant`,
+    title: `Team assistant`,
+    requires: [`discord`],
+    trigger: { kind: `listener`, provider: `discord`, eventType: `message`, mentioned: true },
+    prompt: `You are this workspace's teammate on Discord.`,
+};
 const PAGE_CHANGES: AutomationTemplate = {
     id: `page-changes`,
     title: `When a page changes`,
@@ -79,291 +74,87 @@ const PAGE_CHANGES: AutomationTemplate = {
     note: `checks hourly`,
 };
 
-const SOURCES = computed<readonly AvailableSource[]>(() => [DISCORD, CI]);
-const TEMPLATES = computed<readonly AutomationTemplate[]>(() => [FIX_CI, REVIEW, PAGE_CHANGES]);
-// A sandbox zone that is NOT UTC and not the test runner's, so anything reading the process's own clock instead of
-// this shows up as a wrong answer rather than an accidentally right one.
-const SANDBOX_ZONE = computed(() => ZoneSchema.parse(`Europe/Warsaw`));
-const formState = () => useAutomationForm(SOURCES, TEMPLATES, SANDBOX_ZONE);
+const NIGHTLY: Automation = { id: `nightly`, trigger: { kind: `schedule`, cron: `0 5 * * *` }, prompt: `Sweep.`, enabled: true };
 
-describe(`the prompt follows the trigger`, () => {
-    it(`arrives with the picked source's starter`, async () => {
-        const { form } = formState();
-        form.kind = `listener`;
-        await nextTick();
-        expect<string | undefined>(form.prompt).toBe(DISCORD.starterPrompt);
-    });
+const formState = () =>
+    useAutomationForm(
+        computed(() => [DISCORD, CI]),
+        computed(() => [REVIEW, ASSISTANT, PAGE_CHANGES]),
+        computed(() => ZoneSchema.parse(`Europe/Warsaw`)),
+        computed(() => BUILT_IN_WATCH_KINDS),
+    );
+const loaded = (automation: Automation) => {
+    const state = formState();
+    state.load(automation);
+    return state;
+};
+const filled = () => {
+    const state = formState();
+    Object.assign(state.form, { id: `watch`, prompt: `Look.` });
+    return state;
+};
 
-    it(`re-writes the starter when the source changes under it`, async () => {
-        const { form } = formState();
-        form.kind = `listener`;
-        await nextTick();
-        form.provider = `ci`;
-        await nextTick();
-        expect<string | undefined>(form.prompt).toBe(CI.starterPrompt);
-    });
-
-    it(`clears the starter when the trigger stops being a live one`, async () => {
-        const { form } = formState();
-        form.kind = `listener`;
-        await nextTick();
-        form.kind = `event`;
-        await nextTick();
-        expect(form.prompt).toBe(``);
-    });
-
-    it(`never touches text the user typed`, async () => {
-        const { form, staleStarter } = formState();
-        form.kind = `listener`;
-        await nextTick();
-        form.prompt = `Only tell me about deploys to main.`;
-        form.provider = `ci`;
-        await nextTick();
-        expect(form.prompt).toBe(`Only tell me about deploys to main.`);
-        // staleStarter tracks only a lingering starter, not text the owner typed.
-        expect(staleStarter.value).toBeUndefined();
-    });
-});
-
-describe(`a template's own text`, () => {
-    it(`carries a mention-only listener, so a team assistant answers only what is addressed to it`, async () => {
-        const assistant: AutomationTemplate = {
-            id: `discord-team-assistant`,
-            title: `Team assistant on Discord`,
-            requires: [`discord`],
-            trigger: { kind: `listener`, provider: `discord`, eventType: `message`, mentioned: true },
-            prompt: `You are this workspace's teammate on Discord.`,
-        };
-        const { form, loadTemplate, build } = formState();
-        loadTemplate(assistant);
-        await nextTick();
-        expect(form.mentioned).toBe(true);
-        expect(build().trigger).toEqual({ kind: `listener`, provider: `discord`, eventType: `message`, mentioned: true });
-    });
-
-    it(`survives the trigger it set itself`, async () => {
-        const fixCi = FIX_CI;
-        const { form, loadTemplate } = formState();
-        loadTemplate(fixCi);
-        await nextTick();
-        // Trigger and prompt load together; the trigger change must not overwrite the template's prompt.
-        expect(form.prompt).toBe(fixCi.prompt);
-        expect(form.prompt).not.toBe(CI.starterPrompt);
-    });
-
-    it(`goes, with its guard, when the trigger moves off it`, async () => {
-        const review = REVIEW;
-        const { form, loadTemplate } = formState();
-        loadTemplate(review);
-        await nextTick();
-        expect<string | undefined>(form.guard).toBe(review.guard);
-        expect(form.condition).toBe(`guard`);
-        form.kind = `listener`;
-        await nextTick();
-        expect<string | undefined>(form.prompt).toBe(DISCORD.starterPrompt);
-        // A diff-size jq left on a Discord listener is a row that never fires and never says why.
-        expect(form.guard).toBe(``);
-        expect(form.condition).toBe(`none`);
-    });
-
-    it(`leaves a guard the owner typed where it is when the trigger moves`, async () => {
-        const { form, loadTemplate } = formState();
-        loadTemplate(REVIEW);
-        await nextTick();
-        form.guard = `test -s inbox.txt`;
-        form.kind = `listener`;
-        await nextTick();
-        expect(form.condition).toBe(`guard`);
-        expect(form.guard).toBe(`test -s inbox.txt`);
-    });
-
-    it(`replaces the condition with the next template's own when another is picked`, () => {
-        const { form, loadTemplate, build } = formState();
-        loadTemplate(REVIEW);
-        loadTemplate(PAGE_CHANGES);
-        expect(form.condition).toBe(`url`);
-        expect(form.guard).toBe(``);
-        expect(build().guard).toBeUndefined();
-        loadTemplate(FIX_CI);
-        expect(form.condition).toBe(`none`);
-        expect(build().source).toBeUndefined();
-    });
-
-    it(`prefills a watch: its source, when it fires, when it retires and what it sets off`, () => {
-        const { form, loadTemplate, build, valid } = formState();
-        loadTemplate(PAGE_CHANGES);
-        expect(form.condition).toBe(`url`);
-        expect(form.pageUrl).toBe(`https://example.com/status`);
-        expect(form.fireOn).toBe(`change`);
-        expect(form.stopAfterFirst).toBe(true);
-        expect(form.target).toBe(`notify`);
-        // A notification runs no model, so it is placed on no rung.
-        expect(valid.value).toBe(true);
-        const built = build();
-        expect(built.source).toEqual({ kind: `url`, url: `https://example.com/status` });
-        expect(built.fireOn).toBe(`change`);
-        expect(built.until).toBe(`first-fire`);
-        expect(built.target).toEqual({ kind: `notify` });
-        expect(built.setup).toBeUndefined();
-        // The template's note is its card's disclosure, not what the automation watches for.
-        expect(built.note).toBeUndefined();
-    });
-});
-
-describe(`editing a stored automation`, () => {
-    it(`keeps the owner's prompt when its source is changed`, async () => {
-        const { form, load } = formState();
-        load({ id: `inbox`, trigger: { kind: `listener`, provider: `discord` }, prompt: `Mine, hand-written.`, enabled: true });
-        await nextTick();
-        form.provider = `ci`;
-        await nextTick();
-        expect(form.prompt).toBe(`Mine, hand-written.`);
-    });
-
-    it(`names a starter that belongs to another source, and swaps it on request`, () => {
-        const { form, load, staleStarter, applyStarter } = formState();
-        // Stored prompt: CI trigger, Discord's starter text; an edit must not overwrite it, only offer a swap.
-        load({
-            id: `on-failed-ci`,
-            trigger: { kind: `listener`, provider: `ci`, eventType: `pipeline_failed` },
-            prompt: DISCORD.starterPrompt ?? ``,
-            enabled: true,
-        });
-        expect(staleStarter.value?.label).toBe(DISCORD.label);
-        applyStarter();
-        expect<string | undefined>(form.prompt).toBe(CI.starterPrompt);
-        expect(staleStarter.value).toBeUndefined();
-    });
-});
-
-describe(`editing preserves fields outside the changed control`, () => {
-    // `deps.broken` is retired (nothing emits it) and never offered, but the record is the owner's: the form shows the
-    // moment it names, and saving any other change must not quietly re-point it at a moment the owner never chose.
-    it(`keeps a retired workspace moment as it was stored`, () => {
-        const retired: Automation = {
-            id: `fix-broken-deps`,
-            trigger: { kind: `workspace`, event: `deps.broken`, repo: `web` },
-            prompt: `Fix what the land broke.`,
-            enabled: true,
-            // A workspace trigger is a chore by definition, so the stored record says so.
-            chore: true,
-        };
-        const { form, load, build } = formState();
-        load(retired);
-        expect(form.workspaceEvent).toBe(`deps.broken`);
-        expect(build()).toEqual(retired);
-    });
-
-    // Off is the default and is stored by omission, so an automation saved before the switch existed reads the same.
-    it(`carries the safeguard fallback both ways, and drops it when switched off`, () => {
-        const unattended: Automation = {
-            id: `nightly-audit`,
-            trigger: { kind: `schedule`, cron: `0 3 * * *` },
-            prompt: `Audit the dependencies for known vulnerabilities.`,
-            enabled: true,
-            safeguardFallback: true,
-        };
-        const { form, load, build } = formState();
-        load(unattended);
-        expect(form.safeguardFallback).toBe(true);
-        expect(build()).toEqual(unattended);
-        form.safeguardFallback = false;
-        expect(build().safeguardFallback).toBeUndefined();
-    });
-
-    it(`carries a schedule's sessions bar both ways, and drops it at zero`, () => {
-        const nightly: Automation = {
-            id: `dream`,
-            trigger: { kind: `schedule`, cron: `0 5 * * *`, afterSessions: 30 },
-            prompt: `Dream.`,
-            enabled: true,
-        };
-        const { form, load, build } = formState();
-        load(nightly);
-        expect(form.afterSessions).toBe(30);
-        expect(build()).toEqual(nightly);
-        // Zero means unlimited: the record represents it by omitting afterSessions, not by storing zero.
-        form.afterSessions = 0;
-        expect(build().trigger).toEqual({ kind: `schedule`, cron: `0 5 * * *` });
-    });
-
-    it(`round-trips a schedule's zone, and omits it when the sandbox's own answers`, () => {
-        const tokyo: Automation = {
-            id: `market`,
-            trigger: { kind: `schedule`, cron: `0 9 * * *`, tz: ZoneSchema.parse(`Asia/Tokyo`) },
-            prompt: `Open of business.`,
-            enabled: true,
-        };
-        const { form, load, build, effectiveZone } = formState();
-        load(tokyo);
-        expect(form.tz).toBe(`Asia/Tokyo`);
-        expect<string>(effectiveZone.value).toBe(`Asia/Tokyo`);
-        expect(build()).toEqual(tokyo);
-
-        // Cleared means "follow the sandbox", which is stored as an ABSENT tz rather than the sandbox's id spelled
-        // out: writing the resolved zone down would freeze it, and moving the setting later would strand this row.
-        form.tz = ``;
-        expect(build().trigger).toEqual({ kind: `schedule`, cron: `0 9 * * *` });
-        expect<string>(effectiveZone.value).toBe(`Europe/Warsaw`);
-    });
-
-    it(`round-trips a one-time wake through the reader's own clock`, () => {
-        // Built from a local wall-clock reading, not a hardcoded epoch: the box speaks the reader's zone, and the
-        // stored trigger is the instant that resolves to, so the pair has to survive whatever zone the suite runs in.
-        const moment = new Date(Date.now() + 3 * 3_600_000);
-        moment.setSeconds(0, 0);
-        const reminder: Automation = {
-            id: `dentist`,
-            trigger: { kind: `once`, at: moment.getTime() },
-            prompt: `Remind me about the dentist.`,
-            enabled: true,
-        };
-        const { form, load, build, onceError, valid } = formState();
-        load(reminder);
-        expect(form.kind).toBe(`once`);
-        // The box holds what a person would read off a clock, and `T` separates the halves as the input requires.
-        expect(form.onceAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
-        expect(onceError.value).toBeUndefined();
-        expect(valid.value).toBe(true);
-        expect(build()).toEqual(reminder);
-    });
-
-    it(`refuses a moment already gone, and a box nobody has answered`, () => {
-        const { form, build, onceError, valid } = formState();
-        form.kind = `once`;
-        form.id = `too-late`;
-        form.prompt = `Tell me.`;
-        // Nothing picked yet: an error, but the one that says to pick, not the one that says it has passed.
-        expect(onceError.value).toMatch(/Pick the date and time/);
-        expect(valid.value).toBe(false);
-        const gone = new Date(Date.now() - 60_000);
-        gone.setSeconds(0, 0);
-        form.onceAt = `${gone.getFullYear()}-${String(gone.getMonth() + 1).padStart(2, `0`)}-${String(gone.getDate()).padStart(2, `0`)}T${String(gone.getHours()).padStart(2, `0`)}:${String(gone.getMinutes()).padStart(2, `0`)}`;
-        expect(onceError.value).toMatch(/already passed/);
-        expect(valid.value).toBe(false);
-        // The trigger it would build is still the honest reading of the box; `valid` is what stops the save.
-        expect(build().trigger).toEqual({ kind: `once`, at: gone.getTime() });
-    });
-
-    it(`keeps a webhook's daily ceiling and disabled state`, () => {
-        // Token lives at the door, not the record; only dailyMax and enabled must survive the edit untouched.
-        const automation: Automation = {
-            id: `deploy-hook`,
-            trigger: { kind: `event`, dailyMax: 40 },
-            prompt: `Handle the deploy.`,
-            enabled: false,
-        };
-        const { form, load, build } = formState();
-        load(automation);
-        form.prompt = `Handle the deploy carefully.`;
-        expect(build()).toEqual({ ...automation, prompt: `Handle the deploy carefully.` });
-    });
-
-    it(`round-trips a secured Visitor chat including settings the form does not render`, () => {
-        const automation: Automation = {
-            id: `support`,
+// Opening a stored automation and saving it unchanged must not change what it does: each of these holds something the form
+// draws nowhere, reads differently, or stores by leaving out.
+it.each<[string, Partial<Automation>]>([
+    [
+        `a retired workspace moment, never re-pointed at one the owner did not choose`,
+        { trigger: { kind: `workspace`, event: `deps.broken`, repo: `web` }, chore: true },
+    ],
+    [
+        `a schedule's session bar and safeguard fallback`,
+        { trigger: { kind: `schedule`, cron: `0 5 * * *`, afterSessions: 30 }, safeguardFallback: true },
+    ],
+    [`a schedule on a clock of its own`, { trigger: { kind: `schedule`, cron: `0 9 * * *`, tz: ZoneSchema.parse(`Asia/Tokyo`) } }],
+    [`a one-time wake`, { trigger: { kind: `once`, at: NOW + 3 * HOUR } }],
+    [`a switched-off webhook with its daily ceiling`, { trigger: { kind: `event`, dailyMax: 40 }, enabled: false }],
+    [
+        `a list of its own models from before rungs`,
+        {
+            models: [
+                { provider: `claude`, model: `claude-sonnet-4-6` },
+                { provider: `codex`, model: `gpt-5.3-codex` },
+            ],
+            account: `reliable-account`,
+        },
+    ],
+    [
+        `a watch, its end date off the minute`,
+        {
+            trigger: { kind: `schedule`, cron: `17 */6 * * *` },
+            source: { kind: `npm`, package: `bun`, range: `>=1.4.3` },
+            fireOn: `change`,
+            until: `first-fire`,
+            expiresAt: NOW + 168 * HOUR + 12_345,
+            target: { kind: `conversation`, conversationId: `c-armed-it` },
+            note: `Bun 1.4.3 is published`,
+        },
+    ],
+    [
+        `who may talk to it, as whom, and what everyone else gets`,
+        {
+            trigger: { kind: `listener`, provider: `discord`, eventType: `message` },
+            actsAs: `customer-service`,
+            runAs: `support-service`,
+            senders: {
+                rules: [
+                    { label: `The boss`, ids: [`u-mark`] },
+                    {
+                        ids: [`u-martha`, `u-annie`],
+                        groups: [`r-support`],
+                        actsAs: `customer-service`,
+                        runAs: `special-service`,
+                        requireApproval: true,
+                    },
+                ],
+                others: `hold`,
+            },
+        },
+    ],
+    [
+        `a secured Visitor chat`,
+        {
             trigger: { kind: `listener`, provider: `webchat`, eventType: `message`, allowedOrigins: [`https://example.com`] },
-            prompt: `Answer support questions.`,
             webchat: {
                 access: `google`,
                 requireName: true,
@@ -386,412 +177,259 @@ describe(`editing preserves fields outside the changed control`, () => {
             actsAs: `visitor-chat`,
             holdForSeconds: 20,
             enabled: false,
-        };
-        const { load, build } = formState();
-        load(automation);
-        expect(build()).toEqual(automation);
+        },
+    ],
+])(`saves %s as it was stored`, (_name, fields) => {
+    const automation: Automation = { ...NIGHTLY, ...fields };
+    const { build, valid } = loaded(automation);
+    expect(build()).toEqual(automation);
+    expect(valid.value).toBe(true);
+});
+
+// Each default is stored by leaving the field out, so what follows a setting (the sandbox's clock, the owner's authority)
+// still follows it.
+it(`takes a cleared setting off the record`, () => {
+    const { form, build, effectiveZone } = loaded({
+        ...NIGHTLY,
+        trigger: { kind: `schedule`, cron: `0 5 * * *`, afterSessions: 30, tz: ZoneSchema.parse(`Asia/Tokyo`) },
+        safeguardFallback: true,
+        note: `Old`,
+        runAs: `review-service`,
+        actsAs: `reviewer`,
+    });
+    Object.assign(form, { afterSessions: 0, tz: ``, safeguardFallback: false, note: `   `, runAs: `` });
+    expect(build()).toEqual({ ...NIGHTLY, actsAs: `reviewer` });
+    expect<string>(effectiveZone.value).toBe(`Europe/Warsaw`);
+});
+
+it.each<[string, (state: ReturnType<typeof filled>) => void, RegExp]>([
+    [`a one-time wake with no moment`, ({ form }) => void (form.kind = `once`), /Pick the date and time/],
+    [`a moment already gone`, ({ form }) => void Object.assign(form, { kind: `once`, onceAt: localInputOf(NOW - HOUR) }), /already passed/],
+    [`an end date already gone`, ({ form }) => void (form.expiresAt = localInputOf(NOW - HOUR)), /already passed/],
+    [`a check with no command`, ({ form }) => void (form.condition = `guard`), /Write the command/],
+    [`a page with no address`, ({ form }) => void Object.assign(form, { condition: `url`, pageUrl: `example.com` }), /http/],
+    [
+        `a pattern that does not compile`,
+        ({ form }) => void Object.assign(form, { condition: `url`, pageUrl: `https://a.com`, pageSelect: `v(\\d+` }),
+        /does not compile/,
+    ],
+    [`a contributed kind without what it requires`, ({ form }) => void (form.condition = `npm`), /Package is required/],
+    [
+        `a contributed kind's field out of shape`,
+        ({ form }) => void Object.assign(form, { condition: `github-release`, watchParams: { "github-release": { repo: `bun` } } }),
+        /must look like owner\/name/,
+    ],
+    [`a kind no extension here checks`, ({ form }) => void (form.condition = `pypi`), /pypi/],
+    [`a conversation not named`, ({ form }) => void (form.target = `conversation`), /conversation to continue/],
+    [`an assistant with no owner`, ({ form }) => void (form.target = `assistant`), /whose assistant/],
+    [
+        `a sender rule naming nobody`,
+        ({ form, addSenderRule }) => {
+            Object.assign(form, { kind: `listener`, senders: true });
+            addSenderRule();
+        },
+        /at least one person or group/,
+    ],
+    [`a Visitor chat on no site`, ({ form }) => void Object.assign(form, { kind: `listener`, provider: `webchat` }), /site/],
+    [
+        `a site that is no origin, which would admit nobody`,
+        ({ form }) => void Object.assign(form, { kind: `listener`, provider: `webchat`, origins: `https://a.com\nhttps://b.com/shop` }),
+        /https:\/\/b\.com\/shop/,
+    ],
+])(`refuses %s, and says so`, (_name, break_, words) => {
+    const state = filled();
+    expect(state.valid.value).toBe(true);
+    break_(state);
+    const said = [
+        state.onceError,
+        state.expiresError,
+        state.conditionError,
+        state.conversationError,
+        state.memberError,
+        state.sendersError,
+        state.originsError,
+    ];
+    expect(said.map((error) => error.value).filter((error) => error !== undefined)).toEqual([expect.stringMatching(words)]);
+    expect(state.valid.value).toBe(false);
+    expect(state.watchSource.value).toBeUndefined();
+});
+
+// The prompt was written for its trigger: the form's own words follow it, the owner's never move.
+it(`rewrites the prompt with the trigger only while it is the form's own`, async () => {
+    const { form, staleStarter } = formState();
+    form.kind = `listener`;
+    await nextTick();
+    expect(form.prompt).toBe(`Handle Discord messages.`);
+    form.provider = `ci`;
+    await nextTick();
+    expect(form.prompt).toBe(`Handle CI results.`);
+    form.kind = `event`;
+    await nextTick();
+    expect(form.prompt).toBe(``);
+
+    form.prompt = `Only tell me about deploys to main.`;
+    form.kind = `listener`;
+    await nextTick();
+    expect(form.prompt).toBe(`Only tell me about deploys to main.`);
+    expect(staleStarter.value).toBeUndefined();
+});
+
+it(`names a stored starter written for another source, and swaps it only on request`, async () => {
+    const { form, staleStarter, applyStarter } = loaded({
+        ...NIGHTLY,
+        trigger: { kind: `listener`, provider: `ci` },
+        prompt: `Handle Discord messages.`,
+    });
+    await nextTick();
+    expect(form.prompt).toBe(`Handle Discord messages.`);
+    expect(staleStarter.value?.label).toBe(`Discord`);
+    applyStarter();
+    expect(form.prompt).toBe(`Handle CI results.`);
+    expect(staleStarter.value).toBeUndefined();
+});
+
+describe(`a template`, () => {
+    it(`prefills all it carries but its card's note, and starts where any new automation does`, async () => {
+        const state = formState();
+        state.loadTemplate(PAGE_CHANGES);
+        const { trigger, source, fireOn, until, target, prompt, id } = PAGE_CHANGES;
+        expect(state.build()).toEqual({ id, trigger, source, fireOn, until, target, prompt, enabled: true });
+        state.loadTemplate(ASSISTANT);
+        await nextTick();
+        expect(state.build()).toEqual({
+            id: ASSISTANT.id,
+            trigger: ASSISTANT.trigger,
+            prompt: ASSISTANT.prompt,
+            setup: AUTOMATION_JOB_SETUP,
+            enabled: true,
+        });
     });
 
-    it(`gives a Visitor chat that names no role the visitor chat`, () => {
-        const { form, build } = formState();
-        form.kind = `listener`;
-        form.provider = `webchat`;
-        form.id = `support`;
-        form.prompt = `Answer support questions.`;
-        form.origins = `https://example.com`;
-        expect(build().actsAs).toBe(`visitor-chat`);
+    it(`leaves nothing of the form before it behind`, () => {
+        const state = loaded({
+            ...NIGHTLY,
+            trigger: { kind: `schedule`, cron: `0 9 * * *`, tz: ZoneSchema.parse(`Asia/Tokyo`), afterSessions: 3 },
+            guard: `true`,
+            safeguardFallback: true,
+            group: `Chores`,
+            models: [{ provider: `claude`, model: `claude-sonnet-4-6` }],
+        });
+        state.loadTemplate(PAGE_CHANGES);
+        const fresh = formState();
+        fresh.loadTemplate(PAGE_CHANGES);
+        expect(state.build()).toEqual(fresh.build());
+        expect(state.form).toEqual(fresh.form);
     });
 
-    it(`leaves a Visitor chat's chosen role alone`, () => {
-        const { form, build } = formState();
+    // A diff-size check left on a Discord listener is a row that never fires and never says why.
+    it(`takes its check with it when the trigger moves off it, but not one the owner typed`, async () => {
+        const { form, loadTemplate, build } = formState();
+        loadTemplate(REVIEW);
+        await nextTick();
+        expect(build().guard).toBe(REVIEW.guard);
         form.kind = `listener`;
-        form.provider = `webchat`;
-        form.id = `support`;
-        form.prompt = `Answer support questions.`;
-        form.origins = `https://example.com`;
-        form.actsAs = `support-guest`;
-        expect(build().actsAs).toBe(`support-guest`);
+        await nextTick();
+        expect(form.prompt).toBe(`Handle Discord messages.`);
+        expect(build().guard).toBeUndefined();
+
+        loadTemplate(REVIEW);
+        await nextTick();
+        form.guard = `test -s inbox.txt`;
+        form.kind = `listener`;
+        await nextTick();
+        expect(build().guard).toBe(`test -s inbox.txt`);
     });
 });
 
-// Where its new agents run is its job's rung on Sandbox ▸ Agent ▸ Jobs, kept there and not in the record: the list says
-// which rung it is on, and a save names one only when it was chosen here, since the Jobs page may have moved it since.
-describe(`the rung it runs on`, () => {
-    const filled = () => {
-        const state = formState();
-        state.form.id = `nightly`;
-        state.form.prompt = `Sweep the dependencies.`;
-        return state;
-    };
-    const ON_HIGH: AutomationSummary = { id: `nightly`, trigger: { kind: `schedule`, cron: `0 5 * * *` }, prompt: `Sweep.`, enabled: true, runs: [], setup: `high` };
+it(`gives a Visitor chat that names no role the visitor chat's, and leaves a chosen one alone`, () => {
+    const { form, build } = filled();
+    Object.assign(form, { kind: `listener`, provider: `webchat`, origins: `https://example.com/` });
+    expect(build()).toMatchObject({ actsAs: `visitor-chat`, trigger: { allowedOrigins: [`https://example.com`] } });
+    form.actsAs = `support-guest`;
+    expect(build().actsAs).toBe(`support-guest`);
+});
 
-    it(`puts a new one on Medium, or the rung picked, and needs no model to be saved`, () => {
-        const { form, valid, build } = filled();
-        expect(valid.value).toBe(true);
-        expect(build().setup).toBe(AUTOMATION_JOB_SETUP);
-        form.setup = `setup-2`;
-        expect(build().setup).toBe(`setup-2`);
-        expect(build().models).toBeUndefined();
+it(`writes sender rules only while they are on and the source vouches for who writes`, () => {
+    const { form, build } = filled();
+    Object.assign(form, {
+        kind: `listener`,
+        senders: true,
+        senderRules: [{ label: ``, ids: `u-mark, u-ann`, groups: ``, actsAs: ``, runAs: ``, requireApproval: false }],
     });
+    expect(build().senders).toEqual({ rules: [{ ids: [`u-mark`, `u-ann`] }], others: `ignore` });
+    form.senders = false;
+    expect(build().senders).toBeUndefined();
+    Object.assign(form, { senders: true, provider: `ci` });
+    expect(build().senders).toBeUndefined();
+});
 
-    it(`sends a stored one's rung back only once it is changed here`, () => {
-        const { form, load, build } = formState();
-        load(ON_HIGH);
+// Where its new agents run is its job's rung on Sandbox ▸ Agent ▸ Jobs, kept there and not in the record: a save names one
+// only when it was chosen here, since the Jobs page may have moved the job since the list was read.
+describe(`the rung it runs on`, () => {
+    it(`is named for a new automation, and for a stored one only once it is changed here`, () => {
+        expect(filled().build().setup).toBe(AUTOMATION_JOB_SETUP);
+        const { form, build } = loaded({ ...NIGHTLY, setup: `high` });
         expect(form.setup).toBe(`high`);
-        // Unchanged, it names none: the Jobs page may have moved the job since the list said High.
-        expect(build().setup).toBeUndefined();
-        expect(build()).toEqual({ id: `nightly`, trigger: { kind: `schedule`, cron: `0 5 * * *` }, prompt: `Sweep.`, enabled: true });
+        expect(build()).toEqual(NIGHTLY);
         form.setup = `low`;
         expect(build().setup).toBe(`low`);
-        form.setup = `high`;
-        expect(build().setup).toBeUndefined();
     });
 
-    it(`keeps a list of its own until a rung is picked, which leaves the list behind`, () => {
-        const { form, load, build, ownModels } = formState();
-        const legacy: Automation = { id: `nightly`, trigger: { kind: `schedule`, cron: `0 5 * * *` }, prompt: `Sweep.`, models: LADDER, account: `reliable-account`, enabled: true };
-        load(legacy);
-        expect(form.setup).toBe(``);
-        expect(ownModels.value).toEqual(LADDER);
-        // Saved for anything else, it keeps the list, which the sandbox moves onto a rung as it saves.
-        expect(build()).toEqual(legacy);
+    it(`leaves a list of its own models behind once picked`, () => {
+        const { form, build } = loaded({ ...NIGHTLY, models: [{ provider: `claude`, model: `claude-sonnet-4-6` }], account: `reliable-account` });
         form.setup = `medium`;
-        const built = build();
-        expect(built.setup).toBe(`medium`);
-        expect(built.models).toBeUndefined();
-        expect(built.account).toBeUndefined();
+        expect(build()).toEqual({ ...NIGHTLY, setup: `medium` });
     });
 
-    it(`names none for one that starts no agent, and Medium once it is switched to one`, () => {
-        const { form, load, build } = formState();
-        load({ id: `ping`, trigger: { kind: `schedule`, cron: `0 5 * * *` }, prompt: `Ping.`, target: { kind: `notify` }, enabled: true, runs: [] });
-        expect(build().setup).toBeUndefined();
+    it(`is named by nothing that starts no agent, and waits for a switch back to one`, () => {
+        const { form, build } = loaded({ ...NIGHTLY, target: { kind: `notify` } });
+        expect(build()).toEqual({ ...NIGHTLY, target: { kind: `notify` } });
         form.target = `agent`;
-        expect(build().setup).toBe(AUTOMATION_JOB_SETUP);
-    });
-
-    // Templates are authored before this sandbox exists: they start where any new automation does.
-    it(`is not chosen by a template`, () => {
-        const { form, loadTemplate } = formState();
-        loadTemplate(REVIEW);
-        expect(form.setup).toBe(AUTOMATION_JOB_SETUP);
+        expect(build()).toEqual({ ...NIGHTLY, setup: AUTOMATION_JOB_SETUP });
     });
 });
 
-// Who a listener answers: rules by id or group, each naming a role, drawn only where the source vouches for a sender.
-describe(`sender rules`, () => {
-    const frontLine: Automation = {
-        id: `front-line`,
-        trigger: { kind: `listener`, provider: `discord`, eventType: `message` },
-        prompt: `Answer the team.`,
-        actsAs: `customer-service`,
-        runAs: `support-service`,
-        senders: {
-            rules: [
-                { label: `The boss`, ids: [`u-mark`] },
-                { ids: [`u-martha`, `u-annie`], groups: [`r-support`], actsAs: `customer-service`, runAs: `support-service`, requireApproval: true },
-            ],
-            others: `hold`,
-        },
-        enabled: true,
-    };
-
-    it(`round-trips rules, their roles and what everyone else gets`, () => {
-        const { form, load, build } = formState();
-        load(frontLine);
-        expect(form.runAs).toBe(`support-service`);
-        expect(form.senders).toBe(true);
-        expect(form.senderRules).toEqual([
-            { label: `The boss`, ids: `u-mark`, groups: ``, actsAs: ``, runAs: ``, requireApproval: false },
-            { label: ``, ids: `u-martha, u-annie`, groups: `r-support`, actsAs: `customer-service`, runAs: `support-service`, requireApproval: true },
-        ]);
-        expect(form.senderOthers).toBe(`hold`);
-        expect(build()).toEqual(frontLine);
-    });
-
-    it(`drops the block when switched off, rather than saving an empty one`, () => {
-        const { form, load, build } = formState();
-        load(frontLine);
-        form.senders = false;
-        expect(build().senders).toBeUndefined();
-    });
-
-    it(`refuses a rule naming nobody, and says which`, () => {
-        const { form, load, addSenderRule, sendersError, valid } = formState();
-        load(frontLine);
-        expect(valid.value).toBe(true);
-        addSenderRule();
-        expect(sendersError.value).toMatch(/at least one person or group/);
-        expect(valid.value).toBe(false);
-        (form.senderRules[2] as { ids: string }).ids = `u-annie`;
-        expect(sendersError.value).toBeUndefined();
-        expect(valid.value).toBe(true);
-    });
-
-    it(`is not offered, and not written, on a source that vouches for nobody`, () => {
-        const { form, sendersOffered, build } = formState();
-        form.kind = `listener`;
-        form.provider = `ci`;
-        form.id = `failed-builds`;
-        form.prompt = `Fix it.`;
-        form.senders = true;
-        form.senderRules.push({ label: ``, ids: `u-mark`, groups: ``, actsAs: ``, runAs: ``, requireApproval: false });
-        expect(sendersOffered.value).toBe(false);
-        expect(build().senders).toBeUndefined();
-    });
+// A listener answers whoever wrote, so the daemon refuses any other target there; nobody waits on a CI run.
+it(`keeps a picked target only where the trigger offers it`, () => {
+    const { form, targetKinds, build } = filled();
+    Object.assign(form, { target: `assistant`, member: `jo@acme.dev`, kind: `listener`, provider: `ci` });
+    expect(build().target).toEqual({ kind: `assistant`, member: `jo@acme.dev` });
+    form.target = `notify`;
+    expect(build().target).toBeUndefined();
+    Object.assign(form, { target: `assistant`, provider: `discord` });
+    expect(targetKinds.value).toEqual([`agent`]);
+    expect(build().target).toBeUndefined();
 });
 
-// Who pays: a new agent runs on its rung; a conversation runs on its own model and a notification on none.
-describe(`what a passing check sets off`, () => {
-    const filled = () => {
-        const state = formState();
-        state.form.id = `bun-ships`;
-        state.form.prompt = `Bun shipped.`;
-        return state;
-    };
-
-    it(`names no rung to notify`, () => {
-        const { form, valid, build } = filled();
-        form.target = `notify`;
-        expect(valid.value).toBe(true);
-        const built = build();
-        expect(built.target).toEqual({ kind: `notify` });
-        expect(built.setup).toBeUndefined();
-        // The rung waits in the form, so switching back to a new agent finds it where it was.
-        form.target = `agent`;
-        expect(build().setup).toBe(AUTOMATION_JOB_SETUP);
-        expect(build().target).toBeUndefined();
+// One check at a time, as the daemon has it, whatever the other kinds' boxes still hold.
+it.each<[string, Record<string, unknown>, Partial<Automation>]>([
+    [`none, with no change to fire on`, { condition: `none` }, {}],
+    [`a command, trimmed`, { condition: `guard` }, { guard: `./new-release`, fireOn: `change` }],
+    [`a page and its pattern`, { condition: `url` }, { source: { kind: `url`, url: `https://example.com`, select: `v(\\d+)` }, fireOn: `change` }],
+    [`a contributed kind's filled parameters`, { condition: `npm` }, { source: { kind: `npm`, package: `bun` }, fireOn: `change` }],
+    [
+        `a contributed kind's switch only when on`,
+        { condition: `github-release` },
+        { source: { kind: `github-release`, repo: `oven-sh/bun` }, fireOn: `change` },
+    ],
+])(`writes one check: %s`, (_name, picked, written) => {
+    const { form, build } = filled();
+    Object.assign(form, {
+        guard: `  ./new-release `,
+        pageUrl: `https://example.com`,
+        pageSelect: `v(\\d+)`,
+        watchParams: { npm: { package: ` bun `, range: `` }, "github-release": { repo: `oven-sh/bun`, prereleases: false } },
+        fireOn: `change`,
+        ...picked,
     });
-
-    it(`continues a conversation only once one is named`, () => {
-        const { form, conversationError, valid, build } = filled();
-        form.target = `conversation`;
-        expect(conversationError.value).toMatch(/conversation to continue/);
-        expect(valid.value).toBe(false);
-        form.conversationId = `c-123`;
-        expect(valid.value).toBe(true);
-        expect(build().target).toEqual({ kind: `conversation`, conversationId: `c-123` });
-        expect(build().setup).toBeUndefined();
-    });
-
-    it(`wakes somebody's assistant only once it is said whose, on no rung of its own`, () => {
-        const { form, memberError, valid, build } = filled();
-        form.target = `assistant`;
-        expect(memberError.value).toMatch(/whose assistant/);
-        expect(valid.value).toBe(false);
-        form.member = `jo@acme.dev`;
-        expect(valid.value).toBe(true);
-        expect(build().target).toEqual({ kind: `assistant`, member: `jo@acme.dev` });
-        expect(build().setup).toBeUndefined();
-    });
-
-    it(`offers a conversation and an assistant for a source nobody waits on, and neither for one with somebody behind it`, () => {
-        const { form, targetKinds, build } = filled();
-        form.kind = `listener`;
-        form.provider = `ci`;
-        expect(targetKinds.value).toEqual([`agent`, `conversation`, `assistant`]);
-        form.target = `assistant`;
-        form.member = `jo@acme.dev`;
-        expect(build().target).toEqual({ kind: `assistant`, member: `jo@acme.dev` });
-        form.provider = `discord`;
-        expect(targetKinds.value).toEqual([`agent`]);
-        expect(build().target).toBeUndefined();
-    });
-
-    it(`is always a new agent for a listener, which answers whoever wrote`, () => {
-        const { form, build } = filled();
-        form.kind = `listener`;
-        form.target = `notify`;
-        expect(build().target).toBeUndefined();
-        expect(build().setup).toBe(AUTOMATION_JOB_SETUP);
-    });
+    const { guard, source, fireOn } = build();
+    expect({ guard, source, fireOn }).toEqual({ guard: undefined, source: undefined, fireOn: undefined, ...written });
 });
 
-// One check at a time, as the daemon has it: the picked kind is the only one written, whatever the other boxes hold.
-describe(`the condition`, () => {
-    const filled = () => {
-        const state = formState();
-        state.form.id = `watch`;
-        state.form.prompt = `Look.`;
-        return state;
-    };
-
-    it(`writes nothing when it always goes ahead, and no change to fire on`, () => {
-        const { form, build } = filled();
-        form.guard = `true`;
-        form.fireOn = `change`;
-        const built = build();
-        expect(built.guard).toBeUndefined();
-        expect(built.source).toBeUndefined();
-        expect(built.fireOn).toBeUndefined();
-    });
-
-    it(`writes a guard command, and firing on its change`, () => {
-        const { form, build, conditionError } = filled();
-        form.condition = `guard`;
-        expect(conditionError.value).toMatch(/Write the command/);
-        form.guard = `  ./bin/new-release  `;
-        form.fireOn = `change`;
-        expect(conditionError.value).toBeUndefined();
-        const built = build();
-        expect(built.guard).toBe(`./bin/new-release`);
-        expect(built.source).toBeUndefined();
-        expect(built.fireOn).toBe(`change`);
-    });
-
-    // (2026-11-26) A contributed kind's boxes come from its declaration (here the contract's record of npm and GitHub
-    // releases, which the connectors extension declares), and are held to its fields by the rule saving applies.
-    it(`writes a contributed kind's parameters as its declared fields name them, held to them`, () => {
-        const { form, build, conditionError, watchSource } = filled();
-        form.condition = `npm`;
-        expect(conditionError.value).toBe(`Package is required`);
-        expect(watchSource.value).toBeUndefined();
-        form.watchParams[`npm`] = { package: `  bun `, range: `>=1.4.3`, tag: `` };
-        expect(conditionError.value).toBeUndefined();
-        expect(build().source).toEqual({ kind: `npm`, package: `bun`, range: `>=1.4.3` });
-        expect(watchSource.value).toEqual({ kind: `npm`, package: `bun`, range: `>=1.4.3` });
-        // Blank is absent, which the check reads as latest.
-        form.watchParams[`npm`] = { package: `bun`, range: ``, tag: `` };
-        expect(build().source).toEqual({ kind: `npm`, package: `bun` });
-    });
-
-    it(`writes a GitHub repository's releases, the switch stored only when on, and the pattern its field declares`, () => {
-        const { form, build, conditionError } = filled();
-        form.condition = `github-release`;
-        form.watchParams[`github-release`] = { repo: `bun`, prereleases: false };
-        expect(conditionError.value).toBe(`Repository must look like owner/name`);
-        form.watchParams[`github-release`] = { repo: `oven-sh/bun`, prereleases: false };
-        expect(build().source).toEqual({ kind: `github-release`, repo: `oven-sh/bun` });
-        form.watchParams[`github-release`] = { repo: `oven-sh/bun`, prereleases: true };
-        expect(build().source).toEqual({ kind: `github-release`, repo: `oven-sh/bun`, prereleases: true });
-    });
-
-    it(`says so for a kind no extension here declares, rather than saving a watch nothing checks`, () => {
-        const { form, conditionError, valid } = filled();
-        form.condition = `pypi`;
-        expect(conditionError.value).toMatch(/pypi/);
-        expect(valid.value).toBe(false);
-    });
-
-    it(`writes a web page and its pattern, and refuses one that does not compile`, () => {
-        const { form, build, conditionError, valid } = filled();
-        form.condition = `url`;
-        form.pageUrl = `example.com`;
-        expect(conditionError.value).toMatch(/http/);
-        form.pageUrl = `https://example.com/changelog`;
-        form.pageSelect = `v(\\d+`;
-        expect(conditionError.value).toMatch(/does not compile/);
-        expect(valid.value).toBe(false);
-        form.pageSelect = `v(\\d+\\.\\d+)`;
-        expect(valid.value).toBe(true);
-        expect(build().source).toEqual({ kind: `url`, url: `https://example.com/changelog`, select: `v(\\d+\\.\\d+)` });
-    });
-
-    it(`drops what another kind's boxes still hold when the kind is switched`, () => {
-        const { form, build } = filled();
-        form.condition = `guard`;
-        form.guard = `./check`;
-        form.condition = `github-release`;
-        form.watchParams[`github-release`] = { repo: `oven-sh/bun` };
-        const built = build();
-        expect(built.guard).toBeUndefined();
-        expect(built.source).toEqual({ kind: `github-release`, repo: `oven-sh/bun` });
-    });
-});
-
-describe(`retiring`, () => {
-    const filled = () => {
-        const state = formState();
-        state.form.id = `watch`;
-        state.form.prompt = `Look.`;
-        return state;
-    };
-    const inputOf = (date: Date): string =>
-        `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, `0`)}-${String(date.getDate()).padStart(2, `0`)}T${String(date.getHours()).padStart(2, `0`)}:${String(date.getMinutes()).padStart(2, `0`)}`;
-
-    it(`stops after the first fire, and at an end date that is still ahead`, () => {
-        const { form, build, expiresError, valid } = filled();
-        form.stopAfterFirst = true;
-        const later = new Date(Date.now() + 7 * 86_400_000);
-        later.setSeconds(0, 0);
-        form.expiresAt = inputOf(later);
-        expect(expiresError.value).toBeUndefined();
-        expect(valid.value).toBe(true);
-        const built = build();
-        expect(built.until).toBe(`first-fire`);
-        expect(built.expiresAt).toBe(later.getTime());
-    });
-
-    it(`refuses an end date already gone`, () => {
-        const { form, expiresError, valid } = filled();
-        const gone = new Date(Date.now() - 3_600_000);
-        form.expiresAt = inputOf(gone);
-        expect(expiresError.value).toMatch(/already passed/);
-        expect(valid.value).toBe(false);
-    });
-
-    it(`offers neither on a one-time wake, which already retires as it fires`, () => {
-        const { form, build, retireOffered } = filled();
-        form.kind = `once`;
-        form.onceAt = inputOf(new Date(Date.now() + 3_600_000));
-        form.stopAfterFirst = true;
-        form.expiresAt = inputOf(new Date(Date.now() + 7_200_000));
-        expect(retireOffered.value).toBe(false);
-        const built = build();
-        expect(built.until).toBeUndefined();
-        expect(built.expiresAt).toBeUndefined();
-    });
-});
-
-describe(`a stored watch`, () => {
-    it(`round-trips whole, an end date off the minute included`, () => {
-        const watch: Automation = {
-            id: `bun-1-4-3`,
-            trigger: { kind: `schedule`, cron: `17 */6 * * *` },
-            source: { kind: `npm`, package: `bun`, range: `>=1.4.3` },
-            fireOn: `change`,
-            until: `first-fire`,
-            // An agent's "a week from now", seconds and milliseconds and all.
-            expiresAt: Date.now() + 7 * 86_400_000 + 12_345,
-            target: { kind: `conversation`, conversationId: `c-armed-it` },
-            note: `Bun 1.4.3 is published`,
-            prompt: `Carry on with the upgrade.`,
-            enabled: true,
-        };
-        const { form, load, build, valid } = formState();
-        load(watch);
-        expect(form.condition).toBe(`npm`);
-        expect(form.target).toBe(`conversation`);
-        expect(form.note).toBe(`Bun 1.4.3 is published`);
-        expect(valid.value).toBe(true);
-        expect(build()).toEqual(watch);
-    });
-
-    it(`drops a blank note rather than saving an empty one`, () => {
-        const { form, load, build } = formState();
-        load({ id: `x`, trigger: { kind: `event` }, prompt: `Go.`, note: `Old`, enabled: true });
-        form.note = `   `;
-        expect(build().note).toBeUndefined();
-    });
-});
-
-
-describe(`service authority`, () => {
-    it(`defaults to owner and clears a service without changing its role`, () => {
-        const { form, load, build } = formState();
-        load({ id: `nightly`, trigger: { kind: `schedule`, cron: `0 1 * * *` }, prompt: `Review`, enabled: true, runAs: `review-service`, actsAs: `reviewer` });
-        expect(form.runAs).toBe(`review-service`);
-        expect(build().runAs).toBe(`review-service`);
-        form.runAs = ``;
-        expect(build().runAs).toBeUndefined();
-        expect(build().actsAs).toBe(`reviewer`);
-    });
-    it(`clears a rule override to inherit automation authority`, () => {
-        const { form, load, build } = formState();
-        load({ id: `support`, trigger: { kind: `listener`, provider: `discord`, eventType: `message` }, prompt: `Answer`, enabled: true, runAs: `support-service`, senders: { rules: [{ ids: [`person`], runAs: `special-service` }], others: `ignore` } });
-        expect(form.senderRules[0]?.runAs).toBe(`special-service`);
-        form.senderRules[0]!.runAs = ``;
-        expect(build().senders).toEqual({ rules: [{ ids: [`person`] }], others: `ignore` });
-        expect(build().runAs).toBe(`support-service`);
-    });
+it(`retires on an end date or the first fire, neither of which a one-time wake takes`, () => {
+    const { form, build } = filled();
+    Object.assign(form, { stopAfterFirst: true, expiresAt: localInputOf(NOW + 48 * HOUR), onceAt: localInputOf(NOW + HOUR) });
+    expect(build()).toMatchObject({ until: `first-fire`, expiresAt: NOW + 48 * HOUR });
+    form.kind = `once`;
+    expect(build()).toEqual({ id: `watch`, prompt: `Look.`, enabled: true, setup: AUTOMATION_JOB_SETUP, trigger: { kind: `once`, at: NOW + HOUR } });
 });

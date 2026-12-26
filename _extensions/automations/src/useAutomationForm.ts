@@ -14,7 +14,6 @@ import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import {
     AUTOMATION_JOB_SETUP,
     AutomationSchema,
-    BUILT_IN_WATCH_KINDS,
     isUrlSource,
     WEBCHAT_DAILY_MAX_DEFAULT,
     watchParamsProblem,
@@ -50,43 +49,107 @@ const patternProblem = (pattern: string): string | undefined => {
     }
 };
 
-// A text answer a blank draft takes off the automation rather than storing empty.
-const setOrDrop = (automation: Automation, key: `runAs` | `actsAs`, value: string): void => {
-    if (value === ``) {
-        delete automation[key];
+// Written where the form says something, taken off the record where it says nothing: a default is stored as absent.
+const setOrDrop = <T extends object, K extends keyof T>(record: T, key: K, value: T[K] | undefined): void => {
+    if (value === undefined) {
+        delete record[key];
     } else {
-        automation[key] = value;
+        record[key] = value;
     }
 };
+// What a text box says, trimmed; blank says nothing.
+const typed = (box: string): string | undefined => box.trim() || undefined;
 
 // What a prompt was written for: kind, plus source for a listener since payload shape differs per source (Discord's
 // mentioned+channelId vs CI's branch/sha/failedJobs). Exported for the create dialog's template comparison.
 export const triggerKey = (trigger: { readonly kind: TriggerKind; readonly provider?: string }): string =>
     trigger.kind === `listener` ? `listener:${trigger.provider}` : trigger.kind;
 
+// A form nobody has filled in: what a new automation starts from, and what every load is made onto, so nothing of the one
+// before is left in it.
+const blankForm = () => ({
+    kind: `schedule` as TriggerKind,
+    id: ``,
+    // The check before anything runs. Each kind keeps its own boxes, so flipping between kinds while deciding does
+    // not lose what was typed into the others; only the picked kind reaches `build`.
+    condition: `none` as ConditionKind,
+    guard: ``,
+    // A contributed kind's parameters, by kind, as its declared fields name them: a text box's words, a switch on or off.
+    watchParams: {} as Record<string, Record<string, string | boolean>>,
+    pageUrl: ``,
+    pageSelect: ``,
+    fireOn: `pass` as FireOn,
+    // Retirement: switched off as it fires, or at an end date, as a `datetime-local` box reads it (blank is none).
+    stopAfterFirst: false,
+    expiresAt: ``,
+    ...targetDraftOf(undefined),
+    // One line on what it watches for; a notification's title and what a woken conversation reads it as.
+    note: ``,
+    group: ``,
+    prompt: ``,
+    // The rung of the model ladder (Sandbox ▸ Agent ▸ Jobs) its new agents run on, by id; blank is none. A new one
+    // starts where the sandbox puts an automation nobody placed.
+    setup: AUTOMATION_JOB_SETUP as string,
+    // Role this wake runs as; blank means no logged-in account but the full toolbox.
+    actsAs: ``,
+    runAs: ``,
+    // Comma-separated tool names narrowing the role; held as typed string, not array, split only at save.
+    allowedTools: ``,
+    requireApproval: false,
+    // Whether a run its model's safeguards stop goes on with an older model instead of waiting for a person.
+    safeguardFallback: false,
+    // Whether the automation decides per person who it answers; off means everyone the trigger's filters admit.
+    senders: false,
+    senderRules: [] as SenderRuleDraft[],
+    // What a sender no rule names gets; `ignore` to begin with, since naming people is usually done to shut
+    // everyone else out.
+    senderOthers: `ignore` as Senders[`others`],
+    // 0 = fire instantly; positive = each fire is held, visibly and cancellably, for this many seconds.
+    holdForSeconds: 0,
+    // Schedule's session bar: 0 fires every occurrence; positive skips until that many new sessions have run.
+    afterSessions: 0,
+    // Which clock the schedule's times are meant on. Blank is not "no zone" — it is "this sandbox's zone", which
+    // is what most schedules want and what keeps one setting able to move all of them at once. A value here is a
+    // deliberate override for the one chore that belongs to somewhere else.
+    tz: ``,
+    // A one-time wake's moment, as a `datetime-local` box reads it: the reader's own wall clock, no zone. Blank
+    // until they pick one, which is what `onceError` refuses to save.
+    onceAt: ``,
+    provider: `discord`,
+    channelId: ``,
+    eventType: undefined as string | undefined,
+    mentioned: false,
+    // The CI trigger's second axis; ignored by every other source.
+    branch: ``,
+    workspaceEvent: `turn.settled` as WorkspaceEventKind,
+    repo: ``,
+    // Edited as one line per site, split into a list on save.
+    origins: ``,
+    access: `public` as `public` | `google`,
+    googleClientId: ``,
+    antiBot: `pow` as `off` | `pow` | `turnstile`,
+    turnstileSiteKey: ``,
+    turnstileSecret: ``,
+    greeting: ``,
+    aiDisclosure: true,
+    aiDisclosureText: ``,
+    // Blank ⇒ daemon's WEBCHAT_DAILY_MAX_DEFAULT; held as a string so an empty box differs from a typed 0.
+    dailyMessageMax: ``,
+    // Round-tripped, not re-derived: a clock-based chore looks identical to an external poll trigger-wise.
+    chore: false,
+});
+
 // The form's own text (starters and templates) now comes from the daemon's catalogue, so it's computed per call rather
 // than a module constant; a just-installed pack's template must count as form-owned text too.
 // `sandboxZone` is the clock a schedule with no override of its own runs on. Passed in rather than read from
 // `Intl.DateTimeFormat()` here: the browser's zone is the reader's, and the reader is not necessarily where the
 // sandbox's chores are meant to happen.
-// The optional one-line texts the form holds as a box: absent reads as blank, and blank saves as absent, trimmed. `group`
-// is the panel shelf it is filed on, and blank files it by role instead (grouping.ts).
-const boxOf = (text: string | undefined): string => text ?? ``;
-const putLine = (automation: Automation, key: `note` | `group`, box: string): void => {
-    const line = box.trim();
-    if (line === ``) {
-        delete automation[key];
-    } else {
-        automation[key] = line;
-    }
-};
-
 export function useAutomationForm(
     sources: ComputedRef<readonly AvailableSource[]>,
     templates: ComputedRef<readonly AutomationTemplate[]>,
     sandboxZone: ComputedRef<Zone>,
-    // The watch kinds extensions declare here (catalog.ts `useWatchKinds`); the ones an older daemon checked itself when absent.
-    watchKinds: ComputedRef<readonly WatchKind[]> = computed(() => BUILT_IN_WATCH_KINDS),
+    // The watch kinds extensions declare here (catalog.ts `useWatchKinds`).
+    watchKinds: ComputedRef<readonly WatchKind[]>,
 ) {
     // Text the form put in the box (starter or template prompt); compared verbatim to detect a user edit.
     const templatePrompts = computed(() => new Set<string>(templates.value.map((template) => template.prompt)));
@@ -98,77 +161,7 @@ export function useAutomationForm(
     // The list of its own models a record from before rungs still holds, where the ladder had no room for it: what it
     // runs on until a rung is picked for it.
     const ownModels = shallowRef<readonly ModelPin[]>([]);
-    const form = reactive({
-        kind: `schedule` as TriggerKind,
-        id: ``,
-        // The check before anything runs. Each kind keeps its own boxes, so flipping between kinds while deciding does
-        // not lose what was typed into the others; only the picked kind reaches `build`.
-        condition: `none` as ConditionKind,
-        guard: ``,
-        // A contributed kind's parameters, by kind, as its declared fields name them: a text box's words, a switch on or off.
-        watchParams: {} as Record<string, Record<string, string | boolean>>,
-        pageUrl: ``,
-        pageSelect: ``,
-        fireOn: `pass` as FireOn,
-        // Retirement: switched off as it fires, or at an end date, as a `datetime-local` box reads it (blank is none).
-        stopAfterFirst: false,
-        expiresAt: ``,
-        ...targetDraftOf(undefined),
-        // One line on what it watches for; a notification's title and what a woken conversation reads it as.
-        note: ``,
-        group: ``,
-        prompt: ``,
-        // The rung of the model ladder (Sandbox ▸ Agent ▸ Jobs) its new agents run on, by id; blank is none. A new one
-        // starts where the sandbox puts an automation nobody placed.
-        setup: AUTOMATION_JOB_SETUP as string,
-        // Role this wake runs as; blank means no logged-in account but the full toolbox.
-        actsAs: ``,
-        runAs: ``,
-        // Comma-separated tool names narrowing the role; held as typed string, not array, split only at save.
-        allowedTools: ``,
-        requireApproval: false,
-        // Whether a run its model's safeguards stop goes on with an older model instead of waiting for a person.
-        safeguardFallback: false,
-        // Whether the automation decides per person who it answers; off means everyone the trigger's filters admit.
-        senders: false,
-        senderRules: [] as SenderRuleDraft[],
-        // What a sender no rule names gets; `ignore` to begin with, since naming people is usually done to shut
-        // everyone else out.
-        senderOthers: `ignore` as Senders[`others`],
-        // 0 = fire instantly; positive = each fire is held, visibly and cancellably, for this many seconds.
-        holdForSeconds: 0,
-        // Schedule's session bar: 0 fires every occurrence; positive skips until that many new sessions have run.
-        afterSessions: 0,
-        // Which clock the schedule's times are meant on. Blank is not "no zone" — it is "this sandbox's zone", which
-        // is what most schedules want and what keeps one setting able to move all of them at once. A value here is a
-        // deliberate override for the one chore that belongs to somewhere else.
-        tz: ``,
-        // A one-time wake's moment, as a `datetime-local` box reads it: the reader's own wall clock, no zone. Blank
-        // until they pick one, which is what `onceError` refuses to save.
-        onceAt: ``,
-        provider: `discord`,
-        channelId: ``,
-        eventType: undefined as string | undefined,
-        mentioned: false,
-        // The CI trigger's second axis; ignored by every other source.
-        branch: ``,
-        workspaceEvent: `turn.settled` as WorkspaceEventKind,
-        repo: ``,
-        // Edited as one line per site, split into a list on save.
-        origins: ``,
-        access: `public` as `public` | `google`,
-        googleClientId: ``,
-        antiBot: `pow` as `off` | `pow` | `turnstile`,
-        turnstileSiteKey: ``,
-        turnstileSecret: ``,
-        greeting: ``,
-        aiDisclosure: true,
-        aiDisclosureText: ``,
-        // Blank ⇒ daemon's WEBCHAT_DAILY_MAX_DEFAULT; held as a string so an empty box differs from a typed 0.
-        dailyMessageMax: ``,
-        // Round-tripped, not re-derived: a clock-based chore looks identical to an external poll trigger-wise.
-        chore: false,
-    });
+    const form = reactive(blankForm());
     const schedule = reactive(defaultSchedule());
 
     /* ---- derived ---- */
@@ -197,35 +190,27 @@ export function useAutomationForm(
 
     // Typed ceiling, or undefined to leave the default; anything not a positive integer reads as blank.
     const dailyMessageMax = computed<number | undefined>(() => {
-        const typed = Number(form.dailyMessageMax.trim());
-        return form.dailyMessageMax.trim() !== `` && Number.isInteger(typed) && typed > 0 ? typed : undefined;
+        const max = Number(form.dailyMessageMax);
+        return Number.isInteger(max) && max > 0 ? max : undefined;
     });
 
     const originList = computed(() =>
-        form.origins
-            .split(/[\n,]/)
-            .map((origin) => origin.trim().replace(/\/$/, ``))
-            .filter((origin) => origin !== ``),
+        splitIds(form.origins).map((origin) => origin.replace(/\/$/, ``)),
     );
 
     const effectiveCron = computed(() => cronOf(schedule));
-    // Schedule trigger's two halves (clock, bar) read into the form and written back by one function each way.
-    const loadSchedule = (trigger: { readonly cron: string; readonly afterSessions?: number; readonly tz?: string }): void => {
-        Object.assign(schedule, parseCron(trigger.cron));
-        form.afterSessions = trigger.afterSessions ?? 0;
-        form.tz = trigger.tz ?? ``;
-    };
+    const zoneOverride = computed(() => asZone(form.tz));
     const scheduleTrigger = (): Automation[`trigger`] => ({
         kind: `schedule`,
         cron: effectiveCron.value as string,
         ...(form.afterSessions > 0 ? { afterSessions: form.afterSessions } : {}),
         // Absent rather than the resolved zone spelled out: storing the sandbox's own answer would freeze it, and
         // moving the setting afterwards would then leave every schedule behind on the old clock.
-        ...(asZone(form.tz) === undefined ? {} : { tz: asZone(form.tz) as Zone }),
+        ...(zoneOverride.value === undefined ? {} : { tz: zoneOverride.value }),
     });
 
     /** The clock this form's times are actually on: its own override, else the sandbox's. Never the browser's. */
-    const effectiveZone = computed<Zone>(() => asZone(form.tz) ?? sandboxZone.value);
+    const effectiveZone = computed<Zone>(() => zoneOverride.value ?? sandboxZone.value);
 
     // When it fires next, on the clock the daemon fires it on (cronSchedule.ts `previewOf`).
     const cronPreview = computed(() => (form.kind === `schedule` ? previewOf(effectiveCron.value, effectiveZone.value) : undefined));
@@ -382,13 +367,9 @@ export function useAutomationForm(
     const touched = reactive(new Set<string>());
     const markTouched = (key: string): void => void touched.add(key);
     const touchAll = (): void => {
-        touched.add(`name`);
-        touched.add(`prompt`);
-        touched.add(`origins`);
-        touched.add(`senders`);
-        touched.add(`condition`);
-        touched.add(`expiresAt`);
-        touched.add(`conversation`);
+        for (const key of [`name`, `prompt`, `onceAt`, `origins`, `senders`, `condition`, `expiresAt`, `conversation`, `member`]) {
+            touched.add(key);
+        }
     };
 
     const nameError = computed<string | undefined>(() => {
@@ -444,51 +425,7 @@ export function useAutomationForm(
         original = undefined;
         loadedSetup = ``;
         ownModels.value = [];
-        Object.assign(form, {
-            kind: `schedule`,
-            id: ``,
-            condition: `none`,
-            guard: ``,
-            watchParams: {},
-            pageUrl: ``,
-            pageSelect: ``,
-            fireOn: `pass`,
-            stopAfterFirst: false,
-            expiresAt: ``,
-            ...targetDraftOf(undefined),
-            note: ``,
-            group: ``,
-            prompt: ``,
-            setup: AUTOMATION_JOB_SETUP,
-            actsAs: ``,
-            runAs: ``,
-            allowedTools: ``,
-            requireApproval: false,
-            senders: false,
-            senderRules: [],
-            senderOthers: `ignore`,
-            holdForSeconds: 0,
-            afterSessions: 0,
-            onceAt: ``,
-            provider: `discord`,
-            channelId: ``,
-            eventType: undefined,
-            mentioned: false,
-            branch: ``,
-            workspaceEvent: `turn.settled`,
-            repo: ``,
-            origins: ``,
-            access: `public`,
-            googleClientId: ``,
-            antiBot: `pow`,
-            turnstileSiteKey: ``,
-            turnstileSecret: ``,
-            greeting: ``,
-            aiDisclosure: true,
-            aiDisclosureText: ``,
-            dailyMessageMax: ``,
-            chore: false,
-        });
+        Object.assign(form, blankForm());
         Object.assign(schedule, defaultSchedule());
         touched.clear();
     };
@@ -509,44 +446,13 @@ export function useAutomationForm(
         }
     };
 
-    // Prefills only the fields a template carries; everything else resets first, so picking twice can't accumulate
-    // state, and a template switch replaces the condition with the new template's own (or none). `chore` is carried,
-    // not inferred: a schedule trigger alone can't tell a dependency sweep from an external poll. A template's `note` is
-    // its card's disclosure ("checks every 6 hours"), not what the automation watches for, so it is not carried.
-    const loadTemplate = (template: AutomationTemplate): void => {
-        reset();
-        form.kind = template.trigger.kind;
-        form.id = template.id;
-        loadCondition(template);
-        form.fireOn = template.fireOn ?? `pass`;
-        form.stopAfterFirst = template.until === `first-fire`;
-        Object.assign(form, targetDraftOf(template.target));
-        form.holdForSeconds = template.holdForSeconds ?? 0;
-        form.prompt = template.prompt;
-        form.chore = template.chore === true;
-        if (template.trigger.kind === `schedule`) {
-            loadSchedule(template.trigger);
-        }
-        if (template.trigger.kind === `once`) {
-            form.onceAt = localInputOf(template.trigger.at);
-        }
-        if (template.trigger.kind === `listener`) {
-            form.provider = template.trigger.provider;
-            form.eventType = template.trigger.eventType;
-            form.mentioned = template.trigger.mentioned === true;
-        }
-        if (template.trigger.kind === `workspace`) {
-            form.workspaceEvent = template.trigger.event;
-        }
-        // The template's prompt was written for the trigger it just set, so this isn't a trigger change.
-        promptFor = triggerKey(form);
-    };
-
-    // The trigger half of `load`: each kind's own fields into the form, the inverse of `triggerOf`. Its own function
-    // rather than a run of ifs inside `load`, which has the whole record to read besides this.
+    // The trigger half of `load` and `loadTemplate`: each kind's own fields into the form, the inverse of `triggerOf`.
     const loadTrigger = (trigger: Automation[`trigger`]): void => {
+        form.kind = trigger.kind;
         if (trigger.kind === `schedule`) {
-            loadSchedule(trigger);
+            Object.assign(schedule, parseCron(trigger.cron));
+            form.afterSessions = trigger.afterSessions ?? 0;
+            form.tz = trigger.tz ?? ``;
         }
         if (trigger.kind === `once`) {
             form.onceAt = localInputOf(trigger.at);
@@ -566,6 +472,25 @@ export function useAutomationForm(
         }
     };
 
+    // Prefills only the fields a template carries; everything else resets first, so picking twice can't accumulate
+    // state, and a template switch replaces the condition with the new template's own (or none). `chore` is carried,
+    // not inferred: a schedule trigger alone can't tell a dependency sweep from an external poll. A template's `note` is
+    // its card's disclosure ("checks every 6 hours"), not what the automation watches for, so it is not carried.
+    const loadTemplate = (template: AutomationTemplate): void => {
+        reset();
+        form.id = template.id;
+        loadCondition(template);
+        form.fireOn = template.fireOn ?? `pass`;
+        form.stopAfterFirst = template.until === `first-fire`;
+        Object.assign(form, targetDraftOf(template.target));
+        form.holdForSeconds = template.holdForSeconds ?? 0;
+        form.prompt = template.prompt;
+        form.chore = template.chore === true;
+        loadTrigger(template.trigger);
+        // The template's prompt was written for the trigger it just set, so this isn't a trigger change.
+        promptFor = triggerKey(form);
+    };
+
     // Where its job runs, as the list said: on a rung, or on none (blank), maybe still on a list of its own from before
     // rungs. One that starts no agent is on none; switched to a new agent here, it starts where a new automation does.
     // Read after its trigger and target, which decide whether it starts one.
@@ -581,16 +506,14 @@ export function useAutomationForm(
         reset();
         // Without the rung it is on (automationWrites.ts withoutRung): `build` names one only when it was changed here.
         original = withoutRung(AutomationSchema.parse(automation));
-        const trigger = automation.trigger;
-        form.kind = trigger.kind;
         form.id = automation.id;
         loadCondition(automation);
         form.fireOn = automation.fireOn ?? `pass`;
         form.stopAfterFirst = automation.until === `first-fire`;
         form.expiresAt = automation.expiresAt === undefined ? `` : localInputOf(automation.expiresAt);
         Object.assign(form, targetDraftOf(automation.target));
-        form.note = boxOf(automation.note);
-        form.group = boxOf(automation.group);
+        form.note = automation.note ?? ``;
+        form.group = automation.group ?? ``;
         form.prompt = automation.prompt;
         form.actsAs = unwatchedPick(automation.actsAs) ?? ``;
         form.runAs = automation.runAs ?? ``;
@@ -600,7 +523,7 @@ export function useAutomationForm(
         loadSenders(automation.senders);
         form.holdForSeconds = automation.holdForSeconds ?? 0;
         form.chore = automation.chore === true;
-        loadTrigger(trigger);
+        loadTrigger(automation.trigger);
         loadRung(automation);
         const webchat = automation.webchat;
         if (webchat !== undefined) {
@@ -621,39 +544,18 @@ export function useAutomationForm(
 
     const webchatOf = (): WebchatConfig => {
         const webchat: WebchatConfig = { ...original?.webchat, access: form.access };
-        if (form.antiBot === `off`) {
-            delete webchat.antiBot;
-        } else {
-            webchat.antiBot = form.antiBot;
-        }
-        if (form.googleClientId.trim() === ``) {
-            delete webchat.googleClientId;
-        } else {
-            webchat.googleClientId = form.googleClientId.trim();
-        }
-        if (form.turnstileSiteKey.trim() === ``) {
-            delete webchat.turnstileSiteKey;
-        } else {
-            webchat.turnstileSiteKey = form.turnstileSiteKey.trim();
-        }
+        setOrDrop(webchat, `antiBot`, form.antiBot === `off` ? undefined : form.antiBot);
+        setOrDrop(webchat, `googleClientId`, typed(form.googleClientId));
+        setOrDrop(webchat, `turnstileSiteKey`, typed(form.turnstileSiteKey));
         // A stripped secret is an empty input meaning "unchanged". A supplied one replaces it.
-        if (form.turnstileSecret.trim() !== ``) {
-            webchat.turnstileSecret = form.turnstileSecret.trim();
+        const secret = typed(form.turnstileSecret);
+        if (secret !== undefined) {
+            webchat.turnstileSecret = secret;
         }
-        if (form.greeting.trim() === ``) {
-            delete webchat.greeting;
-        } else {
-            webchat.greeting = form.greeting.trim();
-        }
-        if (form.aiDisclosure) {delete webchat.aiDisclosure;}
-        else {webchat.aiDisclosure = false;}
-        if (form.aiDisclosureText.trim() === ``) {delete webchat.aiDisclosureText;}
-        else {webchat.aiDisclosureText = form.aiDisclosureText.trim();}
-        if (dailyMessageMax.value === undefined) {
-            delete webchat.dailyMessageMax;
-        } else {
-            webchat.dailyMessageMax = dailyMessageMax.value;
-        }
+        setOrDrop(webchat, `greeting`, typed(form.greeting));
+        setOrDrop(webchat, `aiDisclosure`, form.aiDisclosure ? undefined : false);
+        setOrDrop(webchat, `aiDisclosureText`, typed(form.aiDisclosureText));
+        setOrDrop(webchat, `dailyMessageMax`, dailyMessageMax.value);
         return webchat;
     };
 
@@ -685,7 +587,7 @@ export function useAutomationForm(
             case `schedule`:
                 return scheduleTrigger();
             case `once`:
-                return { kind: `once`, at: instantOf(form.onceAt) };
+                return { kind: `once`, at: onceAt.value };
             case `event`:
                 // The form edits nothing of an event trigger: `dailyMax` and `signature` are set from the CLI or the
                 // file and kept as they were, so an edit here never lifts a cap or unsigns a webhook.
@@ -710,40 +612,17 @@ export function useAutomationForm(
     // The watch half of `build`: one condition, when it fires, when it retires and what it sets off. Each is written
     // only where it says something, and dropped where the record started with one the form no longer names.
     const applyWatch = (automation: Automation): void => {
-        delete automation.guard;
-        delete automation.source;
-        if (form.condition === `guard` && form.guard.trim() !== ``) {
-            automation.guard = form.guard.trim();
-        }
-        const source = sourceOf();
-        if (source !== undefined) {
-            automation.source = source;
-        }
+        setOrDrop(automation, `guard`, form.condition === `guard` ? typed(form.guard) : undefined);
+        setOrDrop(automation, `source`, sourceOf());
         // A change needs a check to compare; without one the daemon refuses it, so it is not written.
-        if (form.fireOn === `change` && (automation.guard !== undefined || automation.source !== undefined)) {
-            automation.fireOn = `change`;
-        } else {
-            delete automation.fireOn;
-        }
-        if (retireOffered.value && form.stopAfterFirst) {
-            automation.until = `first-fire`;
-        } else {
-            delete automation.until;
-        }
-        const ends = expiresAtOf();
-        if (ends === undefined) {
-            delete automation.expiresAt;
-        } else {
-            automation.expiresAt = ends;
-        }
-        const target = targetOf(effectiveTarget.value, form);
-        if (target === undefined) {
-            delete automation.target;
-        } else {
-            automation.target = target;
-        }
-        putLine(automation, `note`, form.note);
-        putLine(automation, `group`, form.group);
+        const checks = automation.guard !== undefined || automation.source !== undefined;
+        setOrDrop(automation, `fireOn`, form.fireOn === `change` && checks ? `change` : undefined);
+        setOrDrop(automation, `until`, retireOffered.value && form.stopAfterFirst ? `first-fire` : undefined);
+        setOrDrop(automation, `expiresAt`, expiresAtOf());
+        setOrDrop(automation, `target`, targetOf(effectiveTarget.value, form));
+        setOrDrop(automation, `note`, typed(form.note));
+        // The panel shelf it is filed on; blank files it by role instead (grouping.ts).
+        setOrDrop(automation, `group`, typed(form.group));
     };
 
     // Record to upsert: keeps every opaque field from the loaded record, overwriting only what the editor exposes.
@@ -762,56 +641,33 @@ export function useAutomationForm(
         // Jobs page may have moved it since this form opened, and the rung it was on then, sent back, would undo that.
         // Naming one leaves a list of its own models from before rungs behind; keeping its rung keeps that list, which
         // the sandbox moves onto a rung as it saves. One that starts no agent carries neither.
-        if (startsAgent.value && form.setup !== `` && (original === undefined || form.setup !== loadedSetup)) {
+        const placed = startsAgent.value && form.setup !== `` && (original === undefined || form.setup !== loadedSetup);
+        if (placed) {
             automation.setup = form.setup;
-            delete automation.models;
-            delete automation.account;
-        } else if (!startsAgent.value) {
+        }
+        if (placed || !startsAgent.value) {
             delete automation.models;
             delete automation.account;
         }
         // Blank ⇒ absent ⇒ the owner's authority, limited only by the role.
-        setOrDrop(automation, `runAs`, form.runAs);
+        setOrDrop(automation, `runAs`, form.runAs || undefined);
         // Blank ⇒ absent ⇒ no outward accounts at all; the one field here whose default takes something away.
-        setOrDrop(automation, `actsAs`, form.actsAs);
+        setOrDrop(automation, `actsAs`, form.actsAs || undefined);
         // Empty ⇒ absent ⇒ whatever the role allows; a list here only narrows, never widens, the toolbox.
-        const narrowed = form.allowedTools
-            .split(`,`)
-            .map((name) => name.trim())
-            .filter((name) => name !== ``);
-        if (narrowed.length > 0) {
-            automation.allowedTools = narrowed;
-        } else {
-            delete automation.allowedTools;
-        }
-        if (form.requireApproval) {
-            automation.requireApproval = true;
-        } else {
-            delete automation.requireApproval;
-        }
-        if (form.safeguardFallback) {
-            automation.safeguardFallback = true;
-        } else {
-            delete automation.safeguardFallback;
-        }
+        const narrowed = splitIds(form.allowedTools);
+        setOrDrop(automation, `allowedTools`, narrowed.length > 0 ? narrowed : undefined);
+        setOrDrop(automation, `requireApproval`, form.requireApproval || undefined);
+        setOrDrop(automation, `safeguardFallback`, form.safeguardFallback || undefined);
         // Written only where the source vouches for a sender and the block is on; switching it off, or moving the
         // trigger to a source that cannot identify anyone, drops the rules rather than saving a refusal.
-        if (sendersOffered.value && form.senders) {
-            automation.senders = { rules: form.senderRules.map(ruleOf), others: form.senderOthers };
-        } else {
-            delete automation.senders;
-        }
-        if (form.holdForSeconds > 0) {
-            automation.holdForSeconds = form.holdForSeconds;
-        } else {
-            delete automation.holdForSeconds;
-        }
+        setOrDrop(
+            automation,
+            `senders`,
+            sendersOffered.value && form.senders ? { rules: form.senderRules.map(ruleOf), others: form.senderOthers } : undefined,
+        );
+        setOrDrop(automation, `holdForSeconds`, form.holdForSeconds > 0 ? form.holdForSeconds : undefined);
         // A workspace trigger is a chore by definition; clock-based chores carry the stored form flag.
-        if (form.kind === `workspace` || form.chore) {
-            automation.chore = true;
-        } else {
-            delete automation.chore;
-        }
+        setOrDrop(automation, `chore`, form.kind === `workspace` || form.chore || undefined);
         if (isVisitorChat.value) {
             automation.webchat = webchatOf();
             // A Visitor chat with no role gets VISITOR_CHAT_ROLE, written by the daemon on save if the workspace

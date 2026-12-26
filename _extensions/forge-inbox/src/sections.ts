@@ -1,6 +1,6 @@
 import { timeAgo } from "@intentic/extension-ui/format";
 import { t } from "./i18n.js";
-import { owedOf } from "./owed";
+import { atWork, owedOf } from "./owed";
 import { type Item, refOf } from "./wire";
 
 /* HOW THE VIEW READS THE SNAPSHOT: which section an item sits in, in the order they owe a decision, the repositories in
@@ -33,7 +33,7 @@ export const sectionOf = (item: Item): SectionId => {
     if (item.lane === `closed`) {
         return `closed`;
     }
-    if (item.agent?.stance === `working` || item.agent?.stance === `waiting`) {
+    if (atWork(item)) {
         return `working`;
     }
     return item.blocked === undefined ? `others` : `blocked`;

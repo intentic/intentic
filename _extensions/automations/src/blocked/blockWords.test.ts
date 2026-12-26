@@ -3,37 +3,19 @@ import { extensionIdOf } from "@intentic/extension-manifest";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { messages } from "../i18n";
 import { manifest } from "../manifest";
-import { blockMatches, whatOf, whoOf } from "./blockWords";
+import { whatOf, whoOf } from "./blockWords";
 
 await registerExtensionMessages(extensionIdOf(manifest), messages);
 
-const block = (over: Partial<BlockView> = {}): BlockView => ({
-    id: `b1`,
-    all: [{ name: `github.account`, value: `7`, what: `GitHub account`, shown: `mallory`, size: `one` }],
-    kind: `spam`,
-    why: `Three advertising pull requests.`,
-    by: { kind: `agent`, conversationId: `c1` },
-    at: 1,
-    stopped: 0,
-    ...over,
-});
+const account = { name: `github.account`, value: `7`, what: `GitHub account`, shown: `mallory`, size: `one` } as const;
+const repository = { name: `github.repository`, value: `acme/web`, what: `GitHub repository`, size: `place` } as const;
 
-test(`a block goes by the name a person knows the sender by, and says where it holds alone`, () => {
-    expect(whoOf(block())).toBe(`mallory`);
-    expect(whatOf(block())).toBe(`GitHub account`);
-    const here = block({ all: [{ name: `github.repository`, value: `acme/web`, what: `GitHub repository`, size: `place` }, ...block().all] });
-    expect(whoOf(here)).toBe(`mallory`);
-    expect(whatOf(here)).toBe(`GitHub account, only in acme/web`);
-});
-
-test(`a whole place, and everybody new on a service, are said as what they are`, () => {
-    const place = block({ all: [{ name: `github.repository`, value: `acme/web`, what: `GitHub repository`, size: `place` }] });
-    expect([whoOf(place), whatOf(place)]).toEqual([`acme/web`, `GitHub repository`]);
-    expect(whoOf(block({ all: [], newcomers: { service: `github`, since: 1 } }))).toBe(`New senders on GitHub`);
-});
-
-test(`the filter reads who, why and what it was flagged on`, () => {
-    const flagged = block({ on: { title: `Buy followers now` } });
-    expect([`MALLORY`, `advertising`, `followers`, ``].map((search) => blockMatches(flagged, search))).toEqual([true, true, true, true]);
-    expect(blockMatches(flagged, `alice`)).toBe(false);
+// Lifting the wrong one lets a spammer start agents again: a block says whom it holds and where.
+it.each<[string, Pick<BlockView, `all` | `newcomers`>, string, string]>([
+    [`an account everywhere`, { all: [account] }, `mallory`, `GitHub account`],
+    [`an account in one place`, { all: [repository, account] }, `mallory`, `GitHub account, only in acme/web`],
+    [`a whole place`, { all: [repository] }, `acme/web`, `GitHub repository`],
+    [`everybody new on a service`, { all: [], newcomers: { service: `github`, since: 1 } }, `New senders on GitHub`, ``],
+])(`names %s`, (_name, block, who, what) => {
+    expect([whoOf(block), whatOf(block)]).toEqual([who, what]);
 });

@@ -1,5 +1,5 @@
 import type { WorkspaceDepEdge, WorkspacePackage } from "@intentic/sandbox-contract/schemas/workspace/workspace-graph";
-import { areaMatrix, areasOf, closureOf, edgeKey, findingsOf, flowOrder, heightsOf, hubsOf, impliedEdges, monogramsOf } from "./depModel";
+import { areaMatrix, areasOf, closureOf, edgeKey, findingsOf, flowOrder, hubsOf, impliedEdges } from "./depModel";
 
 const pkg = (name: string, group: string, component?: string): WorkspacePackage => ({
     name,
@@ -14,72 +14,38 @@ const edge = (from: string, to: string, type: WorkspaceDepEdge[`type`] = `prod`,
     usage,
 });
 
-describe(`impliedEdges`, () => {
-    it(`marks an edge a longer path already implies, and keeps the rest`, () => {
-        const edges = [edge(`app`, `lib`), edge(`lib`, `base`), edge(`app`, `base`), edge(`app`, `other`)];
-        expect([...impliedEdges(edges)]).toEqual([edgeKey(edge(`app`, `base`))]);
-    });
-
-    it(`survives a cycle without implying either half of it`, () => {
-        expect(impliedEdges([edge(`a`, `b`), edge(`b`, `a`)]).size).toBe(0);
-    });
-
-    it(`keeps a direct edge declared twice, once per block, rather than letting one imply the other`, () => {
-        expect(impliedEdges([edge(`a`, `b`), edge(`a`, `b`, `dev`)]).size).toBe(0);
-    });
+it(`impliedEdges marks an edge a longer path already implies, and neither half of a cycle nor of an edge declared twice`, () => {
+    const edges = [edge(`app`, `lib`), edge(`lib`, `base`), edge(`app`, `base`), edge(`app`, `other`)];
+    expect([...impliedEdges(edges)]).toEqual([edgeKey(edge(`app`, `base`))]);
+    expect(impliedEdges([edge(`a`, `b`), edge(`b`, `a`)]).size).toBe(0);
+    expect(impliedEdges([edge(`a`, `b`), edge(`a`, `b`, `dev`)]).size).toBe(0);
 });
 
-describe(`hubsOf`, () => {
-    it(`names the packages at least 12% of the workspace and eight dependents use at runtime, most used first`, () => {
-        const packages = Array.from({ length: 20 }, (_, at) => pkg(`p${at}`, `_libs`));
-        const edges = [
-            ...packages.slice(1, 10).map(({ name }) => edge(name, `p0`)),
-            ...packages.slice(2, 12).map(({ name }) => edge(name, `p1`)),
-            ...packages.slice(3, 10).map(({ name }) => edge(name, `p2`)),
-            // Dev edges never make a hub.
-            ...packages.slice(3, 19).map(({ name }) => edge(name, `p19`, `dev`)),
-        ];
-        expect(hubsOf(packages, edges)).toEqual([`p1`, `p0`]);
-    });
-
-    it(`gives each hub a distinct mark`, () => {
-        expect([...monogramsOf([`@x/sandbox-contract`, `@x/base`, `@x/build`, `@x/sdk-core`])]).toEqual([
-            [`@x/sandbox-contract`, `sc`],
-            [`@x/base`, `b`],
-            [`@x/build`, `bu`],
-            // Its initials are taken, so it falls to its first word's first two letters.
-            [`@x/sdk-core`, `sd`],
-        ]);
-    });
+it(`hubsOf names the packages at least 12% of the workspace and eight dependents use at runtime, most used first`, () => {
+    const packages = Array.from({ length: 20 }, (_, at) => pkg(`p${at}`, `_libs`));
+    const edges = [
+        ...packages.slice(1, 10).map(({ name }) => edge(name, `p0`)),
+        ...packages.slice(2, 12).map(({ name }) => edge(name, `p1`)),
+        ...packages.slice(3, 10).map(({ name }) => edge(name, `p2`)),
+        // Dev edges never make a hub.
+        ...packages.slice(3, 19).map(({ name }) => edge(name, `p19`, `dev`)),
+    ];
+    expect(hubsOf(packages, edges)).toEqual([`p1`, `p0`]);
 });
 
-describe(`areasOf`, () => {
+it(`areasOf orders areas foundation first, by folder or by the map's components with the unlisted packages in one area`, () => {
     const packages = [pkg(`app`, `_apps`, `front`), pkg(`ui`, `_libs`, `front`), pkg(`base`, `_tools`, `core`), pkg(`stray`, `_tools`)];
     const edges = [edge(`app`, `ui`), edge(`ui`, `base`), edge(`stray`, `base`)];
-
-    it(`orders areas foundation first, by how high their packages sit on average`, () => {
-        expect(heightsOf(packages, edges)).toEqual(
-            new Map([
-                [`app`, 2],
-                [`ui`, 1],
-                [`base`, 0],
-                [`stray`, 1],
-            ]),
-        );
-        expect(areasOf(packages, edges, `folder`).map(({ id }) => id)).toEqual([`_tools`, `_libs`, `_apps`]);
-    });
-
-    it(`groups by the map's components, with its accents, and puts what it does not list in one area`, () => {
-        const areas = areasOf(packages, edges, `component`, [
-            { id: `front`, name: `Storefront`, accent: `2` },
-            { id: `core`, name: `Core` },
-        ]);
-        expect(areas.map(({ id, label, color }) => [id, label, color])).toEqual([
-            [`core`, `Core`, `var(--color-series-other)`],
-            [`(unmapped)`, `(unmapped)`, `var(--color-series-other)`],
-            [`front`, `Storefront`, `var(--color-series-2)`],
-        ]);
-    });
+    expect(areasOf(packages, edges, `folder`).map(({ id }) => id)).toEqual([`_tools`, `_libs`, `_apps`]);
+    const components = [
+        { id: `front`, name: `Storefront`, accent: `2` },
+        { id: `core`, name: `Core` },
+    ];
+    expect(areasOf(packages, edges, `component`, components).map(({ label, packages: held }) => [label, held])).toEqual([
+        [`Core`, [`base`]],
+        [`(unmapped)`, [`stray`]],
+        [`Storefront`, [`app`, `ui`]],
+    ]);
 });
 
 describe(`flowOrder`, () => {

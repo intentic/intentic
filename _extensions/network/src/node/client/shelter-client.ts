@@ -15,21 +15,21 @@ import {
     PushAnswerSchema,
     rangesHave,
     RefusalSchema,
-    sheltersOf,
     STATEMENTS_CARRIED_MAX,
     statementId,
     type Verdict,
 } from "@intentic/network-protocol";
-import { z } from "zod";
+import type { z } from "zod";
 import type { ShelterLink } from "../../wire.js";
-import { doorAt, type Holder, holderOfUrl, keysAt, PERSON_KEY, readDoor } from "../authors.js";
+import { doorAt, type Holder, keysAt, readDoor, shelterHolders } from "../authors.js";
 import { verifiedOf } from "../deliver.js";
 import { mergeKeySet } from "../key-sets.js";
-import type { NodeNet } from "../node-net.js";
+import type { PeerNet } from "../../peers/net.js";
 import type { NodeStore } from "../node-store.js";
 import type { RoleStore } from "../roles/role-store.js";
 import { deviceSigner, type Self, type SelfAuthor } from "../self.js";
 import { checkPageAt } from "./holders.js";
+import { asJson } from "../../values.js";
 
 /* THIS AUTHOR AND ITS SHELTERS, the ones its `Person/self` lists (first preferred), so it can sleep:
    - after every write, and right before the sandbox sleeps (`api.sleep.beforeSleep`), each shelter is asked what it
@@ -54,18 +54,11 @@ export interface ShelterClientDeps {
     readonly roles: RoleStore;
     readonly self: SelfAuthor;
     readonly identity: IdentityReach;
-    readonly net: Pick<NodeNet, `get` | `post`>;
+    readonly net: Pick<PeerNet, `get` | `post`>;
     readonly now: () => number;
     readonly log: (message: string) => void;
 }
 
-const asJson = <T>(value: T): Json => z.json().parse(JSON.parse(JSON.stringify(value)));
-
-// The shelters an author's `Person/self` lists, as this node holds it, first preferred.
-const sheltersListed = (node: NodeStore, author: string): Holder[] => {
-    const person = node.currentRecord(author, PERSON_KEY);
-    return person === undefined ? [] : sheltersOf(person.record).flatMap((url) => holderOfUrl(url) ?? []);
-};
 
 // The shelter's author id, from its catalog checked against its own key set and mounted where it was asked.
 const holderIdOf = async (deps: ShelterClientDeps, shelter: Holder, signal: AbortSignal): Promise<Verdict<string>> => {
@@ -237,7 +230,7 @@ export const createShelterClient = (deps: ShelterClientDeps) => {
 
     // This author's shelters now, and the ones it no longer lists forgotten.
     const shelters = (self: Self): Holder[] => {
-        const listed = sheltersListed(deps.node, self.author);
+        const listed = shelterHolders(deps.node, self.author);
         deps.roles.keepShelters(listed.map((holder) => holder.url));
         return listed;
     };
@@ -284,7 +277,7 @@ export const createShelterClient = (deps: ShelterClientDeps) => {
             if (author === undefined) {
                 return [];
             }
-            return sheltersListed(deps.node, author).map(
+            return shelterHolders(deps.node, author).map(
                 (holder) => deps.roles.shelter(holder.url) ?? { url: holder.url, holder: null, held: 0, known: 0, pushedAt: null, pulledAt: null, pulled: 0, error: null },
             );
         },

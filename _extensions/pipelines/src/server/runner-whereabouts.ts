@@ -1,3 +1,5 @@
+import { withTimeout } from "@intentic/base/async";
+import { cachedAsync } from "@intentic/base/held";
 import type { CiFleet, CiRunner, Device, PipelinesDaemon } from "./daemon.js";
 
 /* WHICH OF THE OWNER'S COMPUTERS A CI RUNNER IS ON, for the notice main's fix sends when a job failed on the fleet
@@ -23,33 +25,11 @@ const REMEMBERED_MS = 3 * 60_000;
 // subpath outside the extension wire, so named here by its word, as the Runners section names it).
 const CI_RUNNERS_FEATURE = "ci-runners";
 
-interface Asked {
-    readonly at: number;
-    readonly fleet: Promise<CiFleet | undefined>;
-}
-const asked = new Map<string, Asked>();
+// Each computer's answer by its id; jobs judged at once share one question.
+const fleets = cachedAsync<string, CiFleet | undefined>({ ttlMs: REMEMBERED_MS });
 
-// Within the deadline, or not at all.
-const withinDeadline = <T>(work: Promise<T>): Promise<T | undefined> =>
-    Promise.race([
-        // allow(silent-catch): a computer that does not answer is one that does not have the runner; the notice goes without
-        work.catch(() => undefined),
-        new Promise<undefined>((resolve) => {
-            setTimeout(() => resolve(undefined), ASK_DEADLINE_MS).unref();
-        }),
-    ]);
-
-// The computer's runners, from its answer of the last few minutes or asked now; the promise is what is kept, so jobs
-// judged at once share one question.
-const rememberedFleet = (daemon: Pick<PipelinesDaemon, "ciFleet">, id: string, now: number): Promise<CiFleet | undefined> => {
-    const kept = asked.get(id);
-    if (kept !== undefined && now - kept.at < REMEMBERED_MS) {
-        return kept.fleet;
-    }
-    const fleet = withinDeadline(daemon.ciFleet(id));
-    asked.set(id, { at: now, fleet });
-    return fleet;
-};
+// Within the deadline, or not at all: a computer that does not answer is one that does not have the runner.
+const answered = <T>(work: Promise<T>): Promise<T | undefined> => withTimeout(work, ASK_DEADLINE_MS).catch(() => undefined);
 
 // Only a live connection can be asked, and only an agent that says it can list its runners.
 const askable = (device: Device): device is Device & { readonly hostId: string } =>
@@ -62,10 +42,10 @@ const deviceLabel = (device: Device & { readonly hostId: string }): string => {
 
 /** The connected computer that has a runner of this name, and the runner as it reports it; undefined when none says so.
  *  Never throws and never waits much past a few seconds. */
-export const runnerWhereabouts = async (daemon: Pick<PipelinesDaemon, "devices" | "ciFleet">, name: string, now = Date.now()): Promise<RunnerWhereabouts | undefined> => {
-    const devices = ((await withinDeadline(daemon.devices())) ?? []).filter(askable);
-    const fleets = await Promise.all(devices.map(async (device) => ({ device, fleet: await rememberedFleet(daemon, device.hostId, now) })));
-    for (const { device, fleet } of fleets) {
+export const runnerWhereabouts = async (daemon: Pick<PipelinesDaemon, "devices" | "ciFleet">, name: string): Promise<RunnerWhereabouts | undefined> => {
+    const devices = ((await answered(daemon.devices())) ?? []).filter(askable);
+    const read = await Promise.all(devices.map(async (device) => ({ device, fleet: await fleets.get(device.hostId, () => answered(daemon.ciFleet(device.hostId))) })));
+    for (const { device, fleet } of read) {
         const runner = fleet?.runners.find((candidate) => candidate.name === name);
         if (runner !== undefined) {
             return { device: deviceLabel(device), runner };
@@ -80,5 +60,5 @@ export const whereaboutsWords = ({ device, runner }: RunnerWhereabouts): string 
 
 /** Test seam: forget every computer's remembered answer. */
 export const resetRunnerWhereabouts = (): void => {
-    asked.clear();
+    fleets.clear();
 };

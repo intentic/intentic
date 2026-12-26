@@ -41,7 +41,7 @@ const samePath = (one: string, other: string): boolean => {
 };
 
 /** How many recents the folder menu lists: as many as the app keeps (state.rs `RECENTS`). */
-export const PLACES_SHOWN = 12;
+const PLACES_SHOWN = 12;
 
 /**
  * The recents worth a row beside the folder this window shows: every other FOLDER, newest first, as many as are kept. A

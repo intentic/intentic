@@ -5,20 +5,21 @@ import { keptCuts, usePageStage } from "./usePageStage";
 
 const cut = (x: number, y: number, width: number, height: number): LocalBrowserCut => ({ x, y, width, height, round: 8 });
 
-it(`says at once only the parts that were cut out before and still are`, () => {
-    // One that came is not drawn yet; one that went is given back.
-    expect(keptCuts([], [cut(0, 0, 10, 10)])).toEqual([]);
-    expect(keptCuts([cut(0, 0, 10, 10)], [])).toEqual([]);
-    expect(keptCuts([cut(0, 0, 10, 10)], [cut(0, 0, 10, 10)])).toEqual([cut(0, 0, 10, 10)]);
-});
+const [LOW, TALL] = [cut(0, 0, 100, 40), cut(0, 0, 100, 90)];
 
-it(`gives back what a surface left as it moved, and waits with what it moved onto`, () => {
-    expect(keptCuts([cut(0, 0, 100, 40)], [cut(0, 0, 100, 90)])).toEqual([cut(0, 0, 100, 40)]);
-    expect(keptCuts([cut(0, 0, 100, 90)], [cut(20, 0, 100, 40)])).toEqual([cut(20, 0, 80, 40)]);
+// What a surface left is given back at once; what it moved onto waits until it is drawn.
+it.each<[string, LocalBrowserCut[], LocalBrowserCut[], LocalBrowserCut[]]>([
+    [`one that came`, [], [LOW], []],
+    [`one that went`, [LOW], [], []],
+    [`one that stayed`, [LOW], [LOW], [LOW]],
+    [`one that grew`, [LOW], [TALL], [LOW]],
+    [`one that moved and shrank`, [TALL], [cut(20, 0, 100, 40)], [cut(20, 0, 80, 40)]],
+])(`says at once only what was cut out before and still is, of %s`, (_which, before, now, kept) => {
+    expect(keptCuts(before, now)).toEqual(kept);
 });
 
 /** A page of the browser's with a web page laid over it, and what the app was told: where that is, or that it is away. */
-const laidOver = (seesThrough = false) => {
+const laidOver = () => {
     const box = (element: HTMLElement): HTMLElement => {
         element.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 600);
         return element;
@@ -36,7 +37,7 @@ const laidOver = (seesThrough = false) => {
     document.body.append(root);
     const app = createApp({
         setup: () => {
-            const host = { place, picture: async () => new Blob([`page`]), seesThrough };
+            const host = { place, picture: async () => new Blob([`page`]) };
             usePageStage(
                 host,
                 shallowRef(box(document.createElement(`main`))),
@@ -76,15 +77,6 @@ describe(`a dialog that takes the window`, () => {
             { isLaid: false, isStill: true },
             { isLaid: true, isStill: true },
         ]);
-        app.unmount();
-    });
-
-    it(`has the page itself behind it where this page is seen through`, async () => {
-        const { app, told, next, dialog, mount } = laidOver(true);
-        await next(mount);
-        await next(() => document.body.append(dialog));
-        await next(() => dialog.remove());
-        expect(told).toEqual(Array.from({ length: 3 }, () => ({ isLaid: true, isStill: false })));
         app.unmount();
     });
 

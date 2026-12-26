@@ -5,7 +5,7 @@ import { formatDateTime, formatDayMonthTime, Icon, toneDot, toneInk, ui } from "
 import { computed, ref } from "vue";
 import { since } from "../cronSchedule";
 import { host } from "../host";
-import { type RunEntry, runEntries } from "./runHistory";
+import { outcomeVerb, type RunEntry, runEntries } from "./runHistory";
 import { t } from "../i18n.js";
 
 const { runs } = defineProps<{ runs: readonly AutomationRun[] }>();
@@ -31,15 +31,6 @@ const INK = {
     interrupted: `text-muted`,
     carried: `text-muted`,
 } satisfies Record<AutomationRun[`outcome`], string>;
-const verb = (outcome: AutomationRun[`outcome`]): string =>
-    ({
-        completed: t(`automationRow.outcome.ran`),
-        error: t(`automationRow.outcome.failed`),
-        skipped: t(`automationRow.outcome.skipped`),
-        interrupted: t(`automationRow.outcome.cutOff`),
-        carried: t(`automationRow.outcome.carriedOn`),
-    })[outcome];
-
 // A guard-skip has no conversation to open.
 const open = (entry: RunEntry): void => {
     if (entry.newest.conversationId !== undefined) {
@@ -66,7 +57,7 @@ const open = (entry: RunEntry): void => {
                     <span class="mt-1 size-2 shrink-0 rounded-full ring-2 ring-card" :class="DOT[entry.outcome]" aria-hidden="true"></span>
                     <span class="flex min-w-0 flex-1 flex-col gap-0.5">
                         <span class="flex flex-wrap items-baseline gap-x-2 text-xs">
-                            <span class="font-medium" :class="INK[entry.outcome]">{{ verb(entry.outcome) }}</span>
+                            <span class="font-medium" :class="INK[entry.outcome]">{{ outcomeVerb(entry.outcome) }}</span>
                             <span
                                 v-if="entry.count > 1"
                                 class="rounded-sm bg-content/5 px-1 text-2xs tabular-nums text-muted"

@@ -28,12 +28,15 @@ export type Owed =
     // Green, mergeable, not a draft.
     | `merge`;
 
+/** Whether an agent is on the item and the next move is its own. */
+export const atWork = (item: Item): boolean => item.agent?.stance === `working` || item.agent?.stance === `waiting`;
+
 export const owedOf = (item: Item): Owed | undefined => {
     if (item.lane === `closed`) {
         return undefined;
     }
     const stance = item.agent?.stance;
-    if (stance === `working` || stance === `waiting`) {
+    if (atWork(item)) {
         return undefined;
     }
     if (stance === `needs-you`) {
@@ -77,6 +80,12 @@ const TROUBLE: ReadonlySet<Owed> = new Set([`checks`, `answer`, `handed-back`]);
 /** Trouble rather than routine: a failing check nobody is on, an agent waiting on an answer, one that gave an issue back. */
 export const troubling = (owes: Owed): boolean => TROUBLE.has(owes);
 
+/** Malware nobody is on is a breakage: the one item louder than a warning. */
+export const breakage = (item: Item): boolean => item.kind === `malware` && [`unowned`, `handed-back`].includes(owedOf(item) ?? ``);
+
+/** Whether the agent press takes the accent: for trouble only, since it repeats down the list. */
+export const loudPress = (item: Item): boolean => breakage(item) || [`checks`, `handed-back`].includes(owedOf(item) ?? ``);
+
 export interface Attention {
     readonly owed: number;
     // Agents at work on the rest: shown beside the count, never in it.
@@ -94,7 +103,7 @@ export const attentionOf = (items: readonly Item[]): Attention => {
     for (const item of items) {
         const owes = owedOf(item);
         if (owes === undefined) {
-            handled += item.agent?.stance === `working` || item.agent?.stance === `waiting` ? 1 : 0;
+            handled += atWork(item) ? 1 : 0;
             continue;
         }
         owed += 1;

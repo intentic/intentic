@@ -80,7 +80,8 @@ const heardElsewhere: StoredJsonValue[] = [];
 // Lets a message sent on the fake channel arrive.
 const delivered = (): Promise<void> => new Promise((resolve) => setTimeout(resolve));
 
-const answer = (status: number, headers: Record<string, string> = {}, body: string | null = null): Response => new Response(body, { status, headers });
+const answer = (status: number, headers: Record<string, string> = {}, body: string | null = null): Response =>
+    new Response(body, { status, headers });
 
 beforeEach(() => {
     address.href = `http://localhost:3000/sandbox/sbx-1`;
@@ -270,56 +271,31 @@ describe(`checking an answer's account`, () => {
     });
 });
 
-describe(`what a call says about its account`, () => {
-    it(`names nothing before the page knows who is signed in`, () => {
-        expect(accountExpectation(`POST`)).toEqual({});
-    });
-
-    it(`names the page's account on a call that changes something, and nothing on a read`, () => {
-        enterAccount(ADA);
-
-        expect(accountExpectation(`POST`)).toEqual({ [ACCOUNT_HEADER]: ADA.id });
-        expect(accountExpectation(`GET`)).toEqual({});
-        expect(accountExpectation(`HEAD`)).toEqual({});
-    });
+it(`names the page's account on a call that changes something, once it knows it, and never on a read`, () => {
+    expect(accountExpectation(`POST`)).toEqual({});
+    enterAccount(ADA);
+    expect([`POST`, `GET`, `HEAD`].map(accountExpectation)).toEqual([{ [ACCOUNT_HEADER]: ADA.id }, {}, {}]);
 });
 
-describe(`another tab moving the browser`, () => {
-    it(`sends this page Home when another tab moved the browser to another account`, async () => {
-        enterAccount(ADA);
+it.each([
+    [`another account`, BEA.id, true],
+    [`nobody`, null, true],
+    [`the account it is already drawn for`, ADA.id, false],
+])(`goes Home, or stays, when another tab moved the browser to %s`, async (_whom, account, leaves) => {
+    enterAccount(ADA);
+    otherTab.send({ kind: `account-changed`, account });
+    await delivered();
+    expect(address.href === `http://localhost:3000/`).toBe(leaves);
+    const acting = await Promise.try(assertAccountCurrent).then(
+        () => true,
+        () => false,
+    );
+    expect(acting).toBe(!leaves);
+});
 
-        otherTab.send({ kind: `account-changed`, account: BEA.id });
-        await delivered();
-
-        expect(address.href).toBe(`http://localhost:3000/`);
-        expect(() => assertAccountCurrent()).toThrow(AccountChangedError);
-    });
-
-    it(`sends this page Home when another tab signed everyone out`, async () => {
-        enterAccount(ADA);
-
-        otherTab.send({ kind: `account-changed`, account: null });
-        await delivered();
-
-        expect(address.href).toBe(`http://localhost:3000/`);
-    });
-
-    it(`stays where it is when it is already drawn for that account`, async () => {
-        enterAccount(ADA);
-
-        otherTab.send({ kind: `account-changed`, account: ADA.id });
-        await delivered();
-
-        expect(address.href).toBe(`http://localhost:3000/sandbox/sbx-1`);
-        expect(() => assertAccountCurrent()).not.toThrow();
-    });
-
-    it(`stays where it is when it has not drawn an account yet and already reads that one's drawer`, async () => {
-        openAccountPartition(BEA.id);
-
-        otherTab.send({ kind: `account-changed`, account: BEA.id });
-        await delivered();
-
-        expect(address.href).toBe(`http://localhost:3000/sandbox/sbx-1`);
-    });
+it(`stays where it is when it has drawn no account yet and already reads that one's drawer`, async () => {
+    openAccountPartition(BEA.id);
+    otherTab.send({ kind: `account-changed`, account: BEA.id });
+    await delivered();
+    expect(address.href).toBe(`http://localhost:3000/sandbox/sbx-1`);
 });

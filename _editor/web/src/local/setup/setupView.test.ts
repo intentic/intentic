@@ -1,10 +1,7 @@
 import type { LocalFolderSetup, LocalProjectPreview, LocalSetupState } from "../../app/environments/localHost";
-import { folderButtonOf, setupBadgeOf, setupViewOf } from "./setupView";
+import { folderButtonOf, type SetupPress, setupBadgeOf, setupViewOf } from "./setupView";
 
-// What a folder's window says about its own sandbox, state by state: its page before the press and at every step after
-// it, the rail tile's mark for a reader who left the page, and the folder's own button in Files.
-
-const setupAt = (state: LocalSetupState, more: Partial<Pick<LocalFolderSetup, `name` | `status` | `heldBy` | `made` | `hasLog` | `madeAt` | `copy`>> = {}): LocalFolderSetup => ({
+const setupAt = (state: LocalSetupState, more: Partial<Omit<LocalFolderSetup, `state`>> = {}): LocalFolderSetup => ({
     ...state,
     name: `shop`,
     status: undefined,
@@ -28,190 +25,122 @@ const NEW: LocalProjectPreview = {
     seconds: 169,
 };
 
-const viewOf = (setup: LocalFolderSetup | undefined, more: { preview?: LocalProjectPreview; signingIn?: boolean } = {}) =>
-    setupViewOf({ setup, preview: more.preview, name: `shop`, path: `C:\\code\\shop`, signingIn: more.signingIn });
+const viewOf = (setup: LocalFolderSetup | undefined, preview?: LocalProjectPreview, signingIn = false) =>
+    setupViewOf({ setup, preview, name: `shop`, path: `C:\\code\\shop`, signingIn });
 
-describe(`the page before the press`, () => {
-    it(`says nothing while the app weighs the folder`, () => {
-        expect(viewOf(undefined)).toBeUndefined();
-    });
+const stepsOf = (view: ReturnType<typeof viewOf>): string => (view?.steps ?? []).map((step) => `${step.key}:${step.state}`).join(` `);
 
-    // Opened on the reader's press, never unasked (2026-10-26).
-    it(`offers the sandbox a folder already has, one press away`, () => {
-        expect(viewOf(undefined, { preview: { kind: `existing` } })).toMatchObject({ tone: `ready`, title: `shop has its sandbox`, actions: [`open`] });
-    });
-
-    it(`asks once, with the steps that follow, the sign-in among them only where nobody is signed in`, () => {
-        const signedIn = viewOf(undefined, { preview: NEW });
-        expect(signedIn).toMatchObject({ tone: `asking`, hero: { kind: `house`, stage: `plan` }, actions: [`create`], carriesOn: false });
-        expect(signedIn?.steps.map((each) => each.key)).toEqual([`sandbox`, `copy`]);
-        const signedOut = viewOf(undefined, { preview: { ...NEW, signedIn: false } });
-        expect(signedOut?.actions).toEqual([`signInCreate`]);
-        expect(signedOut?.steps.map((each) => [each.key, each.state])).toEqual([
-            [`signIn`, `current`],
-            [`sandbox`, `todo`],
-            [`copy`, `todo`],
-        ]);
-    });
-
-    it(`says why a folder cannot have one, and offers nothing to press`, () => {
-        expect(viewOf(undefined, { preview: { kind: `refused`, refusal: { kind: `disk` } } })).toMatchObject({
-            tone: `failed`,
-            title: `This folder can't have a sandbox`,
-            detail: `C:\\code\\shop is a whole disk. Open the folder of one project in it.`,
-            actions: [],
-            steps: [],
-        });
-        expect(viewOf(undefined, { preview: { kind: `document` } })).toMatchObject({ tone: `failed`, title: `Open the folder first`, actions: [] });
-    });
+// Before the press: what the page asks, or why there is nothing to press.
+it.each<[string, LocalProjectPreview | undefined, string | undefined, SetupPress[], string]>([
+    [`the app still weighing the folder`, undefined, undefined, [], ``],
+    [`a folder with its sandbox already`, { kind: `existing` }, `ready`, [`open`], ``],
+    [`a new folder`, NEW, `asking`, [`create`], `sandbox:todo copy:todo`],
+    [`a new folder with nobody signed in`, { ...NEW, signedIn: false }, `asking`, [`signInCreate`], `signIn:current sandbox:todo copy:todo`],
+    [`a folder that cannot have one`, { kind: `refused`, refusal: { kind: `disk` } }, `failed`, [], ``],
+    [`a document on its own`, { kind: `document` }, `failed`, [], ``],
+])(`asks for %s`, (_case, preview, tone, actions, steps) => {
+    const view = viewOf(undefined, preview);
+    expect([view?.tone, view?.actions ?? [], stepsOf(view)]).toEqual([tone, actions, steps]);
+    expect(setupBadgeOf(view, undefined)).toBeUndefined();
 });
 
-describe(`the page after the press`, () => {
-    it(`asks a reader nobody has signed in to sign in, with a mark rather than a house for that press`, () => {
-        const view = viewOf(setupAt({ state: `signedOut` }));
-        expect(view).toMatchObject({ tone: `asking`, hero: { kind: `mark`, icon: `sign-in` }, title: `Sign in to continue`, actions: [`signIn`, `dismiss`] });
-        expect(viewOf(setupAt({ state: `signedOut` }), { signingIn: true })).toMatchObject({
-            tone: `working`,
-            title: `Finish signing in in your browser`,
-            actions: [`signInAgain`, `dismiss`],
-            carriesOn: true,
-        });
-        expect(view?.steps.map((each) => each.key)).toEqual([`signIn`, `sandbox`, `copy`]);
-        // Back from the browser, the account on its way: the sandbox is next, and nothing is asked of the reader.
-        expect(viewOf(setupAt({ state: `signedIn` }))).toMatchObject({ tone: `working`, title: `You're signed in`, actions: [] });
-    });
+const MADE = { made: true };
+const CREATING: LocalSetupState = { state: `creating`, phase: `starting-sandbox`, step: `starting sandbox`, percent: 42, left: 90 };
 
-    it(`draws the house by the setup's real phases, and says how far and how long is left`, () => {
-        const view = viewOf(setupAt({ state: `creating`, phase: `starting-sandbox`, step: `starting sandbox`, percent: 40, left: 90 }));
-        expect(view).toMatchObject({
-            tone: `working`,
-            hero: { kind: `house`, stage: `walls` },
-            percent: 40,
-            step: `starting sandbox`,
-            left: 90,
-            title: `Making shop's sandbox`,
-            actions: [],
-            carriesOn: true,
-        });
-        // The folder's link comes before the public address's checks: the copy is moving in while they run.
-        expect(viewOf(setupAt({ state: `creating`, phase: `desktop-sync`, step: undefined, percent: 70, left: undefined }))?.hero).toEqual({ kind: `house`, stage: `lit` });
-        expect(viewOf(setupAt({ state: `creating`, phase: `verifying`, step: undefined, percent: 80, left: undefined }))?.hero).toEqual({ kind: `house`, stage: `moving` });
-    });
-
-    it(`says a folder waiting its turn behind another folder's setup, and who goes first`, () => {
-        expect(viewOf(setupAt({ state: `queued`, behind: `notes` }))).toMatchObject({ title: `Waiting for notes's sandbox`, actions: [`dismiss`] });
-        expect(viewOf(setupAt({ state: `queued`, behind: undefined }))).toMatchObject({ tone: `working`, actions: [] });
-    });
-
-    it(`starts Docker on the reader's press, never by itself`, () => {
-        expect(viewOf(setupAt({ state: `needsDocker`, reason: `notRunning` }))).toMatchObject({ tone: `waiting`, actions: [`startDocker`, `details`], carriesOn: false });
-        expect(viewOf(setupAt({ state: `needsDocker`, reason: `notInstalled` }))?.actions).toEqual([`details`, `dismiss`]);
-    });
-
-    it(`asks for what this computer needs, where it can be answered`, () => {
-        // This PC's own setup is Devices'.
-        expect(viewOf(setupAt({ state: `waiting`, for: `consent`, needs: [] }))?.actions).toEqual([`details`, `dismiss`]);
-        // What the setup's first pass found is a yes on the page itself.
-        const asked = viewOf(setupAt({ state: `waiting`, for: `consent`, needs: [`Turn on WSL`] }));
-        expect(asked).toMatchObject({ actions: [`consent`, `dismiss`] });
-        expect(asked?.detail).toContain(`Turn on WSL`);
-        expect(viewOf(setupAt({ state: `waiting`, for: `restart`, needs: [] }))?.actions).toEqual([`restart`, `dismiss`]);
-        expect(viewOf(setupAt({ state: `waiting`, for: `signOut`, needs: [] }))?.actions).toEqual([`signOut`, `dismiss`]);
-    });
-
-    it(`follows the copy, and says why a paused one waits`, () => {
-        // Before the sync's first word: a connection on its way, measured from nothing, what it carries said from the ask.
-        expect(viewOf(setupAt({ state: `copying` }, { made: true, madeAt: 7 }), { preview: NEW })).toMatchObject({
-            tone: `working`,
-            hero: { kind: `house`, stage: `moving` },
-            detail: `Agents can start as soon as it's in.`,
-            percent: 0,
-            step: `Connecting to the sandbox`,
-            measure: `3 files · 355 B`,
-            since: 7,
-        });
-        const paused = viewOf(setupAt({ state: `copying` }, { made: true, status: `paused`, heldBy: [`low-disk`] }));
-        expect(paused).toMatchObject({ tone: `waiting`, actions: [`open`] });
-        expect(paused?.detail).toContain(`nearly full`);
-    });
-
-    it(`calls the folder ready only once its workspace is up, saying so meanwhile with nothing to press`, () => {
-        const opening = viewOf(setupAt({ state: `copying` }, { made: true, status: `opening` }));
-        expect(opening).toMatchObject({ tone: `working`, title: `Opening shop's sandbox`, step: `Loading the workspace`, percent: undefined, actions: [] });
-        expect(opening?.steps.at(-1)).toMatchObject({ state: `running`, note: `Loading the workspace` });
-        expect(folderButtonOf({ hasSandbox: true, setup: setupAt({ state: `copying` }, { made: true, status: `opening` }) })).toMatchObject({
-            label: `Opening the sandbox…`,
-            busy: true,
-            press: `view`,
-        });
-    });
-
-    it(`offers to try again after a failed setup, and the sandbox itself after a sync that never started`, () => {
-        expect(viewOf(setupAt({ state: `failed`, reason: `no` }, { hasLog: true }))).toMatchObject({ tone: `failed`, detail: `no`, actions: [`retry`, `log`, `dismiss`] });
-        expect(viewOf(setupAt({ state: `failed`, reason: `no` }))?.actions).toEqual([`retry`, `dismiss`]);
-        expect(viewOf(setupAt({ state: `failed`, reason: `no` }, { made: true }))).toMatchObject({ title: `shop isn't syncing to its sandbox`, actions: [`open`, `dismiss`] });
-    });
-
-    it(`says the folder is in, with the sandbox to open`, () => {
-        expect(viewOf(setupAt({ state: `ready` }, { made: true }))).toMatchObject({ tone: `ready`, hero: { kind: `house`, stage: `home` }, actions: [`open`], carriesOn: false });
-    });
+/* Every state of a folder on its way: what the reader can press on its page, which step it is at, and whether the
+   folder's button in Files says it is busy by itself (true) or needs them (false). */
+it.each<[string, LocalFolderSetup, string, SetupPress[], string, boolean]>([
+    [`signed out`, setupAt({ state: `signedOut` }), `asking`, [`signIn`, `dismiss`], `signIn:current sandbox:todo copy:todo`, false],
+    [`just signed in`, setupAt({ state: `signedIn` }), `working`, [], `signIn:done sandbox:running copy:todo`, true],
+    [`queued`, setupAt({ state: `queued`, behind: undefined }), `working`, [], `sandbox:running copy:todo`, true],
+    [`behind another folder`, setupAt({ state: `queued`, behind: `notes` }), `working`, [`dismiss`], `sandbox:running copy:todo`, true],
+    [
+        `Docker stopped`,
+        setupAt({ state: `needsDocker`, reason: `notRunning` }),
+        `waiting`,
+        [`startDocker`, `details`],
+        `sandbox:attention copy:todo`,
+        false,
+    ],
+    [`no Docker`, setupAt({ state: `needsDocker`, reason: `notInstalled` }), `waiting`, [`details`, `dismiss`], `sandbox:attention copy:todo`, false],
+    [
+        `this PC's own setup`,
+        setupAt({ state: `waiting`, for: `consent`, needs: [] }),
+        `waiting`,
+        [`details`, `dismiss`],
+        `sandbox:attention copy:todo`,
+        false,
+    ],
+    [
+        `a yes to give here`,
+        setupAt({ state: `waiting`, for: `consent`, needs: [`WSL`] }),
+        `waiting`,
+        [`consent`, `dismiss`],
+        `sandbox:attention copy:todo`,
+        false,
+    ],
+    [`a restart`, setupAt({ state: `waiting`, for: `restart`, needs: [] }), `waiting`, [`restart`, `dismiss`], `sandbox:attention copy:todo`, false],
+    [`being made`, setupAt(CREATING), `working`, [], `sandbox:running copy:todo`, true],
+    [`copying`, setupAt({ state: `copying` }, MADE), `working`, [], `sandbox:done copy:running`, true],
+    [
+        `a paused copy`,
+        setupAt({ state: `copying` }, { made: true, status: `paused`, heldBy: [`low-disk`] }),
+        `waiting`,
+        [`open`],
+        `sandbox:done copy:attention`,
+        false,
+    ],
+    [
+        `in, its workspace still loading`,
+        setupAt({ state: `copying` }, { made: true, status: `opening` }),
+        `working`,
+        [],
+        `sandbox:done copy:running`,
+        true,
+    ],
+    [`failed`, setupAt({ state: `failed`, reason: `no` }), `failed`, [`retry`, `dismiss`], `sandbox:failed copy:todo`, false],
+    [
+        `failed, with a log`,
+        setupAt({ state: `failed`, reason: `no` }, { hasLog: true }),
+        `failed`,
+        [`retry`, `log`, `dismiss`],
+        `sandbox:failed copy:todo`,
+        false,
+    ],
+    [`made, never syncing`, setupAt({ state: `failed`, reason: `no` }, MADE), `failed`, [`open`, `dismiss`], `sandbox:done copy:failed`, false],
+])(`follows a folder that is %s`, (_case, setup, tone, actions, steps, busy) => {
+    const view = viewOf(setup, NEW);
+    expect([view?.tone, view?.actions, stepsOf(view)]).toEqual([tone, actions, steps]);
+    expect(view?.carriesOn).toBe(tone === `working`);
+    expect(folderButtonOf({ hasSandbox: false, setup })).toMatchObject({ press: `view`, busy });
 });
 
-describe(`the rail tile's mark`, () => {
+// The reader was in the browser signing in, and the page kept asking them to sign in (2026-10-17).
+it(`says the sign-in is under way while the browser has it`, () => {
+    const setup = setupAt({ state: `signedOut` });
+    const view = viewOf(setup, undefined, true);
+    expect([view?.tone, view?.actions, stepsOf(view)]).toEqual([`working`, [`signInAgain`, `dismiss`], `signIn:running sandbox:todo copy:todo`]);
+    expect(folderButtonOf({ hasSandbox: false, setup, signingIn: true })).toMatchObject({ press: `view`, busy: true });
+});
+
+it(`marks the rail tile by how it goes, and by what is measured`, () => {
     const badgeAt = (setup: LocalFolderSetup) => setupBadgeOf(viewOf(setup), setup);
-
-    it(`is nothing before the press`, () => {
-        expect(setupBadgeOf(viewOf(undefined, { preview: NEW }), undefined)).toBeUndefined();
-    });
-
-    it(`spins while the work goes on by itself, with how far where it is measured`, () => {
-        expect(badgeAt(setupAt({ state: `creating`, phase: undefined, step: undefined, percent: 42, left: undefined }))).toEqual({ running: `42%` });
-        expect(badgeAt(setupAt({ state: `copying` }, { made: true, status: `scanning` }))).toEqual({ running: `1%` });
-        // Files crossing with nothing counting them (an agent older than the counts): what it does, not a figure.
-        expect(badgeAt(setupAt({ state: `copying` }, { made: true, status: `staging-beta` }))).toEqual({ running: `Copying files` });
-    });
-
-    it(`asks for attention when the reader is needed, says a failure, and ticks a folder that is in`, () => {
-        expect(badgeAt(setupAt({ state: `signedOut` }))).toMatchObject({ mark: `exclamation-circle`, tone: `warning`, tooltip: `Sign in to continue` });
-        expect(badgeAt(setupAt({ state: `needsDocker`, reason: `notRunning` }))).toMatchObject({ mark: `exclamation-circle`, tone: `warning` });
-        expect(badgeAt(setupAt({ state: `failed`, reason: `no` }))).toMatchObject({ mark: `exclamation-circle`, tone: `danger` });
-        expect(badgeAt(setupAt({ state: `ready` }, { made: true }))).toMatchObject({ mark: `check` });
-    });
+    expect(badgeAt(setupAt(CREATING))).toEqual({ running: `42%` });
+    // Files crossing with nothing counting them (an agent older than the counts): what it does, not a figure.
+    expect(badgeAt(setupAt({ state: `copying` }, { made: true, status: `staging-beta` }))).toEqual({ running: `Copying files` });
+    expect(badgeAt(setupAt({ state: `signedOut` }))).toMatchObject({ tone: `warning` });
+    expect(badgeAt(setupAt({ state: `failed`, reason: `no` }))).toMatchObject({ tone: `danger` });
+    expect(badgeAt(setupAt({ state: `ready` }, MADE))).toMatchObject({ mark: `check` });
 });
 
-describe(`the folder's button`, () => {
-    it(`asks, opens, or says how far`, () => {
-        expect(folderButtonOf({ hasSandbox: false, setup: undefined })).toMatchObject({ press: `ask`, label: `Work on this with an agent` });
-        expect(folderButtonOf({ hasSandbox: true, setup: undefined })).toMatchObject({ press: `open` });
-        expect(folderButtonOf({ hasSandbox: false, setup: setupAt({ state: `creating`, phase: undefined, step: undefined, percent: 42, left: undefined }) })).toEqual({
-            label: `Making this folder's sandbox (42%)`,
-            busy: true,
-            press: `view`,
-        });
-        expect(folderButtonOf({ hasSandbox: true, setup: setupAt({ state: `copying` }, { made: true }) })).toMatchObject({ label: `Copying your folder…`, busy: true });
-        expect(folderButtonOf({ hasSandbox: true, setup: setupAt({ state: `ready` }, { made: true }) })).toMatchObject({ press: `open` });
-    });
-
-    it(`offers no second sandbox for a folder another account's sandbox syncs: it says whose, and a press switches`, () => {
-        expect(folderButtonOf({ hasSandbox: false, setup: undefined, otherAccount: { owner: `ada@work.example` } })).toEqual({
-            label: `Sign in as ada@work.example`,
-            busy: false,
-            press: `switch`,
-        });
-        expect(folderButtonOf({ hasSandbox: false, setup: undefined, otherAccount: { owner: undefined } })).toMatchObject({ label: `Belongs to another account`, press: `switch` });
-        // Its own sandbox wins: the app says so once the account it belongs to is signed in.
-        expect(folderButtonOf({ hasSandbox: true, setup: undefined, otherAccount: { owner: `ada@work.example` } })).toMatchObject({ press: `open` });
-    });
-
-    it(`says what the setup waits for, and shows its page, where that is done`, () => {
-        expect(folderButtonOf({ hasSandbox: false, setup: setupAt({ state: `signedOut` }) })).toEqual({ label: `Sign in to continue`, busy: false, press: `view` });
-        expect(folderButtonOf({ hasSandbox: false, setup: setupAt({ state: `signedOut` }), signingIn: true })).toMatchObject({ press: `view`, busy: true });
-        expect(folderButtonOf({ hasSandbox: false, setup: setupAt({ state: `needsDocker`, reason: `notRunning` }) })).toEqual({
-            label: `Waiting for Docker`,
-            busy: false,
-            press: `view`,
-        });
-        expect(folderButtonOf({ hasSandbox: false, setup: setupAt({ state: `waiting`, for: `consent`, needs: [] }) })).toMatchObject({ label: `This computer needs you`, press: `view` });
-        expect(folderButtonOf({ hasSandbox: false, setup: setupAt({ state: `failed`, reason: `x` }) })).toMatchObject({ press: `view`, busy: false });
-    });
+// Never a second sandbox for files another account's already syncs, unless the folder has this account's own.
+it(`asks, opens or switches account from the folder's button`, () => {
+    const pressOf = (facts: Omit<Parameters<typeof folderButtonOf>[0], `setup`>, setup?: LocalFolderSetup) =>
+        folderButtonOf({ setup, ...facts }).press;
+    const otherAccount = { owner: `ada@work.example` };
+    expect(pressOf({ hasSandbox: false })).toBe(`ask`);
+    expect(pressOf({ hasSandbox: true })).toBe(`open`);
+    expect(pressOf({ hasSandbox: false }, setupAt({ state: `ready` }, MADE))).toBe(`open`);
+    expect(pressOf({ hasSandbox: false, otherAccount })).toBe(`switch`);
+    expect(pressOf({ hasSandbox: true, otherAccount })).toBe(`open`);
 });

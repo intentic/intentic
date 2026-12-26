@@ -11,6 +11,8 @@ import {
 } from "@intentic/sandbox-contract/schemas/ci";
 import { type FixStance, type FixStanceKind, fixStance } from "@intentic/sandbox-contract/state/fix-stance";
 import { latestFixAttempt } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { workflowOf } from "../ciStreaks";
+import { forgeRunUrl } from "../runSide";
 import { ownerStepOf } from "./ciFixes";
 
 // A MAIN-LINE BRANCH WHOSE CI FAILS, AND ITS ONE FIX AGENT, as the board draws it: one incident block at the head of its
@@ -49,7 +51,7 @@ export interface MainFailureView {
 }
 
 // A hand-back outranks the agent's stance; otherwise known failures after landing reopen its fix control.
-export const mainFailureState = (failure: CiMainFailure, fixer?: AgentSummary, run?: PipelineRun): MainFailureState => {
+const mainFailureState = (failure: CiMainFailure, fixer?: AgentSummary, run?: PipelineRun): MainFailureState => {
     const kind = failure.decision?.kind;
     if (kind === `spent`) {
         return `waits`;
@@ -109,9 +111,6 @@ export const dispatchKey = (run: Pick<PipelineRun, "repo" | "runId">): string =>
 export const forgetKey = (failure: Pick<CiMainFailure, "repo" | "branch">, workflow: string | undefined): string =>
     `forget:${failure.repo}:${failure.branch}:${workflow ?? ``}`;
 
-// Whether a failure waits for the reader, for the banner and the rail to say so the same way.
-export const waitsForYou = (view: Pick<MainFailureView, "state">): boolean => view.state === `waits` || view.state === `reported`;
-
 // Whether the banner offers a Fix press of its own: on the newest failed run it names, once nobody is working on it.
 export const offersFix = (view: Pick<MainFailureView, "state" | "run">): boolean => view.run !== undefined && view.state !== `fixing`;
 
@@ -121,12 +120,6 @@ export const offersFix = (view: Pick<MainFailureView, "state" | "run">): boolean
 // worded as if it started somebody new. True while an agent works on it, or while the banner holds the press; only a
 // banner with neither (its run has left the board, and nobody is on it) leaves the rows theirs.
 export const leadsRows = (view: Pick<MainFailureView, "state" | "run">): boolean => view.state === `fixing` || offersFix(view);
-
-// The workflow a board run belongs to, as the daemon names it: GitHub's workflow name, or `ci` where a commit runs one
-// pipeline (GitLab) and the run names none (main-streak.ts, workflowOf).
-const ONE_PIPELINE = `ci`;
-export const workflowOfRun = (run: Pick<PipelineRun, "workflow">): string =>
-    run.workflow === undefined || run.workflow === `` ? ONE_PIPELINE : run.workflow;
 
 // The board's runs of one failing workflow on the failure's branch that came after its failing run, newest first. Run
 // ids only grow on both forges, so "after" needs no clock, and holds for a failing run the board no longer lists.
@@ -138,7 +131,7 @@ const runsAfter = (
     runs
         .filter(
             (run) =>
-                run.repo === failure.repo && run.branch === failure.branch && workflowOfRun(run) === workflow.name && run.runId > workflow.runId,
+                run.repo === failure.repo && run.branch === failure.branch && workflowOf(run.workflow) === workflow.name && run.runId > workflow.runId,
         )
         .toSorted((left, right) => right.runId - left.runId);
 
@@ -183,7 +176,7 @@ export const coveredRuns = (
 // How long a failing workflow goes without failing again, or anything else running it, before the banner says nothing
 // is measuring it and offers to stop tracking it: past a nightly's day and a busy branch's pushes, and well short of
 // the daemon dropping it by itself (MAIN_FAILURE_STALE_MS).
-export const QUIET_AFTER_MS = 3 * 24 * 60 * 60_000;
+const QUIET_AFTER_MS = 3 * 24 * 60 * 60_000;
 
 // What stands between one failing workflow and the branch passing again, and so what the reader can do about it.
 // `measuring`: a run of it is going now, so wait. `cancelled`: its newest run, after the failure, was cancelled (a
@@ -209,7 +202,7 @@ const BY_HAND = `workflow_dispatch`;
 // Whether the board shows a push running the workflow on the failure's branch, which makes the next push its measure
 // however its failing run was started.
 const pushRuns = (failure: Pick<CiMainFailure, "repo" | "branch">, name: string, runs: readonly PipelineRun[]): boolean =>
-    runs.some((run) => run.repo === failure.repo && run.branch === failure.branch && workflowOfRun(run) === name && run.trigger === `push`);
+    runs.some((run) => run.repo === failure.repo && run.branch === failure.branch && workflowOf(run.workflow) === name && run.trigger === `push`);
 
 // One failing workflow's blocker, read off the daemon's fields first and the board's runs second: the failing run is
 // often older than every run listed (a nightly), and the daemon's trigger and time then say what the board cannot.
@@ -265,10 +258,6 @@ export interface FailingWorkflow {
     readonly blocker: WorkflowBlocker;
 }
 
-// A run's page when the board does not list it, on each forge's own path.
-const runPage = (repo: Pick<CiRepo, "host" | "url">, runId: number): string =>
-    repo.host === `github` ? `${repo.url}/actions/runs/${runId}` : `${repo.url}/-/pipelines/${runId}`;
-
 // Each workflow failing on the branch, in the order they began failing. Empty from a daemon that does not say, which
 // leaves the banner its flat list of jobs.
 export const failingWorkflowsOf = (
@@ -286,7 +275,7 @@ export const failingWorkflowsOf = (
             jobs: workflow.jobs,
             timedOut: workflow.timedOut ?? [],
             since: workflow.since,
-            url: run?.url ?? (repo === undefined ? undefined : runPage(repo, workflow.runId)),
+            url: forgeRunUrl(workflow.runId, run, repo),
             listed: run !== undefined,
             blocker: blockerOf(failure, workflow, runs, now),
         };
@@ -354,7 +343,7 @@ type Pushed = NonNullable<CiMainFailure["pushed"]>;
 // lands and so a little before the turn that pushed it ends (`pushed.at`), or any run started after that turn. The agent
 // names its commit short or whole, so either one starting the other is a match.
 const SHORT_SHA = 7;
-export const carriesPush = (run: Pick<PipelineRun, "sha" | "createdAt">, pushed: Pushed): boolean => {
+const carriesPush = (run: Pick<PipelineRun, "sha" | "createdAt">, pushed: Pushed): boolean => {
     const ours = pushed.sha.toLowerCase();
     const theirs = run.sha.toLowerCase();
     return (

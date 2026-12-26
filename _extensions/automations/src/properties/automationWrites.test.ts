@@ -48,7 +48,8 @@ const daemon = (initial: Automation = NIGHTLY, { revisions = true } = {}) => {
             state.named.push(named);
             state.inFlight += 1;
             state.mostInFlight = Math.max(state.mostInFlight, state.inFlight);
-            await Bun.sleep(5);
+            // On the wire: any other write sent meanwhile would be seen in flight beside it.
+            await new Promise((landed) => setImmediate(landed));
             state.inFlight -= 1;
             if (named !== undefined && named !== revision()) {
                 throw new Refusal(409, { reason: `stale`, current: { ...state.stored, revision: revision() } });

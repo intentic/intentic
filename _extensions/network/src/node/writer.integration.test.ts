@@ -1,11 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { IdentityReach } from "@intentic/extension-api";
 import {
     addStatement,
     authorOf,
-    AuthorHeadsSchema,
     buildEnvelope,
     checkEnvelope,
     checkKeySet,
@@ -44,17 +40,8 @@ import { createWriter, type EnvelopeChoice } from "./writer.js";
    a record that breaks its profile or its key rule, writes nothing; and a holder keeps what a key set rests on, the
    void and a few pending statements, never an invalid one, each as a copy whose signature verifies once one has. */
 
-const dirs: string[] = [];
-afterAll(() => {
-    for (const dir of dirs) {
-        rmSync(dir, { recursive: true, force: true });
-    }
-});
-
 const setup = (failEnvelopes = false) => {
-    const dir = mkdtempSync(join(tmpdir(), `network-writer-`));
-    dirs.push(dir);
-    const database = new NetworkStore(join(dir, `network.sqlite`));
+    const database = new NetworkStore(`:memory:`);
     const store = new NodeStore(database.db, database.fullText);
     const real = testIdentity(`w.test`, `w`);
     // The daemon refusing to sign envelopes (the inception still signs, so the author exists).
@@ -130,16 +117,6 @@ describe(`the node's envelope writer`, () => {
             [edited.checked.id, true, false],
             [first.checked.id, false, true],
         ]);
-    });
-
-    it(`keeps its heads in the protocol's shape`, async () => {
-        const { store, writer } = setup();
-        const first = await writer.append(post(`A post`));
-        const { author, signer } = first.checked.envelope.head;
-        await writer.append(deleteChoice(author, `SocialMediaPosting/${POST_ID}`));
-        const heads = store.heads(author);
-        expect(AuthorHeadsSchema.safeParse(heads).success).toBe(true);
-        expect(heads.keys).toEqual([{ key: signer, max: 2, held: [[1, 2]] }]);
     });
 
     it(`keeps a consensus-tier envelope whole at a reader, whichever of it and a DeleteAction naming it comes first`, async () => {

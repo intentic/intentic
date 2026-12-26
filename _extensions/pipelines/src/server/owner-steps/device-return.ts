@@ -26,10 +26,10 @@ export interface PresenceWatch {
     readonly dispose: () => void;
 }
 
-/** Hears which computers are connected and calls `back` with each one that has stayed connected for `settleMs` since it
+/** Hears which computers are connected and calls `back` with each one that has stayed connected for DEVICE_SETTLE_MS since it
  *  came, or since the first frame found it there (one that came back while the backend was down is back all the same).
  *  One that drops before then is forgotten, and starts over when it comes again. */
-export const presenceWatch = (back: (device: string) => void, settleMs = DEVICE_SETTLE_MS): PresenceWatch => {
+export const presenceWatch = (back: (device: string) => void): PresenceWatch => {
     const clocks = new Map<string, ReturnType<typeof setTimeout>>();
     let connected = new Set<string>();
     return {
@@ -48,7 +48,7 @@ export const presenceWatch = (back: (device: string) => void, settleMs = DEVICE_
                 const clock = setTimeout(() => {
                     clocks.delete(device);
                     back(device);
-                }, settleMs);
+                }, DEVICE_SETTLE_MS);
                 // The clock must not keep a stopping backend alive; the next activation's first frame starts it again.
                 clock.unref?.();
                 clocks.set(device, clock);

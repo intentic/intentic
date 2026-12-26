@@ -17,7 +17,7 @@ import { type FleetDevice, type FleetRead, fleetDevices, shownReads } from "./ru
 const RUNNERS_POLL_MS = 15_000;
 
 /** The answer to one press, or its refusal, under the computer it was pressed on. */
-export interface RunnerNote {
+interface RunnerNote {
     readonly tone: `info` | `danger`;
     readonly text: string;
 }
@@ -77,7 +77,7 @@ interface PressState {
     // By computer id.
     readonly notes: Readonly<Record<string, RunnerNote>>;
 }
-const pressState = (): PressState => {
+export const runnerPressState = (): PressState => {
     const runs = host()
         .operations.under<Said>(RUNNERS)
         .toSorted((a, b) => (a.endedAt ?? a.startedAt) - (b.endedAt ?? b.startedAt));
@@ -151,9 +151,6 @@ export const registerRunner = (device: FleetDevice, name: string, call: (underta
 /** A section's watch over every computer's presses, for as long as it is open: what ends meanwhile is seen there. */
 export const watchRunnerPresses = (): Disposable => host().operations.watch(RUNNERS);
 
-/** The presses and sentences as they stand, for a test to read without mounting the section. */
-export const runnerPressState = pressState;
-
 export function useRunnerFleet() {
     const api = host();
     const queryClient = useQueryClient();
@@ -191,7 +188,7 @@ export function useRunnerFleet() {
         return () => queryClient.invalidateQueries({ queryKey: fleets });
     };
     watchRunnerPresses();
-    const state = computed(pressState);
+    const state = computed(runnerPressState);
 
     const op = (device: FleetDevice, name: string, which: CiRunnerOp): Promise<boolean> =>
         pressRunner(device, name, which, () => api.sandbox.rpc.system.deviceCiRunnerOp({ id: device.id, name, op: which }), reread());

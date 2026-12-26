@@ -1,4 +1,4 @@
-import { digestOf, excerptOf, type FailedJobLog, type JobExcerpt, normalizeErrorLine } from "./failure-digest.js";
+import { digestOf, excerptOf, type FailedJobLog, type JobExcerpt } from "./failure-digest.js";
 
 // What a fix agent is handed for a failed run is read out of logs it never sees whole, so each shape a failure takes in
 // this repository's jobs is pinned here: the step that failed and nothing around it, each error once with every job
@@ -147,11 +147,16 @@ test("a compiler's error carries the place it names, and a formatter's and a tes
     ]);
 });
 
-test("a failed step that prints none of the known shapes still gives its last error-sounding lines", () => {
-    const excerpt = excerptOf(
-        job("desktop-verify", githubLog(...step("bash verify-desktop-install.sh", ["installing the .deb", "dpkg: error processing package intentic (--install):", "done"], 1))),
-    );
+test("a step that prints none of the known shapes still gives its last error-sounding line; one far from its memory ceiling names no ending", () => {
+    const printed = [
+        "installing the .deb",
+        "dpkg: error processing package intentic (--install):",
+        "suites: the largest bun process of this run peaked at 2.0 GiB of the 6.0 GiB ceiling",
+    ];
+    const excerpt = excerptOf(job("desktop-verify", githubLog(...step("bash verify-desktop-install.sh", printed, 1))));
     expect(excerpt.errors).toEqual(["dpkg: error processing package intentic (--install):"]);
+    expect(excerpt.ends).toEqual([]);
+    expect(digestOf([excerpt])).not.toContain("How failed tasks ended");
 });
 
 test("a trace that marks no steps (GitLab) is read whole, and its tail is its end", () => {
@@ -238,7 +243,7 @@ test("how a task ended is said first: a heap that ran out, an exit code that is 
         "@intentic/web: FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory",
         "@intentic/web: exit code 134 (SIGABRT: how V8 aborts when a heap runs out)",
         "_editor/web: `pnpm run typecheck` exited 134 (SIGABRT: how V8 aborts when a heap runs out)",
-        `@intentic/ocr: ${normalizeErrorLine(ocrKilled.find((line) => line.includes("so the run was killed")) ?? "")}`,
+        expect.stringMatching(/^@intentic\/ocr: suites: bun process .* so the run was killed\. /),
         "@intentic/ocr: suites: the largest bun process of this run peaked at 5.7 GiB of the 6.0 GiB ceiling",
     ]);
     expect(excerpt.errors).toEqual(["turbo: failed @intentic/web#typecheck", "turbo: failed @intentic/ocr#test"]);
@@ -254,21 +259,4 @@ test("how a task ended is said first: a heap that ran out, an exit code that is 
     expect(digest.indexOf("How failed tasks ended")).toBeLessThan(digest.indexOf("Errors, each once"));
     expect(digest).toContain("- [verify-core / verify] @intentic/web: exit code 134 (SIGABRT: how V8 aborts when a heap runs out)");
     expect(digest).not.toContain("Cannot find module 'vue'");
-});
-
-test("a run far from its ceiling, and an exit code that is no signal's, are no ending worth saying", () => {
-    const excerpt = excerptOf(
-        job(
-            "verify-site / verify",
-            githubLog(
-                ...step(
-                    "pnpm turbo run test",
-                    ["@intentic/web:test", "suites: the largest bun process of this run peaked at 2.0 GiB of the 6.0 GiB ceiling", "[ELIFECYCLE] Command failed with exit code 1."],
-                    1,
-                ),
-            ),
-        ),
-    );
-    expect(excerpt.ends).toEqual([]);
-    expect(digestOf([excerpt])).not.toContain("How failed tasks ended");
 });

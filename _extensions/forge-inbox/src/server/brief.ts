@@ -20,10 +20,9 @@ export const hostName = (item: Pick<Item, `host`>): string => HOST_NAMES[item.ho
 
 // GitHub calls them pull requests, GitLab merge requests; GitLab spells an MR's number with `!`.
 const pullWord = (item: Item): string => (item.host === `gitlab` ? `merge request` : `pull request`);
-export { refOf };
 
 // The UTC day: the brief is read by an agent, which needs one spelling whatever the sandbox's zone.
-const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+export const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
 // Where the repository's checkout is, from the workspace root.
 const whereOf = (item: Item): string => (item.repo === `root` ? `the workspace root` : `\`${item.repo}/\` in the workspace`);

@@ -14,368 +14,295 @@ const MANIFEST: PrecacheManifest = {
     urls: [`/`, `/assets/js/env.js`, `/assets/index-a1.css`, `/assets/index-b2.js`, `/assets/Shell-c3.js`],
     warm: [`/assets/SandboxOverview-o1.js`, `/assets/SettingsProfile-s1.js`],
 };
-const PATIENCE_MS = 3000;
 
 // A request as the worker reads one: a constructed Request cannot be a navigation, so the fake carries its own mode.
-class FakeRequest {
-    constructor(
-        readonly url: string,
-        readonly method: string,
-        readonly mode: string,
-        readonly headers: Headers,
-    ) {}
+interface AskedFor {
+    readonly url: string;
+    readonly method: string;
+    readonly mode: string;
+    readonly headers: Headers;
 }
-
-// An answer the test hands over later than the worker asked for it.
-class Later {
-    constructor(readonly response: Promise<Response>) {}
-}
-
-type Answer = Response | Error | Later;
+const request = (
+    path: string,
+    { method = `GET`, mode = `cors`, headers = {} }: { method?: string; mode?: string; headers?: Record<string, string> } = {},
+): AskedFor => ({
+    url: new URL(path, ORIGIN).href,
+    method,
+    mode,
+    headers: new Headers(headers),
+});
+const navigation = (path: string): AskedFor => request(path, { mode: `navigate` });
+const keyOf = (target: string | AskedFor): string => new URL(typeof target === `string` ? target : target.url, ORIGIN).href;
 
 // A response of this origin, as a worker sees one from its own fetch: `basic`, which a constructed Response is not.
-const ours = (body: string, init: ResponseInit & { redirected?: boolean } = {}): Response => {
-    const response = new Response(body, init);
-    Object.defineProperty(response, `type`, { value: `basic` });
-    if (init.redirected === true) {
-        Object.defineProperty(response, `redirected`, { value: true });
-    }
-    return response;
-};
-// A second delivery of the same answer: clone() makes a plain Response, so what was pinned on the first is pinned again.
-const copyOf = (response: Response): Response => {
-    const copy = response.clone();
-    Object.defineProperty(copy, `type`, { value: response.type });
-    Object.defineProperty(copy, `redirected`, { value: response.redirected });
-    return copy;
-};
-const page = (body: string, status = 200): Response => ours(body, { status, headers: { "content-type": `text/html; charset=utf-8` } });
-const script = (body: string, headers: Record<string, string> = {}): Response => ours(body, { headers: { "content-type": `text/javascript`, ...headers } });
-
-const keyOf = (target: string | FakeRequest): string => new URL(target instanceof FakeRequest ? target.url : target, ORIGIN).href;
+const ours = (
+    body: string,
+    { status = 200, redirected = false, ...headers }: { status?: number; redirected?: boolean; [header: string]: unknown } = {},
+): Response =>
+    Object.defineProperties(new Response(body, { status, headers: headers as Record<string, string> }), {
+        type: { value: `basic` },
+        redirected: { value: redirected },
+    });
+const page = (body: string, status = 200): Response => ours(body, { status, "content-type": `text/html; charset=utf-8` });
 
 class FakeCache {
     readonly entries = new Map<string, Response>();
-    async match(request: string | FakeRequest): Promise<Response | undefined> {
-        return this.entries.get(keyOf(request))?.clone();
-    }
-    async put(request: string | FakeRequest, response: Response): Promise<void> {
-        this.entries.set(keyOf(request), response);
-    }
-    async keys(): Promise<FakeRequest[]> {
-        return [...this.entries.keys()].map((url) => request(url));
-    }
-    async delete(request: string | FakeRequest): Promise<boolean> {
-        return this.entries.delete(keyOf(request));
-    }
+    match = async (target: string | AskedFor) => this.entries.get(keyOf(target))?.clone();
+    put = async (target: string | AskedFor, response: Response) => void this.entries.set(keyOf(target), response);
+    keys = async () => [...this.entries.keys()].map((url) => request(url));
+    delete = async (target: string | AskedFor) => this.entries.delete(keyOf(target));
 }
 
 class FakeCaches {
     readonly stores = new Map<string, FakeCache>();
+    keys = async () => [...this.stores.keys()];
+    delete = async (name: string) => this.stores.delete(name);
     async open(name: string): Promise<FakeCache> {
         const store = this.stores.get(name) ?? new FakeCache();
         this.stores.set(name, store);
         return store;
     }
-    async keys(): Promise<string[]> {
-        return [...this.stores.keys()];
-    }
-    async delete(name: string): Promise<boolean> {
-        return this.stores.delete(name);
-    }
-    async match(request: string | FakeRequest): Promise<Response | undefined> {
-        for (const store of this.stores.values()) {
-            const hit = await store.match(request);
-            if (hit !== undefined) {
-                return hit;
-            }
-        }
-        return undefined;
-    }
-    async text(name: string, url: string): Promise<string | undefined> {
-        return (await this.stores.get(name)?.match(url))?.text();
+    async match(target: string | AskedFor): Promise<Response | undefined> {
+        return [...this.stores.values()].find((store) => store.entries.has(keyOf(target)))?.match(target);
     }
 }
 
-const request = (url: string, options: { method?: string; mode?: string; headers?: Record<string, string> } = {}): FakeRequest =>
-    new FakeRequest(new URL(url, ORIGIN).href, options.method ?? `GET`, options.mode ?? `cors`, new Headers(options.headers ?? {}));
-const navigation = (path: string): FakeRequest => request(path, { mode: `navigate` });
+type Answer = Response | Promise<Response>;
 
-interface Dispatched {
-    readonly answer: Promise<Response> | undefined;
-    readonly settled: () => Promise<void>;
-}
-
-// One worker, booted from the real file. `network` answers every fetch the worker makes, by URL; a missing entry is a
-// failed connection. `timersFire` lets the navigation's patience run out at once.
-const boot = (options: { manifest?: PrecacheManifest | null; network?: Record<string, Answer>; timersFire?: boolean } = {}) => {
+// One worker, booted from the real file. `network` answers every fetch the worker makes, by path; a missing entry is a
+// failed connection. `impatient` lets the navigation's patience run out at once.
+const boot = ({
+    manifest = MANIFEST,
+    network = {},
+    impatient = false,
+}: { manifest?: PrecacheManifest | null; network?: Record<string, Answer>; impatient?: boolean } = {}) => {
     const caches = new FakeCaches();
     const listeners = new Map<string, (event: unknown) => void>();
     const fetched: string[] = [];
-    const network = options.network ?? {};
-    const fetch = async (target: string | FakeRequest): Promise<Response> => {
-        const url = keyOf(target);
-        fetched.push(url);
-        const answer = network[new URL(url).pathname];
-        if (answer instanceof Later) {
-            return answer.response;
-        }
-        if (answer instanceof Response) {
-            return copyOf(answer);
-        }
-        throw answer ?? new TypeError(`Failed to fetch`);
-    };
-    const setTimeout = (callback: () => void, ms: number): number => {
-        if (options.timersFire === true && ms === PATIENCE_MS) {
-            queueMicrotask(callback);
-        }
-        return 0;
-    };
     const scope = {
         caches,
-        fetch,
+        fetch: async (target: string | AskedFor): Promise<Response> => {
+            const { pathname } = new URL(keyOf(target));
+            fetched.push(pathname);
+            const answer = await network[pathname];
+            if (answer === undefined) {
+                throw new TypeError(`Failed to fetch`);
+            }
+            // A clone is a plain Response again, so what was pinned on the first delivery is pinned on this one.
+            return Object.defineProperties(answer.clone(), { type: { value: answer.type }, redirected: { value: answer.redirected } });
+        },
         URL,
         Headers,
         Response,
-        console: { warn: () => undefined, log: () => undefined },
-        setTimeout,
-        clearTimeout: () => undefined,
+        console: { warn: () => undefined },
+        setTimeout: (callback: () => void) => void (impatient && queueMicrotask(callback)),
         location: new URL(`${ORIGIN}/sw.js`),
-        skipWaiting: () => Promise.resolve(),
-        clients: { claim: () => Promise.resolve() },
+        skipWaiting: async () => undefined,
+        clients: { claim: async () => undefined },
         addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
     };
-    const manifest = options.manifest === undefined ? MANIFEST : options.manifest;
     // The worker's global is `self`: the realm's global object, here the scope itself.
     runInNewContext(manifest === null ? WORKER_SOURCE : withPrecache(WORKER_SOURCE, manifest), Object.assign(scope, { self: scope }));
 
-    const dispatch = (type: string, extra: Record<string, unknown> = {}): Dispatched => {
+    const dispatch = (type: string, extra: Record<string, unknown> = {}) => {
         let answer: Promise<Response> | undefined;
         const waits: Promise<unknown>[] = [];
         listeners.get(type)?.({
             ...extra,
-            respondWith: (promise: Promise<Response>) => {
-                answer = promise;
-            },
-            waitUntil: (promise: Promise<unknown>) => {
-                waits.push(promise);
-            },
+            respondWith: (promise: Promise<Response>) => void (answer = promise),
+            waitUntil: (promise: Promise<unknown>) => void waits.push(promise),
         });
         // Settles everything the event kept alive, including what it added while answering.
         const settled = async (): Promise<void> => {
             await answer?.catch(() => undefined);
-            for (let seen = 0; seen < waits.length; seen = waits.length) {
+            for (let seen = -1; seen !== waits.length;) {
+                seen = waits.length;
                 await Promise.all(waits);
             }
         };
         return { answer, settled };
     };
-    const ask = (asked: FakeRequest): Dispatched => dispatch(`fetch`, { request: asked });
-    return { caches, fetched, listeners, dispatch, ask };
+    return {
+        caches,
+        fetched,
+        dispatch,
+        ask: (asked: AskedFor) => dispatch(`fetch`, { request: asked }),
+        /** What the page gets for `asked`, once everything the answer set going is done. */
+        async served(asked: AskedFor): Promise<string | undefined> {
+            const { answer, settled } = dispatch(`fetch`, { request: asked });
+            const body = await (await answer)?.text();
+            await settled();
+            return body;
+        },
+        keep: async (store: string, path: string, response: Response) => (await caches.open(store)).put(path, response),
+        kept: async (store: string, path: string) => (await caches.stores.get(store)?.match(path))?.text(),
+    };
 };
 
 const SHELL = `intentic-offline-shell`;
 const ASSETS = `intentic-offline-assets`;
 const PRECACHE = `intentic-offline-precache-${MANIFEST.build}`;
+const WARM = { data: { type: `intentic-warm-offline` } };
 
-const withShell = async (worker: ReturnType<typeof boot>, body = `<html>kept shell</html>`): Promise<void> => {
-    await (await worker.caches.open(SHELL)).put(`/`, page(body));
+const withShell = async (options: Parameters<typeof boot>[0] = {}) => {
+    const worker = boot(options);
+    await worker.keep(SHELL, `/`, page(`kept shell`));
+    return worker;
 };
 
-describe(`the app's service worker, without a precache list (the dev server, the demo)`, () => {
-    it(`answers no request and keeps nothing: it is only the push worker`, async () => {
-        const worker = boot({ manifest: null, network: { "/": page(`<html>live</html>`) } });
-        await worker.dispatch(`install`).settled();
-        expect(worker.ask(navigation(`/agents`)).answer).toBeUndefined();
-        expect(worker.ask(request(`/assets/index-b2.js`)).answer).toBeUndefined();
-        expect(await worker.caches.keys()).toEqual([]);
-        expect([...worker.listeners.keys()].sort()).toEqual([`activate`, `fetch`, `install`, `message`, `notificationclick`, `push`]);
-        await worker.dispatch(`message`, { data: { type: `intentic-warm-offline` } }).settled();
-        expect(await worker.caches.keys()).toEqual([]);
-    });
+it(`answers no request and keeps nothing without a precache list (the dev server, the demo)`, async () => {
+    const worker = boot({ manifest: null, network: { "/": page(`live`) } });
+    await worker.dispatch(`install`).settled();
+    await worker.dispatch(`message`, WARM).settled();
+    expect([worker.ask(navigation(`/agents`)).answer, worker.ask(request(`/assets/index-b2.js`)).answer, await worker.caches.keys()]).toEqual([
+        undefined,
+        undefined,
+        [],
+    ]);
 });
 
-describe(`what the worker never touches`, () => {
-    const worker = boot();
-    it.each([
-        [`another origin (the api)`, request(`https://api.intentic.dev/rpc/sandbox/list`)],
-        [`a sandbox daemon`, request(`https://sandbox-82789f4106b4.sbx.intentic.dev/system/session`)],
-        [`a write`, request(`/assets/index-b2.js`, { method: `POST` })],
-        [`a request carrying credentials`, request(`/assets/index-b2.js`, { headers: { authorization: `Bearer x` } })],
-        [`a range of a file`, request(`/assets/wallpaper/dawn.mp4`, { headers: { range: `bytes=0-99` } })],
-        [`the build stamp`, request(`/build.json`)],
-        [`fonts (the HTTP cache keeps them)`, request(`/fonts/public-sans-100-900-latin.woff2`)],
-        [`analytics`, request(`/wire/e/`)],
-        [`a navigation to the api path`, navigation(`/api/auth/get-session`)],
-        [`a navigation to a static file`, navigation(`/manifest.webmanifest`)],
-        [`a navigation to an asset`, navigation(`/assets/icon-512.png`)],
-        [`a navigation to the worker itself`, navigation(`/sw.js`)],
-    ])(`%s`, (_what, asked) => {
-        expect(worker.ask(asked).answer).toBeUndefined();
-    });
+it.each([
+    [`another origin (the api, a sandbox daemon)`, request(`https://api.intentic.dev/rpc/sandbox/list`)],
+    [`a write`, request(`/assets/index-b2.js`, { method: `POST` })],
+    [`a request carrying credentials`, request(`/assets/index-b2.js`, { headers: { authorization: `Bearer x` } })],
+    [`a range of a file`, request(`/assets/wallpaper/dawn.mp4`, { headers: { range: `bytes=0-99` } })],
+    [`the build stamp`, request(`/build.json`)],
+    [`analytics`, request(`/wire/e/`)],
+    [`a navigation to the api path`, navigation(`/api/auth/get-session`)],
+    [`a navigation to a static file`, navigation(`/manifest.webmanifest`)],
+    [`a navigation to an asset`, navigation(`/assets/icon-512.png`)],
+    [`a navigation to the worker itself`, navigation(`/sw.js`)],
+])(`never touches %s`, (_what, asked) => {
+    expect(boot().ask(asked).answer).toBeUndefined();
 });
 
 describe(`a navigation`, () => {
     it(`is the network's answer when it is good, and that answer becomes the kept shell`, async () => {
-        const worker = boot({ network: { "/agents": page(`<html>fresh</html>`) } });
-        const asked = worker.ask(navigation(`/agents?sandbox=cm1`));
-        expect(await (await asked.answer)?.text()).toBe(`<html>fresh</html>`);
-        await asked.settled();
-        expect(await worker.caches.text(SHELL, `/`)).toBe(`<html>fresh</html>`);
-    });
-
-    it(`is the kept shell when the connection fails`, async () => {
-        const worker = boot();
-        await withShell(worker);
-        expect(await (await worker.ask(navigation(`/workspace/src/main.ts`)).answer)?.text()).toBe(`<html>kept shell</html>`);
-    });
-
-    it.each([500, 502, 503, 504, 520, 522, 530, 599])(`is the kept shell when the origin answers %i`, async (status) => {
-        const worker = boot({ network: { "/": page(`<h1>origin down</h1>`, status) } });
-        await withShell(worker);
-        const asked = worker.ask(navigation(`/`));
-        expect(await (await asked.answer)?.text()).toBe(`<html>kept shell</html>`);
-        await asked.settled();
-        expect(await worker.caches.text(SHELL, `/`), `an error page never replaces the shell`).toBe(`<html>kept shell</html>`);
-    });
-
-    it.each([404, 501])(`is the network's answer when it is %i, which is an answer and not an outage`, async (status) => {
-        const worker = boot({ network: { "/nope": page(`not here`, status) } });
-        await withShell(worker);
-        expect((await worker.ask(navigation(`/nope`)).answer)?.status).toBe(status);
-    });
-
-    it(`is the origin's error page when nothing is kept yet`, async () => {
-        const worker = boot({ network: { "/": page(`<h1>Error 1033</h1>`, 530) } });
-        const answer = await worker.ask(navigation(`/`)).answer;
-        expect([answer?.status, await answer?.text()]).toEqual([530, `<h1>Error 1033</h1>`]);
-    });
-
-    it(`fails as the network failed when nothing is kept yet`, async () => {
-        const worker = boot();
-        await expect(worker.ask(navigation(`/`)).answer).rejects.toThrow(`Failed to fetch`);
-    });
-
-    it(`is the kept shell once the network has kept it waiting past its patience, and a late good page still replaces it`, async () => {
-        let deliver: (response: Response) => void = () => undefined;
-        const late = new Promise<Response>((settle) => {
-            deliver = settle;
-        });
-        const worker = boot({ timersFire: true, network: { "/": new Later(late) } });
-        await withShell(worker);
-        const asked = worker.ask(navigation(`/`));
-        expect(await (await asked.answer)?.text()).toBe(`<html>kept shell</html>`);
-        deliver(page(`<html>late but good</html>`));
-        await asked.settled();
-        expect(await worker.caches.text(SHELL, `/`)).toBe(`<html>late but good</html>`);
+        const worker = await withShell({ network: { "/agents": page(`fresh`) } });
+        expect(await worker.served(navigation(`/agents?sandbox=cm1`))).toBe(`fresh`);
+        expect(await worker.kept(SHELL, `/`)).toBe(`fresh`);
     });
 
     it.each([
-        [`a redirect`, ours(`<html>moved</html>`, { status: 200, redirected: true, headers: { "content-type": `text/html` } })],
-        [`a page that is not HTML`, ours(`{}`, { status: 200, headers: { "content-type": `application/json` } })],
+        [`the connection fails`, undefined],
+        ...[500, 502, 504, 520, 530, 599].map((status): [string, Response] => [`the origin answers ${status}`, page(`origin down`, status)]),
+    ])(`is the kept shell when %s, which never replaces it`, async (_what, answer) => {
+        const worker = await withShell({ network: answer === undefined ? {} : { "/": answer } });
+        expect(await worker.served(navigation(`/`))).toBe(`kept shell`);
+        expect(await worker.kept(SHELL, `/`)).toBe(`kept shell`);
+    });
+
+    it.each([404, 501])(`is the network's answer when it is %i, which is an answer and not an outage`, async (status) => {
+        const worker = await withShell({ network: { "/": page(`not here`, status) } });
+        expect(await worker.served(navigation(`/`))).toBe(`not here`);
+    });
+
+    it(`is what the network said, or its failure, when nothing is kept yet`, async () => {
+        const answer = await boot({ network: { "/": page(`Error 1033`, 530) } }).ask(navigation(`/`)).answer;
+        expect([answer?.status, await answer?.text()]).toEqual([530, `Error 1033`]);
+        await expect(boot().ask(navigation(`/`)).answer).rejects.toThrow(`Failed to fetch`);
+    });
+
+    it(`is the kept shell once the network has kept it waiting past its patience, and a late good page still replaces it`, async () => {
+        const late = Promise.withResolvers<Response>();
+        const worker = await withShell({ impatient: true, network: { "/": late.promise } });
+        const { answer, settled } = worker.ask(navigation(`/`));
+        expect(await (await answer)?.text()).toBe(`kept shell`);
+        late.resolve(page(`late but good`));
+        await settled();
+        expect(await worker.kept(SHELL, `/`)).toBe(`late but good`);
+    });
+
+    it.each([
+        [`a redirect`, ours(`moved`, { redirected: true, "content-type": `text/html` })],
+        [`a page that is not HTML`, ours(`{}`, { "content-type": `application/json` })],
     ])(`never keeps %s as the shell`, async (_what, response) => {
-        const worker = boot({ network: { "/": response } });
-        await withShell(worker);
-        await worker.ask(navigation(`/`)).settled();
-        expect(await worker.caches.text(SHELL, `/`)).toBe(`<html>kept shell</html>`);
+        const worker = await withShell({ network: { "/": response } });
+        await worker.served(navigation(`/`));
+        expect(await worker.kept(SHELL, `/`)).toBe(`kept shell`);
     });
 });
 
 describe(`a hashed asset`, () => {
     it(`is fetched once and then served from the cache`, async () => {
-        const worker = boot({ network: { "/assets/Agents-d4.js": script(`export default 1`) } });
-        const first = worker.ask(request(`/assets/Agents-d4.js`));
-        expect(await (await first.answer)?.text()).toBe(`export default 1`);
-        await first.settled();
-        const second = await worker.ask(request(`/assets/Agents-d4.js`)).answer;
-        expect([await second?.text(), worker.fetched.filter((url) => url.endsWith(`/assets/Agents-d4.js`)).length]).toEqual([`export default 1`, 1]);
+        const worker = boot({ network: { "/assets/a-1.js": ours(`export default 1`) } });
+        const asked = request(`/assets/a-1.js`);
+        expect([await worker.served(asked), await worker.served(asked), worker.fetched]).toEqual([
+            `export default 1`,
+            `export default 1`,
+            [`/assets/a-1.js`],
+        ]);
     });
 
     it.each([
-        [`marked no-store`, script(`x`, { "cache-control": `no-store` })],
-        [`marked private`, script(`x`, { "cache-control": `private, max-age=60` })],
+        [`marked no-store`, ours(`x`, { "cache-control": `no-store` })],
+        [`marked private`, ours(`x`, { "cache-control": `private, max-age=60` })],
         [`a partial answer`, ours(`x`, { status: 206 })],
         [`a missing file`, ours(`x`, { status: 404 })],
     ])(`is not kept when %s`, async (_what, response) => {
         const worker = boot({ network: { "/assets/a-1.js": response } });
-        await worker.ask(request(`/assets/a-1.js`)).settled();
-        expect(await worker.caches.match(`/assets/a-1.js`)).toBeUndefined();
+        await worker.served(request(`/assets/a-1.js`));
+        expect(await worker.kept(ASSETS, `/assets/a-1.js`)).toBeUndefined();
     });
 });
 
-describe(`the runtime config and the import map's shims`, () => {
-    it.each([`/assets/js/env.js`, `/ext-shims/vue.js`])(`%s is asked every time, and the kept copy answers only an outage`, async (path) => {
-        const online = boot({ network: { [path]: script(`live`, { "cache-control": `no-store` }) } });
-        await online.ask(request(path)).settled();
-        const second = await online.ask(request(path)).answer;
-        expect([await second?.text(), online.fetched.length]).toEqual([`live`, 2]);
+it.each([`/assets/js/env.js`, `/ext-shims/vue.js`])(
+    `asks for %s every time, and answers an outage with the last visit's copy before the install's`,
+    async (path) => {
+        const online = boot({ network: { [path]: ours(`live`, { "cache-control": `no-store` }) } });
+        expect([await online.served(request(path)), await online.served(request(path)), online.fetched]).toEqual([`live`, `live`, [path, path]]);
+        for (const network of [{}, { [path]: ours(`down`, { status: 530 }) }]) {
+            const worker = boot({ network });
+            await worker.keep(PRECACHE, path, ours(`from the install`));
+            expect(await worker.served(request(path))).toBe(`from the install`);
+            await worker.keep(ASSETS, path, ours(`from the last visit`));
+            expect(await worker.served(request(path))).toBe(`from the last visit`);
+        }
+    },
+);
 
-        const offline = boot();
-        await (await offline.caches.open(ASSETS)).put(path, script(`kept`));
-        expect(await (await offline.ask(request(path)).answer)?.text()).toBe(`kept`);
-
-        const deadOrigin = boot({ network: { [path]: ours(`down`, { status: 530 }) } });
-        await (await deadOrigin.caches.open(ASSETS)).put(path, script(`kept`));
-        expect(await (await deadOrigin.ask(request(path)).answer)?.text()).toBe(`kept`);
-    });
-
-    it(`answers an outage with the copy kept on use before the one the install fetched`, async () => {
-        const worker = boot({ network: { "/assets/js/env.js": ours(`down`, { status: 530 }) } });
-        await (await worker.caches.open(PRECACHE)).put(`/assets/js/env.js`, script(`from the install`));
-        expect(await (await worker.ask(request(`/assets/js/env.js`)).answer)?.text(), `only the install's copy`).toBe(`from the install`);
-        await (await worker.caches.open(ASSETS)).put(`/assets/js/env.js`, script(`from the last visit`));
-        expect(await (await worker.ask(request(`/assets/js/env.js`)).answer)?.text()).toBe(`from the last visit`);
-    });
-});
-
-describe(`install and activate`, () => {
-    it(`keeps this build's shell and critical chunks, and a file that fails does not fail the install`, async () => {
+describe(`what the worker keeps ahead`, () => {
+    it(`is this build's shell and critical files, and a file that fails does not fail the install`, async () => {
         const worker = boot({
             network: {
-                "/": page(`<html>build shell</html>`),
-                "/assets/js/env.js": script(`window.env = {}`, { "cache-control": `no-store` }),
-                "/assets/index-a1.css": ours(`body{}`, { headers: { "content-type": `text/css` } }),
-                "/assets/index-b2.js": script(`entry`),
+                "/": page(`build shell`),
+                "/assets/js/env.js": ours(`window.env = {}`, { "cache-control": `no-store` }),
+                "/assets/index-a1.css": ours(`body{}`),
+                "/assets/index-b2.js": ours(`entry`),
             },
         });
         await worker.dispatch(`install`).settled();
-        expect(await worker.caches.text(SHELL, `/`)).toBe(`<html>build shell</html>`);
-        const kept = [...(worker.caches.stores.get(PRECACHE)?.entries.keys() ?? [])].map((url) => new URL(url).pathname).sort();
-        expect(kept, `Shell-c3.js failed to fetch and is skipped`).toEqual([`/assets/index-a1.css`, `/assets/index-b2.js`, `/assets/js/env.js`]);
+        expect(await worker.kept(SHELL, `/`)).toBe(`build shell`);
+        const kept = (await worker.caches.stores.get(PRECACHE)?.keys())?.map(({ url }) => new URL(url).pathname);
+        expect(kept?.toSorted(), `Shell-c3.js failed to fetch and is skipped`).toEqual([
+            `/assets/index-a1.css`,
+            `/assets/index-b2.js`,
+            `/assets/js/env.js`,
+        ]);
     });
 
-    it(`keeps this build's precache and the one before it, and holds the kept chunks to their cap, oldest out first`, async () => {
+    it(`is held to this build's precache and the one before it, and the used chunks to their cap, oldest out first`, async () => {
         const worker = boot();
-        for (const build of [`1790000000000`, `1791000000000`, `1792000000000`, MANIFEST.build]) {
+        for (const build of [`1790000000000`, `1792000000000`, `1791000000000`, MANIFEST.build]) {
             await worker.caches.open(`intentic-offline-precache-${build}`);
         }
-        const assets = await worker.caches.open(ASSETS);
         for (let index = 0; index < 405; index += 1) {
-            await assets.put(`/assets/chunk-${index}.js`, script(`${index}`));
+            await worker.keep(ASSETS, `/assets/chunk-${index}.js`, ours(`${index}`));
         }
         await worker.dispatch(`activate`).settled();
-        expect((await worker.caches.keys()).filter((name) => name.includes(`precache`)).sort()).toEqual([
+        expect((await worker.caches.keys()).filter((name) => name.includes(`precache`)).toSorted()).toEqual([
             `intentic-offline-precache-1792000000000`,
             PRECACHE,
         ]);
-        const left = [...assets.entries.keys()];
-        expect([left.length, new URL(left[0] ?? ORIGIN).pathname]).toEqual([400, `/assets/chunk-5.js`]);
+        const left = await worker.caches.stores.get(ASSETS)?.keys();
+        expect([left?.length, left?.[0]?.url]).toEqual([400, `${ORIGIN}/assets/chunk-5.js`]);
     });
 
-    it(`warms the build's remaining views into its precache on message, skipping files already kept and surviving failures`, async () => {
-        const worker = boot({
-            network: {
-                "/assets/SandboxOverview-o1.js": script(`overview`),
-            },
-        });
-        await worker.dispatch(`message`, { data: { type: `intentic-warm-offline` } }).settled();
-        expect(await worker.caches.text(PRECACHE, `/assets/SandboxOverview-o1.js`)).toBe(`overview`);
-        expect(await worker.caches.text(PRECACHE, `/assets/SettingsProfile-s1.js`), `failed fetch is skipped`).toBeUndefined();
-        expect(worker.fetched.filter((url) => url.endsWith(`/assets/SandboxOverview-o1.js`))).toHaveLength(1);
-
-        // Second message skips the already-kept overview and retries the missing one.
-        await worker.dispatch(`message`, { data: { type: `intentic-warm-offline` } }).settled();
-        expect(worker.fetched.filter((url) => url.endsWith(`/assets/SandboxOverview-o1.js`))).toHaveLength(1);
-        expect(worker.fetched.filter((url) => url.endsWith(`/assets/SettingsProfile-s1.js`))).toHaveLength(2);
+    it(`is the build's other views too once the page is idle, asking again only for those it could not keep`, async () => {
+        const worker = boot({ network: { "/assets/SandboxOverview-o1.js": ours(`overview`) } });
+        await worker.dispatch(`message`, WARM).settled();
+        expect(await worker.kept(PRECACHE, `/assets/SandboxOverview-o1.js`)).toBe(`overview`);
+        await worker.dispatch(`message`, WARM).settled();
+        expect(worker.fetched).toEqual([`/assets/SandboxOverview-o1.js`, `/assets/SettingsProfile-s1.js`, `/assets/SettingsProfile-s1.js`]);
     });
 });

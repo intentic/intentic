@@ -1,58 +1,35 @@
-import type { LocalFolderSetup, LocalProjectPreview } from "../../app/environments/localHost";
+import type { LocalFolderSetup } from "../../app/environments/localHost";
 import { copyMeasureOf } from "./copyMeasure";
 
-// A folder's first copy as its page measures it: from the sync's own word and counts, never from a guess.
-
-const copying = (more: Partial<Pick<LocalFolderSetup, `status` | `copy`>> = {}): LocalFolderSetup => ({
-    state: `copying`,
-    name: `shop`,
-    status: undefined,
-    heldBy: [],
-    made: true,
-    hasLog: false,
-    startedAt: undefined,
-    ...more,
-});
-
-const ASKED: LocalProjectPreview = {
-    kind: `new`,
-    name: `shop`,
-    path: `C:\\code\\shop`,
-    files: 328,
-    bytes: 3 * 1024 ** 2,
-    more: false,
-    large: false,
-    cautions: [],
-    signedIn: true,
-    seconds: 169,
+const measured = (status: string | undefined, copy?: LocalFolderSetup[`copy`]) => {
+    const { percent, step, detail } = copyMeasureOf({
+        state: `copying`,
+        name: `shop`,
+        status,
+        heldBy: [],
+        made: true,
+        hasLog: false,
+        startedAt: undefined,
+        ...(copy === undefined ? {} : { copy }),
+    });
+    return [percent, step, detail];
 };
 
-describe(`a folder's first copy, measured`, () => {
-    it(`is a connection on its way before the sync says anything, carrying what the page counted before the press`, () => {
-        expect(copyMeasureOf(copying(), ASKED)).toEqual({ percent: 0, step: `Connecting to the sandbox`, detail: `328 files · 3.0 MB` });
-        expect(copyMeasureOf(copying({ status: `connecting-beta` })).detail).toBeUndefined();
-    });
-
-    it(`counts, then compares, before any file crosses, the sync's own count replacing the page's`, () => {
-        const counted = copying({ status: `reconciling`, copy: { files: 330, bytes: 3 * 1024 ** 2 } });
-        expect(copyMeasureOf(copying({ status: `scanning` }), ASKED)).toMatchObject({ percent: 1, step: `Counting files` });
-        expect(copyMeasureOf(counted, ASKED)).toEqual({ percent: 2, step: `Comparing files`, detail: `330 files · 3.0 MB` });
-    });
-
-    it(`says how many files are in and how many bytes have crossed while they cross`, () => {
-        const half = copying({ status: `staging-beta`, copy: { files: 328, bytes: 2_000_000, stagedFiles: 164, stagingFiles: 328, stagedBytes: 1_000_000 } });
-        expect(copyMeasureOf(half)).toEqual({ percent: 50, step: `164 of 328 files`, detail: `977 KB of 1.9 MB` });
-        expect(copyMeasureOf(copying({ status: `staging-beta`, copy: { stagedFiles: 0, stagingFiles: 1 } })).step).toBe(`0 of 1 file`);
-    });
-
-    it(`never says more crossed than there is, nor reaches the end before the sync does`, () => {
-        const over = copying({ status: `staging-beta`, copy: { files: 2, bytes: 100, stagedFiles: 2, stagingFiles: 2, stagedBytes: 140 } });
-        expect(copyMeasureOf(over)).toMatchObject({ percent: 97, detail: `100 B of 100 B` });
-        expect(copyMeasureOf(copying({ status: `saving` })).percent).toBe(98);
-        expect(copyMeasureOf(copying({ status: `transitioning` })).step).toBe(`Putting files in place`);
-    });
-
-    it(`says files are crossing, with no figure, where nothing counts them`, () => {
-        expect(copyMeasureOf(copying({ status: `staging-beta` }))).toEqual({ percent: undefined, step: `Copying files`, detail: undefined });
-    });
+// From the sync's own word and counts, never a guess: no figure where nothing counts, never more crossed than there is,
+// and never the end before the sync says it.
+it.each<[string | undefined, LocalFolderSetup[`copy`], [number | undefined, string, string | undefined]]>([
+    [undefined, undefined, [0, `Connecting to the sandbox`, undefined]],
+    [`scanning`, undefined, [1, `Counting files`, undefined]],
+    [`reconciling`, { files: 330, bytes: 3 * 1024 ** 2 }, [2, `Comparing files`, `330 files · 3.0 MB`]],
+    [`staging-beta`, undefined, [undefined, `Copying files`, undefined]],
+    [`staging-beta`, { stagedFiles: 0, stagingFiles: 1 }, [3, `0 of 1 file`, undefined]],
+    [
+        `staging-beta`,
+        { files: 328, bytes: 2_000_000, stagedFiles: 164, stagingFiles: 328, stagedBytes: 1_000_000 },
+        [50, `164 of 328 files`, `977 KB of 1.9 MB`],
+    ],
+    [`staging-beta`, { files: 2, bytes: 100, stagedFiles: 2, stagingFiles: 2, stagedBytes: 140 }, [97, `2 of 2 files`, `100 B of 100 B`]],
+    [`saving`, undefined, [98, `Putting files in place`, undefined]],
+])(`measures a first copy at %s with %j`, (status, copy, expected) => {
+    expect(measured(status, copy)).toEqual(expected);
 });

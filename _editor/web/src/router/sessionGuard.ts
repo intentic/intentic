@@ -1,3 +1,4 @@
+import { withTimeout } from "@intentic/base/async";
 import type { User } from "@intentic/api-contract";
 import { topPath } from "@intentic/sandbox-contract/app-routes";
 import type { RouteLocationNormalized, RouteLocationRaw } from "vue-router";
@@ -22,9 +23,6 @@ type Resolved = { readonly user: User } | { readonly redirect: RouteLocationRaw;
 // check keeps running, and the screen's own retry collects whatever it answers.
 const SESSION_BUDGET_MS = 10_000;
 
-const withinBudget = <T>(work: Promise<T>, budgetMs: number): Promise<T> =>
-    Promise.race([work, new Promise<T>((_resolve, reject) => setTimeout(() => reject(new Error(`the platform did not answer in time`)), budgetMs))]);
-
 // Which remembered sandbox an automatic entry opens for this address: the one a sandbox's own address names (`/open?url=`),
 // and only that one, since an address this device does not remember is the outage screen's to offer; else the one this
 // window had open.
@@ -46,7 +44,7 @@ export const resolveUser = async (to: RouteLocationNormalized): Promise<Resolved
     let current = user.value;
     if (current === null) {
         try {
-            current = await withinBudget(refresh(), SESSION_BUDGET_MS);
+            current = await withTimeout(refresh(), SESSION_BUDGET_MS);
         } catch {
             // A check that hung past the budget told the platform's health nothing yet; one that failed already did
             // (useAuth.ts reports every answer), and a refusal it answered stays the platform answering.

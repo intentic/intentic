@@ -9,23 +9,31 @@ import { t } from "../i18n.js";
 const SERVICES: Readonly<Record<string, string>> = { github: `GitHub`, gitlab: `GitLab`, mail: `Mail`, slack: `Slack`, discord: `Discord`, telegram: `Telegram`, whatsapp: `WhatsApp`, webchat: `Visitor chat`, s2s: `Messages` };
 const serviceName = (service: string): string => SERVICES[service] ?? service;
 
-/** Who is blocked: the account, the address, or everybody new on a service. */
+// A block's parameters as names people know them by: whom it names, and the places it holds in.
+const split = (block: Pick<BlockView, `all`>) => {
+    const { place = [], one = [] } = Object.groupBy(block.all, ({ size }) => (size === `place` ? `place` : `one`));
+    return { who: one, places: place };
+};
+const nameOf = ({ shown, value }: BlockView[`all`][number]): string => shown ?? value;
+
+/** Who is blocked: the account, the address, a whole place, or everybody new on a service. */
 export const whoOf = (block: Pick<BlockView, `all` | `newcomers`>): string => {
     if (block.newcomers !== undefined) {
         return t(`blocked.newcomers`, { service: serviceName(block.newcomers.service) });
     }
-    const [first, ...rest] = [...block.all.filter(({ size }) => size !== `place`), ...block.all.filter(({ size }) => size === `place`)];
-    return first === undefined ? `` : [first, ...rest.filter(({ size }) => size !== `place`)].map(({ shown, value }) => shown ?? value).join(` + `);
+    const { who, places } = split(block);
+    return (who.length > 0 ? who : places.slice(0, 1)).map(nameOf).join(` + `);
 };
 
 /** What the name is, and the place the block holds in when it holds in one alone. */
 export const whatOf = (block: Pick<BlockView, `all`>): string => {
-    const [first] = [...block.all.filter(({ size }) => size !== `place`), ...block.all];
-    const places = block.all.filter((parameter) => parameter.size === `place` && parameter !== first).map(({ shown, value }) => shown ?? value);
+    const { who, places } = split(block);
+    const [first = places[0]] = who;
     if (first === undefined) {
         return ``;
     }
-    return places.length === 0 ? first.what : t(`blocked.within`, { what: first.what, place: places.join(`, `) });
+    const within = who.length > 0 ? places : places.slice(1);
+    return within.length === 0 ? first.what : t(`blocked.within`, { what: first.what, place: within.map(nameOf).join(`, `) });
 };
 
 /** The page's filter, read over what the row shows. */

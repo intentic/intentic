@@ -60,7 +60,7 @@ export const sectionPageOf = (address: string): SectionPage | undefined => {
 };
 
 /** The choice kept on this device, or nothing for anything that is not one (none kept, an unreadable shape, a hand-edited key). */
-export const storedHomeSection = (): HomeSection | undefined => {
+const storedHomeSection = (): HomeSection | undefined => {
     const stored = storedJson(KEY, z.union([STORED, STORED_ADDRESS]));
     if (stored === undefined) {
         return undefined;

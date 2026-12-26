@@ -1,17 +1,15 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { ApprovedAction } from "@intentic/extension-api";
+import { EnvelopesPageSchema } from "@intentic/network-protocol";
 import { z } from "zod";
 import { testIdentity } from "../server/identity.testing.js";
 import type { ApprovalItem } from "../server/publisher.js";
 import { NetworkStore } from "../server/store.js";
 import type { Source } from "../wire.js";
 import type { Holder } from "./authors.js";
-import type { Host } from "./fake-door.testing.js";
+import { fakeInternet, type Host, type Override } from "./fake-door.testing.js";
 import { followAuthor, type FollowRead } from "./follow/follow.js";
 import { FollowStore } from "./follow/follow-store.js";
-import type { NodeNet } from "./node-net.js";
+import type { PeerNet } from "../peers/net.js";
 import { createNode, type Node } from "./node.js";
 import { nodeSettingsOf } from "./policy.js";
 import type { Filed } from "./publishing.js";
@@ -21,13 +19,6 @@ import type { Filed } from "./publishing.js";
 
 export const clock = { at: Date.parse(`2026-12-05T09:00:00Z`) };
 const now = (): number => (clock.at += 1000);
-
-const dirs: string[] = [];
-export const cleanUp = (): void => {
-    for (const dir of dirs.splice(0)) {
-        rmSync(dir, { recursive: true, force: true });
-    }
-};
 
 export interface Sandbox {
     readonly host: string;
@@ -43,11 +34,15 @@ export interface Sandbox {
 
 // A sandbox at `host`, its doors answering on the fake internet. Deliveries and announcements ask 8 bits of work, so a
 // suite stays quick. With `recovery`, its identity publishes a recovery key it can `recover` with (testIdentity).
-export const sandboxAt = (host: string, hosts: Map<string, Host>, net: NodeNet, settings: Record<string, string | boolean> = {}, options: { readonly recovery?: boolean } = {}): Sandbox => {
+export const sandboxAt = (
+    host: string,
+    hosts: Map<string, Host>,
+    net: PeerNet,
+    settings: Record<string, string | boolean> = {},
+    options: { readonly recovery?: boolean } = {},
+): Sandbox => {
     const values = { ...settings };
-    const dir = mkdtempSync(join(tmpdir(), `network-v4-`));
-    dirs.push(dir);
-    const store = new NetworkStore(join(dir, `network.sqlite`));
+    const store = new NetworkStore(`:memory:`);
     const identity = testIdentity(host, host.split(`.`)[0], options);
     const filed = new Map<string, ApprovalItem>();
     const logs: string[] = [];
@@ -69,6 +64,34 @@ export const sandboxAt = (host: string, hosts: Map<string, Host>, net: NodeNet, 
     return { host, identity, store, node, follows: new FollowStore(store.db), filed, logs, settings: values };
 };
 
+// A fake internet of its own, and sandboxes set up at hosts on it.
+export const internetOf = () => {
+    const hosts = new Map<string, Host>();
+    const internet = fakeInternet(hosts);
+    return {
+        hosts,
+        internet,
+        net: internet.net,
+        at: (host: string, settings: Record<string, string | boolean> = {}) => sandboxAt(host, hosts, internet.net, settings),
+    };
+};
+
+export const authorOf = (sandbox: Sandbox): string => sandbox.node.self.author() ?? ``;
+// The device key a sandbox signs with now, as it last checked.
+export const signerOf = (sandbox: Sandbox): string => sandbox.node.self.known()?.signer ?? ``;
+
+// A node's own doors, but with one count of its author left out of every page of envelopes it serves.
+export const withholding =
+    (sandbox: Sandbox, n: number): Override =>
+    async (request) => {
+        if (new URL(request.url).pathname !== `/v4/envelopes`) {
+            return undefined;
+        }
+        const answer = await sandbox.node.door(request, { route: `v4/envelopes`, at: Date.now(), proofOfWork: undefined });
+        const page = EnvelopesPageSchema.parse(await answer?.json());
+        return Response.json({ envelopes: page.envelopes.filter((each) => each.head.n !== n) });
+    };
+
 // A person's yes on a filed draft, carried out as the approvals queue hands it over; the envelope it wrote.
 export const approve = async (at: Sandbox, filed: Filed): Promise<string> => {
     if (filed.kind !== `filed`) {
@@ -84,8 +107,21 @@ export const approve = async (at: Sandbox, filed: Filed): Promise<string> => {
 
 // A source of kind `intentic4` the reader follows, and one read of it with the follower.
 export const followIn = (reader: Sandbox, address: string): Source => reader.store.add({ kind: `intentic4`, address, label: address }, clock.at);
-export const readSource = (reader: Sandbox, net: NodeNet, source: Source, extra: readonly Holder[] = []): Promise<FollowRead> =>
-    followAuthor({ store: reader.store, follows: reader.follows, node: reader.node.store, net, extraHolders: () => extra, finder: reader.node.roles.finder, roles: reader.node.roles.roles, now }, source, AbortSignal.timeout(20_000));
+export const readSource = (reader: Sandbox, net: PeerNet, source: Source, extra: readonly Holder[] = []): Promise<FollowRead> =>
+    followAuthor(
+        {
+            store: reader.store,
+            follows: reader.follows,
+            node: reader.node.store,
+            net,
+            extraHolders: () => extra,
+            finder: reader.node.roles.finder,
+            roles: reader.node.roles.roles,
+            now,
+        },
+        source,
+        AbortSignal.timeout(20_000),
+    );
 
 // The feed items a source holds now, with their proofs and originals.
 const ItemRowSchema = z.object({ id: z.string(), nativeId: z.string(), record: z.string(), proof: z.string(), original: z.string().nullable() });

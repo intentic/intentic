@@ -2,7 +2,7 @@
 import { AutomationSchema, type AutomationSummary, type AutomationTemplate } from "@intentic/sandbox-contract/schemas/automations";
 import { Button, Icon, Notice, noticeOf } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
-import type { AvailableSource } from "./catalog";
+import { type AvailableSource, useWatchKinds } from "./catalog";
 import AutomationFields from "./AutomationFields.vue";
 import { useSandboxZone } from "./useAutomations";
 import { useAutomationForm } from "./useAutomationForm";
@@ -31,6 +31,7 @@ const form = useAutomationForm(
     computed(() => props.listenerSources),
     computed(() => props.templates),
     useSandboxZone(),
+    useWatchKinds(),
 );
 form.load(props.automation);
 // The copy the form opened on, which its save is measured against: without its rung, which only a change names.

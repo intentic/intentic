@@ -1,13 +1,12 @@
 <!-- A new automation, drawn as the open row it will become: its name and note written in its head, then the same document and column of settings an opened automation has, each value changed where it is read. Nothing is sent until Create. -->
 <script setup lang="ts">
-import { AUTOMATION_JOB_SETUP, type Automation, type AutomationSummary, type AutomationTemplate, type Trigger } from "@intentic/sandbox-contract/schemas/automations";
+import { AUTOMATION_JOB_SETUP, type Automation, type AutomationSummary, type AutomationTemplate } from "@intentic/sandbox-contract/schemas/automations";
 import { localZone, zoneLabel } from "@intentic/sandbox-contract/time";
 import {
     Button,
     CopyButton,
     DisclosureRow,
     Icon,
-    type IconName,
     MarkdownDocument,
     Notice,
     noticeOf,
@@ -18,7 +17,7 @@ import {
 } from "@intentic/extension-ui";
 import { computed, nextTick, onMounted, ref } from "vue";
 import AutomationFields from "../AutomationFields.vue";
-import { availableTemplates, type AvailableSource } from "../catalog";
+import { availableTemplates, type AvailableSource, TRIGGER_ICON, useWatchKinds } from "../catalog";
 import ConditionFields from "../fields/ConditionFields.vue";
 import VisitorChatFields from "../fields/VisitorChatFields.vue";
 import { host } from "../host";
@@ -55,6 +54,7 @@ const state = useAutomationForm(
     computed(() => listenerSources),
     computed(() => templates),
     sandboxZone,
+    useWatchKinds(),
 );
 const { form, touched, markTouched, touchAll, valid, build, loadTemplate, isVisitorChat, retireOffered, targetsOffered, startsAgent, effectiveTarget } = state;
 // Who a new automation acts as follows its trigger until the picker is touched: Full access for a plain schedule, No
@@ -120,7 +120,6 @@ const roleShown = computed(() => startsAgent.value || form.condition === `guard`
 
 /* ---- its head ---- */
 
-const TRIGGER_ICON = { schedule: `clock`, once: `pin`, event: `bolt`, listener: `wifi`, workspace: `eye` } as const satisfies Record<Trigger[`kind`], IconName>;
 const nameInput = ref<HTMLInputElement>();
 // Opens on its name: pressing New automation already said what comes next.
 onMounted(() => nameInput.value?.focus({ preventScroll: true }));

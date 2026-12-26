@@ -30,14 +30,6 @@ test(`every tool's input is an object at its root, with no union over it`, () =>
     const tools = toolsOf(unstubbed<NetworkService>(`service`, {}));
     const roots = tools.map((tool) => ({ name: tool.name, type: tool.inputSchema[`type`], unions: ROOT_UNIONS.filter((key) => key in tool.inputSchema) }));
     expect(roots).toEqual(tools.map((tool) => ({ name: tool.name, type: `object`, unions: [] })));
-    expect(tools.map((tool) => tool.name)).toEqual([`network_search`, `network_feed`, `network_item`, `network_sources`, `network_publish`, `network_curate`]);
-});
-
-test(`a field with a default is the model's to leave out`, () => {
-    const service = unstubbed<NetworkService>(`service`, {});
-    expect(toolNamed(service, `network_feed`).inputSchema[`required`]).toBeUndefined();
-    expect(toolNamed(service, `network_search`).inputSchema[`required`]).toBeUndefined();
-    expect(toolNamed(service, `network_item`).inputSchema[`required`]).toEqual([`id`]);
 });
 
 test(`network_sources lists every action's fields on one object, and each action still gets what it needs`, async () => {

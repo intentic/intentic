@@ -106,7 +106,7 @@ const reportOf = (slug: string | undefined, raw: RawReport): DoctorReport => ({
 const entryReport = (entry: DoctorEntry): DoctorReport => (`report` in entry ? reportOf(entry.slug, entry.report) : reportOf(undefined, entry));
 
 /** Every sandbox's report in what `ic sandbox doctor --json` printed, one per sandbox (the last word on each); none read. */
-export const doctorReports = (raw: string): readonly DoctorReport[] | undefined => {
+const doctorReports = (raw: string): readonly DoctorReport[] | undefined => {
     const bySlug = new Map<string, DoctorReport>();
     for (const document of documentsOf(raw, DoctorDocumentSchema)) {
         const entries = Array.isArray(document) ? document.filter((entry) => entry !== undefined) : [document];
@@ -118,7 +118,7 @@ export const doctorReports = (raw: string): readonly DoctorReport[] | undefined 
 };
 
 /** What `ic engine status --json` printed, read; undefined for anything else. */
-export const engineReport = (raw: string): EngineReport | undefined => {
+const engineReport = (raw: string): EngineReport | undefined => {
     const found = documentsOf(raw, EngineSchema)[0];
     return found === undefined
         ? undefined

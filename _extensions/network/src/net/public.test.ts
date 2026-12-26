@@ -1,39 +1,53 @@
 import type { LookupAddress } from "node:dns";
 import { createServer, type Server } from "node:http";
 import { z } from "zod";
-import { createGuardedGet, createPublicFetch, hostProblem, privateAddress, publicLookup, txtOf } from "./public.js";
+import { createGuardedGet, createPublicFetch, hostProblem, publicLookup, txtOf } from "./public.js";
 
 const publicHost = async (): Promise<undefined> => undefined;
 
 describe(`the public-host guard`, () => {
-    it(`tells private and public addresses apart`, () => {
-        for (const address of [`127.0.0.1`, `10.1.2.3`, `172.16.0.1`, `192.168.1.1`, `169.254.169.254`, `100.64.0.1`, `0.0.0.0`, `224.0.0.1`, `::1`, `fd00::1`, `fe80::1`, `::ffff:127.0.0.1`]) {
-            expect(privateAddress(address)).toBe(true);
-        }
-        for (const address of [`1.1.1.1`, `8.8.8.8`, `172.32.0.1`, `100.128.0.1`, `2606:4700::1111`, `::ffff:1.1.1.1`, `198.20.0.1`, `192.0.1.1`]) {
-            expect(privateAddress(address)).toBe(false);
-        }
-    });
+    const resolvesTo = (address: string): Promise<boolean> =>
+        new Promise((resolve) => {
+            publicLookup(async () => [{ address, family: address.includes(`:`) ? 6 : 4 }])(`example.com`, { all: true }, (error) =>
+                resolve(error === null),
+            );
+        });
 
-    it(`refuses the special-purpose ranges that carry or reach a private address`, () => {
-        const special = [
-            `64:ff9b::7f00:1`, // NAT64 of 127.0.0.1
-            `64:ff9b:1::a00:1`,
-            `febf::1`, // the far end of fe80::/10
-            `fec0::1`, // site-local
-            `198.18.0.1`,
-            `198.19.255.255`, // benchmarking, 198.18.0.0/15
-            `192.0.0.8`, // IETF protocol assignments
-            `::ffff:a00:1`, // 10.0.0.1, mapped in hex
-            `::127.0.0.1`, // IPv4-compatible
-            `2002:7f00:1::1`, // 6to4 of 127.0.0.1
-            `2001:0:4136:e378::1`, // Teredo
-            `ff02::1`,
-            `not an address`,
-        ];
-        for (const address of special) {
-            expect({ address, private: privateAddress(address) }).toEqual({ address, private: true });
-        }
+    it.each([`1.1.1.1`, `8.8.8.8`, `172.32.0.1`, `100.128.0.1`, `2606:4700::1111`, `::ffff:1.1.1.1`, `198.20.0.1`, `192.0.1.1`])(
+        `lets a name that resolves to %s be connected to`,
+        async (address) => {
+            expect(await resolvesTo(address)).toBe(true);
+        },
+    );
+
+    it.each([
+        `127.0.0.1`,
+        `10.1.2.3`,
+        `172.16.0.1`,
+        `192.168.1.1`,
+        `169.254.169.254`,
+        `100.64.0.1`,
+        `0.0.0.0`,
+        `224.0.0.1`,
+        `::1`,
+        `fd00::1`,
+        `fe80::1`,
+        `::ffff:127.0.0.1`,
+        `64:ff9b::7f00:1`, // NAT64 of 127.0.0.1
+        `64:ff9b:1::a00:1`,
+        `febf::1`, // the far end of fe80::/10
+        `fec0::1`, // site-local
+        `198.18.0.1`,
+        `198.19.255.255`, // benchmarking, 198.18.0.0/15
+        `192.0.0.8`, // IETF protocol assignments
+        `::ffff:a00:1`, // 10.0.0.1, mapped in hex
+        `::127.0.0.1`, // IPv4-compatible
+        `2002:7f00:1::1`, // 6to4 of 127.0.0.1
+        `2001:0:4136:e378::1`, // Teredo
+        `ff02::1`,
+        `not an address`,
+    ])(`refuses a name that resolves to %s, which is or reaches a private address`, async (address) => {
+        expect(await resolvesTo(address)).toBe(false);
     });
 
     it(`refuses local names and private literals without looking anything up`, async () => {
@@ -76,21 +90,24 @@ describe(`the public-host guard`, () => {
         await expect(open(`https://example.com/`, { accept: `*/*`, limit: 10 })).rejects.toThrow(`size limit`);
     });
 
-    it(`keeps a gap between two reads of one host`, async () => {
-        const times: number[] = [];
+    it(`holds a second read of one host for the gap, and lets go of it when its reader stops`, async () => {
+        const read: string[] = [];
         const get = createGuardedGet({
-            fetcher: async () => {
-                times.push(Date.now());
+            fetcher: async (url) => {
+                read.push(url);
                 return new Response(``);
             },
             hostCheck: publicHost,
-            gapMs: 80,
+            gapMs: 60_000,
         });
-        await get(`https://a.example.com/1`, { accept: `*/*`, limit: 10 });
-        await get(`https://a.example.com/2`, { accept: `*/*`, limit: 10 });
-        await get(`https://b.example.com/1`, { accept: `*/*`, limit: 10 });
-        expect((times[1] ?? 0) - (times[0] ?? 0)).toBeGreaterThanOrEqual(70);
-        expect((times[2] ?? 0) - (times[1] ?? 0)).toBeLessThan(70);
+        const request = { accept: `*/*`, limit: 10 };
+        await get(`https://a.example.com/1`, request);
+        const reader = new AbortController();
+        const second = get(`https://a.example.com/2`, { ...request, signal: reader.signal });
+        await get(`https://b.example.com/1`, request);
+        reader.abort();
+        await expect(second).rejects.toThrow();
+        expect(read).toEqual([`https://a.example.com/1`, `https://b.example.com/1`]);
     });
 });
 
@@ -123,15 +140,6 @@ describe(`the public-only transport`, () => {
     });
 
     it(`connects to what its lookup found public, and reads the answer`, async () => {
-        const answers: unknown[] = [];
-        const lookup = publicLookup(resolvingTo(`93.184.216.34`));
-        await new Promise<void>((resolve) =>
-            lookup(`example.com`, { all: true }, (error, addresses) => {
-                answers.push(error, addresses);
-                resolve();
-            }),
-        );
-        expect(answers).toEqual([null, [{ address: `93.184.216.34`, family: 4 }]]);
         // With the dev switch on (local tests), a local address is reached and read through the same transport.
         process.env[`S2S_PRIVATE_HOSTS`] = `1`;
         try {

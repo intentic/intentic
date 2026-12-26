@@ -1,100 +1,41 @@
 import { unstubbed } from "@intentic/testing";
-import type { WorkspaceGraph } from "@intentic/sandbox-contract/schemas/workspace/workspace-graph";
 import { type BackendReader, backendRead } from "./backendRead";
 
 // A refusal the daemon answered, as the host throws it: an error carrying the HTTP status.
-class Answered extends Error {
-    constructor(
-        readonly status: number,
-        message: string,
-    ) {
-        super(message);
-    }
-}
+const answered = (status: number): Error => Object.assign(new Error(`refused`), { status });
+const undeclared = new Error(`extension "intentic.repo-apps" called undeclared sandbox route GET /old`);
 
-// What either door answers in these tests: a graph, or a throw.
-type Door = (path: string) => Promise<WorkspaceGraph>;
-
-interface Reader {
-    readonly api: BackendReader;
-    // Each call, in order, as `<door> <path>`.
-    readonly asked: string[];
-}
-
-// The two doors a read goes through: this extension's backend, and the daemon's own routes as the manifest grants them.
-const reader = (backend: Door, sandbox: Door): Reader => {
+// Reads through a backend and an older daemon's own route, each answering its value or throwing its error.
+const read = async (backend: unknown, old: unknown): Promise<{ answer: unknown; asked: string[] }> => {
     const asked: string[] = [];
+    const door = (name: string, outcome: unknown) => ({
+        json: async <T>(): Promise<T> => {
+            asked.push(name);
+            if (outcome instanceof Error) {
+                throw outcome;
+            }
+            // SAFETY: the test's answer stands in for whatever the door would have parsed to.
+            return outcome as T;
+        },
+    });
     const api: BackendReader = {
-        backend: unstubbed<BackendReader[`backend`]>(`backend`, {
-            json: async <T>(path: string): Promise<T> => {
-                asked.push(`backend ${path}`);
-                // SAFETY: the test's answer stands in for whatever the backend would have parsed to.
-                return (await backend(path)) as T;
-            },
-        }),
-        sandbox: unstubbed<BackendReader[`sandbox`]>(`sandbox`, {
-            json: async <T>(path: string): Promise<T> => {
-                asked.push(`daemon ${path}`);
-                // SAFETY: as above, for the daemon's own route.
-                return (await sandbox(path)) as T;
-            },
-        }),
+        backend: unstubbed<BackendReader[`backend`]>(`backend`, door(`backend`, backend)),
+        sandbox: unstubbed<BackendReader[`sandbox`]>(`sandbox`, door(`old`, old)),
     };
-    return { api, asked };
+    return { answer: await backendRead(api, `new`, `/old`).catch((error: unknown) => error), asked };
 };
 
-const refusedBeforeSending = async (): Promise<never> => {
-    throw new Error(`extension "intentic.repo-apps" called undeclared sandbox route GET /workspace/repos/shop/graph`);
-};
+const [missing, fenced, broken] = [answered(404), answered(403), answered(500)];
 
-test(`the backend's answer is the answer, and the daemon's old route is never asked`, async () => {
-    const { api, asked } = reader(async () => ({ packages: [], edges: [] }), refusedBeforeSending);
-    expect(await backendRead(api, `graph?repo=shop`, `/workspace/repos/shop/graph`)).toEqual({ packages: [], edges: [] });
-    expect(asked).toEqual([`backend graph?repo=shop`]);
-});
-
-test(`a daemon with no backend for this extension is asked at its own route, whether its host is up or not`, async () => {
-    for (const status of [404, 503]) {
-        const { api, asked } = reader(
-            async () => {
-                throw new Answered(status, `no backend for extension "intentic.repo-apps"`);
-            },
-            async () => ({ packages: [{ name: `@s/web`, dir: `apps/web`, group: `apps` }], edges: [] }),
-        );
-        expect(await backendRead(api, `graph?repo=shop`, `/workspace/repos/shop/graph`)).toEqual({
-            packages: [{ name: `@s/web`, dir: `apps/web`, group: `apps` }],
-            edges: [],
-        });
-        expect(asked).toEqual([`backend graph?repo=shop`, `daemon /workspace/repos/shop/graph`]);
-    }
-});
-
-test(`the backend's own refusal stands when this daemon no longer grants the old route`, async () => {
-    const missing = new Answered(404, `no workspace package "@s/nope" in shop`);
-    const { api } = reader(async () => {
-        throw missing;
-    }, refusedBeforeSending);
-    await expect(backendRead(api, `layers?repo=shop&package=%40s%2Fnope`, `/workspace/repos/shop/layers?package=%40s%2Fnope`)).rejects.toBe(missing);
-});
-
-test(`an older daemon's own refusal is what it said`, async () => {
-    const fenced = new Answered(403, `outside your access to this workspace`);
-    const { api } = reader(
-        async () => {
-            throw new Answered(404, `no backend for extension "intentic.repo-apps"`);
-        },
-        async () => {
-            throw fenced;
-        },
-    );
-    await expect(backendRead(api, `graph?repo=shop`, `/workspace/repos/shop/graph`)).rejects.toBe(fenced);
-});
-
-test(`a backend that failed for any other reason is not asked around`, async () => {
-    const broken = new Answered(500, `ENOENT`);
-    const { api, asked } = reader(async () => {
-        throw broken;
-    }, refusedBeforeSending);
-    await expect(backendRead(api, `graph?repo=shop`, `/workspace/repos/shop/graph`)).rejects.toBe(broken);
-    expect(asked).toEqual([`backend graph?repo=shop`]);
+test.each([
+    [`the backend's answer`, `new graph`, undeclared, `new graph`, [`backend`]],
+    [`an older daemon's own route where it has no backend`, answered(404), `old graph`, `old graph`, [`backend`, `old`]],
+    [`that route where its backend host is down`, answered(503), `old graph`, `old graph`, [`backend`, `old`]],
+    [`an older daemon's own refusal`, answered(404), fenced, fenced, [`backend`, `old`]],
+    [`the backend's refusal when the old route is no longer granted`, missing, undeclared, missing, [`backend`, `old`]],
+    [`a backend failure as it is, with nothing asked around it`, broken, `old graph`, broken, [`backend`]],
+])(`it answers with %s`, async (_, backend, old, answer, asked) => {
+    const got = await read(backend, old);
+    expect(got.answer).toBe(answer);
+    expect(got.asked).toEqual(asked);
 });

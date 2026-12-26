@@ -16,13 +16,6 @@ import { inAppPath } from "../app/environments/inAppPath";
 const RECENT_VISIT_MS = 30 * 60_000;
 const SavedRoute = z.object({ path: z.string(), at: z.number() });
 
-export const recentRoute = (stored: string | null, now: number, maxAgeMs: number = RECENT_VISIT_MS): string | undefined => {
-    // Corrupt browser storage should leave the app at its normal root route.
-    const saved = parseJsonWith(stored ?? `null`, SavedRoute);
-    const path = saved === undefined ? undefined : inAppPath(saved.path);
-    return saved !== undefined && path !== undefined && path !== `/` && now >= saved.at && now - saved.at < maxAgeMs ? path : undefined;
-};
-
 // Launched from the home screen (the installed web app, the Android app; `navigator.standalone` is iOS's own flag for it)
 // rather than opened in a browser tab.
 const installedApp = (): boolean =>
@@ -37,13 +30,13 @@ export const resumesLastPage = (): boolean => installedApp() || desktopWorkspace
 
 export const rememberRoute = (path: string, now: number): void => storeValue(LAST_ROUTE_KEY, JSON.stringify({ path, at: now }));
 
-export const lastRoute = (now: number): string | undefined =>
-    recentRoute(storedValue(LAST_ROUTE_KEY) ?? null, now, desktopWorkspace() ? Number.POSITIVE_INFINITY : RECENT_VISIT_MS);
-
-// Whether a navigation is the app's first, aimed at its bare start URL. "/" redirects to a home page before any guard
-// runs, so a guard sees where it went, and the address it was opened at is `redirectedFrom`.
-export const coldStartAtRoot = (to: { readonly fullPath: string; readonly redirectedFrom?: { readonly fullPath: string } | undefined }, first: boolean): boolean =>
-    first && (to.redirectedFrom ?? to).fullPath === `/`;
+export const lastRoute = (now: number): string | undefined => {
+    // Corrupt browser storage should leave the app at its normal root route.
+    const saved = parseJsonWith(storedValue(LAST_ROUTE_KEY) ?? `null`, SavedRoute);
+    const path = saved === undefined ? undefined : inAppPath(saved.path);
+    const maxAgeMs = desktopWorkspace() ? Number.POSITIVE_INFINITY : RECENT_VISIT_MS;
+    return saved !== undefined && path !== undefined && path !== `/` && now >= saved.at && now - saved.at < maxAgeMs ? path : undefined;
+};
 
 // The guard that sends the cold start there (index.ts), and it asks once a page load. The last page is a redirect of the
 // same first navigation, which still has "/" as its `redirectedFrom` and START_LOCATION as its `from`: asked again, the
@@ -58,6 +51,7 @@ export const resumeLastPageOnce = (): ((to: RouteLocationNormalized, from: Route
             return true;
         }
         asked = true;
-        return coldStartAtRoot(to, true) && resumesLastPage() ? (lastRoute(Date.now()) ?? true) : true;
+        // "/" redirects to a home page before any guard runs, so the address the app was opened at is `redirectedFrom`.
+        return (to.redirectedFrom ?? to).fullPath === `/` && resumesLastPage() ? (lastRoute(Date.now()) ?? true) : true;
     };
 };
