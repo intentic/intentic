@@ -27,13 +27,19 @@ pub fn new_exchange(asking: Option<Say>, next: Say) -> bool {
     match asking { .None => true, .Some(now) => now != next && (now == .Renew || next == .Renew) }
 }
 
-/// How long to wait for an answer: short at first, because a boot is waiting, then doubling to 8 s. A router that starts to
-/// answer late, as one does after a Wi-Fi was joined again, is not kept waiting much longer.
+/// How long to wait for an answer. Whether anybody is there is asked again quickly, because a boot is waiting. To confirm an
+/// address a router may first look whether somebody else has it: the first test PC's takes 1.1 s, and starts over or says
+/// nothing when it is asked again before that.
 pub fn patience(asking: Option<Say>, tries: u64) -> u64 {
     if asking == .Some(Say.Renew) { return 60_000 }
-    let ms: u64 = 250
+    let ms: u64 = if asking == .Some(Say.Discover) { 250 } else { 1500 }
     for _ in 1..tries { if ms < 8000 { ms = ms * 2 } }
     ms
+}
+
+/// What to ask when `say` was asked `tries` times and nobody answered: nobody may know the old address, and an offer may be gone.
+pub fn unanswered(say: Say, tries: u64) -> Say {
+    if say == .Reclaim || (say == .RequestOffer && tries >= 2) { Say.Discover } else { say }
 }
 
 /// One message to a server. `address` is what is asked for and `server` who offered it.

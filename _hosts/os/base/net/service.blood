@@ -222,9 +222,7 @@ priv fn on_time(mut n: Net) needs { Kernel } {
         }
         if n.links[i].asking is .Some(say) {
             if now < n.links[i].asked_ms + patience(n.links[i].asking, n.links[i].tries) { continue }
-            // Nobody knows the old address: after two tries ask for any.
-            let next: Say = if (say == .Reclaim || say == .RequestOffer) && n.links[i].tries >= 2 { .Discover } else { say }
-            dhcp_ask(n.ep, mut n.links[i], next)
+            dhcp_ask(n.ep, mut n.links[i], unanswered(say, n.links[i].tries))
         } else {
             if n.links[i].ends_ms > 0 && now >= n.links[i].renew_ms { dhcp_ask(n.ep, mut n.links[i], .Renew) }
         }

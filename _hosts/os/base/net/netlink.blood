@@ -75,6 +75,10 @@ priv fn find_attribute(m: [u8], from: u64, kind: u64) -> Option<Vec<u8>> {
     .None
 }
 
+/// The cable is in, or the radio has joined and its keys are in place. Joining alone (IFF_LOWER_UP without IFF_RUNNING) is not
+/// enough: what is sent then is lost.
+pub fn ready_for_traffic(flags: u32) -> bool { flags & 0x10040 == 0x10040 }
+
 /// Every network device, with what the cable or the radio says.
 pub fn net_links() -> Vec<NetLink> needs { Kernel } fails { std.os.Errno } {
     let out: Vec<NetLink> = []
@@ -87,7 +91,7 @@ pub fn net_links() -> Vec<NetLink> needs { Kernel } fails { std.os.Errno } {
             name
             mac: find_attribute(m, 32, 1) ?? []
             up: flags & 1 == 1
-            carrier: flags & 0x10000 != 0
+            carrier: ready_for_traffic(flags)
             ethernet: le16(m, 18) == 1
         })
     }

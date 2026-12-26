@@ -49,9 +49,20 @@ test "a router may confirm an address after something else was asked" {
     assert new_exchange(.Some(.Renew), .Discover)
 }
 
-test "nobody waits long for a router that starts to answer late" {
+test "a router that takes over a second to confirm an address is not interrupted" {
+    assert patience(.Some(.Reclaim), 1) == 1500
+    assert patience(.Some(.RequestOffer), 1) == 1500
+    assert unanswered(.RequestOffer, 1) == .RequestOffer
+    assert patience(.Some(.RequestOffer), 2) == 3000
+}
+
+test "a question nobody answers is followed by one for any address" {
+    assert unanswered(.Reclaim, 1) == .Discover
+    assert unanswered(.RequestOffer, 2) == .Discover
+    assert unanswered(.Discover, 9) == .Discover
     assert patience(.Some(.Discover), 1) == 250
     assert patience(.Some(.Discover), 3) == 1000
     assert patience(.Some(.Discover), 40) == 8000
+    assert unanswered(.Renew, 9) == .Renew
     assert patience(.Some(.Renew), 1) == 60_000
 }

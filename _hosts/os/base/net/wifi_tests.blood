@@ -12,3 +12,9 @@ test "the scan list becomes one line for each network, the strongest first" {
 test "only the networks are taken over from an older settings file" {
     assert networks_of("ctrl_interface=/x\nupdate_config=1\n\nnetwork={\n\tssid=\"a\"\n\tpsk=\"b\"\n}\ncountry=PL\nnetwork={\n\tssid=\"c\"\n}\n") == "network={\n\tssid=\"a\"\n\tpsk=\"b\"\n}\nnetwork={\n\tssid=\"c\"\n}\n"
 }
+
+test "a radio that has joined but has no keys yet is not ready" {
+    assert !ready_for_traffic(0x1003)
+    assert !ready_for_traffic(0x31003)
+    assert ready_for_traffic(0x11043)
+}
