@@ -122,6 +122,7 @@ test("a run that failed with no failing test says why, and one that has nothing 
         [{ code: 1, signal: null, progress: thrown }, /toplevel\.test\.ts:2:11: module load boom/u],
         [{ code: null, signal: "SIGKILL", progress: undefined }, /SIGKILL/u],
         [{ code: 3, signal: null, progress: crashed }, /before its summary.*crash\.test\.ts/u],
+        [{ code: 1, signal: null, progress: fed(["a.test.ts"], []), unstarted: new Error("spawn bun ENOENT") }, /did not start.*spawn bun ENOENT/u],
         [{ code: 1, signal: null, progress: failed }, undefined],
         [{ code: null, signal: "SIGKILL", progress: undefined, killed: true }, undefined],
         [{ code: 0, signal: null, progress: undefined }, undefined],

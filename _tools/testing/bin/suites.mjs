@@ -4,8 +4,8 @@
 // machine's time. Both read the package's own bunfig.toml (preload, ignore patterns) from the working directory.
 // `*.eval.test.*` files spend real model allowance: neither run sees them, and only `suites --manual <filter>` runs them.
 import { execFileSync, spawn } from "node:child_process";
-import { accessSync, constants, existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { makeRunTmp, removeRunTmp, tmpEnv } from "../src/suites/run-tmp.ts";
 import { inShard, shardOf } from "../src/suites/shard.ts";
 import { makeThrowawayHome, removeThrowawayHome } from "../src/throwaway-home.ts";
@@ -15,6 +15,7 @@ import { junitFile, SOURCE_CONDITION } from "../../scripts/verify/failure-units.
 import { staleDist } from "../../scripts/build/dist-staleness.mjs";
 import { rebuildNote, rebuildStale } from "../../scripts/build/dist-rebuild.mjs";
 import { explainExit, watchProgress } from "../../scripts/lib/bun-progress.mjs";
+import { installedBun } from "../../scripts/lib/installed-bun.mjs";
 import { ceilingBytes, formatGiB, formatSize, processTree, watchMemory } from "../../scripts/lib/memory-ceiling.mjs";
 import { acquireAtLeast, poolOf, SLOT_BYTES } from "../../scripts/lib/test-memory-pool.mjs";
 import { leastSlots, maxWorkers, slotsPerWorker, standaloneWorkers, wantedWorkers, workersForSlots } from "../../scripts/verify/test-workers.mjs";
@@ -97,28 +98,6 @@ const gitIgnoredDirs = () => {
     }
 };
 
-// The bun the runs use: the nearest node_modules/.bin/bun from the package up, its own pin and then the workspace
-// root's (the lockfile's), the order `pnpm test` puts them first on PATH in. PATH's bun is only for a tree without one.
-// A bare `suites` or `node_modules/.bin/suites` otherwise ran whatever bun the shell had: a sandbox image's 1.4.3, older
-// than the lockfile's 1.4.5, failed every DOM suite in jsdom's EventTarget (2026-12). Windows keeps PATH's: pnpm's
-// extensionless shim there is a shell script, which it cannot start.
-const installedBun = () => {
-    if (process.platform === "win32") {
-        return "bun";
-    }
-    for (let dir = process.cwd(); ; dir = dirname(dir)) {
-        const bin = join(dir, "node_modules", ".bin", "bun");
-        try {
-            accessSync(bin, constants.X_OK);
-            return bin;
-        } catch {
-            // no executable bun installed at this level; the next one up, or PATH's
-        }
-        if (dirname(dir) === dir) {
-            return "bun";
-        }
-    }
-};
 const BUN = installedBun();
 
 const IGNORES = [...new Set([...BUILD_OUTPUT_GLOBS, ...bunfigIgnores(), ...gitIgnoredDirs()])];
@@ -292,7 +271,7 @@ const run = async (extra, selection, files, timeoutMs, kind) => {
         process.once("SIGINT", forward);
         const closed = new Promise((resolve) => child.on("close", resolve));
         const exit = await new Promise((resolve) => {
-            child.on("error", () => resolve({ code: 1, signal: null }));
+            child.on("error", (unstarted) => resolve({ code: 1, signal: null, unstarted }));
             child.on("exit", (code, signal) => resolve({ code, signal }));
         });
         // Output piped through the watch is all read once its streams close, which follows the exit, unless a process
@@ -311,7 +290,7 @@ const run = async (extra, selection, files, timeoutMs, kind) => {
             );
         }
         if (decided === undefined && status !== 0) {
-            for (const line of explainExit({ code: exit.code, signal: exit.signal, progress: stalls?.progress, killed })) {
+            for (const line of explainExit({ ...exit, progress: stalls?.progress, killed })) {
                 process.stderr.write(`${line}\n`);
             }
         }

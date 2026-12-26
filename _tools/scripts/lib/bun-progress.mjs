@@ -241,7 +241,10 @@ const betweenNote = (code, between) => {
 };
 
 // Why bun failed a run that reported no failing test, or undefined when one did (or nothing failed).
-const exitReason = ({ code, signal, progress }) => {
+const exitReason = ({ code, signal, progress, unstarted }) => {
+    if (unstarted !== undefined) {
+        return `suites: bun did not start, so nothing was tested: ${unstarted.message}`;
+    }
     if (signal !== null) {
         return `suites: bun was ended by ${signal} (${SIGNAL_CAUSES[signal] ?? "a signal"}), so the run fails without a failing test`;
     }
@@ -258,13 +261,13 @@ const exitReason = ({ code, signal, progress }) => {
 
 // Why a run failed when its output names no failing test, in lines for stderr, and the hooks behind any `(unnamed)`
 // failure. `progress` is what the output said (undefined where it was not read: a terminal keeps bun's colours), `signal`
-// and `code` how bun exited, `killed` whether the memory ceiling ended it, which said so itself.
-export const explainExit = ({ code, signal, progress, killed = false }, hooks = hookLines) => {
+// and `code` how bun exited, `unstarted` the error of a bun that never ran, `killed` whether the memory ceiling ended it, which said so itself.
+export const explainExit = ({ code, signal, progress, unstarted, killed = false }, hooks = hookLines) => {
     const notes = hookNotes(progress, hooks);
     const passed = code === 0 && signal === null;
     if (killed || passed || (progress?.failures ?? 0) > 0) {
         return notes;
     }
-    const reason = exitReason({ code, signal, progress });
+    const reason = exitReason({ code, signal, progress, unstarted });
     return reason === undefined ? notes : [...notes, reason];
 };

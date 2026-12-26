@@ -102,7 +102,7 @@ const LOOSE = {
     advisories: /(?:^|\/)(?:pnpm-lock\.yaml|Cargo\.lock|osv-scanner\.toml)$|^_tools\/blood\/pins\.env$|^_tools\/scripts\/verify\/dependency-advisories\.sh$/,
     // Every _devices package by the graph (ROOTS below); by path, the runner the lane runs the suites with and the script
     // that reads its verdict.
-    "devices-windows": /^_tools\/(testing\/bin\/suites|scripts\/verify\/suites-verdict)\.mjs$/,
+    "devices-windows": /^_tools\/(testing\/bin\/suites|scripts\/(lib\/installed-bun|verify\/suites-verdict))\.mjs$/,
     // The agents compiled ahead of time for a person's computer (ROOTS below); by path, the scripts that compile them.
     "agents-aot": /^(_tools\/scripts\/build\/(compile-agent|build-agent-binaries)\.sh|\.github\/workflows\/(checks|release)\.yml)$/,
     "ci-base-changed": /^_tools\/ci-base\//,
