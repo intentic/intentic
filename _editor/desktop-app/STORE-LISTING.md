@@ -160,7 +160,7 @@ The automation replaces this module on every release with a single package:
 
 | Field | Value |
 | --- | --- |
-| Package URL | `https://github.com/intentic/intentic/releases/download/v<version>/Intentic-<version>-x64-setup.exe` |
+| Package URL | `https://intentic.dev/releases/v<version>/Intentic-<version>-x64-setup.exe` |
 | Architecture | x64 |
 | Languages | en-us |
 | Installer type | EXE |

@@ -4,6 +4,7 @@ import { createReleaseResolver } from "./src/lib/release";
 import type { LiveContent, LiveSwitch } from "./src/lib/live";
 import { createLiveContentResolver } from "./src/lib/worker/live-resolver";
 import { createOsDownloads, type OsBucket } from "./src/lib/worker/os-downloads";
+import { serveReleaseInstaller } from "./src/lib/worker/release-installer";
 import { injectPs1, injectSh, parseVerbRoute, refusalScript, resolveVerbRequest, scriptUrlOf, type VerbRequest } from "./src/lib/worker-verbs";
 import { aiFetchOf, sendAiFetch } from "./src/lib/ai-fetch";
 import { handleSiteWire, type WireEnv } from "./src/lib/site-wire";
@@ -346,6 +347,11 @@ async function route(request: Request, url: URL, env: WorkerEnv): Promise<Respon
     const os = await osDownloads.route(request, url, env.OS_DOWNLOADS, async () => (await liveContent())?.switches.download.enabled !== false);
     if (os !== undefined) {
         return os;
+    }
+
+    const releaseInstaller = await serveReleaseInstaller(request, url);
+    if (releaseInstaller !== undefined) {
+        return releaseInstaller;
     }
 
     const download = DESKTOP_ROUTES[url.pathname.replace(/\/$/, "")];

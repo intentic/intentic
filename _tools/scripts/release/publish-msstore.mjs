@@ -23,6 +23,8 @@ const READY_TIMEOUT_MS = 20 * 60_000;
 const POLL_INTERVAL_MS = 15_000;
 /** Where a customer reads what an installer exit code meant; the Store shows it beside a failed install. */
 const INSTALLER_DOC_URL = "https://intentic.dev/docs/troubleshooting/#installer-exit-codes";
+/** Direct no-redirect origin serving versioned release installers (GitHub Releases 302s are refused by the Store). */
+const DIRECT_RELEASE_ORIGIN = "https://intentic.dev";
 
 // --- the decisions, which are the part worth testing (publish-msstore.test.mjs) ---------------------------------
 
@@ -48,7 +50,7 @@ export const compareReleases = (left, right) => {
 
 /** The release a package URL points at, read back out of the tag in its path, or "" when it points elsewhere. */
 export const versionOfPackageUrl = (url) =>
-    typeof url === "string" ? (url.match(/\/download\/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\//)?.[1] ?? "") : "";
+    typeof url === "string" ? (url.match(/\/(?:releases|download)\/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\//)?.[1] ?? "") : "";
 
 /**
  * What this run should do, from the Store's own state. `staged` is whether the draft already points at this
@@ -202,8 +204,10 @@ const assetsOf = (release, { installerName, tag, version }) => {
     if (sums === undefined) {
         throw new Error(`${tag} carries no SHA256SUMS — the installer cannot be checked against what the release built.`);
     }
-    const packageUrl = installer.browser_download_url;
-    // The Store pins this URL forever, so it has to be the immutable per-release one, over https.
+    // Microsoft Store refuses HTTP redirects on EXE package URLs, while GitHub Releases always 302s to a signed CDN
+    // URL. Point the Store at our own immutable versioned proxy on intentic.dev (worker.ts serveReleaseInstaller),
+    // which streams the exact GitHub release bytes as 200 OK with no redirect.
+    const packageUrl = `${DIRECT_RELEASE_ORIGIN}/releases/${tag}/${installerName}`;
     if (!packageUrl.startsWith("https://") || versionOfPackageUrl(packageUrl) !== version) {
         throw new Error(`${packageUrl} is not this release's versioned https asset URL; the Store refuses a package URL whose bytes can change.`);
     }
@@ -304,8 +308,11 @@ const settled = ({ action, draftVersion, ongoing }, { version, tag, dashboardUrl
     process.exit(0);
 };
 
-const download = async (url, into, name) => {
-    const response = await fetch(url, { redirect: "follow" });
+const download = async (url, into, name, { allowRedirect = true } = {}) => {
+    const response = await fetch(url, { redirect: allowRedirect ? "follow" : "manual" });
+    if (!allowRedirect && response.status >= 300 && response.status < 400) {
+        throw new Error(`${url} redirected (${response.status} -> ${response.headers.get("location") ?? "?"}) — Microsoft Store refuses package URLs with redirects.`);
+    }
     if (!response.ok) {
         throw new Error(`${url} answered ${response.status} — the Store downloads this URL to certify, so it must be publicly fetchable.`);
     }
@@ -320,7 +327,7 @@ const download = async (url, into, name) => {
 const verifyInstaller = async ({ packageUrl, sumsUrl, installerName, root }) => {
     const work = mkdtempSync(join(tmpdir(), "msstore-"));
     try {
-        const { path, bytes } = await download(packageUrl, work, installerName);
+        const { path, bytes } = await download(packageUrl, work, installerName, { allowRedirect: false });
         const expected = checksumFor((await download(sumsUrl, work, "SHA256SUMS")).bytes.toString("utf8"), installerName);
         if (expected === undefined) {
             throw new Error(`SHA256SUMS names no ${installerName}; the release set and this submission disagree about what was built.`);

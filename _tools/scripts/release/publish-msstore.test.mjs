@@ -25,6 +25,7 @@ test("releases order by number, so a rerun of an old tag is recognisable", () =>
 });
 
 test("the release a draft carries is read back out of its package URL", () => {
+    assert.equal(versionOfPackageUrl(`https://intentic.dev/releases/v1.474.0/Intentic-1.474.0-x64-setup.exe`), "1.474.0");
     assert.equal(versionOfPackageUrl(`${DOWNLOAD}/v1.249.0/Intentic-1.249.0-x64-setup.exe`), "1.249.0");
     assert.equal(versionOfPackageUrl(`${DOWNLOAD}/v2.0.0-rc.1/Intentic-2.0.0-rc.1-x64-setup.exe`), "2.0.0-rc.1");
     // The vanity path always resolves to the newest release, which is why it must never be a package URL.
