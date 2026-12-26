@@ -50,9 +50,6 @@ const KNOWN_DEFECTS = new Map<string, readonly RegExp[]>([
             /^query \["s2s-(?:threads|contacts)",[^\]]*\] failed .*This shell names no conversation/u,
         ],
     ],
-    // 1.474.0 predates device-bound sessions and has no record of the seeded token at its renewal route. The editor
-    // keeps that unbound session and carries on after this refused binding attempt; each page load tries it once.
-    [`1.474.0`, [/^POST \/system\/session answered 401$/u]],
 ]);
 const knownDefect = (version: string, trouble: string): boolean => (KNOWN_DEFECTS.get(version) ?? []).some((defect) => defect.test(trouble));
 
@@ -197,8 +194,9 @@ const signIn = async (context: BrowserContext, person: Person): Promise<Page> =>
 // (sandboxSession.ts, `intentic.session.<id>`, inside the signed-in account's own drawer `intentic@<account>/`, which
 // the browser's pointer `intentic.signedInAs` names). The daemon runs with its auth off, so the token is never checked; what is
 // spared is the exchange (`POST /system/session`), which a daemon that verifies nobody refuses, and which the sign-in
-// tier and the daemon's own suites cover. Far enough out that the editor never asks to renew it for age. A daemon
-// from before device keys refuses the one binding attempt instead, which KNOWN_DEFECTS names for its exact release.
+// tier and the daemon's own suites cover. So it is a session the editor has nothing to ask about: far enough out not to
+// be renewed for age, and bound to a device key already, or each page would try to bind it and be refused (the first
+// runs against 1.475.0). This browser holds no such key, so its requests go unsigned, which this daemon never checks.
 const SESSION_DAYS = 30;
 const keepSandboxSession = async (page: Page, person: Person): Promise<void> => {
     // All visits share this origin's storage. Seed it here, where storage is available, rather than in each blank tab.
@@ -210,7 +208,7 @@ const keepSandboxSession = async (page: Page, person: Person): Promise<void> => 
         },
         {
             key: `intentic.session.${SANDBOX_ID}`,
-            session: { token: `compat`, expiresAt: Date.now() + SESSION_DAYS * 86_400_000, email: person.email },
+            session: { token: `compat`, expiresAt: Date.now() + SESSION_DAYS * 86_400_000, email: person.email, bound: true },
         },
     );
 };
