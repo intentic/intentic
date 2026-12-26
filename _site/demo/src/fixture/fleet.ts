@@ -1067,7 +1067,14 @@ export const busyFinished = (now: number): AgentSummary[] => [
             ],
         },
     },
-    busyDone(now, `retries`, `Retry webhook deliveries with backoff`, 76, 190, 12),
+    // Its hold stopped at the account's limit and the cache ran out ten minutes later: the next message costs full price.
+    {
+        ...busyDone(now, `retries`, `Retry webhook deliveries with backoff`, 76, 190, 12),
+        contextTokens: 184_000,
+        contextWindow: 200_000,
+        promptCache: { at: now - minutes(76), ttlMs: minutes(60) },
+        keepWarm: { since: now - minutes(76), until: now + minutes(164), refreshes: 0, ended: { at: now - minutes(26), reason: `allowance`, detail: `99%` } },
+    },
     busyDone(now, `empty`, `Rewrite the empty states on Reports`, 104, 88, 61),
     busyDone(now, `timezones`, `Show invoice dates in the reader's time zone`, 131, 47, 19),
     busyDone(now, `fixtures`, `Drop the unused billing fixtures`, 160, 4, 512),

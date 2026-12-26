@@ -5,7 +5,7 @@ import { sandboxNow } from "../../../../models/agent-status/sandboxClock";
 import { turnInFlight, watching } from "../../../../models/agent-status/agentStatus-standing";
 import { promptLine, selfStart, selfStartTicks, selfStartTip, watchLine } from "../../../../models/agent-status/agentStatus-clock";
 import { answeredAt } from "../../../../models/agent-status/answeredAt";
-import { cacheCooling, cacheWarm, warmMark } from "../../../../models/fleet/promptCache";
+import { cacheCooling, cacheWarm, warmMark, warmOffer } from "../../../../models/fleet/promptCache";
 import { accountName } from "../../../../models/providers/accountName";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 
@@ -58,7 +58,9 @@ export const useCardClock = (agentOf: () => FleetAgent, workingOf: () => boolean
     // only makes answering cheaper, so this speaks when the slot is otherwise free.
     const cooling = computed(() => (archived.value || watch.value !== undefined || holding.value ? undefined : cacheCooling(agentOf(), now.value)));
     // A hold outranks the cooling clock in that slot: it is the answer to the question the cooling chip asks.
-    const warm = computed(() => (archived.value || watch.value !== undefined || holding.value || workingOf() ? undefined : warmMark(agentOf())));
+    const warm = computed(() => (archived.value || watch.value !== undefined || holding.value || workingOf() ? undefined : warmMark(agentOf(), now.value)));
+    // Whether a press on either mark has something to offer; a cache gone cold has only its reasons.
+    const keepable = computed(() => warmOffer(agentOf(), now.value));
     // What that slot stands for, in the card's peek: whatever goes by itself says so there (selfStartTip), so the card offers
     // no press (AgentCard's `resendable`); else what the watch or the command it waits on is; else the cache's clock.
     const tip = computed((): Tip | undefined => {
@@ -87,7 +89,7 @@ export const useCardClock = (agentOf: () => FleetAgent, workingOf: () => boolean
         }
         return row.value || agent.updatedAt <= 0 ? undefined : `answered`;
     });
-    return { now, shown, warm, cooling, watch, prompt, stopsCommand, tip, answered, row, watchingRow, corner };
+    return { now, shown, warm, cooling, keepable, watch, prompt, stopsCommand, tip, answered, row, watchingRow, corner };
 };
 
 export type CardClock = ReturnType<typeof useCardClock>;

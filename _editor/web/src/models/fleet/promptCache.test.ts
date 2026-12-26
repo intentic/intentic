@@ -3,6 +3,7 @@ import {
     cacheCooling,
     cacheWarm,
     type CacheStanding,
+    coldHold,
     freshPaysNow,
     warmBandAt,
     warmChoices,
@@ -130,9 +131,23 @@ describe("the warm band", () => {
 });
 
 it("marks a running hold and one that stopped early, and nothing for one that ran its course", () => {
-    const hold = { since: NOW, until: NOW + HOUR, refreshes: 1 };
-    const icon = (keepWarm: CacheStanding["keepWarm"]) => warmMark(agent({ keepWarm }))?.icon;
+    const hold = { since: NOW - 4 * HOUR, until: NOW + HOUR, refreshes: 1 };
+    const icon = (keepWarm: CacheStanding["keepWarm"]) => warmMark(agent({ keepWarm, ...cached(120, HOUR) }), NOW)?.icon;
     expect(icon(hold)).toBe(`sun`);
-    expect(icon({ ...hold, ended: { at: NOW, reason: `allowance`, detail: `88%` } })).toBe(`moon`);
-    expect(icon({ ...hold, ended: { at: NOW, reason: `elapsed` } })).toBeUndefined();
+    expect(icon({ ...hold, ended: { at: NOW - 70 * MINUTE, reason: `allowance`, detail: `88%` } })).toBe(`moon`);
+    expect(icon({ ...hold, ended: { at: NOW - 70 * MINUTE, reason: `elapsed` } })).toBeUndefined();
+});
+
+// A refresh is due ten minutes before the entry expires, so a hold the limit stops leaves a cache that still answers.
+it.each([
+    [`the limit stopped it, the cache still answers`, `allowance`, 55, undefined],
+    [`the limit stopped it, the cache has run out since`, `allowance`, 65, NOW - 5 * MINUTE],
+    [`a refresh failed, the cache has run out since`, `failed`, 65, NOW - 5 * MINUTE],
+    [`the prompt changed, whatever is left of the cache`, `changed`, 55, NOW - 3 * MINUTE],
+] as const)("says since when the next message costs full price: %s", (_case, reason, minutes, since) => {
+    const ended = { at: reason === `changed` ? NOW - 3 * MINUTE : NOW - (minutes - 50) * MINUTE, reason };
+    const held = agent({ keepWarm: { since: NOW - 4 * HOUR, until: NOW + HOUR, refreshes: 1, ended }, ...cached(minutes, HOUR) });
+    expect(coldHold(held, NOW)?.at).toBe(since);
+    // A finished card draws no countdown, yet its clock runs until the mark is due.
+    expect(cacheWarm({ ...held, status: `landed`, attention: NO_ATTENTION }, NOW)).toBe(minutes < 60);
 });

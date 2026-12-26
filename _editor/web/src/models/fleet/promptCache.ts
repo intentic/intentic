@@ -1,4 +1,4 @@
-import { type CacheClock, type KeepWarm, keepWarmLeadMs, keepWarmRefreshes } from "@intentic/sandbox-contract/schemas/keep-warm";
+import { type CacheClock, type KeepWarm, type KeepWarmEnd, keepWarmLeadMs, keepWarmRefreshes } from "@intentic/sandbox-contract/schemas/keep-warm";
 import type { FreshPays } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import type { Tip } from "@intentic/ui";
 import { formatClock, formatElapsed, formatTokens } from "@intentic/ui/format";
@@ -9,6 +9,9 @@ import { t } from "@intentic/ui/i18n";
 // Whether picking a conversation up is about to stop being cheap. The daemon publishes a deadline
 // (AgentSummary.promptCache) only for providers whose cache lifetime it could ground in a measurement or a documented
 // rule, so no deadline means nobody knows, never that the cache is cold.
+//
+// "Warm" and "cold" are this code's words. A reader is told what they mean for them: the next message is cheap, or costs
+// full price (2026-12-26: "Cold since 18:02" under a "Keep warm" tooltip told the owner nothing).
 
 // How much of a cache's life is left when it becomes worth mentioning. A fraction rather than a fixed lead: a minute is
 // the whole of a five-minute entry and nothing of an hour's.
@@ -34,11 +37,44 @@ export interface CacheCooling {
 // could report it, and not one the user is finished with. Shared, so the clock gate and the chip cannot drift apart.
 const markable = (agent: CacheStanding): boolean => !turnInFlight(agent) && laneOf(agent) !== `finished`;
 
+export interface HoldEnd {
+    readonly at: number;
+    readonly reason: Exclude<KeepWarmEnd, `elapsed`>;
+    readonly detail?: string | undefined;
+}
+
+// A hold that stopped before its time; one that ran its course has nothing to say.
+const endedEarly = (agent: CacheStanding): HoldEnd | undefined => {
+    const ended = agent.keepWarm?.ended;
+    return ended === undefined || ended.reason === `elapsed` ? undefined : { at: ended.at, reason: ended.reason, detail: ended.detail };
+};
+
+/**
+ * Since when the next message costs full price, for a hold that stopped early; undefined while the cache still answers.
+ * A hold stopped by the account's limit or by a failed refresh leaves the entry to live out its clock, so it is cold from
+ * then and not from the stop; one whose prompt changed, or whose entry was found gone, is cold from the stop.
+ */
+export const coldHold = (agent: CacheStanding, now: number): HoldEnd | undefined => {
+    const ended = endedEarly(agent);
+    if (ended === undefined || turnInFlight(agent)) {
+        return undefined;
+    }
+    const cache = agent.promptCache;
+    const outlives = (ended.reason === `allowance` || ended.reason === `failed`) && cache !== undefined;
+    const at = outlives ? Math.max(ended.at, cache.at + cache.ttlMs) : ended.at;
+    return at > now ? undefined : { ...ended, at };
+};
+
+/** The size of a chat as a tip's figure; empty where nobody measured it, which a tip leaves out. */
+const tokensOf = (tokens: number | undefined): string => (tokens === undefined ? `` : t(`agents.promptCache.tokens`, { tokens: formatTokens(tokens) }));
+
 // Whether a chip is still ahead for this card, which is what the card's clock has to be running for it to appear on the
 // minute it should. Read like `limitClosed`, off the caller's own instant rather than the shared tick: the roster frame
 // that ends a turn is what re-evaluates it, and that frame is exactly when a new deadline is set.
 export const cacheWarm = (agent: CacheStanding, now: number = Date.now()): boolean =>
-    agent.promptCache !== undefined && agent.promptCache.at + agent.promptCache.ttlMs > now && markable(agent);
+    agent.promptCache !== undefined &&
+    agent.promptCache.at + agent.promptCache.ttlMs > now &&
+    (markable(agent) || (endedEarly(agent) !== undefined && !turnInFlight(agent)));
 
 // A hold still running, as opposed to one that ended or none at all.
 export const keptWarm = (agent: CacheStanding): KeepWarm | undefined => (agent.keepWarm?.ended === undefined ? agent.keepWarm : undefined);
@@ -139,48 +175,52 @@ export interface WarmMark {
     readonly cold: boolean;
 }
 
-/** The card's mark for a hold, on every lane since a hold spends allowance; undefined for none and for one that ran its course. */
-export const warmMark = (agent: CacheStanding): WarmMark | undefined => {
-    const hold = agent.keepWarm;
-    if (hold === undefined) {
-        return undefined;
-    }
-    if (hold.ended === undefined) {
+/** Why the next message costs full price, and what it sends again: the same facts on a hover and in the panel a press opens. */
+export const coldRows = (agent: CacheStanding, cold: HoldEnd): { readonly label: string; readonly value: string }[] => [
+    { label: t(`agents.promptCache.dropped`), value: [t(`agents.promptCache.endedShort.${cold.reason}`), cold.detail].filter(Boolean).join(` · `) },
+    { label: t(`agents.promptCache.resends`), value: tokensOf(agent.contextTokens) },
+];
+
+/**
+ * The card's mark for a hold, on every lane since a hold spends allowance; undefined for none, for one that ran its
+ * course, and for one that stopped early while its cache still answers.
+ */
+export const warmMark = (agent: CacheStanding, now: number): WarmMark | undefined => {
+    const hold = keptWarm(agent);
+    if (hold !== undefined) {
         const time = formatClock(hold.until);
         return {
             icon: `sun`,
             text: t(`agents.promptCache.warmUntil`, { time }),
             time,
             hint: {
-                title: t(`agents.promptCache.keptWarm`),
+                title: t(`agents.promptCache.nextCheap`),
                 tone: `success`,
                 rows: [
                     { label: t(`agents.promptCache.until`), value: time },
                     { label: t(`agents.promptCache.refreshes`), value: hold.refreshes },
                     {
                         label: t(`agents.promptCache.lastReadLabel`),
-                        value: hold.readTokens === undefined ? `` : t(`agents.promptCache.tokens`, { tokens: formatTokens(hold.readTokens) }),
+                        value: tokensOf(hold.readTokens),
                     },
                 ],
             },
             cold: false,
         };
     }
-    if (hold.ended.reason === `elapsed`) {
+    const cold = coldHold(agent, now);
+    if (cold === undefined) {
         return undefined;
     }
-    const time = formatClock(hold.ended.at);
+    const time = formatClock(cold.at);
     return {
         icon: `moon`,
         text: t(`agents.promptCache.coldSince`, { time }),
         time,
         hint: {
-            title: t(`agents.promptCache.cacheCold`),
+            title: t(`agents.promptCache.nextFull`),
             tone: `warning`,
-            rows: [
-                { label: t(`agents.promptCache.why`), value: t(`agents.promptCache.endedShort.${hold.ended.reason}`) },
-                { label: t(`agents.promptCache.detail`), value: hold.ended.detail ?? `` },
-            ],
+            rows: [{ label: t(`agents.promptCache.since`), value: time }, ...coldRows(agent, cold)],
         },
         cold: true,
     };
@@ -209,13 +249,13 @@ export const cacheCooling = (agent: CacheStanding, now: number): CacheCooling | 
         // Named in tokens, never dollars: the rate depends on a model price list this app does not carry. An unmeasured
         // context leaves its row empty, and the card drops it.
         hint: {
-            title: t(`agents.promptCache.cooling`),
+            title: t(`agents.promptCache.nextCheap`),
             tone: near ? `warning` : `info`,
             rows: [
                 { label: t(`agents.promptCache.coldIn`), value: countdown },
                 {
                     label: t(`agents.promptCache.cached`),
-                    value: agent.contextTokens === undefined ? `` : t(`agents.promptCache.tokens`, { tokens: formatTokens(agent.contextTokens) }),
+                    value: tokensOf(agent.contextTokens),
                 },
             ],
         },

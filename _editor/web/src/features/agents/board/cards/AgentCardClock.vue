@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, useDevice } from "@intentic/ui";
+import { Button, type Tip, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { SELF_START_GLYPHS } from "../../../../models/agent-status/agentStatus-clock";
@@ -31,8 +31,10 @@ const emit = defineEmits<{
 
 const t = useT();
 const { mobile } = useDevice();
-const { shown, warm, cooling, watch, prompt, stopsCommand } = clock;
+const { shown, warm, cooling, keepable, watch, prompt, stopsCommand } = clock;
 
+// A mark's hover says what its press opens on: the same state in the same words, and that it can be held longer.
+const pressable = (hint: Tip): Tip => (keepable.value ? { ...hint, note: t(`agents.promptCache.keepLonger`) } : hint);
 // The glyph says what goes, so the words can be only when (agentStatus-clock's SELF_START_GLYPHS).
 const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
 </script>
@@ -47,14 +49,14 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
             <template #short><span class="block max-w-24 truncate">{{ shown.text }}</span></template>
         </CutFact>
     </span>
-    <!-- A hold on the cache, running or stopped early: the corner says until when, or since when it went cold. -->
+    <!-- A hold on the cache, running or stopped early: the corner says until when the next message is cheap, or since when it costs full price. -->
     <button
         v-else-if="warm !== undefined"
         type="button"
         class="relative inline-flex shrink-0 items-baseline gap-1 hover:underline"
         :class="warm.cold ? 'text-warning' : 'text-link'"
         :aria-label="warm.text"
-        v-tooltip.top="t(`agents.keepWarm.title`)"
+        v-tooltip.top="pressable(warm.hint)"
         @click.stop="emit(`warm`, $event)"
     >
         <Icon :name="warm.icon" class="shrink-0 text-2xs" />
@@ -67,7 +69,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
         class="relative inline-flex shrink-0 items-baseline gap-1 hover:underline"
         :class="cooling.near ? 'font-medium text-link' : 'text-muted'"
         :aria-label="`${cooling.text} ${cooling.countdown}`"
-        v-tooltip.top="t(`agents.keepWarm.title`)"
+        v-tooltip.top="pressable(cooling.hint)"
         @click.stop="emit(`warm`, $event)"
     >
         <Icon name="bolt" class="shrink-0 text-2xs" />

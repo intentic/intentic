@@ -955,28 +955,29 @@
             "startedBy": "Uruchomiona przez „{title}”; otwiera ją"
         },
         "promptCache": {
-            "cacheCold": "Cache zimny",
+            "cacheCold": "Pełna cena: cache wygasł",
             "cached": "W cache",
-            "coldIn": "Zimny za",
-            "cooling": "Cache stygnie",
-            "detail": "Szczegół",
-            "keptWarm": "Utrzymywana ciepła",
+            "coldIn": "Kończy się za",
             "lastReadLabel": "Ostatni odczyt",
             "refreshes": "Odświeżenia",
             "tokens": "tokeny: {tokens}",
             "until": "Do",
-            "warmUntil": "Ciepła do {time}",
-            "coldSince": "Zimna od {time}",
-            "coldFor": "Zimna za {time}",
-            "why": "Powód",
+            "warmUntil": "Tania do {time}",
+            "coldSince": "Pełna cena od {time}",
+            "coldFor": "Tania jeszcze {time}",
             "endedShort": {
                 "allowance": "Limit konta",
                 "changed": "Prompt się zmienił",
-                "cold": "Wystygł",
-                "elapsed": "Czas minął",
+                "cold": "Wygasł",
                 "failed": "Odświeżenie nieudane"
             },
-            "coolingShort": "Stygnie"
+            "coolingShort": "Tania jeszcze",
+            "nextCheap": "Następna wiadomość: tania",
+            "nextFull": "Następna wiadomość: pełna cena",
+            "since": "Od",
+            "dropped": "Cache przepadł",
+            "resends": "Wysyłane ponownie",
+            "keepLonger": "Kliknij, by pozostała tania"
         },
         "reviewGroupCheck": {
             "group": "Grupa",
@@ -1016,27 +1017,28 @@
             "stopWorkflowRun": "Zatrzymaj ten łańcuch kroków"
         },
         "keepWarm": {
-            "title": "Utrzymaj ciepłą",
+            "title": "Następna wiadomość",
             "hours": "{hours} h",
-            "stop": "Przestań utrzymywać ciepłą",
-            "turnRunning": "Ciepła, dopóki trwa tura",
+            "stop": "Przestań utrzymywać niską cenę",
+            "turnRunning": "Tania, dopóki trwa tura",
             "noCache": "Nic jeszcze nie ma w pamięci podręcznej",
             "notKeepable": "Potrzebna nowa tura z subskrypcji Claude",
             "dateChanged": "Nowy dzień, nowa pamięć podręczna",
             "explainer": {
-                "label": "Jak działa utrzymywanie ciepłej",
-                "title": "Ciepła rozmowa kosztuje jedną dziesiątą",
+                "label": "Ile kosztuje następna wiadomość",
+                "title": "Rozmowa w pamięci podręcznej kosztuje jedną dziesiątą",
                 "nextMessage": "Następna wiadomość",
                 "refresh": "Jedno odświeżenie, co {minutes} min",
                 "endsEarly": "Kończy wcześniej",
                 "newMessage": "Nowa wiadomość",
                 "limit": "{percent}% limitu"
             },
-            "arming": "Utrzymywanie pamięci podręcznej czatu w cieple",
-            "stopping": "Wygaszanie pamięci podręcznej czatu",
-            "stopped": "Przestano utrzymywać pamięć podręczną czatu w cieple",
-            "couldntKeep": "Nie udało się utrzymać pamięci podręcznej tego czatu w cieple.",
-            "couldntStop": "Nie udało się przestać utrzymywać pamięci podręcznej tego czatu w cieple."
+            "arming": "Utrzymywanie niskiej ceny następnej wiadomości czatu",
+            "stopping": "Pamięć podręczna czatu wygaśnie",
+            "stopped": "Przestano odświeżać pamięć podręczną czatu",
+            "couldntKeep": "Nie udało się utrzymać pamięci podręcznej tego czatu.",
+            "couldntStop": "Nie udało się przestać odświeżać pamięci podręcznej tego czatu.",
+            "keepIt": "Utrzymaj niską cenę"
         },
         "stamps": {
             "heading": "Kontrole",
@@ -4134,8 +4136,8 @@
                 "rebaseBlocked": "Nie udało się uzupełnić szkicu w {repos}; przyjęcie może wymagać poprawki.",
                 "homeLanded": "Przyjęto do Twoich plików i zapisano jako wersję."
             },
-            "keptWarm": "Wznowiono na ciepło: {tokens} tokenów z pamięci podręcznej podtrzymywanej {span} ({refreshes} odświeżenie). | Wznowiono na ciepło: {tokens} tokenów z pamięci podręcznej podtrzymywanej {span} ({refreshes} odświeżenia). | Wznowiono na ciepło: {tokens} tokenów z pamięci podręcznej podtrzymywanej {span} ({refreshes} odświeżeń).",
-            "keptCold": "Wznowiono na zimno po {span} podtrzymywania: {tokens} tokenów wysłano ponownie, prompt się zmienił.",
+            "keptWarm": "Odczytano {tokens} tokenów z pamięci podręcznej utrzymywanej {span} ({refreshes} odświeżenie). | Odczytano {tokens} tokenów z pamięci podręcznej utrzymywanej {span} ({refreshes} odświeżenia). | Odczytano {tokens} tokenów z pamięci podręcznej utrzymywanej {span} ({refreshes} odświeżeń).",
+            "keptCold": "Wysłano ponownie {tokens} tokenów za pełną cenę: prompt się zmienił, a cache utrzymywany {span} przepadł.",
             "contextTrim": "Wysłano odchudzone dla okna {window}",
             "contextTrimOmitted": "Wysłano odchudzone dla okna {window}, bez: {omitted}",
             "contextTrimBase": "; skrócono podstawowy prompt",
@@ -4499,23 +4501,12 @@
             "noAnswer": "Twój sandbox nie odpowiedział."
         },
         "chatPaneStatus": {
-            "clickToExtend": "Kliknij, by przedłużyć",
-            "coldAllowance": "Limit osiągnięty",
-            "coldChanged": "Prompt zmieniony",
-            "coldCold": "Pamięć wygasła",
-            "coldFailed": "Odświeżenie nieudane",
             "context": "Kontekst",
             "contextUsed": "Użyte",
             "contextWindow": "Okno",
-            "keptWarm": "Utrzymywana ciepła",
-            "cacheCountdown": "Pamięć {countdown}",
-            "cacheKept": "Ciepła · {time}",
-            "cacheCold": "Pamięć zimna",
-            "promptCache": "Pamięć promptu",
-            "stoppedAt": "Zatrzymano",
-            "until": "Do",
-            "warmFor": "Ciepła przez",
-            "keptUnread": "Twoja następna wiadomość rozpocznie nową sesję albo pójdzie na innym modelu, więc nie odczyta tej pamięci podręcznej. Otwórz, aby przestać ją podtrzymywać."
+            "keptWarm": "Utrzymywany cache nieużywany",
+            "cacheKept": "Cache utrzymywany do {time}",
+            "keptUnread": "Twoja następna wiadomość rozpocznie nową sesję albo pójdzie na innym modelu, więc nie odczyta tej pamięci podręcznej. Otwórz, aby przestać ją odświeżać."
         },
         "homeDoor": {
             "talkingTo": "Rozmowa z",

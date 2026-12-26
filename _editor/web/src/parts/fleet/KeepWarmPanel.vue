@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, type IconName } from "@intentic/ui";
-import type { KeepWarmEnd } from "@intentic/sandbox-contract/schemas/keep-warm";
+import { Button, Icon, useDevice } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatClock, formatElapsed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -8,15 +7,17 @@ import { computed, ref } from "vue";
 import { useOperation } from "../../workbench/operations/operations";
 import { agentWork } from "../../models/fleet/agentActions";
 import { turnInFlight } from "../../models/agent-status/agentStatus-standing";
-import { type CacheStanding, keptWarm, type WarmChoice, warmChoices, warmOffer } from "../../models/fleet/promptCache";
+import { type CacheStanding, coldHold, coldRows, keptWarm, type WarmChoice, warmChoices, warmOffer } from "../../models/fleet/promptCache";
 import { useAgents } from "../../models/fleet/useAgents";
 import KeepWarmBand from "./KeepWarmBand.vue";
 import KeepWarmExplainer from "./KeepWarmExplainer.vue";
+import { LANE } from "../../components/explainerAtoms";
 
-// One line saying until when, the band that draws it, and a button per length. Priced in refreshes before the press,
+// What the next message costs, in one line and until when, the band that draws it, and a button per length. Priced in refreshes before the press,
 // since every refresh spends the account's own allowance; what a refresh is and what ends a hold early is the (i)'s.
 
 const t = useT();
+const { mobile } = useDevice();
 
 const props = defineProps<{ agent: CacheStanding & { readonly id: string } }>();
 const emit = defineEmits<{ done: [] }>();
@@ -26,22 +27,11 @@ const now = useNow(() => true);
 
 const cache = computed(() => props.agent.promptCache);
 const kept = computed(() => keptWarm(props.agent));
-// A hold that stopped before its time; one that ran its course has nothing to say.
-const stopped = computed(() => {
-    const ended = props.agent.keepWarm?.ended;
-    return ended === undefined || ended.reason === `elapsed` ? undefined : { at: ended.at, reason: ended.reason, detail: ended.detail };
-});
+const cold = computed(() => coldHold(props.agent, now.value));
+const reasons = computed(() => (cold.value === undefined ? [] : coldRows(props.agent, cold.value).filter(({ value }) => value !== ``)));
 const offered = computed(() => warmOffer(props.agent, now.value));
 const choices = computed(() => (cache.value === undefined || !offered.value ? [] : warmChoices(cache.value, now.value)));
 const expiresAt = computed(() => (cache.value === undefined ? 0 : cache.value.at + cache.value.ttlMs));
-
-// What ended it, by the glyph the (i) draws the same thing with.
-const REASON_GLYPHS: Record<Exclude<KeepWarmEnd, `elapsed`>, IconName> = {
-    allowance: `usage`,
-    changed: `pencil`,
-    cold: `moon`,
-    failed: `exclamation-circle`,
-};
 
 // The choice being looked at, by its hours: its instant moves with the clock, and a choice can be cut away under it.
 const aimedHours = ref<number>();
@@ -68,7 +58,7 @@ const line = computed(() => {
     if (offered.value) {
         return around(t(`agents.promptCache.coldFor`, { time: HOLE }), formatElapsed((expiresAt.value - now.value) / 1000));
     }
-    return stopped.value === undefined ? undefined : around(t(`agents.promptCache.coldSince`, { time: HOLE }), formatClock(stopped.value.at));
+    return cold.value === undefined ? undefined : around(t(`agents.promptCache.coldSince`, { time: HOLE }), formatClock(cold.value.at));
 });
 
 // Why nothing can be offered, most specific first; undefined when a hold can be armed or is already running, and for one
@@ -116,6 +106,8 @@ const choose = async (until: number | null): Promise<void> => {
 
 <template>
     <div class="flex flex-col gap-3 text-xs">
+        <!-- What the line is about; on a phone the sheet's own header says it. -->
+        <p v-if="!mobile" :class="LANE" class="-mb-3">{{ t(`agents.keepWarm.title`) }}</p>
         <div class="flex min-h-7 items-center gap-3">
             <p v-if="line !== undefined" class="m-0 min-w-0 flex-1 text-muted" data-warm-line>
                 <Icon v-if="kept === undefined && !offered" name="moon" class="mr-1.5 text-warning" />{{ line.before
@@ -139,14 +131,14 @@ const choose = async (until: number | null): Promise<void> => {
                 >{{ t(`ui.action.stop`) }}</Button
             >
         </div>
-        <p v-if="kept === undefined && stopped !== undefined" class="m-0 flex items-baseline gap-2">
-            <Icon :name="REASON_GLYPHS[stopped.reason]" class="shrink-0 text-warning" />
-            <span class="min-w-0 text-content"
-                >{{ t(`agents.promptCache.endedShort.${stopped.reason}`)
-                }}<span v-if="stopped.detail !== undefined" class="ml-1.5 text-subtle">{{ stopped.detail }}</span></span
-            >
-        </p>
+        <dl v-if="reasons.length > 0 && kept === undefined" class="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+            <template v-for="{ label, value } in reasons" :key="label">
+                <dt class="text-subtle">{{ label }}</dt>
+                <dd class="m-0 break-words tabular-nums text-content">{{ value }}</dd>
+            </template>
+        </dl>
         <div v-if="cache !== undefined && choices.length > 0" class="flex flex-col gap-2" @pointerleave="aimedHours = undefined">
+            <span :class="LANE">{{ t(`agents.keepWarm.keepIt`) }}</span>
             <KeepWarmBand
                 :choices="choices"
                 :cache="cache"

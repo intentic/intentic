@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import { SPENT_UTILIZATION } from "@intentic/sandbox-contract/models/plan-pools";
-import type { KeepWarmEnd } from "@intentic/sandbox-contract/schemas/keep-warm";
 import { formatElapsed, formatTokens, Icon, ProgressRing, ResponsiveOverlay, type Tip, useDevice } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
-import { formatClock } from "@intentic/ui/format";
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import KeepWarmPanel from "../../../parts/fleet/KeepWarmPanel.vue";
 import { contextPct } from "../../../models/agent-status/agentStatus-meta";
 import { turnInFlight } from "../../../models/agent-status/agentStatus-standing";
-import { cacheAlive, cacheCooling, keptWarm } from "../../../models/fleet/promptCache";
+import { cacheAlive, cacheCooling, keptWarm, warmMark, warmOffer } from "../../../models/fleet/promptCache";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { formatRemaining, formatReset, remainingFigure } from "../../../models/providers/usage/usageStatus";
 import { accountHeadroom } from "../../../models/providers/capacity/heardRunOut";
@@ -86,7 +84,7 @@ const settled = computed(() => card.value !== undefined && !turnInFlight(card.va
 const now = useNow(() => settled.value && card.value?.promptCache !== undefined && keptWarm(card.value) === undefined);
 // Whether the next message would read the cache this countdown is about: the held session's, on the model its last turn
 // ran. A pick that starts a fresh session (another provider, account or loop) or moves to another model re-reads the
-// whole conversation uncached, so "Warm · 04:12" under it was a reason to hurry that no longer held. A chat with no
+// whole conversation uncached, so "Cheap for 04:12" under it was a reason to hurry that no longer held. A chat with no
 // session on record is not judged.
 const cacheReused = computed(() => {
     const session = conversation.value.session.value;
@@ -97,56 +95,28 @@ const cacheReused = computed(() => {
     // A home set to start fresh opens a new session whatever is picked (models/home/homeMemory.ts).
     return sameSession && card.value?.freshPending === undefined && (ranOn === undefined || ranOn === `` || ranOn === model.value);
 });
-// Why a hold stopped early, as the cold chip's headline; the full line, with the daemon's specifics, is in the panel a press opens.
-const coldWhy = (reason: Exclude<KeepWarmEnd, `elapsed`>): string => {
-    switch (reason) {
-        case `allowance`:
-            return t(`chat.chatPaneStatus.coldAllowance`);
-        case `changed`:
-            return t(`chat.chatPaneStatus.coldChanged`);
-        case `cold`:
-            return t(`chat.chatPaneStatus.coldCold`);
-        case `failed`:
-            return t(`chat.chatPaneStatus.coldFailed`);
-    }
-};
 const cacheChip = computed((): { icon: `sun` | `moon` | `bolt`; text: string; hint: Tip; tone: string } | undefined => {
     const agent = card.value;
     if (agent === undefined || !settled.value) {
         return undefined;
     }
-    const kept = keptWarm(agent);
-    if (kept !== undefined) {
-        const time = formatClock(kept.until);
-        const rows = [{ label: t(`chat.chatPaneStatus.until`), value: time }];
+    const mark = warmMark(agent, now.value);
+    if (mark !== undefined) {
         // Still drawn when the next message would not read it, since the hold is spending until it is stopped, and the
         // press on this chip is where it is stopped: toned and said, rather than shown as the reason to reply soon.
-        return cacheReused.value
-            ? {
-                  icon: `sun`,
-                  text: t(`chat.chatPaneStatus.cacheKept`, { time }),
-                  hint: { title: t(`chat.chatPaneStatus.keptWarm`), rows },
-                  tone: `text-link`,
-              }
+        return mark.cold || cacheReused.value
+            ? { icon: mark.icon, text: mark.text, hint: mark.hint, tone: mark.cold ? `text-warning` : `text-link` }
             : {
-                  icon: `sun`,
-                  text: t(`chat.chatPaneStatus.cacheKept`, { time }),
-                  hint: { title: t(`chat.chatPaneStatus.keptWarm`), tone: `warning`, rows, note: t(`chat.chatPaneStatus.keptUnread`) },
+                  icon: mark.icon,
+                  text: t(`chat.chatPaneStatus.cacheKept`, { time: mark.time }),
+                  hint: {
+                      title: t(`chat.chatPaneStatus.keptWarm`),
+                      tone: `warning`,
+                      rows: [{ label: t(`agents.promptCache.until`), value: mark.time }],
+                      note: t(`chat.chatPaneStatus.keptUnread`),
+                  },
                   tone: `text-warning`,
               };
-    }
-    const ended = agent.keepWarm?.ended;
-    if (ended !== undefined && ended.reason !== `elapsed`) {
-        return {
-            icon: `moon`,
-            text: t(`chat.chatPaneStatus.cacheCold`),
-            hint: {
-                title: coldWhy(ended.reason),
-                tone: `warning`,
-                rows: [{ label: t(`chat.chatPaneStatus.stoppedAt`), value: formatClock(ended.at) }],
-            },
-            tone: `text-warning`,
-        };
     }
     const cache = agent.promptCache;
     if (cache === undefined || !cacheAlive(agent, now.value) || !cacheReused.value) {
@@ -155,11 +125,11 @@ const cacheChip = computed((): { icon: `sun` | `moon` | `bolt`; text: string; hi
     const countdown = formatElapsed((cache.at + cache.ttlMs - now.value) / 1000);
     return {
         icon: `bolt`,
-        text: t(`chat.chatPaneStatus.cacheCountdown`, { countdown }),
+        text: t(`agents.promptCache.coldFor`, { time: countdown }),
         hint: {
-            title: t(`chat.chatPaneStatus.promptCache`),
-            rows: [{ label: t(`chat.chatPaneStatus.warmFor`), value: countdown }],
-            note: t(`chat.chatPaneStatus.clickToExtend`),
+            title: t(`agents.promptCache.nextCheap`),
+            rows: [{ label: t(`agents.promptCache.coldIn`), value: countdown }],
+            note: warmOffer(agent, now.value) ? t(`agents.promptCache.keepLonger`) : undefined,
         },
         tone: cacheCooling(agent, now.value)?.near === true ? `text-link` : ``,
     };

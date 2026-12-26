@@ -141,7 +141,7 @@ export const createCardViews = (): CardViews => {
                 // A filed agent always names what it runs on, its provider at least; an unfiled draft only a model picked.
                 model: shortRecordedModel(entry) ?? (entry.agent === undefined ? undefined : providerLabel(entry.agent.provider)),
                 cooling: entry.agent === undefined ? undefined : cacheCooling(entry.agent, now),
-                warm: entry.agent === undefined || turnInFlight(entry.agent) ? undefined : warmMark(entry.agent),
+                warm: entry.agent === undefined || turnInFlight(entry.agent) ? undefined : warmMark(entry.agent, now),
                 stamps,
                 reach,
                 meta: hasMeta(entry, reach),

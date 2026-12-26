@@ -955,28 +955,29 @@
             "startedBy": "Iniciada por «{title}»; la abre"
         },
         "promptCache": {
-            "cacheCold": "Caché fría",
+            "cacheCold": "Precio completo: caché caducada",
             "cached": "En caché",
-            "coldIn": "Fría en",
-            "cooling": "Caché enfriándose",
-            "detail": "Detalle",
-            "keptWarm": "Mantenida caliente",
+            "coldIn": "Se acaba en",
             "lastReadLabel": "Última lectura",
             "refreshes": "Actualizaciones",
             "tokens": "{tokens} tokens",
             "until": "Hasta",
-            "warmUntil": "Caliente hasta las {time}",
-            "coldSince": "Fría desde las {time}",
-            "coldFor": "Fría en {time}",
-            "why": "Motivo",
+            "warmUntil": "Barato hasta las {time}",
+            "coldSince": "Precio completo desde las {time}",
+            "coldFor": "Barato durante {time}",
             "endedShort": {
                 "allowance": "Límite de cuenta",
                 "changed": "Prompt cambiado",
-                "cold": "Se enfrió",
-                "elapsed": "Tiempo agotado",
+                "cold": "Caducada",
                 "failed": "Falló la actualización"
             },
-            "coolingShort": "Enfriándose"
+            "coolingShort": "Barato durante",
+            "nextCheap": "Próximo mensaje: barato",
+            "nextFull": "Próximo mensaje: precio completo",
+            "since": "Desde",
+            "dropped": "Caché perdida",
+            "resends": "Se reenvía",
+            "keepLonger": "Clic para mantenerlo barato"
         },
         "reviewGroupCheck": {
             "group": "Grupo",
@@ -1016,27 +1017,28 @@
             "stopWorkflowRun": "Detener esta cadena de pasos"
         },
         "keepWarm": {
-            "title": "Mantener caliente",
+            "title": "Próximo mensaje",
             "hours": "{hours} h",
-            "stop": "Dejar de mantener caliente",
-            "turnRunning": "Caliente mientras dura el turno",
+            "stop": "Dejar de mantenerlo barato",
+            "turnRunning": "Barato mientras dura el turno",
             "noCache": "Aún no hay nada en caché",
             "notKeepable": "Necesita un turno nuevo con suscripción de Claude",
             "dateChanged": "Día nuevo, caché nueva",
             "explainer": {
-                "label": "Cómo funciona mantener caliente",
-                "title": "Un chat caliente cuesta una décima parte",
+                "label": "Cuánto cuesta el próximo mensaje",
+                "title": "Un chat en caché cuesta una décima parte",
                 "nextMessage": "Próximo mensaje",
                 "refresh": "Una actualización, cada {minutes} min",
                 "endsEarly": "Termina antes",
                 "newMessage": "Mensaje nuevo",
                 "limit": "{percent} % del límite"
             },
-            "arming": "Manteniendo caliente la caché de un chat",
-            "stopping": "Dejando enfriar la caché de un chat",
-            "stopped": "Se dejó de mantener caliente la caché del chat",
-            "couldntKeep": "No se pudo mantener caliente la caché de este chat.",
-            "couldntStop": "No se pudo dejar de mantener caliente la caché de este chat."
+            "arming": "Manteniendo barato el próximo mensaje de un chat",
+            "stopping": "Dejando caducar la caché de un chat",
+            "stopped": "Se dejó de actualizar la caché del chat",
+            "couldntKeep": "No se pudo mantener la caché de este chat.",
+            "couldntStop": "No se pudo dejar de actualizar la caché de este chat.",
+            "keepIt": "Mantenerlo barato"
         },
         "stamps": {
             "heading": "Comprobaciones",
@@ -4134,8 +4136,8 @@
                 "rebaseBlocked": "No se pudo actualizar el borrador en {repos}; aceptarlo puede requerir un arreglo.",
                 "homeLanded": "Aceptado en tus archivos y guardado como versión."
             },
-            "keptWarm": "Retomado en caliente: {tokens} tokens de la caché, mantenida {span} ({refreshes} actualización). | Retomado en caliente: {tokens} tokens de la caché, mantenida {span} ({refreshes} actualizaciones).",
-            "keptCold": "Retomado en frío tras {span} en caliente: {tokens} tokens reenviados, el prompt cambió.",
+            "keptWarm": "{tokens} tokens leídos de la caché, mantenida {span} ({refreshes} actualización). | {tokens} tokens leídos de la caché, mantenida {span} ({refreshes} actualizaciones).",
+            "keptCold": "{tokens} tokens reenviados a precio completo: el prompt cambió y la caché mantenida {span} quedó sin usar.",
             "contextTrim": "Enviado aligerado para la ventana de {window}",
             "contextTrimOmitted": "Enviado aligerado para la ventana de {window}, sin {omitted}",
             "contextTrimBase": "; prompt base acortado",
@@ -4499,23 +4501,12 @@
             "noAnswer": "Tu sandbox no respondió."
         },
         "chatPaneStatus": {
-            "clickToExtend": "Clic para ampliar",
-            "coldAllowance": "Límite alcanzado",
-            "coldChanged": "Prompt cambiado",
-            "coldCold": "Caché caducada",
-            "coldFailed": "Falló el refresco",
             "context": "Contexto",
             "contextUsed": "Usado",
             "contextWindow": "Ventana",
-            "keptWarm": "Mantenida caliente",
-            "cacheCountdown": "Caché {countdown}",
-            "cacheKept": "Caliente · {time}",
-            "cacheCold": "Caché fría",
-            "promptCache": "Caché del prompt",
-            "stoppedAt": "Parada",
-            "until": "Hasta",
-            "warmFor": "Caliente",
-            "keptUnread": "Tu próximo mensaje empieza una sesión nueva o funciona con otro modelo, así que no leerá esta caché. Ábrelo para dejar de mantenerla caliente."
+            "keptWarm": "Caché mantenida sin usar",
+            "cacheKept": "Caché mantenida hasta las {time}",
+            "keptUnread": "Tu próximo mensaje empieza una sesión nueva o funciona con otro modelo, así que no leerá esta caché. Ábrelo para dejar de actualizarla."
         },
         "homeDoor": {
             "talkingTo": "Hablando con",
