@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { S2sDirectoryHit } from "@intentic/sandbox-contract/schemas/s2s";
-import { Avatar, Button, Row, RowGroup, RowNote, SearchBar, ui, useDevice } from "@intentic/ui";
+import { Avatar, Button, Row, RowGroup, RowNote, SearchBar, ui, useDevice, useKeptForm } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useOwnBar } from "../../../app/environments/nativeBar";
@@ -41,7 +41,7 @@ useOwnBar(() => props.compact === true);
 const { contacts, loaded: contactsRead } = useContacts();
 const { sandboxes, activeSandboxId } = useSandbox();
 
-const query = ref(``);
+const { words: query, clear: clearQuery } = useKeptForm(`messages.add`, () => ``);
 const address = computed(() => typedAddress(query.value));
 // What the typed address already is here. One of the reader's own sandboxes is found in their list, which says whether it
 // is a contact already; any other contact is offered on its own; anything else is someone to send a request to.
@@ -66,6 +66,8 @@ onMounted(() => {
 const { send, sending, notice, added } = useContactRequest(() => address.value);
 watch([address, added], ([to, id], [before]) => {
     if (id !== undefined && to === before) {
+        composer.value?.sent();
+        clearQuery();
         emit(`done`, id);
     }
 });

@@ -8,6 +8,7 @@ import { type ViewScope, workspaceView } from "../../../app/workspaceScope";
 import { useHome } from "../../../models/workspace/home/useHome";
 import { renameOpenPaths, useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTabs";
 import { installNavigation } from "../../../workbench/navigation/navigation";
+import { useNotifications } from "../../../workbench/notifications/notifications";
 import { queryWithScope, scopeFromQuery } from "./scopeRoute";
 import type { RouteTree } from "./folderRoute";
 import { useWorkspaceRoute } from "./useWorkspaceRoute";
@@ -186,8 +187,23 @@ describe(`an address naming a folder`, () => {
         useWorkspaceTabs().closeTabIds(new Set([`src/gone.ts`]));
         await settle();
         expect(at(router)).toBe(workspaceAt());
+        // The link's own words for it: until 2026-12-26 the folder opened and nothing said why.
+        expect(useNotifications().receipt.value?.title).toBe(`gone.ts is no longer here`);
         router.back();
         await settle();
         expect(at(router)).toBe(AWAY);
+    });
+
+    it(`says nothing over a file that was there when its address opened and is deleted afterwards`, async () => {
+        useNotifications().dismissReceipt();
+        const tree = treeOf({ "": [dir(`src`)], src: [file(`src/a.ts`)] });
+        const router = await start(tree);
+        await router.push(workspaceAt(`src/a.ts`));
+        await settle();
+        (tree.listingOf(`src`) as WorkspaceTreeEntry[]).length = 0;
+        useWorkspaceTabs().closeTabIds(new Set([`src/a.ts`]));
+        await settle();
+        expect(at(router)).toBe(workspaceAt());
+        expect(useNotifications().receipt.value).toBeUndefined();
     });
 });

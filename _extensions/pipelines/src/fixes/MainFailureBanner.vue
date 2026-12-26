@@ -9,6 +9,7 @@ import {
     appLink,
     Button,
     ConfirmDialog,
+    fixStanceWords,
     formatDayMonthTime,
     formatTimestamp,
     Icon,
@@ -189,7 +190,7 @@ const attemptOnOffer = computed<AgentRunAttempt | undefined>(() => {
     const summary = [
         t(`mainFailure.autoFixAgent`),
         fixer.model,
-        props.view.stance?.label.toLowerCase(),
+        props.view.stance === undefined ? undefined : fixStanceWords(props.view.stance).label.toLowerCase(),
         files === 0 ? undefined : t(`mainFailure.filesOnBranch`, { count: files }, files),
     ]
         .filter((part) => part !== undefined)

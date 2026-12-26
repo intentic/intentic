@@ -24,13 +24,16 @@ const agentOf = (finding: Finding, roster: readonly AgentSummary[], state: State
     if (agent === undefined) {
         return undefined;
     }
-    const stance = fixStance(agent);
+    const { kind, label, hint, said, failure, files } = fixStance(agent);
     return {
         conversationId: agent.id,
         attempt: latest?.attempt ?? 1,
-        stance: stance.kind,
-        label: stance.label,
-        hint: stance.hint,
+        stance: kind,
+        label,
+        hint,
+        said,
+        failure,
+        files,
         ownerStep: state.ownerSteps[agent.id],
     };
 };

@@ -4,6 +4,7 @@ import {
     Await,
     ConfirmDialog,
     Icon,
+    leftOpen,
     Notice,
     noticeOf,
     PageAction,
@@ -23,6 +24,7 @@ import { blockMatches } from "./blocked/blockWords";
 import { useBlocks } from "./blocked/useBlocks";
 import AutomationCalendar from "./calendar/AutomationCalendar.vue";
 import AutomationDraft from "./draft/AutomationDraft.vue";
+import { NEW_AUTOMATION } from "./draft/keptDraft";
 import AutomationRail, { type RailShelf } from "./shelves/AutomationRail.vue";
 import AutomationRow from "./AutomationRow.vue";
 import { host } from "./host";
@@ -73,7 +75,7 @@ const FILTER_FROM = 6;
 
 type View = `all` | `on` | `off` | `failing`;
 
-const createOpen = ref(false);
+const createOpen = ref(leftOpen(NEW_AUTOMATION));
 // List-action errors (toggle/delete/run): the dialog carries its own submit error.
 const actionError = ref<string | undefined>(undefined);
 // Rows with their detail unfolded.

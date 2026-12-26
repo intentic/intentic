@@ -433,3 +433,18 @@ it(`retires on an end date or the first fire, neither of which a one-time wake t
     form.kind = `once`;
     expect(build()).toEqual({ id: `watch`, prompt: `Look.`, enabled: true, setup: AUTOMATION_JOB_SETUP, trigger: { kind: `once`, at: NOW + HOUR } });
 });
+
+// A new automation half written went with a phone's Back (2026-12-26).
+it(`stands as it was left when its words are put back into a new form, all but its secret`, () => {
+    const left = filled();
+    Object.assign(left.form, { id: `nightly-look`, kind: `schedule`, prompt: `Look at the logs.`, turnstileSecret: `0x4AAA-secret` });
+    left.schedule.time = `03:15`;
+    const words = JSON.parse(JSON.stringify(left.words()));
+    expect(JSON.stringify(words)).not.toContain(`0x4AAA-secret`);
+
+    const back = filled();
+    back.restore(words);
+    expect(back.form).toMatchObject({ id: `nightly-look`, kind: `schedule`, prompt: `Look at the logs.`, turnstileSecret: `` });
+    expect(back.schedule.time).toBe(`03:15`);
+    expect(back.words()).toEqual(words);
+});

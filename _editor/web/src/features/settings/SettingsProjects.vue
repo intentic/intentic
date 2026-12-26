@@ -2,13 +2,14 @@
 import type { ProjectClaim } from "@intentic/api-contract";
 import { errorMessage } from "@intentic/base/errors";
 import { useLoaded } from "@intentic/extension-api";
-import { Await, Button, Notice, Row, RowGroup, RowNote, SkeletonRows, ui } from "@intentic/ui";
+import { Await, Button, Notice, Row, RowGroup, RowNote, SkeletonRows, ui, useKeptForm } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { useSandbox } from "../../client/sandbox/useSandbox";
+import { useRequestAddSandbox } from "../../models/sandbox/addSandbox";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { PROJECT_SUGGESTIONS } from "../../lib/queryKeys";
 import { apiClient } from "../../lib/useApi";
@@ -24,8 +25,12 @@ const client = useQueryClient();
 const KEY = [`account`, `projects`];
 
 const claims = useQuery({ queryKey: KEY, queryFn: async (): Promise<ProjectClaim[]> => (await apiClient.projects.list()).claims });
-const { sandboxes, active } = useSandbox();
+const { sandboxes, listAnswered, active } = useSandbox();
 const owned = computed(() => sandboxes.value.filter((sandbox) => sandbox.tier === `owner`));
+// A claim names a sandbox the reader owns, so an account with none (a new one, a guest's) is offered the way to one
+// where the form would be: a form with an empty picker and a button that never lights led nowhere.
+const ownsNone = computed(() => listAnswered.value && owned.value.length === 0);
+const addSandbox = useRequestAddSandbox();
 
 // What the open sandbox's repos could claim, from their remotes, less what the account claims already: one press each.
 // Read only from a sandbox the reader owns and whose daemon serves the route; anything else offers none.
@@ -49,7 +54,7 @@ const claimsRead = useLoaded(() => ({
 }));
 const listed = computed(() => projectsRead(claimsRead.value, suggestionsRead.value));
 
-const project = ref(``);
+const { words: project, clear: clearProject } = useKeptForm(`account.project`, () => ``);
 // The sandbox a claim goes to: the one picked, else the first the reader owns. The picker shows that default rather than
 // a blank field that a claim then quietly filled in.
 const picked = ref(``);
@@ -83,7 +88,7 @@ const claim = async (): Promise<void> => {
     }
     await run(() => apiClient.projects.claim({ sandboxId: chosen, project: project.value.trim() }));
     if (failure.value === undefined) {
-        project.value = ``;
+        clearProject();
     }
 };
 
@@ -128,7 +133,7 @@ const notice = computed(() => (failure.value === undefined ? undefined : { tone:
             <Await :of="listed" imprint="settings.projects">
                 <template #default>
                     <RowNote v-if="(claims.data.value ?? []).length === 0 && suggestions.length === 0" variant="empty">{{
-                        t(`settings.settingsProjects.none`)
+                        ownsNone ? t(`settings.settingsProjects.noSandbox`) : t(`settings.settingsProjects.none`)
                     }}</RowNote>
                     <div v-if="(claims.data.value ?? []).length > 0" class="divide-y divide-line-subtle">
                         <Row
@@ -179,7 +184,10 @@ const notice = computed(() => (failure.value === undefined ? undefined : { tone:
             <RowNote variant="block">
                 <div class="flex flex-col gap-3">
                     <Notice v-if="notice" :of="notice" />
-                    <form class="flex flex-wrap items-center gap-2" @submit.prevent="claim">
+                    <Button v-if="ownsNone" size="small" tier="accent" class="self-center" :label="t(`home.firstRun.create`)" @click="addSandbox">
+                        <template #icon><Icon name="plus" /></template>
+                    </Button>
+                    <form v-else class="flex flex-wrap items-center gap-2" @submit.prevent="claim">
                         <input
                             v-model="project"
                             type="text"

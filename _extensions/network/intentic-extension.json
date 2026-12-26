@@ -8,7 +8,7 @@
     "category": "work",
     "icon": "globe",
     "engines": {
-        "intentic": "^2.95.0"
+        "intentic": "^2.99.0"
     },
     "entry": "dist/extension.js",
     "server": "dist/server.js",

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ConfirmDialog, ProseField } from "@intentic/extension-ui";
+import { ConfirmDialog, LeaveAsk, ProseField } from "@intentic/extension-ui";
 import { computed, ref, watch } from "vue";
 import { t } from "./i18n.js";
 import { type Item, type ItemAction, refOf } from "./wire";
@@ -55,5 +55,6 @@ const destructive = computed(() => verb.value === `close`);
     >
         <p v-if="pending" class="truncate text-sm font-medium">{{ itemRef }} {{ pending.item.title }}</p>
         <ProseField v-if="words" v-model="body" :placeholder="t(`press.placeholder`)" class="rounded-md border border-line-subtle" />
+        <LeaveAsk :when="pending !== undefined && words && body !== (pending.prefill ?? ``)" />
     </ConfirmDialog>
 </template>

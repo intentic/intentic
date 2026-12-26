@@ -1,5 +1,5 @@
 import { effectScope, nextTick, ref } from "vue";
-import { useDraft, useTrimmedDraft } from "../useDraft";
+import { rememberPer, useDraft, useTrimmedDraft } from "@intentic/ui";
 
 // The seeding rule carries a bug's history (see the composable): a dirty-check guard once blocked the INITIAL
 // seed, because an empty draft always differs from a saved value. These pin the three states the seed
@@ -75,5 +75,80 @@ describe(`useTrimmedDraft`, () => {
         await nextTick();
 
         expect(draft.value).toBe(`two`);
+    });
+});
+
+describe(`a draft with a name`, () => {
+    beforeEach(() => {
+        localStorage.clear();
+        rememberPer(() => `one`);
+    });
+    afterEach(() => rememberPer(() => undefined));
+
+    const visit = (saved: () => string | undefined) => {
+        const scope = effectScope();
+        const drafted = scope.run(() => useTrimmedDraft(saved, `agent.instructions`))!;
+        return { ...drafted, leave: () => scope.stop() };
+    };
+
+    it(`is there again when its writer comes back to the page, and gone once it is what is saved`, async () => {
+        const saved = ref<string | undefined>(`one`);
+        const first = visit(() => saved.value);
+        first.draft.value = `one, and what I was writing`;
+        first.leave();
+
+        const second = visit(() => saved.value);
+        expect(second.draft.value).toBe(`one, and what I was writing`);
+        saved.value = `one, and what I was writing`;
+        await nextTick();
+        second.leave();
+        expect(localStorage.length).toBe(0);
+
+        saved.value = `rewritten elsewhere`;
+        const third = visit(() => saved.value);
+        expect(third.draft.value).toBe(`rewritten elsewhere`);
+        third.leave();
+    });
+
+    // An automation's instructions write themselves as their page is left, so words brought back over a text saved since
+    // would replace it with nobody having typed or pressed anything (2026-12-26).
+    it(`gives way to a text saved elsewhere since it was written, known at once or a moment later`, async () => {
+        const saved = ref<string | undefined>(`one`);
+        const write = (): void => {
+            const visited = visit(() => saved.value);
+            visited.draft.value = `one, and what I was writing`;
+            visited.leave();
+        };
+
+        write();
+        saved.value = `rewritten elsewhere`;
+        const known = visit(() => saved.value);
+        expect(known.draft.value).toBe(`rewritten elsewhere`);
+        known.leave();
+        expect(localStorage.length).toBe(0);
+
+        saved.value = `one`;
+        write();
+        const late = visit(() => saved.value);
+        expect(late.draft.value).toBe(`one, and what I was writing`);
+        saved.value = `rewritten elsewhere`;
+        await nextTick();
+        expect(late.draft.value).toBe(`rewritten elsewhere`);
+        late.leave();
+        expect(localStorage.length).toBe(0);
+    });
+
+    it(`stays over a text saved elsewhere once its writer types on`, async () => {
+        const saved = ref<string | undefined>(`one`);
+        const first = visit(() => saved.value);
+        first.draft.value = `one, and`;
+        first.leave();
+
+        const second = visit(() => saved.value);
+        second.draft.value = `one, and more`;
+        saved.value = `rewritten elsewhere`;
+        await nextTick();
+        expect(second.draft.value).toBe(`one, and more`);
+        second.leave();
     });
 });

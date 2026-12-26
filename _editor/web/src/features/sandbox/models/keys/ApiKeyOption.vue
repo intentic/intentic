@@ -3,7 +3,7 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { endpointProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import { keyBeside } from "@intentic/sandbox-contract/models/key-providers";
 import { messageOr } from "@intentic/ui/async";
-import { Button, Icon, RowNote, ui } from "@intentic/ui";
+import { Button, Icon, LeaveAsk, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref, useId, useTemplateRef } from "vue";
 import { refreshConnections } from "../../../../models/conversations/accounts/useChat-accounts";
@@ -114,6 +114,7 @@ const submit = async (): Promise<void> => {
             </p>
             <label :for="fieldId" class="sr-only">{{ t(`connect.apiKey.field`, { vendor: vendor.label }) }}</label>
             <div class="flex gap-2">
+                <LeaveAsk :when="key !== `` && !busy" @leave="close" />
                 <input
                     :id="fieldId"
                     ref="field"

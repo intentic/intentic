@@ -15,8 +15,8 @@ import type { State } from "./state.js";
 export const fixBase = (itemId: string): string => `forge-${fnvDigest(itemId)}${fnvDigest(`forge:${itemId}`)}`;
 
 const agentFrom = (agent: AgentSummary, attempt: number): ItemAgent => {
-    const stance = fixStance(agent);
-    return { conversationId: agent.id, attempt, stance: stance.kind, label: stance.label, hint: stance.hint };
+    const { kind, label, hint, said, failure, files } = fixStance(agent);
+    return { conversationId: agent.id, attempt, stance: kind, label, hint, said, failure, files };
 };
 
 const agentOf = (item: Item, roster: readonly AgentSummary[], state: State): ItemAgent | undefined => {

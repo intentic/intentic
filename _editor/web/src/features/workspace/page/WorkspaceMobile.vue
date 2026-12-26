@@ -32,7 +32,6 @@ import { useUploadQueue } from "../files/upload/useUploadQueue";
 import { useExplorerSearch } from "../search/useExplorerSearch";
 import { matchToggles } from "../../../models/workspace/search/useSearchOptions";
 import { useWorkspaceRoute } from "../health/useWorkspaceRoute";
-import { backTo } from "../../../lib/routes/backTo";
 import { here, page } from "../../../lib/routes/links";
 import { useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTabs";
 import { useWorkspaceTree } from "../../../models/workspace/tree/useWorkspaceTree";
@@ -69,6 +68,8 @@ import { deadLink } from "../explorer/tree/treeRows";
 import { createFileVerbs } from "../explorer/tree/fileVerbs";
 import { fileVerbSeams } from "../explorer/tree/fileVerbSeams";
 import { useEmptyDirs } from "../explorer/useEmptyDirs";
+import FileMissing from "../health/FileMissing.vue";
+import { useGoneFile } from "./mobile/goneFile";
 import FileViewer from "../viewers/FileViewer.vue";
 import HistoryPanel from "../changes/history/HistoryPanel.vue";
 import ReviewPanel from "../changes/ReviewPanel.vue";
@@ -76,7 +77,7 @@ import BringProjectModal from "../explorer/BringProjectModal.vue";
 import { useBringProject } from "../explorer/useBringProject";
 import WorkspaceEmptyState from "../explorer/WorkspaceEmptyState.vue";
 import WorkspaceScopeChip from "../explorer/WorkspaceScopeChip.vue";
-import { isShared, scopeFields, scopeKey, workspaceDir, workspaceView } from "../../../app/workspaceScope";
+import { isShared, scopeFields, scopeKey, workspaceAgent, workspaceDir, workspaceView } from "../../../app/workspaceScope";
 import { withinScope } from "../../../app/projectScope";
 import WorkspaceSearchResults from "../search/WorkspaceSearchResults.vue";
 import { basename, parentDir } from "@intentic/ui/path";
@@ -219,6 +220,14 @@ const { warmAtRest } = useEditorWarmth({
 onMounted(() => rootEl.value?.addEventListener(`pointerdown`, warmAtRest, { passive: true }));
 
 const openMeta = computed(() => entry(openPath.value));
+
+const { missing, onGone } = useGoneFile(
+    () => openPath.value,
+    (path) => entry(path),
+    (path) => void router.replace({ path: here(page.workspace()), query: { ...scopeFields(workspaceView.value), dir: path } }),
+);
+// What the missing file may have been, picked: in its place, so back does not stop at the one that is gone.
+const openInstead = (path: string): void => void router.replace({ path: here(page.workspace(path)), query: route.query });
 
 // Changes and History stay under what is read from them, so back finds the list as it was left: its place, its folds and
 // the entry that was open. Not built behind a file opened by a link, which has no list to go back to.
@@ -608,6 +617,7 @@ const addActions = computed<readonly ActionItem[]>(() => [
                     </template>
                     <template #fallback><DiffSkeleton /></template>
                 </Await>
+                <FileMissing v-else-if="missing" :reference="missing" :agent="workspaceAgent" gone class="h-full" @pick="openInstead" />
                 <FileViewer
                     v-else-if="openPath"
                     ref="viewer"
@@ -615,7 +625,7 @@ const addActions = computed<readonly ActionItem[]>(() => [
                     :path="openPath"
                     :meta="openMeta"
                     :line="jumpIn(openPath)"
-                    @gone="backTo(router, { path: here(page.workspace()), query: route.query })"
+                    @gone="onGone"
                 />
             </div>
             <DiffFileBar v-if="reading && reading.total > 0" :index="reading.index" :total="reading.total" @step="reading.step">

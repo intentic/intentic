@@ -8,6 +8,7 @@ import {
     Button,
     DisclosureRow,
     fixStanceLook,
+    fixStanceWords,
     Icon,
     OverflowActions,
     StatusBadge,
@@ -60,10 +61,10 @@ const api = host();
 const picker = useAgentRunPick(
     () => api.models,
     `product-health-fix`,
-    () => (finding.agent === undefined ? undefined : { summary: finding.agent.label, continuable: finding.agent.stance === `ended` }),
+    () => (finding.agent === undefined ? undefined : { summary: fixStanceWords(finding.agent).label, continuable: finding.agent.stance === `ended` }),
 );
 
-// The agent's chip: its stance in the contract's words, linked to its conversation. A step the agent named outranks it.
+// The agent's chip: its stance in the reader's words, linked to its conversation. A step the agent named outranks it.
 const agentChip = computed(() => {
     const agent = finding.agent;
     if (agent === undefined) {
@@ -71,7 +72,7 @@ const agentChip = computed(() => {
     }
     const look = fixStanceLook(agent.ownerStep === undefined ? agent.stance : `needs-you`);
     const link = appLink(api.href(api.links.agent(agent.conversationId)), () => api.chat.openAgent(agent.conversationId));
-    return { ...look, link, label: agent.label };
+    return { ...look, link, label: fixStanceWords(agent).label };
 });
 
 const showFix = computed(() => fixFree(finding));

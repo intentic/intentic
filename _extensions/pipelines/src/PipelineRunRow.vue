@@ -2,7 +2,6 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { ciFixBase, fixAttemptOf } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
-import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
 import { isPipelineInFlight, type PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { isTagRef } from "./ciStreaks";
 import {
@@ -30,7 +29,7 @@ import {
 } from "@intentic/extension-ui";
 import { type ComponentPublicInstance, computed, ref } from "vue";
 import type { CiFix } from "./fixes/ciFixes";
-import { compactAge, notCodeTipOf, stanceNoteOf, stanceSaid, stanceTone, type Tip } from "./fixes/fixChip";
+import { compactAge, notCodeTipOf, stanceNoteOf, stanceOf, stanceSaid, stanceTone, type Tip } from "./fixes/fixChip";
 import { useRunVerdict } from "./fixes/useRunVerdict";
 import NotCodeNote from "./fixes/NotCodeNote.vue";
 import { host } from "./host";
@@ -167,7 +166,7 @@ const branchState = computed(() => {
     if (other === undefined) {
         return undefined;
     }
-    const stance = fixStance(other.agent);
+    const stance = stanceOf(other.agent);
     return { run: other.run, stance: { ...stance, ...fixStanceLook(stance.kind) }, link: agentLink(other.agent.id) };
 });
 // The agent's word that no commit fixes this: the step is the reader's, outside the repository.

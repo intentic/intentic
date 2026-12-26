@@ -4,7 +4,7 @@
 import type { CapabilityCatalogEntry, AddCapabilityInput } from "@intentic/capability-catalog";
 import type { CapabilityField } from "@intentic/extension-manifest";
 import type { CapabilityRecommendation, CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { Button, Notice, type NoticeModel, ui } from "@intentic/ui";
+import { Button, LeaveAsk, Notice, type NoticeModel, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useTemplateRef, watch } from "vue";
 import { startAgent } from "../../../models/fleet/agentActions";
@@ -78,7 +78,7 @@ const emit = defineEmits<{ notice: [NoticeModel | null]; dismiss: []; cancel: []
 const { name, nameEdited, savedName, namePreview, nameHeld, nameProblem, values, attempted, shaking, pasteNotes, advancedOpen } = form;
 const { probeResult, finishName, finishField, onFieldInput, onFieldPaste, fieldAlarm, fieldQuiet, fieldChecked, fieldUrlFix, applyUrlFix } = form;
 const { fieldConfSummary, fieldPlaceholder, mainFields, advancedFields, versionToken, formSummary } = form;
-const { auditable, updateFrom, submitLabel, changed, liveEffects } = form;
+const { auditable, updateFrom, submitLabel, changed, unsaved, liveEffects } = form;
 const { probing, canProbe, runProbe, failure: probeFailure } = probe;
 const { submit, submitting, run, locking, failedHere, refused, meter } = saving;
 
@@ -141,6 +141,11 @@ const answer = computed<NoticeModel | undefined>(() => {
     return { tone: said.ok ? `success` : said.checked ? `danger` : `info`, title: said.message };
 });
 
+const cancel = (): void => {
+    form.reseed();
+    emit(`cancel`);
+};
+
 // The answer comes between the last field and the buttons, which on a short window it would push out of sight, the way on
 // ("Try again") with them.
 const foot = useTemplateRef<HTMLElement>(`foot`);
@@ -166,6 +171,8 @@ const credentialLink = computed(() => {
     <!-- A save this form did not press: its steps, with no boxes to misread as what it is saving. -->
     <ConnectRunSteps v-if="running" :run="running" :meter="meter" />
     <form v-else class="flex flex-col gap-3" :aria-busy="locking" @submit.prevent="submit()">
+        <!-- A connection's form holds passwords and tokens, so nothing of it is kept: leaving it filled in asks. -->
+        <LeaveAsk :when="unsaved && !locking && !held" @leave="form.reseed()" />
         <!-- Everything answered here is held while it is being saved: a box that still takes typing says the save will
              take it too. -->
         <fieldset :disabled="locking || held" class="flex min-w-0 flex-col gap-3 transition-opacity" :class="locking || held ? 'opacity-60' : ''">
@@ -286,7 +293,7 @@ const credentialLink = computed(() => {
                     updateFrom !== undefined ? t(`capabilities.capabilities.agentReadWhatChanged`) : t(`capabilities.capabilities.agentReadFirstWhat`)
                 }}
             </button>
-            <Button v-if="offersCancel" :label="t(`ui.action.cancel`)" size="small" tier="quiet" @click="emit(`cancel`)" />
+            <Button v-if="offersCancel" :label="t(`ui.action.cancel`)" size="small" tier="quiet" @click="cancel" />
             <!-- Asks the service whether a stored connection still works; a new one is asked about by the press that adds it. -->
             <Button v-if="offersTest" :label="t(`capabilities.capabilities.test`)" size="small" tier="boring" :loading="probing" @click="runProbe">
                 <template #icon><Icon name="wave-pulse" /></template>

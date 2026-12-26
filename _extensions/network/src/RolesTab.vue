@@ -3,7 +3,7 @@
      wherever they are held, with their gaps), a guide (the holders whose signed catalogs it read, and how it heard of
      them). Below each, what it holds now; above, the guides this sandbox asks as a reader and the authors it refuses. -->
 <script setup lang="ts">
-import { Button, Row, RowGroup, RowNote, StatusBadge, timeAgo, ToggleSwitch, ui, useNow } from "@intentic/extension-ui";
+import { Button, LeaveAsk, Row, RowGroup, RowNote, StatusBadge, timeAgo, ToggleSwitch, ui, useNow } from "@intentic/extension-ui";
 import { computed, reactive, watch } from "vue";
 import { t } from "./i18n.js";
 import RolesExplainer from "./RolesExplainer.vue";
@@ -50,6 +50,7 @@ const holderWords = (holders: RolesView[`registry`][`authors`][number][`holders`
 
 <template>
     <div class="flex flex-col gap-4">
+        <LeaveAsk :when="changed.length > 0 && !saving" @leave="Object.assign(form, formOf(settings))" />
         <RowGroup :label="t(`roles.title`)">
             <template #info>
                 <span class="flex items-center gap-2">

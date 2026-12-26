@@ -1,5 +1,5 @@
-import type { PageBar } from "@intentic/ui";
-import { computed, effectScope, nextTick, onScopeDispose, readonly, ref, shallowRef, watch } from "vue";
+import { type PageBar, useOwnPageBar } from "@intentic/ui";
+import { computed, effectScope, nextTick, readonly, ref, shallowRef, watch } from "vue";
 import { nativeBarKept, nativeTakesBack, rememberBar, tellNative } from "./nativeApp";
 
 // THE BAR THE ANDROID APP DRAWS OVER A PAGE, with its way back and the page's name: over a place opened from More or a
@@ -49,25 +49,12 @@ export const nativePageBar: PageBar = {
         const head: Head = { name, own: false };
         return { held: computed(() => heads.value[0] === head), withdraw: stand(head) };
     },
+    own: () => stand({ name: () => ``, own: true }),
 };
 
-/** A screen that heads itself whole, way out included: the app's bar goes while this scope lives, and `shown` says so. */
-export const useOwnBar = (shown: () => boolean = () => true): void => {
-    let gone: (() => void) | undefined;
-    const fold = (): void => {
-        gone?.();
-        gone = undefined;
-    };
-    watch(
-        shown,
-        (now) => {
-            fold();
-            gone = now ? stand({ name: () => ``, own: true }) : undefined;
-        },
-        { immediate: true, flush: `sync` },
-    );
-    onScopeDispose(fold);
-};
+/** A screen that heads itself whole, way out included: the app's bar goes while this scope lives, and `shown` says so. An
+ *  extension's screen says it through the kit (`useOwnPageBar`), whose own way to this bar is the page it stands on. */
+export const useOwnBar = (shown: () => boolean = () => true): void => useOwnPageBar(shown, nativePageBar);
 
 /** Tells the app the page's head as it changes; installed once, with the router's half (router/nativeHandoff.ts). */
 export const installNativeBar = (): { readonly settled: () => void } => {

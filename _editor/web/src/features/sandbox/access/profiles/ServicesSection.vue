@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ServiceSchema, type Service } from "@intentic/sandbox-contract/schemas/services";
-import { Await, Button, Icon, InlineRename, Notice, Picker, Row, RowGroup, RowNote, SkeletonRows, ui } from "@intentic/ui";
+import { Await, Button, Icon, InlineRename, Notice, Picker, Row, RowGroup, RowNote, SkeletonRows, ui, useKeptForm } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -26,27 +26,26 @@ const profileOptions = computed(() => [
     ...profiles.value.map((profile) => ({ value: profile.id, label: profile.label ?? profile.id })),
 ]);
 // A new service, while it is being named; one that exists is changed where its row shows it, a value at a time.
-const draft = ref<Service>();
+const { words: draft, open: adding, clear: cancelAdd } = useKeptForm<Service>(`access.bot`, () => ({ id: ``, label: ``, steward: owner.value ?? `` }));
 const notice = ref<ReturnType<typeof noticeFrom>>();
 // Named, never given an id, as a profile is: a new service's id (what `runAs` names) is folded from its name when it is
 // saved and fixed from then on, so a rename never unhooks the automations that run as it.
-const name = computed(() => draft.value?.label?.trim() ?? ``);
-const candidate = computed<Service | undefined>(() => {
-    if (draft.value === undefined) {
-        return undefined;
-    }
+const name = computed(() => draft.value.label?.trim() ?? ``);
+const candidate = computed<Service>(() => {
     const { brief: _brief, ...service } = draft.value;
     const id = idFromName(name.value, services.value.map((entry) => entry.id), `service`);
     return { ...service, id, label: name.value === `` ? undefined : name.value };
 });
 const takenBy = (label: string, id: string | undefined): boolean =>
     services.value.some((entry) => entry.id !== id && (entry.label ?? entry.id).toLowerCase() === label.toLowerCase());
-const nameTaken = computed(() => name.value !== `` && takenBy(name.value, candidate.value?.id));
-const valid = computed(() => candidate.value !== undefined && name.value !== `` && !nameTaken.value && ServiceSchema.safeParse(candidate.value).success);
+const nameTaken = computed(() => name.value !== `` && takenBy(name.value, candidate.value.id));
+const valid = computed(() => name.value !== `` && !nameTaken.value && ServiceSchema.safeParse(candidate.value).success);
 const busy = computed(() => save.isPending.value || remove.isPending.value);
 const start = (): void => {
-    draft.value = { id: ``, steward: owner.value ?? `` };
+    // Known only once the people are read, which may be after the page was drawn.
+    draft.value.steward ||= owner.value ?? ``;
     notice.value = undefined;
+    adding.value = true;
 };
 const editable = computed(() => supportsRoute(`services.save`));
 
@@ -71,13 +70,13 @@ const rename = async (service: Service, label: string): Promise<void> => {
     await save.mutateAsync({ ...stored, label });
 };
 const submit = async (): Promise<void> => {
-    if (busy.value || candidate.value === undefined || !valid.value) {
+    if (busy.value || !valid.value) {
         return;
     }
     notice.value = undefined;
     try {
         await save.mutateAsync(candidate.value);
-        draft.value = undefined;
+        cancelAdd();
     } catch (error) {
         notice.value = noticeFrom(error, t(`sandbox.accessServices.saveFailed`));
     }
@@ -115,7 +114,7 @@ const profileName = (id: string | undefined): string =>
         <RowGroup data-setting="access-bots" :label="t(`sandbox.accessServices.title`)">
             <template #actions
                 ><Button
-                    v-if="supportsRoute(`services.save`) && !draft"
+                    v-if="supportsRoute(`services.save`) && !adding"
                     :label="t(`sandbox.accessServices.add`)"
                     size="small"
                     tier="boring"
@@ -124,11 +123,11 @@ const profileName = (id: string | undefined): string =>
             ></template>
             <template #info><ServicesExplainer /></template>
             <RowNote v-if="notice" variant="block"><Notice :of="notice" /></RowNote>
-            <RowNote v-if="draft" variant="block">
+            <RowNote v-if="adding" variant="block">
                 <form class="flex flex-col gap-3" @submit.prevent="submit">
                     <div class="flex flex-wrap items-center gap-2">
                         <strong class="mr-auto text-sm">{{ t(`sandbox.accessServices.add`) }}</strong
-                        ><Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="busy" @click="draft = undefined" /><Button
+                        ><Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="busy" @click="cancelAdd" /><Button
                             tier="accent"
                             type="submit"
                             :label="t(`ui.action.save`)"
@@ -218,7 +217,7 @@ const profileName = (id: string | undefined): string =>
                 /></template>
                 <template v-if="rowNotice?.id === service.id" #below><Notice :of="rowNotice.notice" /></template>
             </Row>
-            <RowNote v-if="services.length === 0 && !draft" variant="empty">{{ t(`sandbox.accessServices.empty`) }}</RowNote>
+            <RowNote v-if="services.length === 0 && !adding" variant="empty">{{ t(`sandbox.accessServices.empty`) }}</RowNote>
         </RowGroup>
     </Await>
 </template>

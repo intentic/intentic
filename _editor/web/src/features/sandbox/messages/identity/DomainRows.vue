@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import type { S2sDomainClaim } from "@intentic/sandbox-contract/schemas/s2s";
-import { Button, CopyButton, Notice, Row, RowGroup, RowNote, StatusBadge, ui } from "@intentic/ui";
+import { Button, CopyButton, Notice, Row, RowGroup, RowNote, StatusBadge, ui, useKeptForm } from "@intentic/ui";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import { ref } from "vue";
 import { useMessagesApi } from "../../../../models/messages/messagesApi";
 import { useIdentityWrite } from "./useIdentityWrite";
 import DomainExplainer from "./DomainExplainer.vue";
@@ -19,13 +18,11 @@ const t = useT();
 const api = useMessagesApi();
 const { busy, notice, run } = useIdentityWrite(`domains`);
 
-const adding = ref(false);
-const domain = ref(``);
+const { words: domain, open: adding, clear: cancelAdd } = useKeptForm(`messages.domain`, () => ``);
 const add = async (): Promise<void> => {
     const typed = domain.value.trim().toLowerCase();
     if (typed !== `` && (await run(`add`, () => api.addDomain(typed), t(`sandbox.messages.domains.addFailed`, { domain: typed })))) {
-        domain.value = ``;
-        adding.value = false;
+        cancelAdd();
     }
 };
 const check = (claim: S2sDomainClaim): Promise<boolean> => run(`check:${claim.domain}`, () => api.checkDomain(claim.domain), t(`sandbox.messages.domains.checkFailed`));
@@ -63,7 +60,7 @@ const lineOf = (claim: S2sDomainClaim): string => {
                     :aria-label="t(`sandbox.messages.domains.domain`)"
                     :class="ui.input({ size: `sm` }, `min-w-48 flex-1 font-mono`)"
                 />
-                <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="busy !== undefined" @click="adding = false" />
+                <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="busy !== undefined" @click="cancelAdd" />
                 <Button tier="accent" type="submit" size="small" :label="t(`sandbox.messages.domains.add`)" :loading="busy === `add`" :disabled="busy !== undefined || domain.trim() === ``" />
             </form>
         </RowNote>

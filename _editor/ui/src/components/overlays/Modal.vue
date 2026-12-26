@@ -4,6 +4,7 @@ import Dialog from "primevue/dialog";
 import { computed, inject, nextTick, onBeforeUnmount, provide, ref, useId, useSlots, type VNode } from "vue";
 import { useBackDismiss } from "../../composables/useBackDismiss.js";
 import { type ControlActions, EXTRA_CONTROL_ACTIONS, useAgentControl } from "../../composables/agentControls.js";
+import { useOverlayLeave } from "../../composables/leaveAsk.js";
 import { useDevice } from "../../composables/useDevice.js";
 import { useSheetDrag } from "../../composables/useSheetDrag.js";
 import { provideSurfaceGround } from "./surfaceGround.js";
@@ -62,16 +63,20 @@ const labelNow = (): string | undefined => labelledBy ?? (header !== undefined |
 // of the keyboard its field raises.
 const sheet = computed(() => mobile.value && position === `center`);
 
+// Closed from inside (its ×, Escape, a press beside it, Back, a pull), a form in it holding a secret asks first.
+const { asks, leave } = useOverlayLeave();
+const dismiss = (): void => leave(() => (open.value = false));
+
 // Back closes it there, as it closes every other sheet; only when nothing has to be decided first.
 const backClosable = computed({
     get: () => open.value && dismissable && mobile.value,
     set: (value: boolean) => {
         if (!value) {
-            open.value = false;
+            dismiss();
         }
     },
 });
-useBackDismiss(backClosable);
+useBackDismiss(backClosable, asks);
 
 const WIDTH: Record<string, string> = {
     sm: `w-modal-sm`,
@@ -100,7 +105,7 @@ useAgentControl({
         }
         const actions: ControlActions = { ...extraActions?.() };
         if (dismissable) {
-            actions[`close`] = { takes: `nothing`, run: () => (open.value = false) };
+            actions[`close`] = { takes: `nothing`, run: dismiss };
         }
         return actions;
     },
@@ -129,7 +134,7 @@ let box: HTMLElement | undefined;
 // ON A PHONE THE THUMB PUTS IT AWAY as it does every other sheet: pulled down by its head, or by its body from the very
 // top. Only where the mask would close it too; one that waits for a decision shows no handle.
 const pulls = computed(() => sheet.value && dismissable);
-const drag = useSheetDrag({ close: () => (open.value = false), isOpen: () => open.value, allowed: () => pulls.value });
+const drag = useSheetDrag({ close: dismiss, isOpen: () => open.value, allowed: () => pulls.value });
 let still: (() => void) | undefined;
 const held = (vnode: VNode<HTMLElement, HTMLElement>): void => {
     box = vnode.el ?? undefined;
@@ -255,7 +260,7 @@ const pt = computed(() => ({
 
 <template>
     <Dialog
-        v-model:visible="open"
+        :visible="open"
         :modal="true"
         :draggable="false"
         :dismissable-mask="dismissable"
@@ -268,6 +273,7 @@ const pt = computed(() => ({
         :aria-labelledby="labelNow()"
         :aria-describedby="describedNow() ? descriptionId : undefined"
         :pt="pt"
+        @update:visible="(up: boolean) => (up ? (open = true) : dismiss())"
         @show="onShow"
         @hide="onHide"
     >

@@ -43,7 +43,7 @@ export interface SubmitHost {
     readonly capabilities: Readonly<Ref<readonly CapabilitySummary[]>>;
     readonly form: Pick<
         CapabilityForm,
-        `answers` | `values` | `keptSecrets` | `savedName` | `attempted` | `canSubmit` | `touchAll` | `refuse` | `pressed` | `unpressed` | `heardWho` | `reseed`
+        `answers` | `values` | `keptSecrets` | `savedName` | `attempted` | `canSubmit` | `touchAll` | `refuse` | `pressed` | `unpressed` | `heardWho` | `reseed` | `settled`
     >;
     // How a connector's manifest says its service is asked; without it only the kinds asked by protocol are.
     readonly contributionOf?: ContributionOf;
@@ -218,6 +218,7 @@ export const useCapabilitySubmit = (host: SubmitHost) => {
         }
         if (here()) {
             form.attempted.value = false;
+            form.settled();
             host.connected?.(run);
             const added = capabilities.value.find((capability) => capability.id === run.id);
             moveOn(host, entry, submitOutcome(added, pressed.wasEditing), next);

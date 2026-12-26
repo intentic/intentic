@@ -250,6 +250,11 @@
         "couldntSaveName": "Nie udało się zapisać tej nazwy.",
         "unnamed": "Bez nazwy"
     },
+    "leaveAsk": {
+        "leave": "Wyjdź",
+        "lost": "To, co tu wpisano, nie jest jeszcze zapisane i przepadnie.",
+        "title": "Wyjść bez zapisania?"
+    },
     "markdownDocument": {
         "couldntSave": "Nie udało się zapisać tego dokumentu.",
         "document": "Dokument",
@@ -479,5 +484,44 @@
     "datePicker": {
         "previousMonth": "Poprzedni miesiąc",
         "nextMonth": "Następny miesiąc"
+    },
+    "fixStance": {
+        "approval": "Potrzebna zgoda",
+        "setup": "Potrzebna konfiguracja",
+        "question": "Pytanie do Ciebie",
+        "permission": "Potrzebne uprawnienie",
+        "conflict": "Konflikt przy scalaniu",
+        "needsYou": "Potrzebuje Cię",
+        "working": "Agent pracuje",
+        "ready": "Poprawka gotowa",
+        "landed": "Poprawka scalona",
+        "waiting": "Oczekuje",
+        "scheduled": "Zaplanowano",
+        "turnedAway": "Nie ruszył",
+        "failed": "Agent zawiódł",
+        "interrupted": "Przerwany",
+        "stopped": "Zatrzymany",
+        "unchanged": "Bez zmian",
+        "over": "Agent zakończył",
+        "filesLeft": "Na jego gałęzi został {count} zmieniony plik. | Na jego gałęzi zostały {count} zmienione pliki. | Na jego gałęzi zostało {count} zmienionych plików.",
+        "hint": {
+            "approval": "Zaproponował plan i czeka na Twoją zgodę.",
+            "setup": "Potrzebuje połączenia, którego jeszcze nie ma.",
+            "question": "O coś Cię zapytał.",
+            "permission": "Chce użyć narzędzia, do którego potrzebuje uprawnienia.",
+            "conflict": "Jego pracy nie da się scalić, dopóki ktoś nie rozwiąże konfliktu.",
+            "needsYou": "Agent się zatrzymał i czeka na Ciebie.",
+            "working": "Agent już się tym zajmuje. Otwórz rozmowę, by śledzić.",
+            "ready": "Poprawka jest napisana i czeka na gałęzi agenta. Otwórz ją, by przejrzeć zmiany i scalić.",
+            "landed": "Poprawka jest w Twojej przestrzeni roboczej. Zrób commit i push: następny przebieg pokaże, czy pomogła.",
+            "waiting": "Limit agenta się wyczerpał. Ruszy sam, gdy dostawca go odnowi.",
+            "scheduled": "Agent ma ruszyć sam o ustalonej porze. Otwórz go, by wysłać go wcześniej albo zmienić porę.",
+            "turnedAway": "Agent został odrzucony, zanim zaczął. Kontynuacja wysyła mu całe zadanie jeszcze raz, a zaczęcie od nowa otwiera nową rozmowę.",
+            "failed": "Tura agenta się nie powiodła. Kontynuacja toczy się w tej samej rozmowie, a zaczęcie od nowa otwiera nową.",
+            "interrupted": "Tura agenta urwała się, gdy sandbox zniknął. Kontynuacja toczy się w tej samej rozmowie, a zaczęcie od nowa otwiera nową.",
+            "stopped": "Agent został zatrzymany, zanim skończył. Kontynuacja toczy się w tej samej rozmowie, a zaczęcie od nowa otwiera nową.",
+            "unchanged": "Agent skończył, nie zmieniając żadnego pliku. Kontynuacja toczy się w tej samej rozmowie, a zaczęcie od nowa otwiera nową.",
+            "over": "Tura agenta się skończyła. Kontynuacja toczy się w tej samej rozmowie, a zaczęcie od nowa otwiera nową."
+        }
     }
 }

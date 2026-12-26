@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Button, ui, Modal, Notice } from "@intentic/ui";
-import { computed, ref, watch } from "vue";
+import { Button, ui, Modal, Notice, useKeptForm } from "@intentic/ui";
+import { computed, watch } from "vue";
 import { useT } from "@intentic/ui/i18n";
 import { type CreatedExtension, useExtensionCreation } from "./extensionCreation";
 
@@ -17,9 +17,8 @@ const { create } = defineProps<{ create: (publisher: string, name: string) => Pr
 // Mirrors the manifest schema's slug rule: `name` becomes a directory, so a rejected value can't be written.
 const SLUG = /^[a-z0-9][a-z0-9-]*$/u;
 
-const publisher = ref(`workspace`);
-const name = ref(``);
-const wish = ref(``);
+// Put away half-filled, it opens on the same words; made, or cancelled, it starts empty again.
+const { words, clear } = useKeptForm(`extensions.new`, () => ({ publisher: `workspace`, name: ``, wish: `` }));
 // Kept in the operations ledger, not here: the creation writes a directory, hands the wish to an agent and reloads the
 // host, and all three must happen whether or not this dialog, or the section behind it, is still open when the write
 // lands (extensionCreation.ts).
@@ -27,20 +26,17 @@ const { creation, start } = useExtensionCreation((publisher, slug) => create(pub
 const busy = creation.busy;
 const failure = creation.failure;
 
-// Resets name, wish and any previous failure so a second extension doesn't inherit the first one's state. A failure read
-// here goes when the dialog does; one still running when it closes ends in the section's notice region instead.
-watch(open, (shown) => {
-    creation.dismiss();
-    if (shown) {
-        name.value = ``;
-        wish.value = ``;
-    }
-});
+// A failure read here goes when the dialog does; one still running when it closes ends in the section's notice region instead.
+watch(open, () => creation.dismiss());
+const cancel = (): void => {
+    clear();
+    open.value = false;
+};
 
 // Trimmed before testing, and the trimmed value is what gets created: pasting a name is how a trailing space arrives,
 // and refusing it without saying so reads as a broken button.
-const cleanPublisher = computed(() => publisher.value.trim());
-const cleanSlug = computed(() => name.value.trim());
+const cleanPublisher = computed(() => words.value.publisher.trim());
+const cleanSlug = computed(() => words.value.name.trim());
 const ready = computed(() => SLUG.test(cleanPublisher.value) && SLUG.test(cleanSlug.value));
 // Which of the two boxes is wrong, said only once the box has something in it to be wrong about.
 const slugProblem = (value: string): string | undefined =>
@@ -56,9 +52,10 @@ const submit = async (): Promise<void> => {
     if (busy.value || !ready.value) {
         return;
     }
-    const ended = await start(cleanPublisher.value, cleanSlug.value, wish.value.trim());
+    const ended = await start(cleanPublisher.value, cleanSlug.value, words.value.wish.trim());
     if (ended?.state === `done` && ended.value !== undefined) {
         creation.dismiss();
+        clear();
         open.value = false;
         // allow(view-lifetime): the write, the agent and the host reload are the creation run's (extensionCreation.ts); the emit only reveals the new extension's page to a reader still on this section, and one who left has nothing to be shown.
         emit(`created`, ended.value);
@@ -78,7 +75,7 @@ const submit = async (): Promise<void> => {
                 <label class="flex w-36 flex-col gap-1">
                     <span class="ui-field-label">{{ t(`sandbox.newExtensionDialog.publisher`) }}</span>
                     <input
-                        v-model="publisher"
+                        v-model="words.publisher"
                         :class="ui.input()"
                         spellcheck="false"
                         @keydown.ctrl.enter.prevent="submit()"
@@ -88,7 +85,7 @@ const submit = async (): Promise<void> => {
                 <span class="pb-2 text-subtle">.</span>
                 <label class="flex flex-1 flex-col gap-1">
                     <span class="ui-field-label">{{ t(`shared.name`) }}</span>
-                    <input v-model="name" :class="ui.input()" placeholder="release-notes" spellcheck="false" autofocus @keyup.enter="submit()" />
+                    <input v-model="words.name" :class="ui.input()" placeholder="release-notes" spellcheck="false" autofocus @keyup.enter="submit()" />
                 </label>
             </div>
             <!-- The rule at rest; once a box holds something that breaks it, the same line names which box and turns
@@ -111,7 +108,7 @@ const submit = async (): Promise<void> => {
             <label class="flex flex-col gap-1">
                 <span class="ui-field-label">{{ t(`sandbox.newExtensionDialog.whatShouldDo`) }}</span>
                 <textarea
-                    v-model="wish"
+                    v-model="words.wish"
                     :class="ui.input()"
                     rows="3"
                     :placeholder="t(`sandbox.newExtensionDialog.showWhatShippedWeek`)"
@@ -127,10 +124,10 @@ const submit = async (): Promise<void> => {
         </div>
 
         <template #footer>
-            <Button :label="t(`ui.action.cancel`)" tier="quiet" @click="open = false" />
+            <Button :label="t(`ui.action.cancel`)" tier="quiet" @click="cancel" />
             <Button
                 tier="accent"
-                :label="wish.trim() === `` ? t(`ui.action.create`) : t(`sandbox.newExtensionDialog.createStart`)"
+                :label="words.wish.trim() === `` ? t(`ui.action.create`) : t(`sandbox.newExtensionDialog.createStart`)"
                 :loading="busy"
                 :disabled="!ready"
                 @click="submit"

@@ -43,7 +43,8 @@ const folderOf = (dir: string): string => `.intentic/config/workspace-extensions
 </script>
 
 <template>
-    <Section :label="t(`shared.needs`)" :tone="tone" data-extensions-owed>
+    <!-- "Needs you" only to whoever may answer it: everyone else reads the same cards with nothing to press. -->
+    <Section :label="manage ? t(`shared.needs`) : t(`sandbox.words.needsAttention`)" :tone="tone" data-extensions-owed>
         <!-- Why one waits is how the page works, so it is the (i)'s; what a yes allows is on each card. -->
         <template v-if="waiting.length > 0" #info><WaitingApprovalExplainer /></template>
         <ExtensionGrid

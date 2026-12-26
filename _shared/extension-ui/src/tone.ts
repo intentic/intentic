@@ -17,3 +17,5 @@ export {
     toneTint,
     toneWash,
 } from "@intentic/ui/tone";
+// A fix agent's state, drawn and said: an Inbox source, a plain module, words it for its rows.
+export { type FixStanceLook, fixStanceLook, fixStanceWords } from "@intentic/ui/fix-stance";

@@ -1,5 +1,5 @@
 {
-    "version": "2.98.0",
+    "version": "2.99.0",
     "manifestSchema": "c1a09b8c677a60c227eea9131945dc7cadc67bcecce8771e900414c2b4b372a2",
     "since": {
         "manifest": {
@@ -268,6 +268,7 @@
             "InfoHint": "2.31.0",
             "InfoTable": "2.31.0",
             "InlineRename": "2.34.0",
+            "LeaveAsk": "2.99.0",
             "Markdown": "2.31.0",
             "MarkdownDocument": "2.31.0",
             "MarkdownFigure": "2.31.0",
@@ -321,6 +322,7 @@
             "extensionI18n": "2.31.0",
             "extensionT": "2.31.0",
             "fixStanceLook": "2.31.0",
+            "fixStanceWords": "2.99.0",
             "formatBytes": "2.31.0",
             "formatClock": "2.31.0",
             "formatCompact": "2.31.0",
@@ -342,6 +344,7 @@
             "formatWhen": "2.31.0",
             "freshness": "2.31.0",
             "instantOf": "2.95.0",
+            "leftOpen": "2.99.0",
             "localInputOf": "2.95.0",
             "messageOr": "2.31.0",
             "noticeFrom": "2.31.0",
@@ -369,6 +372,7 @@
             "useAsyncAction": "2.31.0",
             "useCompact": "2.31.0",
             "useDevice": "2.31.0",
+            "useKeptForm": "2.99.0",
             "useKeyedDraft": "2.31.0",
             "useLatest": "2.31.0",
             "useListNavigation": "2.31.0",
@@ -376,11 +380,13 @@
             "useNarrow": "2.31.0",
             "useNoteDraft": "2.31.0",
             "useNow": "2.31.0",
+            "useOwnPageBar": "2.99.0",
             "useRailMemory": "2.31.0",
             "useRemembered": "2.98.0",
             "useScrollReset": "2.31.0",
             "useStickyTop": "2.31.0",
             "useTheme": "2.31.0",
+            "useTrimmedDraft": "2.99.0",
             "vAction": "2.31.0",
             "vSkeletonSource": "2.31.0",
             "wordDiff": "2.31.0"

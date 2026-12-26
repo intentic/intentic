@@ -4,6 +4,7 @@ import type { S2sDirectoryResults, S2sListingInput, S2sListingView } from "@inte
 import "@intentic/testing/dom";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
+import { remember } from "@intentic/ui";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
 import { computed, nextTick, ref } from "vue";
@@ -88,6 +89,8 @@ const search = async (words: string): Promise<void> => {
 };
 afterEach(() => {
     queryClient.clear();
+    // What a case left in the field is kept, as a reader's is.
+    remember(`messages.add`, `draft`, undefined);
 });
 
 it(`puts a card's address in the field on Add, opening the request to it without sending anything`, async () => {

@@ -8,7 +8,7 @@
     "category": "work",
     "icon": "pull-request",
     "engines": {
-        "intentic": "^2.96.0"
+        "intentic": "^2.99.0"
     },
     "server": "dist/server.js",
     "permissions": {

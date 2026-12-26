@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Await, BrandMark, Button, ui, type NoticeModel, NoticeStack, Row, RowGroup, RowNote, useRemembered } from "@intentic/ui";
+import { Await, BrandMark, Button, ui, type NoticeModel, NoticeStack, Row, RowGroup, RowNote, useKeptForm, useRemembered } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { SECRET_KEY_MAX, SECRET_KEY_RE } from "@intentic/sandbox-contract/schemas/secrets";
 import { computed, nextTick, ref, useTemplateRef } from "vue";
@@ -140,8 +140,12 @@ const emptyNote = computed<string | undefined>(() => {
 // a link naming the key (`/sandbox/secrets?add=NAME`), which is how an agent's message points at the one to add.
 const route = useRoute();
 const linked = typeof route.query[`add`] === `string` ? route.query[`add`] : ``;
-const adding = ref(SECRET_KEY_RE.test(linked));
-const newKey = ref(SECRET_KEY_RE.test(linked) ? linked : ``);
+// Its name is kept while the reader is somewhere else; its value never is, so SecretField asks before it is left.
+const { words: newKey, open: adding, clear: cancelAdd } = useKeptForm(`secrets.new`, () => ``);
+if (SECRET_KEY_RE.test(linked)) {
+    newKey.value = linked;
+    adding.value = true;
+}
 const newKeyValid = computed(() => SECRET_KEY_RE.test(newKey.value) && newKey.value.length <= SECRET_KEY_MAX);
 // A name already here would be overwritten by Save with no warning; said before the box can be used, not after.
 const newKeyTaken = computed(() => newKeyValid.value && inventory.value.some((entry) => entry.key === newKey.value));
@@ -164,10 +168,6 @@ const openAdd = async (): Promise<void> => {
     adding.value = true;
     await nextTick();
     newKeyInput.value?.focus();
-};
-const cancelAdd = (): void => {
-    adding.value = false;
-    newKey.value = ``;
 };
 
 // A value nobody has to find (a session key, a signing secret): the daemon makes and keeps it, and this page never

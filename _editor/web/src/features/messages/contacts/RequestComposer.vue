@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { S2S_NOTE_MAX, type S2sDirectoryCard } from "@intentic/sandbox-contract/schemas/s2s";
-import { Avatar, Button, FACE_SIZES, Notice, type NoticeModel, useDevice } from "@intentic/ui";
+import { Avatar, Button, FACE_SIZES, Notice, type NoticeModel, useDevice, useKeptForm } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, useTemplateRef } from "vue";
+import { computed, useTemplateRef } from "vue";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
 import DirectoryCardBody from "../../../parts/messages/DirectoryCardBody.vue";
 
@@ -23,7 +23,7 @@ const emit = defineEmits<{ send: [note: string] }>();
 
 const t = useT();
 const { mobile } = useDevice();
-const note = ref(``);
+const { words: note, clear } = useKeptForm(`messages.request.${props.address}`, () => ``);
 const field = useTemplateRef<HTMLTextAreaElement>(`field`);
 // What is left of the note, said only once it is close to running out.
 const left = computed(() => S2S_NOTE_MAX - note.value.length);
@@ -44,7 +44,7 @@ const onEnter = (event: KeyboardEvent): void => {
     void submit();
 };
 
-defineExpose({ focus: (): void => field.value?.focus() });
+defineExpose({ focus: (): void => field.value?.focus(), sent: clear });
 </script>
 
 <template>

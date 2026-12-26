@@ -2,29 +2,15 @@
      to start and no Save to press; it writes itself a moment after the typing stops. -->
 <script setup lang="ts">
 import type { AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
-import { CopyButton, Icon, MarkdownDocument, Section, ui, useDevice } from "@intentic/extension-ui";
+import { CopyButton, Icon, MarkdownDocument, Section, ui, useDevice, useTrimmedDraft } from "@intentic/extension-ui";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useAutomationPatch } from "../properties/useAutomationPatch";
 import { t } from "../i18n.js";
 
 const props = defineProps<{ automation: AutomationSummary }>();
 
-// The text on screen: seeded from what is stored, and following a change made elsewhere only while it holds nothing of the
-// reader's own. The document surface ends its text in the gap after its last block, so "nothing of its own" forgives the
-// ends, never a change inside the text.
-const draft = ref(props.automation.prompt);
-let seeded = props.automation.prompt;
-watch(
-    () => props.automation.prompt,
-    (prompt) => {
-        if (draft.value.trim() === seeded.trim()) {
-            draft.value = prompt;
-        }
-        seeded = prompt;
-    },
-);
-// What the document measures "unsaved" against: saved trimmed, so a draft that differs from it only at its ends is saved.
-const onDisk = computed(() => (draft.value.trim() === props.automation.prompt.trim() ? draft.value : props.automation.prompt));
+// The text on screen, and what the document measures "unsaved" against; there again on return while it is not saved.
+const { draft, stored: onDisk } = useTrimmedDraft(() => props.automation.prompt, `automations.instructions.${props.automation.id}`);
 
 const { patch, error, saving } = useAutomationPatch(computed(() => props.automation));
 const save = async (text: string): Promise<void> => {

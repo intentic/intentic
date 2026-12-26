@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, ui, Notice } from "@intentic/ui";
+import { Button, LeaveAsk, ui, Notice } from "@intentic/ui";
 import { computed, getCurrentInstance, onBeforeUnmount, ref } from "vue";
 import { useOperation } from "../../workbench/operations/operations";
 import { devFillGet } from "../../app/devFill";
@@ -43,6 +43,8 @@ if (value.value === ``) {
         value.value = remembered;
     }
 }
+// What the field was opened on: only what was put in since is somebody's to lose.
+const opened = value.value;
 
 const { set } = useSecrets();
 const setCapabilitySecret = useCapabilitySecret();
@@ -139,6 +141,8 @@ const onEnter = (event: KeyboardEvent): void => {
                 </Button>
             </div>
         </div>
+        <!-- A secret is kept nowhere but where it is saved, so leaving with one typed asks. -->
+        <LeaveAsk :when="value !== `` && value !== opened && !saving" @leave="value = ``" />
         <Notice v-if="notice" :of="notice" />
         <p v-else-if="!noHint" class="text-xs text-muted">
             {{ t(`capabilities.secretField.storedInSandboxs`) }} <span class="font-mono">.env</span> {{ t(`capabilities.secretField.as`) }}

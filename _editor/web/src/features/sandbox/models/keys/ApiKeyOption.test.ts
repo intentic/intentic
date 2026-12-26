@@ -23,6 +23,8 @@ jest.doMock(`../../../../models/conversations/accounts/useChat-accounts`, () => 
 jest.doMock(`@intentic/ui`, () => ({
     ui: recipes,
     Icon: defineComponent({ render: () => h(`i`) }),
+    // What it asks and when is design-system/overlays/leaveAsk.test.ts's.
+    LeaveAsk: defineComponent({ render: () => null }),
     RowNote: defineComponent({ setup: (_props, { slots }) => () => h(`div`, slots[`default`]?.()) }),
     Button: defineComponent({
         props: { label: String, disabled: Boolean, loading: Boolean },

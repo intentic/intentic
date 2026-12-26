@@ -1,6 +1,6 @@
 <!-- Where a secret may go before anybody is asked: any host, or only the ones listed. Read as its answer, changed in a panel hanging off it. -->
 <script setup lang="ts">
-import { Button, type NoticeModel, ui } from "@intentic/ui";
+import { Button, LeaveAsk, type NoticeModel, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { normalizeHostPattern, SECRET_HOSTS_MAX } from "@intentic/sandbox-contract/policy/secret-hosts";
@@ -139,6 +139,7 @@ const save = async (): Promise<void> => {
             wide
             @save="save"
         >
+            <LeaveAsk :when="(changed || typed.trim() !== ``) && !saving" />
             <div class="flex flex-col gap-1" role="radiogroup" :aria-label="t(`capabilities.secretHosts.label`)">
                 <SecretChoice
                     :checked="!guard"

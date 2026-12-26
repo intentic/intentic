@@ -154,7 +154,7 @@ export function useNavigationCommands(): void {
             to: sandboxSectionPath(section.slug),
         })),
         ...detectActivations(panels.value, capabilities.value)
-            .filter(({ extension, activation }) => extension.surface === `sandbox` && sandboxKeyAllowed(activation.key))
+            .filter(({ extension, activation }) => extension.surface === `sandbox` && sandboxKeyAllowed(activation.key, isGuest.value))
             .map(({ activation }) => ({
                 command: `view.sandbox.${activation.key}`,
                 title: activation.title,

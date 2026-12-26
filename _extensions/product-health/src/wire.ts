@@ -46,6 +46,11 @@ const FindingAgentSchema = z.object({
     stance: z.enum(FIX_STANCES),
     label: z.string(),
     hint: z.string(),
+    // The code those English words go by and what an ending's hint holds beside it, so a view says them in the reader's
+    // language (the kit's `fixStanceWords`).
+    said: z.string().optional(),
+    failure: z.string().optional(),
+    files: z.number().optional(),
     // The line its last turn opened its closing message with, when no commit fixes it: the owner's step.
     ownerStep: z.string().optional(),
 });

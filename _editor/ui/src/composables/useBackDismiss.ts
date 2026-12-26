@@ -70,24 +70,31 @@ const held = ref(0);
 export const overlayEntries: Readonly<Ref<number>> = readonly(held);
 
 const closers = new Set<() => void>();
-/** Closes every open overlay that back would, the one on top first: the page under them is about to be another. */
+/** Closes every open overlay that back would, the one on top first: the page under them is about to be another. One holding
+ *  something that would be lost stays for the router to ask about (leaveAsk.ts). */
 export const closeOverlays = (): void => {
     for (const close of [...closers].toReversed()) {
         close();
     }
 };
 
-export const useBackDismiss = (open: Ref<boolean>): void => {
+/** @param asks Whether closing it now asks first (leaveAsk.ts): it still stands then, so its entry is taken again. */
+export const useBackDismiss = (open: Ref<boolean>, asks: () => boolean = () => false): void => {
     let ticket: number | undefined;
     let claimedPosition: number | undefined;
 
     const close = (): void => {
         open.value = false;
     };
+    const closeUnasked = (): void => {
+        if (!asks()) {
+            close();
+        }
+    };
 
     const release = (): void => {
         removeEventListener(`popstate`, onPop);
-        closers.delete(close);
+        closers.delete(closeUnasked);
         ticket = undefined;
         claimedPosition = undefined;
         held.value -= 1;
@@ -107,6 +114,10 @@ export const useBackDismiss = (open: Ref<boolean>): void => {
             return;
         }
         release();
+        // Before the question is drawn, whose own entry belongs over this one.
+        if (asks()) {
+            claim();
+        }
         close();
     }
 
@@ -117,7 +128,7 @@ export const useBackDismiss = (open: Ref<boolean>): void => {
         claimedPosition = position;
         history.pushState({ ...state, position, [TICKET]: ticket }, ``);
         addEventListener(`popstate`, onPop);
-        closers.add(close);
+        closers.add(closeUnasked);
         held.value += 1;
     };
 

@@ -9,10 +9,16 @@ import { sandboxKeyAllowed, sandboxSections } from "./sandboxNav";
 // as the sandbox's own record.
 
 it(`gives no extension a built-in section's name as a row of its own`, () => {
-    expect(sandboxKeyAllowed(`activity`)).toBe(false);
-    expect(sandboxKeyAllowed(`audit`)).toBe(false);
-    expect(sandboxKeyAllowed(`guardrails`)).toBe(false);
-    expect(sandboxKeyAllowed(`secrets`)).toBe(false);
+    expect(sandboxKeyAllowed(`activity`, false)).toBe(false);
+    expect(sandboxKeyAllowed(`audit`, false)).toBe(false);
+    expect(sandboxKeyAllowed(`guardrails`, false)).toBe(false);
+    expect(sandboxKeyAllowed(`secrets`, false)).toBe(false);
+});
+
+// The daemon and the guest's own fence refuse it every page of the hub but Access, an extension's as much as a built-in's.
+it(`gives an extension's page a row for a member, and none for a guest`, () => {
+    expect(sandboxKeyAllowed(`ports`, false)).toBe(true);
+    expect(sandboxKeyAllowed(`ports`, true)).toBe(false);
 });
 
 it(`lists the built-in sections a reader can open`, () => {

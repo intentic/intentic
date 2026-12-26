@@ -2,7 +2,7 @@
      warning lands here); then add one by kind and address, read one or all now, switch one off, remove it, take the
      starter sources back once none is left; and the Nostr relays every Nostr source is read from. -->
 <script setup lang="ts">
-import { Button, formatWhen, Icon, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, timeAgo, ToggleSwitch, ui, useNow } from "@intentic/extension-ui";
+import { Button, formatWhen, Icon, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, timeAgo, ToggleSwitch, ui, useKeptForm, useNow } from "@intentic/extension-ui";
 import { computed, ref, watch } from "vue";
 import { diagnose, failingSources, retries } from "./diagnosis";
 import { t } from "./i18n.js";
@@ -27,20 +27,19 @@ const emit = defineEmits<{
 const now = useNow(true, 60_000);
 
 const kind = ref<Source[`kind`]>(`rss`);
-const address = ref(``);
-const label = ref(``);
+const { words: draft, clear: clearDraft } = useKeptForm(`network.source`, () => ({ address: ``, label: `` }));
 const kinds = computed(() =>
     ([`rss`, `bluesky`, `nostr`, `atlas`] as const).map((value) => ({ value, label: t(`sources.kind.${value}`) })),
 );
 const placeholder = computed(() => t(`sources.placeholder.${kind.value}`));
 
 const submit = (): void => {
-    if (address.value.trim() === ``) {
+    const { address, label } = draft.value;
+    if (address.trim() === ``) {
         return;
     }
-    emit(`add`, kind.value, address.value.trim(), label.value.trim());
-    address.value = ``;
-    label.value = ``;
+    emit(`add`, kind.value, address.trim(), label.trim());
+    clearDraft();
 };
 
 // The relays, saved on their own: they are an extension setting, not a source.
@@ -103,9 +102,9 @@ const stateOf = (source: Source): string => {
             <RowNote variant="block"><div class="flex flex-col gap-2">
                 <SegmentedControl v-model="kind" :options="kinds" size="xs" :aria-label="t(`sources.kindLabel`)" />
                 <div class="flex flex-wrap gap-2">
-                    <input v-model="address" :class="ui.input({ size: `sm` }, `min-w-64 flex-1`)" :placeholder="placeholder" spellcheck="false" @keydown.enter="submit" />
-                    <input v-model="label" :class="ui.input({ size: `sm` }, `w-48`)" :placeholder="t(`sources.labelPlaceholder`)" @keydown.enter="submit" />
-                    <Button :label="t(`sources.addButton`)" size="small" tier="accent" :loading="busy" :disabled="address.trim() === ``" @click="submit" />
+                    <input v-model="draft.address" :class="ui.input({ size: `sm` }, `min-w-64 flex-1`)" :placeholder="placeholder" spellcheck="false" @keydown.enter="submit" />
+                    <input v-model="draft.label" :class="ui.input({ size: `sm` }, `w-48`)" :placeholder="t(`sources.labelPlaceholder`)" @keydown.enter="submit" />
+                    <Button :label="t(`sources.addButton`)" size="small" tier="accent" :loading="busy" :disabled="draft.address.trim() === ``" @click="submit" />
                 </div>
                 <p class="text-2xs text-subtle">{{ t(`sources.trust.${kind}`) }}</p>
             </div></RowNote>

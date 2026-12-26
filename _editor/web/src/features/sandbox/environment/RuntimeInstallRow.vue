@@ -2,6 +2,7 @@
 import type { EnvironmentRecurring } from "@intentic/sandbox-contract/schemas/environment";
 import { BrandMark, Button, Code, timeAgo } from "@intentic/ui";
 import { computed, ref } from "vue";
+import { useTier } from "../../../client/sandbox/useTier";
 import { startAgent } from "../../../models/fleet/agentActions";
 import { runtimeInstallVisual } from "./environmentVisual";
 import { useT } from "@intentic/ui/i18n";
@@ -47,9 +48,10 @@ const STATES = {
 const state = computed(() => (entry.declined === true ? STATES.declined : entry.drafted === true ? STATES.drafted : undefined));
 
 // The verbs a row answers with, on its headline: a step to add where one follows from the package name, an agent where
-// it takes judgement, and the way out (or back) for each.
+// it takes judgement (for whoever may start one), and the way out (or back) for each.
 const canAdd = computed(() => canOperate && entry.step !== undefined && entry.drafted !== true && entry.declined !== true);
-const asksAgent = computed(() => entry.step === undefined && entry.declined !== true);
+const { canDrive } = useTier();
+const asksAgent = computed(() => canDrive.value && entry.step === undefined && entry.declined !== true);
 
 // Explains per ecosystem, not with one shrug: the reason a step can't be templated differs each time, and the reader
 // needs it to judge the agent's answer.

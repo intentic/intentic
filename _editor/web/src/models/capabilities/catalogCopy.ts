@@ -70,9 +70,18 @@ const entryWords = (entry: CapabilityCatalogEntry, part: string, english: string
 /** The tile's name as the reader's language says it; a proper name ("Docker", "SSH") has no key and stays. */
 export const entryName = (entry: CapabilityCatalogEntry): string => entryWords(entry, `name`, entry.name, BUILT_IN.get(entry.id)?.name);
 
+// The one line of every other first-party extension's tile, under `capabilities.extensionLines.<id>`: the Connections page
+// is a list of them, and read half in the reader's language, half in the manifests' English.
+const extensionLines: Copy = {
+    key: (id) => `capabilities.extensionLines.${id}`,
+    ask: (id) => t(`capabilities.extensionLines.${id}`),
+};
+
 /** The tile's one line under its name. */
 export const entryDescription = (entry: CapabilityCatalogEntry): string =>
-    entryWords(entry, `description`, entry.description, BUILT_IN.get(entry.id)?.description);
+    KEYABLE.test(entry.id) && !BUILT_IN.has(entry.id) && !EXTENSION_TILES.has(entry.id)
+        ? copyOf(extensionLines, entry.id, entry.description, extensionEnglish(extensionLines, entry.id))
+        : entryWords(entry, `description`, entry.description, BUILT_IN.get(entry.id)?.description);
 
 /** The paragraph beside the add-form. */
 export const entryHint = (entry: CapabilityCatalogEntry): string | undefined =>

@@ -2,7 +2,7 @@
      not be connected, each refusal naming the one thing the reader can do about it. The press is the form's own. -->
 <script setup lang="ts">
 import { PLATFORM_WEB_ORIGIN } from "@intentic/constants";
-import { Notice, ui } from "@intentic/ui";
+import { LeaveAsk, Notice, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useAuth } from "../../../client/auth/useAuth";
 import { webOriginOf } from "../flow/installCommand";
@@ -62,6 +62,7 @@ const webOrigin = webOriginOf(globalThis.location.origin);
             </span>
         </Notice>
         <template v-else-if="outcome?.kind === `needs-token`">
+            <LeaveAsk :when="attachToken !== ``" @leave="attachToken = ``" />
             <Notice :of="{ tone: `warning`, title: t(`setup.setup.sandboxUpNotLetIn`) }">
                 <span class="mt-0.5 block text-2xs"
                     >{{ t(`setup.setup.waitingToClaimedConnection`) }} <code>CONNECT_TOKEN</code> {{ t(`setup.setup.toClaimYours`) }}</span

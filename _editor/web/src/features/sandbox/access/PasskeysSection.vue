@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { PasskeySummary } from "@intentic/sandbox-contract/schemas/system";
 import { peopleChangeRefusal } from "@intentic/sandbox-contract/schemas/members";
-import { Button, Code, Notice, Row, RowGroup, RowNote, StatusBadge, ui } from "@intentic/ui";
+import { Button, Code, Notice, Row, RowGroup, RowNote, StatusBadge, ui, useKeptForm } from "@intentic/ui";
 import { formatDate, timeAgo } from "@intentic/ui/format";
 import { computed, ref } from "vue";
 import { useAuth } from "../../../client/auth/useAuth";
@@ -24,7 +24,6 @@ const { active } = useSandbox();
 const { list, unread, codes, forgetCodes, busy, notice, supported, add, remove, setRequired, regenerateCodes } = usePasskeys();
 
 const isOwner = computed(() => active.value?.tier === `owner`);
-const label = ref(``);
 
 const mine = (passkey: PasskeySummary): boolean => passkey.email.toLowerCase() === (user.value?.email ?? ``).toLowerCase();
 // Below Full access, another member's passkey is reset only where their access could be changed (sandbox-contract
@@ -57,7 +56,7 @@ const describe = (passkey: PasskeySummary): string =>
 
 // The form stands open while the reader has no passkey of their own, as adding one is what they came for; once they have
 // one it is asked for with the group's Add a passkey, and closes again on the next one added.
-const asked = ref(false);
+const { words: label, open: asked, clear: cancelAdd } = useKeptForm(`access.passkey`, () => ``);
 const formOpen = computed(() => asked.value || ownCount.value === 0);
 
 const submit = async (): Promise<void> => {
@@ -67,8 +66,7 @@ const submit = async (): Promise<void> => {
     const before = ownCount.value;
     await add(label.value);
     if (ownCount.value > before) {
-        label.value = ``;
-        asked.value = false;
+        cancelAdd();
     }
 };
 
@@ -101,7 +99,7 @@ const codesText = computed(() => (codes.value ?? []).join(`\n`));
                         :placeholder="t(`sandbox.words.nameEGWork`)"
                         :class="ui.input({ size: `sm` }, `min-w-48 flex-1`)"
                     />
-                    <Button v-if="asked" :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="busy" @click="asked = false" />
+                    <Button v-if="asked" :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="busy" @click="cancelAdd" />
                     <Button
                         tier="accent"
                         type="submit"

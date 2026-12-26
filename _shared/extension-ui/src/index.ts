@@ -14,10 +14,6 @@ export {
     type AgentRunPicker,
     type ModelPicking,
     useAgentRunPick,
-    // How a fix stance (the contract's `fixStance`) is drawn, so a chip beside a failed row wears the same icon and tint
-    // as the same state on the shell's own surfaces.
-    type FixStanceLook,
-    fixStanceLook,
     // Use over PrimeVue's Popover in a popped-out panel: Popover measures against the opener's window and can open
     // off-screen, unclosable.
     AnchoredOverlay,
@@ -120,6 +116,9 @@ export {
     Page,
     PageAction,
     PageHeader,
+    // For a screen that is a bar of its own (its name and its way out in one row): the bar the phone app draws over a page
+    // goes while it stands.
+    useOwnPageBar,
     // Deprecated: RoleFace, under its name before personas were renamed roles (names.mjs).
     PersonaFace,
     ScrollFrame,
@@ -211,6 +210,14 @@ export {
     // weekend, a look for good (`Keep`). For what the view does not say in its address, which the shell brings back itself.
     type Keep,
     useRemembered,
+    // What is typed into a form and not saved, there again when its writer comes back. Never a password, a key or a token:
+    // a form holding one draws <LeaveAsk :when> inside it, which asks before the page or the dialog is left.
+    type KeptForm,
+    LeaveAsk,
+    leftOpen,
+    useKeptForm,
+    // One long text edited over the saved one: follows a change made elsewhere until it is typed in, and is kept as a form is.
+    useTrimmedDraft,
     // Resets the page scrollport to top when a rail selection changes; the other half of `scroll="page"`.
     useScrollReset,
     // Height the next pinned element must clear, for a page-scrolling view stacking pinned bars.
@@ -244,10 +251,14 @@ export {
     timeAgo,
 } from "./format.js";
 // Also reachable as `@intentic/extension-ui/tone`: the one tone vocabulary (ink, dot, wash, tint, plate, hover, and a
-// diff's three marks), so an extension's "danger" is the shell's.
+// diff's three marks), so an extension's "danger" is the shell's; and how a fix stance (the contract's `fixStance`) is
+// drawn and said, so a chip beside a failed row wears the icon, tint and words of the same state on the shell's surfaces.
 export {
     type DiffMark,
     diffMark,
+    type FixStanceLook,
+    fixStanceLook,
+    fixStanceWords,
     type Signal,
     type TintWeight,
     type Tone,

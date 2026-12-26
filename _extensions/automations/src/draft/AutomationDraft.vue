@@ -7,15 +7,17 @@ import {
     CopyButton,
     DisclosureRow,
     Icon,
+    LeaveAsk,
     MarkdownDocument,
     Notice,
     noticeOf,
     RowGroup,
     Section,
     ui,
+    useKeptForm,
     localInputOf,
 } from "@intentic/extension-ui";
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import AutomationFields from "../AutomationFields.vue";
 import { availableTemplates, type AvailableSource, TRIGGER_ICON, useWatchKinds } from "../catalog";
 import ConditionFields from "../fields/ConditionFields.vue";
@@ -31,7 +33,8 @@ import RungProperty from "../properties/RungProperty.vue";
 import ServiceProperty from "../properties/ServiceProperty.vue";
 import { type AutomationChange, provideDraftWriter } from "../properties/useAutomationPatch";
 import { isVisitorChat as isChat, openVisitorChatInstall, useAutomations, useSandboxZone, webhookUrl } from "../useAutomations";
-import { triggerKey, useAutomationForm } from "../useAutomationForm";
+import { type FormWords, triggerKey, useAutomationForm } from "../useAutomationForm";
+import { NEW_AUTOMATION } from "./keptDraft";
 import EndsProperty from "./EndsProperty.vue";
 import TemplatePicker from "./TemplatePicker.vue";
 import ThenProperty from "./ThenProperty.vue";
@@ -88,6 +91,37 @@ const pickTemplate = (recipe: AutomationTemplate): void => {
 if (prefill !== undefined) {
     pickTemplate(prefill);
 }
+
+/* ---- what is typed, kept while its writer is somewhere else ---- */
+
+// Left unfinished (Back on a phone, another page), the draft is there on return as it stood, open. Put away by its × or
+// Cancel, or created, it is gone. Its one secret is never kept: a draft holding that asks before it is left.
+const draft = useKeptForm<{ words?: FormWords; template?: string | undefined }>(NEW_AUTOMATION, () => ({}));
+const { words: left } = draft.words.value;
+if (prefill === undefined && at === undefined && left !== undefined) {
+    picked.value = templates.find((each) => each.id === draft.words.value.template);
+    state.restore(left);
+}
+draft.open.value = true;
+// The role follows the trigger until it is picked, so on its own it is nobody's change.
+const standing = (): string => {
+    const words = state.words();
+    return JSON.stringify(touched.has(`actsAs`) ? words : { ...words, form: { ...words.form, actsAs: `` } });
+};
+let opened = left === undefined ? standing() : undefined;
+// What an opening settles by itself, in its first tick, is not typed either.
+void nextTick(() => (opened = opened === undefined ? undefined : standing()));
+const stopKeeping = watch([() => standing(), picked], ([now]) => {
+    draft.words.value = now === opened ? {} : { words: state.words(), template: picked.value?.id };
+});
+const putAway = (): void => {
+    stopKeeping();
+    draft.clear();
+};
+const close = (): void => {
+    putAway();
+    emit(`close`);
+};
 
 /* ---- the settings column: the opened automation's own components, writing into this draft ---- */
 
@@ -170,6 +204,7 @@ const submit = async (): Promise<void> => {
     try {
         const id = form.id.trim();
         await save.mutateAsync(build());
+        putAway();
         if (form.kind === `event` || isVisitorChat.value) {
             savedId.value = id;
             return;
@@ -201,11 +236,12 @@ const promptPlaceholder = computed(() =>
     <RowGroup :label="t(`automationDraft.newAutomation`)">
         <template #actions>
             <TemplatePicker v-if="recipes.length > 0 && savedId === undefined" :templates="recipes" :picked="template" @pick="pickTemplate" />
-            <button type="button" :class="ui.iconButton()" :aria-label="t(`automationDraft.close`)" v-tooltip.top="t(`automationDraft.close`)" @click="emit(`close`)">
+            <button type="button" :class="ui.iconButton()" :aria-label="t(`automationDraft.close`)" v-tooltip.top="t(`automationDraft.close`)" @click="close">
                 <Icon name="times" class="text-xs" />
             </button>
         </template>
 
+        <LeaveAsk :when="form.turnstileSecret !== `` && savedId === undefined && !save.isPending.value" @leave="form.turnstileSecret = ``" />
         <!-- Open and fixed open: a stray press on its head must not fold away what was typed. -->
         <DisclosureRow class="@container" body="drawer" hit="pair" open disabled>
             <template #lead="{ mark, iconClass }">
@@ -352,7 +388,7 @@ const promptPlaceholder = computed(() =>
                         <span class="min-w-0 flex-1 text-xs text-danger" aria-live="polite">{{
                             tried ? missing.join(` `) : ``
                         }}</span>
-                        <Button size="small" tier="quiet" :label="t(`automationDraft.cancel`)" @click="emit(`close`)" />
+                        <Button size="small" tier="quiet" :label="t(`automationDraft.cancel`)" @click="close" />
                         <Button size="small" tier="accent" :label="t(`automationDraft.create`)" :loading="save.isPending.value" @click="submit">
                             <template #icon><Icon name="check" /></template>
                         </Button>

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { AI_LITERACY_TEXT, AiLiteracyLocaleSchema } from "@intentic/sandbox-contract/schemas/ai-literacy";
-import { Button, Notice, Row, RowNote, ToggleSwitch, ui } from "@intentic/ui";
+import { Button, Notice, Row, RowNote, ToggleSwitch, ui, useDraft } from "@intentic/ui";
 import { formatDateTime } from "@intentic/ui/format";
 import { activeLocale, useT } from "@intentic/ui/i18n";
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
@@ -16,18 +16,11 @@ const t = useT();
 const { settings, patch, refusal, save } = useSandboxSettings();
 const { query } = useSandboxQuery(rpcQuery(`settings.aiLiteracyConfirmations`));
 const show = computed(() => settings.value?.aiNotice.show === true);
-const draft = ref(``);
+const draft = useDraft(() => (settings.value === undefined ? undefined : (settings.value.aiNotice.text ?? ``)), `access.aiNotice`);
 const locale = computed(() => {
     const parsed = AiLiteracyLocaleSchema.safeParse(activeLocale.value);
     return parsed.success ? parsed.data : `en`;
 });
-watch(
-    () => settings.value?.aiNotice.text,
-    (text) => {
-        draft.value = text ?? ``;
-    },
-    { immediate: true },
-);
 const saveNotice = (): void => {
     if (settings.value !== undefined) {
         patch({ aiNotice: { ...settings.value.aiNotice, text: draft.value } });

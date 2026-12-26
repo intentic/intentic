@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { S2S_NOTE_MAX, type S2sClaims } from "@intentic/sandbox-contract/schemas/s2s";
-import { Button, Notice, ui } from "@intentic/ui";
+import { Button, Notice, ui, useKeptForm } from "@intentic/ui";
 import { useVouch } from "../../../models/messages/messageWrites";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, watch } from "vue";
+import { computed, watch } from "vue";
 import ClaimsFields from "../../../parts/messages/ClaimsFields.vue";
-import { claimsFrom, defaultUntilDate, earliestUntilDate, fieldsFrom, latestUntilDate, validUntilOf } from "../../../models/messages/attestations";
+import { claimsFrom, defaultUntilDate, earliestUntilDate, fieldsFrom, latestUntilDate, validUntilOf, vouchDraft } from "../../../models/messages/attestations";
 import { type S2sAttestationIssueInput, useMessagesApi } from "../../../models/messages/messagesApi";
 import VouchExplainer from "./VouchExplainer.vue";
 
@@ -28,19 +28,22 @@ const t = useT();
 const api = useMessagesApi();
 
 const now = Date.now();
-const fields = ref(fieldsFrom(props.claims));
-const until = ref(defaultUntilDate(now));
-const note = ref(``);
+const { words, open, clear } = useKeptForm(vouchDraft(props.contact, props.replyTo), () => ({
+    fields: fieldsFrom(props.claims),
+    until: defaultUntilDate(now),
+    note: ``,
+}));
+open.value = true;
 const { send, sending, notice, sent } = useVouch(() => props.contact, false);
-const validUntil = computed(() => validUntilOf(until.value, Date.now()));
+const validUntil = computed(() => validUntilOf(words.value.until, Date.now()));
 
 const submit = (): void => {
     const lapses = validUntil.value;
     if (lapses === undefined || sending.value) {
         return;
     }
-    const issue: S2sAttestationIssueInput = { contact: props.contact, claims: claimsFrom(fields.value), validUntil: lapses };
-    const said = note.value.trim();
+    const issue: S2sAttestationIssueInput = { contact: props.contact, claims: claimsFrom(words.value.fields), validUntil: lapses };
+    const said = words.value.note.trim();
     if (said !== ``) {
         issue.note = said;
     }
@@ -49,8 +52,13 @@ const submit = (): void => {
     }
     void send(() => api.issueVouch(issue), props.contactName);
 };
+const cancel = (): void => {
+    clear();
+    emit(`cancel`);
+};
 watch(sent, (done) => {
     if (done) {
+        clear();
         emit(`done`);
     }
 });
@@ -63,19 +71,19 @@ watch(sent, (done) => {
                 {{ t(`sandbox.messages.attestations.claims`) }}
                 <VouchExplainer />
             </span>
-            <ClaimsFields v-model="fields" :disabled="sending" />
+            <ClaimsFields v-model="words.fields" :disabled="sending" />
         </div>
         <label class="flex items-center gap-3">
             <span class="w-28 shrink-0 text-xs text-muted">{{ t(`sandbox.messages.attestations.validUntil`) }}</span>
-            <input v-model="until" type="date" required :min="earliestUntilDate(now)" :max="latestUntilDate(now)" :disabled="sending" :class="ui.input({ size: `sm` }, `w-56`)" />
+            <input v-model="words.until" type="date" required :min="earliestUntilDate(now)" :max="latestUntilDate(now)" :disabled="sending" :class="ui.input({ size: `sm` }, `w-56`)" />
         </label>
         <label class="flex flex-col gap-1">
             <span class="text-xs text-muted">{{ t(`sandbox.messages.attestations.note`) }}</span>
-            <textarea v-model="note" rows="2" :maxlength="S2S_NOTE_MAX" :disabled="sending" :class="ui.input({ size: `sm` }, `w-full resize-y`)" />
+            <textarea v-model="words.note" rows="2" :maxlength="S2S_NOTE_MAX" :disabled="sending" :class="ui.input({ size: `sm` }, `w-full resize-y`)" />
         </label>
         <Notice v-if="notice" :of="notice" />
         <div class="flex items-center justify-end gap-2">
-            <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="sending" @click="emit(`cancel`)" />
+            <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="sending" @click="cancel" />
             <Button tier="accent" type="submit" size="small" :label="t(`sandbox.messages.attestations.sign`)" :loading="sending" :disabled="sending || validUntil === undefined">
                 <template #icon><Icon name="send" /></template>
             </Button>

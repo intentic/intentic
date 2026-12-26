@@ -178,11 +178,12 @@ export const sandboxSectionOf = (slug: string): SandboxSection | undefined => bu
 export const sandboxEmbedOf = (slug: string): string | undefined => builtInSections().find((section) => section.slug === slug)?.embeds;
 
 /**
- * Whether an extension's `sandbox` view may sit on the hub as a row of its own under this key: never a built-in's name.
- * A section that embeds one extension's view under its own name takes it through `sandboxEmbedOf`, not as a row. Asked
- * by the hub and by the palette, so neither offers a row that opens something else.
+ * Whether an extension's `sandbox` view may sit on the hub as a row of its own under this key: never a built-in's name,
+ * and never for a guest, whose fence (lib/routes/guestPaths.ts) sends it back from there. A section that embeds one
+ * extension's view under its own name takes it through `sandboxEmbedOf`, not as a row. Asked by the hub and by the
+ * palette, so neither offers a row that opens something else.
  */
-export const sandboxKeyAllowed = (key: string): boolean => !sandboxBuiltInSlugs().has(key);
+export const sandboxKeyAllowed = (key: string, guest: boolean): boolean => !guest && !sandboxBuiltInSlugs().has(key);
 
 /** The one section a guest member has business in: their own card and their own passkeys (Access ▸ People, Sign-in). */
 export const GUEST_SECTION = `access`;

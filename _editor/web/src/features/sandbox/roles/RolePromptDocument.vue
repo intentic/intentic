@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { SYSTEM_PROMPT_MAX } from "@intentic/sandbox-contract/schemas/settings";
-import { Button, Icon, MarkdownDocument, ui, useDevice } from "@intentic/ui";
+import { Button, Icon, MarkdownDocument, ui, useDevice, useTrimmedDraft } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useTrimmedDraft } from "../../../lib/useDraft";
 import { holdPrompt, typedPrompt } from "./useRoleKit";
 
 // A role's own prompt, read and written in one place: the text itself, folded to its first lines, which takes the caret

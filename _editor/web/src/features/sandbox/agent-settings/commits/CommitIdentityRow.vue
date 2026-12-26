@@ -1,7 +1,7 @@
 <!-- The reader's own commit name and address, as one row of Commit author: read where it stands, changed in a panel hanging off it. -->
 <script setup lang="ts">
 import { type CommitAttribution, type GitPerson, GitPersonSchema } from "@intentic/sandbox-contract/schemas/settings";
-import { Button, Notice, ResponsiveOverlay, Row, RowNote, ui } from "@intentic/ui";
+import { Button, LeaveAsk, Notice, ResponsiveOverlay, Row, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { type ComponentPublicInstance, computed, inject, nextTick, ref, watch } from "vue";
 import { COMMIT_IDENTITY_KEY, useCommitIdentity } from "../../../../models/sandbox/useCommitIdentity";
@@ -67,6 +67,7 @@ const typed = computed((): GitPerson => ({ name: name.value.trim(), email: email
 const savable = computed(
     () => GitPersonSchema.safeParse(typed.value).success && (typed.value.name !== kept.value?.name || typed.value.email !== kept.value?.email),
 );
+const changed = computed(() => typed.value.name !== (kept.value?.name ?? ``) || typed.value.email !== (kept.value?.email ?? ``));
 // Closes once kept; a refusal leaves it open with what was typed and the daemon's words under the fields.
 const write = (identity: GitPerson | null): void => {
     if (saving.value) {
@@ -151,6 +152,7 @@ const rowRefusal = computed(() => (open.value ? undefined : refusal.value));
         titled
     >
         <form ref="form" class="flex flex-col gap-3" data-commit-identity-editor @submit.prevent="save">
+            <LeaveAsk :when="changed && !saving" @leave="edit" />
             <label class="flex flex-col gap-1">
                 <span class="ui-field-label">{{ t(`sandbox.agentCommitAuthor.name`) }}</span>
                 <input v-model="name" type="text" autocomplete="name" spellcheck="false" maxlength="120" :class="ui.input({ size: `sm` })" />

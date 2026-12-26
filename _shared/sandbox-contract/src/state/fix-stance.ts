@@ -18,8 +18,30 @@ export type FixStanceKind =
     // Over, with nothing held: it failed, it was interrupted, it was stopped, or it changed nothing.
     | "ended";
 
+// WHICH words a stance says, for a reader whose language is not this file's: `label` and `hint` below are English, for
+// agents and for an app that does not know the code yet, and the kit's `fixStanceWords` says the same by this code.
+export type FixStanceSaid =
+    | "approval"
+    | "setup"
+    | "question"
+    | "permission"
+    | "conflict"
+    | "needsYou"
+    | "working"
+    | "ready"
+    | "landed"
+    | "waiting"
+    | "scheduled"
+    | "turnedAway"
+    | "failed"
+    | "interrupted"
+    | "stopped"
+    | "unchanged"
+    | "over";
+
 export interface FixStance {
     readonly kind: FixStanceKind;
+    readonly said: FixStanceSaid;
     // True while this agent is still the failure's live answer; false once ended or landed.
     readonly ongoing: boolean;
     // True only for an ended fix: the one state where continuing it is a press rather than a chip.
@@ -27,17 +49,20 @@ export interface FixStance {
     readonly label: string;
     // Why the chip says what it says, and what pressing it does; no time-relative words.
     readonly hint: string;
+    // What an ending's hint holds that no code can say: the provider's own sentence, and the files left on the branch.
+    readonly failure?: string | undefined;
+    readonly files?: number | undefined;
 }
 
-const needsYou = (label: string, hint: string): FixStance => ({ kind: "needs-you", ongoing: true, retry: false, label, hint });
+const needsYou = (said: FixStanceSaid, label: string, hint: string): FixStance => ({ kind: "needs-you", said, ongoing: true, retry: false, label, hint });
 
 // Ranks parked flags like the fleet does: setup outranks a plain question since it blocks the agent outright.
-const ATTENTION: readonly { readonly flag: keyof AgentSummary["attention"]; readonly label: string; readonly why: string }[] = [
-    { flag: "plan", label: "Approval needed", why: "it has proposed a plan and is waiting for a yes" },
-    { flag: "capability", label: "Setup needed", why: "it needs something connected that is not connected yet" },
-    { flag: "question", label: "Question for you", why: "it has asked you something" },
-    { flag: "permission", label: "Permission needed", why: "it wants to use a tool it needs permission for" },
-    { flag: "conflict", label: "Land conflict", why: "its work cannot be merged until somebody resolves a clash" },
+const ATTENTION: readonly { readonly flag: keyof AgentSummary["attention"]; readonly said: FixStanceSaid; readonly label: string; readonly why: string }[] = [
+    { flag: "plan", said: "approval", label: "Approval needed", why: "it has proposed a plan and is waiting for a yes" },
+    { flag: "capability", said: "setup", label: "Setup needed", why: "it needs something connected that is not connected yet" },
+    { flag: "question", said: "question", label: "Question for you", why: "it has asked you something" },
+    { flag: "permission", said: "permission", label: "Permission needed", why: "it wants to use a tool it needs permission for" },
+    { flag: "conflict", said: "conflict", label: "Land conflict", why: "its work cannot be merged until somebody resolves a clash" },
 ];
 
 // Live turn: running, unwinding a Stop, or waiting on a daemon repair; `awaiting` is handled above.
@@ -45,6 +70,7 @@ const IN_FLIGHT: ReadonlySet<AgentSummary["status"]> = new Set(["running", "resu
 
 const WORKING: FixStance = {
     kind: "working",
+    said: "working",
     ongoing: true,
     retry: false,
     label: "Agent working",
@@ -53,6 +79,7 @@ const WORKING: FixStance = {
 
 const READY: FixStance = {
     kind: "ready",
+    said: "ready",
     ongoing: true,
     retry: false,
     label: "Fix ready",
@@ -61,6 +88,7 @@ const READY: FixStance = {
 
 const LANDED: FixStance = {
     kind: "landed",
+    said: "landed",
     ongoing: false,
     retry: false,
     label: "Fix landed",
@@ -70,6 +98,7 @@ const LANDED: FixStance = {
 
 const WAITING: FixStance = {
     kind: "waiting",
+    said: "waiting",
     ongoing: true,
     retry: false,
     label: "Waiting",
@@ -78,6 +107,7 @@ const WAITING: FixStance = {
 
 const SCHEDULED: FixStance = {
     kind: "waiting",
+    said: "scheduled",
     ongoing: true,
     retry: false,
     label: "Scheduled",
@@ -91,11 +121,11 @@ const holdingWork = (agent: AgentSummary): boolean =>
 
 // Each ending's label states the reader's next move, not just what happened; `idle` counts too, since finishing with no
 // changed files fixed nothing.
-const ENDINGS: Partial<Record<AgentSummary["status"], { readonly label: string; readonly why: string }>> = {
-    error: { label: "Agent failed", why: "The fix agent's turn failed" },
-    interrupted: { label: "Interrupted", why: "The fix agent's turn was cut off when the sandbox went away" },
-    stopped: { label: "Stopped", why: "The fix agent was stopped before it finished" },
-    idle: { label: "Nothing changed", why: "The fix agent finished without changing any files" },
+const ENDINGS: Partial<Record<AgentSummary["status"], { readonly said: FixStanceSaid; readonly label: string; readonly why: string }>> = {
+    error: { said: "failed", label: "Agent failed", why: "The fix agent's turn failed" },
+    interrupted: { said: "interrupted", label: "Interrupted", why: "The fix agent's turn was cut off when the sandbox went away" },
+    stopped: { said: "stopped", label: "Stopped", why: "The fix agent was stopped before it finished" },
+    idle: { said: "unchanged", label: "Nothing changed", why: "The fix agent finished without changing any files" },
 };
 
 // A failed turn the refusal stopped before the model saw a word: it never started, so there is nothing to carry on.
@@ -105,20 +135,25 @@ const ended = (agent: AgentSummary): FixStance => {
     if (turnedAwayAttempt(agent)) {
         return {
             kind: "ended",
+            said: "turnedAway",
             ongoing: false,
             retry: true,
+            failure: agent.failure,
             label: "Didn't start",
             hint: `The fix agent was turned away before it started${agent.failure === undefined ? "" : `: ${agent.failure}`}. Continuing sends it the whole task again; starting over opens a fresh conversation.`,
         };
     }
-    const ending = ENDINGS[agent.status] ?? { label: "Agent stopped", why: "The fix agent's turn ended" };
+    const ending = ENDINGS[agent.status] ?? { said: "over" as const, label: "Agent stopped", why: "The fix agent's turn ended" };
     // File count left behind by a turn that died mid-edit; not a fix, but worth surfacing.
     const files = agent.diff?.files ?? 0;
     const partial = files === 0 ? "" : ` It left ${files} changed file${files === 1 ? "" : "s"} on its branch.`;
     return {
         kind: "ended",
+        said: ending.said,
         ongoing: false,
         retry: true,
+        failure: agent.failure,
+        files,
         label: ending.label,
         // Includes the provider's own failure sentence when present; often the only record of an unwatched run.
         hint: `${ending.why}${agent.failure === undefined ? "" : `: ${agent.failure}`}.${partial} Continuing carries on in the same conversation; starting over opens a fresh one.`,
@@ -132,12 +167,12 @@ const RULES: readonly ((agent: AgentSummary) => FixStance | undefined)[] = [
     (agent) => (agent.status === "error" && agent.failureCode === "rate_limit" ? WAITING : undefined),
     (agent) => {
         const parked = ATTENTION.find((entry) => agent.attention[entry.flag]);
-        return parked === undefined ? undefined : needsYou(parked.label, `The fix agent is waiting on you: ${parked.why}.`);
+        return parked === undefined ? undefined : needsYou(parked.said, parked.label, `The fix agent is waiting on you: ${parked.why}.`);
     },
     // Bare `awaiting`/`conflict` with no flag raised: parked, with nothing more specific to say.
     (agent) =>
         agent.status === "awaiting" || agent.status === "conflict"
-            ? needsYou("Needs you", "The fix agent has stopped and is waiting on you.")
+            ? needsYou("needsYou", "Needs you", "The fix agent has stopped and is waiting on you.")
             : undefined,
     (agent) => (IN_FLIGHT.has(agent.status) ? WORKING : undefined),
     // It runs again by itself (a watch, a waiting wake), so neither what it holds nor holding nothing is its last word yet.

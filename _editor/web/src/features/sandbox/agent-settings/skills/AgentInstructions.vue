@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { type BuiltinPromptText, SYSTEM_PROMPT_MAX, type SystemPromptMode } from "@intentic/sandbox-contract/schemas/settings";
-import { Button, ConfirmDialog, CopyButton, MarkdownDocument, Modal, Notice, Row, RowGroup, RowNote, SegmentedControl, type Tip } from "@intentic/ui";
+import { Button, ConfirmDialog, CopyButton, MarkdownDocument, Modal, Notice, Row, RowGroup, RowNote, SegmentedControl, type Tip, useTrimmedDraft } from "@intentic/ui";
 import { computed, ref } from "vue";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
-import { useTrimmedDraft } from "../../../../lib/useDraft";
 import { useOperation } from "../../../../workbench/operations/operations";
 import { promptReach, spokenList } from "./promptReach";
 import { useT } from "@intentic/ui/i18n";
@@ -24,7 +23,7 @@ const promptMode = computed<SystemPromptMode>(() => settings.value?.systemPrompt
 // What is on disk is handed to the document surface so IT decides what "unsaved" means. Undefined until the settings
 // arrive, which is what stops an empty draft looking like a prompt somebody deleted. Saved trimmed, so measured trimmed
 // (useTrimmedDraft): measured raw, a save that landed still read "Not saved yet".
-const { draft: prompt, stored } = useTrimmedDraft(() => settings.value?.systemPrompt);
+const { draft: prompt, stored } = useTrimmedDraft(() => settings.value?.systemPrompt, `agent.instructions`);
 
 const savePrompt = (text: string): void => patch({ systemPrompt: text.trim() });
 const setPromptMode = (mode: string): void => patch({ systemPromptMode: mode as SystemPromptMode });

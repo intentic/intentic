@@ -4,7 +4,7 @@
 <script setup lang="ts">
 import type { WalletPaymentRow } from "@intentic/api-contract";
 import type { WalletNetwork } from "@intentic/sandbox-contract/schemas/capabilities";
-import { Button, Notice, type NoticeModel, ui } from "@intentic/ui";
+import { Button, LeaveAsk, Notice, type NoticeModel, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -53,6 +53,8 @@ const label = computed(() => {
 
 <template>
     <div class="flex flex-col gap-2" data-wallet-withdraw>
+        <!-- Where money goes is typed afresh each time, never offered again from an earlier visit. -->
+        <LeaveAsk :when="(to.trim() !== `` || amount.trim() !== ``) && !withdrawal.busy.value" @leave="emit(`cancel`)" />
         <div class="flex flex-wrap gap-2">
             <input
                 v-model="to"

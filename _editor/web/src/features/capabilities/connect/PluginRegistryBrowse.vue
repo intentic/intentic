@@ -3,7 +3,7 @@
 import { isShaPinned, type RegistryEntry } from "@intentic/registry";
 import type { CapabilityKind } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { Marketplace } from "@intentic/sandbox-contract/schemas/marketplace";
-import { BrandMark, Button, type NoticeModel, RowGroup, RowNote, ui } from "@intentic/ui";
+import { BrandMark, Button, LeaveAsk, type NoticeModel, RowGroup, RowNote, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { computed, ref } from "vue";
 import { browseMarketplace } from "../../../models/capabilities/useCapabilities";
@@ -24,6 +24,8 @@ const emit = defineEmits<{
 
 const url = ref(``);
 const token = ref(``);
+// Taken by a browse, a token has done what it was typed for.
+const used = ref(``);
 const market = ref<Marketplace | null>(null);
 const browsing = ref(false);
 
@@ -32,6 +34,7 @@ const browse = async (): Promise<void> => {
         return;
     }
     browsing.value = true;
+    used.value = token.value;
     emit(`notice`, null);
     market.value = null;
     try {
@@ -82,6 +85,7 @@ const pick = (entry: RegistryEntry): void => {
     <RowGroup :label="t(`capabilities.pluginRegistryBrowse.registryOptional`)">
         <RowNote variant="block">
             <div class="flex flex-col gap-2">
+                <LeaveAsk :when="token !== `` && token !== used" @leave="token = ``" />
                 <!-- Enter here, and Ctrl+Enter, is Browse's: this sits inside the install form, whose submit it would otherwise be. -->
                 <div class="flex gap-2">
                     <input

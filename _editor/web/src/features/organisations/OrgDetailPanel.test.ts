@@ -56,7 +56,7 @@ it(`revokes a key, and offers nobody but an admin any of it`, async () => {
     button(`Revoke`)!.click();
     await waitFor(() => expect(revokeInstallKey.mock.calls).toEqual([[{ orgId: `a`, keyId: `k1` }]]));
     expect(saved).toEqual([]);
-    document.body.replaceChildren();
+    mountHere.unmount();
     show(org({ role: `member`, installKeys: undefined }));
     expect(document.body.textContent).not.toContain(`install sticks`);
 });

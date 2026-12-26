@@ -16,6 +16,7 @@ import {
     Section,
     StatusBadge,
     useDevice,
+    useKeptForm,
 } from "@intentic/ui";
 import { useLoaded } from "@intentic/extension-api";
 import { noticeFrom } from "@intentic/ui/async";
@@ -154,8 +155,7 @@ const review = (request: AccessRequest): void => {
 
 // Adding an address immediately sends a view-only invite, with no agents or spending authority.
 // Further access is granted through the person's panel.
-const adding = ref(false);
-const newEmail = ref(``);
+const { words: newEmail, open: adding, clear: cancelAdd } = useKeptForm(`access.person`, () => ``);
 const validEmail = (value: string): boolean => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value);
 const newAddress = computed(() => newEmail.value.trim().toLowerCase());
 const newTaken = computed(
@@ -173,13 +173,8 @@ const addError = computed((): string | undefined => {
 const startAdd = (): void => {
     clearNotice();
     selected.value = undefined;
-    newEmail.value = ``;
     addTried.value = false;
     adding.value = true;
-};
-const cancelAdd = (): void => {
-    adding.value = false;
-    newEmail.value = ``;
 };
 const addPerson = async (): Promise<void> => {
     addTried.value = true;
@@ -319,7 +314,7 @@ watch(
                                         placeholder="name@example.com"
                                         :aria-label="t(`sandbox.sandboxAccess.emailLabel`)"
                                         class="field-bare w-full min-w-0"
-                                        @keydown.esc.prevent="cancelAdd"
+                                        @keydown.esc.prevent="adding = false"
                                         @blur="newEmail.trim() === `` && cancelAdd()"
                                     />
                                     <!-- Keys are for a keyboard; a finger has the × beside the tick. -->

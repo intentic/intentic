@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Button, Checkbox, Icon, ui } from "@intentic/ui";
+import { Button, Checkbox, Icon, LeaveAsk, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import type { StickOptions } from "./installStick";
 
 // The key file an Intentic OS stick carries, before it is saved: what else the installer is told by it.
@@ -20,8 +20,16 @@ const several = ref(false);
 const unattended = ref(false);
 const ssid = ref(``);
 const password = ref(``);
+// The network that went into the file: the form stands on after it, holding nothing left to lose. One typed since is asked
+// about before it is left, its password being no word to keep on this device.
+const taken = ref({ ssid: ``, password: `` });
+const unsaved = computed(() => ssid.value !== taken.value.ssid || password.value !== taken.value.password);
+const settle = (): void => {
+    taken.value = { ssid: ssid.value, password: password.value };
+};
 
-const save = (): void =>
+const save = (): void => {
+    settle();
     emit(`save`, {
         several: several.value,
         extras: {
@@ -30,10 +38,12 @@ const save = (): void =>
             ...(ssid.value.trim() === `` ? {} : { wifi: { ssid: ssid.value, password: password.value } }),
         },
     });
+};
 </script>
 
 <template>
     <form class="flex flex-col items-start gap-3 text-xs" @submit.prevent="save">
+        <LeaveAsk :when="unsaved" @leave="settle" />
         <label v-if="severalOffered" class="flex items-center gap-2">
             <Checkbox v-model="several" binary size="small" />
             {{ t(`capabilities.installStick.several`) }}

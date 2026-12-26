@@ -250,6 +250,11 @@
         "couldntSaveName": "Dieser Name ließ sich nicht speichern.",
         "unnamed": "Ohne Namen"
     },
+    "leaveAsk": {
+        "leave": "Verlassen",
+        "lost": "Ihre Eingabe hier ist noch nicht gespeichert und geht beim Verlassen verloren.",
+        "title": "Ohne Speichern verlassen?"
+    },
     "markdownDocument": {
         "couldntSave": "Dieses Dokument ließ sich nicht speichern.",
         "document": "Dokument",
@@ -479,5 +484,44 @@
     "datePicker": {
         "previousMonth": "Vorheriger Monat",
         "nextMonth": "Nächster Monat"
+    },
+    "fixStance": {
+        "approval": "Genehmigung nötig",
+        "setup": "Einrichtung nötig",
+        "question": "Frage an Sie",
+        "permission": "Berechtigung nötig",
+        "conflict": "Landekonflikt",
+        "needsYou": "Braucht Sie",
+        "working": "Agent arbeitet",
+        "ready": "Reparatur bereit",
+        "landed": "Reparatur gelandet",
+        "waiting": "Wartet",
+        "scheduled": "Geplant",
+        "turnedAway": "Nicht gestartet",
+        "failed": "Agent gescheitert",
+        "interrupted": "Unterbrochen",
+        "stopped": "Gestoppt",
+        "unchanged": "Nichts geändert",
+        "over": "Agent beendet",
+        "filesLeft": "{count} geänderte Datei liegt auf seinem Branch. | {count} geänderte Dateien liegen auf seinem Branch.",
+        "hint": {
+            "approval": "Er hat einen Plan vorgeschlagen und wartet auf Ihr Ja.",
+            "setup": "Er braucht eine Verbindung, die es noch nicht gibt.",
+            "question": "Er hat Sie etwas gefragt.",
+            "permission": "Er möchte ein Werkzeug benutzen, für das er eine Berechtigung braucht.",
+            "conflict": "Seine Arbeit lässt sich erst zusammenführen, wenn jemand einen Konflikt löst.",
+            "needsYou": "Der Agent hat angehalten und wartet auf Sie.",
+            "working": "Ein Agent ist schon dran. Öffnen Sie das Gespräch, um zuzusehen.",
+            "ready": "Die Reparatur ist geschrieben und liegt auf dem Branch des Agenten. Öffnen Sie sie, um den Diff zu prüfen und zu landen.",
+            "landed": "Die Reparatur ist in Ihrem Workspace. Committen und pushen Sie sie: Der nächste Lauf zeigt, ob sie geholfen hat.",
+            "waiting": "Das Kontingent des Agenten ist aufgebraucht. Er macht von selbst weiter, sobald der Anbieter es wieder freigibt.",
+            "scheduled": "Der Agent startet von selbst zur geplanten Zeit. Öffnen Sie ihn, um ihn früher loszuschicken oder die Zeit zu ändern.",
+            "turnedAway": "Der Agent wurde abgewiesen, bevor er anfing. „Fortsetzen“ schickt ihm die ganze Aufgabe noch einmal, ein Neustart öffnet ein neues Gespräch.",
+            "failed": "Der Agent ist gescheitert. „Fortsetzen“ macht im selben Gespräch weiter, ein Neustart öffnet ein neues.",
+            "interrupted": "Der Agent wurde unterbrochen, als die Sandbox wegfiel. „Fortsetzen“ macht im selben Gespräch weiter, ein Neustart öffnet ein neues.",
+            "stopped": "Der Agent wurde gestoppt, bevor er fertig war. „Fortsetzen“ macht im selben Gespräch weiter, ein Neustart öffnet ein neues.",
+            "unchanged": "Der Agent ist fertig, ohne eine Datei zu ändern. „Fortsetzen“ macht im selben Gespräch weiter, ein Neustart öffnet ein neues.",
+            "over": "Der Agent hat aufgehört. „Fortsetzen“ macht im selben Gespräch weiter, ein Neustart öffnet ein neues."
+        }
     }
 }

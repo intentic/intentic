@@ -50,6 +50,11 @@ export const ItemAgentSchema = z.object({
     stance: StanceSchema,
     label: z.string(),
     hint: z.string(),
+    // The code those English words go by and what an ending's hint holds beside it, so a view says them in the reader's
+    // language (the kit's `fixStanceWords`).
+    said: z.string().optional(),
+    failure: z.string().optional(),
+    files: z.number().optional(),
 });
 export type ItemAgent = z.infer<typeof ItemAgentSchema>;
 

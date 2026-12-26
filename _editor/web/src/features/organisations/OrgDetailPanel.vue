@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { OrgDetail, OrgRole } from "@intentic/api-contract";
 import type { OrgSectionMode } from "@intentic/sandbox-contract/schemas/organisation";
-import { Button, Notice, Row, RowGroup, RowNote, SegmentedControl, ToggleSwitch, ui } from "@intentic/ui";
+import { Button, Notice, Row, RowGroup, RowNote, SegmentedControl, ToggleSwitch, ui, useKeptForm } from "@intentic/ui";
 import { formatDateTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { isSendKey } from "@intentic/ui/keys";
@@ -89,7 +89,7 @@ const membersOnlyFacts = computed<readonly HintFact[]>(() => [
 ]);
 
 // THE PEOPLE.
-const email = ref(``);
+const { words: email, clear: clearEmail } = useKeptForm(`account.organisation.person`, () => ``);
 const role = ref<OrgRole>(`member`);
 const roleOptions = computed(() => ([`member`, `admin`] as const).map((value) => ({ value, label: t(`organisations.role.${value}`) })));
 const addMember = async (): Promise<void> => {
@@ -100,7 +100,7 @@ const addMember = async (): Promise<void> => {
         call: () => apiClient.org.addMember(input),
     });
     if (added !== undefined && email.value.trim() === input.email) {
-        email.value = ``;
+        clearEmail();
     }
 };
 const removeMember = async (address: string): Promise<void> => {

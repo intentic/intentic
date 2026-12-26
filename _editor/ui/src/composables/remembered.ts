@@ -2,26 +2,32 @@ import { getCurrentScope, onScopeDispose, type Ref, ref, shallowRef, watch } fro
 import { accountKeys, removeStoredValue, settingKeys, storedJson, storedKeys, type StoredJsonValue, type StoredSchema, storeJson } from "../lib/browserStorage.js";
 
 // WHAT A VIEW KEEPS WHILE ITS READER IS SOMEWHERE ELSE (2026-12-26). Leaving a section unmounts it, so whatever was only in
-// a component's own state was gone on the way back. Everything a reader sets is one of three kinds, and the kind alone says
+// a component's own state was gone on the way back. Everything a reader sets is one of four kinds, and the kind alone says
 // how long it is kept, counted from when they were last there, so a section used every day never forgets:
 //
 // - `filter`: it hides rows (a search, a status, a time window). The working day: overnight, a list that is short for a
 //   reason nobody remembers reads as "nothing is here", the one way remembering is worse than forgetting.
 // - `place`: what was open, or which part of the view was picked. Over a weekend: a stale one costs a single press.
+// - `draft`: what was typed into a form and not saved yet (useKeptForm.ts). Over a weekend, as a place. Never a secret.
 // - `look`: how it is drawn (an order, a layout, a grouping). For good, and in every sandbox: it hides nothing.
 //
-// Filters and places are kept per sandbox, since they name things of one, and go at sign-out; a look is the account's
+// All but a look are kept per sandbox, since they name things of one, and go at sign-out; a look is the account's
 // setting. What is in the address is kept by the shell's doors on this same store (web's workbench/navigation/doors.ts), so a
 // view needs `useRemembered` only for what its address does not say. A filter that comes back must be on screen, with a way
 // to clear it, and the empty list must say it is on.
 
 /** Which kind of thing is kept, and so for how long. */
-export type Keep = `filter` | `place` | `look`;
+export type Keep = `filter` | `place` | `draft` | `look`;
 
 const HOUR_MS = 60 * 60_000;
 
 /** How long each kind is kept after its reader was last there. */
-export const KEEP_MS: Readonly<Record<Keep, number>> = { filter: 12 * HOUR_MS, place: 72 * HOUR_MS, look: Number.POSITIVE_INFINITY };
+export const KEEP_MS: Readonly<Record<Keep, number>> = {
+    filter: 12 * HOUR_MS,
+    place: 72 * HOUR_MS,
+    draft: 72 * HOUR_MS,
+    look: Number.POSITIVE_INFINITY,
+};
 
 const RECENT = `intentic.recent.`;
 const recentKey = accountKeys(RECENT);

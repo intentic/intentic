@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { OrgDetail } from "@intentic/api-contract";
-import { Button, Notice, Row, RowGroup, RowNote, SkeletonRows, ui, useRemembered } from "@intentic/ui";
+import { Button, Notice, Row, RowGroup, RowNote, SkeletonRows, ui, useKeptForm, useRemembered } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -37,7 +37,7 @@ const picked = computed(() => (detail.data.value === null ? undefined : detail.d
 // (OrgDetailPanel.vue). Offered once an organisation is open, the only time Advanced adds anything.
 const pageDetail = usePageDetail(`organisation`, () => t(`settings.section.organisation`), [], { shown: () => !local && picked.value !== undefined });
 const { level } = pageDetail;
-const name = ref(``);
+const { words: name, clear: clearName } = useKeptForm(`account.organisation`, () => ``);
 
 const creating = useOperation<OrgDetail>(`account/org/new`);
 const busy = creating.busy;
@@ -59,7 +59,7 @@ const create = async (): Promise<void> => {
     }
     const created = await createOrg(asked, t(`organisations.working.creating`, { name: asked }), t(`organisations.console.couldntCreate`));
     if (created !== undefined) {
-        name.value = ``;
+        clearName();
         pickedId.value = created.id;
     }
 };

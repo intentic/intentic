@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { S2sContactNotice, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
-import { Avatar, Await, Button, ConfirmDialog, Notice, RowNote, StatusBadge, ui, useDevice } from "@intentic/ui";
+import { Avatar, Await, Button, ConfirmDialog, leftOpen, Notice, RowNote, StatusBadge, ui, useDevice } from "@intentic/ui";
 import { formatDate, timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import Fingerprint from "../../../parts/messages/Fingerprint.vue";
 import type { ChatPartner } from "../../../models/messages/conversations";
+import { vouchDraft } from "../../../models/messages/attestations";
 import { grantsLine } from "../../../models/messages/grantWords";
 import { useContactWrite } from "../../../models/messages/contactWrites";
 import { noticeTone, unseenNotices, withGrants } from "../../../models/messages/messagesView";
@@ -84,7 +85,7 @@ const trust = async (): Promise<void> => {
 
 // Vouching is the sandbox speaking as itself, for a sandbox doing the same: the owner's or a maintainer's.
 const vouchable = computed(() => props.manages && contact.value?.scope.kind === `sandbox` && contact.value.state === `accepted` && attestationsServed());
-const vouching = ref(false);
+const vouching = ref(leftOpen(vouchDraft(props.partner.id)));
 // A person's own contact is theirs to remove; the sandbox's, a maintainer's.
 const removable = computed(() => contact.value !== undefined && (props.manages || contact.value.scope.kind === `person`));
 

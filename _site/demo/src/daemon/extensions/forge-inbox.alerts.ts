@@ -54,5 +54,5 @@ export const alertBatch = (repo: AlertRepo, now: number): DemoItem => ({
     lane: `fix`,
     actions: [`fix`],
     alerts: alertsOf(repo),
-    agent: { conversationId: `forge-${repo.repo}-code-scanning-41`, attempt: 1, stance: `working`, label: `Agent working`, hint: `An agent is working on this.` },
+    agent: { conversationId: `forge-${repo.repo}-code-scanning-41`, attempt: 1, stance: `working`, label: `Agent working`, said: `working`, hint: `An agent is working on this.` },
 });

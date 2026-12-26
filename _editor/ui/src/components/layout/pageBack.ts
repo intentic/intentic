@@ -1,4 +1,4 @@
-import { computed, inject, onScopeDispose, provide, type ComputedRef, type InjectionKey } from "vue";
+import { computed, inject, onScopeDispose, provide, watch, type ComputedRef, type InjectionKey } from "vue";
 
 // Published by the shell, worn by <PageHeader>: the way out of a full-screen view on a phone (desktop keeps its rail on
 // screen). Provided, not a prop, since only the shell knows whether there's history behind a route, and a header can
@@ -31,6 +31,8 @@ export interface PageBar {
     readonly up: ComputedRef<boolean>;
     /** Offers a head's name for the bar; the first head still offering names it. */
     readonly offer: (name: () => string) => { readonly held: ComputedRef<boolean>; readonly withdraw: () => void };
+    /** Takes the host's bar down for a screen that is a bar of its own; what it returns puts it up again. */
+    readonly own: () => () => void;
 }
 
 const PAGE_BAR: InjectionKey<PageBar> = Symbol(`ui.page.bar`);
@@ -50,4 +52,26 @@ export function usePageBar(name: () => string): { readonly named: ComputedRef<bo
     const { held, withdraw } = bar.offer(name);
     onScopeDispose(withdraw);
     return { named: computed(() => bar.up.value && held.value), up: bar.up };
+}
+
+/** A screen that heads itself whole, its name and its way out in one row (an editor, an open file, a run): the host's bar
+ *  goes while this scope lives and `shown` says so. `bar` names one for a screen drawn outside the page it stands over. */
+export function useOwnPageBar(shown: () => boolean = () => true, bar: PageBar | undefined = inject(PAGE_BAR, undefined)): void {
+    if (bar === undefined) {
+        return;
+    }
+    let putBack: (() => void) | undefined;
+    const fold = (): void => {
+        putBack?.();
+        putBack = undefined;
+    };
+    watch(
+        shown,
+        (now) => {
+            fold();
+            putBack = now ? bar.own() : undefined;
+        },
+        { immediate: true, flush: `sync` },
+    );
+    onScopeDispose(fold);
 }

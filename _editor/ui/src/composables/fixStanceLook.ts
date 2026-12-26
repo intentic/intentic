@@ -1,7 +1,9 @@
+import type { FixStanceSaid } from "@intentic/sandbox-contract/state/fix-stance";
 import type { IconName } from "../icons/iconSets.js";
+import { t } from "../i18n/index.js";
 import { type Tone, toneHover, toneInk, toneRim } from "../lib/tone.js";
 
-/* HOW A FIX STANCE IS DRAWN, keyed by the kind the contract's `fixStance` reads off a fleet summary. */
+/* HOW A FIX STANCE IS DRAWN AND SAID, keyed by the kind and the code the contract's `fixStance` reads off a fleet summary. */
 
 export interface FixStanceLook {
     readonly icon: IconName;
@@ -36,3 +38,64 @@ const LOOKS: Readonly<Record<string, FixStanceLook>> = {
 };
 
 export const fixStanceLook = (kind: string): FixStanceLook => LOOKS[kind] ?? ENDED;
+
+// A stance as `fixStance` or an extension's wire carries it: its code, with the English words beside it.
+export interface FixStanceSpoken {
+    readonly said?: string | undefined;
+    readonly label: string;
+    readonly hint: string;
+    readonly failure?: string | undefined;
+    readonly files?: number | undefined;
+}
+
+// Typed by the contract's codes, so a new one is a build error until both its words exist.
+const labels = (): Readonly<Record<FixStanceSaid, string>> => ({
+    approval: t(`ui.fixStance.approval`),
+    setup: t(`ui.fixStance.setup`),
+    question: t(`ui.fixStance.question`),
+    permission: t(`ui.fixStance.permission`),
+    conflict: t(`ui.fixStance.conflict`),
+    needsYou: t(`ui.fixStance.needsYou`),
+    working: t(`ui.fixStance.working`),
+    ready: t(`ui.fixStance.ready`),
+    landed: t(`ui.fixStance.landed`),
+    waiting: t(`ui.fixStance.waiting`),
+    scheduled: t(`ui.fixStance.scheduled`),
+    turnedAway: t(`ui.fixStance.turnedAway`),
+    failed: t(`ui.fixStance.failed`),
+    interrupted: t(`ui.fixStance.interrupted`),
+    stopped: t(`ui.fixStance.stopped`),
+    unchanged: t(`ui.fixStance.unchanged`),
+    over: t(`ui.fixStance.over`),
+});
+
+const hints = (): Readonly<Record<FixStanceSaid, string>> => ({
+    approval: t(`ui.fixStance.hint.approval`),
+    setup: t(`ui.fixStance.hint.setup`),
+    question: t(`ui.fixStance.hint.question`),
+    permission: t(`ui.fixStance.hint.permission`),
+    conflict: t(`ui.fixStance.hint.conflict`),
+    needsYou: t(`ui.fixStance.hint.needsYou`),
+    working: t(`ui.fixStance.hint.working`),
+    ready: t(`ui.fixStance.hint.ready`),
+    landed: t(`ui.fixStance.hint.landed`),
+    waiting: t(`ui.fixStance.hint.waiting`),
+    scheduled: t(`ui.fixStance.hint.scheduled`),
+    turnedAway: t(`ui.fixStance.hint.turnedAway`),
+    failed: t(`ui.fixStance.hint.failed`),
+    interrupted: t(`ui.fixStance.hint.interrupted`),
+    stopped: t(`ui.fixStance.hint.stopped`),
+    unchanged: t(`ui.fixStance.hint.unchanged`),
+    over: t(`ui.fixStance.hint.over`),
+});
+
+/** What a stance says, in the reader's language; the words it carries where its code is one this app does not know. */
+export const fixStanceWords = ({ said = ``, label, hint, failure, files = 0 }: FixStanceSpoken): { readonly label: string; readonly hint: string } => {
+    const known = new Map(Object.entries(labels())).get(said);
+    const why = new Map(Object.entries(hints())).get(said);
+    if (known === undefined || why === undefined) {
+        return { label, hint };
+    }
+    const facts = [failure === undefined || failure === `` ? why : `${why} ${failure}`, files === 0 ? undefined : t(`ui.fixStance.filesLeft`, { count: files }, files)];
+    return { label: known, hint: facts.filter((part) => part !== undefined).join(` `) };
+};

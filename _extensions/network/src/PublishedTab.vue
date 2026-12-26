@@ -4,7 +4,7 @@
      it is sent waits), withdraw one, and what it published before: its intentic-network/3 author and intentic-network/2
      log, read-only, and the intentic-network/1 log, whose entries can still be withdrawn. -->
 <script setup lang="ts">
-import { Button, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, timeAgo, ui, useNow } from "@intentic/extension-ui";
+import { Button, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, timeAgo, ui, useKeptForm, useNow } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import EarlierExplainer from "./EarlierExplainer.vue";
 import { t } from "./i18n.js";
@@ -31,9 +31,7 @@ const types = computed(() => [
 ]);
 // What a person may take back: what they wrote (the node keeps its catalog, and reactions are the agent's tools').
 const AUTHORED: ReadonlySet<string> = new Set([`SocialMediaPosting`, `Article`, `BlogPosting`, `Comment`, `Person`]);
-const headline = ref(``);
-const text = ref(``);
-const keywords = ref(``);
+const { words: draft, clear: clearDraft } = useKeptForm(`network.post`, () => ({ headline: ``, text: ``, keywords: `` }));
 
 // The shelters as the owner names them: hosts or door addresses, separated by spaces, commas or lines.
 const shelterText = ref(publishing.shelters.map((shelter) => shelter.url).join(`\n`));
@@ -50,14 +48,13 @@ const describeShelter = (shelter: Publishing[`shelters`][number]): string => {
 };
 
 const submit = (): void => {
-    if (text.value.trim() === ``) {
+    const { headline, text, keywords } = draft.value;
+    if (text.trim() === ``) {
         return;
     }
-    const words = keywords.value.split(`,`).map((word) => word.trim()).filter((word) => word !== ``);
-    emit(`publish`, type.value, headline.value.trim(), text.value.trim(), words);
-    headline.value = ``;
-    text.value = ``;
-    keywords.value = ``;
+    const words = keywords.split(`,`).map((word) => word.trim()).filter((word) => word !== ``);
+    emit(`publish`, type.value, headline.trim(), text.trim(), words);
+    clearDraft();
 };
 
 // The current author's v4 envelopes; the earlier v3 author and v2 log keep their old operation and erasure shape.
@@ -131,11 +128,11 @@ const describeV1 = (row: V1Entry): string => {
         <RowGroup v-if="canWrite" :label="t(`published.compose`)">
             <RowNote variant="block"><div class="flex flex-col gap-2">
                 <SegmentedControl v-model="type" :options="types" size="xs" :aria-label="t(`published.kind`)" />
-                <input v-if="type !== `SocialMediaPosting`" v-model="headline" :class="ui.input({ size: `sm` })" :placeholder="t(`published.headline`)" maxlength="300" />
-                <textarea v-model="text" :class="ui.input({}, `min-h-24`)" :placeholder="t(`published.text`)" maxlength="20000" />
-                <input v-model="keywords" :class="ui.input({ size: `sm` })" :placeholder="t(`published.keywords`)" />
+                <input v-if="type !== `SocialMediaPosting`" v-model="draft.headline" :class="ui.input({ size: `sm` })" :placeholder="t(`published.headline`)" maxlength="300" />
+                <textarea v-model="draft.text" :class="ui.input({}, `min-h-24`)" :placeholder="t(`published.text`)" maxlength="20000" />
+                <input v-model="draft.keywords" :class="ui.input({ size: `sm` })" :placeholder="t(`published.keywords`)" />
                 <div class="flex items-center gap-3">
-                    <Button class="shrink-0" :label="t(`published.submit`)" size="small" tier="accent" :loading="busy" :disabled="text.trim() === ``" @click="submit" />
+                    <Button class="shrink-0" :label="t(`published.submit`)" size="small" tier="accent" :loading="busy" :disabled="draft.text.trim() === ``" @click="submit" />
                     <span class="text-2xs text-subtle">{{ t(`published.approvalNote`) }}</span>
                 </div>
             </div></RowNote>

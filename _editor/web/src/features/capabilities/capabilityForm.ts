@@ -240,6 +240,11 @@ export const useCapabilityForm = (host: FormHost) => {
 
     // The answers as they were seeded, which an open row's Save is offered against: nothing changed, nothing to save.
     const seeded = ref(``);
+    const seededName = ref(``);
+    const settled = (): void => {
+        seeded.value = answersKey(values);
+        seededName.value = name.value;
+    };
     const seed = (): void => {
         const entry = selected.value;
         const instance = editing.value;
@@ -254,7 +259,7 @@ export const useCapabilityForm = (host: FormHost) => {
         Object.assign(values, openingAnswers(entry, instance, recommendationFor(entry.id)?.prefill ?? {}, host.newDeviceGrants?.value), rememberedSecrets(entry));
         keptSecrets.value = new Set(instance?.secrets ?? []);
         advancedOpen.value = host.advanced?.value === true || foldHoldsChoice(entry, values);
-        seeded.value = answersKey(values);
+        settled();
         restoreSignIns(signInForm(entry.id, instance?.id), values);
     };
     // Re-seeds the form whenever the URL's tile or connection changes, so a deep link to an edit works. Keyed on ids
@@ -342,6 +347,10 @@ export const useCapabilityForm = (host: FormHost) => {
         // The answers as one comparable string, for telling the ones a service refused from the ones typed since.
         answers,
         changed: computed(() => answers.value !== seeded.value),
+        // What leaving would throw away: a name typed for it counts, one the form suggested does not.
+        unsaved: computed(() => answers.value !== seeded.value || (nameEdited.value && name.value !== seededName.value)),
+        /** What stands in the form has been saved. */
+        settled,
         finishName,
         finishField,
         onFieldInput,

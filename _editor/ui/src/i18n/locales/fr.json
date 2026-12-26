@@ -250,6 +250,11 @@
         "couldntSaveName": "Ce nom n'a pas pu être enregistré.",
         "unnamed": "Sans nom"
     },
+    "leaveAsk": {
+        "leave": "Quitter",
+        "lost": "Ce que vous avez saisi ici n'est pas encore enregistré et sera perdu.",
+        "title": "Quitter sans enregistrer ?"
+    },
     "markdownDocument": {
         "couldntSave": "Ce document n'a pas pu être enregistré.",
         "document": "Document",
@@ -479,5 +484,44 @@
     "datePicker": {
         "previousMonth": "Mois précédent",
         "nextMonth": "Mois suivant"
+    },
+    "fixStance": {
+        "approval": "Approbation nécessaire",
+        "setup": "Installation nécessaire",
+        "question": "Question pour vous",
+        "permission": "Autorisation nécessaire",
+        "conflict": "Conflit d'intégration",
+        "needsYou": "Vous attend",
+        "working": "Agent au travail",
+        "ready": "Correction prête",
+        "landed": "Correction intégrée",
+        "waiting": "En attente",
+        "scheduled": "Programmé",
+        "turnedAway": "Pas démarré",
+        "failed": "Échec de l'agent",
+        "interrupted": "Interrompu",
+        "stopped": "Arrêté",
+        "unchanged": "Rien n'a changé",
+        "over": "Agent arrêté",
+        "filesLeft": "{count} fichier modifié reste sur sa branche. | {count} fichiers modifiés restent sur sa branche.",
+        "hint": {
+            "approval": "Il a proposé un plan et attend votre accord.",
+            "setup": "Il lui faut une connexion qui n'existe pas encore.",
+            "question": "Il vous a posé une question.",
+            "permission": "Il veut utiliser un outil qui demande une autorisation.",
+            "conflict": "Son travail ne peut pas être intégré tant que personne n'a résolu un conflit.",
+            "needsYou": "L'agent s'est arrêté et vous attend.",
+            "working": "Un agent s'en occupe déjà. Ouvrez la conversation pour le suivre.",
+            "ready": "La correction est écrite et gardée sur la branche de l'agent. Ouvrez-la pour relire le diff et l'intégrer.",
+            "landed": "La correction est dans votre espace de travail. Faites commit et push : la prochaine exécution dira si elle a marché.",
+            "waiting": "Le quota de l'agent est épuisé. Il reprendra tout seul dès que le fournisseur le rouvrira.",
+            "scheduled": "L'agent est programmé pour démarrer tout seul. Ouvrez-le pour l'envoyer plus tôt ou changer l'heure.",
+            "turnedAway": "L'agent a été refusé avant de commencer. Continuer lui renvoie toute la tâche ; recommencer ouvre une nouvelle conversation.",
+            "failed": "Le tour de l'agent a échoué. Continuer reprend la même conversation ; recommencer en ouvre une nouvelle.",
+            "interrupted": "Le tour de l'agent a été coupé quand la sandbox a disparu. Continuer reprend la même conversation ; recommencer en ouvre une nouvelle.",
+            "stopped": "L'agent a été arrêté avant d'avoir fini. Continuer reprend la même conversation ; recommencer en ouvre une nouvelle.",
+            "unchanged": "L'agent a fini sans modifier aucun fichier. Continuer reprend la même conversation ; recommencer en ouvre une nouvelle.",
+            "over": "Le tour de l'agent est terminé. Continuer reprend la même conversation ; recommencer en ouvre une nouvelle."
+        }
     }
 }

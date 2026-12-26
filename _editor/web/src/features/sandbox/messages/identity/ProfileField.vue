@@ -1,6 +1,6 @@
 <!-- One fact of this sandbox's profile as a pair: its name quiet on the left, its value on the right, pressed to change it in a panel hanging off it (a sheet on a phone) with the change's own Save. -->
 <script setup lang="ts">
-import { Button, Notice, type NoticeModel, ResponsiveOverlay } from "@intentic/ui";
+import { Button, LeaveAsk, Notice, type NoticeModel, ResponsiveOverlay } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { primaryHeld } from "@intentic/ui/keys";
 import { nextTick, ref, watch } from "vue";
@@ -11,6 +11,7 @@ const {
     field,
     saving = false,
     canSave = true,
+    changed = false,
     problem = undefined,
     notice = undefined,
 } = defineProps<{
@@ -21,6 +22,8 @@ const {
     field: string;
     saving?: boolean;
     canSave?: boolean;
+    /** What stands in the panel is not what is saved, so leaving it asks. */
+    changed?: boolean;
     /** Why it cannot be saved as written, while it cannot. */
     problem?: string | undefined;
     /** Why the daemon refused the last save. */
@@ -73,6 +76,7 @@ const onKey = (event: KeyboardEvent): void => {
             <ResponsiveOverlay v-model="open" :anchor="anchor" :header="header" side="bottom" cross="start" panel-class="w-pop-sm" padded titled>
                 <form ref="form" class="flex flex-col gap-3" data-profile-editor @submit.prevent="save" @keydown="onKey">
                     <slot name="editor" />
+                    <LeaveAsk :when="changed && !saving" />
                     <p v-if="problem" class="break-words text-xs text-danger" data-profile-problem>{{ problem }}</p>
                     <Notice v-if="notice" :of="notice" />
                     <div class="flex items-center justify-end gap-2">

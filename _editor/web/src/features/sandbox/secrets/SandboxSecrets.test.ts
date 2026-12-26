@@ -5,6 +5,8 @@ import type { SandboxNeed } from "@intentic/sandbox-contract/schemas/sandbox-pas
 import type { SecretInventoryEntry, SandboxKeyring } from "@intentic/sandbox-contract/schemas/secrets";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type SecretGroupFacts, withSecretGroups } from "@intentic/sandbox-contract/policy/secrets/secret-groups";
+import { mayLeave } from "@intentic/ui";
+import PrimeVue from "primevue/config";
 import { computed, defineComponent, h, nextTick, ref } from "vue";
 import * as vueRouterOriginal from "vue-router";
 import { RouterLinkStub } from "../../../testing/routerLinkStub";
@@ -105,7 +107,7 @@ const credential = (id: string): SecretInventoryEntry =>
 const IDENTITIES = Array.from({ length: 16 }, (_, index) => `radarsuspam${index + 2}`);
 
 const mount = (): HTMLElement => {
-    return draw(SandboxSecrets, {}, { plugins: [(app) => app.component(
+    return draw(SandboxSecrets, {}, { plugins: [(app) => app.use(PrimeVue).component(
         `RouterLink`,
         defineComponent({
             props: { to: String },
@@ -210,4 +212,31 @@ it(`offers no way into Passwords on a phone, and still says where the answer wai
             Object.defineProperty(navigator, `userAgent`, said);
         }
     }
+});
+
+// Leaving a half-written secret threw both boxes away without a word (2026-12-26). The name is kept for the next visit; the
+// value is kept nowhere, so leaving with one typed asks first.
+it(`keeps the name of a secret being added, asks before its value is left, and stores the value nowhere`, async () => {
+    const el = mount();
+    [...el.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `Add a secret`)?.click();
+    await nextTick();
+    const name = el.querySelector<HTMLInputElement>(`input[aria-label="KEY_NAME"]`);
+    if (name === null) {
+        throw new Error(`the add form has no box for the name`);
+    }
+    await type(name, `STRIPE_KEY`);
+    expect(mayLeave()).toBe(true);
+
+    const value = el.querySelector<HTMLInputElement>(`input[type="password"]`);
+    if (value === null) {
+        throw new Error(`the add form has no box for the value`);
+    }
+    await type(value, `sk_live_123`);
+    const answer = mayLeave();
+    expect(answer).not.toBe(true);
+    await nextTick();
+    [...document.querySelectorAll<HTMLButtonElement>(`[role="dialog"] button, [role="alertdialog"] button`)].find((button) => button.textContent?.trim() === `Leave`)?.click();
+    expect(await answer).toBe(true);
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).toContain(`STRIPE_KEY`);
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain(`sk_live_123`);
 });

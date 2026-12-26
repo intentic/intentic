@@ -1,6 +1,7 @@
 <!-- Measure anchored overlays against their trigger's document. -->
 <script setup lang="ts">
 import { computed, type CSSProperties, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { useOverlayLeave } from "../../composables/leaveAsk.js";
 import { useBackDismiss } from "../../composables/useBackDismiss.js";
 import { useDevice } from "../../composables/useDevice.js";
 import { type Cross, placeAnchored, type Placement, type Side } from "../../lib/anchorPlacement.js";
@@ -39,10 +40,14 @@ provideSurfaceGround();
 
 const open = defineModel<boolean>({ required: true });
 
+// However it is put away, a form in it holding a secret asks first (leaveAsk.ts).
+const { asks, asking, leave } = useOverlayLeave();
+const dismiss = (): void => leave(() => (open.value = false));
+
 // On a phone back closes the panel, as it does a sheet: it left the page under one that has no press to close it but a
 // press away.
 const { mobile } = useDevice();
-useBackDismiss(computed({ get: () => mobile.value && open.value && anchor !== undefined && anchor !== null, set: (up) => (open.value = up) }));
+useBackDismiss(computed({ get: () => mobile.value && open.value && anchor !== undefined && anchor !== null, set: dismiss }), asks);
 
 const box = ref<HTMLElement>();
 // Panels opened from inside this one (a picker in a popover) count as inside it (overlayNest.ts).
@@ -133,14 +138,15 @@ const onPointerDown = (event: Event): void => {
     if (beside !== undefined && target instanceof view.Element && target.closest(beside) !== null) {
         return;
     }
-    open.value = false;
+    dismiss();
 };
 
 // Capture-phase Escape for keys pressed OUTSIDE the panel (e.g. while focus is still on the trigger): closes this panel
 // and stops propagation before an underlying modal's document listener hears it. Keys pressed INSIDE the panel pass
 // through to the panel's own controls first (e.g. PickerPanel clearing its search query) and are stopped by `onOwnEscape`.
 const onKeydown = (event: KeyboardEvent): void => {
-    if (event.key !== `Escape` || nest.covered()) {
+    // Over the question itself, Escape is the question's to hear.
+    if (event.key !== `Escape` || nest.covered() || asking()) {
         return;
     }
     const view = anchor?.ownerDocument.defaultView ?? window;
@@ -149,7 +155,7 @@ const onKeydown = (event: KeyboardEvent): void => {
     }
     event.stopPropagation();
     event.preventDefault();
-    open.value = false;
+    dismiss();
 };
 
 // An Escape pressed INSIDE the panel ends here, before it reaches the document: a modal the panel was opened from
@@ -160,13 +166,15 @@ const onOwnEscape = (event: KeyboardEvent): void => {
         return;
     }
     event.stopPropagation();
-    open.value = false;
+    dismiss();
 };
 
 // A window that loses focus closes its menus: the one dismissal a listener inside this window can't see (e.g. a
-// popped-out panel).
+// popped-out panel). One holding a secret stays, since going to another window to copy it is how it is filled in.
 const onBlur = (): void => {
-    open.value = false;
+    if (!asks()) {
+        open.value = false;
+    }
 };
 
 const disarm = (): void => {

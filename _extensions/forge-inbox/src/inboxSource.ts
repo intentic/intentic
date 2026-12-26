@@ -1,4 +1,5 @@
 import type { InboxFinding, InboxFixPress, InboxMove, InboxSource } from "@intentic/extension-api";
+import { fixStanceWords } from "@intentic/extension-ui/tone";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import { agentAsked, atWork, breakage, loudPress, owedOf, troubling } from "./owed";
@@ -41,12 +42,12 @@ export const findingOf = (item: Item): InboxFinding => {
         owes: owesOf(item),
         severity: breakage(item) ? `danger` : owes !== undefined && troubling(owes) ? `warning` : `info`,
         since: item.updatedAt,
-        agent: item.agent === undefined ? undefined : { conversationId: item.agent.conversationId, stance: item.agent.stance, label: item.agent.label, hint: item.agent.hint },
+        agent: item.agent === undefined ? undefined : { conversationId: item.agent.conversationId, stance: item.agent.stance, ...fixStanceWords(item.agent) },
         fix: agentAsked(item)
             ? {
                   label: item.kind === `pull` ? t(`row.review`) : t(`row.fix`),
                   role: `forge-fix`,
-                  attempt: item.agent === undefined ? undefined : { summary: item.agent.label, continuable: item.agent.stance === `ended` },
+                  attempt: item.agent === undefined ? undefined : { summary: fixStanceWords(item.agent).label, continuable: item.agent.stance === `ended` },
                   loud: loudPress(item),
               }
             : undefined,

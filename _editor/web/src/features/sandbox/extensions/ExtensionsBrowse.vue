@@ -2,7 +2,7 @@
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { OFFICIAL_REGISTRY_URL } from "@intentic/registry";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
-import { Await, Button, ResponsiveOverlay, ui, type NoticeModel, Section } from "@intentic/ui";
+import { Await, Button, LeaveAsk, ResponsiveOverlay, ui, type NoticeModel, Section } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { startAgent } from "../../../models/fleet/agentActions";
@@ -315,6 +315,7 @@ const showSource = computed(() => needle.value === `` && (advanced.value || !isO
         <!-- Any git repository with a marketplace file can be a collapsed registry. -->
         <ResponsiveOverlay v-model="changing" :anchor="sourceAnchor" :header="t(`sandbox.words.source`)" panel-class="w-pop" padded>
             <form class="flex flex-col gap-3" @submit.prevent="applyChange">
+                <LeaveAsk :when="draftToken !== `` && draftToken !== token" @leave="draftToken = token" />
                 <p class="text-2xs text-muted">
                     {{ t(`sandbox.extensionsBrowse.anyGitRepositoryHolding`) }} <code class="ui-code">.claude-plugin/marketplace.json</code>
                     {{ t(`sandbox.extensionsBrowse.registryPointAtOwn`) }}

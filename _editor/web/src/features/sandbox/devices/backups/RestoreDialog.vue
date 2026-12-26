@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { DriveBackupFound, RecoveryKitOpened } from "@intentic/sandbox-contract/schemas/device-backups";
-import { Button, Checkbox, Icon, Modal, Notice, type NoticeModel, Row, RowGroup, RowNote, toneInk, ui } from "@intentic/ui";
+import { Button, Checkbox, Icon, LeaveAsk, Modal, Notice, type NoticeModel, Row, RowGroup, RowNote, toneInk, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { formatBinaryBytes, timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -195,6 +195,7 @@ const start = (): void => {
 
             <!-- The keys the backups above need, from the kit saved before the reinstall. -->
             <form v-if="keyless.length > 0" class="flex flex-col gap-2" @submit.prevent="openTheKit">
+                <LeaveAsk :when="kitPassphrase !== `` && !opening" @leave="kitPassphrase = ``" />
                 <p class="text-sm font-medium text-content">{{ t(`sandbox.deviceBackups.restore.openKit`) }}</p>
                 <div class="flex min-w-0 flex-wrap items-center gap-2">
                     <Button tier="boring" size="small" :label="t(`sandbox.deviceBackups.restore.chooseKit`)" @click="kitInput?.click()">

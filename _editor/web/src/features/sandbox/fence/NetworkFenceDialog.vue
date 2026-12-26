@@ -15,7 +15,7 @@ import type {
     EgressProfile,
     EgressStatus,
 } from "@intentic/sandbox-contract/schemas/egress";
-import { Button, Code, Icon, Modal, Notice, Row, RowGroup, RowNote, SegmentedControl, timeAgo, ui } from "@intentic/ui";
+import { Button, Code, Icon, LeaveAsk, Modal, Notice, Row, RowGroup, RowNote, SegmentedControl, timeAgo, ui } from "@intentic/ui";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { useT } from "@intentic/ui/i18n";
@@ -180,6 +180,7 @@ const save = () => submit({ hostId, target }, status, draft.value);
         @update:open="emit(`close`)"
     >
         <div class="flex flex-col gap-5">
+            <LeaveAsk :when="(changed || (form !== undefined && form.to.trim() !== ``)) && !saving" />
             <Notice v-for="note in notes" :key="note.key" :tone="note.tone" size="sm">{{ note.text }}</Notice>
 
             <div class="flex flex-col gap-4">

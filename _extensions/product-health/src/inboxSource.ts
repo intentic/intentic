@@ -1,4 +1,5 @@
 import type { InboxFinding, InboxFixPress, InboxSeverity, InboxSource } from "@intentic/extension-api";
+import { fixStanceWords } from "@intentic/extension-ui/tone";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import { fixFree, isSnoozed, type Owed, owedOf } from "./owed";
@@ -39,12 +40,12 @@ export const findingOf = (finding: Finding, now: number, many = false): InboxFin
         owes: agent?.ownerStep ?? descriptionOf(finding, now, false),
         severity: severityOf(finding, owes),
         since: TIMED.has(finding.source) ? undefined : finding.since,
-        agent: agent === undefined ? undefined : { conversationId: agent.conversationId, stance: agent.ownerStep === undefined ? agent.stance : `needs-you`, label: agent.label, hint: agent.hint },
+        agent: agent === undefined ? undefined : { conversationId: agent.conversationId, stance: agent.ownerStep === undefined ? agent.stance : `needs-you`, ...fixStanceWords(agent) },
         fix: fixFree(finding)
             ? {
                   label: t(`row.fix`),
                   role: `product-health-fix`,
-                  attempt: agent === undefined ? undefined : { summary: agent.label, continuable: agent.stance === `ended` },
+                  attempt: agent === undefined ? undefined : { summary: fixStanceWords(agent).label, continuable: agent.stance === `ended` },
                   loud: owes === `unowned` && finding.severity !== `info`,
               }
             : undefined,

@@ -8,6 +8,7 @@ import {
     Button,
     DisclosureRow,
     fixStanceLook,
+    fixStanceWords,
     Icon,
     useAgentRunPick,
     useDevice,
@@ -60,7 +61,7 @@ const forge = computed(() => (item.host === `gitlab` ? `GitLab` : `GitHub`));
 const picker = useAgentRunPick(
     () => api.models,
     `forge-fix`,
-    () => (item.agent === undefined ? undefined : { summary: item.agent.label, continuable: item.agent.stance === `ended` }),
+    () => (item.agent === undefined ? undefined : { summary: fixStanceWords(item.agent).label, continuable: item.agent.stance === `ended` }),
 );
 
 const agentLink = (id: string) => appLink(api.href(api.links.agent(id)), () => api.chat.openAgent(id));
@@ -73,7 +74,8 @@ const agentChip = computed(() => {
     if (agent === undefined) {
         return undefined;
     }
-    return { ...fixStanceLook(agent.stance), link: agentLink(agent.conversationId), label: own === undefined ? t(`row.pipelinesAgent`, { stance: agent.label }) : agent.label, hint: agent.hint };
+    const { label, hint } = fixStanceWords(agent);
+    return { ...fixStanceLook(agent.stance), link: agentLink(agent.conversationId), label: own === undefined ? t(`row.pipelinesAgent`, { stance: label }) : label, hint };
 });
 
 // The checks of a pull request, as a glyph: a failing run the Pipelines board shows links there, where its fix is.

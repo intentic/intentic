@@ -250,6 +250,11 @@
         "couldntSaveName": "Couldn't save that name.",
         "unnamed": "Unnamed"
     },
+    "leaveAsk": {
+        "leave": "Leave",
+        "lost": "What you typed here isn't saved yet. Leaving throws it away.",
+        "title": "Leave without saving?"
+    },
     "markdownDocument": {
         "couldntSave": "Couldn't save this document.",
         "document": "Document",
@@ -479,5 +484,44 @@
     "datePicker": {
         "previousMonth": "Previous month",
         "nextMonth": "Next month"
+    },
+    "fixStance": {
+        "approval": "Approval needed",
+        "setup": "Setup needed",
+        "question": "Question for you",
+        "permission": "Permission needed",
+        "conflict": "Land conflict",
+        "needsYou": "Needs you",
+        "working": "Agent working",
+        "ready": "Fix ready",
+        "landed": "Fix landed",
+        "waiting": "Waiting",
+        "scheduled": "Scheduled",
+        "turnedAway": "Didn't start",
+        "failed": "Agent failed",
+        "interrupted": "Interrupted",
+        "stopped": "Stopped",
+        "unchanged": "Nothing changed",
+        "over": "Agent stopped",
+        "filesLeft": "{count} changed file left on its branch. | {count} changed files left on its branch.",
+        "hint": {
+            "approval": "It has proposed a plan and is waiting for a yes.",
+            "setup": "It needs something connected that is not connected yet.",
+            "question": "It has asked you something.",
+            "permission": "It wants to use a tool it needs permission for.",
+            "conflict": "Its work cannot be merged until somebody resolves a clash.",
+            "needsYou": "The agent has stopped and is waiting on you.",
+            "working": "An agent is already on this. Open the conversation to watch it.",
+            "ready": "The fix is written and held on the agent's branch. Open it to review the diff and land it.",
+            "landed": "The fix is in your workspace. Commit and push it: the next run of the check shows whether it worked.",
+            "waiting": "The agent's allowance is spent. It goes on by itself when the provider's window reopens.",
+            "scheduled": "The agent is booked to start by itself. Open it to send it sooner or change when it goes.",
+            "turnedAway": "The agent was turned away before it started. Continuing sends it the whole task again; starting over opens a fresh conversation.",
+            "failed": "The agent's turn failed. Continuing carries on in the same conversation; starting over opens a fresh one.",
+            "interrupted": "The agent's turn was cut off when the sandbox went away. Continuing carries on in the same conversation; starting over opens a fresh one.",
+            "stopped": "The agent was stopped before it finished. Continuing carries on in the same conversation; starting over opens a fresh one.",
+            "unchanged": "The agent finished without changing any files. Continuing carries on in the same conversation; starting over opens a fresh one.",
+            "over": "The agent's turn ended. Continuing carries on in the same conversation; starting over opens a fresh one."
+        }
     }
 }

@@ -245,7 +245,9 @@ const activations = computed<readonly ActiveExtension[]>(() =>
     detectActivations(panels.value, capabilities.value).filter(({ extension }) => extension.surface === `sandbox`),
 );
 // A colliding activation key is dropped, not shadowed by the v-if chain: built-ins own their names.
-const contributed = computed<readonly ActiveExtension[]>(() => activations.value.filter(({ activation }) => sandboxKeyAllowed(activation.key)));
+const contributed = computed<readonly ActiveExtension[]>(() =>
+    activations.value.filter(({ activation }) => sandboxKeyAllowed(activation.key, isGuest.value)),
+);
 const extensionFor = (slug: string): ActiveExtension | undefined => contributed.value.find(({ activation }) => activation.key === slug);
 
 // Which sections there are is not known until the repositories are read and every extension has run: a section not found

@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import Drawer from "primevue/drawer";
 import { computed, ref, useId, watch } from "vue";
+import { useOverlayLeave } from "../../composables/leaveAsk.js";
 import { useBackDismiss } from "../../composables/useBackDismiss.js";
 import { useSheetDrag } from "../../composables/useSheetDrag.js";
 import { provideSurfaceGround } from "../overlays/surfaceGround.js";
@@ -15,7 +16,10 @@ const titleId = computed(() => (header ? (headerId ?? fallbackId) : undefined));
 provideSurfaceGround();
 const visible = defineModel<boolean>({ required: true });
 
-useBackDismiss(visible);
+// However it is put away, a form in it holding a secret asks first (leaveAsk.ts).
+const { asks, leave } = useOverlayLeave();
+const dismiss = (): void => leave(() => (visible.value = false));
+useBackDismiss(computed({ get: () => visible.value, set: dismiss }), asks);
 
 // THE DRAWER EXISTS FROM ITS FIRST OPENING ON. A phone mounts dozens of closed sheets (three on every board card, ten
 // behind a chat's composer), and each closed PrimeVue Drawer is still a component with its theme, passthrough and
@@ -30,7 +34,7 @@ watch(visible, (now) => {
 
 // The grab handle and the header move the sheet, by any pointer: drawn but inert, a handle reads as broken. So does the
 // content, pulled down from its very top.
-const drag = useSheetDrag({ close: () => (visible.value = false), isOpen: () => visible.value });
+const drag = useSheetDrag({ close: dismiss, isOpen: () => visible.value });
 const scroller = ref<HTMLElement>();
 watch(scroller, (el, _was, onCleanup) => {
     if (el) {
@@ -42,7 +46,7 @@ watch(scroller, (el, _was, onCleanup) => {
 <template>
     <Drawer
         v-if="opened"
-        v-model:visible="visible"
+        :visible="visible"
         position="bottom"
         :show-close-icon="false"
         :block-scroll="true"
@@ -52,6 +56,7 @@ watch(scroller, (el, _was, onCleanup) => {
             header: { class: `!hidden` },
             content: { class: `flex min-h-0 flex-col !overflow-hidden !p-0` },
         }"
+        @update:visible="(up: boolean) => (up ? (visible = true) : dismiss())"
     >
         <!-- `touch-none`: the browser must not read the drag as a scroll, or the sheet never sees the move. The handle bar
      is its `::before`: drawn, never in the accessibility tree. -->

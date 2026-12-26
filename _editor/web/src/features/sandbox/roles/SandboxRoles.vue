@@ -14,6 +14,7 @@ import {
     RowGroup,
     RowNote,
     Section,
+    useKeptForm,
 } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from "vue";
@@ -103,7 +104,7 @@ const quietly = (mutate: () => void): void => {
     });
 };
 
-const newName = ref<string | undefined>(undefined);
+const { words: newName, open: naming, clear: endAdd } = useKeptForm(`roles.new`, () => ``);
 
 // A role as the list holds it, at the revision it is stored at.
 type ListedRole = RolesList[`roles`][number];
@@ -124,7 +125,7 @@ const openOn = (role: ListedRole): void => {
 const isOpen = (role: Role): boolean => draft.value?.original === role.id;
 const toggleOpen = (role: ListedRole): void => {
     saveError.value = undefined;
-    newName.value = undefined;
+    naming.value = false;
     openBuiltIn.value = undefined;
     if (isOpen(role)) {
         draft.value = undefined;
@@ -164,7 +165,7 @@ const bringUp = (): void => {
 };
 const toggleBuiltIn = (id: BuiltInRoleId): void => {
     saveError.value = undefined;
-    newName.value = undefined;
+    naming.value = false;
     draft.value = undefined;
     openBuiltIn.value = openBuiltIn.value === id ? undefined : id;
 };
@@ -220,7 +221,7 @@ watch(
         }
         arrived = true;
         const first = roles.value[0];
-        if (first !== undefined && draft.value === undefined && openBuiltIn.value === undefined && newName.value === undefined) {
+        if (first !== undefined && draft.value === undefined && openBuiltIn.value === undefined && !naming.value) {
             toggleOpen(first);
         }
     },
@@ -234,21 +235,21 @@ const startAdd = (): void => {
     saveError.value = undefined;
     draft.value = undefined;
     openBuiltIn.value = undefined;
-    newName.value = ``;
+    naming.value = true;
 };
 const cancelAdd = (): void => {
-    newName.value = undefined;
+    endAdd();
     saveError.value = undefined;
 };
 
-const newId = computed(() => roleSlug(newName.value ?? ``));
+const newId = computed(() => roleSlug(newName.value));
 // A new role can't land on a name already taken; saving would silently edit the other one. A built-in's id is
 // always taken: the daemon refuses a card wearing one.
 const reserved = computed(() => isBuiltInRole(newId.value));
 const taken = computed(() => reserved.value || roles.value.some((role) => role.id === newId.value));
 const newValid = computed(() => newId.value !== `` && !taken.value);
 const nameHint = computed(() => {
-    if (newName.value === undefined || newName.value === `` || newValid.value) {
+    if (newName.value === `` || newValid.value) {
         return undefined;
     }
     if (reserved.value) {
@@ -297,12 +298,12 @@ const submit = async (): Promise<void> => {
         return;
     }
     const id = newId.value;
-    const label = (newName.value ?? ``).trim();
+    const label = newName.value.trim();
     saveError.value = undefined;
     submitting.value = true;
     try {
         const { revision } = await save.mutateAsync({ id, capabilities: [], ...(label !== id ? { label } : {}) });
-        newName.value = undefined;
+        endAdd();
         // Quietly, like any other open, so the autosave watcher doesn't treat the role it just showed as an edit.
         openOn({ id, capabilities: [], ...(label !== id ? { label } : {}), revision });
     } catch (err) {
@@ -472,7 +473,7 @@ const confirmRemove = async (): Promise<void> => {
                     <!-- Never disabled for having no accounts: a role with none still bounds where an agent works. With
                          no card of its own yet, adding one is the step this list is asking for. -->
                     <Button
-                        v-if="newName === undefined"
+                        v-if="!naming"
                         :label="t(`sandbox.sandboxRoles.addRole`)"
                         size="small"
                         :tier="roles.length === 0 ? `accent` : `boring`"
@@ -510,7 +511,7 @@ const confirmRemove = async (): Promise<void> => {
                 </div>
 
                 <!-- What having no card of its own means, said where the cards would be. -->
-                <p v-if="roles.length === 0 && newName === undefined" class="m-0 mt-3 text-xs text-muted">
+                <p v-if="roles.length === 0 && !naming" class="m-0 mt-3 text-xs text-muted">
                     <span class="font-medium text-content">{{ t(`sandbox.sandboxRoles.noRolesYet`) }}.</span>
                     {{ t(`sandbox.sandboxRoles.untilOneAutomationSchedule`) }}
                 </p>
@@ -539,7 +540,7 @@ const confirmRemove = async (): Promise<void> => {
                 </div>
 
                 <!-- Creation asks only for the role name; other fields have defaults. -->
-                <RowNote v-if="newName !== undefined" v-slot="{ mark }" variant="block" lead="face">
+                <RowNote v-if="naming" v-slot="{ mark }" variant="block" lead="face">
                     <div class="flex flex-col gap-2">
                         <div class="flex flex-wrap items-center gap-2">
                             <!-- `lead="face"` for the same reason the rows above carry it: the preview must be the face it commits to. -->

@@ -29,6 +29,7 @@ interface DemoAgent {
     readonly stance: string;
     readonly label: string;
     readonly hint: string;
+    readonly said?: string;
 }
 
 export interface DemoItem {
@@ -124,6 +125,7 @@ const owedSeed = (now: number): DemoItem[] => [
             attempt: 1,
             stance: `needs-you`,
             label: `Question for you`,
+            said: `question`,
             hint: `it has asked you something`,
         },
     }),
@@ -215,6 +217,7 @@ const quietSeed = (now: number): DemoItem[] => [
             attempt: 1,
             stance: `working`,
             label: `Agent working`,
+            said: `working`,
             hint: `An agent is working on this. Open the conversation to watch it.`,
         },
     }),

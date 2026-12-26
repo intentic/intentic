@@ -8,6 +8,7 @@ import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { OwnerGrant, StandingGrants } from "@intentic/sandbox-contract/schemas/standing-grants";
 import type { StackGrant } from "@intentic/sandbox-contract/schemas/stack-grants";
 import { waitFor } from "@intentic/testing/bun";
+import { remember } from "@intentic/ui";
 import { storeJson } from "@intentic/ui/storage";
 import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
@@ -218,6 +219,9 @@ const OPEN_GRANT = {
 };
 
 beforeEach(() => {
+    // The forms a case leaves half filled are kept, as a reader's are.
+    remember(`access.person`, `draft`, undefined);
+    remember(`access.shared`, `draft`, undefined);
     rpc.mockReset();
     rpc.mockImplementation(quiet);
     for (const call of Object.values(invite)) {
@@ -270,6 +274,41 @@ describe(`an invite`, () => {
         unmount();
         await mount();
         expect(shown()).toContain(`https://localhost:47145/invite/tok`);
+    });
+});
+
+// What was typed into a form of this page went when its writer left it with Back (2026-12-26).
+describe(`a form left half filled`, () => {
+    const addressField = (): HTMLInputElement | null => document.body.querySelector(`input[type=email]`);
+
+    it(`is there again with its words, shut or not, until they are taken out`, async () => {
+        await mount();
+        buttonLabelled(`Add person`)?.click();
+        await settle();
+        await type(addressField(), `guest@exam`);
+        unmount();
+
+        await mount();
+        expect(addressField()?.value).toBe(`guest@exam`);
+        addressField()?.dispatchEvent(new KeyboardEvent(`keydown`, { key: `Escape` }));
+        await settle();
+        expect(addressField()).toBeNull();
+        buttonLabelled(`Add person`)?.click();
+        await settle();
+        expect(addressField()?.value).toBe(`guest@exam`);
+
+        await type(addressField(), ``);
+        addressField()?.dispatchEvent(new Event(`blur`));
+        unmount();
+        await mount();
+        expect(addressField()).toBeNull();
+    });
+
+    it(`is not opened again by a visit that typed nothing`, async () => {
+        await mount();
+        unmount();
+        await mount();
+        expect(addressField()).toBeNull();
     });
 });
 
@@ -526,6 +565,41 @@ it(`takes each owner-wide yes back by its own name`, async () => {
         { kind: `hook-set`, what: digest },
         { kind: `stack`, repo: `shop`, stack: `web`, device: `rog` },
     ]);
+});
+
+// Kept as it was half changed, one opened days later still held the rights it had then, and Save gave back what had been
+// taken since (2026-12-26). A new one holds nobody's rights yet, so its words are kept.
+it(`keeps the words of a new shared access, and never a copy of one that exists`, async () => {
+    const nameField = (): HTMLInputElement | null => document.body.querySelector(`form input[required]`);
+    await mount();
+    await openPart(`Shared access`);
+    buttonLabelled(`Edit`)?.click();
+    await settle();
+    await type(nameField(), `Engineering and support`);
+    unmount();
+
+    await mount();
+    await openPart(`Shared access`);
+    expect(nameField()).toBeNull();
+    buttonLabelled(`New access`)?.click();
+    await settle();
+    expect(nameField()?.value).toBe(``);
+    await type(nameField(), `Contractors`);
+    unmount();
+
+    await mount();
+    await openPart(`Shared access`);
+    expect(nameField()?.value).toBe(`Contractors`);
+    // Another opened over it leaves the new one's words for its own button.
+    buttonLabelled(`Edit`)?.click();
+    await settle();
+    expect(nameField()?.value).toBe(`Engineering`);
+    buttonLabelled(`Cancel`)?.click();
+    await settle();
+    expect(nameField()).toBeNull();
+    buttonLabelled(`New access`)?.click();
+    await settle();
+    expect(nameField()?.value).toBe(`Contractors`);
 });
 
 // Every holder points at a shared access by id, and the platform's record of each holder's tier moves with it.

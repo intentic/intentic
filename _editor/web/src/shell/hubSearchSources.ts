@@ -59,7 +59,7 @@ export function useHubSearchSources(): HubSearchSources {
         }));
         // An extension's own page on the hub, by its name alone: what its cards are is the extension's to say.
         const extensions = detectActivations(panels.value, capabilities.value)
-            .filter(({ extension, activation }) => extension.surface === `sandbox` && sandboxKeyAllowed(activation.key))
+            .filter(({ extension, activation }) => extension.surface === `sandbox` && sandboxKeyAllowed(activation.key, isGuest.value))
             .map(({ activation }): HubPage => ({
                 slug: activation.key,
                 label: activation.title,

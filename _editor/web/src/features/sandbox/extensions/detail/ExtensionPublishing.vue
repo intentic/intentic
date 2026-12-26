@@ -5,6 +5,7 @@ import { Button, type IconName, Row, RowGroup, RowNote, type RowTone } from "@in
 import { messageOr } from "@intentic/ui/async";
 import { computed, onMounted, ref } from "vue";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
+import { useTier } from "../../../../client/sandbox/useTier";
 import { startAgent } from "../../../../models/fleet/agentActions";
 import { publishBrief } from "../../../../models/sandbox/extensionBrief";
 import { useT } from "@intentic/ui/i18n";
@@ -48,8 +49,10 @@ const lookOf = (status: string): CheckLook => {
     }
 };
 
-// All checks ran and none failed; a warning stays the author's call, not a blocker.
-const publishable = computed(() => readiness.value !== undefined && !readiness.value.some((check) => check.status === `fail`));
+// All checks ran and none failed; a warning stays the author's call, not a blocker. The agent that publishes is one the
+// reader must be able to start.
+const { canDrive } = useTier();
+const publishable = computed(() => canDrive.value && readiness.value !== undefined && !readiness.value.some((check) => check.status === `fail`));
 const publish = (): void => {
     const manifest = extension.manifest;
     // A workspace extension's name is its directory (one per subdirectory), so no round trip is needed.

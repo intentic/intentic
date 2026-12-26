@@ -1,6 +1,6 @@
 <!-- The passphrase, typed twice: chosen when Passwords is turned on and changed in Settings. What is typed lives in this component alone and goes with it. -->
 <script setup lang="ts">
-import { Button, ui } from "@intentic/extension-ui";
+import { Button, LeaveAsk, ui } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import { t } from "../i18n.js";
 
@@ -42,6 +42,7 @@ const submit = (): void => {
 
 <template>
     <form class="flex w-full max-w-sm flex-col gap-2" @submit.prevent="submit()">
+        <LeaveAsk :when="(draft !== `` || again !== ``) && !busy" @leave="draft = again = ``" />
         <input
             v-model="draft"
             type="password"

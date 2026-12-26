@@ -52,7 +52,7 @@ export {
     type ModelPicking,
     useAgentRunPick,
 } from "./composables/useAgentRunPick.js";
-export { type FixStanceLook, fixStanceLook } from "./composables/fixStanceLook.js";
+export { type FixStanceLook, fixStanceLook, type FixStanceSpoken, fixStanceWords } from "./composables/fixStanceLook.js";
 export { default as AnchoredOverlay } from "./components/overlays/AnchoredOverlay.vue";
 export { default as CoachMark } from "./components/overlays/CoachMark.vue";
 // The product's own mark: the lotus alone, or the lotus with the wordmark.
@@ -69,6 +69,13 @@ export { figureNumber } from "./components/charts/figureNumber.js";
 export { default as BottomSheet } from "./components/layout/BottomSheet.vue";
 // A phone screen's one creating press, floating over its bottom-right corner.
 export { default as FloatingAction } from "./components/layout/FloatingAction.vue";
+// A form with a secret in it asks before it is left, by any way out: <LeaveAsk :when> inside the form; `mayLeave` is the
+// router's question before a page goes. Everything else a form holds is kept instead (`useKeptForm`).
+export { default as LeaveAsk } from "./components/overlays/LeaveAsk.vue";
+export { leaveBackWith, leaveUnasked, mayLeave } from "./composables/leaveAsk.js";
+export { type KeptForm, leftOpen, useKeptForm } from "./composables/useKeptForm.js";
+// One long text edited over the saved one, for a surface with a Save of its own.
+export { type TrimmedDraft, useDraft, useTrimmedDraft } from "./composables/useDraft.js";
 // For the app's router: a pick that closes a sheet navigates only once the sheet's history entry is gone.
 export { closeOverlays, overlayBackSettled, overlayEntries, useBackDismiss } from "./composables/useBackDismiss.js";
 // <Avatar> for things rather than people: the logo, then glyph, then initials fallback ladder.
@@ -274,7 +281,7 @@ export { default as Page } from "./components/layout/Page.vue";
 export { default as PageAction } from "./components/layout/PageAction.vue";
 export { default as PageHeader } from "./components/layout/PageHeader.vue";
 // Escape hatch for a full-screen view; <PageHeader> consumes it, the mobile shell (in the web app) provides it.
-export { type PageBack, type PageBar, providePageBack, providePageBar, usePageBack, usePageBar } from "./components/layout/pageBack.js";
+export { type PageBack, type PageBar, providePageBack, providePageBar, useOwnPageBar, usePageBack, usePageBar } from "./components/layout/pageBack.js";
 export { default as RoleFace } from "./components/brand/RoleFace.vue";
 // RoleFace under its name before personas were renamed roles, for extensions built against it.
 export { default as PersonaFace } from "./components/brand/RoleFace.vue";

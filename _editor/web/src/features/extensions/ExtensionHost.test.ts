@@ -8,7 +8,7 @@
 import "@intentic/testing/dom";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { Loaded } from "@intentic/extension-api";
-import { ref, shallowRef } from "vue";
+import { h, ref, type SetupContext, shallowRef } from "vue";
 import * as actualVueRouter from "vue-router";
 import { mounting } from "../../testing/mounting";
 
@@ -21,6 +21,8 @@ const replace = jest.fn(async (_path: string) => undefined);
 
 jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
+    // The way to Extensions is a link; where links lead is the router's own tests' to say.
+    RouterLink: (_props: unknown, { slots }: SetupContext) => h(`a`, slots[`default`]?.()),
     // SAFETY: ExtensionHost reads only `params` and the frame off the route; nothing else of a resolved location is touched.
     useRoute: () => ({ params: { sandbox: `box`, ext: `deployments`, key: `komodo` }, query: {}, meta: { frame: `inside`, page: `extension` } }) as never,
     // SAFETY: ExtensionHost only calls `replace` on the router.
@@ -31,7 +33,8 @@ jest.doMock(`../../models/extensions/usePanels`, () => ({ usePanels: () => ({ pa
 jest.doMock(`../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({ capabilities: ref([]), loaded: capabilitiesRead }),
 }));
-jest.doMock(`../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ extensions: ref([]) }) }));
+const extensions = ref<unknown[]>([]);
+jest.doMock(`../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ extensions }) }));
 // No extension contributes the view unless a test hands one: the page is either still waiting or, once settled, empty.
 // The view ids and the path a view is linked at are read by modules the page imports (the Inbox's area among them), so the
 // mock keeps them as the registry has them.
@@ -56,6 +59,7 @@ beforeEach(() => {
     panelsRead.value = READY;
     capabilitiesRead.value = READY;
     activations.value = [];
+    extensions.value = [];
     replace.mockClear();
 });
 afterEach(() => jest.useRealTimers());
@@ -75,6 +79,17 @@ it(`lands on the Agents board when it arrives on a view nobody contributes`, asy
     const el = await shown();
     expect(replace.mock.calls).toEqual([[expect.stringMatching(/\/agents$/u)]]);
     expect(el.textContent).not.toContain(nothingHere);
+});
+
+// By the name the reader knows it by: until 2026-12-26 it said the id, "intentic.deployments is switched off."
+it(`names the extension that is switched off, and stays on its page`, async () => {
+    extensions.value = [
+        { enabled: false, manifest: { publisher: `intentic`, name: `deployments`, title: `Deployments`, contributes: { views: [{ id: `deployments` }] } } },
+    ];
+    const el = await shown();
+    expect(el.textContent).toContain(`Deployments is switched off.`);
+    expect(el.textContent).not.toContain(`intentic.deployments`);
+    expect(replace).not.toHaveBeenCalled();
 });
 
 it(`says the view is gone in place when it goes while on screen`, async () => {

@@ -1,4 +1,4 @@
-import { type FixStanceLook, fixStanceLook } from "@intentic/extension-ui";
+import { type FixStanceLook, fixStanceLook, fixStanceWords } from "@intentic/extension-ui";
 import { t } from "../i18n.js";
 import { type MainFailureStory, type MainFailureView, type RestingPill, restingPillOf } from "./mainFailures";
 
@@ -29,7 +29,7 @@ export const fixerPillOf = (view: MainFailureView, story: MainFailureStory, link
         return { ...RESTING[resting](view, when), link: linked };
     }
     if (view.state === `fixing`) {
-        return { ...fixStanceLook(view.stance?.kind ?? `working`), label: view.stance?.label ?? t(`mainFailure.fixAgent`), link: linked };
+        return { ...fixStanceLook(view.stance?.kind ?? `working`), label: view.stance === undefined ? t(`mainFailure.fixAgent`) : fixStanceWords(view.stance).label, link: linked };
     }
     if (view.state === `waits` || view.state === `reported`) {
         const label = view.state === `waits` ? t(`mainFailure.needsYou`) : t(`mainFailure.repairsOff`);

@@ -1,10 +1,12 @@
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { isLockedWorkspacePath } from "@intentic/sandbox-contract/state/workspace-state";
-import { parentDir } from "@intentic/ui/path";
+import { basename, parentDir } from "@intentic/ui/path";
 import { nextTick, type Ref, ref, watch } from "vue";
 import { useHome } from "../../../models/workspace/home/useHome";
 import { useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTabs";
 import { paneOf } from "../../../models/workspace/tabs/workspaceTabs";
+import { useNotifications } from "../../../workbench/notifications/notifications";
+import { t } from "@intentic/ui/i18n";
 
 // What the route reads of the tree store (useWorkspaceTree) to tell a folder's address from a file's.
 export interface RouteTree {
@@ -122,15 +124,27 @@ export const useFolderRoute = (tree: RouteTree | undefined, { urlPath, activeFil
 
     // The path an address last opened as a file. Its tab closing by itself, as FileViewer closes a path that reads as
     // nothing, leaves the address to what the path is: a folder is shown, a dead end is replaced rather than pushed over.
-    let followed: { readonly path: string; readonly covered: Covered } | undefined;
+    // One the tree never listed is a link to nothing, which is said; one that was there closes as any deleted file's tab does.
+    let followed: { readonly path: string; readonly covered: Covered; wasThere: boolean } | undefined;
     const vanished = ref<string>();
     if (tree !== undefined) {
+        watch(
+            () => urlPath.value !== `` && kindIn(tree, urlPath.value) === `file`,
+            (there) => {
+                if (there && followed?.path === urlPath.value) {
+                    followed.wasThere = true;
+                }
+            },
+        );
         watchKind(tree, vanished, (path, kind) => {
-            const covered = followed?.covered ?? coverNow();
+            const { covered, wasThere } = followed ?? { covered: coverNow(), wasThere: true };
             vanished.value = undefined;
             followed = undefined;
             if (path !== urlPath.value) {
                 return;
+            }
+            if (kind === `missing` && !wasThere) {
+                useNotifications().warn(t(`shell.sidePanel.gone`, { name: basename(path) }));
             }
             if (kind === `dir`) {
                 showFolder(path, covered);
@@ -153,7 +167,7 @@ export const useFolderRoute = (tree: RouteTree | undefined, { urlPath, activeFil
             reach(path);
             openFile(path);
             if (tree !== undefined) {
-                followed = { path, covered };
+                followed = { path, covered, wasThere: kindIn(tree, path) === `file` };
             }
         },
         // Whether a change of the open file is not the route's to push: the folder's own, or its tab having vanished.

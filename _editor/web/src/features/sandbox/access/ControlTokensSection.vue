@@ -20,6 +20,7 @@ import {
     SkeletonRows,
     StatusBadge,
     ui,
+    useKeptForm,
 } from "@intentic/ui";
 import { formatDate, timeAgo } from "@intentic/ui/format";
 import { computed, ref } from "vue";
@@ -113,34 +114,36 @@ const EXPIRY_OPTIONS = computed((): readonly PickerOption<Expiry>[] => [
     },
 ]);
 
-const runAs = ref<string>();
 const { available: servicesAvailable, labelOf: serviceName } = useServices();
-const label = ref(``);
-const scope = ref<ControlScope | undefined>(SCOPES[0]);
-const expiry = ref<Expiry | undefined>(DEFAULT_EXPIRY);
+interface TokenWords {
+    runAs?: string | undefined;
+    label: string;
+    scope?: ControlScope | undefined;
+    expiry?: Expiry | undefined;
+}
+// The form is asked for (the group's New token), not standing open over the list: most visits here are to read or revoke
+// what is already minted. It closes on a mint, whose value then stands in its place until put away.
+const { words, open: creating, clear: cancelCreate } = useKeptForm<TokenWords>(`access.token`, () => ({ label: ``, scope: SCOPES[0], expiry: DEFAULT_EXPIRY }));
 
 // What the picked rung can do, said under the form: the picker shows it only while open, and a token is minted closed.
-const scopeHint = computed(() => scopeOptions.value.find((option) => option.value === scope.value)?.hint ?? ``);
+const scopeHint = computed(() => scopeOptions.value.find((option) => option.value === words.value.scope)?.hint ?? ``);
 
 const expiresAtOf = (choice: Expiry | undefined): number | undefined =>
     choice === undefined || choice === `never` ? undefined : Date.now() + Number(choice) * 24 * 60 * 60 * 1000;
 
-// The form is asked for (the group's New token), not standing open over the list: most visits here are to read or revoke
-// what is already minted. It closes on a mint, whose value then stands in its place until put away.
-const creating = ref(false);
 const startCreate = (): void => {
     forgetMinted();
     creating.value = true;
 };
 
 const submit = async (): Promise<void> => {
-    if (scope.value === undefined || minting.value) {
+    const { runAs, label, scope, expiry } = words.value;
+    if (scope === undefined || minting.value) {
         return;
     }
-    await mint({ runAs: runAs.value, label: label.value, scope: scope.value, expiresAt: expiresAtOf(expiry.value) });
+    await mint({ runAs, label, scope, expiresAt: expiresAtOf(expiry) });
     if (minted.value !== undefined) {
-        label.value = ``;
-        creating.value = false;
+        cancelCreate();
     }
 };
 
@@ -259,7 +262,7 @@ const describe = (token: ControlTokenSummary): string =>
                     <!-- Token rows wrap to the column, including when chat is docked. -->
                     <div class="flex flex-wrap items-center gap-2">
                         <input
-                            v-model="label"
+                            v-model="words.label"
                             type="text"
                             autocomplete="off"
                             autofocus
@@ -269,7 +272,7 @@ const describe = (token: ControlTokenSummary): string =>
                         <div class="flex min-w-0 flex-wrap items-center gap-2">
                             <Picker
                                 v-if="scopeOptions.length > 1"
-                                v-model="scope"
+                                v-model="words.scope"
                                 :options="scopeOptions"
                                 variant="input"
                                 :aria-label="t(`sandbox.controlTokensSection.tokenScope`)"
@@ -278,7 +281,7 @@ const describe = (token: ControlTokenSummary): string =>
                                 class="ui-field-sm w-32"
                             />
                             <Picker
-                                v-model="expiry"
+                                v-model="words.expiry"
                                 :options="EXPIRY_OPTIONS"
                                 variant="input"
                                 :aria-label="t(`sandbox.controlTokensSection.tokenExpiry`)"
@@ -287,18 +290,18 @@ const describe = (token: ControlTokenSummary): string =>
                             />
                         </div>
                     </div>
-                    <ServicePicker v-model="runAs" />
+                    <ServicePicker v-model="words.runAs" />
                     <!-- The cost of the rung, in the picker's own words, under the form where the choice is made. -->
                     <div class="flex flex-wrap items-center justify-end gap-2">
                         <p class="mr-auto min-w-0 text-2xs text-subtle">{{ scopeHint }}</p>
-                        <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="minting" @click="creating = false" />
+                        <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="minting" @click="cancelCreate" />
                         <Button
                             tier="accent"
                             type="submit"
                             :label="t(`sandbox.controlTokensSection.mintToken`)"
                             size="small"
                             :loading="minting"
-                            :disabled="minting || scope === undefined"
+                            :disabled="minting || words.scope === undefined"
                             class="shrink-0"
                         >
                             <template #icon><Icon name="key" /></template>

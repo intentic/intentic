@@ -1,6 +1,6 @@
 <!-- Which windows and phone apps a secret may be typed into before anybody is asked: read as its answer, changed in a panel hanging off it. -->
 <script setup lang="ts">
-import { Button, type NoticeModel, ToggleSwitch, ui, useOsPreference } from "@intentic/ui";
+import { Button, LeaveAsk, type NoticeModel, ToggleSwitch, ui, useOsPreference } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { KEYRING_PACKAGE_RE, KEYRING_PROGRAMS_MAX, KeyringProgramSchema } from "@intentic/sandbox-contract/schemas/keyring";
@@ -169,6 +169,7 @@ const save = async (): Promise<void> => {
             wide
             @save="save"
         >
+            <LeaveAsk :when="(changed || typedProgram.trim() !== `` || typedPackage.trim() !== ``) && !saving" />
             <p class="text-xs text-muted">{{ t(`capabilities.secretPrograms.explain`) }}</p>
 
             <div v-if="draftPrograms.length + draftPackages.length > 0" class="flex flex-wrap gap-1">

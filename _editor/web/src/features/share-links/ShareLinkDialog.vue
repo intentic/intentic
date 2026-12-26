@@ -9,7 +9,7 @@
      change who may open it. It hangs off the press that opened it where there is one (ShareLinkFrame.vue). -->
 <script setup lang="ts">
 import type { ShareLink } from "@intentic/sandbox-contract/schemas/share-link";
-import { AddressField, Button, ChoiceRows, type ChoiceRow, explorerColorClass, Icon, type IconName, iconForEntry, InlineRename, Notice, shownAddress, useAddressShare, writeClipboard } from "@intentic/ui";
+import { AddressField, Button, ChoiceRows, type ChoiceRow, explorerColorClass, Icon, type IconName, iconForEntry, InlineRename, LeaveAsk, Notice, shownAddress, useAddressShare, writeClipboard } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, onBeforeUnmount, ref, useId, useTemplateRef, watch } from "vue";
@@ -68,11 +68,14 @@ const draft = ref<ShareDraft>(`source` in target ? newDraft(target.source, targe
 // A link being changed is read into the form once its list has answered, and never again: a refresh on focus must not
 // wipe what the reader is typing.
 const seeded = ref(editId === undefined);
+// What it opened on: a password and the people invited are typed here and kept nowhere, so closing it changed asks.
+const opened = ref(JSON.stringify(draft.value));
 watch(
     editing,
     (link) => {
         if (link !== undefined && !seeded.value) {
             draft.value = draftOf(link);
+            opened.value = JSON.stringify(draft.value);
             seeded.value = true;
         }
     },
@@ -360,6 +363,7 @@ const appShared = computed(() => source.value?.kind === `app`);
 <template>
     <ShareLinkFrame ref="frame" :anchor="anchor" :header="heading" @close="close">
         <div class="flex flex-col gap-4">
+            <LeaveAsk :when="phase === `form` && !busy && JSON.stringify(draft) !== opened" @leave="opened = JSON.stringify(draft)" />
             <!-- One line however long the name: it truncates, and the whole of it is the tooltip and the field. -->
             <div v-if="subjectGlyph && phase !== `missing`" class="flex min-w-0 items-center gap-2">
                 <Icon :name="subjectGlyph.icon" class="shrink-0 text-base" :class="subjectGlyph.tint" />

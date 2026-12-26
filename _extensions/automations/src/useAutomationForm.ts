@@ -139,6 +139,13 @@ const blankForm = () => ({
     chore: false,
 });
 
+/** What stands in the form, plain, for keeping while its writer is somewhere else. Its one secret is left out. */
+export interface FormWords {
+    readonly form: ReturnType<typeof blankForm>;
+    readonly schedule: ReturnType<typeof defaultSchedule>;
+    readonly touched: readonly string[];
+}
+
 // The form's own text (starters and templates) now comes from the daemon's catalogue, so it's computed per call rather
 // than a module constant; a just-installed pack's template must count as form-owned text too.
 // `sandboxZone` is the clock a schedule with no override of its own runs on. Passed in rather than read from
@@ -491,6 +498,17 @@ export function useAutomationForm(
         promptFor = triggerKey(form);
     };
 
+    const words = (): FormWords => ({ form: { ...form, turnstileSecret: `` }, schedule: { ...schedule }, touched: [...touched] });
+    // Over the form as it opened, so a box this version has gained since is there. The prompt came with its trigger.
+    const restore = (kept: FormWords): void => {
+        Object.assign(form, kept.form);
+        Object.assign(schedule, kept.schedule);
+        for (const key of kept.touched) {
+            touched.add(key);
+        }
+        promptFor = triggerKey(form);
+    };
+
     // Where its job runs, as the list said: on a rung, or on none (blank), maybe still on a list of its own from before
     // rungs. One that starts no agent is on none; switched to a new agent here, it starts where a new automation does.
     // Read after its trigger and target, which decide whether it starts one.
@@ -736,6 +754,8 @@ export function useAutomationForm(
         load,
         loadTemplate,
         build,
+        words,
+        restore,
     };
 }
 

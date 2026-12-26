@@ -1,5 +1,5 @@
 import { floatingPath, homePath, insidePath, page } from "@intentic/sandbox-contract/app-routes";
-import { guestAllowedPath, guestFenceOf, homeOnlyAllowedPath } from "./guestPaths";
+import { guestAllowedPath, guestFenceOf, homeOnlyAllowedPath, inSandboxSettings } from "./guestPaths";
 
 // The pages a guest may stand on, and the ones the shell sends it home from, so a new page lands on the refused side by
 // default. A home-only guest stands in the master view and on the sessions its home started, never on a chat of its own
@@ -53,6 +53,12 @@ it.each([
     ...NEITHER.map((path) => [path, false, false] as const),
 ])(`%s admits a guest: %s, a home-only guest: %s`, (path, guest, homeOnly) => {
     expect([guestAllowedPath(path), homeOnlyAllowedPath(path)]).toEqual([guest, homeOnly]);
+});
+
+// A guest's own section stands in for the rest of the sandbox's settings, so none of them sends it to its chat.
+it(`tells the sandbox's settings from the other pages a guest is refused`, () => {
+    expect([inside(page.sandboxSettings()), inside(page.sandboxSettings(`ports`)), homePath(BOX, page.sandboxSettings()), `/sandbox/models`].filter(inSandboxSettings)).toHaveLength(4);
+    expect([inside(page.capabilities()), inside(page.account()), homePath(BOX), `/`].filter(inSandboxSettings)).toEqual([]);
 });
 
 it(`sends a guest to a screen its own fence admits`, () => {

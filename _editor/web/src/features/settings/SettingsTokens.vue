@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ApiToken } from "@intentic/api-contract";
-import { Await, Button, Code, ConfirmDialog, CopyButton, Notice, Row, RowGroup, RowNote, SkeletonRows, ui } from "@intentic/ui";
+import { Await, Button, Code, ConfirmDialog, CopyButton, Notice, Row, RowGroup, RowNote, SkeletonRows, ui, useKeptForm } from "@intentic/ui";
 import { formatDate, timeAgo } from "@intentic/ui/format";
 import { computed, ref } from "vue";
 import { apiClient } from "../../lib/useApi";
@@ -26,7 +26,7 @@ const { loaded, minted, minting, notice, mint, revoke } = useMintedTokens({
     key: `account/tokens/minted`,
 });
 
-const label = ref(``);
+const { words: label, clear: clearLabel } = useKeptForm(`account.token`, () => ``);
 
 // A server's own status line ("Not Found", "Service Unavailable") is English and names nothing a reader can act on: in
 // its place, what it means here. Any other detail is the platform's sentence and stays.
@@ -50,7 +50,9 @@ const submit = async (): Promise<void> => {
         return;
     }
     await mint(label.value);
-    label.value = ``;
+    if (minted.value !== undefined) {
+        clearLabel();
+    }
 };
 
 // A revoked token never comes back and its holder stops working at once, and Revoke stands where a thumb scrolls: the

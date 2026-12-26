@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { RUNNER_LABEL_MAX, type RunnerSummary, runnerTitle } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
-import { Button, ConfirmDialog, Icon, InlineRename, Row, RowGroup, RowNote, StatusBadge, ui } from "@intentic/ui";
+import { Button, ConfirmDialog, Icon, InlineRename, Row, RowGroup, RowNote, StatusBadge, ui, useKeptForm } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useOperation, useOperations } from "../../../../workbench/operations/operations";
 import DeviceOpFailure from "./DeviceOpFailure.vue";
@@ -207,8 +207,7 @@ const execute = async (op: RunnerOp, name: string): Promise<void> => {
     });
 };
 
-const asked = ref("");
-const adding = ref(false);
+const { words: asked, open: adding, clear: cancelAdd } = useKeptForm(`devices.runner.${machine.key}`, () => ``);
 // Taken names are said before anything starts: this sandbox's own (another of its runners holds that enrollment) and this
 // computer's (another sandbox's runner holds that container), the second named by whose it is.
 const machineContainers = computed(() => machine.environments.flatMap((row) => row.device.sandboxes ?? []));
@@ -219,8 +218,7 @@ const add = async (): Promise<void> => {
         return;
     }
     const name = asked.value;
-    asked.value = "";
-    adding.value = false;
+    cancelAdd();
     await run("create", name);
 };
 </script>
@@ -249,10 +247,10 @@ const add = async (): Promise<void> => {
                 :placeholder="t(`sandbox.deviceRunners.nameEGRog`)"
                 :class="ui.input({ size: `sm` }, `w-44`)"
                 @keydown.enter.prevent="add()"
-                @keydown.esc.prevent="adding = false"
+                @keydown.esc.prevent="cancelAdd"
             />
             <Button tier="accent" size="small" :label="t(`ui.action.create`)" :disabled="asked === `` || nameError !== undefined" @click="add()" />
-            <Button size="small" tier="quiet" :label="t(`ui.action.cancel`)" @click="adding = false" />
+            <Button size="small" tier="quiet" :label="t(`ui.action.cancel`)" @click="cancelAdd" />
             <span v-if="nameError" class="text-2xs text-danger">{{ nameError }}</span>
         </RowNote>
 

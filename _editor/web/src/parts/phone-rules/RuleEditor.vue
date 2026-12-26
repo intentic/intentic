@@ -1,7 +1,7 @@
 <!-- One phone rule as it is written or changed: its apps, what holds for them and when, and what happens when it is met. -->
 <script setup lang="ts">
 import type { PhoneAct, PhoneRule, PhoneRuleKind } from "@intentic/sandbox-contract/schemas/phone-rules";
-import { Button, SegmentedControl, TimeField, ui } from "@intentic/ui";
+import { Button, LeaveAsk, SegmentedControl, TimeField, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import type { PhoneApp } from "../../models/phone-rules/phoneApps";
@@ -27,6 +27,7 @@ const {
 const emit = defineEmits<{ save: [rule: PhoneRule]; cancel: []; remove: [] }>();
 
 const draft = ref<RuleDraft>({ ...from });
+const changed = computed(() => JSON.stringify(draft.value) !== JSON.stringify(from));
 const change = (part: Partial<RuleDraft>): void => {
     draft.value = { ...draft.value, ...part };
 };
@@ -75,6 +76,7 @@ const LABEL = `w-24 shrink-0 text-xs text-muted`;
 
 <template>
     <form class="flex flex-col gap-4" @submit.prevent="submit">
+        <LeaveAsk :when="changed" @leave="emit(`cancel`)" />
         <div class="flex flex-wrap gap-x-4 gap-y-1.5">
             <span :class="LABEL" class="pt-1.5">{{ t(`phoneRules.editor.apps`) }}</span>
             <AppsField

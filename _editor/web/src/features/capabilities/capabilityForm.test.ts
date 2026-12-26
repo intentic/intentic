@@ -427,3 +427,15 @@ describe(`a fresh form`, () => {
         expect([form.name.value, form.nameEdited.value, form.values[`server`] ?? ``]).toEqual([`vpn-2`, false, ``]);
     });
 });
+
+// What a connection's form asks about before it is left (<LeaveAsk>): what somebody typed, never what it opened with.
+it(`has something to lose once an answer or a name is typed, until it is saved`, async () => {
+    const { form } = formOn(VPN);
+    await nextTick();
+    expect(form.unsaved.value).toBe(false);
+
+    form.values[`server`] = `vpn.acme.dev`;
+    expect(form.unsaved.value).toBe(true);
+    form.settled();
+    expect(form.unsaved.value).toBe(false);
+});

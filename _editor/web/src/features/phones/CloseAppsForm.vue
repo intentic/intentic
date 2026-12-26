@@ -1,7 +1,7 @@
 <!-- Closing apps for a while: which, when it begins, for how long, and what the phone says of it to whoever carries it. -->
 <script setup lang="ts">
 import type { PhoneApps } from "@intentic/sandbox-contract/schemas/phone-rules";
-import { Button, ui } from "@intentic/ui";
+import { Button, LeaveAsk, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { minuteChoices } from "../../models/phone-rules/minuteChoices";
@@ -52,6 +52,7 @@ const LABEL = `w-24 shrink-0 text-xs text-muted`;
 
 <template>
     <form class="flex flex-col gap-4" @submit.prevent="submit">
+        <LeaveAsk :when="!sending && (why.trim() !== `` || apps.length > 0)" @leave="emit(`done`)" />
         <div class="flex flex-wrap gap-x-4 gap-y-1.5">
             <span :class="LABEL" class="pt-1.5">{{ t(`phoneRules.editor.apps`) }}</span>
             <AppsField v-model:choice="choice" v-model:apps="apps" :told="told" />

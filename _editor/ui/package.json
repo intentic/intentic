@@ -130,6 +130,10 @@
             "types": "./src/lib/tone.ts",
             "default": "./src/lib/tone.ts"
         },
+        "./fix-stance": {
+            "types": "./src/composables/fixStanceLook.ts",
+            "default": "./src/composables/fixStanceLook.ts"
+        },
         "./button": {
             "types": "./src/components/primitives/button.ts",
             "default": "./src/components/primitives/button.ts"

@@ -33,7 +33,7 @@ interface DemoFinding {
     readonly lastSeen?: number;
     readonly cameBack?: boolean;
     readonly advice?: string;
-    readonly agent?: { readonly conversationId: string; readonly attempt: number; readonly stance: string; readonly label: string; readonly hint: string };
+    readonly agent?: { readonly conversationId: string; readonly attempt: number; readonly stance: string; readonly label: string; readonly said?: string; readonly hint: string };
 }
 
 const finding = (source: string, sourceId: string, rest: Omit<DemoFinding, `id` | `connection` | `source` | `sourceId`>): DemoFinding => ({
@@ -100,7 +100,7 @@ const owedSeed = (now: number): DemoFinding[] => [
         code: [],
         untrusted: { title: `Apple Pay button does nothing on Safari 17` },
         actions: [`fix`, `resolve`, `snooze`],
-        agent: { conversationId: `ph-applepay`, attempt: 1, stance: `needs-you`, label: `Question for you`, hint: `it has asked you something` },
+        agent: { conversationId: `ph-applepay`, attempt: 1, stance: `needs-you`, label: `Question for you`, said: `question`, hint: `it has asked you something` },
     }),
     finding(`alert`, `al-77`, {
         kind: `Firing`,
@@ -113,7 +113,7 @@ const owedSeed = (now: number): DemoFinding[] => [
         code: [],
         untrusted: { insight: `Checkout funnel, daily` },
         actions: [`fix`, `snooze`],
-        agent: { conversationId: `ph-conversion`, attempt: 1, stance: `working`, label: `Agent working`, hint: `An agent is already working on this failure. Open the conversation to watch it.` },
+        agent: { conversationId: `ph-conversion`, attempt: 1, stance: `working`, label: `Agent working`, said: `working`, hint: `An agent is already working on this failure. Open the conversation to watch it.` },
     }),
 ];
 
@@ -194,7 +194,7 @@ const press = (id: string, verb: string): Response => {
         const title = `${target.lane === `decide` ? `Decide` : `Fix`}: ${target.title}`;
         putCard(workCard({ id: conversationId, title, now: Date.now(), startIn: `web`, todo: `Read what PostHog measured` }));
         findings = current().map((each) =>
-            each.id === target.id ? { ...each, agent: { conversationId, attempt: 1, stance: `working`, label: `Agent working`, hint: `An agent is working on this.` } } : each,
+            each.id === target.id ? { ...each, agent: { conversationId, attempt: 1, stance: `working`, label: `Agent working`, said: `working`, hint: `An agent is working on this.` } } : each,
         );
         return json({ conversationId });
     }

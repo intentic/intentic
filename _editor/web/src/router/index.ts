@@ -1,4 +1,4 @@
-import { overlayBackSettled, useDevice } from "@intentic/ui";
+import { leaveBackWith, mayLeave, overlayBackSettled, useDevice } from "@intentic/ui";
 import { isStaleChunkError, recoverStaleChunkChecked } from "@intentic/ui/chunk";
 import {
     createRouter,
@@ -318,6 +318,11 @@ router.beforeEach((_to, from) => {
     const { mobile, coarse } = useDevice();
     return from === START_LOCATION || !(mobile.value || coarse.value) ? true : afterPaint().then(() => true);
 });
+
+// A form holding what may be kept nowhere (a password, a key, a token) asks before its page goes, whoever sends it away: a
+// link, a way back, the browser's own. The kit's <LeaveAsk> draws the question, and takes its step back through here.
+router.beforeEach((to, from) => (to.path === from.path ? true : mayLeave()));
+leaveBackWith(() => router.back());
 
 // The installed app's or the desktop app's cold start at "/" goes back to the page it was on (recentRoute.ts). Only the
 // first navigation, and once: "/" chosen inside a running app means home, and the redirect it makes is that same first

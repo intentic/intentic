@@ -250,6 +250,11 @@
         "couldntSaveName": "No se pudo guardar ese nombre.",
         "unnamed": "Sin nombre"
     },
+    "leaveAsk": {
+        "leave": "Salir",
+        "lost": "Lo que has escrito aquí aún no está guardado y se perderá.",
+        "title": "¿Salir sin guardar?"
+    },
     "markdownDocument": {
         "couldntSave": "No se pudo guardar este documento.",
         "document": "Documento",
@@ -479,5 +484,44 @@
     "datePicker": {
         "previousMonth": "Mes anterior",
         "nextMonth": "Mes siguiente"
+    },
+    "fixStance": {
+        "approval": "Hace falta aprobación",
+        "setup": "Hace falta configuración",
+        "question": "Pregunta para ti",
+        "permission": "Hace falta permiso",
+        "conflict": "Conflicto de integración",
+        "needsYou": "Te necesita",
+        "working": "Agente trabajando",
+        "ready": "Arreglo listo",
+        "landed": "Arreglo integrado",
+        "waiting": "En espera",
+        "scheduled": "Programado",
+        "turnedAway": "No arrancó",
+        "failed": "El agente falló",
+        "interrupted": "Interrumpido",
+        "stopped": "Detenido",
+        "unchanged": "Sin cambios",
+        "over": "Agente detenido",
+        "filesLeft": "Dejó {count} archivo cambiado en su rama. | Dejó {count} archivos cambiados en su rama.",
+        "hint": {
+            "approval": "Ha propuesto un plan y espera tu sí.",
+            "setup": "Necesita una conexión que aún no existe.",
+            "question": "Te ha preguntado algo.",
+            "permission": "Quiere usar una herramienta para la que necesita permiso.",
+            "conflict": "Su trabajo no se puede integrar hasta que alguien resuelva un conflicto.",
+            "needsYou": "El agente se ha parado y te espera.",
+            "working": "Ya hay un agente en ello. Abre la conversación para verlo.",
+            "ready": "El arreglo está escrito y guardado en la rama del agente. Ábrelo para revisar los cambios e integrarlo.",
+            "landed": "El arreglo está en tu espacio de trabajo. Haz commit y push: la próxima ejecución dirá si funcionó.",
+            "waiting": "El cupo del agente está agotado. Seguirá solo cuando el proveedor lo renueve.",
+            "scheduled": "El agente está programado para arrancar solo. Ábrelo para enviarlo antes o cambiar la hora.",
+            "turnedAway": "El agente fue rechazado antes de empezar. Continuar le envía toda la tarea otra vez; empezar de nuevo abre otra conversación.",
+            "failed": "El turno del agente falló. Continuar sigue en la misma conversación; empezar de nuevo abre otra.",
+            "interrupted": "El turno del agente se cortó cuando el sandbox dejó de estar disponible. Continuar sigue en la misma conversación; empezar de nuevo abre otra.",
+            "stopped": "El agente se detuvo antes de terminar. Continuar sigue en la misma conversación; empezar de nuevo abre otra.",
+            "unchanged": "El agente terminó sin cambiar ningún archivo. Continuar sigue en la misma conversación; empezar de nuevo abre otra.",
+            "over": "El turno del agente terminó. Continuar sigue en la misma conversación; empezar de nuevo abre otra."
+        }
     }
 }

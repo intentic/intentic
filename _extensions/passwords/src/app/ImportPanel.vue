@@ -1,6 +1,6 @@
 <!-- Import from another browser or password manager: a Chromium browser's passwords through its own export (BringIn), Firefox's read straight from its profile on this computer, or a CSV export picked here, seen, then brought in. A file is read here and never kept. -->
 <script setup lang="ts">
-import { Button, Icon, messageOr, Notice, ui } from "@intentic/extension-ui";
+import { Button, Icon, LeaveAsk, messageOr, Notice, ui } from "@intentic/extension-ui";
 import { computed, onMounted, ref, shallowRef } from "vue";
 import { t } from "../i18n.js";
 import BringIn from "./browsers/BringIn.vue";
@@ -153,6 +153,7 @@ const run = async (): Promise<void> => {
                 />
             </div>
             <form v-if="asking === profile.id" class="flex w-full max-w-sm flex-col gap-2" @submit.prevent="fromFirefox(profile)">
+                <LeaveAsk :when="primary !== `` && firefoxBusy === undefined" @leave="primary = ``" />
                 <p class="text-xs text-muted">{{ t(`app.import.primaryPasswordHelp`) }}</p>
                 <input
                     v-model="primary"

@@ -2,6 +2,7 @@
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { Button, formatCount, Row, RowGroup, RowNote } from "@intentic/ui";
 import { computed } from "vue";
+import { useTier } from "../../../../client/sandbox/useTier";
 import { startAgent } from "../../../../models/fleet/agentActions";
 import { tightenBrief } from "../../../../models/sandbox/extensionBrief";
 import type { ExtensionEntry } from "../../../extensions/useExtensionList";
@@ -23,9 +24,10 @@ const observed = computed(() => entry.extension.usage !== undefined);
 const anyUnused = computed(() => routes.value.some((route) => route.unused));
 
 // Only for a workspace extension, whose manifest the owner can actually edit; needs at least one route used and one
-// never called, so there's something to act on.
+// never called, so there's something to act on, and a reader who may start the agent that acts on it.
+const { canDrive } = useTier();
 const tightenable = computed(
-    () => entry.extension.source === `workspace` && observed.value && anyUnused.value && routes.value.some((route) => route.calls > 0),
+    () => canDrive.value && entry.extension.source === `workspace` && observed.value && anyUnused.value && routes.value.some((route) => route.calls > 0),
 );
 const tighten = (): void => {
     const manifest = entry.extension.manifest;

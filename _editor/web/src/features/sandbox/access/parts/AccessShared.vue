@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { AccessProfileSchema, profileAccess, type AccessProfile, type AccessProfileEntry } from "@intentic/sandbox-contract/schemas/access-profiles";
-import { Await, Button, Icon, Notice, Row, RowGroup, RowNote, SkeletonRows, ui } from "@intentic/ui";
+import { Await, Button, Icon, LeaveAsk, Notice, Row, RowGroup, RowNote, SkeletonRows, ui, useKeptForm } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -26,15 +26,47 @@ const self = selfMember();
 const runsPeople = computed(() => holds(`people`));
 const ownProfile = computed(() => (tier.value === `owner` || tier.value === `maintainer` ? undefined : self.value?.profile));
 const editable = (profile: AccessProfileEntry): boolean => runsPeople.value && profile.origin !== `org` && profile.id !== ownProfile.value;
-const readOnlyLine = ref(``);
 const { profiles, loaded, save, remove } = useAccessProfiles();
 const { services } = useServices();
 const { members } = useMembers();
 const { roles } = useRoles();
 const { namesOf } = useRoleReach();
-const draft = ref<AccessProfile>();
-const existing = ref(false);
-const readonly = ref(false);
+// A new one's words are kept while its writer is somewhere else. One opened off its row is not: a copy of the rights as they
+// stood days ago, saved, would give back what was taken since, so left with a change in it, it asks (LeaveAsk).
+const {
+    words: fresh,
+    open: adding,
+    clear: dropFresh,
+} = useKeptForm<AccessProfile>(`access.shared`, () => ({ id: ``, label: ``, agents: `off`, credentials: { capabilities: [], secrets: [] } }));
+const edited = ref<{ readonly was: string; profile: AccessProfile }>();
+const existing = computed(() => edited.value !== undefined);
+const opened = computed(() => existing.value || adding.value);
+const draft = computed({
+    get: () => edited.value?.profile ?? fresh.value,
+    set: (profile) => {
+        if (edited.value === undefined) {
+            fresh.value = profile;
+        } else {
+            edited.value.profile = profile;
+        }
+    },
+});
+const changed = computed(() => edited.value !== undefined && JSON.stringify(edited.value.profile) !== edited.value.was);
+const close = (): void => {
+    if (existing.value) {
+        edited.value = undefined;
+    } else {
+        dropFresh();
+    }
+};
+const stored = computed(() => (existing.value ? profiles.value.find((entry) => entry.id === draft.value.id) : undefined));
+const readonly = computed(() => (stored.value === undefined ? !runsPeople.value : !editable(stored.value)));
+const readOnlyLine = computed(() => {
+    if (stored.value?.origin === `org`) {
+        return t(`sandbox.accessProfiles.readOnlyOrg`);
+    }
+    return runsPeople.value ? t(`sandbox.accessProfiles.readOnlyOwn`) : t(`sandbox.accessProfiles.readOnly`);
+});
 const notice = ref<ReturnType<typeof noticeFrom>>();
 const busy = computed(() => save.isPending.value || remove.isPending.value);
 // Who holds each profile, worked out once for them all: people, then bots, then the roles the profile itself lists.
@@ -59,25 +91,18 @@ const holding = computed((): ReadonlyMap<string, string> => {
 const holders = (id: string): string => holding.value.get(id) || t(`sandbox.accessProfiles.noHolders`);
 const start = (profile?: AccessProfileEntry): void => {
     notice.value = undefined;
-    existing.value = profile !== undefined;
-    readonly.value = profile === undefined ? !runsPeople.value : !editable(profile);
-    readOnlyLine.value =
-        profile?.origin === `org`
-            ? t(`sandbox.accessProfiles.readOnlyOrg`)
-            : runsPeople.value
-              ? t(`sandbox.accessProfiles.readOnlyOwn`)
-              : t(`sandbox.accessProfiles.readOnly`);
-    draft.value =
-        profile === undefined ? { id: ``, agents: `off`, credentials: { capabilities: [], secrets: [] } } : AccessProfileSchema.parse(profile);
+    // The new one's words, if any, wait for its own button.
+    adding.value = profile === undefined;
+    if (profile !== undefined) {
+        const copy = AccessProfileSchema.parse(profile);
+        edited.value = { was: JSON.stringify(copy), profile: copy };
+    }
 };
 // A profile is named, never given an id: a new one's id is folded from its name when it is saved and fixed from then on,
 // so renaming it moves what everyone reads and never what a person or a service points at. The one-line purpose it once
 // had is gone with the id field: the name and the access it grants say what it is.
-const name = computed(() => draft.value?.label?.trim() ?? ``);
-const candidate = computed<AccessProfile | undefined>(() => {
-    if (draft.value === undefined) {
-        return undefined;
-    }
+const name = computed(() => draft.value.label?.trim() ?? ``);
+const candidate = computed<AccessProfile>(() => {
     const { brief: _brief, ...profile } = draft.value;
     const id = existing.value ? profile.id : idFromName(name.value, profiles.value.map((entry) => entry.id), `profile`);
     return { ...profile, id, ...(name.value === `` ? { label: undefined } : { label: name.value }) };
@@ -86,11 +111,11 @@ const candidate = computed<AccessProfile | undefined>(() => {
 const nameTaken = computed(
     () =>
         name.value !== `` &&
-        profiles.value.some((entry) => entry.id !== candidate.value?.id && (entry.label ?? entry.id).toLowerCase() === name.value.toLowerCase()),
+        profiles.value.some((entry) => entry.id !== candidate.value.id && (entry.label ?? entry.id).toLowerCase() === name.value.toLowerCase()),
 );
 const valid = computed(() => {
     const profile = candidate.value;
-    if (profile === undefined || name.value === `` || nameTaken.value || !AccessProfileSchema.safeParse(profile).success) {
+    if (name.value === `` || nameTaken.value || !AccessProfileSchema.safeParse(profile).success) {
         return false;
     }
     return (
@@ -102,13 +127,13 @@ const valid = computed(() => {
     );
 });
 const submit = async (): Promise<void> => {
-    if (busy.value || !valid.value || readonly.value || candidate.value === undefined) {
+    if (busy.value || !valid.value || readonly.value) {
         return;
     }
     notice.value = undefined;
     try {
         await save.mutateAsync(candidate.value);
-        draft.value = undefined;
+        close();
     } catch (error) {
         notice.value = noticeFrom(error, t(`sandbox.accessProfiles.saveFailed`));
     }
@@ -142,7 +167,7 @@ const destroy = async (id: string): Promise<void> => {
         <RowGroup data-setting="access-shared" :label="t(`sandbox.accessProfiles.title`)">
             <template #actions
                 ><Button
-                    v-if="runsPeople && supportsRoute(`accessProfiles.save`) && !draft"
+                    v-if="runsPeople && supportsRoute(`accessProfiles.save`) && !opened"
                     :label="t(`sandbox.accessProfiles.add`)"
                     size="small"
                     tier="boring"
@@ -150,11 +175,12 @@ const destroy = async (id: string): Promise<void> => {
                     ><template #icon><Icon name="plus" /></template></Button
             ></template>
             <RowNote v-if="notice" variant="block"><Notice :of="notice" /></RowNote>
-            <RowNote v-if="draft" variant="block">
+            <RowNote v-if="opened" variant="block">
                 <form class="flex flex-col gap-4" @submit.prevent="submit">
+                    <LeaveAsk :when="changed && !readonly && !busy" @leave="close" />
                     <div class="flex flex-wrap items-center gap-2">
                         <strong class="mr-auto text-sm">{{ existing ? name || draft.id : t(`sandbox.accessProfiles.add`) }}</strong
-                        ><Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="busy" @click="draft = undefined" /><Button
+                        ><Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="busy" @click="close" /><Button
                             tier="accent"
                             v-if="!readonly"
                             type="submit"
@@ -213,7 +239,7 @@ const destroy = async (id: string): Promise<void> => {
                         @click="destroy(profile.id)"
                 /></template>
             </Row>
-            <RowNote v-if="profiles.length === 0 && !draft" variant="empty">{{ t(`sandbox.accessProfiles.empty`) }}</RowNote>
+            <RowNote v-if="profiles.length === 0 && !opened" variant="empty">{{ t(`sandbox.accessProfiles.empty`) }}</RowNote>
         </RowGroup>
     </Await>
 </template>

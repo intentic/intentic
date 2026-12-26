@@ -1,4 +1,4 @@
-import { closeOverlays, overlayBackSettled, overlayEntries } from "@intentic/ui";
+import { closeOverlays, leaveUnasked, overlayBackSettled, overlayEntries } from "@intentic/ui";
 import { receivePreferenceChange } from "@intentic/ui/preference";
 import { useTheme } from "@intentic/ui/theme";
 import { type DaemonSession, DaemonSessionSchema } from "@intentic/sandbox-contract/schemas/system";
@@ -190,6 +190,15 @@ const wearPhone = (): void => {
     }
 };
 
+// A field that saves as it is left (a name being renamed, a cap) is left here too: the phone's Back takes the page away
+// with the caret still in it, and what was typed went with the page.
+const leaveField = (): void => {
+    const { activeElement } = globalThis.document;
+    if (activeElement instanceof HTMLElement) {
+        activeElement.blur();
+    }
+};
+
 /** Installs the hand-off, the back the app asks for, and the look it wears; nothing at all outside the app. */
 export const installNativeApp = (router: Router, host: NativeAppHost): void => {
     if (!embedded()) {
@@ -260,6 +269,7 @@ export const installNativeApp = (router: Router, host: NativeAppHost): void => {
 
     globalThis.window.intenticEmbed = {
         back: () => {
+            leaveField();
             if (!canGoBack()) {
                 return false;
             }
@@ -272,7 +282,10 @@ export const installNativeApp = (router: Router, host: NativeAppHost): void => {
                 return false;
             }
             opening += 1;
-            // Left with a file's menu open and asked for another file, the page kept the first one's menu over it.
+            // Left with a file's menu open and asked for another file, the page kept the first one's menu over it. Nor is
+            // anything asked: the app covers the page until the other one is drawn, and back has asked by now.
+            leaveField();
+            leaveUnasked();
             closeOverlays();
             void host.show(path).finally(() => {
                 opening -= 1;

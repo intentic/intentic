@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { S2S_RECOVERY_SECRET_PREFIX, type S2sMe } from "@intentic/sandbox-contract/schemas/s2s";
-import { Button, ConfirmDialog, CopyButton, Notice, Row, RowNote, ui } from "@intentic/ui";
+import { Button, ConfirmDialog, CopyButton, LeaveAsk, Notice, Row, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { ref } from "vue";
 import { useRecovery } from "./useIdentityWrite";
@@ -30,6 +30,10 @@ const ask = (): void => {
 const recovering = ref(false);
 const confirmRecover = ref(false);
 const secret = ref(``);
+const stopRecovering = (): void => {
+    secret.value = ``;
+    recovering.value = false;
+};
 const recover = async (): Promise<void> => {
     const pasted = secret.value.trim();
     if (pasted !== `` && (await restore(pasted))) {
@@ -75,6 +79,7 @@ const recover = async (): Promise<void> => {
     </Row>
     <RowNote v-if="recovering" variant="block">
         <form class="flex flex-col gap-2" @submit.prevent="confirmRecover = true">
+            <LeaveAsk :when="secret !== `` && busy === undefined" @leave="secret = ``" />
             <textarea
                 v-model="secret"
                 rows="2"
@@ -85,7 +90,7 @@ const recover = async (): Promise<void> => {
                 :class="ui.input({ size: `sm` }, `w-full resize-none font-mono`)"
             />
             <div class="flex items-center justify-end gap-2">
-                <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="busy !== undefined" @click="recovering = false" />
+                <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="busy !== undefined" @click="stopRecovering" />
                 <Button tier="accent" tone="danger" type="submit" size="small" :label="t(`sandbox.messages.recovery.recover`)" :disabled="busy !== undefined || secret.trim() === ``" />
             </div>
         </form>

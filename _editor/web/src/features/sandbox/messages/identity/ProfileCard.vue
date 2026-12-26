@@ -50,7 +50,8 @@ const opener = (field: Field) => ({
     },
 });
 const problem = computed(() => (draft.value === undefined ? undefined : draftProblem(draft.value)));
-const canSave = computed(() => busy.value === undefined && draft.value !== undefined && listing.value !== undefined && problem.value === undefined && draftChanged(draft.value, listing.value));
+const changed = computed(() => draft.value !== undefined && listing.value !== undefined && draftChanged(draft.value, listing.value));
+const canSave = computed(() => busy.value === undefined && problem.value === undefined && changed.value);
 const keep = async (field: Field): Promise<void> => {
     const written = draft.value;
     if (written !== undefined && (await save(field, (saved) => Object.assign(saved, { [field]: written[field] }), t(`sandbox.messages.listing.saveFailed`)))) {
@@ -107,6 +108,7 @@ const left = computed(() => S2S_CARD_DESCRIPTION_MAX - (draft.value?.description
                     :header="t(`sandbox.messages.profile.descriptionHeader`)"
                     :saving="busy === `description`"
                     :can-save="canSave"
+                    :changed="changed"
                     :problem="problem"
                     :notice="notice"
                     @save="keep(`description`)"
@@ -138,6 +140,7 @@ const left = computed(() => S2S_CARD_DESCRIPTION_MAX - (draft.value?.description
                     :header="t(`sandbox.messages.profile.keywords`)"
                     :saving="busy === `keywords`"
                     :can-save="canSave"
+                    :changed="changed"
                     :problem="problem"
                     :notice="notice"
                     @save="keep(`keywords`)"
@@ -168,6 +171,7 @@ const left = computed(() => S2S_CARD_DESCRIPTION_MAX - (draft.value?.description
                     :header="t(`sandbox.messages.profile.languages`)"
                     :saving="busy === `languages`"
                     :can-save="canSave"
+                    :changed="changed"
                     :problem="problem"
                     :notice="notice"
                     @save="keep(`languages`)"
@@ -201,6 +205,7 @@ const left = computed(() => S2S_CARD_DESCRIPTION_MAX - (draft.value?.description
                     :header="t(`sandbox.messages.profile.offersHeader`)"
                     :saving="busy === `offers`"
                     :can-save="canSave"
+                    :changed="changed"
                     :problem="problem"
                     :notice="notice"
                     @save="keep(`offers`)"

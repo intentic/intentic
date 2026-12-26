@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { AutomationSchema, type AutomationSummary, type AutomationTemplate } from "@intentic/sandbox-contract/schemas/automations";
-import { Button, Icon, Notice, noticeOf } from "@intentic/extension-ui";
+import { Button, Icon, LeaveAsk, Notice, noticeOf } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import { type AvailableSource, useWatchKinds } from "./catalog";
 import AutomationFields from "./AutomationFields.vue";
@@ -37,6 +37,11 @@ form.load(props.automation);
 // The copy the form opened on, which its save is measured against: without its rung, which only a change names.
 const loaded = withoutRung(AutomationSchema.parse(props.automation));
 
+// Discarded on Cancel, so left by any other way with something changed it asks.
+const standing = (): string => JSON.stringify([form.words(), form.form.turnstileSecret]);
+const opened = standing();
+const changed = computed(() => standing() !== opened);
+
 const write = useAutomationWrites();
 const saving = ref(false);
 const error = ref<string | undefined>(undefined);
@@ -72,6 +77,7 @@ const sendFromField = onSendKey(submit);
                 <template #icon><Icon name="check" /></template>
             </Button>
         </div>
+        <LeaveAsk :when="changed && !saving" @leave="emit(`done`)" />
         <Notice v-if="error" :of="noticeOf(error)" />
         <AutomationFields :state="form" :name-locked="true" />
         <!-- Match the composer's footer size because this is a form submit. -->

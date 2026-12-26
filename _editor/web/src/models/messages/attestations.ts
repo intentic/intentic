@@ -84,3 +84,9 @@ export const validUntilOf = (date: string, now: number): number | undefined => {
 
 /** Whether a thread's `attestation.issued` message is the one a row of the identity came from. */
 export const carriedFrom = (rows: readonly S2sAttestationRow[], message: string): S2sAttestationRow | undefined => rows.find((row) => row.message === message);
+
+// The names the vouch forms keep their words under while their writer is somewhere else (the kit's `useKeptForm`), shared
+// by each form and by the view that decides whether to draw it: a contact asked to vouch for this sandbox, and a contact
+// vouched for, or a request of theirs answered.
+export const ASK_VOUCH = `messages.askVouch`;
+export const vouchDraft = (contact: string, replyTo?: string): string => `messages.vouch.${replyTo ?? contact}`;

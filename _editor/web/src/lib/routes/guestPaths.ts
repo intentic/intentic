@@ -10,7 +10,7 @@ import { type PageLink, toInside } from "./links";
 // an address comes in, so a page's new address and its old one are fenced alike.
 
 /** The one sandbox section every guest has business in: their own card and passkeys (sandboxNav.ts `GUEST_SECTION`). */
-const GUEST_SETTINGS = `access`;
+export const GUEST_SETTINGS = `access`;
 
 // The pages that are no sandbox's a guest may stand on: signing in, and the invite that let it in.
 const TOP_ROOTS = [TOP_PAGES.login, TOP_PAGES.invite].map((pattern) => `/${pattern.split(`/`)[0] ?? ``}`);
@@ -77,7 +77,13 @@ export const homeOnlyAllowedPath = (path: string): boolean => {
     return ownPage(placed.link) || placed.link.page === `agent` || placed.link.page === `agentPage`;
 };
 
-/** Where a guest may stand, and where the shell sends it from anywhere else. */
+/**
+ * Whether an address is the sandbox's settings, at any section or none: a guest has one section there, so its way from
+ * the others is that one rather than its chat (shell/guestFence.ts).
+ */
+export const inSandboxSettings = (path: string): boolean => placeOf(path)?.link?.page === `sandboxSettings`;
+
+/** Where a guest may stand, and where the shell sends it from anywhere else but the sandbox's settings. */
 export interface GuestFence {
     readonly home: string;
     readonly allowed: (path: string) => boolean;

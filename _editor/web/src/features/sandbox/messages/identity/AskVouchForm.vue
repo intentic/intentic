@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { S2S_NOTE_MAX } from "@intentic/sandbox-contract/schemas/s2s";
-import { Button, Notice, Picker, type PickerOption, ui } from "@intentic/ui";
+import { Button, Notice, Picker, type PickerOption, ui, useKeptForm } from "@intentic/ui";
 import { useVouch } from "../../../../models/messages/messageWrites";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, watch } from "vue";
+import { computed, watch } from "vue";
 import ClaimsFields from "../../../../parts/messages/ClaimsFields.vue";
-import { claimsFrom, fieldsFrom } from "../../../../models/messages/attestations";
+import { ASK_VOUCH, type ClaimField, claimsFrom, fieldsFrom } from "../../../../models/messages/attestations";
 import { type S2sAttestationAskInput, useMessagesApi } from "../../../../models/messages/messagesApi";
 import { useContacts } from "../../../../models/messages/useMessages";
 
@@ -21,9 +21,14 @@ const { contacts } = useContacts();
 
 const askable = computed(() => contacts.value.filter((contact) => contact.scope.kind === `sandbox` && contact.state === `accepted`));
 const options = computed<readonly PickerOption<string>[]>(() => askable.value.map((contact) => ({ value: contact.id, label: contact.name, description: contact.address })));
-const chosen = ref<string>();
-const fields = ref(fieldsFrom());
-const note = ref(``);
+interface AskWords {
+    chosen?: string | undefined;
+    fields: ClaimField[];
+    note: string;
+}
+const { words, open, clear } = useKeptForm<AskWords>(ASK_VOUCH, () => ({ fields: fieldsFrom(), note: `` }));
+open.value = true;
+const chosen = computed(() => words.value.chosen);
 const { send, sending, notice, sent } = useVouch(() => chosen.value, true);
 const nameOf = (id: string): string => askable.value.find((contact) => contact.id === id)?.name ?? id;
 
@@ -32,15 +37,20 @@ const submit = (): void => {
     if (contact === undefined || sending.value) {
         return;
     }
-    const ask: S2sAttestationAskInput = { contact, claims: claimsFrom(fields.value) };
-    const said = note.value.trim();
+    const ask: S2sAttestationAskInput = { contact, claims: claimsFrom(words.value.fields) };
+    const said = words.value.note.trim();
     if (said !== ``) {
         ask.note = said;
     }
     void send(() => api.askVouch(ask), nameOf(contact));
 };
+const cancel = (): void => {
+    clear();
+    emit(`cancel`);
+};
 watch([chosen, sent], ([contact, done], [previous]) => {
     if (done && contact === previous) {
+        clear();
         emit(`done`);
     }
 });
@@ -52,7 +62,7 @@ watch([chosen, sent], ([contact, done], [previous]) => {
         <label class="flex items-center gap-3">
             <span class="w-28 shrink-0 text-xs text-muted">{{ t(`sandbox.messages.attestations.contact`) }}</span>
             <Picker
-                v-model="chosen"
+                v-model="words.chosen"
                 :disabled="sending"
                 :options="options"
                 variant="input"
@@ -62,14 +72,14 @@ watch([chosen, sent], ([contact, done], [previous]) => {
                 class="ui-field-sm w-56"
             />
         </label>
-        <ClaimsFields v-model="fields" :disabled="sending" />
+        <ClaimsFields v-model="words.fields" :disabled="sending" />
         <label class="flex flex-col gap-1">
             <span class="text-xs text-muted">{{ t(`sandbox.messages.attestations.note`) }}</span>
-            <textarea v-model="note" rows="2" :maxlength="S2S_NOTE_MAX" :disabled="sending" :class="ui.input({ size: `sm` }, `w-full resize-y`)" />
+            <textarea v-model="words.note" rows="2" :maxlength="S2S_NOTE_MAX" :disabled="sending" :class="ui.input({ size: `sm` }, `w-full resize-y`)" />
         </label>
         <Notice v-if="notice" :of="notice" />
         <div class="flex items-center justify-end gap-2">
-            <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="sending" @click="emit(`cancel`)" />
+            <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="sending" @click="cancel" />
             <Button tier="accent" type="submit" size="small" :label="t(`sandbox.messages.attestations.send`)" :loading="sending" :disabled="sending || chosen === undefined">
                 <template #icon><Icon name="send" /></template>
             </Button>

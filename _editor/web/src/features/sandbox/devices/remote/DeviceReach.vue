@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
 import { REACH_CHECK, type ReachCheck, type ReachFixResult } from "@intentic/sandbox-contract/schemas/host-reach";
-import { Button, ConfirmDialog, CopyButton, DisclosureRow, type NoticeModel, Row, RowGroup, RowNote, type Tip, ui } from "@intentic/ui";
+import { Button, ConfirmDialog, CopyButton, DisclosureRow, LeaveAsk, type NoticeModel, Row, RowGroup, RowNote, type Tip, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId, watch } from "vue";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
@@ -243,6 +243,7 @@ const rowWorking = ({ check }: ReachRow): boolean =>
             @cancel="closeAsk"
             @confirm="confirmPassword"
         >
+            <LeaveAsk :when="password !== ``" @leave="password = ``" />
             <label :for="passwordId" class="block text-xs text-muted">{{ t(`sandbox.deviceReach.password`) }}</label>
             <input
                 :id="passwordId"

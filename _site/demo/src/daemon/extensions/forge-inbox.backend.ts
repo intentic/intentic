@@ -262,7 +262,7 @@ const fix = (target: DemoItem): Response => {
     );
     replace(target.id, (each) => ({
         ...each,
-        agent: { conversationId, attempt: 1, stance: `working`, label: `Agent working`, hint: `An agent is working on this.` },
+        agent: { conversationId, attempt: 1, stance: `working`, label: `Agent working`, said: `working`, hint: `An agent is working on this.` },
     }));
     return json({ conversationId });
 };

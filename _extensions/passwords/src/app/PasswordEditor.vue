@@ -1,10 +1,10 @@
 <!-- The New sheet's few fields: a password that does not exist yet has nowhere to be changed in place. One that exists is
      changed where its detail shows each value (PasswordDetail.vue). -->
 <script setup lang="ts">
-import { Button, Icon, messageOr, Notice, ui } from "@intentic/extension-ui";
+import { Button, Icon, LeaveAsk, messageOr, Notice, ui } from "@intentic/extension-ui";
 import { originKey } from "@intentic/sandbox-contract/policy/keyring-origins";
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
-import { ref, useId } from "vue";
+import { computed, ref, useId } from "vue";
 import { t } from "../i18n.js";
 import { generatePassword } from "./generate.js";
 import { parsePlace } from "./place.js";
@@ -24,6 +24,7 @@ const place = ref(``);
 const placeError = ref<string | undefined>(undefined);
 const error = ref<string | undefined>(undefined);
 const saving = ref(false);
+const filled = computed(() => [title, username, value, place].some((field) => field.value !== ``) || origins.value.length > 0);
 
 const addPlace = (): boolean => {
     const typed = place.value.trim();
@@ -88,6 +89,7 @@ const save = async (): Promise<void> => {
 
 <template>
     <form class="flex flex-col gap-4" @submit.prevent="save()">
+        <LeaveAsk :when="filled && !saving" @leave="emit(`cancel`)" />
         <Notice v-if="error" tone="danger" size="sm" @dismiss="error = undefined">{{ error }}</Notice>
 
         <label class="flex flex-col gap-1">

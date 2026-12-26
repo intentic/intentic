@@ -406,4 +406,10 @@
 // narrowed to and stays when the tile is pressed again, any other as what is open and closes. `useRailMemory` takes the same
 // kinds as a fourth argument, keeps a place unless told otherwise, and keeps it per sandbox. Additive: an extension that
 // imports `useRemembered` raises its `engines.intentic` floor to here.
-export const extensionApiVersion = "2.98.0";
+// 2.99.0 (2026-12-26): `@intentic/extension-ui` gains what keeps a reader's typing. `useKeptForm` (its type `KeptForm`, and
+// `leftOpen`) and `useTrimmedDraft` hold the words of a form that was left unsaved until its writer comes back;
+// `<LeaveAsk :when>` asks before the page or the dialog around it is left, for a form that holds a password, a key or a
+// token, which are never kept. `fixStanceWords` says a fix stance (`fixStance`) in the reader's language. `useOwnPageBar`
+// takes down the bar the phone app draws over a page while a screen with a bar of its own stands. Additive: an extension
+// that imports any of them raises its `engines.intentic` floor to here.
+export const extensionApiVersion = "2.99.0";

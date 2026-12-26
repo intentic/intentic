@@ -7,7 +7,7 @@ import {
     type PrivacyRule,
     type PrivacyRuleMatch,
 } from "@intentic/sandbox-contract/schemas/privacy";
-import { Button, Checkbox, Picker, SegmentedControl, ui } from "@intentic/ui";
+import { Button, Checkbox, LeaveAsk, Picker, SegmentedControl, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 import { type RuleProblem, ruleProblem, TERM_LIMITS } from "./privacyOwn";
@@ -51,6 +51,15 @@ watch(
 );
 
 const problem = computed<RuleProblem | undefined>(() => ruleProblem(local.value, draft ? undefined : rule));
+// What is saved nowhere yet: a new rule until Add, and a saved one while it cannot run. Asked about rather than kept in the
+// browser, since its words are the very ones the reader wants seen by nobody.
+const unsaved = computed(() => (draft || problem.value !== undefined) && JSON.stringify(local.value) !== JSON.stringify(rule));
+const letGo = (): void => {
+    local.value = { ...rule };
+    if (draft) {
+        emit(`cancel`);
+    }
+};
 
 // A saved rule takes each change that leaves it able to run; anything else waits on screen with its reason.
 const commit = (change: (current: PrivacyRule) => PrivacyRule): void => {
@@ -111,6 +120,7 @@ const VALUE_GROUP = `(?<value>…)`;
     <!-- No frame of its own: it hangs under the row's title, inside the card the section already is. The words or the
          pattern are the one boxed field; the name reads as the row's title, typed in place. -->
     <div class="flex flex-col gap-2.5 pb-1 pl-4" :class="{ 'pointer-events-none opacity-60': !ready }">
+        <LeaveAsk :when="unsaved" @leave="letGo" />
         <input
             ref="name"
             :value="local.title"

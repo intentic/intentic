@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
-import { Button, Notice } from "@intentic/ui";
+import { Button, leftOpen, Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useTier } from "../../../client/sandbox/useTier";
 import ClaimsList from "../../../parts/messages/ClaimsList.vue";
-import { carriedFrom, vouchFacts } from "../../../models/messages/attestations";
+import { carriedFrom, vouchDraft, vouchFacts } from "../../../models/messages/attestations";
 import { useAcceptAttestation } from "../../../models/messages/messageWrites";
 import { useAttestations } from "../../../models/messages/useMessages";
 import VouchForm from "../contacts/VouchForm.vue";
@@ -26,7 +26,7 @@ const claims = computed(() => props.message.claims ?? facts.value?.claims ?? {})
 const received = computed(() => props.message.direction === `in` && canShip.value);
 const carried = computed(() => carriedFrom(attestations.value, props.message.id));
 
-const vouching = ref(false);
+const vouching = ref(leftOpen(vouchDraft(props.message.contact, props.message.id)));
 const { add, adding, notice } = useAcceptAttestation(() => props.message.id);
 </script>
 

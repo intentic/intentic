@@ -81,10 +81,10 @@ const PACKAGE_CATEGORIES = new Map(
     ]),
 );
 
-// The first-party extensions' tiles whose words en.json and pl.json carry, read off their manifests as the daemon serves
-// them to the catalog.
+// The first-party extensions' tiles, read off their manifests as the daemon serves them to the catalog. en.json and pl.json
+// carry the whole of some (EXTENSION_TILES) and the one line of every other.
 const EXTENSIONS_DIR = join(repoRoot(import.meta.url), `_extensions`);
-const EXTENSION_ENTRIES: readonly CapabilityCatalogEntry[] = readdirSync(EXTENSIONS_DIR).flatMap((dir) => {
+const MANIFEST_ENTRIES: readonly CapabilityCatalogEntry[] = readdirSync(EXTENSIONS_DIR).flatMap((dir) => {
     let raw: string;
     try {
         raw = readFileSync(join(EXTENSIONS_DIR, dir, `intentic-extension.json`), `utf8`);
@@ -96,10 +96,11 @@ const EXTENSION_ENTRIES: readonly CapabilityCatalogEntry[] = readdirSync(EXTENSI
     const cards =
         (JSON.parse(raw) as { contributes?: { capabilities?: (Words & { id: string; kind: string; catalog: Words })[] } }).contributes
             ?.capabilities ?? [];
-    return cards
-        .filter((card) => EXTENSION_TILES.has(card.id))
-        .map((card): CapabilityCatalogEntry => ({ ...card.catalog, id: card.id, kind: `cli`, category: `communication`, fields: card.fields }));
+    return cards.map((card): CapabilityCatalogEntry => ({ ...card.catalog, id: card.id, kind: `cli`, category: `communication`, fields: card.fields }));
 });
+const EXTENSION_ENTRIES = MANIFEST_ENTRIES.filter((entry) => EXTENSION_TILES.has(entry.id));
+const LINE_ENTRIES = MANIFEST_ENTRIES.filter((entry) => !EXTENSION_TILES.has(entry.id));
+const EXTENSION_LINES = new Map(LINE_ENTRIES.map((entry) => [entry.id, entry.description]));
 const EXTENSION_SENTENCES = new Map(EXTENSION_ENTRIES.flatMap((entry) => sentences(entry.id, entry)));
 
 const saidBy = (entry: CapabilityCatalogEntry): [string, string][] =>
@@ -126,6 +127,11 @@ const FAMILIES = [
             ]),
     },
     { family: `extensionCatalog`, source: EXTENSION_SENTENCES, shown: () => EXTENSION_ENTRIES.flatMap(saidBy) },
+    {
+        family: `extensionLines`,
+        source: EXTENSION_LINES,
+        shown: () => LINE_ENTRIES.map((entry): [string, string] => [entry.id, entryDescription(entry)]),
+    },
 ] as const;
 
 // A proper name ("Docker", "SSH") is the one part a translated tile may leave without a key, and a placeholder or an
@@ -164,6 +170,12 @@ describe.each(FAMILIES)(`$family`, ({ family, source, shown }) => {
             await setLocale(`en`);
         }
     });
+});
+
+// The Connections page lists them all, so a connector added without its line's copy is the one English line on it.
+test(`every first-party extension's tile has a copy of its one line`, () => {
+    const keyed = new Set(Object.keys(en.capabilities.extensionLines));
+    expect([...EXTENSION_LINES.keys()].filter((id) => !keyed.has(id))).toEqual([]);
 });
 
 // Two fields of one tile, or two options of one field, under one key would show one's words for the other.

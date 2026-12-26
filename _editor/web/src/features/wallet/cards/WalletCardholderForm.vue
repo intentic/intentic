@@ -4,7 +4,7 @@
      is said under the fields once Save was pressed, a refusal under the buttons. -->
 <script setup lang="ts">
 import type { WalletCardholder } from "@intentic/api-contract";
-import { Button, Notice, type NoticeModel, ui } from "@intentic/ui";
+import { Button, LeaveAsk, Notice, type NoticeModel, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { activeLocale, useT } from "@intentic/ui/i18n";
 import { computed, reactive, ref } from "vue";
@@ -20,6 +20,9 @@ const emit = defineEmits<{ cancel: [] }>();
 const api = useWalletCardApi();
 const draft = reactive(emptyCardholder(props.email, countryOfCurrency(props.currency)));
 const attempted = ref(false);
+// A person's name, address and phone: asked about before they are lost, and not kept in the browser.
+const opened = JSON.stringify(draft);
+const changed = computed(() => JSON.stringify(draft) !== opened);
 const problem = computed(() => cardholderProblem(draft));
 // The save runs in the operations ledger, so closing the wallet mid-save neither loses it nor sends it twice; the cards
 // section closes this form once it is done.
@@ -51,6 +54,7 @@ const submit = async (): Promise<void> => {
 
 <template>
     <div class="flex flex-col gap-3" data-wallet-cardholder>
+        <LeaveAsk :when="changed && !save.busy.value" @leave="emit(`cancel`)" />
         <div class="grid grid-cols-1 gap-x-3 gap-y-2 text-2xs text-muted sm:grid-cols-2">
             <label class="flex min-w-0 flex-col gap-1"
                 >{{ t(`wallet.cardholder.firstName`)

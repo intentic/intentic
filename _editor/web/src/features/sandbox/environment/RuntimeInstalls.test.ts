@@ -2,7 +2,7 @@
 // never resolve without one.
 import "@intentic/testing/dom";
 import type { EnvironmentRecurring } from "@intentic/sandbox-contract/schemas/environment";
-import { defineComponent, h, nextTick } from "vue";
+import { computed, defineComponent, h, nextTick, ref } from "vue";
 import { mounting } from "../../../testing/mounting";
 
 const draw = mounting();
@@ -13,6 +13,10 @@ globalThis.fetch = (() => Promise.resolve({ ok: false })) as unknown as typeof g
 // Starting a turn opens a chat through app-wide singletons; this captures the press instead.
 const started: string[] = [];
 jest.doMock(`../../../models/fleet/agentActions`, () => ({ startAgent: (prompt: string) => started.push(prompt) }));
+
+// Whether the reader may start an agent: everyone but a viewer.
+const drives = ref(true);
+jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canDrive: computed(() => drives.value) }) }));
 
 const { activeSandboxId } = await import("../../../app/storage/activeSandbox");
 const { default: RuntimeInstalls } = await import("./RuntimeInstalls.vue");
@@ -63,6 +67,7 @@ const verbs = (el: HTMLElement): string[] =>
 afterEach(() => {
     decisions.length = 0;
     started.length = 0;
+    drives.value = true;
 });
 
 it(`offers the deterministic fix where a step follows from the package name`, async () => {
@@ -82,6 +87,14 @@ it(`offers a member the agent but none of the owner's decisions`, async () => {
     expect(verbs(el)).not.toContain(`Add to the image`);
     expect(verbs(el)).not.toContain(`Dismiss`);
     expect(verbs(el).some((label) => label.includes(`Ask an agent`))).toBe(true);
+});
+
+// A viewer runs no agents: the daemon would refuse the one this starts.
+it(`shows a viewer the installs with no press of any kind`, () => {
+    drives.value = false;
+    const el = mount([TEMPLATABLE, HUMAN], false);
+    expect(el.textContent).toContain(`zizmor`);
+    expect(verbs(el)).toEqual([]);
 });
 
 // The press labelled `label`, wherever it sits.

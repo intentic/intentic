@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { allLoaded } from "@intentic/extension-api";
 import { Button, EmptyState, provideSplitArea } from "@intentic/ui";
-import { extensionIdOf } from "@intentic/extension-manifest";
+import { extensionTitleOf } from "@intentic/extension-manifest";
 import { computed, ref, watch, watchEffect } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useCapabilities } from "../../models/capabilities/useCapabilities";
@@ -99,7 +99,7 @@ watch(
     <EmptyState
         v-else-if="disabledOwner"
         icon="extensions"
-        :title="t(`extensions.extensionHost.switchedOff`, { manifest: extensionIdOf(disabledOwner.manifest) })"
+        :title="t(`extensions.extensionHost.switchedOff`, { manifest: extensionTitleOf(disabledOwner.manifest) })"
         class="h-full"
     >
         <template #actions>

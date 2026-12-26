@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { S2sAttestationRow, S2sClaims } from "@intentic/sandbox-contract/schemas/s2s";
-import { Avatar, Button, ConfirmDialog, DisclosureRow, Notice, RowGroup, RowNote } from "@intentic/ui";
+import { Avatar, Button, ConfirmDialog, DisclosureRow, leftOpen, Notice, RowGroup, RowNote } from "@intentic/ui";
 import { useOperations } from "../../../../workbench/operations/operations";
 import { formatDate } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -8,7 +8,7 @@ import { computed, ref, shallowRef } from "vue";
 import { sandboxAvatar } from "../../../../models/messages/sandboxFace";
 import ClaimsList from "../../../../parts/messages/ClaimsList.vue";
 import { claimValue } from "../../../../models/messages/claimWords";
-import { vouchFacts } from "../../../../models/messages/attestations";
+import { ASK_VOUCH, vouchFacts } from "../../../../models/messages/attestations";
 import { useMessagesApi } from "../../../../models/messages/messagesApi";
 import { identityChanged, useAttestations } from "../../../../models/messages/useMessages";
 import AskVouchForm from "./AskVouchForm.vue";
@@ -64,7 +64,7 @@ const shown = computed((): readonly Shown[] =>
 );
 const opened = ref<string>();
 
-const asking = ref(false);
+const asking = ref(leftOpen(ASK_VOUCH));
 const removals = useOperations(`messages/remove-attestation`);
 const { busy } = removals;
 const notice = computed(() => removals.all.value.at(-1)?.failure);

@@ -3,12 +3,11 @@ import { AUTO_MODEL_GUIDANCE_MAX } from "@intentic/sandbox-contract/schemas/sett
 import { type ModelRole, type ModelRoleEntry, PRESET_SETUPS, type WornRole } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { SetupSettings } from "@intentic/sandbox-contract/models/model-setups";
-import { Button, MarkdownDocument, Modal, Notice, ResponsiveOverlay, Section, type Tip } from "@intentic/ui";
+import { Button, MarkdownDocument, Modal, Notice, ResponsiveOverlay, Section, type Tip, useTrimmedDraft } from "@intentic/ui";
 import { computed, nextTick, provide, ref, shallowRef, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { modelsHref } from "../../../../lib/routes/modelsPath";
 import FactsHint, { type HintFact } from "../../../../components/FactsHint.vue";
-import { useTrimmedDraft } from "../../../../lib/useDraft";
 import { readConnectedCatalogs, roleSources } from "../../../../models/providers/roleModel";
 import { judgeOff } from "../../../../models/sandbox/guardrails/guardrailWords";
 import { useGuardrails } from "../../../../models/sandbox/guardrails/useGuardrails";
@@ -99,7 +98,7 @@ const judgeIsOff = computed(() => judgeOff(guardrails.served.value, guardrails.d
 // The one job on this page not answered by a model list alone: Auto also reads what it is told to weigh. Explicit save,
 // and the schema's own cap (AUTO_MODEL_GUIDANCE_MAX), the one the daemon refuses past. Saved trimmed, so measured
 // trimmed (useTrimmedDraft), or a save that landed would still read "Not saved yet".
-const { draft: guidance, stored: storedGuidance } = useTrimmedDraft(() => settings.value?.autoModelGuidance);
+const { draft: guidance, stored: storedGuidance } = useTrimmedDraft(() => settings.value?.autoModelGuidance, `agent.autoGuidance`);
 const guidanceSet = computed(() => (storedGuidance.value ?? ``).trim() !== ``);
 const saveGuidance = (text: string): void => patch({ autoModelGuidance: text.trim() });
 const guidanceOpen = ref(false);

@@ -1,8 +1,8 @@
 <!-- How the curator reads the feed: the owner's rules in their own words, and the way to its job, whose rung says whether
      it runs by itself after a scheduled read. The rest of the settings stay on the Extensions tab, where every setting of every extension is. -->
 <script setup lang="ts">
-import { appLink, Button, RowGroup, RowNote, ui } from "@intentic/extension-ui";
-import { computed, ref, watch } from "vue";
+import { appLink, Button, RowGroup, RowNote, ui, useTrimmedDraft } from "@intentic/extension-ui";
+import { computed } from "vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import type { Settings } from "./wire";
@@ -10,13 +10,7 @@ import type { Settings } from "./wire";
 const { settings, canWrite, saving } = defineProps<{ settings: Settings; canWrite: boolean; saving: boolean }>();
 const emit = defineEmits<{ save: [values: Partial<Settings>] }>();
 
-const rules = ref(settings.curationRules);
-watch(
-    () => settings,
-    (next) => {
-        rules.value = next.curationRules;
-    },
-);
+const { draft: rules } = useTrimmedDraft(() => settings.curationRules, `network.curationRules`);
 
 const job = computed(() => host().links.sandboxSettings(`agent`, { query: { section: `jobs`, job: `network-curator` } }));
 const jobLink = computed(() => appLink(host().href(job.value), () => host().navigate(job.value)));

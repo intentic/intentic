@@ -1,5 +1,6 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { type FixStance, type FixStanceKind, fixStance } from "@intentic/sandbox-contract/state/fix-stance";
+import { fixStanceWords } from "@intentic/extension-ui/tone";
 import { t } from "../i18n.js";
 
 /* THE FIX CHIP'S WORDS on a run row (PipelineRunRow.vue): the card its tooltips draw, the tone a fix's stance wears there,
@@ -25,10 +26,16 @@ export const compactAge = (at: number): string => {
     return hours < 24 ? t(`pipelineRunRow.age.hours`, { n: hours }) : t(`pipelineRunRow.age.days`, { n: Math.floor(hours / 24) });
 };
 
+/** The contract's reading of an agent, in the reader's language. */
+export const stanceOf = (agent: AgentSummary): FixStance => {
+    const stance = fixStance(agent);
+    return { ...stance, ...fixStanceWords(stance) };
+};
+
 /** The agent's stance as the row and the Inbox say it: a fix it pushed itself (ciFixes.ts, pushOf) in place of the "Nothing
  *  changed" its empty branch reads as. */
 export const stanceSaid = (agent: AgentSummary, pushed: boolean | undefined): FixStance => {
-    const stance = fixStance(agent);
+    const stance = stanceOf(agent);
     return pushed === true ? { ...stance, kind: `landed`, retry: false, label: t(`mainFailure.fixPushed`), hint: t(`pipelineRunRow.stanceNote.pushed`) } : stance;
 };
 

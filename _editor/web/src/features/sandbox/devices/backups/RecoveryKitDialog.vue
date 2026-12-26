@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, Modal, Notice, type NoticeModel, toneInk, ui } from "@intentic/ui";
+import { Button, Icon, LeaveAsk, Modal, Notice, type NoticeModel, toneInk, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef, useId, watch } from "vue";
@@ -71,6 +71,7 @@ const submit = async (): Promise<void> => {
 <template>
     <Modal v-model:open="open" size="sm" :header="t(`sandbox.deviceBackups.kit.title`)" :description="t(`sandbox.deviceBackups.kit.lead`, { name })">
         <form class="flex flex-col gap-4" @submit.prevent="submit">
+            <LeaveAsk :when="passphrase !== `` && !busy" @leave="passphrase = again = ``" />
             <div class="flex flex-col gap-1.5">
                 <label :for="firstId" class="text-xs text-muted">{{ t(`sandbox.deviceBackups.kit.passphrase`) }}</label>
                 <input :id="firstId" v-model="passphrase" type="password" autocomplete="new-password" maxlength="1024" :class="ui.input(`w-full`)" />

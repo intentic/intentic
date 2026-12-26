@@ -2,7 +2,7 @@
      Closed at any point, the rest goes on without it (useOwnDomain.ts). -->
 <script setup lang="ts">
 import { parseOwnDomain } from "@intentic/sandbox-contract/ids/own-domain";
-import { Button, ConfirmDialog, Modal, Notice, StatusBadge, type StatusVariant, ui } from "@intentic/ui";
+import { Button, ConfirmDialog, Modal, Notice, StatusBadge, type StatusVariant, ui, useKeptForm } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import DomainRecords from "./DomainRecords.vue";
@@ -14,15 +14,23 @@ const { own } = defineProps<{ own: ReturnType<typeof useOwnDomain> }>();
 const t = useT();
 const { answer, domain, saving, checking, removing, save, check, remove } = own;
 
-const typed = ref(``);
+const { words: typed, clear: clearTyped } = useKeptForm(`overview.domain`, () => ``);
 const refused = ref(false);
+// Put away any other way, what is typed is there at the next opening.
+const cancel = (): void => {
+    clearTyped();
+    refused.value = false;
+    open.value = false;
+};
 const submit = async (): Promise<void> => {
     refused.value = parseOwnDomain(typed.value) === undefined;
     if (refused.value || saving.busy.value) {
         return;
     }
     await save(typed.value);
-    typed.value = saving.failure.value === undefined ? `` : typed.value;
+    if (saving.failure.value === undefined) {
+        clearTyped();
+    }
 };
 
 const standing = computed((): { readonly variant: StatusVariant; readonly label: string; readonly spin?: true } | undefined => {
@@ -98,7 +106,7 @@ const confirmRemove = async (): Promise<void> => {
         </div>
         <template #footer>
             <template v-if="domain === undefined">
-                <Button :label="t(`ui.action.cancel`)" tier="quiet" @click="open = false" />
+                <Button :label="t(`ui.action.cancel`)" tier="quiet" @click="cancel" />
                 <Button type="submit" form="own-domain" tier="accent" :label="t(`sandbox.ownDomain.continue`)" :loading="saving.busy.value" />
             </template>
             <template v-else>
