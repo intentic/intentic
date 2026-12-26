@@ -210,3 +210,114 @@ export const cachedAsync = <K, V>({ ttlMs, maxEntries, keep = () => true, now = 
         size: () => kept.size,
     };
 };
+
+export interface LastKnownOptions<K, V> {
+    /** How old an answer may grow before an ask for it has it read again. */
+    readonly refreshMs: number | ((value: V) => number);
+    /** How long an ask waits for a key's first reading. Past it, the ask goes on without one. */
+    readonly firstWaitMs: number;
+    /** How old an answer may grow and still be given; past it the key is as good as never read. */
+    readonly forgetMs?: number;
+    /** A reading landed that says something else than what askers were last given: whoever shows it asks again. */
+    readonly changed: (key: K) => void;
+    readonly same?: (before: V, after: V) => boolean;
+    readonly now?: () => number;
+}
+
+export interface LastKnown<K, V> {
+    /**
+     * The last answer for `key`, at once, whatever its age up to `forgetMs`; an old one is read again behind the ask, one
+     * reading at a time. Undefined when the first reading has not landed within `firstWaitMs`. Only an ask still waiting for
+     * a first reading hears it fail; a failed refresh leaves the last answer standing, and the next ask tries again.
+     */
+    readonly get: (key: K, load: () => Promise<V>) => Promise<V | undefined>;
+    readonly clear: () => void;
+    readonly size: () => number;
+}
+
+/**
+ * For a slow reading many asks lean on (a walk over a source tree, a server dialled to see whether it answers): nobody
+ * waits for it twice. `cachedAsync` hands its cost to whoever asks just past the bound; here that ask gets the last
+ * answer, and `changed` says when a newer one differs.
+ */
+export const lastKnown = <K, V>({
+    refreshMs,
+    firstWaitMs,
+    forgetMs = Number.POSITIVE_INFINITY,
+    changed,
+    same = Object.is,
+    now = Date.now,
+}: LastKnownOptions<K, V>): LastKnown<K, V> => {
+    const known = new Map<K, { readonly at: number; readonly value: V }>();
+    const reading = new Map<K, Promise<V>>();
+    // Keys whose askers went on with nothing: whatever their reading says is news.
+    const unanswered = new Set<K>();
+    const standing = (key: K, at: number): { readonly at: number; readonly value: V } | undefined => {
+        const entry = known.get(key);
+        return entry !== undefined && at - entry.at < forgetMs ? entry : undefined;
+    };
+    const landed = (key: K, value: V): void => {
+        const at = now();
+        const before = standing(key, at);
+        const news = unanswered.delete(key) ? value !== undefined : before !== undefined && !same(before.value, value);
+        known.set(key, { at, value });
+        for (const [other, entry] of known) {
+            if (at - entry.at >= forgetMs) {
+                known.delete(other);
+            }
+        }
+        if (news) {
+            changed(key);
+        }
+    };
+    const read = (key: K, load: () => Promise<V>): Promise<V> => {
+        const running = reading.get(key);
+        if (running !== undefined) {
+            return running;
+        }
+        const started = Promise.resolve().then(load);
+        reading.set(key, started);
+        const own = (): boolean => reading.get(key) === started && reading.delete(key);
+        started.then(
+            (value) => {
+                if (own()) {
+                    landed(key, value);
+                }
+            },
+            () => own(),
+        );
+        return started;
+    };
+    return {
+        get: async (key, load) => {
+            const at = now();
+            const entry = standing(key, at);
+            if (entry !== undefined) {
+                if (at - entry.at >= (typeof refreshMs === "number" ? refreshMs : refreshMs(entry.value))) {
+                    void read(key, load).catch(() => undefined);
+                }
+                return entry.value;
+            }
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const waited = new Promise<undefined>((resolve) => {
+                timer = setTimeout(() => {
+                    if (reading.has(key)) {
+                        unanswered.add(key);
+                    }
+                    resolve(undefined);
+                }, firstWaitMs);
+            });
+            try {
+                return await Promise.race([read(key, load), waited]);
+            } finally {
+                clearTimeout(timer);
+            }
+        },
+        clear: () => {
+            known.clear();
+            reading.clear();
+            unanswered.clear();
+        },
+        size: () => known.size,
+    };
+};

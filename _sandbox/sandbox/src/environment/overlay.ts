@@ -117,14 +117,16 @@ export const composedOverlay = async (services: Services): Promise<{ readonly co
     const capabilities = await services.capabilities.list();
     // Once per tool: a section an older release appended a repeat to builds that tool once, not once per copy.
     const custom = withoutRepeats(((await services.files.read(customPath(services))) ?? "").trim());
-    const sourced = [
-        ...(await Promise.all(capabilities.map((capability) => services.environmentSources.capabilityFragments(capability)))).flat(),
-        ...(await services.environmentSources.workspaceExtensionFragments()),
+    // Each source reads files of its own, so they are read side by side.
+    const [ofCapabilities, ofWorkspaceExtensions, ofProviders, ofPrivacy] = await Promise.all([
+        Promise.all(capabilities.map((capability) => services.environmentSources.capabilityFragments(capability))),
+        services.environmentSources.workspaceExtensionFragments(),
         // Helper binaries a connected provider needs, for a base image that doesn't already bake them.
-        ...(await services.environmentSources.providerPackFragments()),
+        services.environmentSources.providerPackFragments(),
         // The privacy shield's readers, while its policy asks for one.
-        ...(await privacyPackFragments(services)),
-    ];
+        privacyPackFragments(services),
+    ]);
+    const sourced = [...ofCapabilities.flat(), ...ofWorkspaceExtensions, ...ofProviders, ...ofPrivacy];
     // The Rust compiler cache, wherever any of the above or the custom section installs Rust, or the Nix declaration lists
     // it (rust-cache-pack.ts).
     const contributed = [...new Set([...sourced, ...(await rustCachePackFragments(services, [...sourced, custom]))])].toSorted();

@@ -1,8 +1,9 @@
 import { join } from "node:path";
 import type { ProgramWindow } from "../desktop/program-windows.js";
 import type { ListeningPort } from "../ports/port-scan.js";
-import { discoverRepos, ROOT_REPO, repoDirOf } from "../workspace/layout/repo-discovery.js";
+import { ROOT_REPO, repoDirOf } from "../workspace/layout/repo-discovery.js";
 import { sandboxTargetsAt } from "../workspace/layout/run-file.js";
+import { currentRepos } from "../workspace/watch/repo-watch.js";
 import type { WorkspacePaths } from "../workspace/workspace.js";
 import { type RunPlan, runPlanOf } from "./run-plan.js";
 
@@ -28,7 +29,7 @@ export const panelKey = (id: string): string | undefined => {
 // target its .intentic/run.json runs in the sandbox. Every other workspace root is a folder of repositories, nothing to
 // offer a Start for.
 export const discoverPanels = async (workspace: WorkspacePaths): Promise<DiscoveredPanel[]> => {
-    const repos = await discoverRepos(workspace.root);
+    const repos = await currentRepos(workspace.root);
     const [rootPlan, ...plans] = await Promise.all([workspace.root, ...repos.map((repo) => join(workspace.root, repo))].map(runPlanOf));
     const found = repos.map((repo, index) => ({ repo, plan: plans[index] }));
     return rootPlan !== undefined || sandboxTargetsAt(workspace.root).length > 0 ? [{ repo: ROOT_REPO, plan: rootPlan }, ...found] : found;

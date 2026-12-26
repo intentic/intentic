@@ -2806,6 +2806,33 @@ describe(`a read of a chat that does not answer`, () => {
         expect(conversation.transcript.refresh.value).toBeUndefined();
     });
 
+    // Every open tab asked in the same second as the sandbox came back: fifty transcript pages at once, eight to ten seconds
+    // each, and every other read of the window behind them.
+    it(`has the chat in front catch up at once and the tabs behind it a few at a time, one brought forward first`, async () => {
+        const asked: string[] = [];
+        const answers = new Map<string, () => void>();
+        daemonAnswers((procedure, input) => {
+            if (procedure === `agents.transcript`) {
+                const id = String(field(input, `id`));
+                asked.push(id);
+                return new Promise((resolve) => answers.set(id, () => resolve({ ...EMPTY_RECORD, messages: SAVED })));
+            }
+            return procedure === `agent.attach` ? Promise.reject(daemonRefusal(404)) : undefined;
+        });
+        const tabs = [`t1`, `t2`, `t3`, `t4`, `t5`, `t6`, `front`].map((id) => draftConversation(id));
+        for (const tab of tabs) {
+            tab.registered.value = true;
+        }
+        reveal({ verb: `show`, entries: tabs, focus: `front`, caret: false });
+        reachable.value = true;
+
+        await waitFor(() => expect(asked).toEqual([`front`, `t1`, `t2`, `t3`]));
+        reveal({ verb: `show`, entries: [], focus: `t6`, caret: false });
+        await waitFor(() => expect(asked).toEqual([`front`, `t1`, `t2`, `t3`, `t6`]));
+        answers.get(`t2`)?.();
+        await waitFor(() => expect(asked).toEqual([`front`, `t1`, `t2`, `t3`, `t6`, `t4`]));
+    });
+
     it(`says it is reconnecting over what is painted after a long sleep, until the sandbox answers`, async () => {
         let answer = (): void => undefined;
         daemonAnswers((procedure) => {

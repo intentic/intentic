@@ -6,6 +6,8 @@ import net from "node:net";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import { LEAF_CRT, LEAF_KEY } from "@intentic/localhost-https/paths";
+import { waitFor } from "@intentic/testing/bun";
+import { onRuntimeChange } from "../seams/runtime-feed.js";
 import { answers, cachedScheme, detectScheme } from "./port-probe.js";
 
 // Runs against real sockets: a TLS listener refuses a plaintext probe, and a self-signed cert needs the repo's real dev
@@ -68,4 +70,29 @@ test("cachedScheme dials once however many ask, and keeps its answer where detec
     await new Promise<void>((resolve) => server.close(() => resolve()));
     expect(await cachedScheme(port)).toBe("http");
     expect(await detectScheme(port)).toBeUndefined();
+});
+
+// A port that accepts and says nothing costs a dial both its deadlines, three seconds, and every panels list waited them out.
+test("a read of a port that says nothing goes on without it, and one that starts answering is said as a change", async () => {
+    const news: string[] = [];
+    const stop = onRuntimeChange((domains) => news.push(...domains));
+    let speaks = false;
+    const waiting: http.ServerResponse[] = [];
+    const server = http.createServer((_request, response) => {
+        if (speaks) {
+            response.end("ok");
+        } else {
+            waiting.push(response);
+        }
+    });
+    const port = await serve(server);
+    expect(await cachedScheme(port)).toBeUndefined();
+    // Up now, while the dial that went out behind the read is still open.
+    speaks = true;
+    for (const response of waiting) {
+        response.end("ok");
+    }
+    await waitFor(async () => expect([news.includes("panels"), await cachedScheme(port)]).toEqual([true, "http"]));
+    stop();
+    server.close();
 });

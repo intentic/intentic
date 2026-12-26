@@ -111,9 +111,9 @@ const workspaceExtensions = async (
     // Read only once a folder parses, so a workspace with none never touches the ledger.
     let approvalOf: Awaited<ReturnType<typeof extensionApprovals>> | undefined;
     const seen = new Set(taken);
-    for (const name of names) {
-        const dir = join(root, name);
-        const result = await parseExtensionManifest(dir);
+    // Read together, then judged in name order: the first folder to claim an id keeps it.
+    const read = await Promise.all(names.map(async (name) => ({ name, dir: join(root, name), result: await parseExtensionManifest(join(root, name)) })));
+    for (const { name, dir, result } of read) {
         if ("error" in result) {
             invalid.push({ dir: name, error: result.error });
             continue;
@@ -144,40 +144,35 @@ const workspaceExtensions = async (
 export const ESSENTIAL_EXTENSIONS: ReadonlySet<string> = new Set(["intentic.automations"]);
 
 export const extensionInventory = async (services: ExtensionHost): Promise<ExtensionInventory> => {
-    const capabilities = await services.capabilities.list();
+    const [capabilities, enablement] = await Promise.all([services.capabilities.list(), readExtensionEnablement(services.workspace.root)]);
     // Keyed by publisher.name so the switch survives remove/re-add; essential reads enabled despite a stale false.
-    const enablement = await readExtensionEnablement(services.workspace.root);
     const enabledOf = (manifest: ExtensionManifest): boolean =>
         ESSENTIAL_EXTENSIONS.has(extensionIdOf(manifest)) || enablement[extensionIdOf(manifest)] !== false;
-    const installed: InstalledExtension[] = [];
-    // Read once only when there is an install to apply it to.
-    let pointers: Awaited<ReturnType<typeof readExtensionDev>> | undefined;
-    for (const capability of capabilities) {
-        if (capability.kind !== "extension") {
-            continue;
-        }
+    const installs = capabilities.filter((capability) => capability.kind === "extension");
+    // Read once, and only when there is an install to apply it to.
+    const pointers = installs.length === 0 ? {} : await readExtensionDev(services.workspace.root);
+    const installedOf = async (capability: (typeof installs)[number]): Promise<InstalledExtension[]> => {
         const dir = extensionRootOf(extensionDir(services.workspace.root, capability.id), capability.config.path);
         const manifest = await readExtensionManifest(dir);
         if (manifest === undefined) {
-            continue;
+            return [];
         }
         const pinned: InstalledExtension = { id: capability.id, dir, manifest, source: "installed", enabled: enabledOf(manifest) };
-        pointers ??= await readExtensionDev(services.workspace.root);
         const pointer = pointers[capability.id];
         if (pointer === undefined) {
-            installed.push(pinned);
-            continue;
+            return [pinned];
         }
         // A pointer that fails its check leaves the pinned copy running, and says why on the row.
         const roots = { root: services.workspace.root, historyRoot: services.config.historyRoot };
         const checked = await checkDevCheckout(roots, pointer.path, manifest, capability.config.path);
-        if ("held" in checked) {
-            installed.push({ ...pinned, dev: { checkout: checked.checkout ?? pointer.path, held: checked.held, ...opt("place", checked.place) } });
-        } else {
-            installed.push({ ...pinned, dir: checked.dir, manifest: checked.manifest, dev: { checkout: checked.checkout, place: checked.place } });
-        }
-    }
-    const baked = await bakedExtensions(services, enabledOf);
+        return [
+            "held" in checked
+                ? { ...pinned, dev: { checkout: checked.checkout ?? pointer.path, held: checked.held, ...opt("place", checked.place) } }
+                : { ...pinned, dir: checked.dir, manifest: checked.manifest, dev: { checkout: checked.checkout, place: checked.place } },
+        ];
+    };
+    const [baked, ...installedEach] = await Promise.all([bakedExtensions(services, enabledOf), ...installs.map(installedOf)]);
+    const installed = installedEach.flat();
     const bakedIds = new Set(baked.map((extension) => extension.id));
     const pinned = [...baked, ...installed.filter((extension) => !bakedIds.has(extension.id))];
     const taken = new Set(pinned.flatMap((extension) => [extension.id, extensionIdOf(extension.manifest)]));

@@ -35,11 +35,39 @@ export const artSrc = (art: string | undefined): string | undefined => {
 
 // Keyed by URL, so concurrent requests share one promise; failures cache too, since retrying won't fix a 404.
 const brands = new Map<string, Promise<Brand | undefined>>();
+// What each of them came to, for a mark to be drawn with from its first frame.
+const answered = new Map<string, Brand | undefined>();
+
+// A MARK IS DRAWN BEFORE ITS BRAND IS ASKED FOR (2026-12-26). A catalog of fifty tiles started fifty requests in the middle
+// of drawing them, a tenth of the time the page took to appear; what a mark shows until its brand answers is on screen a
+// frame sooner without them. Together after the frame, or a moment later where none comes (a hidden page).
+const FRAME_MOST_MS = 100;
+let asks: (() => void)[] = [];
+const askAfterFrame = (ask: () => void): void => {
+    if (asks.push(ask) > 1) {
+        return;
+    }
+    const askAll = (): void => {
+        clearTimeout(cap);
+        const now = asks;
+        asks = [];
+        for (const each of now) {
+            each();
+        }
+    };
+    const cap = setTimeout(askAll, FRAME_MOST_MS);
+    if (`requestAnimationFrame` in globalThis) {
+        requestAnimationFrame(() => setTimeout(askAll, 0));
+    }
+};
 
 /** The CDN URL for a simple-icons slug, or undefined for no slug. */
 export const brandUrl = (logo: string | undefined): string | undefined =>
     // Slug only: a `/hex` some manifests pinned was an old workaround that would override the real brand colour.
     logo === undefined ? undefined : `https://cdn.simpleicons.org/${logo.split(`/`)[0]}`;
+
+/** What a CDN url's brand is already known to be: nothing for one not asked, not answered yet, or that has none. */
+export const knownBrand = (url: string | undefined): Brand | undefined => (url === undefined ? undefined : answered.get(url));
 
 /** The brand behind a CDN url: its official colour in both schemes, and the mark as a mask. */
 export const loadBrand = (url: string): Promise<Brand | undefined> => {
@@ -48,7 +76,8 @@ export const loadBrand = (url: string): Promise<Brand | undefined> => {
         return cached;
     }
     // no-referrer: an icon CDN shouldn't learn which sandbox is looking, or which of its brands it has installed.
-    const pending = fetch(url, { referrerPolicy: `no-referrer` })
+    const pending = new Promise<void>(askAfterFrame)
+        .then(() => fetch(url, { referrerPolicy: `no-referrer` }))
         .then(async (response) => {
             if (!response.ok) {
                 return undefined;
@@ -62,6 +91,7 @@ export const loadBrand = (url: string): Promise<Brand | undefined> => {
             return palette === undefined ? undefined : { mask: maskValue(svg), palette };
         })
         .catch(() => undefined);
+    void pending.then((brand) => answered.set(url, brand));
     brands.set(url, pending);
     return pending;
 };

@@ -476,6 +476,73 @@ const inFrontFirst = <T>(each: (conversation: Conversation) => T): void => {
     whenIdle(next);
 };
 
+/* A DESKTOP'S TABS CATCH UP A FEW AT A TIME (2026-12-26). Each load and each return of the sandbox asked for every open
+   tab's record in the same second: with some fifty open the daemon had fifty pages of transcript to read at once, each took
+   eight to ten seconds, and so did every other read made meanwhile, the section just pressed on the rail included. The
+   chats on screen still go at once. The rest wait behind them, CATCH_UPS_AT_ONCE together, painted from their mirrors as
+   they stand; one brought to the front goes there and then. */
+const CATCH_UPS_AT_ONCE = 3;
+// A read that hangs gives its place up after this long; the tab's own retry sees to it (retryLater).
+const CATCH_UP_HOLDS_MS = 10_000;
+const behind = new Set<Conversation>();
+let catchingUp = 0;
+
+const onShow = (conversation: Conversation): boolean => conversation.conversationId === activeId.value || conversation.transcript.panes.value > 0;
+
+// Once a tab's pass has read what it came for: it ended, or it follows a live run, which it does until that run is over.
+const readOrFollowing = (conversation: Conversation): Promise<void> =>
+    new Promise((resolve) => {
+        const done = (): void => {
+            clearTimeout(timer);
+            following();
+            resolve();
+        };
+        const timer = setTimeout(done, CATCH_UP_HOLDS_MS);
+        const following = watch(conversation.turn.streaming, (live) => {
+            if (live) {
+                done();
+            }
+        });
+        void (hydrateInFlight.get(conversation) ?? Promise.resolve()).finally(done);
+    });
+
+const nextBehind = (): void => {
+    while (catchingUp < CATCH_UPS_AT_ONCE) {
+        const [conversation] = behind;
+        if (conversation === undefined) {
+            return;
+        }
+        behind.delete(conversation);
+        // Closed, begun by itself, or left for the next time the sandbox is back.
+        if (!reachable.value || conversation.turn.streaming.value || !conversations.value.includes(conversation)) {
+            continue;
+        }
+        catchingUp += 1;
+        hydrateOnce(conversation);
+        void readOrFollowing(conversation).then(() => {
+            catchingUp -= 1;
+            nextBehind();
+        });
+    }
+};
+
+const catchUp = (conversation: Conversation): void => {
+    if (mobile.value || coarse.value || onShow(conversation)) {
+        behind.delete(conversation);
+        hydrateOnce(conversation);
+        return;
+    }
+    behind.add(conversation);
+};
+
+watch(activeId, () => {
+    for (const conversation of behind) {
+        if (onShow(conversation)) {
+            catchUp(conversation);
+        }
+    }
+});
+
 // Paints every restored tab from the local mirror immediately, without waiting on reachability: a reopened
 // chat is readable before any round-trip (see transcriptCache). At load, and each time a sandbox's tabs come back.
 // The words each tab was still waiting to send when the page last closed come back with it, drawn after its mirror
@@ -517,8 +584,9 @@ watch([reachable, conversations], ([isReachable]) => {
         if (conversation.turn.streaming.value || (caughtUp && conversation.transcript.cursor() === undefined)) {
             return;
         }
-        hydrateOnce(conversation);
+        catchUp(conversation);
     });
+    nextBehind();
 });
 
 // Two watches per tab, let go with the tab. A run this window followed has ended: the record now holds it (its rows'

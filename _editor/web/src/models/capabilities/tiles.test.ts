@@ -1,7 +1,9 @@
 import { type CapabilityCatalogEntry, instancesOf } from "@intentic/capability-catalog";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
+import { setLocale } from "@intentic/ui/i18n";
 import { isIconName } from "@intentic/ui/icons";
+import { declaredEntry } from "./catalogCopy";
 import { KIND_ICONS, kindIcon } from "./kinds/kindIcons";
 import { catalogEntries, contributedTiles, entryIcon, openingName, suggestName, withConnectionPickers, withIdentityPicker } from "./tiles";
 
@@ -163,6 +165,22 @@ test(`makes a field naming another connection a picker of the ones its kind and 
     // The built-in disk's `via` lists the connected computers, through the catalog the page reads.
     const disk = catalogEntries([], [instance(`rog`, `device`, { platform: `windows` })]).find((entry) => entry.id === `netdisk`);
     expect(disk?.fields.find((field) => field.key === `via`)?.options?.map((option) => option.value)).toEqual([``, `rog`]);
+});
+
+// The grid lists every tile and opens one form: the words of all the others were made, and thrown away, before it drew.
+test(`makes a tile's form when its fields are read, and again in the language the reader changes to`, async () => {
+    const ssh = catalogEntries([], []).find((entry) => entry.id === `ssh`)!;
+    const labels = (): (string | undefined)[] => ssh.fields.map((field) => field.label);
+    const english = labels();
+    expect(ssh.fields).toBe(ssh.fields);
+    expect(english).toEqual(declaredEntry(ssh).fields.map((field) => field.label));
+    await setLocale(`pl`);
+    try {
+        expect(labels()).not.toEqual(english);
+    } finally {
+        await setLocale(`en`);
+    }
+    expect(labels()).toEqual(english);
 });
 
 // First declaration of a kind+id wins (contributionRegistry's precedent); two extensions shipping `github` must not

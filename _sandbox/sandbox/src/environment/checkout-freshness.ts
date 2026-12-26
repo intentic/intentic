@@ -1,12 +1,15 @@
 import { readdir, readFile, readlink, stat } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { cachedAsync } from "@intentic/base/held";
+import { pathExists } from "@intentic/base/fs";
+import { lastKnown } from "@intentic/base/held";
 import type { CheckoutChangeKind, CheckoutFreshness } from "@intentic/sandbox-contract/schemas/environment";
 import { parseAllDocuments } from "yaml";
 import { z } from "zod";
 import { opt } from "../opt.js";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { bootedAt } from "../version.js";
+import { runCheck } from "../workload/run-check.js";
 
 // Tells a developer on `/settings` whether a checkout-built sandbox is up to date, needs a fast daemon restart
 // (`dev-restart.sh`), or needs a full image rebuild (`pnpm rebuild:sandbox`), read entirely inside the container from
@@ -22,7 +25,10 @@ const DEFAULT_CHECKOUT_DIR = "/opt/sandbox/dev-checkout";
 const DEFAULT_LOCAL_BIN = "/usr/local/bin";
 const DAEMON_IMPORTER = "_sandbox/sandbox";
 const MAX_MISSING_DEPS = 6;
-const FRESHNESS_TTL_MS = 5_000;
+// How old the answer may be before a read has the checkout looked at again, and how long the first read of a boot waits for
+// it: a developer's edit shows within one look of the page being read, and nothing else on the card waits for it.
+const FRESHNESS_REFRESH_MS = 15_000;
+const FIRST_READ_WAIT_MS = 300;
 
 const SKIP_DIRS: ReadonlySet<string> = new Set(["node_modules", "dist", ".turbo", ".cache", "target", ".git", "__fixtures__"]);
 const TEST_SOURCE = /(?:\.(?:integration\.|e2e\.)?test|\.testing)\.[cm]?[jt]sx?$|_tests?\.(?:blood|rs)$/u;
@@ -288,29 +294,58 @@ const outputCleanersDiffer = async (localBinDir: string, checkoutDir: string): P
     return false;
 };
 
-const newestMtimeMs = async (dir: string, kind: "source" | "dist"): Promise<number> => {
-    const entries = await readdir(dir, { withFileTypes: true }).catch(undefinedIfMissing);
-    if (entries === undefined) {
-        return 0;
+/* THE WALK IS `find`'S, NOT THE DAEMON'S (2026-12-26). It looks at some twelve thousand files. Made of awaits, one stat after
+   another, each waited its turn in the event loop: over a second on an idle machine and four to seven in a daemon with
+   anything else to do, on every GET /environment more than five seconds after the last, with every other read queued
+   behind it for the same threads. One process looks at them all in under half a second, off the loop, and hands back the
+   times. */
+const WALK_TIMEOUT_MS = 60_000;
+const WALK_OUTPUT_BYTES = 32 * 1024 * 1024;
+
+// The newest modification time under each of `dirs`, in whole milliseconds; 0 for one that is not there or holds nothing
+// that counts.
+const newestMtimes = async (dirs: readonly string[], kind: "source" | "dist"): Promise<ReadonlyMap<string, number>> => {
+    const newest = new Map(dirs.map((dir) => [dir, 0]));
+    const present = (await Promise.all(dirs.map(async (dir) => ((await pathExists(dir)) ? [dir] : [])))).flat();
+    if (present.length === 0) {
+        return newest;
     }
-    let newest = 0;
-    for (const entry of entries) {
-        const path = join(dir, entry.name);
-        if (entry.isDirectory()) {
-            if (!SKIP_DIRS.has(entry.name)) {
-                newest = Math.max(newest, await newestMtimeMs(path, kind));
-            }
-        } else if (entry.isFile()) {
-            if (kind === "source" && TEST_SOURCE.test(entry.name)) {
-                continue;
-            }
-            if (kind === "dist" && COMPILED_NOISE.test(entry.name)) {
-                continue;
-            }
-            const info = await stat(path).catch(undefinedIfMissing);
-            if (info !== undefined) {
-                newest = Math.max(newest, info.mtimeMs);
-            }
+    const skipped = [...SKIP_DIRS].flatMap((name, index) => (index === 0 ? ["-name", name] : ["-o", "-name", name]));
+    const walked = await runCheck({
+        // `%H` is the directory each file was found under, as it was given. -H: a starting point may be a link.
+        argv: [
+            "find",
+            "-H",
+            ...present,
+            "-mindepth",
+            "1",
+            "-type",
+            "d",
+            "(",
+            ...skipped,
+            ")",
+            "-prune",
+            "-o",
+            "-type",
+            "f",
+            "-printf",
+            "%T@\\t%H\\t%f\\n",
+        ],
+        timeoutMs: WALK_TIMEOUT_MS,
+        workload: { class: "command" },
+        kind: "probe",
+        captureBytes: WALK_OUTPUT_BYTES,
+    });
+    // Exit 1 is a file that went between being listed and being looked at; what was found still counts.
+    if (walked.exitCode === undefined || walked.exitCode > 1 || walked.truncated) {
+        throw new Error(`the checkout could not be walked: ${walked.spawnError ?? walked.ended ?? walked.stderr.trim().slice(0, 200)}`);
+    }
+    const uncounted = kind === "source" ? TEST_SOURCE : COMPILED_NOISE;
+    for (const line of walked.stdout.split("\n")) {
+        const [seconds = "", dir = "", name = ""] = line.split("\t");
+        const at = Math.floor(Number(seconds) * 1000);
+        if (at > (newest.get(dir) ?? Number.POSITIVE_INFINITY) && !uncounted.test(name)) {
+            newest.set(dir, at);
         }
     }
     return newest;
@@ -533,27 +568,26 @@ export const readCheckoutFreshness = async (options: CheckoutFreshnessOptions = 
     // Code and `netd` freshness against this process's boot and each package's compiled `dist`.
     let sourceChanged = false;
     let distChanged = false;
-    await Promise.all(
-        packages.map(async (pkg) => {
-            const distDir = pkg.name === "@intentic/sandbox" ? join(sandboxRoot, "dist") : join(sandboxRoot, "node_modules", pkg.name, "dist");
-            const [srcNewest, distNewest] = await Promise.all([newestMtimeMs(join(pkg.dir, "src"), "source"), newestMtimeMs(distDir, "dist")]);
-            if (distNewest > 0) {
-                if (distNewest > daemonBootedAt) {
-                    distChanged = true;
-                }
-                if (srcNewest > distNewest) {
-                    sourceChanged = true;
-                }
-            } else if (srcNewest > daemonBootedAt) {
-                // Source-exported package with no compiled `dist/` (e.g. `@intentic/output-cleaners`).
-                sourceChanged = true;
-            }
-        }),
-    );
-
-    const netdBin = await stat(join(sandboxRoot, "netd/intentic-netd")).catch(undefinedIfMissing);
-    const netdSrcNewest = await newestMtimeMs(join(checkoutDir, "_sandbox/netd/crates"), "source");
-    const netdChanged = netdBin !== undefined && (netdBin.mtimeMs > daemonBootedAt || netdSrcNewest > netdBin.mtimeMs);
+    const built = packages.map((pkg) => ({
+        src: join(pkg.dir, "src"),
+        dist: pkg.name === "@intentic/sandbox" ? join(sandboxRoot, "dist") : join(sandboxRoot, "node_modules", pkg.name, "dist"),
+    }));
+    const netdSrc = join(checkoutDir, "_sandbox/netd/crates");
+    const [sources, dists, netdBin] = await Promise.all([
+        newestMtimes([...built.map(({ src }) => src), netdSrc], "source"),
+        newestMtimes(
+            built.map(({ dist }) => dist),
+            "dist",
+        ),
+        stat(join(sandboxRoot, "netd/intentic-netd")).catch(undefinedIfMissing),
+    ]);
+    for (const { src, dist } of built) {
+        const [srcNewest = 0, distNewest = 0] = [sources.get(src), dists.get(dist)];
+        distChanged ||= distNewest > daemonBootedAt;
+        // A source-exported package with no compiled `dist/` (e.g. `@intentic/output-cleaners`) runs as it stood at boot.
+        sourceChanged ||= srcNewest > (distNewest > 0 ? distNewest : daemonBootedAt);
+    }
+    const netdChanged = netdBin !== undefined && (netdBin.mtimeMs > daemonBootedAt || (sources.get(netdSrc) ?? 0) > Math.floor(netdBin.mtimeMs));
 
     const restartChanges: CheckoutChangeKind[] = [];
     if (sourceChanged) {
@@ -599,7 +633,16 @@ export const readCheckoutFreshness = async (options: CheckoutFreshnessOptions = 
     };
 };
 
-// Short-TTL cache for GET /environment polls so multiple tabs never re-walk the checkout back to back.
-const freshnessCache = cachedAsync<string, CheckoutFreshness | undefined>({ ttlMs: FRESHNESS_TTL_MS });
+const sameFreshness = (before: CheckoutFreshness | undefined, after: CheckoutFreshness | undefined): boolean =>
+    JSON.stringify(before) === JSON.stringify(after);
 
-export const checkoutFreshnessNow = (): Promise<CheckoutFreshness | undefined> => freshnessCache.get("checkout", () => readCheckoutFreshness());
+// Never on a reader's clock: GET /environment carries what was last read, and a look that finds something else is said as a
+// change of the environment, which is what has the card ask again.
+const freshness = lastKnown<"checkout", CheckoutFreshness | undefined>({
+    refreshMs: FRESHNESS_REFRESH_MS,
+    firstWaitMs: FIRST_READ_WAIT_MS,
+    same: sameFreshness,
+    changed: () => publishRuntimeChange("environment"),
+});
+
+export const checkoutFreshnessNow = (): Promise<CheckoutFreshness | undefined> => freshness.get("checkout", () => readCheckoutFreshness());

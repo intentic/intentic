@@ -5,7 +5,7 @@ import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capab
 import type { IconName } from "@intentic/ui";
 import { isIconName } from "@intentic/ui/icons";
 import { t } from "@intentic/ui/i18n";
-import { entryDescription, entryHint, entryName, withFieldWords } from "./catalogCopy";
+import { entryDescription, entryHint, entryName, withFieldsOnDemand, withFieldWords } from "./catalogCopy";
 import { cleanName } from "./form";
 import { kindIcon } from "./kinds/kindIcons";
 
@@ -90,7 +90,7 @@ export const withConnectionPickers = (entry: CapabilityCatalogEntry, capabilitie
 export const catalogEntries = (enabled: readonly ExtensionSummary[], capabilities: readonly CapabilitySummary[]): CapabilityCatalogEntry[] => {
     const identities = capabilities.filter((instance) => instance.kind === `identity`).map((instance) => instance.id);
     return [...contributedTiles(enabled), ...CAPABILITY_CATALOG].map((entry) =>
-        withConnectionPickers(withIdentityPicker(withFieldWords(entry), identities), capabilities),
+        withFieldsOnDemand(entry, () => withConnectionPickers(withIdentityPicker(withFieldWords(entry), identities), capabilities).fields),
     );
 };
 

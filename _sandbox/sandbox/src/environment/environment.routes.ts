@@ -40,18 +40,32 @@ const environmentReader =
     (services: Services, waiter: RebuildWhenIdle, swapWaiter: DevSwapWhenIdle) =>
     async (): Promise<Environment> => {
         const environment = await readEnvironment(services);
-        const nix = await nixProfileState();
         const { localImage } = environment;
+        const migrationOf = async (nix: Awaited<ReturnType<typeof nixProfileState>>) => ({
+            nix,
+            migration: await nixMigrationOf(services, environment.custom?.content, nix !== undefined),
+        });
+        const [liveApply, { nix, migration }, checkout] = await Promise.all([
+            // Whether the approved overlay waiting for a rebuild could go in without a restart (live/live-apply.ts).
+            liveApplyAgainst(services, environment.approved),
+            nixProfileState().then(migrationOf),
+            // A row for a developer; a checkout that could not be looked at leaves it out, never the environment with it.
+            localImage === undefined
+                ? undefined
+                : checkoutFreshnessNow().catch((error: unknown) => {
+                      services.logger.warn({ err: error }, "environment: the checkout this sandbox was built from could not be compared with it");
+                      return undefined;
+                  }),
+        ]);
         return {
             ...environment,
             waitsForAgents: true,
-            // Whether the approved overlay waiting for a rebuild could go in without a restart (live/live-apply.ts).
-            ...opt("liveApply", await liveApplyAgainst(services, environment.approved)),
+            ...opt("liveApply", liveApply),
             ...opt("nixProfile", nix),
-            ...opt("nixMigration", await nixMigrationOf(services, environment.custom?.content, nix !== undefined)),
+            ...opt("nixMigration", migration),
             ...opt("rebuildWhenIdle", waiter.state()),
             ...opt("devSwapWhenIdle", swapWaiter.state()),
-            ...(localImage === undefined ? {} : { localImage: { ...localImage, ...opt("checkout", await checkoutFreshnessNow()) } }),
+            ...(localImage === undefined ? {} : { localImage: { ...localImage, ...opt("checkout", checkout) } }),
         };
     };
 

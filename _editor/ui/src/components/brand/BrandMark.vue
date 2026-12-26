@@ -1,7 +1,7 @@
 <!-- A thing, in a rounded square (or, under `plain`, just its glyph): <Avatar>'s counterpart for non-people (capabilities, extensions, registry entries). -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { artSrc, type Brand, brandUrl, loadBrand } from "./brandMark.js";
+import { computed, ref, shallowRef, watch } from "vue";
+import { artSrc, type Brand, brandUrl, knownBrand, loadBrand } from "./brandMark.js";
 import { brandPalette } from "../../lib/brandColor.js";
 import { isIconName } from "../../icons/iconSets.js";
 import { basePx } from "../../composables/useTextSize.js";
@@ -68,13 +68,14 @@ const initialsPx = computed(() => Math.min(Math.max(7, size * 0.375), Math.max(5
 const logoUrl = computed(() => (drawing.value === undefined ? brandUrl(logo) : undefined));
 
 // Undefined means not-this-tier (in flight or no brand); the tier underneath stays painted until one arrives.
-const brand = ref<Brand>();
+const brand = shallowRef<Brand>();
 watch(
     logoUrl,
     (url) => {
-        // A recycled row can re-point mid-mount; the tier underneath returns until the new slug's load answers.
-        brand.value = undefined;
-        if (url === undefined) {
+        // One already loaded is drawn at once. A recycled row can re-point mid-mount; the tier underneath returns until the
+        // new slug's load answers.
+        brand.value = knownBrand(url);
+        if (url === undefined || brand.value !== undefined) {
             return;
         }
         void loadBrand(url).then((resolved) => {

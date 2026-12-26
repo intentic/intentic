@@ -112,35 +112,88 @@ const parseListeners = (table: string): { port: number; host: LoopbackHost; forw
 // Naming what a listener is (port-identity.ts) needs the workspace root and extension process index, facts this scan
 // doesn't have, so it takes them as arguments there.
 
-// Maps wanted socket inodes to owning pids by walking fd tables (what `ss -p` does) with bounded concurrency and early
-// exit once every wanted inode is claimed, avoiding flooding libuv with thousands of simultaneous readlink calls on a
-// busy container. A vanished process or unreadable fd is skipped. First claimant wins for a fork-shared socket.
-const RESOLVE_PID_CONCURRENCY = 16;
-const resolvePids = async (procRoot: string, wanted: ReadonlySet<string>): Promise<Map<string, number>> => {
-    const owners = new Map<string, number>();
-    if (wanted.size === 0) {
-        return owners;
-    }
-    const pidEntries = (await readdir(procRoot).catch(() => [] as string[])).filter((entry) => /^\d+$/.test(entry));
-    await mapPool(pidEntries, RESOLVE_PID_CONCURRENCY, async (entry) => {
-        if (owners.size >= wanted.size) {
+/* WHO HOLDS EACH LISTENING SOCKET, WALKED FOR ONCE (2026-12-26). What `ss -p` does: read every process's fd table until each
+   wanted socket is found. A scan ran after every socket opened or closed anywhere, and one socket held outside this PID
+   namespace (Docker's resolver) is never found, so each walked every table there is: some five thousand links, one await
+   each, which in a daemon with other work took from half a second to several. Now a socket found once is asked after where
+   it was found, and only new ones are walked for, a process's links together rather than one after another: a walk is then
+   as many turns of a busy loop as there are processes to a batch, not as there are links. */
+interface SocketHolder {
+    readonly pid: number;
+    readonly fd: string;
+}
+
+// Processes read at once; a daemon's own table alone is hundreds of links, so not more of them together.
+const WALK_CONCURRENCY = 16;
+// A socket no process here holds is looked for again once this old: its holder may have been missed while it started.
+const UNHELD_AGAIN_MS = 30_000;
+
+// The socket a descriptor is, if it is one; undefined for a process that ended meanwhile, or whose table we may not read.
+const socketAt = async (procRoot: string, pid: number, fd: string): Promise<string | undefined> => {
+    // gone, or not ours to read: either way it holds nothing we can name.
+    const target = await readlink(join(procRoot, String(pid), "fd", fd)).catch(() => undefined);
+    return target?.match(/^socket:\[(\d+)\]$/)?.[1];
+};
+
+const walkHolders = async (procRoot: string, wanted: ReadonlySet<string>): Promise<Map<string, SocketHolder>> => {
+    const holders = new Map<string, SocketHolder>();
+    const pids = (await readdir(procRoot).catch(() => []))
+        .filter((entry) => /^\d+$/.test(entry))
+        .map(Number)
+        .toSorted((a, b) => a - b);
+    await mapPool(pids, WALK_CONCURRENCY, async (pid) => {
+        if (holders.size >= wanted.size) {
             return;
         }
-        const pid = Number(entry);
-        const fdDir = join(procRoot, entry, "fd");
-        const fds = await readdir(fdDir).catch(() => [] as string[]);
-        for (const fd of fds) {
-            if (owners.size >= wanted.size) {
-                return;
-            }
-            const target = await readlink(join(fdDir, fd)).catch(() => undefined);
-            const inode = target?.match(/^socket:\[(\d+)\]$/)?.[1];
-            if (inode !== undefined && wanted.has(inode) && !owners.has(inode)) {
-                owners.set(inode, pid);
+        const fds = await readdir(join(procRoot, String(pid), "fd")).catch(() => []);
+        const sockets = await Promise.all(fds.map((fd) => socketAt(procRoot, pid, fd)));
+        for (const [index, inode] of sockets.entries()) {
+            const fd = fds[index];
+            // A socket a fork shares is its opener's, the oldest process holding it, whichever of them answered first.
+            if (fd !== undefined && inode !== undefined && wanted.has(inode) && pid < (holders.get(inode)?.pid ?? Number.POSITIVE_INFINITY)) {
+                holders.set(inode, { pid, fd });
             }
         }
     });
-    return owners;
+    return holders;
+};
+
+/** The process holding each of the sockets asked for, by inode; one held outside this PID namespace has none. */
+export type SocketHolders = (inodes: ReadonlySet<string>) => Promise<ReadonlyMap<string, number>>;
+
+/** Remembers who held what between scans; a scanner that runs again and again keeps one. */
+export const socketHolders = (procRoot = "/proc", now: () => number = Date.now): SocketHolders => {
+    type Last = SocketHolder | { readonly missedAt: number };
+    const held = new Map<string, Last>();
+    const stands = async (inode: string, last: Last): Promise<boolean> =>
+        "missedAt" in last ? now() - last.missedAt < UNHELD_AGAIN_MS : (await socketAt(procRoot, last.pid, last.fd)) === inode;
+    return async (inodes) => {
+        // A socket no longer listening is forgotten; the kernel may give its inode to another.
+        for (const inode of held.keys()) {
+            if (!inodes.has(inode)) {
+                held.delete(inode);
+            }
+        }
+        // This scan's own answer: another running beside it, asked of other sockets, may let go of what is held meanwhile.
+        const answer = new Map<string, Last>();
+        await Promise.all(
+            [...inodes].map(async (inode) => {
+                const last = held.get(inode);
+                if (last !== undefined && (await stands(inode, last))) {
+                    answer.set(inode, last);
+                }
+            }),
+        );
+        const sought = new Set([...inodes].filter((inode) => !answer.has(inode)));
+        const found = sought.size === 0 ? new Map<string, SocketHolder>() : await walkHolders(procRoot, sought);
+        const missedAt = now();
+        for (const inode of sought) {
+            const last = found.get(inode) ?? { missedAt };
+            held.set(inode, last);
+            answer.set(inode, last);
+        }
+        return new Map([...answer].flatMap(([inode, last]) => ("missedAt" in last ? [] : [[inode, last.pid] as const])));
+    };
 };
 
 // Docker's embedded DNS answers outside the PID namespace, the one unowned listener nameable by address.
@@ -173,7 +226,7 @@ export const cachedScan = <T>(
 
 // Every forwardable TCP port in the sandbox's netns, attributed to its owning process where procfs allows. procRoot is
 // injectable for test fixtures; dual-stack listeners collapse to one row.
-export const scanListeningPorts = async (procRoot = "/proc"): Promise<ListeningPort[]> => {
+export const scanListeningPorts = async (procRoot = "/proc", holdersOf: SocketHolders = socketHolders(procRoot)): Promise<ListeningPort[]> => {
     const tables = await listenerTables(procRoot);
     const byPort = new Map<number, { port: number; host: LoopbackHost; forwardable: boolean; address: string; inode: string }>();
     for (const listener of tables.flatMap(parseListeners)) {
@@ -183,7 +236,7 @@ export const scanListeningPorts = async (procRoot = "/proc"): Promise<ListeningP
             byPort.set(listener.port, listener);
         }
     }
-    const owners = await resolvePids(procRoot, new Set([...byPort.values()].map((listener) => listener.inode)));
+    const owners = await holdersOf(new Set([...byPort.values()].map((listener) => listener.inode)));
     return Promise.all(
         [...byPort.values()]
             .toSorted((a, b) => a.port - b.port)

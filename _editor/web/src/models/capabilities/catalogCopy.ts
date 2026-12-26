@@ -22,6 +22,11 @@ interface Copy {
     readonly ask: (part: string) => string;
 }
 
+// ENGLISH IS THE PACKAGE'S OWN WORDS, NOT A LOOKUP (2026-12-26). The catalogs' English is held equal to what each entry says
+// (catalogCopy.test.ts), so for a reader of it every ask here compiled a message only to be handed back what it was given,
+// one for each word of every tile's form, before Connections drew the first tile.
+const inEnglish = (): boolean => activeLocale.value === BASE_LOCALE;
+
 // vue-i18n answers a key no catalog holds with the key itself. Only words still saying what the package says for that
 // part are looked up: a contributed tile reusing a built-in id speaks its manifest's words, not the built-in's.
 const copyOf = (copy: Copy, part: string, english: string, own: string | undefined): string => {
@@ -57,7 +62,7 @@ const extensionEnglish = (copy: Copy, part: string): string | undefined => {
 const isExtensionTile = (entry: CapabilityCatalogEntry): boolean => EXTENSION_TILES.has(entry.id) && !BUILT_IN.has(entry.id);
 
 const entryWords = (entry: CapabilityCatalogEntry, part: string, english: string, own: string | undefined): string => {
-    if (!KEYABLE.test(entry.id)) {
+    if (inEnglish() || !KEYABLE.test(entry.id)) {
         return english;
     }
     if (isExtensionTile(entry)) {
@@ -79,7 +84,7 @@ const extensionLines: Copy = {
 
 /** The tile's one line under its name. */
 export const entryDescription = (entry: CapabilityCatalogEntry): string =>
-    KEYABLE.test(entry.id) && !BUILT_IN.has(entry.id) && !EXTENSION_TILES.has(entry.id)
+    !inEnglish() && KEYABLE.test(entry.id) && !BUILT_IN.has(entry.id) && !EXTENSION_TILES.has(entry.id)
         ? copyOf(extensionLines, entry.id, entry.description, extensionEnglish(extensionLines, entry.id))
         : entryWords(entry, `description`, entry.description, BUILT_IN.get(entry.id)?.description);
 
@@ -264,6 +269,9 @@ const coreCopy = (kind: string, key: string): Copy => ({
  * the core's device, phone and browser fields on any tile that carries them. Anything else keeps its English.
  */
 export const entryFields = (entry: CapabilityCatalogEntry): readonly Field[] => {
+    if (inEnglish()) {
+        return entry.fields;
+    }
     const own = KEYABLE.test(entry.id) ? BUILT_IN_FIELDS.get(entry.id) : undefined;
     const core = CORE_FIELDS.get(entry.kind);
     return entry.fields.map((field, index) => {
@@ -291,11 +299,36 @@ export const entryFields = (entry: CapabilityCatalogEntry): readonly Field[] => 
 export const coreFieldWords = (kind: CapabilityKind): readonly Field[] =>
     coreFields(kind).map((field) => {
         const own = CORE_FIELDS.get(kind)?.get(field.key);
-        return own === undefined ? field : fieldWords(coreCopy(kind, field.key), ``, field, own);
+        return inEnglish() || own === undefined ? field : fieldWords(coreCopy(kind, field.key), ``, field, own);
     });
 
 /** The tile with its add-form's words in the reader's language, for every surface that renders the form. */
 export const withFieldWords = (entry: CapabilityCatalogEntry): CapabilityCatalogEntry => ({ ...entry, fields: entryFields(entry) });
+
+const DECLARED = new WeakMap<CapabilityCatalogEntry, CapabilityCatalogEntry>();
+
+/**
+ * The tile with its form's fields made when they are first read, by `fieldsOf`, and again once the language changes: a
+ * grid draws every tile and opens one form.
+ */
+export const withFieldsOnDemand = (entry: CapabilityCatalogEntry, fieldsOf: () => readonly Field[]): CapabilityCatalogEntry => {
+    let made: { readonly locale: string; readonly fields: readonly Field[] } | undefined;
+    const tile = Object.defineProperty({ ...entry }, `fields`, {
+        enumerable: true,
+        get: () => {
+            const locale = activeLocale.value;
+            if (made?.locale !== locale) {
+                made = { locale, fields: fieldsOf() };
+            }
+            return made.fields;
+        },
+    });
+    DECLARED.set(tile, entry);
+    return tile;
+};
+
+/** The tile as its package or manifest declares it, for what reads a field's facts and none of its words. */
+export const declaredEntry = (tile: CapabilityCatalogEntry): CapabilityCatalogEntry => DECLARED.get(tile) ?? tile;
 
 /** One of the rail's categories, as CAPABILITY_CATEGORIES spells it; an id with no key keeps these words. */
 export interface CategoryCopy {
@@ -305,7 +338,7 @@ export interface CategoryCopy {
 }
 
 const categoryWords = (id: string, part: `label` | `hint`, english: string): string => {
-    if (!KEYABLE.test(id)) {
+    if (inEnglish() || !KEYABLE.test(id)) {
         return english;
     }
     const words = t(`capabilities.categories.${id}.${part}`);

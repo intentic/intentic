@@ -1,4 +1,4 @@
-import { BoundedMap, cachedAsync, freshness, held } from "./held.js";
+import { BoundedMap, cachedAsync, freshness, held, lastKnown } from "./held.js";
 
 const clock = () => {
     let at = 1_000;
@@ -128,5 +128,104 @@ describe("cachedAsync", () => {
         pending.resolve(3);
         expect(await loading).toBe(3);
         expect(cache.peek("b")).toBeUndefined();
+    });
+});
+
+describe("lastKnown", () => {
+    // A reading each test lets land when it says so.
+    const readings = () => {
+        const asked: { readonly land: (value: string | undefined) => void; readonly fail: () => void }[] = [];
+        const load = (): Promise<string | undefined> =>
+            new Promise((resolve, reject) => {
+                asked.push({ land: resolve, fail: () => reject(new Error("unreadable")) });
+            });
+        return { asked, load };
+    };
+    const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+    const setup = (firstWaitMs = 60_000) => {
+        const time = clock();
+        const news: string[] = [];
+        const known = lastKnown<string, string | undefined>({
+            refreshMs: 10,
+            firstWaitMs,
+            forgetMs: 100,
+            changed: (key) => news.push(key),
+            now: time.now,
+        });
+        return { time, news, known, ...readings() };
+    };
+
+    it("waits for a first reading once, however many ask, and then answers without reading", async () => {
+        const { known, asked, load, news } = setup();
+        const first = Promise.all([known.get("a", load), known.get("a", load)]);
+        await settle();
+        asked[0]!.land("one");
+        expect(await first).toEqual(["one", "one"]);
+        expect(await known.get("a", load)).toBe("one");
+        expect([asked.length, news]).toEqual([1, []]);
+    });
+
+    it("gives an old answer at once, reads once behind it, and says so only when the new one differs", async () => {
+        const { known, asked, load, news, time } = setup();
+        const first = known.get("a", load);
+        await settle();
+        asked[0]!.land("one");
+        await first;
+        time.advance(10);
+        expect([await known.get("a", load), await known.get("a", load)]).toEqual(["one", "one"]);
+        expect(asked).toHaveLength(2);
+        asked[1]!.land("one");
+        await settle();
+        expect(news).toEqual([]);
+        time.advance(10);
+        await known.get("a", load);
+        asked[2]!.land("two");
+        await settle();
+        expect(news).toEqual(["a"]);
+        expect(await known.get("a", load)).toBe("two");
+    });
+
+    it("goes on without a first reading that is slow, and says when it lands with something", async () => {
+        const { known, asked, load, news } = setup(0);
+        expect(await known.get("a", load)).toBeUndefined();
+        asked[0]!.land("one");
+        await settle();
+        expect([news, await known.get("a", load)]).toEqual([["a"], "one"]);
+        expect(await known.get("b", load)).toBeUndefined();
+        asked[1]!.land(undefined);
+        await settle();
+        expect(news).toEqual(["a"]);
+    });
+
+    it("tells a waiting ask its reading failed, and keeps the last answer when a refresh does", async () => {
+        const { known, asked, load, time } = setup();
+        const first = known.get("a", load);
+        await settle();
+        asked[0]!.fail();
+        await expect(first).rejects.toThrow("unreadable");
+        const again = known.get("a", load);
+        await settle();
+        asked[1]!.land("one");
+        await again;
+        time.advance(10);
+        await known.get("a", load);
+        asked[2]!.fail();
+        await settle();
+        expect(await known.get("a", load)).toBe("one");
+        expect(asked).toHaveLength(4);
+    });
+
+    it("forgets an answer past the bound: the next ask waits as for a first one", async () => {
+        const { known, asked, load, time } = setup();
+        const first = known.get("a", load);
+        await settle();
+        asked[0]!.land("one");
+        await first;
+        time.advance(100);
+        const later = known.get("a", load);
+        await settle();
+        asked[1]!.land("two");
+        expect(await later).toBe("two");
+        expect(known.size()).toBe(1);
     });
 });

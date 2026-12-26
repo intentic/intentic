@@ -1,6 +1,7 @@
 import http from "node:http";
 import https from "node:https";
-import { SingleFlight } from "@intentic/base/async";
+import { lastKnown } from "@intentic/base/held";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import type { LoopbackHost } from "./port-scan.js";
 
 // Whether anything answers on a port, and in which scheme; a plaintext check alone would misread an https-only dev
@@ -44,44 +45,25 @@ export const detectScheme = async (port: number, host: LoopbackHost = "127.0.0.1
     return (await answers("https", port, host)) ? "https" : undefined;
 };
 
-// cachedScheme trades a slow, definitive answer for a cheap one on polled routes; a gesture always re-probes since a
-// restart may change scheme. A stable answer's TTL is long, an ambiguous silence's is short (booting vs. permanently
-// silent). In-flight probes are shared so concurrent callers cost one dial.
-const SCHEME_TTL_MS = 30_000;
-const SILENT_TTL_MS = 5_000;
+/* A READ NEVER WAITS ON SOMEBODY ELSE'S SERVER (2026-12-26). A port that accepts and says nothing costs both deadlines,
+   three seconds, and its silence was kept for five: every panels list more than five seconds after the last waited those
+   three again, however idle the machine. A polled list now draws what each port last said and a dial goes out behind it;
+   one that hears something else is said as a change of the panels, whose readers ask again. A port never dialled is waited
+   for only as long as a server that is up takes to answer. A gesture (a forward) always dials, since a restart may have
+   changed the scheme. */
+const SCHEME_REFRESH_MS = 30_000;
+// Sooner for a silent one, which may only be booting.
+const SILENT_REFRESH_MS = 5_000;
+const FIRST_DIAL_WAIT_MS = 300;
+// Ports are ephemeral: past this, whatever answers there now is as likely another server.
+const FORGET_MS = 10 * 60_000;
 
-interface ProbedScheme {
-    readonly at: number;
-    readonly scheme: PortScheme | undefined;
-}
-const probed = new Map<string, ProbedScheme>();
-const inFlight = new SingleFlight<string, PortScheme | undefined>();
+const schemes = lastKnown<string, PortScheme | undefined>({
+    refreshMs: (scheme) => (scheme === undefined ? SILENT_REFRESH_MS : SCHEME_REFRESH_MS),
+    firstWaitMs: FIRST_DIAL_WAIT_MS,
+    forgetMs: FORGET_MS,
+    changed: () => publishRuntimeChange("panels"),
+});
 
-// Keyed by ephemeral ports; expired entries are swept rather than LRU-evicted.
-const MAX_PROBED = 512;
-
-const sweepExpired = (now: number): void => {
-    for (const [key, entry] of probed) {
-        if (now - entry.at >= (entry.scheme === undefined ? SILENT_TTL_MS : SCHEME_TTL_MS)) {
-            probed.delete(key);
-        }
-    }
-};
-
-export const cachedScheme = async (port: number, host: LoopbackHost = "127.0.0.1"): Promise<PortScheme | undefined> => {
-    const key = `${host}:${port}`;
-    const hit = probed.get(key);
-    if (hit !== undefined && Date.now() - hit.at < (hit.scheme === undefined ? SILENT_TTL_MS : SCHEME_TTL_MS)) {
-        return hit.scheme;
-    }
-    return inFlight.run(key, () =>
-        detectScheme(port, host).then((scheme) => {
-            const at = Date.now();
-            if (probed.size >= MAX_PROBED) {
-                sweepExpired(at);
-            }
-            probed.set(key, { at, scheme });
-            return scheme;
-        }),
-    );
-};
+export const cachedScheme = (port: number, host: LoopbackHost = "127.0.0.1"): Promise<PortScheme | undefined> =>
+    schemes.get(`${host}:${port}`, () => detectScheme(port, host));

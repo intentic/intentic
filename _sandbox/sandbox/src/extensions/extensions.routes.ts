@@ -247,23 +247,31 @@ export const createExtensionsRoutes = (services: Services) => {
         list: i.list.handler(async () => {
             // Refreshes in the background if stale, never on this request's clock; the list updates when it lands.
             refreshUpdatesIfStale(services);
-            const inventory = await extensionInventory(services);
-            // One read for the whole list: each ledger is one file keyed by id, same shape for updates and policies.
-            const usage = await readExtensionUsage(root);
-            const updates = await readExtensionUpdateState(root);
-            const policies = await readUpdatePolicies(root);
-            // What each enabled extension declared that was refused at load: a listener another extension owns.
-            const { refused } = await listenerOwnership(services);
+            // One read for the whole list: each ledger is one file keyed by id, same shape for updates and policies. Side by
+            // side, as the rows below are: each await is a turn of a busy daemon's loop, and one after another they were some
+            // seventy, over a second with other work going on (2026-12-26).
+            const [inventory, usage, updates, policies, { refused }] = await Promise.all([
+                extensionInventory(services),
+                readExtensionUsage(root),
+                readExtensionUpdateState(root),
+                readUpdatePolicies(root),
+                // What each enabled extension declared that was refused at load: a listener another extension owns.
+                listenerOwnership(services),
+            ]);
             const summaryOf = async (extension: InstalledExtension): Promise<ExtensionSummary> => {
                 const installed = extension.source === "installed";
-                // A git-installed extension alone has a pinned HEAD; others use their source as a sentinel. Unabbreviated,
-                // the form the registry pins and the capability stores: a short sha never equals a listing's ref, so
-                // Browse offered an update for every install, forever.
-                const commit = installed ? await services.git.fullHead(extensionDir(root, extension.id)) : extension.source;
                 // Keyed by publisher.name like settings and the switch, surviving a git install's remove/re-add.
                 const identity = extensionIdOf(extension.manifest);
                 const observed = usage[identity];
-                const lifecycle = installed ? await updateLifecycleOf(services, extension.id, identity, updates, policies) : undefined;
+                const [commit, lifecycle, dev, revision] = await Promise.all([
+                    // A git-installed extension alone has a pinned HEAD; others use their source as a sentinel. Unabbreviated,
+                    // the form the registry pins and the capability stores: a short sha never equals a listing's ref, so
+                    // Browse offered an update for every install, forever.
+                    installed ? services.git.fullHead(extensionDir(root, extension.id)) : extension.source,
+                    installed ? updateLifecycleOf(services, extension.id, identity, updates, policies) : undefined,
+                    devSummaryOf(extension),
+                    workspaceRevisionOf(extension),
+                ]);
                 const refusal = extension.enabled ? refused.get(extension.id) : undefined;
                 return {
                     id: extension.id,
@@ -277,16 +285,12 @@ export const createExtensionsRoutes = (services: Services) => {
                     ...backendStateOf(extension),
                     ...opt("problems", refusal === undefined ? undefined : [refusal]),
                     ...lifecycle,
-                    ...opt("dev", await devSummaryOf(extension)),
-                    ...opt("revision", await workspaceRevisionOf(extension)),
+                    ...opt("dev", dev),
+                    ...opt("revision", revision),
                 };
             };
-            const extensions: ExtensionSummary[] = [];
-            for (const extension of inventory.extensions) {
-                extensions.push(await summaryOf(extension));
-            }
             return {
-                extensions,
+                extensions: await Promise.all(inventory.extensions.map(summaryOf)),
                 invalid: inventory.invalid,
                 pending: inventory.pending.map(pendingRow),
                 ...opt("updatesCheckedAt", updates.checkedAt),

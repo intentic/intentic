@@ -90,9 +90,8 @@ export const createPanelsRoutes = (services: PanelsRoutesDeps, { windows: readWi
 
     return {
         list: i.list.handler(async () => {
-            const discovered = await discoverPanels(services.workspace);
-            // One procfs walk for the whole list; scanning per repo would re-read every process's fd table repeatedly.
-            const [listeners, windows] = await Promise.all([services.scanPorts(), readWindows()]);
+            // One scan for the whole list; scanning per repo would look every socket's owner up again for each.
+            const [discovered, listeners, windows] = await Promise.all([discoverPanels(services.workspace), services.scanPorts(), readWindows()]);
             const repos = discovered.map(({ repo }) => repo);
             const attributed = listenersByRepo(listeners, services.workspace.root, repos);
             const windowsOf = windowsByRepo(windows, services.workspace.root, repos);

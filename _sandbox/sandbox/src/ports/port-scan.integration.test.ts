@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WORKSPACE_ROOT } from "@intentic/constants";
-import { cachedScan, type ListeningPort, listenerFingerprint, scanListeningPorts, withOwningSessions } from "./port-scan.js";
+import { cachedScan, type ListeningPort, listenerFingerprint, scanListeningPorts, socketHolders, withOwningSessions } from "./port-scan.js";
 
 // procfs fixture: net/tcp{,6} tables plus /proc/<pid>/{fd,cmdline,cwd}; fd entries are dangling symlinks whose target
 // string is the socket marker, as readlink returns on the real thing.
@@ -107,6 +107,48 @@ test("a listener no pane leads, or no process owns, claims none, and a stat file
     const listeners = [owned(500), owned(600), owned(397_000), owned()];
     await expect(withOwningSessions(listeners, new Map([[999, "web-1"]]), root)).resolves.toEqual(listeners);
     await expect(withOwningSessions(listeners, new Map(), root)).resolves.toEqual(listeners);
+});
+
+// A scan runs after every socket opened or closed anywhere, and walked every process's fd table each time.
+describe("who holds a socket, remembered between scans", () => {
+    const process = (root: string, pid: number, fds: Readonly<Record<string, string>>): void => {
+        mkdirSync(join(root, String(pid), "fd"), { recursive: true });
+        for (const [fd, inode] of Object.entries(fds)) {
+            symlinkSync(`socket:[${inode}]`, join(root, String(pid), "fd", fd));
+        }
+    };
+
+    test("a socket stands with its holder while the holder keeps it, and is looked for again once it lets go", async () => {
+        const root = procRoot([]);
+        process(root, 10, { "3": "1001" });
+        const holders = socketHolders(root);
+        expect(await holders(new Set(["1001"]))).toEqual(new Map([["1001", 10]]));
+        // An older process holding it now is not asked after: nothing walks while the last answer is still true.
+        process(root, 5, { "3": "1001" });
+        expect(await holders(new Set(["1001"]))).toEqual(new Map([["1001", 10]]));
+        // Its opener ended and a process it forked holds the socket on.
+        rmSync(join(root, "10"), { recursive: true });
+        expect(await holders(new Set(["1001"]))).toEqual(new Map([["1001", 5]]));
+    });
+
+    test("a socket nobody here holds is looked for again only after a while, and a new one at once", async () => {
+        const root = procRoot([]);
+        process(root, 10, { "3": "1001" });
+        let clock = 0;
+        const holders = socketHolders(root, () => clock);
+        expect(await holders(new Set(["9999"]))).toEqual(new Map());
+        process(root, 11, { "4": "9999" });
+        expect(await holders(new Set(["9999", "1001"]))).toEqual(new Map([["1001", 10]]));
+        clock = 30_000;
+        expect(await holders(new Set(["9999", "1001"]))).toEqual(new Map([["9999", 11], ["1001", 10]]));
+    });
+
+    test("a socket a fork shares is its opener's: the oldest process holding it", async () => {
+        const root = procRoot([]);
+        process(root, 200, { "7": "1001" });
+        process(root, 30, { "3": "1001" });
+        expect(await socketHolders(root)(new Set(["1001"]))).toEqual(new Map([["1001", 30]]));
+    });
 });
 
 describe("the scan, asked less", () => {
