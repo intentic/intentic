@@ -2,6 +2,7 @@
 import { Button, formatBytes, formatTimestamp, freshness, Icon, Notice, SectionHeader, ui, useUniformRows } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onMounted, ref } from "vue";
+import { clearForCardShadow } from "../cardShadow";
 import { dragWindow } from "../dragWindow";
 import {
     chosenOf,
@@ -40,13 +41,7 @@ const { card, framed = false } = defineProps<{
 const t = useT();
 const want = card.want;
 
-// On Linux the desktop draws no shadow under a window without a title bar: the window is transparent with room around
-// the card, which draws its own (close.rs `card_gutter`, the `p-6` below), as the quit card does.
-const ownShadow = framed && window.__INTENTIC_CARD_SHADOW__ === true;
-if (ownShadow) {
-    document.documentElement.style.background = `transparent`;
-    document.body.style.background = `transparent`;
-}
+const ownShadow = framed && clearForCardShadow();
 
 const listing = ref<PickerListing | undefined>(undefined);
 const places = ref<readonly PickerPlace[]>([]);

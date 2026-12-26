@@ -5,6 +5,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type Component, computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { initAnalytics } from "../analytics";
+import { clearForCardShadow } from "../cardShadow";
 import { desktopInfo } from "../desktop";
 import { onOsRun, OS_STATUS_EVENT, osStatusOf } from "../desktopOs";
 import { takeBarReading, undoDisplay } from "../device/intenticOs/settings";
@@ -62,12 +63,7 @@ watch(section, () => pane.value?.scrollTo({ top: 0 }), { flush: `post` });
 const NARROW_REM = 40;
 const narrow = useNarrow(card, NARROW_REM);
 
-// On Linux the window is transparent with room around the card for its shadow (close.rs `card_gutter`, the `p-6` below).
-const ownShadow = window.__INTENTIC_CARD_SHADOW__ === true;
-if (ownShadow) {
-    document.documentElement.style.background = `transparent`;
-    document.body.style.background = `transparent`;
-}
+const ownShadow = clearForCardShadow();
 
 const close = (): Promise<void> => getCurrentWindow().close();
 // Escape closes what is open over the window first: an open list and a field that has its own use for it stop the key

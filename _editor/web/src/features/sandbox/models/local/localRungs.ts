@@ -15,7 +15,7 @@ type Entry = Pick<CapabilitySummary, "status">;
 
 // A taken rung's state as a short word in a tag; the daemon's own sentence, where it has one worth reading, goes under
 // the facts (rungDetail).
-export const rungStatus = (entry: Entry): { variant: StatusVariant; label: string; icon?: IconName } => {
+const rungStatus = (entry: Entry): { variant: StatusVariant; label: string; icon?: IconName } => {
     const { state } = entry.status;
     if (state === `active`) {
         return { variant: `success`, label: t(`connect.localModelLane.ready`) };
@@ -28,7 +28,7 @@ export const rungStatus = (entry: Entry): { variant: StatusVariant; label: strin
 
 // A serving row's sentence ("<weights> · <window>") is already said by the rung's name and facts, so it gets no line.
 // Anything else the daemon says (a pending step, a failure) is read whole.
-export const rungDetail = (entry: Entry): { tone: `warning` | `danger` | `muted`; text: string } | undefined => {
+const rungDetail = (entry: Entry): { tone: `warning` | `danger` | `muted`; text: string } | undefined => {
     const { state, detail } = entry.status;
     if (detail === undefined || detail === `` || state === `active`) {
         return undefined;

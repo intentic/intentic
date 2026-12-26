@@ -73,8 +73,6 @@ export interface PickCard {
 declare global {
     interface Window {
         __INTENTIC_PICK__?: PickCard | null;
-        /** Linux: the window is transparent around the card, which draws its own shadow (as for the quit card). */
-        __INTENTIC_CARD_SHADOW__?: boolean;
     }
 }
 

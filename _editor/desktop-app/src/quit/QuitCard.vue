@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Checkbox, toneWash, ui, vAction } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, onUnmounted, ref } from "vue";
+import { clearForCardShadow } from "../cardShadow";
 import { dragWindow } from "../dragWindow";
 import { useFitToContent } from "../fitWindow";
 import { cardView, quitCardAnswer, readCard, type Choice } from "./quitCard";
@@ -19,13 +20,7 @@ const remember = ref(false);
 const content = ref<HTMLElement | undefined>(undefined);
 useFitToContent(content);
 
-// On Linux the desktop draws no shadow under a window without a title bar, so the app makes this window transparent with
-// room around the card (close.rs `card_gutter`, the `p-6` below) and the card draws its own. Windows draws one itself.
-const ownShadow = window.__INTENTIC_CARD_SHADOW__ === true;
-if (ownShadow) {
-    document.documentElement.style.background = `transparent`;
-    document.body.style.background = `transparent`;
-}
+const ownShadow = clearForCardShadow();
 
 // Escape, the card's own ×, or "Go back" means "I didn't mean to": nothing is remembered, and this window simply closes,
 // which the app hears as the quit taken back.
