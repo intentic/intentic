@@ -409,7 +409,7 @@ interface Reopening {
     readonly carried?: true;
 }
 
-const reopeningOf = async (event: ErrorFrame, context: FailureContext, queries: FailureQueries): Promise<Reopening> => {
+const refusedReopening = async (event: ErrorFrame, context: FailureContext, queries: FailureQueries): Promise<Reopening> => {
     if (context.limitReset !== undefined) {
         return { at: context.limitReset, said: true };
     }
@@ -429,6 +429,23 @@ const reopeningOf = async (event: ErrorFrame, context: FailureContext, queries: 
     }
     const standing = await queries.standingReopensAt({ provider, model: context.model, account });
     return standing === undefined ? { at: undefined, said: false } : { at: standing, said: false, carried: true };
+};
+
+/* A ROUTED TURN GOES AGAIN ON WHICHEVER ACCOUNT REOPENS FIRST, AND ITS REFUSAL NAMES ONE THAT NEED NOT BE IT. The gateway
+   asks a spent account or two and hands the loop the last one's words (translator-gateway.ts roundEnd), so on 2026-12-26 a
+   turn refused on two free ChatGPT accounts was said to reopen on 20 January, while the Team account beside them, not
+   asked because its window was known to be shut, reopened that evening. Where the gateway filed the refusal under the
+   account that gave it, the soonest any of the provider's accounts is back is the answer, where the records know one
+   sooner. Nothing is filed off it: that refusal is on file already. */
+const reopeningOf = async (event: ErrorFrame, context: FailureContext, queries: FailureQueries): Promise<Reopening> => {
+    const refused = await refusedReopening(event, context, queries);
+    const { provider, turn, door } = context;
+    const model = named(context.model);
+    if (refused.at === undefined || door === true || model === undefined || !routedTurn(provider, turn.harness) || queries.gatewayRefused?.(provider, model) !== "spent") {
+        return refused;
+    }
+    const soonest = await queries.reopensAt({ provider, model, account: undefined });
+    return soonest !== undefined && soonest * 1000 > context.now && soonest < refused.at ? { ...refused, at: soonest } : refused;
 };
 
 // A spent allowance: when it reopens, whether it is held, and the way on.

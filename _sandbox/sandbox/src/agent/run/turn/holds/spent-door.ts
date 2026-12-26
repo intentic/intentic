@@ -1,4 +1,5 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import type { ModelChoice } from "@intentic/sandbox-contract/models/model-pins";
 import type { Services } from "../../../../composition.js";
 import type { ConversationTurn, TurnInput } from "../../../../seams/turn-starter.js";
 import { opt } from "../../../../opt.js";
@@ -12,7 +13,8 @@ import { sendableAt } from "../../../../conversations/actor/limit-booking.js";
    conversation) onto a provider and model the records call spent, with a known reopening still ahead, is held there
    instead: no request goes out, nothing is filed against the provider (the records already say it), and the hold is the
    one a refusal would have left, booked for the reopening, its card and a parent's report saying so. A person's own
-   message and a person's press on a held turn always go: they may know what the records do not. */
+   message and a person's press on a held turn are never held on the records alone: they may know what those do not. Only
+   a reading taken as they sent it holds one (spent-reading.ts). */
 
 type ErrorFrame = Extract<AgentEvent, { kind: "error" }>;
 
@@ -41,10 +43,16 @@ export const HELD_AT_THE_DOOR =
     "The sandbox did not send this turn: its own records say the provider would refuse it, so it is held for when the allowance reopens rather than spent on a refusal.";
 
 /**
- * The refusal a sandbox-started turn is held on before anything is sent, or undefined to send it. Only a model the
- * records call spent on every account, with its reopening named and still ahead, is held: an unmeasured one may answer,
- * and one with no reopening would be held for a press that nothing tells anyone to make.
+ * What the records say of a model they call spent on every account `on` is judged over (its own alone where it names
+ * one), with its reopening named and still ahead; undefined for any other. An unmeasured one may answer, and one with no
+ * reopening would be held for a press that nothing tells anyone to make.
  */
+export const spentAhead = async (services: Services, on: ModelChoice, now: number = Date.now()): Promise<{ readonly reason: string; readonly reopensAt: number } | undefined> => {
+    const spent = await spentRung(services, on, now);
+    return spent?.reopensAt === undefined || sendableAt(spent.reopensAt) <= now ? undefined : { reason: spent.reason, reopensAt: spent.reopensAt };
+};
+
+/** The refusal a sandbox-started turn is held on before anything is sent (spentAhead), or undefined to send it. */
 export const spentDoor = async (
     services: Services,
     turn: Pick<ConversationTurn, "account" | "accountPicked" | "pick" | "resume" | "speaker" | "conversationId" | "model"> & { readonly agent: string },
@@ -53,8 +61,8 @@ export const spentDoor = async (
     if (!sandboxStarted(turn) || handPicked(turn)) {
         return undefined;
     }
-    const spent = await spentRung(services, { provider: turn.agent, model: turn.model ?? "" }, now);
-    if (spent?.reopensAt === undefined || sendableAt(spent.reopensAt) <= now) {
+    const spent = await spentAhead(services, { provider: turn.agent, model: turn.model ?? "" }, now);
+    if (spent === undefined) {
         return undefined;
     }
     services.logger.info(

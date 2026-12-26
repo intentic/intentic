@@ -237,6 +237,20 @@ describe("a routed turn after the translator gateway's verdict", () => {
         expect(plan.held).toMatchObject({ reason: "limit", reopensAt: 1_900_000_000 });
     });
 
+    /* 2026-12-26: refused on two free ChatGPT accounts, the turn said 20 January, while the Team account beside them, not
+       asked because its window was known to be shut, reopened that evening. */
+    test.each<[string, string, Answers, number]>([
+        ["the soonest any account is back", quota.message, { gateway: "spent", reopensAt: NOW_S + 4 * HOUR_S }, NOW_S + 4 * HOUR_S],
+        ["that over a time the last account's own words name", "You've hit your usage limit. Resets in 600h0m0s", { gateway: "spent", reopensAt: NOW_S + 4 * HOUR_S }, NOW_S + 4 * HOUR_S],
+        ["the refusal's own where the records know none sooner", quota.message, { gateway: "spent", reopensAt: 1_900_000_001 }, 1_900_000_000],
+        ["the refusal's own where the records' is past", quota.message, { gateway: "spent", reopensAt: NOW_S - 60 }, 1_900_000_000],
+        ["the refusal's own where the gateway filed nothing", quota.message, { reopensAt: NOW_S + 4 * HOUR_S }, 1_900_000_000],
+    ])("is held for %s", async (_case, message, answers, reopensAt) => {
+        const plan = await classify({ ...quota, message }, message === quota.message ? routed : { ...routed, limitReset: undefined }, answers);
+        expect(plan.held).toMatchObject({ reason: "limit", reopensAt });
+        expect(plan.frame.resetsAt).toBe(reopensAt);
+    });
+
     test("a throttle it handed back is an outage: nothing filed, held for the backoff rather than a reopening", async () => {
         const throttled: ErrorFrame = { ...limit, message: "Resource has been exhausted (e.g. check quota).", resetsAt: 1_800_000_150 };
         const plan = await classify(throttled, { ...routed, outage: { attempt: 0, retryAt: 1_800_000_030_400 } }, { gateway: "throttled" });

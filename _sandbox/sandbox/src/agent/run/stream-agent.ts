@@ -42,7 +42,7 @@ import type { AgentRequest, TurnBase, TurnHooks, TurnSpec } from "../providers/a
 import { composeWirePrompt } from "../prompt/turn-preamble.js";
 import { applyTrim, trimFrame, type TurnTrimState } from "../prompt/window/context-trim.js";
 import { promptDisclosure } from "../prompt/prompt-disclosure.js";
-import type { TurnBriefing } from "../prompt/turn-briefing.js";
+import { briefingOf, type TurnBriefing } from "../prompt/turn-briefing.js";
 import type { ConversationTurn, RoutedTurn } from "../../seams/turn-starter.js";
 import { liveRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { type AskServices, askDepsOf, toolGrantsOf } from "../../conversations/asks/ask-calls.js";
@@ -68,13 +68,15 @@ import { nameAgentTitle } from "../models/title-namer.js";
 import { announceRuntime, earlyStopOf, goesOut, onceSent, setOut } from "./turn/unsent/setting-out.js";
 import { sessionToResume, handoffOf, attachmentsOf } from "./turn/turn-preflight-input.js";
 import { trimDelivery, type ColdTrimBasis } from "./turn/cold-trim.js";
-import { carriedOffOf, keptHandoffOf, type Replaced, replaceHeld, withUnsentWords } from "./turn/holds/handoff-way.js";
+import { carriedOffOf, handoffWayOf, keptHandoffOf, type Replaced, replaceHeld, withUnsentWords } from "./turn/holds/handoff-way.js";
+import { heldAtTheDoor } from "./turn/holds/spent-door.js";
+import { spentBeforeSetup } from "./turn/holds/spent-reading.js";
 import { withProfileLoop } from "./decide/turn-loop.js";
 import { type Continuation, continuationInput, continuationOf, continuationTrim, type FreshContinuation, freshContinuationOf } from "./turn/holds/turn-continuation.js";
 import { planTurn, type TurnPlan, type TurnExperimentStamps } from "./turn/turn-plan.js";
 import { classifyFailure, type ErrorFrame, type FailureContext, type FailureQueries, remintFor } from "./frames/classify-failure.js";
 import { codedFailure, refusalFrame } from "./frames/error-frames.js";
-import { privacyTurnRefusal } from "../providers/adapter.js";
+import { armPlan, privacyTurnRefusal } from "../providers/adapter.js";
 import { type Attribution, decorateFrame, silentEnding, withSilentEnding } from "./frames/frame-decorators.js";
 import { fileFailureWrites, recordFrame, settleAnswered, turnActivity } from "./frames/frame-effects.js";
 import { recordQueries } from "./frames/failure-queries.js";
@@ -86,6 +88,7 @@ import { performSettlement } from "./settle/settle-turn.js";
 import { plannedOf, settleProvenTurn } from "./settle/turn-settlement.js";
 import {
     conversationIdentity,
+    heldBeforeOpening,
     mainTreePlacement,
     type Placement,
     placedTurn,
@@ -237,6 +240,30 @@ const placementOf = (
     );
 };
 
+// The placement of a turn that may be held before its workspace is set up: a spent allowance answers in seconds where the
+// setup takes a minute on a busy machine (holds/spent-reading.ts). As it came for a runner, which is this sandbox's only to
+// dispatch to; for an unprivileged domain, whose turn is placed in one or refused; and for a turn going on from a trimmed
+// copy of its session, which is cut from the hold it replaces as it is prepared, so one held before that would resume the
+// whole session instead.
+const heldFirst = (
+    services: Services,
+    input: RoutedTurn,
+    admission: AgentExecutionAdmission,
+    signal: AbortSignal | undefined,
+    runner: string | undefined,
+    placement: Placement,
+): Placement => {
+    const trims = (): boolean => handoffWayOf(input, services.conversations.state(input.conversationId)?.resume.held) === "trim";
+    if (runner !== undefined || admission.mode !== "root" || trims()) {
+        return placement;
+    }
+    return heldBeforeOpening(
+        placement,
+        () => spentBeforeSetup(services, input, signal),
+        (refusal) => runHeldTurn(services, input, admission, signal, refusal),
+    );
+};
+
 // The fleet-registry lifecycle around every turn: `conversationId` acquires the mutex and publishes frames, and where
 // the conversation is placed decides what runs around the turn's own body.
 async function* runConversationTurn(
@@ -310,10 +337,11 @@ async function* runConversationTurn(
     )).catch((error: unknown) => services.logger.warn({ err: error }, "agents: title naming failed"));
     // Read once above the placement, so every placement checkpoints under the same index.
     const snapshot: SnapshotTurn = { conversationId, index: await turnStartIndex(services, input) };
+    const placement = placementOf(services, input, admission, signal, steering, { id: conversationId, snapshot, runner, isolated, coldTrimBasis });
     const placed = placedTurn(
         services.conversations,
         conversationId,
-        placementOf(services, input, admission, signal, steering, { id: conversationId, snapshot, runner, isolated, coldTrimBasis }),
+        heldFirst(services, input, admission, signal, runner, placement),
         turnCloser(services, conversationId, steering, signal),
         input.unattended === true,
     );
@@ -666,6 +694,8 @@ interface PreparedTurn {
     readonly frames: TurnFrames;
     readonly carriedOff: boolean;
     readonly keptHandoff: HandoffOffer | undefined;
+    // Held before its workspace was set up: whatever tree it would have run in, it left nothing to snapshot there.
+    readonly unplaced?: true;
 }
 
 // Preflight, then the plan, then the notes the message grew and the checkpoint it can be rewound to; a refusal at any
@@ -860,13 +890,58 @@ async function* runTurn(
     }
 }
 
+// The body of a turn held before its workspace was set up (holds/spent-reading.ts): the refusal alone, through the frames,
+// the hold and the settlement a turn held at the door has (turn-plan.ts), so its card, its booking and its re-run are
+// theirs. It stands in the main checkout, which it neither reads nor writes. The session is the one the turn named, as
+// the last turn left it; one going on by a summary has left that session.
+async function* runHeldTurn(
+    services: Services,
+    input: RoutedTurn,
+    admission: AgentExecutionAdmission,
+    signal: AbortSignal | undefined,
+    refusal: ErrorFrame,
+): AsyncGenerator<AgentEvent> {
+    const cwd = services.workspace.root;
+    const executionScope = agentExecutionScope(services.agentExecution, admission);
+    try {
+        const execution = executionScope.acquire({ localCwd: cwd });
+        const replaced = replaceHeld(services, input);
+        const asked = await withProfileLoop(services, withUnsentWords(input, replaced.held));
+        const resumed = replaced.way === "summary" ? undefined : asked.sessionId;
+        const base = baseRequestOf(services, asked, { execution, history: [], cwd, isolation: undefined, signal, cliEnv: {}, resumed });
+        // The held loop sends nothing, so the container's credential (which spends nothing) is what it carries.
+        const armed = armPlan(heldAtTheDoor(refusal), { ...base, credential: { kind: "container" } });
+        const plan: PlannedTurn = { ...armed, briefing: briefingOf(undefined), experiments: {}, door: true };
+        yield* runPreparedTurn(
+            services,
+            asked,
+            signal,
+            undefined,
+            {
+                asked,
+                plan,
+                request: armed.request,
+                isolation: undefined,
+                effectiveCwd: cwd,
+                frames: createTurnFrames(cwd, resumed),
+                carriedOff: carriedOffOf(asked, replaced.held),
+                keptHandoff: keptHandoffOf(replaced),
+                unplaced: true,
+            },
+            { framed: () => {} },
+        );
+    } finally {
+        executionScope.dispose();
+    }
+}
+
 async function* runPreparedTurn(
     services: Services,
     input: RoutedTurn,
     signal: AbortSignal | undefined,
     worktree: WorktreeRun | undefined,
     prepared: PreparedTurn,
-    reach: ReachWatch,
+    reach: Pick<ReachWatch, "framed">,
 ): AsyncGenerator<AgentEvent> {
     const { plan, request, isolation, effectiveCwd, frames, carriedOff, keptHandoff } = prepared;
     assertAgentExecution(request.execution, request.spec);
@@ -936,7 +1011,7 @@ async function* runPreparedTurn(
         const settlement = await settleProvenTurn(services, {
             ...state,
             aborted: aborted(),
-            isolated: worktree !== undefined,
+            isolated: worktree !== undefined || prepared.unplaced === true,
             spawnedChild: spawned,
             isolation,
             ...plannedOf(plan),

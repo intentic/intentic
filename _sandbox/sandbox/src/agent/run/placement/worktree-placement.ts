@@ -19,6 +19,7 @@ import { carryGeneratedSkills } from "../../../conversations/worktrees/generated
 import type { Services } from "../../../composition.js";
 import { forkWorktreeBase } from "../../checkpoints/checkpoint-worktree.js";
 import type { TurnInput } from "../../../seams/turn-starter.js";
+import { placementClock } from "../turn/preflight-clock.js";
 import { type LandBooks, type LandingDeps, type LandingHooks, landTurn, settleLandBooks } from "../../../conversations/land/turn-landing.js";
 import { anchorIsolatedTurn, type Placement, worktreeFrame } from "./turn-placement.js";
 import { settleCheckout } from "./settle-checkouts.js";
@@ -353,11 +354,17 @@ export const worktreePlacement = (
     const reachOnce = sharedPass(() => turn.reach?.close((opened?.repos ?? []).map(({ repo }) => ({ repo, dir: deps.agentWorktrees.worktreeDir(conversationId, repo) }))));
     return {
         async *open () {
+            const clock = placementClock(conversationId);
             const entry = deps.agents.entry(conversationId);
             // A fork wanting the files as they were starts at the source's own commit, for comparability.
             const openingBase = input.worktreeBase ?? (await forkWorktreeBase(deps.turnCheckpoints, input.forkOf));
-            const compose = async (): Promise<ConversationWorktree> => steps.compose(openingBase, await turnTargets(deps, input, conversationId));
+            const compose = async (): Promise<ConversationWorktree> => {
+                const targets = await turnTargets(deps, input, conversationId);
+                clock.mark("targets");
+                return steps.compose(openingBase, targets);
+            };
             const worktree = await unlessStopped(turn.signal, composeWithChildDiskRoom(deps, conversationId, turn.signal, compose));
+            clock.mark("compose");
             const onto = new Map<string, string>();
             rebase = pinned ? rebase : rebaser(deps, conversationId, worktree, onto, books);
             // Reported per turn, not once at boot: it depends on how the container launched. A fenced checkout is
@@ -365,10 +372,15 @@ export const worktreePlacement = (
             const enforced = worktree.fence !== undefined ? await deps.turnIsolation.sandboxAvailable() : await deps.turnIsolation.available();
             const before = new Set((worktreeOf(entry)?.repos ?? []).map(({ repo }) => repo));
             await (before.size === 0 ? undefined : coverCheckpoints(deps, conversationId, worktree.repos.filter(({ repo }) => !before.has(repo))));
+            clock.mark("cover");
             await steps.versionMain(worktree.repos.map(({ repo }) => repo));
+            clock.mark("version-main");
             const synced = await unlessStopped(turn.signal, rebaseLeased());
+            clock.mark("rebase");
             await carrySkills(deps, conversationId, worktree.fence);
+            clock.mark("skills");
             opened = { repos: worktree.repos, refs: await snapshotRefs(deps.agentWorktrees, worktree.repos) };
+            clock.mark("refs");
             void turn.reach?.open();
             books.branch = worktree.branch;
             books.span = await Promise.all(
@@ -401,6 +413,8 @@ export const worktreePlacement = (
             yield worktreeFrame(worktree, onto, enforced, synced, "turn-open");
             // Recorded after the rebase: "before this message" means the branch the agent is about to read.
             yield* inGitCallerPart("turn.checkpoint", anchorIsolatedTurn(deps, conversationId, worktree.repos, turn.snapshot));
+            clock.mark("checkpoint");
+            clock.report(deps.logger);
             // A fresh checkout, the rebase and the anchor leave racy entries; settled, statuses stop re-reading them.
             settleAll(deps, conversationId, worktree.repos);
             // Only a question's picks or an approved plan resync, never a permission card, whose tool call was already

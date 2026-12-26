@@ -44,6 +44,35 @@ export interface Placement {
     readonly thrown: string;
 }
 
+/**
+ * A local placement whose turn may be held before anything is set up for it (holds/spent-reading.ts): `first` answers what
+ * it is held on, and `held` is its body then. Nothing was opened for a held one, so nothing of it lands; its close and
+ * its ending are the placement's own, which read as those of a workspace that never came up.
+ */
+export const heldBeforeOpening = <Refusal>(
+    inner: Placement,
+    first: () => AsyncGenerator<AgentEvent, Refusal | undefined>,
+    held: (refusal: Refusal) => AsyncIterable<AgentEvent>,
+): Placement => {
+    let opened = false;
+    return {
+        ...inner,
+        async *open() {
+            const refusal = yield* first();
+            if (refusal !== undefined) {
+                return held(refusal);
+            }
+            opened = true;
+            return yield* inner.open();
+        },
+        async *land(failed, wake) {
+            if (opened) {
+                yield* inner.land(failed, wake);
+            }
+        },
+    };
+};
+
 // A stop or a closed stream, which ends a turn without failing it.
 const isAbort = (error: unknown): boolean => typeof error === "object" && error !== null && (error as { name?: string }).name === "AbortError";
 
