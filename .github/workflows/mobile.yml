@@ -166,7 +166,9 @@ jobs:
           retention-days: 7
 
   ios:
-    runs-on: macos-15
+    # An Intel Mac, though the app is for ARM: this only compiles for the simulator, and GitHub is short of Apple-chip
+    # machines. It gave up on 39 of 127 of these jobs before they started (2026-12-01..26), which fails a whole nightly.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     defaults:
       run:
