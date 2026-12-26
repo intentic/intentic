@@ -10,7 +10,7 @@ import { activityLine, agentDisplayTitle, agentStatusMeta, subagentStatusMeta } 
 import { limited, onlyOwnerCanAnswer, turnWorking, watching } from "../../agent-status/agentStatus-standing";
 import { answeredAt } from "../../agent-status/answeredAt";
 import { subagentLive } from "../subagentRoster";
-import { modelLabelFor } from "../../providers/providerCatalog";
+import { apiKeyName, modelLabelFor } from "../../providers/providerCatalog";
 import { accountName } from "../../providers/accountName";
 import { clampEffort, effortsFor } from "../../providers/effortScale";
 import { inProcess, startingChild, subagentTitle, type TrayChild, waiting } from "./childFold";
@@ -96,8 +96,10 @@ export interface RunLook {
     readonly modelId: string;
     readonly effort: EffortLook | undefined;
     // Which connected account pays for it, by the name the reader gave it (the id itself where it is no longer connected
-    // here). A child may run on any account of its provider, and which one is spent is the reader's to know.
+    // here), or its API key provider's name. A child may run on any account of its provider, and which one is spent is
+    // the reader's to know.
     readonly account: string | undefined;
+    readonly accountIcon: "user" | "key";
 }
 
 export interface EffortLook {
@@ -117,12 +119,15 @@ export const runLook = (
     if (model === undefined || model === ``) {
         return undefined;
     }
+    const connectedAccount = accountName(provider, account);
+    const apiKey = connectedAccount === undefined ? apiKeyName(provider) : undefined;
     return {
         provider,
         model: modelLabelFor(provider, model),
         modelId: model,
         effort: effortLook(provider, model, effort, thinking),
-        account: accountName(provider, account),
+        account: connectedAccount ?? apiKey,
+        accountIcon: apiKey === undefined ? `user` : `key`,
     };
 };
 

@@ -12,7 +12,7 @@ import { shortModelLabel } from "../../models/providers/shortModelLabel";
 // (EffortMeter) so a child's tier reads the way the reader set their own. On a tray row it is a quiet run of text, the
 // lit rungs saying the tier with its word only the ladder's hover; a ladder-less provider's tier stays a word. On the
 // subagent bar, where the composer would say the same thing, it is drawn as the composer draws it: the provider's mark
-// and the model's name as its model pill has them, the ladder with its word beside it, and the account that pays.
+// and the model's name as its model pill has them, the ladder with its word beside it, and the account or API key that pays.
 
 const props = defineProps<{
     run: RunLook;
@@ -60,9 +60,9 @@ const rungs = computed(() =>
         <span
             v-if="run.account !== undefined"
             class="flex min-w-0 items-center gap-1.5 text-2xs text-subtle"
-            :aria-label="`${t(`shared.account`)}: ${run.account}`"
+            :aria-label="`${run.accountIcon === `key` ? t(`agents.accountChip.apiKey`) : t(`shared.account`)}: ${run.account}`"
         >
-            <Icon name="user" class="shrink-0 text-2xs" aria-hidden="true" />
+            <Icon :name="run.accountIcon" class="shrink-0 text-2xs" aria-hidden="true" />
             <span class="min-w-0 truncate" aria-hidden="true">{{ run.account }}</span>
         </span>
     </span>
