@@ -141,12 +141,16 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
             let before = app.state::<AppState>().roster();
             let was = before.account.as_ref().map(|account| account.email.clone());
             let roster = crate::project::roster_to_keep(&before, told);
+            let listed_before = before.clone();
             crate::project::roster_changed(app, before, roster.clone());
             app.state::<AppState>().remember_roster(roster.clone());
+            // A pinned sandbox the account lists for the first time here has its tab (browser/pinned.rs).
+            crate::browser::pinned::listed(app, &listed_before);
             let _ = tauri::Emitter::emit(app, "desktop://roster", &roster);
             // Signed out, nobody's sandboxes stand any way at all (presence.rs).
             if roster.account.is_none() {
                 crate::presence::heard(app, Vec::new());
+                crate::browser::pinned_apps::keep_only(app, &[]);
             }
             // Whose each folder's sandbox is follows who is signed in (local.rs).
             crate::local::holders_changed(app);
@@ -160,6 +164,10 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
         }
         // How each of those sandboxes stands, for the local windows' rails (presence.rs).
         Some(Link::Presence(told)) => crate::presence::heard(app, told),
+        // The apps in one the person pinned, for a new tab of Intentic Browser's (browser/pinned_apps.rs).
+        Some(Link::Apps { sandbox, list }) => {
+            crate::browser::pinned_apps::heard(app, &sandbox, list);
+        }
         // The workspace tab's mark, for the app's icon (badge.rs); its notifications, for the system's (notice.rs).
         Some(Link::Badge(args)) => crate::badge::show(app, args, source.window()),
         Some(Link::Notice(NoticeVerb::Show(args))) => {

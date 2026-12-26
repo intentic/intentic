@@ -102,14 +102,14 @@ fn open_by(app: &tauri::AppHandle, url: &str, door: Door) -> Result<(), String> 
         .map_err(|error| error.to_string())
 }
 
-/// sway's IPC for the system bar's panel (windows/os_panel.rs): a command list, Err unless sway ran all of it, and Err
-/// with no sway to ask.
+/// sway's IPC, for the app's windows that float over the places (browser/afloat.rs, windows/system_settings.rs): a command
+/// list, Err unless sway ran all of it, and Err with no sway to ask.
 #[cfg(target_os = "linux")]
 pub fn sway_command(command: &str) -> std::io::Result<()> {
     ipc::command(command)
 }
 
-/// sway's tree, every window in it, the scratchpad's included (windows/os_panel.rs).
+/// sway's tree, every window in it, the scratchpad's included (browser/afloat.rs).
 #[cfg(target_os = "linux")]
 pub fn sway_tree() -> std::io::Result<serde_json::Value> {
     ipc::request(ipc::GET_TREE, "")
@@ -151,11 +151,6 @@ pub fn open(app: &tauri::AppHandle, target: ShellTarget) {
         return;
     }
     match target {
-        // The bar's panels hang under Intentic OS's own system bar, which nothing draws anywhere else.
-        ShellTarget::Panel { panel, .. } => eprintln!(
-            "intentic: the system bar's {} panel opens on Intentic OS's screen only",
-            panel.word()
-        ),
         ShellTarget::Settings { section } if crate::windows::system_settings::here() => {
             crate::windows::system_settings::requested(app, section)
         }

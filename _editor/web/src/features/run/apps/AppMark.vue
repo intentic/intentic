@@ -6,6 +6,7 @@ import type { AppMark } from "@intentic/sandbox-contract/schemas/native-apps";
 import { basePx } from "@intentic/ui";
 import { type Brand, brandUrl, loadBrand } from "@intentic/ui/brand-mark";
 import { computed, ref, watch } from "vue";
+import { MARK_SHARE, markInk } from "./markInk";
 
 const {
     mark,
@@ -44,8 +45,7 @@ watch(
 );
 
 const letter = computed(() => name.trim().charAt(0).toLocaleUpperCase());
-// White on the colour, or near-black where the mark says white would not read.
-const ink = computed(() => (mark.dark === true ? `rgb(0 0 0 / 0.78)` : `#ffffff`));
+const ink = computed(() => markInk(mark));
 </script>
 
 <template>
@@ -63,8 +63,8 @@ const ink = computed(() => (mark.dark === true ? `rgb(0 0 0 / 0.78)` : `#ffffff`
             v-else-if="glyph !== undefined"
             class="absolute"
             :style="{
-                width: basePx(size * 0.56),
-                height: basePx(size * 0.56),
+                width: basePx(size * MARK_SHARE),
+                height: basePx(size * MARK_SHARE),
                 backgroundColor: ink,
                 WebkitMaskImage: glyph.mask,
                 WebkitMaskSize: `contain`,

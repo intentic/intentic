@@ -65,3 +65,24 @@ export const loadBrand = (url: string): Promise<Brand | undefined> => {
     brands.set(url, pending);
     return pending;
 };
+
+const MASK_OPEN = `url("data:image/svg+xml,`;
+
+/**
+ * A brand's mark on its tile as one picture, `share` of the tile across and in `ink` on `ground`: for whoever draws it where
+ * the CDN cannot be asked. Undefined for a document with no drawing in it.
+ */
+export const brandPicture = ({ mask }: Brand, ground: string, ink: string, share: number): string | undefined => {
+    const svg = decodeURIComponent(mask.slice(MASK_OPEN.length, -2));
+    const [, root = ``, drawing = ``] = /<svg([^>]*)>([\s\S]*)<\/svg>/iu.exec(svg) ?? [];
+    if (drawing === ``) {
+        return undefined;
+    }
+    const box = /viewBox="([\d\s.-]+)"/iu.exec(root)?.[1] ?? `0 0 24 24`;
+    const at = (100 - share * 100) / 2;
+    const size = share * 100;
+    const tile =
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="${ground}"/>` +
+        `<svg x="${at}" y="${at}" width="${size}" height="${size}" viewBox="${box}" fill="${ink}">${drawing.replace(/<title>[\s\S]*?<\/title>/giu, ``)}</svg></svg>`;
+    return `data:image/svg+xml,${encodeURIComponent(tile)}`;
+};

@@ -11,6 +11,7 @@ import type {
     LocalBrowserExtension,
     LocalBrowserPlace,
     LocalBrowserRoster,
+    LocalBrowserSandboxApp,
     LocalBrowserState,
     LocalBrowserBlocker,
     LocalBrowserDark,
@@ -19,7 +20,7 @@ import type {
     LocalBrowserTrouble,
 } from "@intentic/web/local-host";
 import { articleHtml, articlePicture } from "./devArticle";
-import { installDevOs } from "./devOs";
+import { installDevOs, osVerb } from "./devOs";
 import { type DevWindow, devWindow } from "./devOwnWindow";
 
 /* THE BROWSER STOOD IN FOR ON A DEV SERVER (src-tauri/src/browser.rs): its tabs kept here, and the page in front a frame laid
@@ -27,7 +28,7 @@ import { type DevWindow, devWindow } from "./devOwnWindow";
    to be framed is drawn as its address, and one at `crash.` dies once it has loaded, until it is reloaded. What is dropped
    opens under its name alone, one that starts with a trouble's (`locked.zip`) as if it had it.
    `?tabs` starts with a few open, a sandbox and an app of one among them; `?sandbox=<id>` on one, `?slow=<s>` to load;
-   `?own=tab|app|sandbox` is a window with one of them in it, taken out of a strip; `?os` is Intentic OS's screen. Any page but the front of its site is an article, and `?read` starts
+   `?own=tab|app|sandbox` is a window with one of them in it, taken out of a strip; `?os` is Intentic OS's screen (devOs.ts). Any page but the front of its site is an article, and `?read` starts
    on one read as a document; one at `thin.` has nothing in it to read. */
 
 let next = 1;
@@ -183,7 +184,19 @@ const steps = new Map<number, { readonly urls: string[]; at: number }>();
 const frame = document.createElement(`iframe`);
 frame.style.cssText = `position:fixed;border:0;z-index:2147483647;display:none;background:white`;
 
-// `?boxes=<n>` lists that many of the person's sandboxes, and `?signedOut` nobody's.
+// `?boxes=<n>` lists that many of the person's sandboxes, and `?signedOut` nobody's. The first is pinned (`?pins=box2,box3`
+// others, or none), and has `?apps=<n>` of these in it, as any other has once it is pinned.
+const APPS: readonly LocalBrowserSandboxApp[] = [
+    { key: `debian:gimp`, name: `GIMP`, mark: { slug: `gimp`, color: `#5c5543` } },
+    { key: `debian:libreoffice`, name: `LibreOffice`, mark: { slug: `libreoffice`, color: `#18a303` }, running: true },
+    { key: `debian:discord`, name: `Discord`, mark: { slug: `discord`, color: `#5865f2` }, running: true },
+    { key: `intentic.windows-apps:notepad-plus-plus`, name: `Notepad++`, mark: { slug: `notepadplusplus`, color: `#90e59a`, dark: true } },
+    { key: `debian:inkscape`, name: `Inkscape`, mark: { slug: `inkscape`, color: `#2b2b2b` } },
+    { key: `debian:audacity`, name: `Audacity`, mark: { slug: `audacity`, color: `#0000cc` } },
+    { key: `debian:vlc`, name: `VLC media player`, mark: { slug: `vlcmediaplayer`, color: `#ff8800` } },
+    { key: `debian:supertuxkart`, name: `SuperTuxKart`, mark: { color: `#d64545` } },
+];
+let pins: readonly string[] = query.get(`pins`)?.split(`,`) ?? [`box1`];
 const BOXES = [`Bright Harbor`, `Quiet Meadow`, `Tall Cedar`, `Warm Ember`, `Swift River`, `Pale Moon`, `Deep Lake`, `Low Tide`];
 const PRESENCES = [`working`, `awake`, `asleep`, `fault`, `asleep`] as const;
 const logoOf = (at: number): string =>
@@ -201,6 +214,7 @@ const roster = (): LocalBrowserRoster => ({
               ...(at === 0 ? { here: true } : {}),
               ...(at === 1 || at === 6 ? { needsYou: 2 } : {}),
               ...(PRESENCES[at % PRESENCES.length] === `working` ? { working: 3 } : {}),
+              ...(pins.includes(`box${at + 1}`) ? { pinned: true, apps: APPS.slice(0, Number(query.get(`apps`) ?? 5)) } : {}),
           })),
 });
 
@@ -467,7 +481,8 @@ const slow = new Set<number>();
 const goInto = (path: string): void => {
     const url = new URL(path, EDITOR);
     const sandbox = url.searchParams.get(`sandbox`) ?? /^\/s\/([^/]+)/u.exec(url.pathname)?.[1];
-    const there = state.tabs.find((tab) => tab.drawn === `editor` && tab.sandbox === sandbox);
+    const app = url.searchParams.get(`app`);
+    const there = state.tabs.find((tab) => tab.sandbox === sandbox && (app === null ? tab.drawn === `editor` : tab.url === url.href));
     if (there !== undefined && windows.has(there.id)) {
         raise(there.id);
         return;
@@ -482,6 +497,10 @@ const goInto = (path: string): void => {
     }
     raise(undefined);
     state = { ...state, active: id };
+    if (app !== null) {
+        put(id, { drawn: `app`, sandbox, url: url.href, title: url.searchParams.get(`name`) ?? app });
+        return;
+    }
     if (there === undefined) {
         put(id, { drawn: `editor`, ...(sandbox === undefined ? {} : { sandbox }), bar: sandbox === undefined ? [] : SANDBOX_BAR });
         if (query.has(`slow`)) {
@@ -508,6 +527,23 @@ const pressBar = (id: number, item: string): void => {
     } else if (item === `settings`) {
         arrive(id, `${EDITOR}/s/${tab.sandbox}/settings`);
     }
+};
+
+const pinTab = (id: number, pinned: boolean): void => {
+    put(id, { pinned });
+    state = { ...state, tabs: [...state.tabs.filter((tab) => tab.pinned === true), ...state.tabs.filter((tab) => tab.pinned !== true)] };
+};
+// A sandbox is pinned with or without a tab, and pinned it has one, behind what is in front.
+const pinSandbox = (sandbox: string, pinned: boolean): void => {
+    pins = [...pins.filter((id) => id !== sandbox), ...(pinned ? [sandbox] : [])];
+    const there = state.tabs.find((tab) => tab.drawn === `editor` && tab.sandbox === sandbox);
+    const id = there?.id ?? next++;
+    if (there === undefined && pinned) {
+        const url = `${EDITOR}/s/${sandbox}/agents`;
+        state = { ...state, tabs: [...state.tabs, { id, url, title: `Agents`, drawn: `editor`, sandbox, bar: SANDBOX_BAR, loading: false, back: false, forward: false }] };
+    }
+    pinTab(id, pinned);
+    void emit(`browser://roster`, roster());
 };
 
 const act = (asked: LocalBrowserAct): void => {
@@ -577,10 +613,17 @@ const act = (asked: LocalBrowserAct): void => {
             move(asked.id, asked.to);
             break;
         case `pin`: {
-            put(asked.id, { pinned: asked.pinned });
-            state = { ...state, tabs: [...state.tabs.filter((tab) => tab.pinned === true), ...state.tabs.filter((tab) => tab.pinned !== true)] };
+            const { drawn, sandbox } = state.tabs.find((tab) => tab.id === asked.id) ?? {};
+            if (drawn === `editor` && sandbox !== undefined) {
+                pinSandbox(sandbox, asked.pinned);
+            } else {
+                pinTab(asked.id, asked.pinned);
+            }
             break;
         }
+        case `pinSandbox`:
+            pinSandbox(asked.sandbox, asked.pinned);
+            break;
         case `back`:
         case `forward`:
             step(asked.id, asked.do === `back` ? -1 : 1);
@@ -798,6 +841,13 @@ const startWith = (): void => {
     if (asked !== null) {
         goInto(`/?sandbox=${asked}`);
     }
+    // On Intentic OS's screen a pinned one has its tab from the start.
+    if (query.has(`os`)) {
+        if (state.tabs.length === 0) {
+            open(undefined);
+        }
+        pins.forEach((id) => pinSandbox(id, true));
+    }
 };
 
 // What another window of the browser's would have open.
@@ -862,5 +912,5 @@ export const installDevBrowser = (): void => {
         installDevOs();
     }
     mockWindows(`browser-1`);
-    mockIPC((command, args) => browserVerb(command, args)?.(), { shouldMockEvents: true });
+    mockIPC((command, args) => (browserVerb(command, args) ?? osVerb(command, args))?.(), { shouldMockEvents: true });
 };

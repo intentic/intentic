@@ -1,7 +1,8 @@
 <!-- One app on a sandbox's desktop, or that whole desktop, with nothing of the sandbox around it (`/s/<sandbox>/floating/app`,
      workbench/browsers/appTab.ts): a tab of Intentic Browser's own strip, which its reader may have taken out into a window.
-     An installed app is opened by the tab itself, so it is there from the press on. It was opened to be used, so the first
-     press into the picture takes the desktop over. -->
+     An installed app is opened by the tab itself, so it is there from the press on; one whose window came up on the screen of
+     the computer the sandbox runs on has nothing to show here, and the tab goes. It was opened to be used, so the first press
+     into the picture takes the desktop over. -->
 <script setup lang="ts">
 import { Button, EmptyState } from "@intentic/ui";
 import { errorMessage } from "@intentic/base/errors";
@@ -25,7 +26,11 @@ const failed = ref<string>();
 const open = async (key: string): Promise<void> => {
     failed.value = undefined;
     try {
-        const { window } = await sandboxRpc.nativeApps.open({ key, ...(asked.where === undefined ? {} : { where: asked.where }) });
+        const { window, opens } = await sandboxRpc.nativeApps.open({ key, ...(asked.where === undefined ? {} : { where: asked.where }) });
+        if (opens !== `browsers`) {
+            closeOwnWindow();
+            return;
+        }
         opened.value = { window };
     } catch (error) {
         failed.value = errorMessage(error);

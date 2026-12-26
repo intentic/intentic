@@ -4,10 +4,11 @@
  * updates, Restart and Shut down). Everything else is a sandbox's, or the account's Settings.
  *
  * The page is the app's own bundle (index.html), which draws `src/systemSettings/SystemSettings.vue` when it is handed
- * `window.__INTENTIC_SYSTEM_SETTINGS__`: a card like the file picker's (picker_card.rs), over the app's window. Unlike the bar's panels (os_panel.rs) it stays when it loses the keyboard, since a setting is judged against what is
- * behind it, and closes on its × or Escape.
+ * `window.__INTENTIC_SYSTEM_SETTINGS__`: a card like the file picker's (picker_card.rs), over the app's window. Unlike the
+ * panels under the bar's signs (src/systemPanel) it stays when it loses the keyboard, since a setting is judged against what
+ * is behind it, and closes on its × or Escape.
  *
- * It opens at a section when one is named: a bar panel's way to everything else (os_panel.rs), a link of the page's
+ * It opens at a section when one is named: a link of the page's, which such a panel has at its foot
  * (`intentic://shell?open=settings&at=sound`, setup_link.rs), Super+I (shell/places.rs), This device's button
  * ([`system_settings_open`]). Up already, it comes to the front and goes to that section. Its commands are the
  * `os_*` ones, granted to it alone but for the bar panels' few (capabilities/system-settings.json). */
@@ -185,12 +186,7 @@ mod tests {
     /// The kiosk shell finds each window by its title.
     #[test]
     fn the_settings_are_never_titled_as_another_window() {
-        for other in [
-            crate::browser::NAME,
-            crate::frame::PLACE,
-            "Intentic panel",
-            "Link",
-        ] {
+        for other in [crate::browser::NAME, crate::frame::PLACE, "Link"] {
             assert_ne!(TITLE, other);
         }
     }

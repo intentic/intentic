@@ -260,8 +260,8 @@ export type IntenticOsPowerStatus = z.infer<typeof IntenticOsPowerStatusSchema>;
 
 // What the desktop app hands the pages on Intentic OS's screen as the DOM event `intentic-os-status` (its
 // shell/status.rs): the network, the sound and the battery as the system bar reads them, each null where its read failed,
-// and whether an OS update waits for the next restart. The bar (the web's shell/os/osShell.ts) and the bar's panels (the
-// desktop app's src/osPanel) read exactly this.
+// and whether an OS update waits for the next restart. The bar (the web's shell/os/osShell.ts) and the panels under
+// its signs (the desktop app's src/systemPanel) read exactly this.
 export const IntenticOsBarStatusSchema = z.object({
     network: IntenticOsNetworkStatusSchema.nullable(),
     sound: IntenticOsSoundStatusSchema.nullable(),
@@ -270,10 +270,11 @@ export const IntenticOsBarStatusSchema = z.object({
 });
 export type IntenticOsBarStatus = z.infer<typeof IntenticOsBarStatusSchema>;
 
-// The small panel a press on one of the bar's signs opens under it (2026-12-06), by the word the bar's link names it with
-// (`intentic://shell?panel=sound`, the app's setup_link.rs). The app draws it in a window of its own bundle
-// (windows/os_panel.rs), which it asks to draw one as `desktop://os-panel` with the bar's last reading, null to put it
-// away; and it tells the pages which one is up as the DOM event `intentic-os-panel`, so the bar lights its sign.
+// The small panel a press on one of the bar's signs opens under it (2026-12-06). The page of the bar draws it itself since
+// 2026-12-25 (the web's shell/os/OsSigns.vue). An app from before is asked for it by link (`intentic://shell?panel=sound`)
+// and draws it in a window of its own bundle, which it asks to draw one as `desktop://os-panel` with the bar's last reading,
+// null to put it away; and it tells the pages which one is up as the DOM event `intentic-os-panel`, so the bar lights its
+// sign.
 export const IntenticOsPanelSchema = z.enum(["network", "sound", "power", "update"]);
 export type IntenticOsPanel = z.infer<typeof IntenticOsPanelSchema>;
 export const IntenticOsPanelAskSchema = z.object({

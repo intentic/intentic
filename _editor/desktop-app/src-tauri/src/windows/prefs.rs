@@ -8,7 +8,8 @@ use std::sync::{LazyLock, Mutex};
 use tauri::{AppHandle, Manager};
 
 /* THE ACCOUNT'S PREFERENCES ON EVERY PAGE OF THE APP (2026-11-11). The workspace and This computer are two pages of one
-window, each its own origin with a storage of its own, and only the workspace's page reaches the account. Until this, a
+window, each its own origin with a storage of its own, and only the workspace's page reaches the account (or, in Intentic
+Browser's windows, the editor's in a tab: browser/editor.rs, whose word is the workspace's here). Until this, a
 local page kept whatever its own storage held, and every switch between a sandbox and This computer resized the rail
 (a comfortable rail and large text there, a compact rail and default text in the workspace).
 
@@ -16,7 +17,8 @@ The workspace says everything that follows the account whenever any of it change
 desktopPreferences.ts); kept here (`ui-prefs.json`), it is what every local page is handed before it paints (local.html)
 and is told as it changes. A choice made on a local page goes the other way: told to the workspace's page, which takes it
 as its own so the account keeps it, and handed to it when it is next built if it is not up. Until the workspace says that
-choice back, its own word on that preference waits, so a page that spoke before it heard is never taken over the choice. */
+choice back, its own word on that preference waits, so a page that spoke before it heard is never taken over the choice. The app
+makes such a choice itself for the sandboxes pinned to its strip (browser/pinned.rs, [`choose`]). */
 
 /// Preference key to the string a page stores for it, `None` for one nobody chose.
 pub type Values = BTreeMap<String, Option<String>>;
@@ -35,10 +37,10 @@ pub struct Carried {
 }
 
 /// The most preferences one link may carry, and the longest key and value: well past what any page sends, and a bound on
-/// what a link can make the app keep and hand every page.
+/// what a link can make the app keep and hand every page. A value is as long as the platform keeps, which a list needs.
 const MOST: usize = 32;
 const KEY_MAX: usize = 48;
-const VALUE_MAX: usize = 64;
+pub(crate) const VALUE_MAX: usize = 512;
 
 /// A preference's key as the pages name them: `ui-` and lowercase words. Pure.
 fn is_key(key: &str) -> bool {
@@ -51,7 +53,7 @@ fn is_key(key: &str) -> bool {
         })
 }
 
-/// A stored preference string: a short token (`comfortable`, `135`, `sanctum`, `pl`). Pure.
+/// A stored preference string: a short token (`comfortable`, `135`, `sanctum`, `pl`), or a few of them. Pure.
 fn is_value(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= VALUE_MAX
@@ -163,17 +165,42 @@ pub(crate) fn workspace_init_script(app: &AppHandle) -> String {
     with_held(app, |carried| init_script(carried.version, &carried.chosen))
 }
 
-/// A page saying its preferences (`do=prefs`): the workspace's whole set, or one choice made on a local page. Kept, and
-/// told to the pages that wear it: every local page but the one that spoke, and the workspace's for a local choice. Any
-/// other page (a floating panel of the workspace's, which its own page speaks for) is not heard.
+/// What is held for `key`; none for one nobody chose.
+pub(crate) fn value(app: &AppHandle, key: &str) -> Option<String> {
+    with_held(app, |carried| carried.values.get(key).cloned().flatten())
+}
+
+/// A page saying its preferences (`do=prefs`): the workspace's whole set, or one choice made on a local page. Any other page
+/// (a floating panel of the workspace's, which its own page speaks for) is not heard.
 pub(crate) fn heard(app: &AppHandle, from: &str, told: Values) {
-    let from_workspace = from == WORKSPACE;
-    if !from_workspace && !is_local_window(from) {
-        return;
+    let is_accounts = speaks_for_account(from);
+    if is_accounts || is_local_window(from) {
+        take(app, Some(from), told, is_accounts);
     }
+}
+
+/// A choice made in the app itself, no page of it.
+pub(crate) fn choose(app: &AppHandle, key: &str, value: String) {
+    take(
+        app,
+        None,
+        Values::from([(key.to_string(), Some(value))]),
+        false,
+    );
+}
+
+/// Whether page `label` is the hosted editor signed in as the account is: the workspace, or a tab of Intentic Browser's.
+fn speaks_for_account(label: &str) -> bool {
+    label == WORKSPACE || crate::browser::editor::is(label)
+}
+
+/// `told` kept, and told to the pages that wear it: every local page but the one that spoke, and the account's for a local
+/// choice.
+fn take(app: &AppHandle, from: Option<&str>, told: Values, is_accounts: bool) {
+    let was = value(app, crate::browser::pinned::KEY);
     let (version, changed) = with_held(app, |carried| {
         let before = carried.clone();
-        let changed = hear(carried, told, from_workspace, now_ms());
+        let changed = hear(carried, told, is_accounts, now_ms());
         if *carried != before {
             if let Some(path) = file(app) {
                 write_json(&path, carried);
@@ -188,10 +215,18 @@ pub(crate) fn heard(app: &AppHandle, from: &str, told: Values) {
     for page in app.webviews().into_values() {
         let label = page.label();
         let local = is_local_window(label) || crate::browser::documents::is(label);
-        let wears = label != from && (local || (label == WORKSPACE && !from_workspace));
+        let wears = Some(label) != from && (local || (label == WORKSPACE && !is_accounts));
         if wears {
             let _ = page.eval(&script);
         }
+    }
+    if !is_accounts {
+        for page in crate::browser::editor::pages_up(app) {
+            page.eval(&script);
+        }
+    }
+    if let Some(is) = changed.get(crate::browser::pinned::KEY) {
+        crate::browser::pinned::changed(app, was.as_deref(), is.as_deref());
     }
 }
 

@@ -25,7 +25,7 @@ import type {
 import { ACCOUNT, PLAN, TOKENS } from "./devAccount";
 import { agentsVerb } from "./devAgents";
 import { browserVerb } from "./devBrowser";
-import { installDevOs } from "./devOs";
+import { installDevOs, osVerb } from "./devOs";
 import { followCopy } from "./devCopy";
 import { foundAt } from "./devFound";
 import { keyringVerb } from "./devKeyring";
@@ -651,7 +651,7 @@ const answer = (machine: Machine, command: string, args: InvokeArgs | undefined)
         };
         return null;
     }
-    const live = browserVerb(command, args) ?? terminalVerb(command, args);
+    const live = browserVerb(command, args) ?? osVerb(command, args) ?? terminalVerb(command, args);
     if (live !== undefined) {
         return live() as Answer;
     }

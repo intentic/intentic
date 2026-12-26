@@ -5,7 +5,7 @@ import { useT } from "@intentic/ui/i18n";
 import type { LevelWords } from "./levelWords";
 import { type Level, wheelVolumeOf } from "./soundCard";
 
-// ONE LEVEL'S CONTROLS, the speaker's in the bar's sound panel (SoundCard.vue) and both the speaker's and the
+// ONE LEVEL'S CONTROLS, the speaker's in the bar's sound panel (systemPanel/SoundPanel.vue) and both the speaker's and the
 // microphone's in System settings (systemSettings/SoundPane.vue): how loud, on or off, and which speaker or microphone. The
 // slider shows where it was left while the change is on its way; the wheel over it moves it too. The places are a list to
 // press, not a drop-down: there are two or three, and switching is one press.
@@ -36,7 +36,7 @@ const slid = (event: Event): void => {
         <div class="flex items-center gap-3">
             <button
                 type="button"
-                :class="ui.iconButton({ size: `md`, on: level.muted })"
+                :class="ui.iconButton({ size: `md`, on: level.muted }, `-ms-1.5`)"
                 :aria-pressed="level.muted"
                 :aria-label="level.muted ? words.unmute : words.mute"
                 @click="emit(`muted`, !level.muted)"
@@ -52,7 +52,8 @@ const slid = (event: Event): void => {
                 data-panel-focus
                 :aria-label="words.volume"
                 :aria-valuetext="level.muted ? t(`desktop.os.sound.muted`) : t(`desktop.os.sound.percent`, { percent: level.volume })"
-                class="min-w-0 flex-1 cursor-pointer accent-primary-600"
+                class="ui-range min-w-0 flex-1"
+                :style="{ '--ui-range-fill': `${level.volume}%` }"
                 :class="level.muted && `opacity-50`"
                 @input="slid"
                 @wheel.prevent="(event) => emit(`volume`, wheelVolumeOf(level.volume, event.deltaY))"
@@ -63,8 +64,8 @@ const slid = (event: Event): void => {
         </div>
 
         <!-- WHERE: only where there is more than one place; the one in use is checked. -->
-        <div v-if="places.length > 1" class="flex flex-col gap-0.5" role="radiogroup" :aria-label="words.places">
-            <p class="pb-1 text-2xs text-subtle">{{ words.places }}</p>
+        <div v-if="places.length > 1" class="-mx-2 flex flex-col gap-0.5" role="radiogroup" :aria-label="words.places">
+            <p class="px-2 pb-1 text-2xs text-subtle">{{ words.places }}</p>
             <button
                 v-for="place in places"
                 :key="place.id"

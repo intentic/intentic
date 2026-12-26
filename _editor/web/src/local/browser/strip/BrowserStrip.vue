@@ -4,7 +4,7 @@
      shows. Any of them can be in a window of its own instead (ownWindows.ts), and then its place on the strip stays.
      It is the window's title bar where the browser is all there is in it (controlsReserve.ts), and ON INTENTIC OS THE BAR OF
      THE WHOLE SCREEN: there the browser is what the computer starts with, and This computer, the one place that is no page
-     of it (ThisComputer.vue), draws the same strip over itself (ComputerStrip.vue). The app does what is asked here in the
+     of it (ThisComputer.vue, at the right end), draws the same strip over itself (ComputerStrip.vue). The app does what is asked here in the
      browser's window whichever of the two is on the screen (its browser/screen.rs).
      (2026-12-25, the owner: "stop showing all sandboxes person has on tabs"; until then every one stood at its left end.) -->
 <script setup lang="ts">
@@ -31,7 +31,6 @@ import { closedOf, nativeTabOf, pageOf, placeOnStrip, stripTabOf } from "../loca
 import { sandboxSettingsPath } from "../sandboxPaths";
 import { stripCarrier, useDocking } from "./ownWindows";
 import StripEnd from "./StripEnd.vue";
-import ThisComputer from "./ThisComputer.vue";
 
 const { host, state, roster, computer, sandboxes } = defineProps<{
     host: LocalBrowserHost;
@@ -94,6 +93,12 @@ const onTab = (verb: `select` | `close`, tab: StripTab): void => {
     } else {
         act({ do: verb === `select` ? `raiseNative` : `closeNative`, window });
     }
+};
+
+// From This computer back to the tab that was in front, or a new one where the browser has none.
+const toBrowser = (): void => {
+    const last = state?.active ?? undefined;
+    act(last === undefined ? { do: `open` } : { do: `select`, id: last });
 };
 
 /* OFF THE STRIP AND BACK: a tab dragged off it, and a window of one's own dragged back over it. */
@@ -169,7 +174,6 @@ const menuOf = (tab: StripTab): MenuItem[] => {
         class="@container relative flex h-(--bar-height) shrink-0 items-end bg-canvas pt-1"
         :class="docking === undefined ? `` : `pointer-events-none`"
     >
-        <ThisComputer v-if="isBar" :front="computer === true" />
         <LiveTabStrip
             ref="tabStrip"
             class="min-h-8 min-w-0 flex-1"
@@ -186,7 +190,15 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             @move="(tab, to) => act({ do: `move`, id: idOf(tab), to: placeOf(tab.id, to) })"
             @put-back="(tab) => act({ do: `putBack`, id: idOf(tab) })"
         />
-        <StripEnd :roster="roster" :bar="isBar" @go="(path) => act({ do: `sandbox`, path })" @passwords="host.openPasswords(`kept`)">
+        <StripEnd
+            :roster="roster"
+            :bar="isBar"
+            :computer="computer === true"
+            :panel="host.systemPanel"
+            @go="(path) => act({ do: `sandbox`, path })"
+            @passwords="host.openPasswords(`kept`)"
+            @leave-computer="toBrowser"
+        >
             <slot />
         </StripEnd>
         <SendToSandbox v-if="sending" :host="host" :sandbox="sending.sandbox" :tab="sending.tab" @done="sending = undefined" />

@@ -1,6 +1,8 @@
 import type { BookmarkNode } from "@intentic/sandbox-contract/schemas/bookmarks";
 import type { BrowserPermission, PermissionSetting } from "@intentic/sandbox-contract/schemas/browser-tools";
 import type { BrowsingForget, BrowsingHistory } from "@intentic/sandbox-contract/schemas/browsing";
+import type { AppMark } from "@intentic/sandbox-contract/schemas/native-apps";
+import type { Component } from "vue";
 import type { SandboxPresence } from "../../../client/sandbox/wake/sandboxPresence";
 
 /* INTENTIC BROWSER, AS THE APP KEEPS IT (2026-12-22, its src-tauri/src/browser.rs): the tabs
@@ -285,6 +287,8 @@ export type LocalBrowserAct =
     | { readonly do: `navigate`; readonly id: number; readonly url: string }
     | { readonly do: `move`; readonly id: number; readonly to: number }
     | { readonly do: `pin`; readonly id: number; readonly pinned: boolean }
+    /** The same of one of the person's sandboxes, open here or not. */
+    | { readonly do: `pinSandbox`; readonly sandbox: string; readonly pinned: boolean }
     | { readonly do: `reopen`; readonly id?: number }
     /** Its page read as a document, or seen as it is. */
     | { readonly do: `read`; readonly id: number; readonly on: boolean }
@@ -314,6 +318,19 @@ export interface LocalBrowserListed {
     readonly working?: number;
     /** It runs on this computer, so what is opened of it is drawn here and not sent over the network. */
     readonly here?: boolean;
+    /** The person's choice, on every computer they sign in on: its tab leads the strip, and a new tab has its apps. */
+    readonly pinned?: boolean;
+    readonly apps?: readonly LocalBrowserSandboxApp[];
+}
+
+/** A program installed in a pinned sandbox, as a new tab draws and opens it. */
+export interface LocalBrowserSandboxApp {
+    readonly key: string;
+    readonly name: string;
+    readonly mark: AppMark;
+    readonly running?: boolean;
+    /** Which of its sandbox's screens it opens on, where the sandbox is not to pick (AppOpenSchema). */
+    readonly where?: `desktop` | `screen`;
 }
 
 /** Who is signed in to Intentic on this computer. */
@@ -370,6 +387,9 @@ export interface LocalBrowserHost {
     /** This page lies on the web page wherever something of it hangs there, and is seen through where it draws nothing:
      *  under a dialog the page itself is seen, and not its picture. */
     readonly seesThrough?: boolean;
+    /** What opens under a sign of the system's bar on Intentic OS's screen (shell/os/OsSigns.vue): handed the sign's `panel`
+     *  and the machine's `status`, it says `close` once it is done with. Who hosts this page has the way to the settings. */
+    readonly systemPanel?: Component;
     state(): Promise<LocalBrowserState>;
     onState(listener: (state: LocalBrowserState) => void): () => void;
     onWanted(listener: (what: LocalBrowserWanted) => void): () => void;

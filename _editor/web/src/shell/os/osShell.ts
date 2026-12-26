@@ -23,8 +23,8 @@ import { desktopApp, openDesktopLink } from "../../app/environments/desktop";
 // left, the day in the middle, this computer's state and the account on the right; the rail under it, one frame with the
 // bar, holds the own apps of the place gone into, and the desktop has none.
 // The app pushes the machine's state as the `intentic-os-status` event (its shell/status.rs), and takes the presses back as
-// `intentic://shell` links: to a sandbox, to This computer, and a sign's small panel under it, which the app draws in a
-// window of its own (its windows/os_panel.rs), since this page can run no setting itself.
+// `intentic://shell` links: to a sandbox, and to This computer. A sign's small panel the strip's page draws itself
+// (OsSigns.vue); the bar's page can run no setting, and that app draws one in a window of its own at a link.
 
 /** Whether this page is Intentic OS's screen. False in a browser, in the app on Windows, and in an app from before. */
 export const osShell = (): boolean => desktopApp()?.osShell === true;
@@ -188,9 +188,10 @@ export const openSandboxSpace = (id: string, at?: SandboxSpot): void => {
 };
 
 /* A SIGN'S PANEL (2026-12-06, the owner: the network or the sound "should not open a full-screen view", a neat overlay
-   instead): what the sign says, changed under it in a small panel the app draws (its windows/os_panel.rs, the desktop
-   app's src/osPanel), put away by Escape, a press elsewhere or the same sign again. The app is told where the sign is,
-   in this page's pixels, which on this screen are the screen's: its centre, the bar's foot, and how wide the page is. */
+   instead): what the sign says, changed under it in a small panel, put away by Escape, a press elsewhere or the same sign
+   again. AN APP FROM BEFORE 2026-12-25 draws it, in a window of its own over the page, and is told where the sign is, in
+   this page's pixels, which on this screen are the screen's: its centre, the bar's foot, and how wide the page is. A later
+   one is asked for none: it hands the strip what a panel holds (OsSigns.vue `panel`). */
 
 /** Whether the app opens a sign's panel (`osPanels`): one from before refuses the link, and the sign opens This computer. */
 export const opensPanels = (): boolean => desktopApp()?.osPanels === true;
@@ -214,7 +215,7 @@ export const osPanelLink = (panel: IntenticOsPanel, anchor: PanelAnchor): string
 /** Open a sign's panel under it, or put it away when it is the one up. */
 export const openOsPanel = (panel: IntenticOsPanel, anchor: PanelAnchor): void => openDesktopLink(osPanelLink(panel, anchor));
 
-// The DOM event the app tells the page by which panel is up (windows/os_panel.rs), so the bar lights its sign.
+// The DOM event the app tells the page by which panel is up, so the bar lights its sign.
 const OS_PANEL_EVENT = `intentic-os-panel`;
 
 /** The sign whose panel is up, as the app last said, null for none, for as long as the calling scope lives. */

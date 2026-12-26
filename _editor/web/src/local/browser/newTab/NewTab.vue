@@ -1,5 +1,6 @@
-<!-- A NEW TAB: the wallpaper, and on it what the person can open. Their sandboxes first, every one of them, since the strip
-     shows only what is open: pressed, one takes this tab. Under them the sites this browser goes to most. The address bar
+<!-- A NEW TAB: the wallpaper, and on it what the person can open. First the apps of the sandbox they pinned, then their
+     sandboxes, every one of them, since the strip shows only what is open: pressed, one takes this tab. Under them the sites
+     this browser goes to most. The address bar
      above has the keyboard, and finds the same sandboxes by name. The picture is the one Intentic OS's screen and This
      computer have (skins/wallpapers.css `.os-desktop`), so a new tab there is the desktop itself. -->
 <script setup lang="ts">
@@ -14,6 +15,7 @@ import { useSiteIcon } from "../../../features/browsers/siteInfo/siteIcons";
 import { ADD_SANDBOX_PATH } from "../../../models/sandbox/addSandbox";
 import { frequentSites } from "../localTabs";
 import { SIGN_IN_PATH, sandboxPath } from "../sandboxPaths";
+import PinnedApps from "./PinnedApps.vue";
 import SandboxTile from "./SandboxTile.vue";
 
 const { roster } = defineProps<{
@@ -22,8 +24,10 @@ const { roster } = defineProps<{
 }>();
 const emit = defineEmits<{
     open: [url: string, newTab: boolean];
-    /** A page of the editor's: a sandbox, the way to another, or the sign-in. */
+    /** A page of the editor's: a sandbox, an app in one, the way to another, or the sign-in. */
     go: [path: string];
+    /** A sandbox at the strip's start on every computer the person signs in on, or no longer. */
+    pin: [sandbox: string, on: boolean];
 }>();
 
 const t = useT();
@@ -32,6 +36,7 @@ const { history, refresh } = useBrowsingHistory(ref(OWN_BROWSING_PROFILE));
 onMounted(() => void refresh());
 const sites = computed(() => frequentSites(history.value.entries));
 const boxes = computed(() => roster?.sandboxes ?? []);
+const withApps = computed(() => boxes.value.filter((box) => box.pinned === true && (box.apps ?? []).length > 0));
 // Rows as even as they can be, so none is left with one of them: 8 stand as 4 and 4, not as 7 and 1.
 const MOST_IN_A_ROW = 7;
 const TILE_REM = 7.5;
@@ -44,6 +49,7 @@ const width = computed(() => {
 <template>
     <div class="os-desktop new-tab absolute inset-0 overflow-y-auto">
         <div class="mx-auto flex min-h-full w-full max-w-4xl flex-col justify-center gap-10 px-6 py-10">
+            <PinnedApps v-for="box in withApps" :key="box.id" :box="box" @go="(path) => emit(`go`, path)" />
             <section v-if="roster" class="flex flex-col items-center gap-4" :aria-label="t(`shared.sandboxes`)">
                 <template v-if="boxes.length > 0">
                     <div class="flex max-w-full flex-wrap justify-center gap-y-3" :style="{ width }">
@@ -53,7 +59,8 @@ const width = computed(() => {
                             class="mx-1"
                             :box="box"
                             :index="index"
-                            @click="emit(`go`, sandboxPath(box.id))"
+                            @open="emit(`go`, sandboxPath(box.id))"
+                            @pin="(on) => emit(`pin`, box.id, on)"
                         />
                     </div>
                     <Button size="small" tier="boring" :label="t(`sandbox.words.addSandbox`)" @click="emit(`go`, ADD_SANDBOX_PATH)">

@@ -45,7 +45,8 @@ import { installNavigation } from "../workbench/navigation/navigation";
 import { HOME_PATH, rootLanding, sandboxLanding } from "../lib/routes/firstScreens";
 import { embedded } from "../app/environments/nativeApp";
 import { activeSandboxId } from "../app/storage/activeSandbox";
-import { here, linkOf, page, routeSandbox, screenWindowPath } from "../lib/routes/links";
+import { here, linkOf, page, routeSandbox } from "../lib/routes/links";
+import { screenWindowPath } from "../lib/routes/windowPaths";
 import { activeConversation, pageRoutes } from "./pageRoutes";
 import { legacyFloatingRoutes, legacyRoutes } from "./legacyRoutes";
 

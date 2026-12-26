@@ -723,69 +723,10 @@ pub enum ShellTarget {
     Settings {
         section: Option<SettingsSection>,
     },
-    /// One of the system bar's sign's own small panels, opened under the sign (`panel=sound&x=…&y=…&w=…`,
-    /// windows/os_panel.rs), or closed when it is the one up. Kiosk mode only: anywhere else nothing draws that bar.
-    Panel {
-        panel: OsPanel,
-        anchor: PanelAnchor,
-    },
     Sandbox {
         id: String,
         at: SandboxAt,
     },
-}
-
-/// The system bar's panels, one per sign on its right (the web's shell/os/OsBar.vue).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum OsPanel {
-    Network,
-    Sound,
-    /// The battery, and the restart.
-    Power,
-    /// The OS update waiting.
-    Update,
-}
-
-impl OsPanel {
-    fn of(word: &str) -> Option<OsPanel> {
-        match word {
-            "network" => Some(OsPanel::Network),
-            "sound" => Some(OsPanel::Sound),
-            "power" => Some(OsPanel::Power),
-            "update" => Some(OsPanel::Update),
-            _ => None,
-        }
-    }
-
-    pub fn word(self) -> &'static str {
-        match self {
-            OsPanel::Network => "network",
-            OsPanel::Sound => "sound",
-            OsPanel::Power => "power",
-            OsPanel::Update => "update",
-        }
-    }
-}
-
-/// Where a panel hangs, in the page's CSS pixels, which are the screen's own (the page fills it, at no zoom): `x` the
-/// pressed sign's middle, `y` the bar's bottom edge, `width` the page's.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PanelAnchor {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-}
-
-/// The most a panel's coordinate may be: past any screen, so a number past it is not a place on one.
-const MOST_PIXELS: f64 = 20_000.0;
-
-/// One of a panel link's coordinates: a number of pixels, finite, not negative, and on a screen. Pure.
-fn pixels(value: &str) -> Option<f64> {
-    value
-        .parse::<f64>()
-        .ok()
-        .filter(|number| number.is_finite() && (0.0..=MOST_PIXELS).contains(number))
 }
 
 /// One section of the system settings (windows/system_settings.rs), by the word the contract names it with
@@ -918,18 +859,7 @@ fn shell_query(url: &url::Url) -> Option<Vec<(String, String)>> {
     if pairs.iter().enumerate().any(|(i, (key, _))| {
         !matches!(
             key.as_str(),
-            "open"
-                | "id"
-                | "at"
-                | "app"
-                | "view"
-                | "page"
-                | "status"
-                | "card"
-                | "panel"
-                | "x"
-                | "y"
-                | "w"
+            "open" | "id" | "at" | "app" | "view" | "page" | "status" | "card"
         ) || pairs[..i].iter().any(|(seen, _)| seen == key)
     }) {
         return None;
@@ -953,20 +883,6 @@ fn shell_target(url: &url::Url) -> Option<ShellTarget> {
             .find(|(name, _)| name == key)
             .map(|(_, value)| value.as_str())
     };
-    // A panel is its four and nothing else: never beside an `open=`, which goes somewhere instead.
-    if let Some(word) = get("panel") {
-        if pairs.len() != 4 {
-            return None;
-        }
-        return Some(ShellTarget::Panel {
-            panel: OsPanel::of(word)?,
-            anchor: PanelAnchor {
-                x: pixels(get("x")?)?,
-                y: pixels(get("y")?)?,
-                width: pixels(get("w")?)?,
-            },
-        });
-    }
     match get("open") {
         Some("device") => match (pairs.len(), get("card")) {
             (1, None) => Some(ShellTarget::Device),
@@ -1068,9 +984,15 @@ pub enum Link {
     /// (state.rs `remember_roster`). App-window only: a link from anywhere else could fill them with what it chose.
     Roster(Roster),
     /// `intentic://presence?list=<JSON>`: how each of those sandboxes stands (awake, working, asleep, waiting for the
-    /// reader), sent whenever that changes, for the local windows' rails (presence.rs). The workspace's own page and no
-    /// other: it is the one that reads them.
+    /// reader), sent whenever that changes, for the local windows' rails (presence.rs). The pages that read them and no
+    /// other ([`reads_sandboxes`]).
     Presence(Vec<crate::presence::Presence>),
+    /// `intentic://apps?sandbox=<id>&list=<JSON>`: the apps in a sandbox the person pinned, and which of them run, sent
+    /// whenever that changes, for a new tab of Intentic Browser's (browser/pinned_apps.rs). The same pages' to say.
+    Apps {
+        sandbox: String,
+        list: Vec<crate::browser::pinned_apps::Installed>,
+    },
     /// See [`BadgeArgs`]: what the workspace's tab says, for the app's icon.
     Badge(BadgeArgs),
     /// See [`NoticeVerb`]: the system's notifications, put up for the workspace while the reader is elsewhere.
@@ -1169,6 +1091,13 @@ fn from_workspace(source: Source) -> bool {
             window: crate::windows::WORKSPACE
         }
     )
+}
+
+/// A page that can ask a sandbox how it stands and what is in it: the workspace's, and a tab's of Intentic Browser's, which is
+/// the only one there is on Intentic OS (shown.rs `reads` picks which of them does).
+fn reads_sandboxes(source: Source) -> bool {
+    from_workspace(source)
+        || matches!(source, Source::App { window } if crate::browser::editor::is(window))
 }
 
 impl ProcessLink {
@@ -1295,17 +1224,15 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             roster_of(&get("list")?, get("account").as_deref()).map(Link::Roster)
         }
         "roster" => None,
-        "presence"
-            if matches!(
-                source,
-                Source::App {
-                    window: crate::windows::WORKSPACE
-                }
-            ) =>
-        {
+        "presence" if reads_sandboxes(source) => {
             crate::presence::list_of(&get("list")?).map(Link::Presence)
         }
         "presence" => None,
+        "apps" if reads_sandboxes(source) => Some(Link::Apps {
+            sandbox: get("sandbox").filter(|id| is_sandbox_id(id))?,
+            list: crate::browser::pinned_apps::list_of(&get("list")?)?,
+        }),
+        "apps" => None,
         "badge" if source.is_app() || source.is_home() => badge_of(get).map(Link::Badge),
         "badge" => None,
         // The workspace's own page and no other: a floating panel is the same page, and has no ears (wake.rs).
@@ -1754,85 +1681,6 @@ mod tests {
         );
     }
 
-    /// A sign's panel, under the sign: its word and where it hangs, each once, in pixels on a screen, and nothing else.
-    #[test]
-    fn a_panel_link_names_its_panel_and_where_it_hangs_and_nothing_else() {
-        let panel = |link: &str| match parse_link(link, Source::External) {
-            Some(Link::Shell(ShellTarget::Panel { panel, anchor })) => Some((panel, anchor)),
-            _ => None,
-        };
-        assert_eq!(
-            panel("intentic://shell?panel=sound&x=1712.5&y=36&w=1920"),
-            Some((
-                OsPanel::Sound,
-                PanelAnchor {
-                    x: 1712.5,
-                    y: 36.0,
-                    width: 1920.0
-                }
-            ))
-        );
-        for (word, named) in [
-            ("network", OsPanel::Network),
-            ("sound", OsPanel::Sound),
-            ("power", OsPanel::Power),
-            ("update", OsPanel::Update),
-        ] {
-            let link = format!("intentic://shell?w=1280&y=0&x=0&panel={word}");
-            assert_eq!(panel(&link).map(|(panel, _)| panel), Some(named), "{link}");
-            assert_eq!(named.word(), word);
-        }
-        assert_eq!(
-            panel("intentic://shell?panel=power&x=20000&y=20000&w=20000").map(|(_, at)| at),
-            Some(PanelAnchor {
-                x: 20000.0,
-                y: 20000.0,
-                width: 20000.0
-            })
-        );
-        for link in [
-            "intentic://shell?panel=wifi&x=10&y=36&w=1920",
-            "intentic://shell?panel=Sound&x=10&y=36&w=1920",
-            "intentic://shell?panel=&x=10&y=36&w=1920",
-            "intentic://shell?panel=sound&panel=network&x=10&y=36&w=1920",
-            "intentic://shell?panel=sound&x=10&x=11&y=36&w=1920",
-            "intentic://shell?panel=sound&x=10&y=36&w=1920&w=1280",
-            // Where it hangs, all of it.
-            "intentic://shell?panel=sound",
-            "intentic://shell?panel=sound&y=36&w=1920",
-            "intentic://shell?panel=sound&x=10&w=1920",
-            "intentic://shell?panel=sound&x=10&y=36",
-            // A number of pixels on a screen.
-            "intentic://shell?panel=sound&x=-1&y=36&w=1920",
-            "intentic://shell?panel=sound&x=10&y=-0.5&w=1920",
-            "intentic://shell?panel=sound&x=20000.5&y=36&w=1920",
-            "intentic://shell?panel=sound&x=10&y=36&w=1e9",
-            "intentic://shell?panel=sound&x=NaN&y=36&w=1920",
-            "intentic://shell?panel=sound&x=inf&y=36&w=1920",
-            "intentic://shell?panel=sound&x=infinity&y=36&w=1920",
-            "intentic://shell?panel=sound&x=ten&y=36&w=1920",
-            "intentic://shell?panel=sound&x=&y=36&w=1920",
-            "intentic://shell?panel=sound&x=10px&y=36&w=1920",
-            // A panel goes nowhere else, and nothing rides on it.
-            "intentic://shell?panel=sound&open=device&x=10&y=36&w=1920",
-            "intentic://shell?open=device&panel=sound&x=10&y=36&w=1920",
-            "intentic://shell?panel=sound&x=10&y=36&w=1920&card=sound",
-            "intentic://shell?panel=sound&x=10&y=36&w=1920&status=hello",
-            "intentic://shell?panel=sound&x=10&y=36&w=1920&url=https://elsewhere.test",
-            "intentic://shell?panel=sound&x=10&y=36&w=1920#x",
-            "intentic://shell/panel?panel=sound&x=10&y=36&w=1920",
-            // And the coordinates mean nothing without one.
-            "intentic://shell?open=device&x=10&y=36&w=1920",
-            "intentic://shell?open=device&card=sound&x=10",
-            "intentic://shell?open=sandbox&id=box&x=10",
-            "intentic://shell?open=sandbox&id=box&panel=sound",
-            "intentic://shell?x=10&y=36&w=1920",
-        ] {
-            assert_eq!(parse_link(link, Source::External), None, "{link}");
-            assert_eq!(parse_link(link, APP), None, "{link}");
-        }
-    }
-
     /// This computer's own window draws the system bar on Intentic OS, so its presses are heard from it: they only move
     /// the screen. A folder's window draws no such bar, and is still heard on nothing but its own bar and folder.
     #[test]
@@ -1853,24 +1701,11 @@ mod tests {
                 at: SandboxAt::Home
             }))
         );
-        let sound = Some(Link::Shell(ShellTarget::Panel {
-            panel: OsPanel::Sound,
-            anchor: PanelAnchor {
-                x: 1700.0,
-                y: 36.0,
-                width: 1920.0,
-            },
-        }));
-        let panel = "intentic://shell?panel=sound&x=1700&y=36&w=1920";
-        assert_eq!(parse_link(panel, home), sound);
-        // And from the workspace's own page, which draws the same bar.
-        assert_eq!(parse_link(panel, APP), sound);
         for link in [
             "intentic://shell?open=desktop",
             "intentic://shell?open=device",
             "intentic://shell?open=device&card=sound",
             "intentic://shell?open=sandbox&id=box",
-            panel,
         ] {
             assert_eq!(
                 parse_link(link, Source::Files { window: "files-1" }),
@@ -1934,9 +1769,9 @@ mod tests {
             window: "browser-4",
         };
         for link in [
-            "intentic://shell?panel=sound&x=1712.5&y=36&w=1920",
             "intentic://shell?open=device",
             "intentic://shell?open=settings",
+            "intentic://shell?open=settings&at=sound",
         ] {
             assert!(
                 matches!(parse_link(link, strip), Some(Link::Shell(_))),
@@ -2460,6 +2295,8 @@ mod tests {
                 .map(Link::Presence)
         );
         assert_eq!(parse_link(&link("[]"), APP), Some(Link::Presence(vec![])));
+        let tab = Source::App { window: "editor-7" };
+        assert_eq!(parse_link(&one, tab), parse_link(&one, APP));
         assert_eq!(parse_link(&one, Source::External), None);
         assert_eq!(parse_link(&one, Source::Files { window: "home" }), None);
         assert_eq!(
@@ -2473,6 +2310,41 @@ mod tests {
         );
         assert_eq!(parse_link(&link("not json"), APP), None);
         assert_eq!(parse_link("intentic://presence", APP), None);
+    }
+
+    /// What is in a pinned sandbox (browser/pinned_apps.rs), heard from the same pages and for a sandbox by its id: a page
+    /// of anyone else's would put buttons of its own on a new tab.
+    #[test]
+    fn a_pinned_sandboxes_apps_are_said_by_the_pages_that_can_ask_it() {
+        let json = r##"[{"key":"gimp","name":"GIMP","mark":{"color":"#5c5543"},"running":true}]"##;
+        let link = |sandbox: &str, json: &str| {
+            format!(
+                "intentic://apps?sandbox={sandbox}&list={}",
+                url::form_urlencoded::byte_serialize(json.as_bytes()).collect::<String>()
+            )
+        };
+        let one = link("cm9x_01", json);
+        let Some(Link::Apps { sandbox, list }) = parse_link(&one, APP) else {
+            panic!("the workspace's own word was not taken");
+        };
+        assert_eq!((sandbox.as_str(), list.len()), ("cm9x_01", 1));
+        assert!(list[0].running);
+        let tab = Source::App { window: "editor-7" };
+        assert_eq!(parse_link(&one, tab), parse_link(&one, APP));
+        let popup = Source::App {
+            window: "someones-popup",
+        };
+        for from in [Source::External, Source::Files { window: "home" }, popup] {
+            assert_eq!(parse_link(&one, from), None);
+        }
+        // None in it is an answer; a list that is no list, or a sandbox that is no id, is not.
+        assert!(matches!(
+            parse_link(&link("cm9x_01", "[]"), APP),
+            Some(Link::Apps { list, .. }) if list.is_empty()
+        ));
+        assert_eq!(parse_link(&link("cm9x_01", "not json"), APP), None);
+        assert_eq!(parse_link(&link("..%2Fshop", json), APP), None);
+        assert_eq!(parse_link("intentic://apps?list=%5B%5D", APP), None);
     }
 
     /// Who is signed in rides beside the list: an address, and a name and an `https` avatar when there are any.

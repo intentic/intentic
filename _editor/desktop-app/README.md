@@ -13,6 +13,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - What a page has on the browser's bar (`browser/bar.rs`) it says in words; the browser draws it. A page never draws there.
 - A tab sleeps (`browser/rest.rs`) only if it can come back as it was.
 - A page read as a document (`browser/reading.rs`) runs no code of its site's and sends no cookie.
+- The sandboxes pinned to the strip are the account's (`browser/pinned.rs`, kept by `windows/prefs.rs`), not this computer's.
 - What the browser's page calls must be in `capabilities/browser.json` and `browser/engine/calls.rs` too.
 - A file in a browser tab is a read-only page of the app's (`document-<id>`). Name it in no capability; tell no page or agent of it.
 - On Linux, Intentic Browser draws with [our own Chromium](../browser-engine) once `browser/engine/supply.rs` has fetched it, else WebKitGTK. Ask its pages anything through `browser/view.rs`.

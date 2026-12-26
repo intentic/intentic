@@ -6,7 +6,7 @@ import { waitFor } from "@intentic/testing/bun";
 import { installI18n } from "@intentic/ui/i18n";
 import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
-import { type App, type Component, createApp, h, nextTick } from "vue";
+import { type App, type Component, createApp, defineComponent, h, nextTick } from "vue";
 import type { LocalBrowserAct, LocalBrowserHost, LocalBrowserRoster, LocalBrowserState } from "../../../app/environments/localHost";
 import BrowserStrip from "./BrowserStrip.vue";
 import ComputerStrip from "./ComputerStrip.vue";
@@ -26,6 +26,13 @@ afterEach(() => {
     delete window.__INTENTIC_DESKTOP__;
 });
 
+// What the app hosts under a sign (browserHost.ts `systemPanel`), stood in for.
+const systemPanel = defineComponent({
+    props: [`panel`, `status`],
+    emits: [`close`],
+    setup: (props, { emit }) => () => h(`button`, { class: `held`, onClick: () => emit(`close`) }, props[`panel`] as string),
+});
+
 const mount = async (strip: Component, props: Record<string, unknown> = {}) => {
     const acts: LocalBrowserAct[] = [];
     const quiet = () => () => undefined;
@@ -40,6 +47,7 @@ const mount = async (strip: Component, props: Record<string, unknown> = {}) => {
         onAgents: quiet,
         onAgentsAsk: quiet,
         watchAgents: async () => undefined,
+        systemPanel,
     });
     const place = document.createElement(`div`);
     document.body.append(place);
@@ -78,7 +86,48 @@ it(`is the same over This computer, which is what is in front there and no tab i
     place.querySelector<HTMLElement>(`[role="tab"]`)?.click();
     place.querySelector<HTMLElement>(`button[aria-label="New tab"]`)?.click();
     await nextTick();
-    expect(acts).toEqual([{ do: `select`, id: 3 }, { do: `open` }]);
+    // This computer pressed while it is in front goes back to the tab that was.
+    computer()?.click();
+    expect(acts).toEqual([{ do: `select`, id: 3 }, { do: `open` }, { do: `select`, id: 3 }]);
+});
+
+describe(`the machine's end of the bar`, () => {
+    const wifi = { connected: true, kind: `wifi`, name: `Harbor`, signal: 80 };
+    const running = async () => {
+        const { place } = await mount(BrowserStrip, { ...own, state });
+        const status = { network: wifi, sound: { volume: 40, muted: false, output: null }, power: null, updateStaged: false };
+        window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: status }));
+        await nextTick();
+        const sign = (id: string) => place.querySelector<HTMLElement>(`[data-os-sign="${id}"]`);
+        // A panel closes on an anchor with no size, which is every element the test's page lays out.
+        for (const mark of place.querySelectorAll<HTMLElement>(`[data-os-sign]`)) {
+            mark.getBoundingClientRect = () => new DOMRect(600, 0, 28, 28);
+        }
+        return { place, sign, panel: () => document.querySelector<HTMLElement>(`[data-os-panel]`) };
+    };
+
+    it(`has This computer first of its signs, after every tab`, async () => {
+        const { place } = await running();
+        const marks = [...place.querySelectorAll<HTMLElement>(`[role="tab"], [data-place], [data-os-sign]`)];
+        expect(marks.map((mark) => mark.dataset[`place`] ?? mark.dataset[`osSign`] ?? `tab`)).toEqual([`tab`, `this-computer`, `network`, `sound`]);
+    });
+
+    it(`opens a sign's panel over the page, one at a time, and puts it away at the same sign or its own word`, async () => {
+        const { sign, panel } = await running();
+        expect(panel()).toBeNull();
+        sign(`sound`)?.click();
+        await waitFor(() => expect(panel()?.querySelector(`.held`)?.textContent).toBe(`sound`));
+        expect(sign(`sound`)?.getAttribute(`aria-expanded`)).toBe(`true`);
+        sign(`network`)?.click();
+        await waitFor(() => expect(panel()?.querySelector(`.held`)?.textContent).toBe(`network`));
+        expect(document.querySelectorAll(`[data-os-panel]`)).toHaveLength(1);
+        sign(`network`)?.click();
+        await waitFor(() => expect(sign(`network`)?.getAttribute(`aria-expanded`)).toBe(`false`));
+        sign(`sound`)?.click();
+        await waitFor(() => expect(panel()?.querySelector(`.held`)?.textContent).toBe(`sound`));
+        panel()?.querySelector<HTMLElement>(`.held`)?.click();
+        await waitFor(() => expect(sign(`sound`)?.getAttribute(`aria-expanded`)).toBe(`false`));
+    });
 });
 
 describe(`the sandboxes`, () => {

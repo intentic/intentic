@@ -18,9 +18,10 @@ afterEach(() => {
 const NO_HISTORY = { profile: `_own`, cursor: `1`, full: true, entries: [], removed: [], terms: [], profiles: [`_own`] };
 const mount = async (roster: LocalBrowserRoster | undefined) => {
     const went: string[] = [];
+    const pinned: [sandbox: string, on: boolean][] = [];
     const place = document.createElement(`div`);
     document.body.append(place);
-    app = createApp({ render: () => h(NewTab, { roster, onGo: (path: string) => void went.push(path) }) });
+    app = createApp({ render: () => h(NewTab, { roster, onGo: (path: string) => void went.push(path), onPin: (sandbox: string, on: boolean) => void pinned.push([sandbox, on]) }) });
     app.use(PrimeVue, { unstyled: true });
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
@@ -35,6 +36,7 @@ const mount = async (roster: LocalBrowserRoster | undefined) => {
     const buttons = (): HTMLElement[] => [...place.querySelectorAll<HTMLElement>(`button`)];
     return {
         went,
+        pinned,
         place,
         buttons,
         press: (words: string) =>
@@ -53,9 +55,11 @@ it(`has every sandbox of the person's, in their order, and opens the one pressed
             { id: `docs`, name: `Docs`, presence: `asleep` },
         ],
     });
-    expect(tab.buttons().map((button) => button.textContent?.trim())).toEqual([
+    expect(tab.buttons().map((button) => button.textContent?.trim() || button.ariaLabel)).toEqual([
         expect.stringContaining(`Shop`),
+        `Pin Shop`,
         expect.stringContaining(`Docs`),
+        `Pin Docs`,
         `Add sandbox`,
     ]);
     tab.press(`Docs`);
@@ -95,4 +99,39 @@ it(`is the way to a first one for a person with none, and to sign in for nobody`
 
 it(`says nothing of sandboxes where it is not told of any`, async () => {
     expect((await mount(undefined)).buttons()).toEqual([]);
+});
+
+it(`pins a sandbox from its tile, and lets go of one that is pinned`, async () => {
+    const tab = await mount({ ...ada, sandboxes: [{ id: `shop`, name: `Shop`, pinned: true }, { id: `docs`, name: `Docs` }] });
+    const pin = (words: string): HTMLElement | undefined => tab.buttons().find((button) => button.ariaLabel === words);
+    expect(pin(`Unpin Shop`)?.getAttribute(`aria-pressed`)).toBe(`true`);
+    pin(`Unpin Shop`)?.click();
+    pin(`Pin Docs`)?.click();
+    expect(tab.pinned).toEqual([
+        [`shop`, false],
+        [`docs`, true],
+    ]);
+    // The tile under it was not pressed.
+    expect(tab.went).toEqual([]);
+});
+
+const program = (key: string, name: string, running = false) => ({ key: `debian:${key}`, name, mark: { color: `#5c5543` }, running });
+const SHOP = { id: `shop`, name: `Shop`, pinned: true, apps: [program(`gimp`, `GIMP`), { ...program(`code`, `Code`, true), where: `desktop` as const }] };
+
+it(`offers the apps of a pinned sandbox, the ones that run first, and opens the one pressed`, async () => {
+    const tab = await mount({ ...ada, sandboxes: [{ ...SHOP, presence: `awake` }, { id: `docs`, name: `Docs` }] });
+    const offered = [...tab.place.querySelectorAll(`.pinned-app`)];
+    expect(offered.map((one) => [one.textContent?.trim().slice(1), one.querySelector(`[data-running]`) !== null])).toEqual([
+        [`Code`, true],
+        [`GIMP`, false],
+    ]);
+    tab.press(`Code`);
+    tab.press(`GIMP`);
+    expect(tab.went).toEqual([`/s/shop/floating/app?app=debian%3Acode&name=Code&where=desktop`, `/s/shop/floating/app?app=debian%3Agimp&name=GIMP`]);
+});
+
+it(`says of no app that it runs in a sandbox that sleeps`, async () => {
+    const { place } = await mount({ ...ada, sandboxes: [{ ...SHOP, presence: `asleep` }] });
+    expect(place.querySelectorAll(`.pinned-app`)).toHaveLength(2);
+    expect(place.querySelector(`[data-running]`)).toBeNull();
 });

@@ -177,9 +177,6 @@ pub(super) fn open(app: &AppHandle, target: ShellTarget) {
         ShellTarget::Settings { section } => {
             crate::windows::system_settings::requested(app, section)
         }
-        ShellTarget::Panel { panel, anchor } => {
-            crate::windows::os_panel::requested(app, panel, anchor)
-        }
         ShellTarget::Sandbox { id, at } => {
             let sandboxes = app.state::<AppState>().roster().sandboxes;
             if sandboxes.iter().any(|entry| entry.id == id) {

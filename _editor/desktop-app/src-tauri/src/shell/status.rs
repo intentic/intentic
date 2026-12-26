@@ -8,11 +8,9 @@
 //! long run and backing off while it keeps failing. _(2026-12-07) This thread ran `ic os network|sound|power status`
 //! every 5 s, each spawning nmcli or wpctl (about 120k processes a day on a machine nobody touched), and `ic os status`,
 //! which asks bootc through sudo, every 5 minutes; a change took up to 5 s to show._ It keeps the last reading and tells
-//! the pages each time it changes: those that draw the strip and the signs' own panel (windows/os_panel.rs) alike, by a DOM
-//! event evaluated into the page ([`PAGE_EVENT`]). It tells them again when a page that has just started listening asks
+//! the pages each time it changes: those that draw the strip, and the system settings, by a DOM event evaluated into the page
+//! ([`PAGE_EVENT`]). It tells them again when a page that has just started listening asks
 //! (`intentic://shell?status=hello`, setup_link.rs). Kiosk mode only (shell.rs).
-//!
-//! The pages that draw the signs also hear which of their panels is up ([`PANEL_EVENT`], 2026-12-06), to light its sign.
 
 use std::io::{BufRead as _, BufReader};
 use std::process::Stdio;
@@ -25,14 +23,10 @@ use tauri::AppHandle;
 use crate::browser::view;
 use crate::os::Image;
 use crate::os_settings::{self, NetworkStatus, PowerStatus, SoundStatus};
-use crate::setup_link::OsPanel;
 use crate::windows::scripts::PageIn;
 
 /// The DOM event a page hears the reading as, on its `window`, with the reading as its `detail`.
 const PAGE_EVENT: &str = "intentic-os-status";
-
-/// The DOM event a page that draws the bar hears which panel is up as, `{ panel: "sound" }` or `{ panel: null }`.
-const PANEL_EVENT: &str = "intentic-os-panel";
 
 /// What `ic os watch` is started as.
 const WATCH_ARGS: [&str; 3] = ["os", "watch", "--json"];
@@ -56,8 +50,8 @@ pub struct OsStatus {
 /// The last reading, once there is one.
 static LAST: Mutex<Option<OsStatus>> = Mutex::new(None);
 
-/// The last reading, for the bar's panel to open on (windows/os_panel.rs).
-pub(crate) fn last() -> Option<OsStatus> {
+/// The last reading.
+fn last() -> Option<OsStatus> {
     LAST.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
@@ -86,32 +80,15 @@ fn page_script(status: &OsStatus) -> String {
     event_script(PAGE_EVENT, status)
 }
 
-/// The script that tells a page which of the bar's panels is up. Pure.
-fn panel_script(panel: Option<OsPanel>) -> String {
-    #[derive(Serialize)]
-    struct Up {
-        panel: Option<OsPanel>,
-    }
-    event_script(PANEL_EVENT, &Up { panel })
-}
-
 /// Whether the page labelled `label` draws the signs. Pure.
 fn draws_bar(label: &str) -> bool {
     PageIn::of(label) == PageIn::Strip
 }
 
-/// Whether the page labelled `label` is told the reading: the pages that draw the bar, the bar's own panel, and the system
-/// settings, which show the same network and sound. Pure.
+/// Whether the page labelled `label` is told the reading: the pages that draw the bar, and the system settings, which show the
+/// same network and sound. Pure.
 fn hears(label: &str) -> bool {
-    draws_bar(label)
-        || label == crate::windows::os_panel::OS_PANEL
-        || label == crate::windows::system_settings::SYSTEM_SETTINGS
-}
-
-/// Tell the pages that draw the bar which of its panels is up, or that none is (windows/os_panel.rs).
-pub(crate) fn tell_panel(app: &AppHandle, panel: Option<OsPanel>) {
-    let script = panel_script(panel);
-    view::tell_all(app, draws_bar, &script);
+    draws_bar(label) || label == crate::windows::system_settings::SYSTEM_SETTINGS
 }
 
 fn tell(app: &AppHandle, status: &OsStatus) {
@@ -326,32 +303,8 @@ mod tests {
         assert!(!hears(&format!("{}1", crate::local::FILES)));
         assert!(!hears("floating-agents"));
         assert!(!hears("frame"));
-    }
-
-    /// The bar's own panel hears the reading too, and is not told which panel is up: only the pages that draw the bar
-    /// light a sign.
-    #[test]
-    fn the_bars_panel_hears_the_reading_and_only_the_bar_hears_which_panel_is_up() {
-        let panel = crate::windows::os_panel::OS_PANEL;
-        assert!(hears(panel));
-        assert!(!draws_bar(panel));
-        assert!(draws_bar(crate::windows::HOME));
-        let settings = crate::windows::system_settings::SYSTEM_SETTINGS;
-        assert!(hears(settings));
-        assert!(!draws_bar(settings));
-    }
-
-    /// The bar reads the panel's word, or null when none is up.
-    #[test]
-    fn the_bar_hears_which_panel_is_up() {
-        assert_eq!(
-            panel_script(Some(OsPanel::Sound)),
-            "window.dispatchEvent(new CustomEvent('intentic-os-panel', { detail: {\"panel\":\"sound\"} }));"
-        );
-        assert_eq!(
-            panel_script(None),
-            "window.dispatchEvent(new CustomEvent('intentic-os-panel', { detail: {\"panel\":null} }));"
-        );
+        // The system settings show the same network and sound.
+        assert!(hears(crate::windows::system_settings::SYSTEM_SETTINGS));
     }
 
     /// What `ic os watch --json` prints is read part by part, as strictly as each verb's answer; the lock beside the

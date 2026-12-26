@@ -1,4 +1,6 @@
 import { insidePath, page, topPath } from "@intentic/sandbox-contract/app-routes";
+import type { LocalBrowserSandboxApp } from "../../app/environments/localHost";
+import { appWindowPath } from "../../lib/routes/windowPaths";
 
 // WHERE THE BROWSER SENDS A TAB THE EDITOR DRAWS. Written with no route of its own to read: that page is another document,
 // the hosted editor, which goes there itself (router/shellGates.ts `openNamedSandbox`).
@@ -8,6 +10,10 @@ export const sandboxPath = (id: string): string => `/?${new URLSearchParams({ sa
 
 /** Its settings; a guest, who has none there, is sent on to what they may see (lib/routes/guestPaths.ts). */
 export const sandboxSettingsPath = (id: string): string => insidePath(id, page.sandboxSettings());
+
+/** An app of sandbox `id`'s, a tab as one opened from inside that sandbox is (workbench/browsers/appTab.ts). */
+export const appPath = (id: string, { key, name, where }: LocalBrowserSandboxApp): string =>
+    appWindowPath(id, { app: key, name, ...(where === undefined ? {} : { where }) });
 
 /** Where somebody signs in, and is Intentic's from then on, this browser with them. */
 export const SIGN_IN_PATH = topPath(`login`);

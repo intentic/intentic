@@ -523,6 +523,7 @@ export type {
     LocalBrowserExtensionStore,
     LocalBrowserHost,
     LocalBrowserListed,
+    LocalBrowserSandboxApp,
     LocalBrowserLook,
     LocalBrowserPlace,
     LocalBrowserPointer,

@@ -9,7 +9,8 @@
 //! Every other window of the browser's floats over both, as one taken out of the strip does (own_window.rs).
 
 use super::{
-    act_on, ask, editor, open_host, open_host_as, own_window, view, Act, Ask, Browser, Host, WINDOW,
+    act_on, ask, editor, open_host, open_host_as, own_window, pinned, view, Act, Ask, Browser,
+    Host, WINDOW,
 };
 use crate::state::AppState;
 use crate::windows::HOME;
@@ -52,7 +53,7 @@ pub(super) fn mirror_of(label: &str) -> Option<&'static str> {
 /* ITS LIFE. */
 
 /// The windows the last run left, each as it was, the first of them being the screen; one on a new tab
-/// where there is none.
+/// where there is none. The person's pinned sandboxes are on it either way (pinned.rs).
 fn begin(app: &AppHandle) {
     let browser = app.state::<Browser>();
     let mut left = browser.session().take_left();
@@ -62,6 +63,9 @@ fn begin(app: &AppHandle) {
         app,
         host.unwrap_or_else(|| Host::on_new_tab(&browser, None)),
     );
+    if let Some(label) = label() {
+        pinned::begins(app, &label);
+    }
     for kept in left {
         open_host(app, Host::restored(&browser, kept));
     }

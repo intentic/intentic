@@ -3,12 +3,12 @@ import { vTooltip } from "@intentic/ui";
 import { createApp, defineComponent, h, nextTick, ref, withDirectives } from "vue";
 import { arrivalOf, joinOsBar, type OsBarPanels, type PanelState, provideOsBarPanels, supersededOf } from "./osBarPanels";
 
-const state = (id: string, parts: Partial<PanelState> = {}): PanelState => ({ id, up: false, pressed: false, appDrawn: false, ...parts });
+const state = (id: string, parts: Partial<PanelState> = {}): PanelState => ({ id, up: false, pressed: false, swaps: false, ...parts });
 
 describe(`arrivalOf`, () => {
     it(`moves nothing while no panel is up, or the one up was raised by resting`, () => {
-        expect(arrivalOf([state(`launcher`), state(`sound`, { appDrawn: true })], `sound`)).toBeUndefined();
-        expect(arrivalOf([state(`account`, { up: true }), state(`sound`, { appDrawn: true })], `sound`)).toBeUndefined();
+        expect(arrivalOf([state(`launcher`), state(`sound`, { swaps: true })], `sound`)).toBeUndefined();
+        expect(arrivalOf([state(`account`, { up: true }), state(`sound`, { swaps: true })], `sound`)).toBeUndefined();
     });
 
     it(`moves nothing on the mark of the panel already up`, () => {

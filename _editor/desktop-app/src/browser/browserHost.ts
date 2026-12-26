@@ -10,6 +10,7 @@ import type {
     LocalBrowserState,
     LocalBrowserWanted,
 } from "@intentic/web/local-host";
+import { defineAsyncComponent } from "vue";
 
 // The browser on this computer, answered by the app (src-tauri/src/browser.rs): each verb is one of its commands, and what
 // it says comes to this webview alone.
@@ -36,9 +37,13 @@ const drop = (files: FileList): void => {
     chrome?.webview?.postMessageWithAdditionalObjects?.(JSON.stringify({ intentic: `browser-drop` }), files);
 };
 
+const SystemPanel = defineAsyncComponent(() => import(`../systemPanel/SystemPanel.vue`));
+
 export const browserHost = (): LocalBrowserHost => ({
     // On an engine of its own, which hands this page what it hears itself (browser/engine/window.rs `SHIM`).
     seesThrough: `__INTENTIC_HEARD__` in window,
+    // Only where a sign is pressed, on Intentic OS: a browser anywhere else never fetches it.
+    systemPanel: SystemPanel,
     state: () => invoke<LocalBrowserState>(`browser_state`),
     onState: (listener) => heard(`browser://state`, listener),
     onWanted: (listener) => heard<LocalBrowserWanted>(`browser://ask`, listener),

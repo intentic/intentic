@@ -59,12 +59,12 @@ impl PageIn {
 /// osShell says this page draws the system's signs there: its strip is the bar of the screen. It hears the status the app
 /// pushes (shell/status.rs, `intentic-os-status`), and swaybar's text bar is put away at its first
 /// `intentic://shell?status=hello`.
-/// osPanels says a press on one of those signs may open its small panel under it
-/// (`intentic://shell?panel=sound&x=…&y=…&w=…`, windows/os_panel.rs), which a build from before refuses whole.
 /// osSettings says this build has the system settings and opens them from a link (`intentic://shell?open=settings`, and at a
 /// section with `at=sound`, windows/system_settings.rs): a build from before refuses it whole, so the page offers no way there.
 /// presence says this build carries how each sandbox stands to This computer's rail (`intentic://presence`, presence.rs)
 /// and says when that rail is on screen (shown.rs `mirrored`): a build from before drops the link, so none is sent.
+/// pinnedApps says this build offers the apps of the person's pinned sandboxes on a new tab (`intentic://apps`,
+/// browser/pinned_apps.rs): a build from before drops the link.
 /// inBrowser is true only for a page in Intentic Browser's windows (browser/editor.rs), where a new tab lists the sandboxes
 /// and each is a tab: the page draws no list of its own and says which one it is on (`intentic://window?do=at`).
 /// pageBar says the browser's bar is over that page and has what it asks for on it (`intentic://window?do=bar`,
@@ -80,7 +80,7 @@ pub(super) fn workspace_init_script(install_id: &str, update: Option<&str>, at: 
         None => "null".to_string(),
     };
     format!(
-        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osScreen: {}, osShell: {}, osPanels: true, osSettings: true, presence: true, inBrowser: {in_browser}, pageBar: {in_browser}, internal: {} }}); }} }})();",
+        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osScreen: {}, osShell: {}, osSettings: true, presence: true, pinnedApps: true, inBrowser: {in_browser}, pageBar: {in_browser}, internal: {} }}); }} }})();",
         launch_id_script(),
         crate::commands::VERSION,
         !in_browser,
@@ -279,16 +279,6 @@ mod tests {
         assert_eq!(PageIn::of(super::super::HOME), PageIn::Strip);
         assert_eq!(PageIn::of("browser-1"), PageIn::Strip);
         assert_eq!(PageIn::of("files-1"), PageIn::Window);
-    }
-
-    /// A sign opens its panel under it only on this word (the web's shell/os/osShell.ts), and System settings otherwise.
-    #[test]
-    fn the_page_is_told_this_build_opens_the_bars_panels() {
-        assert!(workspace_init_script("install-1", None, PageIn::Window).contains("osPanels: true"));
-        assert!(
-            workspace_init_script("install-1", None, PageIn::Frame { machine_face: true })
-                .contains("osPanels: true")
-        );
     }
 
     /// The bar's account menu offers the system settings only on this word (the web's shell/os/osShell.ts).

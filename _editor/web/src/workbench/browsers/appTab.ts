@@ -2,7 +2,8 @@ import { AppOpenSchema } from "@intentic/sandbox-contract/schemas/native-apps";
 import { z } from "zod";
 import { inIntenticBrowser } from "../../app/environments/presence/intenticBrowser";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
-import { appWindowPath, segmentOf } from "../../lib/routes/links";
+import { segmentOf } from "../../lib/routes/links";
+import { appWindowPath } from "../../lib/routes/windowPaths";
 import type { LiveTab } from "./browsersPaths";
 
 // AN APP OF A SANDBOX AS A TAB OF INTENTIC BROWSER (2026-12-25). Under that browser's strip an app, or the desktop it is on,

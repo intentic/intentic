@@ -1,4 +1,10 @@
-import type { IntenticOsChannel, IntenticOsStatus, IntenticOsUpdateCheck } from "@intentic/sandbox-contract/schemas/intentic-os";
+import {
+    IntenticOsBarStatusSchema,
+    type IntenticOsBarStatus,
+    type IntenticOsChannel,
+    type IntenticOsStatus,
+    type IntenticOsUpdateCheck,
+} from "@intentic/sandbox-contract/schemas/intentic-os";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
@@ -44,3 +50,15 @@ export const osShutdown = (): Promise<OsRunEnd> => invoke(`os_shutdown`);
 export const osChannel = (channel: IntenticOsChannel): Promise<OsRunEnd> => invoke(`os_channel`, { channel });
 export const onOsRun = (handler: (event: OsRunEvent) => void): Promise<UnlistenFn> =>
     listen<OsRunEvent>(`desktop://os-run`, (event) => handler(event.payload));
+
+/** The DOM event the app hands a page of its own the system's reading by, each time it changes (shell/status.rs `PAGE_EVENT`). */
+export const OS_STATUS_EVENT = `intentic-os-status`;
+
+/** The reading such an event carries; nothing for any other event. Pure. */
+export const osStatusOf = (event: Event): IntenticOsBarStatus | undefined => {
+    if (!(event instanceof CustomEvent)) {
+        return undefined;
+    }
+    const read = IntenticOsBarStatusSchema.safeParse(event.detail);
+    return read.success ? read.data : undefined;
+};

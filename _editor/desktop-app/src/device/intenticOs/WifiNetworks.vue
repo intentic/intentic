@@ -19,7 +19,7 @@ import {
     wifiScanning,
 } from "./settings";
 
-// THE WI-FI, drawn the same in the system bar's network panel (NetworkCard.vue) and in System settings
+// THE WI-FI, drawn the same in the system bar's network panel (systemPanel/NetworkPanel.vue) and in System settings
 // (systemSettings/NetworkPane.vue): Wi-Fi on or off, and the networks in reach with how strong each is and whether it is locked.
 // A network is one press: it joins, or a locked one this computer has not joined before asks for its password right under
 // it first (and again after a wrong one). One joined before can be forgotten, the press showing where the pointer is. The

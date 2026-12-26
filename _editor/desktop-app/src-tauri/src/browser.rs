@@ -36,6 +36,8 @@ pub mod own_window;
 mod pages;
 mod passwords;
 mod permissions;
+pub mod pinned;
+pub mod pinned_apps;
 mod reading;
 mod rest;
 pub mod sandboxes;
@@ -1237,6 +1239,11 @@ pub enum Act {
         id: u32,
         pinned: bool,
     },
+    /// The same of one of the person's sandboxes, open here or not (pinned.rs).
+    PinSandbox {
+        sandbox: String,
+        pinned: bool,
+    },
     /// A closed tab by the id it had, or the one closed last.
     Reopen {
         id: Option<u32>,
@@ -1310,6 +1317,10 @@ fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
         }
         Act::Bar { id, item } if is_own(app, label, id) => {
             bar::press(app, label, id, &item);
+        }
+        Act::PinSandbox { sandbox, pinned } => {
+            pinned::press(app, label, &sandbox, pinned);
+            return None;
         }
         Act::RaiseNative { window } => {
             native::raise(window);
@@ -1406,6 +1417,8 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
     // The tab goes on under another id.
     let mut renamed = None;
     let mut window_back = None;
+    // A sandbox whose tab it was that was pinned, or let go: the person's choice wherever they sign in.
+    let mut kept = None;
     {
         let mut hosts = browser.hosts();
         let host = hosts.entry(label.to_string()).or_default();
@@ -1453,7 +1466,13 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                 host.tabs.select(id);
             }
             Act::Move { id, to } => host.tabs.move_to(id, to),
-            Act::Pin { id, pinned } => host.tabs.pin(id, pinned),
+            Act::Pin { id, pinned } => {
+                host.tabs.pin(id, pinned);
+                let tab = host.tabs.get(id).filter(|_| host.private.is_none());
+                kept = tab
+                    .filter(|tab| tab.drawn == Some(Drawn::Editor))
+                    .and_then(|tab| Some((tab.sandbox.clone()?, pinned)));
+            }
             Act::Close { id } => {
                 if host.tabs.close(id).is_some() {
                     host.typed.remove(&id);
@@ -1559,6 +1578,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             | Act::Bar { .. }
             | Act::TakeOut { .. }
             | Act::PutBack { .. }
+            | Act::PinSandbox { .. }
             | Act::RaiseNative { .. }
             | Act::CloseNative { .. }
             | Act::Read { .. }
@@ -1587,6 +1607,9 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
         return view::close_window(app, label);
     }
     changed(app, label);
+    if let Some((sandbox, pinned)) = kept {
+        pinned::keep(app, &sandbox, pinned);
+    }
 }
 
 /// The keyboard to the page in front, once it is drawn: asked after `draw` was, on the thread both run on.

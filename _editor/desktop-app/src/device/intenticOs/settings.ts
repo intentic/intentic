@@ -36,7 +36,7 @@ import { readInto } from "./reading";
 import { soundLevel } from "./soundLevel";
 
 // INTENTIC OS'S SETTINGS (src-tauri/src/os_settings.rs runs the OS's own `ic os network|sound|display|keyboard`): what
-// each reads, held for System settings (../../systemSettings/) and the bar's network and sound panels (../../osPanel/),
+// each reads, held for System settings (../../systemSettings/) and the bar's network and sound panels (../../systemPanel/),
 // and the changes a person makes there. The pointer and the clock are beside this (pointer.ts, clock.ts). Each is read as
 // its section or panel opens, and again after a change; the network and the sound also as the bar hears them change
 // (`takeBarReading`); the Wi-Fi networks when the list asks, since a rescan takes seconds. Undefined is "nothing to show":

@@ -558,10 +558,7 @@ pub(super) fn done_in(app: &AppHandle, label: &str, act: &Act) -> Option<String>
     }
     // Where a sandbox is asked for, the tab on it.
     let asked_for = |host: &Host| match act {
-        Act::Sandbox { path } => {
-            let sandbox = editor::sandbox_in(path);
-            host.tabs.editor_on(sandbox.as_deref()).map(|tab| tab.id)
-        }
+        Act::Sandbox { path } => editor::tab_on(&host.tabs, path).map(|tab| tab.id),
         _ => None,
     };
     if host.out.is_some() {

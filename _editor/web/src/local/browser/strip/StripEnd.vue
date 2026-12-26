@@ -1,22 +1,27 @@
 <!-- THE STRIP'S RIGHT END: this computer and its reader, where every desktop keeps them, and the one place on the strip that
-     never moves for a tab. Where the strip is the bar of Intentic OS's screen, first the signs of the system (OsSigns.vue)
-     and its clock with what waits in every sandbox (OsInbox.vue); anywhere else the system's own bar says those. Then whose
-     browser it is (BrowserYou.vue). What stands before them is the caller's: the agents, while a sandbox has the page. -->
+     never moves for a tab. Where the strip is the bar of Intentic OS's screen, first the machine: This computer
+     (ThisComputer.vue) with the signs of the system (OsSigns.vue), and its clock with what waits in every sandbox
+     (OsInbox.vue); anywhere else the system's own bar says those. Then whose browser it is (BrowserYou.vue). What stands before them is the caller's: the agents, while a sandbox has the page. -->
 <script setup lang="ts">
 import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
-import { computed, useTemplateRef } from "vue";
+import { type Component, computed, useTemplateRef } from "vue";
 import type { LocalBrowserRoster } from "../../../app/environments/localHost";
 import OsInbox, { type InboxPlace } from "../../../shell/os/OsInbox.vue";
 import { useMinuteClock } from "../../../shell/os/osShell";
 import OsSigns from "../../../shell/os/OsSigns.vue";
 import BrowserYou from "./BrowserYou.vue";
+import ThisComputer from "./ThisComputer.vue";
 
-const { roster, bar } = defineProps<{
+const { roster, bar, computer, panel } = defineProps<{
     roster: LocalBrowserRoster | undefined;
     /** The strip is the bar of Intentic OS's screen. */
     bar: boolean;
+    /** This computer is what the screen shows. */
+    computer: boolean;
+    /** What opens under one of the system's signs. */
+    panel: Component | undefined;
 }>();
-const emit = defineEmits<{ go: [path: string]; passwords: [] }>();
+const emit = defineEmits<{ go: [path: string]; passwords: []; leaveComputer: [] }>();
 
 const now = useMinuteClock();
 const end = useTemplateRef<HTMLElement>(`end`);
@@ -37,7 +42,10 @@ const places = computed<readonly InboxPlace[]>(() =>
     <div ref="end" class="strip-end flex shrink-0 items-center gap-1 self-stretch px-1.5 pb-1">
         <slot />
         <template v-if="bar">
-            <OsSigns :foot="footOf" />
+            <div class="flex items-center">
+                <ThisComputer :front="computer" @leave="emit(`leaveComputer`)" />
+                <OsSigns :foot="footOf" :panel="panel" />
+            </div>
             <OsInbox :places="places" :now="now" @press="toAgents" />
         </template>
         <BrowserYou v-if="roster" :roster="roster" @go="(path) => emit(`go`, path)" @passwords="emit(`passwords`)" />

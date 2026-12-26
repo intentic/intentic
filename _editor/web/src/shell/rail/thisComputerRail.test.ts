@@ -20,6 +20,7 @@ const through: Parameters<typeof startThisComputerRail>[0] = {
     user,
     roster: (rows, account) => void rosters.push({ ids: rows.map((row) => row.id), email: account?.email }),
     presence: (rows) => void presences.push(rows),
+    apps: () => undefined,
 };
 
 const APP = { version: `1.0.0`, installId: `id`, update: null };

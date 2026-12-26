@@ -8,14 +8,15 @@
 //!
 //! A SANDBOX HAS ONE TAB IN A WINDOW ([`open`]): asked for again, whatever asks, that one is come back to, and it is not left
 //! for a website typed into its address bar, which opens beside it. Another of the editor's pages opened from it (an app of
-//! the sandbox's, a panel) is a tab too.
+//! the sandbox's, a panel) is a tab too, and so is an app opened from a new tab.
 //!
 //! A private window has none of it, and neither has This computer, whose own rail holds the sandboxes.
 
 use super::tabs::{Drawn, Tab, Tabs};
 use super::view::{self, View};
 use super::{
-    act_on, bar, changed, focus_front, own_window, pages, tell, Act, Browser, Host, Word, WINDOW,
+    act_on, bar, changed, focus_front, own_window, pages, pinned, pinned_apps, tell, Act, Browser,
+    Host, Word, WINDOW,
 };
 use crate::presence::Presence;
 use crate::setup_link::Roster;
@@ -79,7 +80,7 @@ pub(super) fn address_of(base: &str, id: &str) -> String {
 }
 
 /// Whether window `label`, which `host` is, has the person's sandboxes.
-fn has_them(label: &str, host: &Host) -> bool {
+pub(super) fn has_them(label: &str, host: &Host) -> bool {
     label.starts_with(WINDOW) && host.private.is_none()
 }
 
@@ -97,24 +98,63 @@ pub(super) fn path_in(app: &AppHandle, label: &str, url: &Url) -> Option<String>
 
 /* WHAT A HOST ASKS. */
 
-/// Has the tab on what `path` names in front, one made for it where there is none; its id, and whether that one is on `path`
-/// already: one on the sandbox asked for is left where the person left it. Pure.
-fn turn_to(tabs: &mut Tabs, base: &str, path: &str, id: impl FnOnce() -> u32) -> (u32, bool) {
-    let sandbox = sandbox_in(path);
-    if let Some(there) = tabs.editor_on(sandbox.as_deref()).map(|tab| tab.id) {
-        tabs.select(there);
-        return (there, sandbox.is_some_and(|id| path == path_of(&id)));
+/// The app of a sandbox's that `path` opens in a tab of its own (the web's lib/routes/links.ts `appWindowPath`), and what that
+/// is called where it says so; no app, but the desktop they are on, by an empty name. Pure.
+fn app_in(path: &str) -> Option<(String, Option<String>)> {
+    let url = Url::parse("http://editor.invalid").ok()?.join(path).ok()?;
+    if !url.path().ends_with("/floating/app") {
+        return None;
     }
-    let tab = Tab::drawn(id(), &url_at(base, path), Drawn::Editor, sandbox);
+    let said = |name: &str| {
+        let mut pairs = url.query_pairs();
+        pairs
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    Some((said("app").unwrap_or_default(), said("name")))
+}
+
+/// The tab that is on what `path` names: the app, or else the sandbox, whichever page of it that is on. Pure.
+pub(super) fn tab_on<'a>(tabs: &'a Tabs, path: &str) -> Option<&'a Tab> {
+    let sandbox = sandbox_in(path);
+    let Some((app, _)) = app_in(path) else {
+        return tabs.editor_on(sandbox.as_deref());
+    };
+    tabs.list().iter().find(|tab| {
+        tab.drawn == Some(Drawn::App)
+            && tab.sandbox == sandbox
+            && app_in(&tab.url).is_some_and(|(its, _)| its == app)
+    })
+}
+
+/// Has the tab on what `path` names in front, one made for it where there is none; its id, and whether that one is on `path`
+/// already: one on the sandbox asked for is left where the person left it, and an app's is on nothing else. Pure.
+fn turn_to(tabs: &mut Tabs, base: &str, path: &str, id: impl FnOnce() -> u32) -> (u32, bool) {
+    let (sandbox, app) = (sandbox_in(path), app_in(path));
+    if let Some(there) = tab_on(tabs, path).map(|tab| tab.id) {
+        tabs.select(there);
+        let is_there = app.is_some() || sandbox.is_some_and(|id| path == path_of(&id));
+        return (there, is_there);
+    }
+    let url = url_at(base, path);
+    let tab = match app {
+        Some((_, name)) => Tab {
+            title: name,
+            ..Tab::drawn(id(), &url, Drawn::App, sandbox)
+        },
+        None => Tab::drawn(id(), &url, Drawn::Editor, sandbox),
+    };
     (tabs.open_editor(tab), true)
 }
 
-/// The editor in front in window `host`, at `path`: a sandbox, a page of one, or a page of the person's own.
+/// The editor in front in window `host`, at `path`: a sandbox, a page of one, an app of one, or a page of the person's own. A
+/// pinned sandbox is pinned there too.
 pub(super) fn open(app: &AppHandle, host: &str, path: &str) {
     let Some(path) = crate::machine_face::safe_face_path(Some(path)) else {
         return;
     };
     let base = app.state::<AppState>().app_url();
+    let pinned = pinned::ids(app);
     let browser = app.state::<Browser>();
     let goes = {
         let mut hosts = browser.hosts();
@@ -125,6 +165,9 @@ pub(super) fn open(app: &AppHandle, host: &str, path: &str) {
         let (id, is_there) = turn_to(&mut held.tabs, &base, path, || browser.id());
         if held.tab() != was {
             held.stage.turned();
+        }
+        if held.out.is_none() && pinned.iter().any(|it| is_pinned_in(&held.tabs, id, it)) {
+            held.tabs.pin(id, true);
         }
         let page = view::of(app, &label(id));
         if let Some(tab) = held.tabs.get_mut(id).filter(|_| !is_there) {
@@ -139,6 +182,11 @@ pub(super) fn open(app: &AppHandle, host: &str, path: &str) {
         go(&page, path);
     }
     changed(app, host);
+}
+
+/// Whether tab `id` is sandbox `pinned`'s. Pure.
+fn is_pinned_in(tabs: &Tabs, id: u32, pinned: &str) -> bool {
+    tabs.get(id).is_some_and(|tab| tab.is_sandbox(pinned))
 }
 
 /// The page the editor draws in a tab, taken to `path` where it stands.
@@ -433,6 +481,11 @@ struct Listed {
     /// It runs on this computer.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     here: bool,
+    /// The person pinned it (pinned.rs), and these are the apps in it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pinned: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    apps: Vec<pinned_apps::Installed>,
 }
 
 /// Who is signed in, whose face the strip has at its right end.
@@ -455,8 +508,14 @@ pub struct Sandboxes {
     sandboxes: Vec<Listed>,
 }
 
-/// The list the workspace told last, each row as its sandbox stands, and who is signed in. Pure.
-fn listed(roster: Roster, stand: Vec<Presence>) -> Sandboxes {
+/// The list the workspace told last, each row as its sandbox stands, with what the ones in `pinned` have in them, and who is
+/// signed in. Pure.
+fn listed(
+    roster: Roster,
+    stand: Vec<Presence>,
+    pinned: &[String],
+    mut apps: pinned_apps::Apps,
+) -> Sandboxes {
     let mut stand: HashMap<String, Presence> = stand
         .into_iter()
         .map(|presence| (presence.id.clone(), presence))
@@ -478,6 +537,8 @@ fn listed(roster: Roster, stand: Vec<Presence>) -> Sandboxes {
                     needs_you: stands.as_ref().and_then(|stands| stands.needs_you),
                     working: stands.and_then(|stands| stands.working),
                     here: entry.here,
+                    pinned: pinned.contains(&entry.id),
+                    apps: apps.remove(&entry.id).unwrap_or_default(),
                     id: entry.id,
                     name: entry.name,
                     image: entry.image,
@@ -491,6 +552,8 @@ fn now(app: &AppHandle) -> Sandboxes {
     listed(
         app.state::<AppState>().roster(),
         crate::presence::local_presence(),
+        &pinned::ids(app),
+        pinned_apps::all(app),
     )
 }
 
@@ -615,6 +678,25 @@ mod tests {
         assert_eq!(to(&mut tabs, "/home?add=sandbox"), (3, true));
         assert_eq!(of(&tabs, 3), None);
         assert_eq!(to(&mut tabs, "/login"), (3, false));
+        // An app of a sandbox's is a tab beside it, one for each of its apps, called what it is.
+        let gimp = "/s/a/floating/app?app=debian%3Agimp&name=GIMP";
+        assert_eq!(to(&mut tabs, gimp), (4, true));
+        let tab = tabs.get(4).unwrap();
+        assert_eq!(
+            (tab.drawn, tab.title.as_deref()),
+            (Some(Drawn::App), Some("GIMP"))
+        );
+        assert_eq!(of(&tabs, 4).as_deref(), Some("a"));
+        assert_eq!(
+            to(&mut tabs, "/s/a/floating/app?app=debian%3Acode"),
+            (5, true)
+        );
+        assert_eq!(to(&mut tabs, gimp), (4, true), "open already");
+        assert_eq!(
+            to(&mut tabs, "/s/b/floating/app?app=debian%3Agimp"),
+            (6, true)
+        );
+        assert_eq!(to(&mut tabs, "/?sandbox=a"), (1, true));
     }
 
     #[test]
@@ -700,19 +782,33 @@ mod tests {
             needs_you: Some(2),
             working: Some(1),
         }];
+        let apps = pinned_apps::list_of(
+            r##"[{"key":"debian:gimp","name":"GIMP","mark":{"color":"#5c5543"},"running":true}]"##,
+        );
+        let apps = pinned_apps::Apps::from([("a".to_string(), apps.unwrap())]);
+        let pinned = ["a".to_string(), "gone".to_string()];
         assert_eq!(
-            serde_json::to_value(listed(roster, stand)).unwrap(),
+            serde_json::to_value(listed(roster, stand, &pinned, apps)).unwrap(),
             serde_json::json!({
                 "signedIn": true,
                 "account": { "email": "me@a.test", "name": "Mia" },
                 "sandboxes": [
                     { "id": "b", "name": "Bright Harbor", "here": true },
-                    { "id": "a", "name": "Quiet Meadow", "presence": "working", "needsYou": 2, "working": 1 },
+                    {
+                        "id": "a", "name": "Quiet Meadow", "presence": "working", "needsYou": 2, "working": 1,
+                        "pinned": true,
+                        "apps": [{ "key": "debian:gimp", "name": "GIMP", "mark": { "color": "#5c5543" }, "running": true }],
+                    },
                 ],
             })
         );
         assert_eq!(
-            listed(Roster::default(), Vec::new()),
+            listed(
+                Roster::default(),
+                Vec::new(),
+                &[],
+                pinned_apps::Apps::default()
+            ),
             Sandboxes {
                 signed_in: false,
                 account: None,

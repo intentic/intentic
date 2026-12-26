@@ -1,7 +1,7 @@
 {
     "$schema": "../gen/schemas/desktop-schema.json",
     "identifier": "browser",
-    "description": "A window that is Intentic Browser and nothing else (src/browser.rs): the app's own small page round the web page in front, its tabs and its address bar. Local content, granted the browser's commands and no other of the app's: no folder, no device; of the account only who is signed in, and its sandboxes' names, pictures and how each stands. Named by WEBVIEW, never by window: each tab's page (`page-<id>`) is a webview of the same window, a stranger's page that must be granted nothing, and so is the person's sandbox shown there (`editor-<id>`, src/browser/editor.rs), the hosted editor, which has only its links. No capability names a remote origin or either label, so neither reaches a command at all.",
+    "description": "A window that is Intentic Browser and nothing else (src/browser.rs): the app's own small page round the web page in front, its tabs and its address bar. Local content, granted the browser's commands and, for the panels under the signs of its strip on Intentic OS's screen (src/systemPanel), the few of the system's that those change: its status, its update and restart (os.rs), the network, Wi-Fi included, and the sound and its outputs (os_settings.rs). No other of the app's: no folder, no device, no screens, keyboard or lock; of the account only who is signed in, and its sandboxes' names, pictures and how each stands. Named by WEBVIEW, never by window: each tab's page (`page-<id>`) is a webview of the same window, a stranger's page that must be granted nothing, and so is the person's sandbox shown there (`editor-<id>`, src/browser/editor.rs), the hosted editor, which has only its links. No capability names a remote origin or either label, so neither reaches a command at all.",
     "webviews": ["browser-*"],
     "permissions": [
         "core:default",
@@ -51,6 +51,18 @@
         "allow-browser-script-remove",
         "allow-browser-clear-agent-activity",
         "allow-browser-default",
-        "allow-browser-make-default"
+        "allow-browser-make-default",
+        "allow-os-status",
+        "allow-os-update",
+        "allow-os-reboot",
+        "allow-os-network-status",
+        "allow-os-wifi-list",
+        "allow-os-wifi-connect",
+        "allow-os-wifi-forget",
+        "allow-os-wifi-radio",
+        "allow-os-sound-status",
+        "allow-os-sound-set",
+        "allow-os-sound-outputs",
+        "allow-os-sound-output"
     ]
 }

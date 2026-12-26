@@ -1,12 +1,14 @@
 import type { SandboxSummary, User } from "@intentic/api-contract";
 import { computed, type Ref, watch } from "vue";
 import { announceDesktopRoster } from "../../app/environments/desktop";
+import { announceDesktopApps, desktopTakesApps } from "../../app/environments/presence/desktopApps";
 import { announceDesktopPresence, desktopTakesPresence } from "../../app/environments/presence/desktopPresence";
 import { desktopWorkspace } from "../../app/environments/desktopWorkspace";
 import { useAuth } from "../../client/auth/useAuth";
 import { rememberedAccount } from "../../client/directory/deviceDirectory";
 import { seenOnThisComputer } from "../../client/endpoint/onThisComputer";
 import { SANDBOX_LIST_KEY, useSandbox } from "../../client/sandbox/useSandbox";
+import { followPinnedApps } from "../../features/run/apps/pinnedApps";
 import type { SandboxPlacement } from "../../features/sandbox/overview/placement";
 import { rowPlacement, useSandboxPlacement } from "../../features/sandbox/overview/useSandboxPlacement";
 import { queryClient } from "../../lib/queryPersistence";
@@ -29,8 +31,9 @@ interface RailTelling {
     readonly user: Readonly<Ref<User | null>>;
     readonly roster: typeof announceDesktopRoster;
     readonly presence: typeof announceDesktopPresence;
+    readonly apps: typeof announceDesktopApps;
 }
-const telling = (): RailTelling => ({ user: useAuth().user, roster: announceDesktopRoster, presence: announceDesktopPresence });
+const telling = (): RailTelling => ({ user: useAuth().user, roster: announceDesktopRoster, presence: announceDesktopPresence, apps: announceDesktopApps });
 
 // Who the rail lists, where each runs and in what order, and the account: told at the start and whenever any of it
 // changes. (2026-11-09) Each row carries the logo thumbnail this device remembers (client/directory/logoThumbnail.ts).
@@ -78,8 +81,9 @@ const tellRoster = ({ user, roster }: RailTelling): void => {
 
 // How each of them stands: read here while this page is looked at, and while This computer's rail is, which draws it in
 // this page's place (onScreen.ts `mirrored`). At the ambient pace a rail reads its other sandboxes at.
+const AMBIENT_MS = 45_000;
 const tellPresence = (tell: RailTelling[`presence`]): void => {
-    const presence = useSandboxPresence({ everyMs: 45_000, shown: mirrored });
+    const presence = useSandboxPresence({ everyMs: AMBIENT_MS, shown: mirrored });
     watch(presence, (boxes) => (boxes.size === 0 ? undefined : tell([...boxes.values()])), { immediate: true });
 };
 
@@ -90,5 +94,9 @@ export const startThisComputerRail = (through: RailTelling = telling()): void =>
     tellRoster(through);
     if (desktopTakesPresence()) {
         tellPresence(through.presence);
+    }
+    // What the pinned ones have in them, for a new tab of Intentic Browser's, at the same pace.
+    if (desktopTakesApps()) {
+        followPinnedApps({ shown: mirrored, everyMs: AMBIENT_MS }, through.apps);
     }
 };

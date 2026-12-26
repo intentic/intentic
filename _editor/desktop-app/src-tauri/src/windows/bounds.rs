@@ -223,18 +223,13 @@ fn kept_on_screen(top: f64, height: f64, work: WorkArea) -> f64 {
     top.min(lowest_top).max(work.origin.1 + CONTENT_MARGIN)
 }
 
-/* THE PAGE SAYS HOW TALL IT IS, AND THE WINDOW FOLLOWS: the close question's card, and the system bar's panel, which
- * keeps its top-left where it hangs under the bar rather than being centred again (os_panel.rs `fit`). */
+/* THE PAGE SAYS HOW TALL IT IS, AND THE WINDOW FOLLOWS: the close question's card. */
 pub fn fit_to_content(
     app: &AppHandle,
     window: &WebviewWindow,
     content_height: f64,
     page_ratio: Option<f64>,
 ) {
-    if window.label() == super::os_panel::OS_PANEL {
-        super::os_panel::fit(app, window, content_height);
-        return;
-    }
     if window.label() != CONFIRM_CLOSE || !content_height.is_finite() {
         return;
     }

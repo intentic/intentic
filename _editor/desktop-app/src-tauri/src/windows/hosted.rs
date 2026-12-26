@@ -189,8 +189,8 @@ pub(crate) fn init_scripts(app: &AppHandle, label: &str, origin: &Url) -> Vec<St
         look_init_script(state.ui_look()),
         crate::offline::init_script(origin),
     ];
-    if label == WORKSPACE {
-        // A choice made on a local page while the workspace was not up, for it to take as its own (prefs.rs).
+    if label == WORKSPACE || at == PageIn::Browser {
+        // A choice made on a local page while no such page was up, for it to take as its own (prefs.rs).
         scripts.push(super::prefs::workspace_init_script(app));
     }
     scripts

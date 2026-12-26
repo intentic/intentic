@@ -1,6 +1,6 @@
 <!-- THE ONE LIFTED SHAPE OF A STRIP: what is in front, risen out of the strip and run into the page under it by two concave
      feet. Whoever draws the strip says where it stands (`left`, `width`, in the strip's pixels); it slides there from where
-     it was. A strip has one at most: its tabs' (LiveTabStrip.vue), or this computer's (local/browser/strip/ThisComputer.vue). -->
+     it was. A strip has one at most, its tabs' (LiveTabStrip.vue). -->
 <script setup lang="ts">
 defineProps<{
     left: number;
